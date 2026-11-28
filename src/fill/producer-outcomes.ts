@@ -1,11 +1,23 @@
 /** Observable producer results, published as ordinary system.unit assertions. */
 
 export type ProducerOutcome = 'completed' | 'unchanged' | 'empty' | 'inapplicable' | 'abstained' | 'failed';
+/**
+ * How a producer's turn ended, as the turn itself recorded it: `complete` for an answer that read every
+ * place it selected, `partial` for one that published what it could read and left others out, and
+ * `inapplicable` for a search that found no applicable place. The outcome alone does not say this — a
+ * partial answer is a `completed` one where it published facts — so the completion records it beside the
+ * outcome, and a finalizer reads both.
+ */
+export type ProducerEnd = 'complete' | 'partial' | 'inapplicable';
 export interface ProducerOutcomeDraft {
   readonly plugin: string;
   readonly kind: string;
   readonly outcome: ProducerOutcome;
   readonly produced: number;
+  /** The turn's own terminal state; a stage that answers deterministically names none, so its answer is complete. */
+  readonly end?: ProducerEnd;
+  /** How many places the turn could not read: an answer with a problem is no clean answer. */
+  readonly problems?: number;
   readonly reason?: string;
   readonly producerVersion?: string;
 }
@@ -21,3 +33,15 @@ export function producerSucceeded(outcome: ProducerOutcome): boolean {
   return outcome === 'completed' || outcome === 'unchanged' || outcome === 'empty' || outcome === 'inapplicable';
 }
 
+/**
+ * Whether a completion is one a finalizer may act on: the producer succeeded AND its turn ended completely
+ * with no place left unread. `producerSucceeded` is not enough — a `partial` answer that published facts is
+ * recorded as `completed`, and a `complete` answer can carry problems — so the two decorations the turn
+ * wrote beside its outcome are what decide. A producer that names no terminal state is a deterministic
+ * stage of the run rather than a turn that could answer partly, so its success stands as a clean one.
+ */
+export function producerClean(completion: { readonly outcome: ProducerOutcome; readonly end?: ProducerEnd; readonly problems?: number }): boolean {
+  if (!producerSucceeded(completion.outcome)) return false;
+  if (completion.end === 'partial') return false;
+  return (completion.problems ?? 0) === 0;
+}

@@ -12,6 +12,7 @@ import type { DatabaseOwner } from '../adapters/database-owner.js';
 import { endpointKindNames, type GraphContract, type VertexContract } from './contract.js';
 import { readKindAssertions, readKindsAssertions } from './records.js';
 import { edgeRowsIn, readRunNodeIn } from './fill-state.js';
+import { producerSucceeded, type ProducerEnd, type ProducerOutcome } from '../fill/producer-outcomes.js';
 import { withSpan } from '../obs/trace.js';
 import { vertexKindPresentSql } from './system-contract.js';
 
@@ -204,6 +205,10 @@ export interface PluginSnapshot {
   readonly unitUid: string;
   readonly recordedAt: string;
   readonly validAt: string;
+  /** The completion the unit published, where it published one: a partition's answer as the joined parent reads it. */
+  readonly outcome?: ProducerOutcome;
+  readonly end?: ProducerEnd;
+  readonly problems?: number;
 }
 export interface PartitionReference {
   readonly runId: string;
@@ -218,14 +223,19 @@ async function completedSnapshot(tx: SqlExecutor, runId: string, unitId: string,
   const relations = await edgeRowsIn(tx, 'system.unit-run', 'to', [run.id]);
   const inherited = await edgeRowsIn(tx, 'system.run-inherited-unit', 'from', [run.id]);
   const ids = new Set([...relations.map(edge => edge.from), ...inherited.map(edge => edge.to)]);
-  const members = await readKindAssertions(tx, 'vertex', 'system.unit', ['unit_name', 'state', 'scope', 'generation'], { subjectIds: [...ids], currentValues: true });
+  const members = await readKindAssertions(tx, 'vertex', 'system.unit', ['unit_name', 'state', 'scope', 'generation', 'outcome', 'end_state', 'problems'], { subjectIds: [...ids], currentValues: true });
   const matches = members.filter(unit =>
     (stageScope === undefined ? unit.values['unit_name'] === unitId : unit.values['scope'] === stageScope)
     && (generation === undefined || unit.values['generation'] === generation)
     && unit.values['state'] === 'published');
   if (matches.length !== 1) throw new Error(`${import.meta.path}:141: expected one completed graph unit ${runId}/${unitId}, found ${matches.length}`);
   const clock = await withSpan('graph.plugin-turns.completedSnapshot', { 'db.system': 'postgres' }, async () => await tx.query<{ now: string }>('SELECT transaction_timestamp()::text AS now'));
-  return { unitUid: matches[0]!.uid, recordedAt: clock.rows[0]!.now, validAt: clock.rows[0]!.now };
+  const values = matches[0]!.values;
+  return { unitUid: matches[0]!.uid, recordedAt: clock.rows[0]!.now, validAt: clock.rows[0]!.now,
+    ...(values['outcome'] === undefined ? {} : { outcome: String(values['outcome']) as ProducerOutcome }),
+    ...(values['end_state'] === undefined ? {} : { end: String(values['end_state']) as ProducerEnd }),
+    ...(values['problems'] === undefined ? {} : { problems: Number(values['problems']) }),
+  };
 }
 
 export async function successfulPluginSnapshot(owner: DatabaseOwner, runId: string, scope: string): Promise<PluginSnapshot> {
@@ -269,14 +279,19 @@ export async function pluginSnapshotVertices(owner: DatabaseOwner, snapshot: Plu
   }));
 }
 
-export async function pluginPartitionOutcome(owner: DatabaseOwner, refs: readonly PartitionReference[]): Promise<{ complete: boolean; produced: number }> {
+export async function pluginPartitionOutcome(owner: DatabaseOwner, refs: readonly PartitionReference[]): Promise<{ complete: boolean; produced: number; end: ProducerEnd; problems: number }> {
   return await withSpan('graph.pluginPartitionOutcome', {}, () => owner.transaction('snapshot', async tx => {
     const snapshots = await Promise.all(refs.map(ref => completedSnapshot(tx, ref.runId, ref.unitId, ref.generation)));
     const rows = await tx.query<{ produced: string }>(`SELECT count(*)::text AS produced FROM (
       SELECT DISTINCT 'vertex' AS sort,subject.to_node AS id FROM assertion a JOIN edge lineage ON lineage.from_node=a.assertion_id JOIN entity k ON k.id=lineage.entity_id JOIN node u ON u.id=lineage.to_node JOIN assertion_vertex_subject attachment ON attachment.assertion_id=a.assertion_id JOIN edge subject ON subject.id=attachment.subject_edge_id JOIN node target ON target.id=subject.to_node JOIN entity target_kind ON target_kind.id=target.entity_id WHERE k.name='system.assertion-unit' AND u.uid=ANY($1::uuid[]) AND a.property='$exists' AND a.operation='assert' AND target_kind.name NOT LIKE 'system.%'
       UNION SELECT DISTINCT 'edge',attachment.edge_id FROM assertion a JOIN edge lineage ON lineage.from_node=a.assertion_id JOIN entity k ON k.id=lineage.entity_id JOIN node u ON u.id=lineage.to_node JOIN assertion_edge_subject attachment ON attachment.assertion_id=a.assertion_id JOIN edge target ON target.id=attachment.edge_id JOIN entity target_kind ON target_kind.id=target.entity_id WHERE k.name='system.assertion-unit' AND u.uid=ANY($1::uuid[]) AND a.property='$exists' AND a.operation='assert' AND target_kind.name NOT LIKE 'system.%'
     ) subjects`, [snapshots.map(snapshot => snapshot.unitUid)]);
-    return { complete: true, produced: Number(rows.rows[0]!.produced) };
+    // A join answers for its parts (ALX-2106): a part whose turn ended partially or did not succeed makes the joined
+    // completion partial, and the places its parts could not read are counted beside it. The joined parent still
+    // published its facts, so the run goes on; a finalizer and a deferred replay read the decorations and refuse it.
+    const end: ProducerEnd = snapshots.every(snapshot => snapshot.outcome !== undefined && producerSucceeded(snapshot.outcome) && snapshot.end !== 'partial') ? 'complete' : 'partial';
+    const problems = snapshots.reduce((sum, snapshot) => sum + (snapshot.problems ?? 0), 0);
+    return { complete: true, produced: Number(rows.rows[0]!.produced), end, problems };
   }));
 }
 

@@ -17,6 +17,7 @@ import { byCodePoint } from '../model/order.js';
 import { here, raise, withLocation, type Refusal } from '../fill/fsm-core.js';
 import { CHAIN_STATES, RUN_STATES, UNIT_STATES, chainMachine, newChainContext, newRunContext, newUnitContext, runMachine, unitMachine } from '../fill/fsm.js';
 import type { ChainContext, ChainEvent, ChainState, RunContext, RunEvent, RunState, UnitAdvanceEvent, UnitContext, UnitEvent, UnitState, RunSelection } from '../fill/fsm.js';
+import type { ProducerEnd, ProducerOutcome } from '../fill/producer-outcomes.js';
 
 export type FillStateSnapshotDatabase = Pick<DatabaseOwner, 'transaction'>;
 export type FillStateDatabase = FillStateSnapshotDatabase & { readonly graphContract: GraphContract };
@@ -62,6 +63,10 @@ export interface UnitRecord {
   readonly publishedAt: number | null;
   readonly staleAt: number | null;
   readonly updatedAt: number;
+  /** The producer completion's own words: its outcome, how the turn ended, and the places it could not read. */
+  readonly outcome?: ProducerOutcome;
+  readonly end?: ProducerEnd;
+  readonly problems?: number;
 
 }
 
@@ -155,7 +160,7 @@ const fields = {
   chain: ['product_name', 'state', 'updated_at'],
   run: ['run_name', 'product_name', 'state', 'planning_epoch', 'planning_closed', 'has_selection', 'created_at', 'updated_at'],
   unit: ['unit_name', 'product_name', 'stage_name', 'scope', 'generation', 'state', 'inputs_digest', 'fence', 'attempt', 'retries_left', 'retry_at', 'replacement_generation', 'skipped_because', 'published_at', 'stale_at', 'updated_at',
-    'produced_kind', 'producer', 'outcome', 'produced', 'reason', 'producer_version'],
+    'produced_kind', 'producer', 'outcome', 'produced', 'reason', 'producer_version', 'end_state', 'problems'],
 } as const;
 /**
  * What a name states, remembered for as long as the store stands: a run's name, a chain's product
@@ -387,7 +392,10 @@ function decodeUnitRecord(row: AssertionRecord, run: AssertionRecord | undefined
   return {unitId:text(v['unit_name']),product:text(v['product_name']),runId:text(run.values['run_name']),stageId:text(v['stage_name']),scopeKey:text(v.scope),generation,
     state:requireState(UNIT_STATES,v['state'],'system.unit',row.uid),inputsDigest:text(v['inputs_digest']),
     context:{generation,fence:number(v['fence']),attempt:number(v['attempt']),retriesLeft:number(v['retries_left']),retryAt:optionalNumber(v['retry_at']),replacedBy:optionalNumber(v['replacement_generation']),skippedBecause:v['skipped_because']==null?null:text(v['skipped_because'])},
-    publishedAt:optionalNumber(v['published_at']),staleAt:optionalNumber(v['stale_at']),updatedAt:number(v['updated_at'])};
+    publishedAt:optionalNumber(v['published_at']),staleAt:optionalNumber(v['stale_at']),updatedAt:number(v['updated_at']),
+    ...(v.outcome===undefined?{}:{outcome:text(v.outcome) as ProducerOutcome}),
+    ...(v.end_state===undefined?{}:{end:text(v.end_state) as ProducerEnd}),
+    ...(v.problems===undefined?{}:{problems:number(v.problems)})};
 }
 async function unitRecords(tx: SqlExecutor, rows: readonly AssertionRecord[]): Promise<UnitRecord[]> {
   if (rows.length === 0) return [];
@@ -534,6 +542,31 @@ async function recordsOfUnits(tx:SqlExecutor,ids:readonly number[],currentOnly:b
 export async function readRunUnitsIn(tx:SqlExecutor,runId:string,currentOnly=true):Promise<readonly UnitRecord[]>{
   const run = await runNode(tx, runId); if (run === undefined) return [];
   return await recordsOfUnits(tx, (await edgeRowsIn(tx,'system.unit-run','to',[run.id])).map(edge=>edge.from), currentOnly);
+}
+/**
+ * The published units a run inherited from earlier runs: the `system.run-inherited-unit` links it holds. A
+ * run's own units are its `system.unit-run` edges only, so a reader that must tell a generation this run
+ * planned from one it inherited reads both — and never matches an arbitrary published unit by name.
+ */
+export async function readRunInheritedUnitsIn(tx:SqlExecutor,runId:string):Promise<readonly UnitRecord[]>{
+  const run = await runNode(tx, runId); if (run === undefined) return [];
+  const inherited = (await edgeRowsIn(tx,'system.run-inherited-unit','from',[run.id])).map(edge=>edge.to);
+  return await recordsOfUnits(tx, inherited, false);
+}
+/**
+ * The generation in force of each named unit, read in one pass over the names' own lookup values: a
+ * reader that knows which units it is about never walks every unit a run holds to find them
+ * (`readRunUnitsIn`), and never rescans the name table once per name.
+ */
+export async function readUnitsNamedIn(tx:SqlExecutor,unitIds:readonly string[]):Promise<readonly UnitRecord[]>{
+  const names=[...new Set(unitIds)]; if(names.length===0)return [];
+  const table=assertionValueTableName('system.unit','vertex','unit_name');
+  const ids=await withSpan('graph.fill.lookup',{'graph.kind':'system.unit'},async()=>(await tx.query<{id:string}>(`SELECT DISTINCT n.id::text AS id FROM "${table}" v
+    JOIN assertion_vertex_subject s ON s.assertion_id=v.assertion_id
+    JOIN edge e ON e.id=s.subject_edge_id
+    JOIN node n ON n.id=e.to_node
+    WHERE v.value=ANY($1::text[])`,[names])).rows.map(row=>Number(row.id)));
+  return await recordsOfUnits(tx,ids,true);
 }
 /** A status response reads its run, evidence and chain from one committed snapshot. */
 export async function readRunStatusSnapshot(database:FillStateSnapshotDatabase,runId:string,product:string){

@@ -355,6 +355,43 @@ async function splits(tx:SqlExecutor,unitId:string,generation:number,parents:boo
 export async function readSealedChildrenIn(tx:SqlExecutor,id:string,generation:number):Promise<readonly SealedChild[]>{return splits(tx,id,generation,false);}
 export async function readSealedChildren(database:FillStateSnapshotDatabase,id:string,generation:number):Promise<readonly SealedChild[]>{return snapshotTransaction(database,tx=>splits(tx,id,generation,false));}
 export async function readSplitParents(database:FillStateSnapshotDatabase,id:string,generation:number):Promise<readonly SealedChild[]>{return snapshotTransaction(database,tx=>splits(tx,id,generation,true));}
+/** The sealed parents of one generation, read inside a caller's own transaction: the join links it walks upward. */
+export async function readSealedParentsIn(tx:SqlExecutor,id:string,generation:number):Promise<readonly SealedChild[]>{return splits(tx,id,generation,true);}
+
+/** One root generation a barrier confirmed, as the barrier recorded it. */
+export interface ConfirmedRoot{readonly unitId:string;readonly generation:number}
+/**
+ * Records the root generations a finalizing barrier confirmed for its generation (decision 0027). The
+ * sweep reads them back: a root that moved on to another generation is work the published barrier never
+ * saw, so the barrier runs again instead of standing as done over facts a newer root deferred.
+ */
+export async function recordConfirmedRootsIn(tx:SqlExecutor,options:{readonly unitId:string;readonly generation:number;readonly roots:readonly ConfirmedRoot[]}):Promise<void>{
+ await locked(tx);
+ const uid=await requiredUnit(tx,options.unitId,options.generation);
+ const current=await read(tx,'system.unit',uid);
+ if(current===undefined||Number(current.values['generation'])!==options.generation||current.values['replacement_generation']!=null)throw new Error(`${import.meta.path}: the barrier ${options.unitId} generation ${options.generation} is no longer the one in force`);
+ await write(tx,'system.unit',uid,{confirmed_roots:JSON.stringify([...options.roots].sort((left,right)=>byCodePoint(left.unitId,right.unitId)).map(root=>({unitId:root.unitId,generation:root.generation})))});
+}
+/** The root generations one barrier generation confirmed, or none where it recorded no such set. */
+export async function readConfirmedRoots(database:FillStateSnapshotDatabase,unitId:string,generation:number):Promise<readonly ConfirmedRoot[]>{return snapshotTransaction(database,async tx=>{
+ const uid=await readUnitGraphUidIn(tx,unitId,generation); if(uid===undefined)return [];
+ const row=(await readKindAssertions(tx,'vertex','system.unit',['confirmed_roots'],[uid]))[0];
+ return confirmedRootsOf(row?.values['confirmed_roots']);
+});}
+/** A recorded set, read strictly: a store that holds something else says the barrier confirmed nothing usable. */
+function confirmedRootsOf(value:unknown):readonly ConfirmedRoot[]{
+ if(typeof value!=='string')return [];
+ let parsed:unknown;
+ try{parsed=JSON.parse(value);}catch{return [];}
+ if(!Array.isArray(parsed))return [];
+ const roots:ConfirmedRoot[]=[];
+ for(const entry of parsed){
+  const held=entry as {unitId?:unknown;generation?:unknown};
+  if(typeof held.unitId!=='string'||typeof held.generation!=='number')return [];
+  roots.push({unitId:held.unitId,generation:held.generation});
+ }
+ return roots;
+}
 export async function writeFillEnd(database:OrchestratorDatabase,end:FillEnd):Promise<void>{await transaction(database,'write',async tx=>{
  await locked(tx);const uid=await requiredRun(tx,end.runId);await write(tx,'system.run',uid,{end_recorded:true,end_state:end.state,end_message:end.message??''});
  const previous=await related(tx,'system.unread','system.unread-run',uid),{contract,binding}=await orchestrationBinding(tx);

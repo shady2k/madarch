@@ -278,7 +278,7 @@
     "test/operation-host-order.test.ts": 10799,
     "test/operation-preflight-batch.test.ts": 2594,
     "test/operation-publication-batch.test.ts": 8797,
-    "test/operation-receipt-batch.test.ts": 2749,
+    "test/operation-receipt-batch.test.ts": 3704,
     "test/operation-scope-batch.test.ts": 2751,
     "test/operation-void.test.ts": 2570,
     "test/order.test.ts": 6000,
@@ -349,7 +349,7 @@
     "test/producer-facts-identities.test.ts": 12130,
     "test/producer-facts.test.ts": 5841,
     "test/producer-lifecycle.test.ts": 29288,
-    "test/producer-outcomes.test.ts": 9000,
+    "test/producer-outcomes.test.ts": 4883,
     "test/producer-read.test.ts": 5082,
     "test/product-cli-script.test.ts": 573100,
     "test/product-cli.test.ts": 549000,
@@ -518,6 +518,9 @@
     "test/fill-role-service.test.ts": 146444,
     "test/graph-mentions-hints.test.ts": 7993,
     "test/plugin-release-upgrade.test.ts": 9427,
-    "test/product-catalogue-code-boundary.test.ts": 432630
+    "test/product-catalogue-code-boundary.test.ts": 432630,
+    "test/fill-stage-barrier.test.ts": 17492,
+    "test/fill-deferred-replay.test.ts": 15632,
+    "test/fill-barrier-sweep.test.ts": 8681
   }
 }

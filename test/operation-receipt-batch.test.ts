@@ -34,7 +34,7 @@ test('receipt reads one or several stored fields with one subject lookup and ass
     expect(one.receipt?.canonicalRequest).toBe('request');
     expect(one.receipt?.digest).toBeUndefined();
     expect(one.receipt?.result).toBeUndefined();
-    expect(several.receipt).toEqual({ canonicalRequest: 'request', digest: 'digest', result: '{"ok":true}' });
+    expect(several.receipt).toEqual({ uid: installed.binding.operationUid, canonicalRequest: 'request', digest: 'digest', result: '{"ok":true}' });
     console.log(JSON.stringify({ receiptQueries: [one.queries, several.queries], subjectLookups: [one.nodes, several.nodes] }));
     expect(several.queries).toBe(one.queries);
     expect(several.nodes).toBe(1);

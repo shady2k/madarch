@@ -1,6 +1,7 @@
 /** Immediate checked writes and graph receipts, decision 0039 item 24. */
 import { assertOutcomeApplicability } from './applicability.js';
-import {withFillStateIn,readRunGraphUidIn,readUnitGraphUidIn,type GraphWriteContext} from './fill-state.js';
+import {withFillStateIn,readRunGraphUidIn,readUnitGraphUidIn,readUnitGenerationIn,edgeRowsIn,type GraphWriteContext} from './fill-state.js';
+import {readSealedParentsIn} from './fill-orchestration.js';
 import {startupBinding} from './manifest-publication.js';
 import type { DatabaseOwner } from '../adapters/database-owner.js';
 import type { OuterTransaction } from '../history-types.js';
@@ -9,9 +10,11 @@ import { canonicalJsonDigest } from '../model/canonical.js';
 import { withSpan } from '../obs/trace.js';
 import { assertionValueTableName, type GraphContract } from './contract.js';
 import { loadAssertionsBatch } from './assertion-read.js';
-import { acquireGraphWriteLock, bindWriteCapability, bootstrapWriteIdentity, canonicalJson, publishGraphDrafts, subjectUid, writeAssertion, writeAssertions, type WriteCapability, type WriteSubject } from './write.js';
+import { acquireGraphWriteLock, bindWriteCapability, bootstrapWriteIdentity, canonicalJson, publishGraphDrafts, subjectUid, writeAssertion, writeAssertions, type GraphDrafts, type WriteCapability, type WriteSubject } from './write.js';
 import { newUid } from './uid.js';
 import { reconcileDisputes } from './disputes.js';
+import { readProducerOutcomesIn } from './producer-outcomes.js';
+import { producerClean } from '../fill/producer-outcomes.js';
 import type { ClaimedJob, EnqueueRequest, QueueService } from '../fill/queue.js';
 
 /**
@@ -63,7 +66,7 @@ export interface OperationHost {
 }
 
 const systemPermissions = [
-  ...['system.run','system.unit'].map(kind=>({kind,properties:Object.keys({committed_operations:true,last_progress:true,reason:true,outcome:true,produced_kind:true,producer:true,produced:true,producer_version:true,plan_scope:true,$exists:true}),assert:true,retractOwn:true})),
+  ...['system.run','system.unit'].map(kind=>({kind,properties:Object.keys({committed_operations:true,last_progress:true,reason:true,outcome:true,produced_kind:true,producer:true,produced:true,producer_version:true,end_state:true,problems:true,plan_scope:true,$exists:true}),assert:true,retractOwn:true})),
   ...['system.operation','system.operation-unit','system.operation-author','system.kind-applicability','system.applicability-kind','system.applicability-product'].map(kind=>({kind,properties:['*'],assert:true,retractOwn:true})),
 ];
 function trusted(binding:WriteCapability,operationUid:string,unitUid:string):WriteCapability {
@@ -164,12 +167,12 @@ export async function setProductOperationRunState(owner:DatabaseOwner,contract:G
   });
 }
 
-export async function operationReceipt(tx:OuterTransaction,_contract:GraphContract,unitUid:string,key:string,context=1):Promise<{canonicalRequest:string;digest:string;result:string|undefined}|undefined>{
+export async function operationReceipt(tx:OuterTransaction,_contract:GraphContract,unitUid:string,key:string,context=1):Promise<{uid:string;canonicalRequest:string;digest:string;result:string|undefined}|undefined>{
   return await withSpan('graph.operation.receipt', {}, async () => {
     const receipt=(await tx.query<{uid:string}>(`SELECT n.uid::text AS uid FROM node n JOIN entity k ON k.id=n.entity_id JOIN edge e ON e.from_node=n.id JOIN entity ek ON ek.id=e.entity_id JOIN node u ON u.id=e.to_node WHERE k.name='system.operation' AND ek.name='system.operation-unit' AND u.uid=$1::uuid AND n.id IN (SELECT attachment_edge.to_node FROM assertion a JOIN assertion_vertex_subject attachment ON attachment.assertion_id=a.assertion_id JOIN edge attachment_edge ON attachment_edge.id=attachment.subject_edge_id JOIN "${assertionValueTableName('system.operation','vertex','key')}" v ON v.assertion_id=a.assertion_id WHERE a.property='key' AND v.value=$2)`,[unitUid,key])).rows[0];
     if(!receipt)return undefined;
     const fields=await selectedFields(tx,'system.operation',receipt.uid,['canonical_request','digest','result'],context);
-    return {canonicalRequest:fields.canonical_request as string,digest:fields.digest as string,result:fields.result as string|undefined};
+    return {uid:receipt.uid,canonicalRequest:fields.canonical_request as string,digest:fields.digest as string,result:fields.result as string|undefined};
   });
 }
 
@@ -348,7 +351,9 @@ export function createOperationHost(options:OperationHostOptions):OperationHost 
           if(outcome) {
             // What the attempt made of the unit is one admission of its own: every field it states enters together,
             // and the outcome's assertion is the evidence the applicability mark cites.
-            const values = {produced_kind:outcome.kind,producer:outcome.plugin,outcome:outcome.outcome,produced:outcome.produced,...(outcome.reason===undefined?{}:{reason:outcome.reason}),...(outcome.producerVersion===undefined?{}:{producer_version:outcome.producerVersion})};
+            // The turn's own terminal state and the places it could not read are recorded with its outcome: a finalizer
+            // reads them instead of inferring completeness from the reason's words (decision 0027, the stage barrier).
+            const values = {produced_kind:outcome.kind,producer:outcome.plugin,outcome:outcome.outcome,produced:outcome.produced,...(outcome.end===undefined?{}:{end_state:outcome.end}),...(outcome.problems===undefined?{}:{problems:outcome.problems}),...(outcome.reason===undefined?{}:{reason:outcome.reason}),...(outcome.producerVersion===undefined?{}:{producer_version:outcome.producerVersion})};
             const inputs = Object.entries(values).map(([property,value]) => ({sort:'vertex' as const,kind:'system.unit',subjectId:preflight.unitId!,property,operation:'assert' as const,value}));
             const assertionUids = await writeAssertions(tx,options.contract,inputs,context);
             await assertOutcomeApplicability(tx,options.contract,outcome,Object.fromEntries(inputs.map((input,index)=>[input.property,assertionUids[index]])).outcome!,String(measured.plan_scope ?? measured.scope ?? options.unitUid));
@@ -373,3 +378,190 @@ export async function fencedAttemptStart<Result>(queue:QueueService,job:ClaimedJ
  if(!await queue.fence(job,tx))throw new AttemptStaleError(`${WHERE}:190: ATTEMPT_STALE start`);
  return await apply();
 }
+
+/**
+ * What a finalizing barrier's replay needs beyond the active attempt: the contract, the identity of the
+ * barrier's own run and unit, and how to re-derive the ORIGINAL producer's write capability. The
+ * capability is a resolver, not a value: it is called inside the replay's own transaction, after the
+ * attempt proved current and after an earlier replay answered, so a call that writes nothing — a stale
+ * attempt, an idempotent retry — resolves nothing and commits no grant of its own. The barrier's own
+ * capability is never handed over, so a replay can write nothing the original producer's declaration
+ * does not grant.
+ */
+export interface DeferredReplayOptions {
+  readonly owner:DatabaseOwner; readonly queue:QueueService;
+  /** The barrier's claimed attempt: its lease and its own job payload name the unit generation it runs. */
+  readonly job:ClaimedJob;
+  readonly contract:GraphContract;
+  /** The active barrier's run and unit, by name and generation: its lease, state, completion and receipt are theirs. */
+  readonly barrier:{readonly runId:string;readonly unitId:string;readonly generation:number};
+  /** The ORIGINAL producer's capability, re-derived from the product's declarations at the pinned revision. */
+  readonly capability:(tx:OuterTransaction)=>Promise<WriteCapability>;
+  /** The root stage unit ids the barrier's plan waits for (`finalize-retirements`' recorded scope). */
+  readonly roots:readonly string[];
+  readonly context?:number;
+}
+/** What a queued unit attempt carries: the unit generation its claim runs. */
+export interface DeferredReplayJobData { readonly unitId:string; readonly generation:number }
+/** One atomic group as the original receipt recorded it: its body is a graph write, its terms are its preconditions. */
+interface DeferredGroupRecord { readonly key:string; readonly operation:GraphDrafts; readonly preconditions?:readonly OperationPrecondition[] }
+interface DeferredGroupAnswer { readonly key:string; readonly status:string }
+
+/**
+ * Replays one atomic group a published producer recorded `deferred` (decision 0027, the stage barrier). The
+ * caller hands over a reference only: the group's immutable body and preconditions are read from the original
+ * receipt, its producer's capability is re-derived by the caller from the product's declarations, and every
+ * authority condition is checked here, under one graph write lock, before a single fact is written:
+ *
+ * - the ACTIVE attempt is the barrier's own — this job still holds the lease, and the barrier unit standing
+ *   `running` carries THIS claim's fence, generation and run — checked before either return path, the standing
+ *   receipt's included, so an answer is never given to an attempt that does not own it;
+ * - the original unit is published in the SAME run at the referenced generation, with a completion that
+ *   succeeded completely and left no place unread — a failed, blocked, partial, abstained or unjoined unit
+ *   passes nothing, and neither does an inherited alias of one;
+ * - the original unit is one of the roots the barrier's plan waits for, or a leaf whose SEALED join links walk
+ *   up to one, every intermediate joined generation on that path published and clean in the same run;
+ * - the receipt exists under the original unit and its recorded answer marks this group `deferred`.
+ *
+ * Nothing is written until all of them hold, and the capability the caller names is resolved only then. The
+ * group's body runs under the ORIGINAL producer's grant and nothing more — the host's own bookkeeping rights
+ * are not lent to a recorded body — while the replay's receipt, its operation identity and the barrier's
+ * counters are written under the host grant. Identity stays separated: the assertion source is the original
+ * producer's, while the operation receipt, the lease, the unit's state and its committed-operation count
+ * belong to the active barrier. The replay key names the original receipt and group, so a replay after the
+ * first returns the standing result without writing again.
+ *
+ * The attempt-level confirmation of the deferred SET (a receipt of a failed attempt of the same generation is
+ * not eligible merely because a later attempt published it) is the completion receipt's own record, added with
+ * the group receipts themselves; this seam reads the group's recorded answer and the original unit's terminal
+ * outcome, and is the one place that confirmation narrows.
+ */
+export async function replayDeferredOperation(options:DeferredReplayOptions,ref:import('../fill/stage.js').DeferredOperationRef):Promise<import('../fill/stage.js').ReplayDeferredResult>{
+  const context=options.context??1;
+  return await withSpan('fill.operation.replay',{'madarch.unit':options.barrier.unitId,'madarch.group':ref.groupKey},async()=>await options.owner.transaction('write',async tx=>{
+    await acquireGraphWriteLock(tx);
+    // The attempt first: a replay is written by the barrier's active lease and by nothing else, so an expired
+    // attempt answers nothing — not even the receipt it wrote before it lost the lease.
+    if(!await options.queue.isActive(options.job,tx))throw new AttemptStaleError(`${WHERE}:${REPLAY_LINE.STALE}: ATTEMPT_STALE replay`);
+    const cut=options.barrier.unitId.indexOf('/');
+    if(cut<=0)throw new Error(`${WHERE}:${REPLAY_LINE.NO_STAGE}: TARGET_MISSING the barrier unit ${options.barrier.unitId} names no stage`);
+    const stage=options.barrier.unitId.slice(0,cut);
+    // The barrier's own identity, read and never created here: a replay writes on behalf of an attempt that
+    // already stands, and a missing identity means the caller's opening is not this attempt.
+    const runUid=await readRunGraphUidIn(tx,options.barrier.runId);
+    const unitUid=await readUnitGraphUidIn(tx,options.barrier.unitId,options.barrier.generation);
+    if(runUid===undefined||unitUid===undefined)throw new Error(`${WHERE}:${REPLAY_LINE.NOT_WRITABLE}: RUN_NOT_WRITABLE the barrier ${options.barrier.unitId} generation ${options.barrier.generation} of run ${options.barrier.runId} stands with no identity`);
+    const lockedUids=[runUid,unitUid].sort(byCodePoint);
+    const locked=(await tx.query<{id:string;uid:string}>(`SELECT n.id::text AS id,n.uid::text AS uid FROM unnest(ARRAY[$1::uuid,$2::uuid]) held(uid) JOIN node n ON n.uid=held.uid ORDER BY n.uid::text COLLATE "C" FOR UPDATE OF n`,[lockedUids[0]!,lockedUids[1]!])).rows;
+    if(locked.length!==2)throw new Error(`${WHERE}:${REPLAY_LINE.NOT_WRITABLE}: RUN_NOT_WRITABLE run ${options.barrier.runId} unit ${options.barrier.unitId} stand with no locked identity`);
+    const runNode=Number(locked.find(row=>row.uid===runUid)!.id),barrierNode=Number(locked.find(row=>row.uid===unitUid)!.id);
+    const states=await selectedFieldBatch(tx,[{kind:'system.run',id:String(runNode),properties:['state']},{kind:'system.unit',id:String(barrierNode),properties:['state','unit_name','generation','fence']}],context);
+    const runState=states[0]!.state,barrier=states[1]!;
+    const barrierRunUid=(await edgeRowsIn(tx,'system.unit-run','from',[barrierNode]))[0]?.to;
+    if(runState!=='running'||barrier.state!=='running')throw new Error(`${WHERE}:${REPLAY_LINE.NOT_WRITABLE}: RUN_NOT_WRITABLE run ${String(runState)} unit ${String(barrier.state)}`);
+    // THIS attempt, not merely an active one: the running generation, its run and the fence the claim took must be
+    // the ones this job carries, or another unit's (or another attempt's) claim is asking for a replay it does not own.
+    const data=options.job.data as Partial<DeferredReplayJobData>|null|undefined;
+    const mismatch=[
+      barrierRunUid===undefined?`no run link`:undefined,
+      barrierRunUid!==undefined&&barrierRunUid!==runNode?`another run`:undefined,
+      data===undefined||data===null?`its job names no unit generation`:undefined,
+      data?.unitId!==options.barrier.unitId?`job unit ${String(data?.unitId)}`:undefined,
+      data?.generation!==options.barrier.generation?`job generation ${String(data?.generation)}`:undefined,
+      String(barrier.unit_name)!==options.barrier.unitId?`persisted unit ${String(barrier.unit_name)}`:undefined,
+      Number(barrier.generation)!==options.barrier.generation?`persisted generation ${String(barrier.generation)}`:undefined,
+      Number(barrier.fence)!==options.job.attempt?`fence ${String(barrier.fence)}`:undefined,
+    ].filter((one):one is string=>one!==undefined);
+    if(mismatch.length>0)throw new Error(`${WHERE}:${REPLAY_LINE.ATTEMPT}: ATTEMPT_MISMATCH job attempt ${options.job.attempt} does not run the barrier ${options.barrier.unitId} generation ${options.barrier.generation}: ${mismatch.join('; ')}`);
+    // The original unit, as the receipt's generation names it: no lookup by a bare published name.
+    const originalUnitUid=await readUnitGraphUidIn(tx,`${stage}/${ref.unitId}`,ref.generation);
+    if(originalUnitUid===undefined)throw new Error(`${WHERE}:${REPLAY_LINE.ORIGINAL_MISSING}: TARGET_MISSING unit ${ref.unitId} generation ${ref.generation}`);
+    const originalNode=Number(await node(tx,originalUnitUid));
+    const ownerRun=(await edgeRowsIn(tx,'system.unit-run','from',[originalNode]))[0];
+    if(ownerRun===undefined||Number(ownerRun.to)!==runNode)throw new Error(`${WHERE}:${REPLAY_LINE.FOREIGN_RUN}: SOURCE_FORBIDDEN unit ${ref.unitId} generation ${ref.generation} is not this run's`);
+    const original=await selectedFields(tx,'system.unit',originalUnitUid,['unit_name','generation','state'],context);
+    if(String(original.unit_name)!==`${stage}/${ref.unitId}`||Number(original.generation)!==ref.generation)throw new Error(`${WHERE}:${REPLAY_LINE.GENERATION}: SOURCE_FORBIDDEN unit ${ref.unitId} generation ${ref.generation} is not the generation named`);
+    if(original.state!=='published')throw new Error(`${WHERE}:${REPLAY_LINE.UNPUBLISHED}: SOURCE_FORBIDDEN unit ${ref.unitId} generation ${ref.generation} stands ${String(original.state)}, not published`);
+    // A published generation answers through the completion it recorded, never through the words of a reason: a
+    // failed, blocked, partial or problem-bearing answer is no clean answer, and neither is the alias an inheritance
+    // gives one — an inherited `unchanged` is the original's completion, not a new one.
+    const completion=(await readProducerOutcomesIn(tx,{unitId:String(original.unit_name),generation:ref.generation}))
+      .find(one=>one.generation===ref.generation&&producerClean(one));
+    if(completion===undefined)throw new Error(`${WHERE}:${REPLAY_LINE.UNSUCCESSFUL}: SOURCE_FORBIDDEN unit ${ref.unitId} generation ${ref.generation} recorded no complete, problem-free completion`);
+    // The original is a root this barrier waits for, or a leaf whose sealed join links walk up to one.
+    const confirmedRoot=await sealedRootOf(tx,{stage,unitId:`${stage}/${ref.unitId}`,generation:ref.generation,roots:options.roots,runId:options.barrier.runId,context});
+    if(confirmedRoot===undefined)throw new Error(`${WHERE}:${REPLAY_LINE.NOT_A_ROOT}: SOURCE_FORBIDDEN unit ${ref.unitId} generation ${ref.generation} is no sealed descendant of a root the barrier waits for`);
+    const receipt=await operationReceipt(tx,options.contract,originalUnitUid,ref.operationKey,context);
+    if(receipt===undefined)throw new Error(`${WHERE}:${REPLAY_LINE.NO_RECEIPT}: TARGET_MISSING receipt ${ref.operationKey} of ${ref.unitId}`);
+    // A replay that already stands answers its own receipt: the attempt above is the authority, nothing is resolved
+    // for it, and the group is not written again.
+    const replayKey=`replay/${receipt.uid}/${ref.groupKey}`;
+    const standing=await operationReceipt(tx,options.contract,unitUid,replayKey,context);
+    if(standing!==undefined){
+      const result=standing.result===undefined?undefined:JSON.parse(standing.result) as import('../fill/stage.js').ReplayDeferredResult;
+      return {status:'existing' as const,written:result===undefined?0:result.written};
+    }
+    const recorded=JSON.parse(receipt.canonicalRequest) as OperationReceiptRequest;
+    const groups=(recorded.request as {groups?:readonly DeferredGroupRecord[]}).groups??[];
+    const group=groups.find(one=>one.key===ref.groupKey);
+    if(group===undefined)throw new Error(`${WHERE}:${REPLAY_LINE.NO_GROUP}: TARGET_MISSING group ${ref.groupKey} of receipt ${ref.operationKey}`);
+    const answers=receipt.result===undefined?undefined:JSON.parse(receipt.result) as {groups?:readonly DeferredGroupAnswer[]};
+    if(answers?.groups?.find(one=>one.key===ref.groupKey)?.status!=='deferred')throw new Error(`${WHERE}:${REPLAY_LINE.NOT_DEFERRED}: SOURCE_FORBIDDEN group ${ref.groupKey} of receipt ${ref.operationKey} is not recorded deferred`);
+    // Everything the reference can be refused for has been answered: only now is the producer's grant re-derived, in
+    // this transaction and never in one of its own, so a call that writes nothing leaves the graph as it found it.
+    const capability=await options.capability(tx);
+    const principal=(await tx.query<{kind:string}>(`SELECT k.name AS kind FROM node n JOIN entity k ON k.id=n.entity_id WHERE n.uid=$1::uuid`,[capability.principalUid])).rows[0];
+    if(!principal)throw new Error(`${WHERE}:${REPLAY_LINE.NO_PRINCIPAL}: TARGET_MISSING principal ${capability.principalUid}`);
+    const operationUid=newUid();
+    const producerGrant={...capability,operationUid,unitUid};
+    await checkPreconditions(tx,{owner:options.owner,queue:options.queue,job:options.job,contract:options.contract,capability,runUid,unitUid,context},group.preconditions??[],context);
+    await bootstrapWriteIdentity(tx,'system.operation',operationUid,capability.productUid,context);
+    bindWriteCapability(tx,trusted(capability,operationUid,unitUid));
+    await publishGraphDrafts(tx,options.contract,{vertices:[
+      {kind:'system.operation',uid:operationUid,key:{},values:{},producer:capability.sourceUid,producerVersion:capability.contractVersion??'system'},
+    ],removals:[],edges:[{kind:'system.operation-unit',from:{kind:'system.operation',uid:operationUid,key:{}},to:{kind:'system.unit',uid:unitUid,key:{}},producer:capability.sourceUid,producerVersion:capability.contractVersion??'system'},{kind:'system.operation-author',from:{kind:'system.operation',uid:operationUid,key:{}},to:{kind:principal.kind,uid:capability.principalUid,key:{}},producer:capability.sourceUid,producerVersion:capability.contractVersion??'system'}]},context);
+    // The recorded body runs under the producer's own grant: the host's bookkeeping rights are not lent to it, so a
+    // receipt that named `committed_operations` or any other host property is refused by the writer itself.
+    bindWriteCapability(tx,producerGrant);
+    const written=await publishGraphDrafts(tx,options.contract,group.operation,context);
+    bindWriteCapability(tx,trusted(producerGrant,operationUid,unitUid));
+    const canonical=canonicalJson({replay:ref});
+    const digest=canonicalJsonDigest({canonical});
+    const committed=(await selectedFieldBatch(tx,[{kind:'system.unit',id:String(barrierNode),properties:['committed_operations']}],context))[0]!;
+    await publishGraphDrafts(tx,options.contract,{vertices:[
+      {kind:'system.operation',uid:operationUid,key:{},values:{key:replayKey,canonical_request:canonical,digest,result:canonicalJson({status:'applied',written})},producer:capability.sourceUid,producerVersion:capability.contractVersion??'system'},
+      {kind:'system.unit',uid:unitUid,key:{},values:{committed_operations:Number(committed.committed_operations??0)+1,last_progress:replayKey},producer:capability.sourceUid,producerVersion:capability.contractVersion??'system'},
+    ],removals:[]},context);
+    await reconcileDisputes(tx,options.contract);
+    await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
+    if(!await options.queue.fence(options.job,tx))throw new AttemptStaleError(`${WHERE}:${REPLAY_LINE.FENCE}: ATTEMPT_STALE replay publication`);
+    return {status:'applied' as const,written};
+  }));
+}
+/**
+ * The root a replayed unit's generation stands under, walking the SEALED join links upward: the unit itself
+ * where it is a root, its published and clean joined parent where it is a split child, and so on until a root
+ * the barrier waits for answers (decision 0027, the stage barrier). Every intermediate joined generation must
+ * be published, complete and clean in the same run — an unfinished or unsealed join confirms nothing — and a
+ * walk that visits a generation twice stops instead of looping.
+ */
+async function sealedRootOf(tx:OuterTransaction,options:{readonly stage:string;readonly unitId:string;readonly generation:number;readonly roots:readonly string[];readonly runId:string;readonly context:number}):Promise<string|undefined>{
+  const roots=new Set(options.roots.map(root=>`${options.stage}/${root}`));
+  let unitId=options.unitId,generation=options.generation;
+  const visited=new Set<string>();
+  for(;;){
+    if(roots.has(unitId))return unitId;
+    const seen=`${unitId}\u0000${generation}`;
+    if(visited.has(seen))return undefined;
+    visited.add(seen);
+    const parents=await readSealedParentsIn(tx,unitId,generation);
+    if(parents.length!==1)return undefined;
+    const parent=parents[0]!;
+    const record=await readUnitGenerationIn(tx,parent.unitId,parent.generation);
+    if(record===null||record.state!=='published'||record.runId!==options.runId)return undefined;
+    if(!producerClean({outcome:record.outcome??'failed',...(record.end===undefined?{}:{end:record.end}),...(record.problems===undefined?{}:{problems:record.problems})}))return undefined;
+    unitId=parent.unitId; generation=parent.generation;
+  }
+}
+/** The lines the replay seam's refusals name, kept in one place so a reader can open each of them. */
+const REPLAY_LINE={STALE:200,NOT_WRITABLE:201,NO_STAGE:202,ATTEMPT:203,ORIGINAL_MISSING:204,FOREIGN_RUN:205,GENERATION:206,UNPUBLISHED:207,UNSUCCESSFUL:208,NOT_A_ROOT:209,NO_RECEIPT:210,NO_GROUP:211,NOT_DEFERRED:212,NO_PRINCIPAL:213,FENCE:214} as const;
