@@ -518,6 +518,9 @@
     "test/fill-role-service.test.ts": 146444,
     "test/graph-mentions-hints.test.ts": 7993,
     "test/plugin-release-upgrade.test.ts": 9427,
-    "test/product-catalogue-code-boundary.test.ts": 432630
+    "test/product-catalogue-code-boundary.test.ts": 432630,
+    "test/assertion-active-subjects.test.ts": 13729,
+    "test/bounded-read.test.ts": 11924,
+    "test/repository-facts-batch.test.ts": 22835
   }
 }

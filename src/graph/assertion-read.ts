@@ -329,3 +329,50 @@ export function activeExistenceSql(sort: 'vertex' | 'edge', alias: string, kinds
   SELECT 1 FROM (SELECT DISTINCT ON (language) * FROM streams WHERE operation='assert'
     ORDER BY language,(uid=ANY(ARRAY[${(options.resolvedAssertionIds ?? []).map(quote).join(',')}]::uuid[])) DESC,valid_from DESC,recorded_sequence DESC,uid::text COLLATE "C" DESC) selected WHERE value=TRUE))`;
 }
+
+/**
+ * The same active subjects `activeExistenceSql` finds, as one set (decision 0039, item 25): the picks are computed once
+ * for every subject instead of once per candidate row, which is what a count or a membership test over a whole kind
+ * reads. The selection keeps item 25's order — pinned base, nearest source layer, recorded and valid time, the language
+ * tie-break, and the resolved assertion first — so a subject is in the set exactly when `activeExistenceSql` would say
+ * the same thing for it. Rows are `subject_id`, a node id for vertices and an edge id for edges.
+ */
+export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly string[], options: { readonly validAt: string; readonly recordedAt: string; readonly contexts: readonly number[]; readonly contextRecordedThrough?: Readonly<Record<number, string | null>>; readonly resolvedAssertionIds?: readonly string[]; readonly projectMergedSubjects?: boolean; readonly structuralSubjects?: boolean }, structural: readonly string[] = []): string {
+  const quote = (value: string): string => "'" + value.replaceAll("'", "''") + "'";
+  if (!Number.isFinite(Date.parse(options.validAt)) || !Number.isFinite(Date.parse(options.recordedAt)) || options.contexts.length === 0 || options.contexts.some((id) => !Number.isSafeInteger(id)) || Object.entries(options.contextRecordedThrough ?? {}).some(([id, cutoff]) => !Number.isSafeInteger(Number(id)) || (cutoff !== null && (BigInt(cutoff) < 0n || BigInt(cutoff).toString() !== cutoff)))) throw new Error(`${import.meta.path}:96: invalid temporal selector`);
+  const contexts = `ARRAY[${options.contexts.join(',')}]::bigint[]`;
+  const sequenceFence = (alias: string): string => Object.entries(options.contextRecordedThrough ?? {}).filter(([, cutoff]) => cutoff !== null).map(([id, cutoff]) => `(${alias}.context_id<>${Number(id)} OR ${alias}.recorded_sequence<=${BigInt(cutoff!)})`).join(' AND ') || 'TRUE';
+  const values = kinds.filter((kind) => !structural.includes(kind)).map((kind) => `SELECT v.assertion_id,v.value FROM "${assertionValueTableName(kind, sort, '$exists')}" v`);
+  // A structural assertion header is its own subject: its lineage is attached to the immutable header, not asserted.
+  // The headers are the assertion table itself, so the rule reads them once instead of asking the question per vertex.
+  // A caller whose kinds are never `system.assertion` says so, and its answer skips the headers (this is the only
+  // difference the switch makes: every other row is the same one the correlated test selects).
+  const structuralKinds = structural.filter((kind) => kinds.includes(kind));
+  const structuralSet = sort === 'vertex'
+    ? options.structuralSubjects === false ? '' : `SELECT header.assertion_id AS subject_id FROM assertion header JOIN node header_node ON header_node.id=header.assertion_id WHERE header_node.entity_id=(SELECT id FROM entity WHERE name='system.assertion') AND header.context_id=ANY(${contexts}) AND header.recorded_at<=${quote(options.recordedAt)}::timestamptz AND ${sequenceFence('header')} AND header.valid_from<=${quote(options.validAt)}::timestamptz AND (header.valid_to IS NULL OR header.valid_to>${quote(options.validAt)}::timestamptz)`
+    : structuralKinds.length === 0 ? '' : `SELECT e.id AS subject_id FROM edge e WHERE e.entity_id IN (SELECT id FROM entity WHERE name IN (${structuralKinds.map(quote).join(',')}))`;
+  if (values.length === 0) return structuralSet;
+  // The set answers the subjects of the kinds it names: an assertion's kind is its subject's kind, so rows of other
+  // kinds are filtered here instead of being joined and thrown away later.
+  const kindFilter = `ANY(ARRAY[${kinds.map(quote).join(',')}]::text[])`;
+  const attachment = sort === 'vertex'
+    ? `JOIN assertion_vertex_subject av ON av.assertion_id=a.assertion_id JOIN edge subject ON subject.id=av.subject_edge_id JOIN node subject_node ON subject_node.id=subject.to_node JOIN entity subject_kind ON subject_kind.id=subject_node.entity_id AND subject_kind.name=${kindFilter}`
+    : `JOIN assertion_edge_subject av ON av.assertion_id=a.assertion_id JOIN edge subject_edge ON subject_edge.id=av.edge_id JOIN entity subject_kind ON subject_kind.id=subject_edge.entity_id AND subject_kind.name=${kindFilter}`;
+  const originalSubject = sort === 'vertex' ? 'subject.to_node' : 'av.edge_id';
+  // A merged read names the subject the assertion is read at; the streams stay partitioned by the original subject.
+  const subject = sort === 'vertex' && options.projectMergedSubjects
+    ? `graph_assertion_target(original_subject,assertion_id,${options.contexts[0]},${quote(options.validAt)}::timestamptz,${quote(options.recordedAt)}::timestamptz)` : 'original_subject';
+  const asserted = `WITH values AS MATERIALIZED (${values.join(' UNION ALL ')}), eligible AS (
+    SELECT a.assertion_id,a.language,a.operation,a.valid_from,a.valid_to,a.recorded_sequence,an.uid,v.value,s.to_node AS source,${originalSubject} AS original_subject,array_position(${contexts},a.context_id) AS layer
+    FROM assertion a JOIN node an ON an.id=a.assertion_id ${attachment}
+    LEFT JOIN values v ON v.assertion_id=a.assertion_id
+    JOIN edge s ON s.from_node=a.assertion_id JOIN entity sk ON sk.id=s.entity_id AND sk.name='system.assertion-source'
+    WHERE a.property='$exists' AND a.context_id=ANY(${contexts}) AND a.recorded_at<=${quote(options.recordedAt)}::timestamptz AND ${sequenceFence('a')}
+  ), layers AS (SELECT eligible.*,min(layer) OVER (PARTITION BY original_subject,source) AS nearest FROM eligible),
+  streams AS (SELECT DISTINCT ON (original_subject,source) * FROM layers WHERE layer=nearest AND valid_from<=${quote(options.validAt)}::timestamptz AND (valid_to IS NULL OR valid_to>${quote(options.validAt)}::timestamptz) ORDER BY original_subject,source,recorded_sequence DESC),
+  drawn AS (SELECT streams.*,${subject} AS subject_node FROM streams),
+  selected AS (SELECT DISTINCT ON (subject_node,language) * FROM drawn WHERE operation='assert'
+    ORDER BY subject_node,language,(uid=ANY(ARRAY[${(options.resolvedAssertionIds ?? []).map(quote).join(',')}]::uuid[])) DESC,valid_from DESC,recorded_sequence DESC,uid::text COLLATE "C" DESC)
+  SELECT DISTINCT subject_node AS subject_id FROM selected WHERE value=TRUE`;
+  return structuralSet === '' ? asserted : `(${asserted}) UNION (${structuralSet})`;
+}

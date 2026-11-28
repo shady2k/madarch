@@ -19,7 +19,7 @@ import { z } from 'zod';
 import { fits, GraphRefusal } from './validation.js';
 import type { OuterTransaction } from '../adapters/database-owner.js';
 import { entityKindNames, assertionValueTableName, type FieldType } from '../graph/contract.js';
-import { activeExistenceSql, assertionRevision, loadAssertions, loadAssertionsBatch, type StoredAssertion } from './assertion-read.js';
+import { activeExistenceSql, activeSubjectsSql, assertionRevision, loadAssertions, loadAssertionsBatch, type StoredAssertion } from './assertion-read.js';
 import { listDisputeSlots, loadResolutionAssertion, type DisputeSlot } from './dispute-read.js';
 import { contextLayers } from './context.js';
 import { evidenceSupportRoles } from './evidence-support.js';
@@ -275,6 +275,8 @@ export class ReadContext {
   private linkFlush: Promise<void> | undefined;
 
   private catalogueRead: { byName: Map<string, CatalogueValue>; byId: Map<string, CatalogueValue> } | undefined;
+  /** The pending catalogue read: the frame's roots ask for it together, and it is answered once. */
+  private cataloguePending: Promise<{ byName: Map<string, CatalogueValue>; byId: Map<string, CatalogueValue> }> | undefined;
 
   constructor(
     private readonly tx: OuterTransaction,
@@ -554,6 +556,20 @@ export class ReadContext {
     const structural = contract.edge.filter((kind) => kind.capability === 'system').map((kind) => kind.name);
     const names = contract[sort].map((kind) => kind.name).filter((name) => kinds === undefined || kinds.has(name));
     return (sort==='vertex'&&this.hasMerges?`${this.canonicalNode(alias+'.id')}=${alias}.id AND `:'')+activeExistenceSql(sort, alias, names, { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, resolvedAssertionIds: this.resolutionAssertionIds, projectMergedSubjects: this.hasMerges }, sort === 'edge' ? structural : []);
+  }
+  /**
+   * The same active subjects as one set (decision 0039, item 25): a whole kind's membership is decided in one pass
+   * instead of a correlated existence test for every candidate row. A reader joins it on the subject's id.
+   */
+  private activeSet(sort: 'vertex' | 'edge', kinds?: ReadonlySet<string>, structuralSubjects = kinds === undefined || kinds.has('system.assertion')): string {
+    const contract = withAssertionContract(withManifestContract(graphContractOf(this.manifest)));
+    const structural = contract.edge.filter((kind) => kind.capability === 'system').map((kind) => kind.name);
+    const names = contract[sort].map((kind) => kind.name).filter((name) => kinds === undefined || kinds.has(name));
+    return activeSubjectsSql(sort, names, { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, resolvedAssertionIds: this.resolutionAssertionIds, projectMergedSubjects: this.hasMerges, structuralSubjects }, sort === 'edge' ? structural : []);
+  }
+  /** A merged read answers only the entities that are their own canonical target, exactly as `active` states it. */
+  private canonicalAlias(alias: string): string {
+    return this.hasMerges ? ` AND ${this.canonicalNode(alias+'.id')}=${alias}.id` : '';
   }
 
   private selection(rows: readonly StoredAssertion[]) {
@@ -1570,9 +1586,10 @@ export class ReadContext {
     const sql = new Sql();
     const kinds = sql.param(names, '::text[]');
     const found = await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
-      const statementSql = `SELECT en.name AS kind, count(*)::int AS n
-        FROM node n JOIN entity en ON en.id = n.entity_id
-        WHERE ${this.active('vertex', 'n')} AND en.name = ANY(${kinds})
+      const statementSql = `WITH active AS (${this.activeSet('vertex', new Set(names))})
+        SELECT en.name AS kind, count(*)::int AS n
+        FROM node n JOIN entity en ON en.id = n.entity_id JOIN active ON active.subject_id = n.id
+        WHERE en.name = ANY(${kinds})${this.canonicalAlias('n')}
         GROUP BY en.name`;
       span.setAttribute('db.sql.bytes', Buffer.byteLength(statementSql));
       const answer = await this.tx.query<Record<string, unknown>>(statementSql, sql.params);
@@ -1860,14 +1877,21 @@ export class ReadContext {
   }
 
   private async catalogueData(): Promise<{ byName: Map<string, CatalogueValue>; byId: Map<string, CatalogueValue> }> {
+    if (this.catalogueRead !== undefined) return this.catalogueRead;
+    this.cataloguePending ??= this.readCatalogue();
+    return await this.cataloguePending;
+  }
+
+  private async readCatalogue(): Promise<{ byName: Map<string, CatalogueValue>; byId: Map<string, CatalogueValue> }> {
     return await withSpan('graph.catalogue.read', {}, async () => {
       if (this.catalogueRead !== undefined) return this.catalogueRead;
       const byName = new Map<string, CatalogueValue>();
       const byId = new Map<string, CatalogueValue>();
       const declarations = async (kind: string) => {
         const identities = await this.tx.query<Record<string, unknown>>(
-          `SELECT n.id::text AS node_id, n.uid::text AS uid, n.key->>'name' AS name
-           FROM node n JOIN entity e ON e.id=n.entity_id WHERE e.name=$1 AND ${this.active('vertex', 'n')}`, [kind]);
+          `WITH active AS (${this.activeSet('vertex', new Set([kind]))})
+           SELECT n.id::text AS node_id, n.uid::text AS uid, n.key->>'name' AS name
+           FROM node n JOIN entity e ON e.id=n.entity_id JOIN active ON active.subject_id=n.id WHERE e.name=$1${this.canonicalAlias('n')}`, [kind]);
         const assertions = await loadAssertions(this.tx, 'vertex', kind, ['declaration'], identities.rows.map((row) => Number(row['node_id'])), { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, projectMergedSubjects: this.hasMerges, resolvedAssertionIds: this.resolutionAssertionIds });
         return { rows: identities.rows.map((row): Record<string, unknown> => {
           const value = this.selection(assertions.filter((one) => one.subjectId === Number(row['node_id']))).selected?.value;
@@ -1877,11 +1901,15 @@ export class ReadContext {
       const kinds = await declarations('manifest.kind');
       const fieldRows = await declarations('manifest.field');
       const dependencies = await this.tx.query<Record<string, unknown>>(
-        `SELECT DISTINCT dependent.key->>'name' AS dependent, prerequisite.key->>'name' AS prerequisite
+        // A dependency edge is one kind whose two ends are the same kind, so the sets stay inside those kinds.
+        `WITH vertex_active AS (${this.activeSet('vertex', new Set(['manifest.kind']))}), edge_active AS (${this.activeSet('edge', new Set([MANIFEST_DEPENDS_ON]))})
+         SELECT DISTINCT dependent.key->>'name' AS dependent, prerequisite.key->>'name' AS prerequisite
          FROM ${this.effectiveEdges()} e JOIN entity en ON en.id = e.entity_id AND en.name = '${MANIFEST_DEPENDS_ON}'
-         JOIN node dependent ON dependent.id = e.from_node AND ${this.active('vertex', 'dependent')}
-         JOIN node prerequisite ON prerequisite.id = e.to_node AND ${this.active('edge', 'e')} AND ${this.active('vertex', 'prerequisite')}
-         WHERE ${this.active('edge', 'e')}
+         JOIN vertex_active da ON da.subject_id = e.from_node
+         JOIN node dependent ON dependent.id = e.from_node
+         JOIN vertex_active pa ON pa.subject_id = e.to_node
+         JOIN node prerequisite ON prerequisite.id = e.to_node
+         JOIN edge_active ea ON ea.subject_id = e.id
          ORDER BY dependent, prerequisite`,
       );
       const fieldsByKind = new Map<string, CatalogueFieldValue[]>();
