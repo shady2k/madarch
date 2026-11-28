@@ -10328,6 +10328,12 @@ type KindSystemUnit implements Entity {
   reasonAssertions: [Assertion!]!
   producerVersion: String
   producerVersionAssertions: [Assertion!]!
+  endState: String
+  endStateAssertions: [Assertion!]!
+  problems: Int
+  problemsAssertions: [Assertion!]!
+  confirmedRoots: String
+  confirmedRootsAssertions: [Assertion!]!
   scope: String
   scopeAssertions: [Assertion!]!
   state: String
@@ -22690,6 +22696,34 @@ input KindSystemUnitCommittedOperationsFilter {
   _is_null: Boolean
 }
 
+input KindSystemUnitConfirmedRootsFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindSystemUnitEndStateFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
 input KindSystemUnitFenceFilter {
   _eq: Int
   _neq: Int
@@ -22837,6 +22871,18 @@ input KindSystemUnitPlannedAtFilter {
   _lte: BigInt
   _gt: BigInt
   _gte: BigInt
+  _is_null: Boolean
+}
+
+input KindSystemUnitProblemsFilter {
+  _eq: Int
+  _neq: Int
+  _in: [Int!]
+  _nin: [Int!]
+  _lt: Int
+  _lte: Int
+  _gt: Int
+  _gte: Int
   _is_null: Boolean
 }
 
@@ -23091,6 +23137,9 @@ input KindSystemUnitWhere {
   produced: KindSystemUnitProducedFilter
   reason: KindSystemUnitReasonFilter
   producerVersion: KindSystemUnitProducerVersionFilter
+  endState: KindSystemUnitEndStateFilter
+  problems: KindSystemUnitProblemsFilter
+  confirmedRoots: KindSystemUnitConfirmedRootsFilter
   scope: KindSystemUnitScopeFilter
   state: KindSystemUnitStateFilter
   committedOperations: KindSystemUnitCommittedOperationsFilter
@@ -25172,6 +25221,9 @@ enum KindSystemUnitOrderField {
   produced
   reason
   producerVersion
+  endState
+  problems
+  confirmedRoots
   scope
   state
   committedOperations

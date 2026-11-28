@@ -67,5 +67,3 @@ export async function barrierWorld(stage: FillStage, inputs: { value: string } =
   });
   return { orchestrator, close: async () => { stopHeartbeat(orchestrator); await queue.stop(); await owner.close(); } };
 }
-
-

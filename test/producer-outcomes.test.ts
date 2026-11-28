@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { producerClean, producerSucceeded } from '../src/fill/producer-outcomes.js';
 import { readProducerOutcomes, readProducerOutcomesIn } from '../src/graph/producer-outcomes.js';
+import { pluginPartitionOutcome } from '../src/graph/plugin-turns.js';
 import { EMPTY_CONTRACT } from '../src/graph/contract.js';
 import { ensureVertex, publishGraphDrafts, writeAssertion } from '../src/graph/write.js';
 import { newUid } from '../src/graph/uid.js';
@@ -24,6 +25,47 @@ describe('observable producer completion', () => {
     expect(producerClean({ outcome: 'inapplicable', end: 'inapplicable', problems: 0 })).toBe(true);
     // A deterministic stage of the run states no terminal decoration, so its success stands as a clean one.
     expect(producerClean({ outcome: 'completed' })).toBe(true);
+  });
+
+  test('a partitioned join carries its parts\' terminal state and problems into the joined completion', async () => {
+    // A partitioned producer splits into one child per key and joins them (ALX-2106). The children publish what they
+    // read, and a child whose turn ended partially is still published — so the join itself must carry the partial answer
+    // and the places left unread, or the joined parent would look like a clean completion to a finalizer.
+    const owner = await createTestDatabaseOwner();
+    try {
+      await owner.transaction('write', async tx => {
+        await bindTestWriteCapability(tx, EMPTY_CONTRACT);
+        const run = await ensureVertex(tx, EMPTY_CONTRACT, { kind: 'system.run', key: {}, uid: newUid() });
+        for (const [property, value] of Object.entries({ $exists: true, run_name: 'join-run' })) {
+          await writeAssertion(tx, EMPTY_CONTRACT, { sort: 'vertex', kind: 'system.run', subjectId: run.nodeId, property, operation: 'assert', value });
+        }
+        for (const [unitId, generation, completion] of [
+          ['parts/a', 1, { outcome: 'completed', end_state: 'partial', problems: 2 }],
+          ['parts/b', 1, { outcome: 'completed', end_state: 'complete', problems: 3 }],
+          ['parts/c', 1, { outcome: 'completed', end_state: 'complete', problems: 0 }],
+        ] as const) {
+          const subject = await ensureVertex(tx, EMPTY_CONTRACT, { kind: 'system.unit', key: {}, uid: newUid() });
+          for (const [property, value] of Object.entries({ $exists: true, unit_name: unitId, generation, state: 'published', producer: 'parts', produced_kind: 'Item', produced: 1, ...completion })) {
+            await writeAssertion(tx, EMPTY_CONTRACT, { sort: 'vertex', kind: 'system.unit', subjectId: subject.nodeId, property, operation: 'assert', value });
+          }
+          await publishGraphDrafts(tx, EMPTY_CONTRACT, { vertices: [], removals: [], edges: [{
+            kind: 'system.unit-run', from: { kind: 'system.unit', key: {}, uid: subject.uid },
+            to: { kind: 'system.run', key: {}, uid: run.uid }, producer: 'fixture', producerVersion: '1',
+          }] });
+        }
+      });
+      const partial = await pluginPartitionOutcome(owner, [{ runId: 'join-run', unitId: 'parts/a', generation: 1 }, { runId: 'join-run', unitId: 'parts/b', generation: 1 }]);
+      expect(partial).toEqual({ complete: true, produced: 0, end: 'partial', problems: 5 });
+      // The joined parent published its facts, so its dependants run; a finalizer and a deferred replay refuse it.
+      expect(producerSucceeded('completed')).toBe(true);
+      expect(producerClean({ outcome: 'completed', end: partial.end, problems: partial.problems })).toBe(false);
+      // A join whose parts all answered completely and read every place is the clean completion it reports.
+      const clean = await pluginPartitionOutcome(owner, [{ runId: 'join-run', unitId: 'parts/c', generation: 1 }]);
+      expect(clean).toEqual({ complete: true, produced: 0, end: 'complete', problems: 0 });
+      expect(producerClean({ outcome: 'completed', end: clean.end, problems: clean.problems })).toBe(true);
+    } finally {
+      await owner.close();
+    }
   });
 
   test('reads graph-only outcomes with scalar identity and run-edge filters, optional metadata and code-point ordering', async () => {

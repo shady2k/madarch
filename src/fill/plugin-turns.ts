@@ -895,7 +895,10 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
         const partitions = context.sealedChildren.map((child) => ({ runId: context.runId!, unitId: child.unitId, generation: child.generation }));
         const outcome = await pluginPartitionOutcome(wiring.owner, partitions);
         if (!outcome.complete) throw new Error(`partitioned output ${unit.id} did not complete; earlier graph opinions remain unchanged`);
-        context.completeOutcome?.({ plugin: selected.plugin.id, kind: selected.kind.name, producerVersion: selected.lock.version, outcome: outcome.produced === 0 ? 'empty' : 'completed', produced: outcome.produced, end: 'complete', problems: 0 });
+        // The joined parent carries what its parts reported: a part that ended partially, or left places unread, leaves
+        // the joined completion with that same terminal state and problem count. Its facts are published and the run goes
+        // on, while the barrier and a deferred replay read the decorations and refuse the answer (ALX-2106).
+        context.completeOutcome?.({ plugin: selected.plugin.id, kind: selected.kind.name, producerVersion: selected.lock.version, outcome: outcome.produced === 0 ? 'empty' : 'completed', produced: outcome.produced, end: outcome.end, problems: outcome.problems });
         return { outcome: 'draft' };
       }
       if (childScope !== undefined && 'partitions' in childScope) return { outcome: 'split', children: partitionChildren(unit.id, context.runId, childScope.partitions) };

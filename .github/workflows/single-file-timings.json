@@ -349,7 +349,7 @@
     "test/producer-facts-identities.test.ts": 12130,
     "test/producer-facts.test.ts": 5841,
     "test/producer-lifecycle.test.ts": 29288,
-    "test/producer-outcomes.test.ts": 4058,
+    "test/producer-outcomes.test.ts": 4883,
     "test/producer-read.test.ts": 5082,
     "test/product-cli-script.test.ts": 573100,
     "test/product-cli.test.ts": 549000,

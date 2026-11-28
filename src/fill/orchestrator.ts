@@ -1345,7 +1345,10 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
           const cached = state === 'published' ? publishedOutcomes.get(outcomeKey(dependencyId, generation)) : undefined;
           const latest = cached ?? (state === 'published'
             ? (await readProducerOutcomesIn(executor, { unitId: dependencyId, generation })).at(-1) : undefined);
-          if (['failed', 'blocked', 'cancelled'].includes(state ?? '') || (state === 'published' && unit.stageId === 'plugin-turns' && (latest === undefined || !producerClean(latest)))) {
+          // The ordinary dependency answers an outcome: a partial turn that published its facts is a `completed` one, and
+          // its dependants run (owner's rule, 2026-11-15). Only the finalizing barrier and a deferred replay read the
+          // completion's terminal state, where a partial answer is not enough.
+          if (['failed', 'blocked', 'cancelled'].includes(state ?? '') || (state === 'published' && unit.stageId === 'plugin-turns' && (latest === undefined || !producerSucceeded(latest.outcome)))) {
             // Planned units cannot block directly: admit without enqueueing, then take the ordinary block step.
             const admitted = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'admit', at, generation: unit.generation } });
             if (!admitted.ok) return { admitted: false as const, why: 'refused' as const, refusal: admitted.refusal };
@@ -1519,9 +1522,11 @@ async function childOutcomes(orchestrator: FillOrchestrator, unit: UnitRecord): 
       continue;
     }
     const published = record.state === 'published';
-    // A published child whose completion is partial or carries problems is no clean child: it settles through the run's
-    // own policy for a failed child instead of joining a split whose answer is known to be incomplete.
-    const failed = record.state === 'failed' || record.state === 'cancelled' || record.state === 'stale' || (published && !completionClean(record));
+    // A published child settles as published, whatever its completion's terminal state says: a join answers for the
+    // children that published, and a partial one is still a published answer the run's policy accepts. A partitioned
+    // plugin join is where a partial child is read strictly — `pluginPartitionOutcome` carries it into the joined
+    // parent's own completion, which the barrier and a deferred replay then refuse.
+    const failed = record.state === 'failed' || record.state === 'cancelled' || record.state === 'stale';
     const plan = await readUnitPlan(orchestrator.database, child.unitId, child.generation);
     const fresh = published && plan !== null ? await readsFresh(orchestrator, record, plan) : false;
     outcomes.push({ unitId: child.unitId, generation: child.generation, published, fresh, failed });
@@ -1554,7 +1559,7 @@ async function settleJoin(
       const record = await readUnitGenerationIn(tx, child.unitId, child.generation);
       const checked = prepared.find(answer => answer.unitId === child.unitId && answer.generation === child.generation);
       const published = record?.state === 'published';
-      const failed = record === null || record.state === 'failed' || record.state === 'cancelled' || record.state === 'stale' || (published && !completionClean(record));
+      const failed = record === null || record.state === 'failed' || record.state === 'cancelled' || record.state === 'stale';
       children.push({ unitId: child.unitId, generation: child.generation, published, failed, fresh: published && checked?.published === true && checked.fresh });
     }
     if (children.length === 0) return null;
