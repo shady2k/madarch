@@ -130,7 +130,7 @@
     "test/fill-snapshot.test.ts": 9800,
     "test/fill-state-identity-cache.test.ts": 11283,
     "test/fill-state-publication-batch.test.ts": 17422,
-    "test/fill-state-store.test.ts": 3369,
+    "test/fill-state-store.test.ts": 14718,
     "test/fill-state-subject-fixes.test.ts": 6337,
     "test/fill-state-subject-reads.test.ts": 7738,
     "test/fill-state-unit-batch.test.ts": 12067,

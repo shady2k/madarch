@@ -875,10 +875,38 @@ async function planStageUnitsSpanned(
               reused.push(unitId);
               continue;
             }
-            const invalidated = await advanceUnitWithProgress(orchestrator, { unitId, event: { type: 'invalidate', at, replacement: answer.generation + 1, cause: `the run ${run.runId} plans this unit against a cache key that moved: ${verdict.cause}` } }, { runId: run.runId, at, stage: stageId, unitId, generation: answer.generation, kind: 'unit-stale', summary: `${unitId} went stale (${verdict.cause}); generation ${answer.generation + 1} replaces it` });
-            if (!invalidated.ok) {
-              return { stageId, units, reused, foundNothing, refusal: { code: invalidated.refusal.code, reason: `fill-orchestrator: unit "${unitId}" could not be invalidated for run "${run.runId}": ${invalidated.refusal.reason}` } };
+            // The invalidation that marks the publication stale, the generation that replaces it and the plan row that
+            // records it are one write: the run that does it is re-read by both steps inside this transaction, so a
+            // cancellation that lands while this planning read the cache key leaves no stale generation without its
+            // replacement and no replacement under a run that ended (ALX-2098, madarch-47vw.10).
+            let staleEvent: FillProgressEvent | undefined;
+            let generationEvent: FillProgressEvent | undefined;
+            const renewal = await writeOrchestration(database, async tx => {
+              await lockFillScope(tx, run.runId);
+              const current = await readUnitIn(tx, unitId);
+              if (current === null || current.generation !== answer.generation || current.state !== answer.state || current.inputsDigest !== answer.inputsDigest) raise(`unit "${unitId}" changed while the replacement of generation ${String(answer.generation)} was prepared`);
+              const invalidated = await advanceUnitIn(tx, { unitId, actingRunId: run.runId, event: { type: 'invalidate', at, replacement: answer.generation + 1, cause: `the run ${run.runId} plans this unit against a cache key that moved: ${verdict.cause}` } });
+              if (!invalidated.ok) return { outcome: 'invalidated' as const, step: invalidated };
+              staleEvent = await appendProgressIn(tx, { runId: run.runId, at, stage: stageId, unitId, generation: answer.generation, kind: 'unit-stale', summary: `${unitId} went stale (${verdict.cause}); generation ${answer.generation + 1} replaces it` });
+              const replaced = await replaceStaleGenerationIn(tx, { unitId, runId: run.runId, inputsDigest: digest, retries: orchestrator.limits.retries, at });
+              if (!replaced.ok) return { outcome: 'replaced' as const, step: replaced };
+              await recordUnitPlanIn(tx, {
+                unitId, generation: replaced.record.generation, runId: run.runId, stageId, stageUnitId: scope.id,
+                scope: scope.scope, stagePosition, planPosition, at, cacheVersions: stageCacheVersions(stage),
+              });
+              generationEvent = await appendProgressIn(tx, { runId: run.runId, at, stage: stageId, unitId, generation: replaced.record.generation, kind: 'unit-planned', summary: `planned ${unitId} (${scope.scope}) as generation ${replaced.record.generation}, replacing the stale generation ${answer.generation} this unit stood on` });
+              return { outcome: 'planned' as const, step: replaced };
+            });
+            if (renewal.outcome === 'invalidated') {
+              return { stageId, units, reused, foundNothing, refusal: { code: renewal.step.refusal.code, reason: `fill-orchestrator: unit "${unitId}" could not be invalidated for run "${run.runId}": ${renewal.step.refusal.reason}` } };
             }
+            if (renewal.outcome === 'replaced') {
+              return { stageId, units, reused, foundNothing, refusal: { code: renewal.step.refusal.code, reason: `fill-orchestrator: unit "${unitId}" could not be replaced for run "${run.runId}": ${renewal.step.refusal.reason}` } };
+            }
+            if (staleEvent !== undefined) await orchestrator.sink?.(staleEvent);
+            if (generationEvent !== undefined) await orchestrator.sink?.(generationEvent);
+            units.push({ unitId, stageId, stageUnitId: scope.id, scope: scope.scope, generation: renewal.step.record.generation, stagePosition, planPosition, state: renewal.step.record.state, created: true });
+            continue;
           }
           let generationEvent: FillProgressEvent | undefined;
           const replaced = await writeOrchestration(database, async tx => {
@@ -2857,7 +2885,7 @@ export async function invalidateStaleUnits(orchestrator: FillOrchestrator, optio
       await lockFillScope(tx, run.runId);
       const current = await readUnitIn(tx, unit.unitId);
       if (current?.generation !== unit.generation || current.state !== unit.state || current.inputsDigest !== unit.inputsDigest) return null;
-      const invalidated = await advanceUnitIn(tx, { unitId: unit.unitId, event: { type: 'invalidate', at, replacement: unit.generation + 1, cause } });
+      const invalidated = await advanceUnitIn(tx, { unitId: unit.unitId, actingRunId: run.runId, event: { type: 'invalidate', at, replacement: unit.generation + 1, cause } });
       if (!invalidated.ok) return invalidated;
       const replaced = await replaceStaleGenerationIn(tx, { unitId: unit.unitId, runId: run.runId, inputsDigest: digest, retries: orchestrator.limits.retries, at });
       if (!replaced.ok) raise(`generation ${unit.generation} of "${unit.unitId}" went stale yet its replacement ${unit.generation + 1} was refused: ${replaced.refusal.reason}`);
@@ -2981,6 +3009,7 @@ async function guardStage(orchestrator: FillOrchestrator, options: { readonly ru
   for (const unit of units) {
     const invalidated = await advanceUnitWithProgress(orchestrator, {
       unitId: unit.unitId,
+      actingRunId: options.runId,
       event: { type: 'invalidate', at, replacement: unit.generation + 1, cause: 'human-edit-wins: the stage was edited by a person' },
     }, { runId: options.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-stale', summary: `${unit.unitId} is stale: a person edited the stage, so the published generation is not overwritten` });
     if (!invalidated.ok) {

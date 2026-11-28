@@ -1,8 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { fileURLToPath } from 'node:url';
+import { Type } from 'typebox';
 import type { FillStateDatabase } from '../src/graph/fill-state.js';
 import { readProductFillState, readStoreStamp, hasSuccessfulFill, advanceChainIn, advanceRun, advanceUnitIn, readUnitIn, createRun, readRun, readUnit, readUnitGeneration, readUnitGraphUidIn, putFillVertexIn, replaceStaleGenerationIn } from '../src/graph/fill-state.js';
-import { writeOrchestration } from '../src/graph/fill-orchestration.js';
+import { createOrchestratorSchema, writeOrchestration } from '../src/graph/fill-orchestration.js';
+import { DEFAULT_ORCHESTRATOR_LIMITS, cancelRun, createOrchestrator, invalidateStaleUnits, planRun, schedulerPass, type FillOrchestrator, type HumanEditGuard } from '../src/fill/orchestrator.js';
+import { StageRegistry } from '../src/fill/registry.js';
+import { DEFAULT_STAGE_DEFAULTS, type FillStage } from '../src/fill/stage.js';
+import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
+import { fixtureOperations } from './fill-operation-fixture.js';
 import { createUnit } from './fill-unit-fixture.js';
 import type { RunEvidence } from '../src/fill/fsm.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
@@ -339,4 +345,453 @@ test('a malformed attempt cannot enter the typed graph state and the prior recor
     await putFillVertexIn(tx, 'system.unit', uid, { attempt: 'one' });
   })).rejects.toThrow();
   expect(await readUnit(database, unitId)).toEqual(before);
+});
+
+// ------------------------------------------------------------------------------------------------
+// A published generation outlives the run that published it (ALX-2098, madarch-47vw.10)
+// ------------------------------------------------------------------------------------------------
+
+/**
+ * A published generation is not an attempt of its run still in flight: it is the immutable record of what that run
+ * published, and the invalidate that marks it stale and links its replacement is its only outgoing transition. A run
+ * that published a unit and then ended `failed` or `cancelled` must not freeze every later fill on that unit, while a
+ * generation the run left live keeps taking nothing but the cancel the run's own end would send (madarch-47vw.10,
+ * decision 0027).
+ */
+
+/** A unit published under a run of its own, planned and started the way the fill goes: nothing of it is a fixture shortcut. */
+async function publishedUnderRun(unitId: string): Promise<string> {
+  const runId = `run-of-${unitId}`;
+  await createRun(database, { runId, product: `product-of-${unitId}`, at: NOW });
+  expect((await advanceRun(database, { runId, event: { type: 'plan', at: NOW + 1, configuration: 'sha256:configuration' } })).ok).toBe(true);
+  expect((await advanceRun(database, { runId, event: { type: 'start', at: NOW + 2, stages: 1 } })).ok).toBe(true);
+  await createUnit(database, { unitId, product: `product-of-${unitId}`, runId, stageId: 'inventory', scopeKey: 'src', inputsDigest: 'digest-1', retries: 2, at: NOW });
+  expect((await writeOrchestration(database, tx => advanceUnitIn(tx, { unitId, event: { type: 'admit', at: NOW + 3, generation: 1 } }))).ok).toBe(true);
+  expect((await writeOrchestration(database, tx => advanceUnitIn(tx, { unitId, event: { type: 'start', at: NOW + 4, generation: 1, fence: 1 } }))).ok).toBe(true);
+  const published = await writeOrchestration(database, tx => advanceUnitIn(tx, { unitId, event: { type: 'complete', at: NOW + 5, generation: 1, fence: 1 } }));
+  expect(published.ok).toBe(true);
+  return runId;
+}
+
+/** Ends the run the named way the fill's own paths end it: a process that ended, or a person who stopped it. */
+async function endRun(runId: string, ended: 'failed' | 'cancelling' | 'cancelled'): Promise<void> {
+  if (ended === 'failed') {
+    expect((await advanceRun(database, { runId, event: { type: 'fail', at: NOW + 6, cause: 'process-ended', detail: 'the process that ran this fill ended after it published' } })).ok).toBe(true);
+    return;
+  }
+  expect((await advanceRun(database, { runId, event: { type: 'cancel', at: NOW + 6, cause: 'the person stopped the run' } })).ok).toBe(true);
+  if (ended === 'cancelled') expect((await advanceRun(database, { runId, event: { type: 'drained', at: NOW + 7, evidence: settled } })).ok).toBe(true);
+}
+
+describe('a published generation under a run that ended', () => {
+  // The store's own guard, before the fix at src/graph/fill-state.ts:584 answered every one of these with
+  // `fill-unit/no-transition` ("the run ... is failed, which revoked the authority of the units it planned");
+  // a published generation has no other outgoing transition, so the unit could never move again.
+  for (const ended of ['failed', 'cancelling', 'cancelled'] as const) {
+    test(`a ${ended} run's published generation is invalidated and replaced under the next run`, async () => {
+      const unitId = `unit-published-${ended}`;
+      const runId = await publishedUnderRun(unitId);
+      await endRun(runId, ended);
+      expect(await readUnit(database, unitId)).toMatchObject({ generation: 1, runId, state: 'published', publishedAt: NOW + 5 });
+
+      // The run that replaces the publication is the run the step stands under: the run that published it has ended,
+      // and an ended run marks nothing stale, so the invalidate names a later run that still stands (ALX-2098).
+      const nextRun = `run-next-${ended}`;
+      await createRun(database, { runId: nextRun, product: `product-of-${unitId}`, at: NOW + 8 });
+      const invalidated = await writeOrchestration(database, tx => advanceUnitIn(tx, { unitId, actingRunId: nextRun, event: { type: 'invalidate', at: NOW + 8, replacement: 2, cause: 'the inputs this unit stands on moved' } }));
+      expect(invalidated.ok).toBe(true);
+      if (!invalidated.ok) return;
+      expect(invalidated.record).toMatchObject({ unitId, runId, generation: 1, state: 'stale', staleAt: NOW + 8, publishedAt: NOW + 5 });
+      expect(invalidated.record.context.replacedBy).toBe(2);
+
+      const replaced = await writeOrchestration(database, tx => replaceStaleGenerationIn(tx, { unitId, runId: nextRun, inputsDigest: 'digest-2', retries: 2, at: NOW + 9 }));
+      expect(replaced.ok).toBe(true);
+      if (!replaced.ok) return;
+      expect(replaced.record).toMatchObject({ unitId, runId: nextRun, generation: 2, state: 'planned', inputsDigest: 'digest-2', publishedAt: null, staleAt: null });
+      expect(replaced.record.context.replacedBy).toBeNull();
+
+      // The generation the first run published stays its immutable record, pointed at its replacement.
+      expect(await readUnitGeneration(database, unitId, 1)).toEqual(invalidated.record);
+      // And the unit's current generation is the replacement, never the record it replaced.
+      expect((await readUnit(database, unitId))?.generation).toBe(2);
+    }, 15_000);
+  }
+
+  test('a publication is marked stale only under a run that still stands', async () => {
+    const unitId = 'unit-published-authority';
+    const runId = await publishedUnderRun(unitId);
+    await endRun(runId, 'cancelled');
+    const published = await readUnit(database, unitId);
+
+    // No acting run named: the step stands under the run of the generation, which has ended itself.
+    const unnamed = await writeOrchestration(database, tx => advanceUnitIn(tx, { unitId, event: { type: 'invalidate', at: NOW + 8, replacement: 2, cause: 'the inputs moved' } }));
+    expect(unnamed.ok).toBe(false);
+    if (unnamed.ok) return;
+    expect(unnamed.refusal.code).toBe('fill-unit/no-transition');
+    expect(unnamed.refusal.reason).toContain(`the run "${runId}" that would mark unit "${unitId}" generation 1 stale stands cancelled`);
+    expect(unnamed.refusal.reason).toContain('a run that ended marks nothing stale');
+
+    // The run that would invalidate it has ended itself: a fill that was cancelled mid-read marks nothing stale.
+    for (const ended of ['cancelling', 'cancelled', 'failed'] as const) {
+      const acting = `run-acting-${ended}`;
+      await createRun(database, { runId: acting, product: `product-of-${unitId}`, at: NOW });
+      expect((await advanceRun(database, { runId: acting, event: ended === 'failed' ? { type: 'fail', at: NOW + 6, cause: 'process-ended', detail: 'the process that ran this fill ended' } : { type: 'cancel', at: NOW + 6, cause: 'the person stopped the run' } })).ok).toBe(true);
+      if (ended === 'cancelled') expect((await advanceRun(database, { runId: acting, event: { type: 'drained', at: NOW + 7, evidence: settled } })).ok).toBe(true);
+      const refused = await writeOrchestration(database, tx => advanceUnitIn(tx, { unitId, actingRunId: acting, event: { type: 'invalidate', at: NOW + 10, replacement: 2, cause: 'the inputs moved' } }));
+      expect(refused.ok).toBe(false);
+      if (refused.ok) continue;
+      expect(refused.refusal.code).toBe('fill-unit/no-transition');
+      expect(refused.refusal.reason).toContain(`the run "${acting}" that would mark unit "${unitId}" generation 1 stale stands ${ended}`);
+    }
+    // Not one of them marked it stale: the publication stays its record.
+    expect(await readUnit(database, unitId)).toEqual(published);
+    expect(await readUnitGeneration(database, unitId, 2)).toBeNull();
+
+    // A later run that stands invalidates it, and a later run that has ended opens no generation over it either.
+    const nextRun = `run-next-${unitId}`;
+    await createRun(database, { runId: nextRun, product: `product-of-${unitId}`, at: NOW + 12 });
+    const invalidated = await writeOrchestration(database, tx => advanceUnitIn(tx, { unitId, actingRunId: nextRun, event: { type: 'invalidate', at: NOW + 12, replacement: 2, cause: 'the inputs moved' } }));
+    expect(invalidated.ok).toBe(true);
+    if (!invalidated.ok) return;
+    expect(invalidated.record).toMatchObject({ unitId, runId, generation: 1, state: 'stale', publishedAt: NOW + 5 });
+    expect(invalidated.record.context.replacedBy).toBe(2);
+
+    const endedRun = `run-ended-replacement-${unitId}`;
+    await createRun(database, { runId: endedRun, product: `product-of-${unitId}`, at: NOW + 13 });
+    expect((await advanceRun(database, { runId: endedRun, event: { type: 'cancel', at: NOW + 13, cause: 'the person stopped the run' } })).ok).toBe(true);
+    expect((await advanceRun(database, { runId: endedRun, event: { type: 'drained', at: NOW + 14, evidence: settled } })).ok).toBe(true);
+    const refusedReplacement = await writeOrchestration(database, tx => replaceStaleGenerationIn(tx, { unitId, runId: endedRun, inputsDigest: 'digest-2', retries: 2, at: NOW + 15 }));
+    expect(refusedReplacement.ok).toBe(false);
+    if (refusedReplacement.ok) return;
+    expect(refusedReplacement.refusal.code).toBe('fill-unit/no-transition');
+    expect(refusedReplacement.refusal.reason).toContain(`the run "${endedRun}" that would open generation 2 of unit "${unitId}" stands cancelled`);
+    expect(await readUnitGeneration(database, unitId, 2)).toBeNull();
+    expect(await readUnit(database, unitId)).toEqual(invalidated.record);
+  }, 15_000);
+
+  test('a failed run\'s live generation still refuses the invalidate and takes the cancel', async () => {
+    const unitId = 'unit-live-planned-failed';
+    const runId = `run-of-${unitId}`;
+    await createRun(database, { runId, product: `product-of-${unitId}`, at: NOW });
+    expect((await advanceRun(database, { runId, event: { type: 'plan', at: NOW + 1, configuration: 'sha256:configuration' } })).ok).toBe(true);
+    expect((await advanceRun(database, { runId, event: { type: 'start', at: NOW + 2, stages: 1 } })).ok).toBe(true);
+    await createUnit(database, { unitId, product: `product-of-${unitId}`, runId, stageId: 'inventory', scopeKey: 'src', inputsDigest: 'digest-1', retries: 2, at: NOW });
+    await endRun(runId, 'failed');
+
+    const refused = await writeOrchestration(database, tx => advanceUnitIn(tx, { unitId, event: { type: 'invalidate', at: NOW + 8, replacement: 2, cause: 'the inputs moved' } }));
+    expect(refused.ok).toBe(false);
+    if (refused.ok) return;
+    expect(refused.refusal.code).toBe('fill-unit/no-transition');
+    expect(refused.refusal.reason).toContain('which revoked the authority of the units it planned');
+    expect(refused.refusal.reason).toContain('is failed');
+    expect(refused.record.state).toBe('planned');
+
+    const cancelled = await writeOrchestration(database, tx => advanceUnitIn(tx, { unitId, event: { type: 'cancel', at: NOW + 9, cause: `run "${runId}" ended without publishing generation 1` } }));
+    expect(cancelled.ok).toBe(true);
+    if (!cancelled.ok) return;
+    expect(cancelled.record.state).toBe('cancelled');
+  }, 15_000);
+
+  test('a cancelling run\'s running generation still refuses the invalidate and the block, and takes the cancel', async () => {
+    const unitId = 'unit-live-running-cancelling';
+    const runId = `run-of-${unitId}`;
+    await createRun(database, { runId, product: `product-of-${unitId}`, at: NOW });
+    expect((await advanceRun(database, { runId, event: { type: 'plan', at: NOW + 1, configuration: 'sha256:configuration' } })).ok).toBe(true);
+    expect((await advanceRun(database, { runId, event: { type: 'start', at: NOW + 2, stages: 1 } })).ok).toBe(true);
+    await createUnit(database, { unitId, product: `product-of-${unitId}`, runId, stageId: 'inventory', scopeKey: 'src', inputsDigest: 'digest-1', retries: 2, at: NOW });
+    expect((await writeOrchestration(database, tx => advanceUnitIn(tx, { unitId, event: { type: 'admit', at: NOW + 3, generation: 1 } }))).ok).toBe(true);
+    expect((await writeOrchestration(database, tx => advanceUnitIn(tx, { unitId, event: { type: 'start', at: NOW + 4, generation: 1, fence: 1 } }))).ok).toBe(true);
+    await endRun(runId, 'cancelling');
+
+    for (const event of [
+      { type: 'invalidate', at: NOW + 8, replacement: 2, cause: 'the inputs moved' },
+      { type: 'block', at: NOW + 8, generation: 1, fence: 1, reason: 'the attempt was cancelled' },
+    ] as const) {
+      const refused = await writeOrchestration(database, tx => advanceUnitIn(tx, { unitId, event }));
+      expect(refused.ok).toBe(false);
+      if (refused.ok) continue;
+      expect(refused.refusal.code).toBe('fill-unit/no-transition');
+      expect(refused.refusal.reason).toContain('which revoked the authority of the units it planned');
+      expect(refused.refusal.reason).toContain('is cancelling');
+    }
+    expect((await readUnit(database, unitId))?.state).toBe('running');
+
+    const cancelled = await writeOrchestration(database, tx => advanceUnitIn(tx, { unitId, event: { type: 'cancel', at: NOW + 9, cause: 'the person stopped the run' } }));
+    expect(cancelled.ok).toBe(true);
+    if (!cancelled.ok) return;
+    expect(cancelled.record.state).toBe('cancelled');
+  }, 15_000);
+});
+
+/** A clock these cases move by hand: planning reads no real time. */
+function handClock(start = NOW): { now(): number; advance(ms: number): void } {
+  let current = start;
+  return { now: () => current, advance: (ms: number) => { current += ms; } };
+}
+
+/** One fake stage: the units it plans now, and the facts it declares around them. */
+function storeStage(id: string, options: { readonly units: () => readonly string[]; readonly produces?: readonly string[]; readonly consumes?: readonly string[] }): FillStage {
+  return {
+    id,
+    version: 1,
+    consumes: { required: (options.consumes ?? []).map(capability => ({ capability, scope: 'repository' as const })), optional: [] },
+    produces: (options.produces ?? []).map(kind => ({ kind, schemaVersion: 1, scope: 'repository' as const })),
+    configSchema: Type.Object({}),
+    defaults: DEFAULT_STAGE_DEFAULTS,
+    plan: () => ({ units: options.units().map(scope => ({ id: scope, scope })), coverage: 'planned' as const }),
+    execute: () => ({ outcome: 'draft' as const }),
+  };
+}
+
+/**
+ * The orchestrator over this file's own database: the case's registry, a queue nothing here enqueues into, a graph that
+ * answers nothing, and the pinned inputs one value the case moves.
+ */
+async function orchestratorOver(options: {
+  registry: StageRegistry;
+  product: string;
+  commit: { value: string };
+  clock: { now(): number };
+  /** Runs before a unit's named inputs answer: a case cancels the run here, where the fill is still awaiting a read. */
+  beforeInputs?: () => Promise<void> | void;
+  guard?: HumanEditGuard;
+}): Promise<{ orchestrator: FillOrchestrator; stop(): Promise<void> }> {
+  await createOrchestratorSchema(database);
+  const queue = await createPgBossQueue({ owner: database, supervise: false });
+  const orchestrator = createOrchestrator({
+    database,
+    registry: options.registry,
+    queue,
+    queueName: 'fill-units',
+    product: options.product,
+    configuration: () => undefined,
+    snapshot: () => ({ repository: 'example.com/acme/shop', defaultBranch: 'main', commit: options.commit.value, registryHash: 'sha256:registry' }),
+    graph: () => ({ query: async () => [] }),
+    inputs: async () => { await options.beforeInputs?.(); return { commit: options.commit.value }; },
+    operations: fixtureOperations(database),
+    clock: options.clock.now,
+    limits: DEFAULT_ORCHESTRATOR_LIMITS,
+    ...(options.guard === undefined ? {} : { guard: options.guard }),
+  });
+  return { orchestrator, stop: async () => { await queue.stop(); } };
+}
+
+/** Takes one planned generation of a unit the whole way to published, as a worker's attempt does. */
+async function publishGeneration(unitId: string, generation: number, fence: number, at: number): Promise<void> {
+  expect((await writeOrchestration(database, tx => advanceUnitIn(tx, { unitId, event: { type: 'admit', at, generation } }))).ok).toBe(true);
+  expect((await writeOrchestration(database, tx => advanceUnitIn(tx, { unitId, event: { type: 'start', at: at + 1, generation, fence } }))).ok).toBe(true);
+  const published = await writeOrchestration(database, tx => advanceUnitIn(tx, { unitId, event: { type: 'complete', at: at + 2, generation, fence } }));
+  expect(published.ok).toBe(true);
+}
+
+describe('a fill planning over what a failed run published', () => {
+  test('the plan invalidates the published generation of the failed run and opens the next under itself', async () => {
+    const product = 'product-replan-published';
+    const commit = { value: 'a1b2c3d4' };
+    const clock = handClock();
+    const registry = new StageRegistry().register(storeStage('modules', { units: () => ['root'], produces: ['module-facts'] }));
+    const { orchestrator, stop } = await orchestratorOver({ registry, product, commit, clock });
+    try {
+      await createRun(database, { runId: 'run-published-1', product, at: clock.now() });
+      const first = await planRun(orchestrator, { runId: 'run-published-1' });
+      expect(first.outcome).toBe('planned');
+      if (first.outcome !== 'planned') return;
+      expect(first.units.map(unit => ({ unitId: unit.unitId, generation: unit.generation, state: unit.state }))).toEqual([{ unitId: 'modules/root', generation: 1, state: 'planned' }]);
+
+      await publishGeneration('modules/root', 1, 1, clock.now() + 10);
+      expect((await advanceRun(database, { runId: 'run-published-1', event: { type: 'fail', at: clock.now() + 20, cause: 'process-ended', detail: 'the process that ran this fill ended after it published' } })).ok).toBe(true);
+
+      // The named inputs moved: the published generation's cache key moved with them, so it is replaced, not inherited.
+      commit.value = 'b2c3d4e5';
+      await createRun(database, { runId: 'run-published-2', product, at: clock.now() + 30 });
+      const second = await planRun(orchestrator, { runId: 'run-published-2' });
+      // Before the fix this answered `refused` / `fill-unit/no-transition`: "the run of unit "modules/root" generation 1
+      // is failed, which revoked the authority of the units it planned, so "invalidate" is not taken".
+      expect(second.outcome).toBe('planned');
+      if (second.outcome !== 'planned') return;
+      expect(second.units.map(unit => ({ unitId: unit.unitId, generation: unit.generation, state: unit.state, created: unit.created }))).toEqual([{ unitId: 'modules/root', generation: 2, state: 'planned', created: true }]);
+      expect(second.reused).toEqual([]);
+
+      expect(await readUnit(database, 'modules/root')).toMatchObject({ generation: 2, runId: 'run-published-2', state: 'planned' });
+      const stale = await readUnitGeneration(database, 'modules/root', 1);
+      expect(stale).toMatchObject({ generation: 1, runId: 'run-published-1', state: 'stale', publishedAt: clock.now() + 12 });
+      expect(stale?.context.replacedBy).toBe(2);
+    } finally { await stop(); }
+  }, 60_000);
+
+  test('the staleness sweep invalidates a published generation of the failed run that this run\'s publication reached', async () => {
+    const product = 'product-replan-sweep';
+    const commit = { value: 'c1d2e3f4' };
+    const clock = handClock();
+    let overviewUnits: readonly string[] = ['product'];
+    const registry = new StageRegistry()
+      .register(storeStage('sweep-modules', { units: () => ['root'], produces: ['module-facts'] }))
+      .register(storeStage('sweep-overview', { units: () => overviewUnits, consumes: ['module-facts'] }));
+    const { orchestrator, stop } = await orchestratorOver({ registry, product, commit, clock });
+    try {
+      await createRun(database, { runId: 'run-sweep-1', product, at: clock.now() });
+      const first = await planRun(orchestrator, { runId: 'run-sweep-1' });
+      expect(first.outcome).toBe('planned');
+      if (first.outcome !== 'planned') return;
+      expect(first.units.map(unit => unit.unitId)).toEqual(['sweep-modules/root', 'sweep-overview/product']);
+
+      await publishGeneration('sweep-overview/product', 1, 1, clock.now() + 10);
+      expect((await advanceRun(database, { runId: 'run-sweep-1', event: { type: 'fail', at: clock.now() + 20, cause: 'process-ended', detail: 'the process that ran this fill ended after it published' } })).ok).toBe(true);
+
+      // The overview stage finds nothing to plan this time, so its published generation is left for the sweep.
+      overviewUnits = [];
+      commit.value = 'd2e3f4a5';
+      await createRun(database, { runId: 'run-sweep-2', product, at: clock.now() + 30 });
+      const second = await planRun(orchestrator, { runId: 'run-sweep-2' });
+      expect(second.outcome).toBe('planned');
+      if (second.outcome !== 'planned') return;
+      expect(second.units.map(unit => ({ unitId: unit.unitId, generation: unit.generation }))).toEqual([{ unitId: 'sweep-modules/root', generation: 2 }]);
+
+      // What run 2 publishes is the change that reaches the overview's published generation over the graph's edges.
+      await publishGeneration('sweep-modules/root', 2, 0, clock.now() + 40);
+      const sweep = await invalidateStaleUnits(orchestrator, { runId: 'run-sweep-2' });
+      // Before the fix the sweep answered the same `fill-unit/no-transition` refusal for "overview/product".
+      expect(sweep.refused).toEqual([]);
+      expect(sweep.invalidated.map(unit => ({ unitId: unit.unitId, generation: unit.generation, replacement: unit.replacement }))).toEqual([{ unitId: 'sweep-overview/product', generation: 1, replacement: 2 }]);
+      expect(sweep.invalidated[0]!.cause).toContain('the change this run published reached it');
+
+      const stale = await readUnitGeneration(database, 'sweep-overview/product', 1);
+      expect(stale).toMatchObject({ generation: 1, runId: 'run-sweep-1', state: 'stale' });
+      expect(stale?.context.replacedBy).toBe(2);
+      expect(await readUnit(database, 'sweep-overview/product')).toMatchObject({ generation: 2, runId: 'run-sweep-2', state: 'planned' });
+      // The run's own published generation is fresh against the commit it published on, so the sweep leaves it.
+      expect(await readUnit(database, 'sweep-modules/root')).toMatchObject({ generation: 2, runId: 'run-sweep-2', state: 'published' });
+    } finally { await stop(); }
+  }, 60_000);
+});
+
+/**
+ * A cancellation that lands while the fill waits on a read (ALX-2098, madarch-47vw.10). The queued fill role can
+ * process Stop while a planning or sweeping step is still awaiting its read, and the step then resumes on a run that
+ * has already ended. Each write that marks a publication stale and each write that opens its replacement re-reads the
+ * acting run inside its own transaction, so what a cancelled run read before its cancellation marks nothing stale and
+ * opens nothing under itself.
+ */
+describe('a cancellation that lands while the fill awaits a read', () => {
+  test('the staleness sweep leaves its own publication in place', async () => {
+    const product = 'product-sweep-cancelled';
+    const commit = { value: 'e1f2a3b4' };
+    const clock = handClock();
+    const registry = new StageRegistry().register(storeStage('sweep-own', { units: () => ['root'], produces: ['own-facts'] }));
+    const runId = 'run-sweep-cancelled';
+    let cancelDuringReads = false;
+    const cancelled: string[] = [];
+    let orchestrator!: FillOrchestrator;
+    const opened = await orchestratorOver({
+      registry, product, commit, clock,
+      beforeInputs: async () => {
+        if (!cancelDuringReads) return;
+        cancelDuringReads = false;
+        const outcome = await cancelRun(orchestrator, { runId, cause: 'the person stopped the run' });
+        cancelled.push(outcome.run.state);
+      },
+    });
+    orchestrator = opened.orchestrator;
+    try {
+      await createRun(database, { runId, product, at: clock.now() });
+      expect((await planRun(orchestrator, { runId })).outcome).toBe('planned');
+      await publishGeneration('sweep-own/root', 1, 1, clock.now() + 10);
+      const published = await readUnit(database, 'sweep-own/root');
+      expect(published).toMatchObject({ generation: 1, runId, state: 'published' });
+
+      // The inputs moved, so the sweep finds its own publication stale — and the cancellation lands while it reads them.
+      commit.value = 'f2a3b4c5';
+      cancelDuringReads = true;
+      const sweep = await invalidateStaleUnits(orchestrator, { runId });
+      expect(cancelled).toEqual(['cancelled']);
+      expect(sweep.invalidated).toEqual([]);
+      expect(sweep.refused.map(unit => ({ unitId: unit.unitId, code: unit.code }))).toEqual([{ unitId: 'sweep-own/root', code: 'fill-unit/no-transition' }]);
+      expect(sweep.refused[0]!.reason).toContain(`the run "${runId}" that would mark unit "sweep-own/root" generation 1 stale stands cancelled`);
+
+      // Generation 1 stands published, and no generation was opened under the cancelled run.
+      expect(await readUnit(database, 'sweep-own/root')).toEqual(published);
+      expect(await readUnitGeneration(database, 'sweep-own/root', 2)).toBeNull();
+      expect((await readRun(database, runId))?.state).toBe('cancelled');
+    } finally { await opened.stop(); }
+  }, 60_000);
+
+  test('planning over a failed run\'s publication writes nothing under the cancelled run', async () => {
+    const product = 'product-plan-cancelled';
+    const commit = { value: 'a1b2c3d4' };
+    const clock = handClock();
+    const registry = new StageRegistry().register(storeStage('replan', { units: () => ['root'], produces: ['replan-facts'] }));
+    let cancelDuringReads = false;
+    const cancelled: string[] = [];
+    let orchestrator!: FillOrchestrator;
+    const opened = await orchestratorOver({
+      registry, product, commit, clock,
+      beforeInputs: async () => {
+        if (!cancelDuringReads) return;
+        cancelDuringReads = false;
+        const outcome = await cancelRun(orchestrator, { runId: 'run-plan-cancelled-2', cause: 'the person stopped the run' });
+        cancelled.push(outcome.run.state);
+      },
+    });
+    orchestrator = opened.orchestrator;
+    try {
+      await createRun(database, { runId: 'run-plan-cancelled-1', product, at: clock.now() });
+      expect((await planRun(orchestrator, { runId: 'run-plan-cancelled-1' })).outcome).toBe('planned');
+      await publishGeneration('replan/root', 1, 1, clock.now() + 10);
+      expect((await advanceRun(database, { runId: 'run-plan-cancelled-1', event: { type: 'fail', at: clock.now() + 20, cause: 'process-ended', detail: 'the process that ran this fill ended after it published' } })).ok).toBe(true);
+      const published = await readUnit(database, 'replan/root');
+
+      // Run 2 plans over that publication with a moved cache key, and its cancellation lands while it reads the key.
+      commit.value = 'b2c3d4e5';
+      await createRun(database, { runId: 'run-plan-cancelled-2', product, at: clock.now() + 30 });
+      cancelDuringReads = true;
+      const second = await planRun(orchestrator, { runId: 'run-plan-cancelled-2' });
+      expect(cancelled).toEqual(['cancelled']);
+      expect(second.outcome).toBe('refused');
+      if (second.outcome !== 'refused') return;
+      expect(second.code).toBe('fill-unit/no-transition');
+      expect(second.reason).toContain('could not be invalidated for run "run-plan-cancelled-2"');
+      expect(second.reason).toContain('a run that ended marks nothing stale');
+
+      // The publication of the failed run is what stands: nothing marked it stale, nothing replaced it.
+      expect(await readUnit(database, 'replan/root')).toEqual(published);
+      expect(await readUnitGeneration(database, 'replan/root', 2)).toBeNull();
+      expect((await readRun(database, 'run-plan-cancelled-2'))?.state).toBe('cancelled');
+    } finally { await opened.stop(); }
+  }, 60_000);
+
+  test('the human-edit guard leaves the publication it found in place', async () => {
+    const product = 'product-guard-cancelled';
+    const commit = { value: 'd4c3b2a1' };
+    const clock = handClock();
+    const registry = new StageRegistry().register(storeStage('guarded', { units: () => ['root'], produces: ['guarded-facts'] }));
+    const runId = 'run-guard-cancelled';
+    const checks: string[] = [];
+    let orchestrator!: FillOrchestrator;
+    const guard: HumanEditGuard = {
+      check: async () => {
+        const outcome = await cancelRun(orchestrator, { runId, cause: 'the person stopped the run' });
+        checks.push(outcome.run.state);
+        return 'conflict' as const;
+      },
+    };
+    const opened = await orchestratorOver({ registry, product, commit, clock, guard });
+    orchestrator = opened.orchestrator;
+    try {
+      await createRun(database, { runId, product, at: clock.now() });
+      expect((await planRun(orchestrator, { runId })).outcome).toBe('planned');
+      await publishGeneration('guarded/root', 1, 1, clock.now() + 10);
+      const published = await readUnit(database, 'guarded/root');
+
+      // A person's edit is reported, and the cancellation lands inside the check: the guard may mark nothing stale.
+      const pass = await schedulerPass(orchestrator, { runId });
+      expect(checks).toEqual(['cancelled']);
+      expect(pass.guarded).toEqual(['guarded']);
+      expect(pass.refused.map(unit => ({ unitId: unit.unitId, code: unit.code }))).toEqual([{ unitId: 'guarded/root', code: 'fill-unit/no-transition' }]);
+      expect(pass.refused[0]!.reason).toContain(`the run "${runId}" that would mark unit "guarded/root" generation 1 stale stands cancelled`);
+
+      // The generation stays published rather than going stale with no replacement.
+      expect(await readUnit(database, 'guarded/root')).toEqual(published);
+      expect(await readUnitGeneration(database, 'guarded/root', 2)).toBeNull();
+    } finally { await opened.stop(); }
+  }, 60_000);
 });

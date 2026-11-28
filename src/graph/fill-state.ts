@@ -577,13 +577,26 @@ export async function readProductUnits(database:FillStateSnapshotDatabase,option
     return (await Promise.all(current.map(row=>unitRecord(tx,row)))).filter(r=>r.product===options.product&&r.state===options.state).sort((a,b)=>byCodePoint(a.unitId,b.unitId)||a.generation-b.generation);
   });
 }
-export async function advanceUnitIn(tx:SqlExecutor,options:{readonly unitId:string;readonly event:UnitAdvanceEvent},context?:GraphWriteContext):Promise<StoreStep<UnitRecord,UnitState>>{
+export async function advanceUnitIn(tx:SqlExecutor,options:{readonly unitId:string;readonly event:UnitAdvanceEvent;readonly actingRunId?:string},context?:GraphWriteContext):Promise<StoreStep<UnitRecord,UnitState>>{
   await acquireGraphWriteLock(tx);
   const node=await unitNode(tx,options.unitId);if(!node)raise(`graph system.unit: no unit ${options.unitId}`);
   const current=await unitRecord(tx,node),event=options.event as UnitEvent;
+  // A published generation is not an attempt of its run still in flight: it is the immutable record of what that run
+  // published, and the invalidate that marks it stale and links its replacement is its only outgoing transition. A run
+  // that ended failed or cancelled therefore keeps refusing every execution step of the units it left live, while the
+  // invalidate of what it published is the step a run still standing takes, so what it published is not deadlocked on
+  // and a run that ended marks nothing stale after its own end either (ALX-2098, madarch-47vw.10).
+  const publishedStale=current.state==='published'&&event.type==='invalidate';
   if(event.type!=='cancel'){
-    const owner=await readRunIn(tx,current.runId);
-    if(owner&&['cancelling','cancelled','failed'].includes(owner.state))return {ok:false,record:current,refusal:{code:'fill-unit/no-transition',reason:`fill-unit: the run of unit "${options.unitId}" generation ${String(current.generation)} is ${owner.state}, which revoked the authority of the units it planned, so "${event.type}" is not taken; the cancel is the step such a run's units take`,state:current.state,event:event.type,guard:null,guards:[],transitions:[]}};
+    // A publication is invalidated under the run that does it — the run planning the unit, sweeping it or guarding its
+    // stage — never under the run that published it, which stands ended by the time another fill replaces it. A step of
+    // a generation the run left live stays the run's own to revoke, so an ended run refuses it whatever run asks.
+    const askingRunId=publishedStale?(options.actingRunId??current.runId):current.runId;
+    const authority=await readRunIn(tx,askingRunId);
+    if(authority&&['cancelling','cancelled','failed'].includes(authority.state)){
+      if(!publishedStale)return {ok:false,record:current,refusal:{code:'fill-unit/no-transition',reason:`fill-unit: the run of unit "${options.unitId}" generation ${String(current.generation)} is ${authority.state}, which revoked the authority of the units it planned, so "${event.type}" is not taken; the cancel is the step such a run's units take`,state:current.state,event:event.type,guard:null,guards:[],transitions:[]}};
+      return {ok:false,record:current,refusal:{code:'fill-unit/no-transition',reason:`fill-unit: the run "${askingRunId}" that would mark unit "${options.unitId}" generation ${String(current.generation)} stale stands ${authority.state}, so "${event.type}" is not taken: a run that ended marks nothing stale and replaces nothing after its own end, and a later run invalidates the publication under itself`,state:current.state,event:event.type,guard:null,guards:[],transitions:[]}};
+    }
   }
   const step=unitMachine.step(current,event);if(!step.ok)return {ok:false,record:current,refusal:step.refusal};
   const record:UnitRecord={...current,state:step.state,context:step.context,publishedAt:step.state==='published'?event.at:current.publishedAt,staleAt:step.state==='stale'?event.at:current.staleAt,updatedAt:event.at};
@@ -595,6 +608,11 @@ async function replaceIn(tx:SqlExecutor,options:ReplacementOptions,retry:boolean
   await acquireGraphWriteLock(tx);
   const node=await unitNode(tx,options.unitId);if(!node)raise(`graph system.unit: no unit ${options.unitId}`);const current=await unitRecord(tx,node);
   if(retry?!RETRYABLE_UNIT_STATES.includes(current.state):current.state!=='stale')return {ok:false,record:current,refusal:{code:retry?'fill-store/unit-not-retryable':'fill-store/unit-not-replaceable',reason:retry?`fill-unit: unit "${current.unitId}" stands ${current.state}; a generation is retried only from ${RETRYABLE_UNIT_STATES.join(', ')}, and a ${current.state} one stays as its record`:`fill-unit: unit "${current.unitId}" is ${current.state}; only a stale generation is replaced, and a ${current.state} one stays as its record`,state:current.state,event:retry?'retry-generation':'open-generation',guard:null,guards:[],transitions:[]}} as const;
+  // The generation a replacement opens belongs to the run that opens it, and a run that ended opens nothing: the step
+  // that asked for it may have read the generation before its own cancellation landed, so the authority the write
+  // stands under is read here, inside the write's own transaction (ALX-2098, madarch-47vw.10).
+  const actingRun=await readRunIn(tx,options.runId);
+  if(actingRun&&['cancelling','cancelled','failed'].includes(actingRun.state))return {ok:false,record:current,refusal:{code:'fill-unit/no-transition',reason:`fill-unit: the run "${options.runId}" that would open generation ${String(current.generation+1)} of unit "${current.unitId}" stands ${actingRun.state}, so the ${retry?'retry':'replacement'} is not taken: a run that ended plans nothing under itself, and a later run opens the generation over what it left`,state:current.state,event:retry?'retry-generation':'open-generation',guard:null,guards:[],transitions:[]}} as const;
   const generation=current.generation+1;if(!retry&&current.context.replacedBy!==null&&current.context.replacedBy!==generation)raise(`graph system.unit, vertex ${node.uid}: invalid replacement generation ${current.context.replacedBy}`);
   const owner=await runNode(tx,options.runId);if(!owner)raise(`graph system.run: no run ${options.runId}`);
   const record:UnitRecord={...current,runId:options.runId,generation,state:'planned',inputsDigest:options.inputsDigest,context:newUnitContext({generation,retries:options.retries,fence:current.context.fence}),publishedAt:null,staleAt:null,updatedAt:options.at};
