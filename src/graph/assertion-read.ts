@@ -359,19 +359,20 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
     ? `JOIN assertion_vertex_subject av ON av.assertion_id=a.assertion_id JOIN edge subject ON subject.id=av.subject_edge_id JOIN node subject_node ON subject_node.id=subject.to_node JOIN entity subject_kind ON subject_kind.id=subject_node.entity_id AND subject_kind.name=${kindFilter}`
     : `JOIN assertion_edge_subject av ON av.assertion_id=a.assertion_id JOIN edge subject_edge ON subject_edge.id=av.edge_id JOIN entity subject_kind ON subject_kind.id=subject_edge.entity_id AND subject_kind.name=${kindFilter}`;
   const originalSubject = sort === 'vertex' ? 'subject.to_node' : 'av.edge_id';
-  // A merged read names the subject the assertion is read at; the streams stay partitioned by the original subject.
-  const subject = sort === 'vertex' && options.projectMergedSubjects
-    ? `graph_assertion_target(original_subject,assertion_id,${options.contexts[0]},${quote(options.validAt)}::timestamptz,${quote(options.recordedAt)}::timestamptz)` : 'original_subject';
+  // The subject an assertion is read at is decided before the streams, as the correlated test decides it before its own
+  // pick (0039 items 25 and 32): a merged subject that was split again by an allocation keeps one stream per subject it
+  // was split into, so an assertion of the layer that names one of them is never hidden by the other's nearest layer.
+  const projected = sort === 'vertex' && options.projectMergedSubjects
+    ? `graph_assertion_target(${originalSubject},a.assertion_id,${options.contexts[0]},${quote(options.validAt)}::timestamptz,${quote(options.recordedAt)}::timestamptz)` : originalSubject;
   const asserted = `WITH values AS MATERIALIZED (${values.join(' UNION ALL ')}), eligible AS (
-    SELECT a.assertion_id,a.language,a.operation,a.valid_from,a.valid_to,a.recorded_sequence,an.uid,v.value,s.to_node AS source,${originalSubject} AS original_subject,array_position(${contexts},a.context_id) AS layer
+    SELECT a.assertion_id,a.language,a.operation,a.valid_from,a.valid_to,a.recorded_sequence,an.uid,v.value,s.to_node AS source,${originalSubject} AS original_subject,${projected} AS subject_node,array_position(${contexts},a.context_id) AS layer
     FROM assertion a JOIN node an ON an.id=a.assertion_id ${attachment}
     LEFT JOIN values v ON v.assertion_id=a.assertion_id
     JOIN edge s ON s.from_node=a.assertion_id JOIN entity sk ON sk.id=s.entity_id AND sk.name='system.assertion-source'
     WHERE a.property='$exists' AND a.context_id=ANY(${contexts}) AND a.recorded_at<=${quote(options.recordedAt)}::timestamptz AND ${sequenceFence('a')}
-  ), layers AS (SELECT eligible.*,min(layer) OVER (PARTITION BY original_subject,source) AS nearest FROM eligible),
-  streams AS (SELECT DISTINCT ON (original_subject,source) * FROM layers WHERE layer=nearest AND valid_from<=${quote(options.validAt)}::timestamptz AND (valid_to IS NULL OR valid_to>${quote(options.validAt)}::timestamptz) ORDER BY original_subject,source,recorded_sequence DESC),
-  drawn AS (SELECT streams.*,${subject} AS subject_node FROM streams),
-  selected AS (SELECT DISTINCT ON (subject_node,language) * FROM drawn WHERE operation='assert'
+  ), layers AS (SELECT eligible.*,min(layer) OVER (PARTITION BY original_subject,source,subject_node) AS nearest FROM eligible),
+  streams AS (SELECT DISTINCT ON (original_subject,source,subject_node) * FROM layers WHERE layer=nearest AND valid_from<=${quote(options.validAt)}::timestamptz AND (valid_to IS NULL OR valid_to>${quote(options.validAt)}::timestamptz) ORDER BY original_subject,source,subject_node,recorded_sequence DESC),
+  selected AS (SELECT DISTINCT ON (subject_node,language) * FROM streams WHERE operation='assert'
     ORDER BY subject_node,language,(uid=ANY(ARRAY[${(options.resolvedAssertionIds ?? []).map(quote).join(',')}]::uuid[])) DESC,valid_from DESC,recorded_sequence DESC,uid::text COLLATE "C" DESC)
   SELECT DISTINCT subject_node AS subject_id FROM selected WHERE value=TRUE`;
   return structuralSet === '' ? asserted : `(${asserted}) UNION (${structuralSet})`;

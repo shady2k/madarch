@@ -5,7 +5,7 @@
  * pool's connections runs at once, and a reader that leaves takes its own statements with it.
  */
 import { expect, test } from 'bun:test';
-import { boundedReadOwner } from '../src/adapters/database-owner.js';
+import { boundedReadOwner, connectionShare } from '../src/adapters/database-owner.js';
 import { createTestDatabaseOwner } from './test-database.js';
 import { generatedTableName, type GraphContract } from '../src/graph/contract.js';
 
@@ -92,3 +92,104 @@ test('a reader that leaves takes its own statements with it', async () => {
     await store.close();
   }
 }, 30_000);
+
+test('a read whose first branch fails ends its other branches before it gives up the clock', async () => {
+  const store = await createTestDatabaseOwner({ graphContract: contract, authenticated: false });
+  try {
+    const bound = boundedReadOwner(store, { deadlineMs: 60_000, connections: 1 });
+    const started = performance.now();
+    const active = bound.owner.transaction('snapshot', async tx => {
+      await tx.query(sleep(20));
+      return 'the branch that was already running';
+    });
+    const queued = bound.owner.transaction('snapshot', async () => 'the branch that waited for a connection');
+    // The branches are waited for as they are made: a read that ends rejects them, and nothing is left unhandled.
+    const outcomes = Promise.allSettled([active, queued]);
+    // The first failure of a listing ends the read: the branch that is running is aborted, and the one that waited for
+    // the read's own connection is refused instead of taking it after the read gave up (ALX-2100).
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await bound.close();
+    expect((await outcomes).map((one) => one.status)).toEqual(['rejected', 'rejected']);
+    expect(performance.now() - started).toBeLessThan(10_000);
+    // A closed read starts nothing: no transaction outlives the deadline that was given it.
+    expect(await active.then(() => 'answered', () => 'ended')).toBe('ended');
+    const late = await bound.owner.transaction('snapshot', async () => 'late').then(() => 'answered', (error: unknown) => error);
+    expect(late).toBeInstanceOf(Error);
+    expect(bound.timedOut()).toBe(false);
+  } finally {
+    await store.close();
+  }
+}, 60_000);
+
+test('a read whose deadline passes while the pool is busy stops waiting, and gives back what is granted after it', async () => {
+  const store = await createTestDatabaseOwner({ graphContract: contract, authenticated: false });
+  try {
+    // The pool holds eight connections: every one of them is busy for the length of this case.
+    const holders = Array.from({ length: 8 }, async () => await store.run(async tx => { await tx.query(sleep(2)); }));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const bound = boundedReadOwner(store, { deadlineMs: 400, connections: 1 });
+    const started = performance.now();
+    const failure = await bound.owner.transaction('snapshot', async () => 'this read never gets a connection').then(() => undefined, (error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect(String((failure as Error).message)).toMatch(/did not finish within|timeout/iu);
+    // The wait is the deadline's, not a connection's own: it ended with the clock, not after the holders.
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(bound.timedOut()).toBe(true);
+    await bound.close();
+    await Promise.all(holders);
+    // A connection the pool granted after the read gave up was released: all eight are borrowable again.
+    const again = await Promise.race([
+      Promise.all(Array.from({ length: 8 }, async () => await Promise.race([
+        store.run(async tx => (await tx.query<{ ok: number }>('SELECT 1 AS ok')).rows[0]!.ok),
+        new Promise<number>((resolve) => setTimeout(() => resolve(-1), 15_000)),
+      ]))),
+      new Promise<string>((resolve) => setTimeout(() => resolve('the pool never answered'), 20_000)),
+    ]);
+    expect(again).not.toBe('the pool never answered');
+    expect(again).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
+  } finally {
+    await store.close();
+  }
+}, 60_000);
+
+test('one share holds its connections for every read of it, however many reads a changed key replaced', async () => {
+  const store = await createTestDatabaseOwner({ graphContract: contract, authenticated: false });
+  try {
+    const share = connectionShare(2);
+    // A product that starts a second listing when its key changes: the replaced walk and the new one wait for the same
+    // two connections, so the pool never reaches the four or the eight a share per walk would take (ALX-2100).
+    const replaced = boundedReadOwner(store, { deadlineMs: 60_000, connections: 2, share });
+    const current = boundedReadOwner(store, { deadlineMs: 60_000, connections: 2, share });
+    let running = 0;
+    let most = 0;
+    const read = (bound: typeof replaced) => bound.owner.transaction('snapshot', async tx => {
+      running += 1;
+      most = Math.max(most, running);
+      try { await tx.query(sleep(0.2)); } finally { running -= 1; }
+    });
+    try {
+      await Promise.all([
+        ...Array.from({ length: 4 }, async () => await read(replaced)),
+        ...Array.from({ length: 4 }, async () => await read(current)),
+      ]);
+      expect(most).toBe(2);
+    } finally {
+      await replaced.close();
+      await current.close();
+    }
+    // A wait for a slot ends with its own read, not with the share: the waiter never takes a connection after its own
+    // read gave up, and the slots the finished reads gave back are the share's to hand out again.
+    const first = await share.acquire();
+    const second = await share.acquire();
+    const leaving = new AbortController();
+    const waiting = share.acquire(leaving.signal);
+    leaving.abort(new Error('this read is over'));
+    expect(await waiting.then(() => undefined, (error: unknown) => error)).toBeInstanceOf(Error);
+    first();
+    second();
+    const borrowed = await share.acquire();
+    borrowed();
+  } finally {
+    await store.close();
+  }
+}, 60_000);

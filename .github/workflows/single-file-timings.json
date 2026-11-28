@@ -519,8 +519,10 @@
     "test/graph-mentions-hints.test.ts": 7993,
     "test/plugin-release-upgrade.test.ts": 9427,
     "test/product-catalogue-code-boundary.test.ts": 432630,
-    "test/assertion-active-subjects.test.ts": 13729,
-    "test/bounded-read.test.ts": 11924,
-    "test/repository-facts-batch.test.ts": 22835
+    "test/assertion-active-subjects.test.ts": 28111,
+    "test/bounded-read.test.ts": 16610,
+    "test/repository-facts-batch.test.ts": 22835,
+    "test/shared-read.test.ts": 7850,
+    "test/problems-read-timeout.test.ts": 18176
   }
 }
