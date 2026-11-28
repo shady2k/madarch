@@ -14,7 +14,7 @@ import type { FillStageConfigurationRead } from './manifest/fill-config.js';
 import { assertPluginTurnsEnabled, readFillManifests, fillStageConfigurationFrom } from './manifest/fill-config.js';
 import { createOneGraphSchema } from '../graph/one-graph.js';
 import { withAssertionContract } from '../graph/system-contract.js';
-import { createOperationHost,resolveOperationScope,setProductOperationRunState } from '../graph/operation-host.js';
+import { createOperationHost,replayDeferredOperation,resolveOperationScope,setProductOperationRunState } from '../graph/operation-host.js';
 import { EMPTY_CONTRACT } from '../graph/contract.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
 import { planManifestFill } from '../plugin/fill-declarations.js';
@@ -28,7 +28,7 @@ import { createGitSnapshotSource, type RepositoryPin, type SnapshotSource } from
 import { createStageRegistry } from '../fill/stages/index.js';
 import { sameFolder } from './git.js';
 import { hashFillInput } from './fill-runtime.js';
-import { answerPluginGraphQuery, pluginGraphAnswerer,pluginTurnAuthority } from '../fill/plugin-turns.js';
+import { answerPluginGraphQuery, pluginGraphAnswerer,pluginTurnAuthority,FINALIZE_RETIREMENTS_UNIT,finalizeRetirementsScheduling } from '../fill/plugin-turns.js';
 import type { OuterTransaction } from '../history-types.js';
 import { recordAgentUsage, type AgentUsageRecord } from '../adapters/agent-usage.js';
 import type { AgentRunBudget } from '../fill/agent-meter.js';
@@ -251,6 +251,24 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
         return {...scope,capability};
       }));
       return {sourceUid:opened.capability.sourceUid,unitUid:opened.unitUid,host:createOperationHost({owner:options.database,queue,job,contract:fullContract,capability:opened.capability,runUid:opened.runUid,unitUid:opened.unitUid})};
+    },replayDeferredOperation:async(request,ref)=>{
+      // Only the run's finalizing barrier replays: its plan row records the roots it waits for, and the capability
+      // handed to the writer is the ORIGINAL producer's, derived here from the product's declarations at the pinned
+      // revision. The barrier itself is no producer and brings no permission of its own.
+      if(request.plan.stageUnitId!==FINALIZE_RETIREMENTS_UNIT)throw new Error(`${folder}/madarch/catalog.yaml:1: only the finalizing barrier replays a deferred group; unit "${request.plan.stageUnitId}" asked for ${ref.unitId}/${ref.operationKey}/${ref.groupKey}`);
+      if(!pluginWiring)throw new Error(`${folder}/madarch/catalog.yaml:1: deferred replay requires declared product wiring`);
+      const authority=pluginTurnAuthority(pluginWiring,ref.unitId);
+      if(authority===undefined)throw new Error(`${folder}/madarch/catalog.yaml:1: the deferred group "${ref.groupKey}" names "${ref.unitId}", which no declared plugin produces`);
+      const fullContract=withAssertionContract(withManifestContract(contract));
+      const roots=finalizeRetirementsScheduling(request.plan.scope).after;
+      const opened=await options.database.transaction('write',async tx=>{
+        const {binding:capability}=await startupBinding(tx,fullContract,authority.sourceName,authority.permissions);
+        const barrier=await startupBinding(tx,fullContract,request.unit.stageId,[]);
+        const scope=await resolveOperationScope(tx,fullContract,barrier.binding,{runId:request.unit.runId,unitId:request.unit.unitId,generation:request.unit.generation});
+        await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
+        return {...scope,capability};
+      });
+      return await replayDeferredOperation({owner:options.database,queue:request.queue,job:request.job,contract:fullContract,runUid:opened.runUid,unitUid:opened.unitUid,capability:opened.capability,roots},ref);
     }},
     snapshot: () => ({ ...snapshotOf(identity, registry, repin()), ...(options.targets === undefined ? {} : { targets: options.targets }) }),
     configuration: (): FillStageConfigurationRead => configurationOfWorkflow(workflow, fillStageConfigurationFrom(files, folder), registry),

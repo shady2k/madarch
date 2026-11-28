@@ -535,6 +535,16 @@ export async function readRunUnitsIn(tx:SqlExecutor,runId:string,currentOnly=tru
   const run = await runNode(tx, runId); if (run === undefined) return [];
   return await recordsOfUnits(tx, (await edgeRowsIn(tx,'system.unit-run','to',[run.id])).map(edge=>edge.from), currentOnly);
 }
+/**
+ * The published units a run inherited from earlier runs: the `system.run-inherited-unit` links it holds. A
+ * run's own units are its `system.unit-run` edges only, so a reader that must tell a generation this run
+ * planned from one it inherited reads both — and never matches an arbitrary published unit by name.
+ */
+export async function readRunInheritedUnitsIn(tx:SqlExecutor,runId:string):Promise<readonly UnitRecord[]>{
+  const run = await runNode(tx, runId); if (run === undefined) return [];
+  const inherited = (await edgeRowsIn(tx,'system.run-inherited-unit','from',[run.id])).map(edge=>edge.to);
+  return await recordsOfUnits(tx, inherited, false);
+}
 /** A status response reads its run, evidence and chain from one committed snapshot. */
 export async function readRunStatusSnapshot(database:FillStateSnapshotDatabase,runId:string,product:string){
  return await snapshotRun(here(),database,`readRunStatusSnapshot(${runId})`,async tx=>{

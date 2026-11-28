@@ -148,6 +148,10 @@ function reservedKind(contract: GraphContract, kind: string): boolean {
 /** Runtime-only authority, resolved from the selected plugin declaration rather than producer input. */
 export function pluginTurnAuthority(wiring: PluginTurnWiring, id: string): { sourceName: string; version: string; permissions: import('../graph/write.js').WriteCapability['permissions'] } | undefined {
   if (id.startsWith(MISSING_KIND_UNIT)) return undefined;
+  // The run's finalizing barrier is a service root of the stage, not a plugin's output: it produces no fact and
+  // holds no producer's capability. The groups it replays are written under the capability their own producer's
+  // declaration grants, re-derived where the receipt is read (0027, the stage barrier).
+  if (id === FINALIZE_RETIREMENTS_UNIT) return undefined;
   const unit = unitOf(wiring, id);
   const plan = planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, wiring.agent !== undefined, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
   const fields = plan.outputs.get(unit.plugin.id)?.get(unit.kind.name) ?? [];
@@ -824,7 +828,10 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
     // contract of every unit moved, so a run on an unchanged commit plans its units again instead of inheriting the
     // publication of a turn that read the product's own checkout.
     version: 12,
-    unitScheduling(id) {
+    unitScheduling(id, scope) {
+      // The run's finalizing barrier stands on the roots its own plan recorded in its scope, and is never carried
+      // into a later run: the retractions it finishes belong to the run that recorded them.
+      if (id === FINALIZE_RETIREMENTS_UNIT) return finalizeRetirementsScheduling(scope);
       // A kind nothing produces is planned as one unit that fails with the plan's error, so the run reports that kind
       // and the others still run (madarch-64o5.60).
       if (id.startsWith(MISSING_KIND_UNIT)) return { after: [], group: id, concurrency: 1 };
@@ -921,6 +928,48 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
 
 /** The stage's id, as a workflow may name it. */
 export const PLUGIN_TURN_STAGE_ID = 'plugin-turns';
+
+/**
+ * The stable service root of the run's finalizing barrier (decision 0027): a unit of the plugin turn
+ * stage, never a plugin id and never a producer of facts. It waits for the roots one plan selected and
+ * finishes what the units deferred.
+ */
+export const FINALIZE_RETIREMENTS_UNIT = 'finalize-retirements';
+
+/**
+ * The canonical scope of the finalizing barrier: the sorted unique root unit ids the plan selected, the
+ * `missing:` units a kind no producer fills included. The barrier itself and the children a split sealed
+ * are never roots of it — a child is confirmed through its parent's join, and the barrier cannot wait on
+ * itself. Written with the plan row and read back by `unitScheduling`, so both answer the same list.
+ */
+export function finalizeRetirementsScope(rootIds: readonly string[]): string {
+  const roots = [...new Set(rootIds.filter((id) => id !== FINALIZE_RETIREMENTS_UNIT && !id.includes('#')))].sort(byCodePoint);
+  return JSON.stringify({ roots });
+}
+
+/**
+ * The barrier's dependencies: every root its plan recorded, one group of one unit, and no reuse across runs.
+ * A scope that names no root is a plan fault rather than a barrier that waits for nothing, so it refuses.
+ */
+export function finalizeRetirementsScheduling(scope: string | undefined): { readonly after: readonly string[]; readonly group: string; readonly concurrency: number; readonly reuseAcrossRuns: boolean } {
+  if (scope === undefined) throw new Error(`${import.meta.path}:1: the finalizing unit "${FINALIZE_RETIREMENTS_UNIT}" stands planned with no plan scope, so nothing says which roots it waits for`);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(scope);
+  } catch {
+    throw new Error(`${import.meta.path}:1: the plan scope of the finalizing unit "${FINALIZE_RETIREMENTS_UNIT}" is not JSON: ${JSON.stringify(scope)}`);
+  }
+  const roots = parsed !== null && typeof parsed === 'object' ? (parsed as { roots?: unknown }).roots : undefined;
+  if (!Array.isArray(roots) || !roots.every((root) => typeof root === 'string')
+    || roots.some((root: string) => root === FINALIZE_RETIREMENTS_UNIT || root.includes('#'))) {
+    throw new Error(`${import.meta.path}:1: the plan scope of the finalizing unit "${FINALIZE_RETIREMENTS_UNIT}" names no root ids: ${JSON.stringify(scope)}`);
+  }
+  const ordered = [...new Set(roots as string[])].sort(byCodePoint);
+  // The plan row's scope is the canonical form and nothing else: a list the reader would normalise differently is a
+  // plan this stage cannot answer for, so it refuses instead of waiting for roots the plan never selected.
+  if (finalizeRetirementsScope(ordered) !== scope) throw new Error(`${import.meta.path}:1: the plan scope of the finalizing unit "${FINALIZE_RETIREMENTS_UNIT}" is not canonical: ${JSON.stringify(scope)}`);
+  return { after: ordered, group: FINALIZE_RETIREMENTS_UNIT, concurrency: 1, reuseAcrossRuns: false };
+}
 
 /** The id prefix of the one unit a kind nothing produces is planned as: its failure carries the plan's error. */
 const MISSING_KIND_UNIT = 'missing:';

@@ -1,10 +1,10 @@
 import { AttemptStaleError, fencedAttemptStart } from '../graph/operation-host.js';
 import { RUN_JOB_HEARTBEAT_SECONDS, UNIT_JOB_ATTEMPT_SECONDS } from './queue-limits.js';
 /** Queue-driven fill scheduling. Accepted graph operations commit immediately; terminal receipts settle claims. */
-import type {StageContext,StageExecutionResult,StageGraphReader,StageUnitTools,ResolvedStageConfiguration} from './stage.js';
+import type {StageContext,StageExecutionResult,StageGraphReader,StageUnitTools,ResolvedStageConfiguration,DeferredOperationRef,ReplayDeferredResult} from './stage.js';
 import { canonicalJsonDigest } from '../model/canonical.js';
 import { errorText } from '../model/error-text.js';
-import { producerSucceeded } from './producer-outcomes.js';
+import { producerSucceeded, type ProducerRunOutcome } from './producer-outcomes.js';
 import { ClosureRefusal } from '../plugin/closure-refusal.js';
 import { readProducerOutcomes, readProducerOutcomesIn } from '../graph/producer-outcomes.js';
 import type { SqlExecutor } from '../sql-driver.js';
@@ -58,6 +58,7 @@ import {
   type RunStateSnapshot,
   readRunUnits,
   readRunUnitsIn,
+  readRunInheritedUnitsIn,
   lockFillScope, lockRunSnapshotIn,
   readUnit,
   readUnitIn,
@@ -171,7 +172,14 @@ export const DEFAULT_ORCHESTRATOR_LIMITS: OrchestratorLimits = {
 
 /** Everything the orchestrator is given once, when it is created. */
 export interface UnitOperationOpening { readonly unit:UnitRecord; readonly plan:UnitPlanRecord; readonly job:ClaimedJob; readonly queue:QueueService; }
-export interface UnitOperations { setRunState?(runId:string,state:'running'|'paused'|'cancelled',transaction?:OwnerTransaction):Promise<void>; open(request:UnitOperationOpening):Promise<{host:import('../graph/operation-host.js').OperationHost;sourceUid:string;unitUid:string}>; }
+export interface UnitOperations { setRunState?(runId:string,state:'running'|'paused'|'cancelled',transaction?:OwnerTransaction):Promise<void>; open(request:UnitOperationOpening):Promise<{host:import('../graph/operation-host.js').OperationHost;sourceUid:string;unitUid:string}>;
+  /**
+   * Replays one atomic group an earlier unit's receipt recorded deferred, on the strength of the active
+   * attempt of `request`'s unit — the run's finalizing barrier. The caller hands over only the reference:
+   * the body, its preconditions and the producer's capability are read from the original receipt under the
+   * writer's lock, never supplied here. Absent where the host wired no such seam.
+   */
+  replayDeferredOperation?(request:UnitOperationOpening,ref:DeferredOperationRef):Promise<ReplayDeferredResult>; }
 export interface OrchestratorOptions {
   readonly operations:UnitOperations;
   /** The process's one database owner (madarch-tzte.19.1). Never opened, never closed here. */
@@ -861,8 +869,13 @@ async function planStageUnitsSpanned(
         if (answer.state === 'published' || answer.state === 'stale') {
           if (answer.state === 'published') {
             // The digest this planning computed is the key the standing generation is compared with: one
-            // computation of the unit's inputs per unit, not two.
-            const verdict = await generationFresh(orchestrator, answer, { digest, versions: stageCacheVersions(stage) });
+            // computation of the unit's inputs per unit, not two. A unit the stage does not carry between runs is
+            // never inherited, however its cache key stands: the work it finishes belongs to the run that recorded
+            // it, so this run plans generation N+1 on top of the publication instead of reusing it.
+            const scheduling = stage.unitScheduling?.(scope.id, scope.scope);
+            const verdict = scheduling?.reuseAcrossRuns === false
+              ? { fresh: false as const, cause: `the unit is not carried between runs: the work it finishes belongs to the run that recorded it`, digest }
+              : await generationFresh(orchestrator, answer, { digest, versions: stageCacheVersions(stage) });
             if (verdict.fresh) {
               const inheritedEvent = await writeOrchestration(database, async tx => {
                 await lockFillScope(tx, run.runId);
@@ -1143,6 +1156,43 @@ interface AdmissionOutcome {
   readonly admittedNow: number;
 }
 
+/** What a run's barrier found in the roots it waits for: ready, still waiting, or a root that ended un-successfully. */
+type BarrierReadiness =
+  | { readonly state: 'ready' }
+  | { readonly state: 'waiting' }
+  | { readonly state: 'blocked'; readonly reason: string };
+
+/**
+ * Whether the roots a run's barrier waits for published successfully, read under the run's own lock. Only the
+ * units of THIS run's plan and the published generations it recorded through `system.run-inherited-unit` answer
+ * for it: a published unit of another run that happens to hold the same name does not. A root answers through its
+ * recorded completion — its terminal outcome, never the words of a reason — and a root that split answers only
+ * once its join published it, so a failed, blocked, partial or unjoined root blocks the barrier instead of passing
+ * it. An `inapplicable` answer is a producer's own result and counts as success.
+ */
+async function barrierReadinessIn(executor: SqlExecutor, options: { readonly runId: string; readonly stageId: string; readonly roots: readonly string[] }): Promise<BarrierReadiness> {
+  const own = new Map((await readRunUnitsIn(executor, options.runId)).map((unit) => [unit.unitId, unit] as const));
+  const inherited = new Map((await readRunInheritedUnitsIn(executor, options.runId)).map((unit) => [unit.unitId, unit] as const));
+  // The outcomes answer for this run's own units and the ones it inherited (their alias names this run).
+  const outcomes = new Map((await readProducerOutcomesIn(executor, { runId: options.runId }))
+    .filter((outcome) => outcome.runId === options.runId)
+    .map((outcome) => [outcome.unitId, outcome] as const));
+  for (const root of options.roots) {
+    const unitId = unitIdFor(options.stageId, root);
+    const unit = own.get(unitId) ?? inherited.get(unitId);
+    if (unit === undefined) return { state: 'waiting' };
+    if (unit.state === 'failed' || unit.state === 'blocked' || unit.state === 'cancelled' || unit.state === 'skipped') {
+      return { state: 'blocked', reason: `required root ${unitId} generation ${unit.generation} ended ${unit.state}` };
+    }
+    if (unit.state !== 'published') return { state: 'waiting' };
+    const outcome: ProducerRunOutcome | undefined = outcomes.get(unitId);
+    if (outcome === undefined) return { state: 'blocked', reason: `required root ${unitId} generation ${unit.generation} published with no recorded completion` };
+    if (outcome.generation !== unit.generation) return { state: 'blocked', reason: `required root ${unitId} generation ${unit.generation} holds its completion of generation ${outcome.generation}` };
+    if (!producerSucceeded(outcome.outcome)) return { state: 'blocked', reason: `required root ${unitId} generation ${unit.generation} completed as ${outcome.outcome}` };
+  }
+  return { state: 'ready' };
+}
+
 /**
  * Admits the run's planned units within its resource limits: the run's own
  * `maxInFlight` slots and each stage's concurrency, taken in the admission order
@@ -1192,7 +1242,10 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
   const groupKey = (stageId: string, group: string): string => JSON.stringify([stageId, group]);
   for (const unit of units) {
     if (ADMITTED_STATES.includes(unit.state) || unit.state === 'retry_wait') {
-      const scheduling = stageOf(orchestrator, unit.stageId).unitScheduling?.(unit.unitId.slice(`${unit.stageId}/`.length));
+      // The plan row a unit holds is what its scheduling answers from: its stage unit id and the scope the plan
+      // recorded, so a stage whose dependencies follow from the plan reads them instead of a second table.
+      const planRow = plans.get(unit.unitId);
+      const scheduling = stageOf(orchestrator, unit.stageId).unitScheduling?.(planRow?.stageUnitId ?? unit.unitId.slice(`${unit.stageId}/`.length), planRow?.scope);
       if (scheduling !== undefined) {
         const key = groupKey(unit.stageId, scheduling.group);
         heldByGroup.set(key, (heldByGroup.get(key) ?? 0) + 1);
@@ -1216,7 +1269,7 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
       waitingForSlot.push(unit.unitId);
       continue;
     }
-    const scheduling = stageOf(orchestrator, unit.stageId).unitScheduling?.(plans.get(unit.unitId)!.stageUnitId);
+    const scheduling = stageOf(orchestrator, unit.stageId).unitScheduling?.(plans.get(unit.unitId)!.stageUnitId, plans.get(unit.unitId)!.scope);
     if (scheduling !== undefined) {
       // Reject known waits in dependency order; unknown states and plugin outcomes need the locked failure check.
       let dependenciesKnown = true;
@@ -1250,8 +1303,26 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
       const unaffected = snapshot !== undefined && await lockRunSnapshotIn(executor, snapshot);
       const currentRun = unaffected ? snapshot!.run : await readRunIn(executor, run.runId);
       if (currentRun?.state !== 'running') return { admitted: false as const, why: 'run-state' as const };
-      const scheduling = stageOf(orchestrator, unit.stageId).unitScheduling?.(plans.get(unit.unitId)!.stageUnitId);
-      if (scheduling !== undefined) {
+      // The plan row the scheduling answers from is re-read where the pass's snapshot no longer stands (a re-plan
+      // moved it): the dependencies of a unit whose scope the plan holds are only as good as that record.
+      const passPlan = plans.get(unit.unitId);
+      const currentPlan = unaffected ? passPlan : (await unitPlanIn(executor, unit.unitId, unit.generation)) ?? passPlan;
+      const scheduling = currentPlan === undefined ? undefined : stageOf(orchestrator, unit.stageId).unitScheduling?.(currentPlan.stageUnitId, currentPlan.scope);
+      if (scheduling !== undefined && scheduling.reuseAcrossRuns === false) {
+        // A unit its stage does not carry between runs is the run's barrier: its dependencies are the roots of THIS
+        // run's plan or the published generations it recorded as inherited, answered by their recorded completion.
+        const readiness = await barrierReadinessIn(executor, { runId: run.runId, stageId: unit.stageId, roots: scheduling.after });
+        if (readiness.state === 'waiting') return { admitted: false as const, why: 'dependencies' as const };
+        if (readiness.state === 'blocked') {
+          // Planned units cannot block directly: admit without enqueueing, then take the ordinary block step.
+          const admitted = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'admit', at, generation: unit.generation } });
+          if (!admitted.ok) return { admitted: false as const, why: 'refused' as const, refusal: admitted.refusal };
+          const blocked = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'block', at, generation: unit.generation, fence: unit.context.fence, reason: readiness.reason } });
+          if (!blocked.ok) return { admitted: false as const, why: 'refused' as const, refusal: blocked.refusal };
+          admissionEvent = await appendProgressIn(executor, { runId: run.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-blocked', summary: readiness.reason });
+          return { admitted: false as const, why: 'dependency-failed' as const, reason: readiness.reason };
+        }
+      } else if (scheduling !== undefined) {
         for (const dependency of scheduling.after) {
           const dependencyId = unitIdFor(unit.stageId, dependency);
           const previous=await readUnitIn(executor,dependencyId);
@@ -1277,7 +1348,7 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
       if (scheduling !== undefined) {
         const stage = stageOf(orchestrator, unit.stageId);
         const groupInFlight = states.filter((row) => row.stageId === unit.stageId && (ADMITTED_STATES.includes(row.state) || row.state === 'retry_wait')
-          && stage.unitScheduling?.(row.unitId.slice(`${unit.stageId}/`.length)).group === scheduling.group).length;
+          && stage.unitScheduling?.(plans.get(row.unitId)?.stageUnitId ?? row.unitId.slice(`${unit.stageId}/`.length), plans.get(row.unitId)?.scope)?.group === scheduling.group).length;
         if (groupInFlight >= scheduling.concurrency) return { admitted: false as const, why: 'producer-slots' as const };
       }
       const inFlight = states.filter((row) => ADMITTED_STATES.includes(row.state)).length;
@@ -1883,6 +1954,9 @@ async function attemptUnitPhases(
       const immediate = attemptOperations = await orchestrator.operations.open({unit,plan,job:request.job,queue:orchestrator.queue});
       context = {
         ...{operationSourceUid:immediate.sourceUid,operationUnitUid:immediate.unitUid,executeOperation:<Result>(key:string,request:unknown,apply:(tx:import('../history-types.js').OuterTransaction)=>Promise<Result>,preconditions?:readonly import('../graph/operation-host.js').OperationPrecondition[])=>immediate.host.execute({key,request,...(preconditions===undefined?{}:{preconditions})},apply)},
+        // The barrier's own attempt replays what earlier units deferred: it hands over the reference alone, and the
+        // host reads the group's body and the producer's capability from the receipt under its lock.
+        ...(orchestrator.operations.replayDeferredOperation === undefined ? {} : {replayDeferredOperation:(ref:DeferredOperationRef)=>orchestrator.operations.replayDeferredOperation!({unit,plan,job:request.job,queue:orchestrator.queue},ref)}),
         completeOutcome:outcome=>{producerOutcome=outcome;},
         runId: unit.runId,
         unit: { id: plan.stageUnitId, scope: plan.scope },

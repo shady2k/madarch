@@ -278,7 +278,7 @@
     "test/operation-host-order.test.ts": 10799,
     "test/operation-preflight-batch.test.ts": 2594,
     "test/operation-publication-batch.test.ts": 8797,
-    "test/operation-receipt-batch.test.ts": 2749,
+    "test/operation-receipt-batch.test.ts": 3704,
     "test/operation-scope-batch.test.ts": 2751,
     "test/operation-void.test.ts": 2570,
     "test/order.test.ts": 6000,
@@ -518,6 +518,8 @@
     "test/fill-role-service.test.ts": 146444,
     "test/graph-mentions-hints.test.ts": 7993,
     "test/plugin-release-upgrade.test.ts": 9427,
-    "test/product-catalogue-code-boundary.test.ts": 432630
+    "test/product-catalogue-code-boundary.test.ts": 432630,
+    "test/fill-stage-barrier.test.ts": 13356,
+    "test/fill-deferred-replay.test.ts": 9699
   }
 }
