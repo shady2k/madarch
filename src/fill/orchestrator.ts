@@ -4,7 +4,7 @@ import { RUN_JOB_HEARTBEAT_SECONDS, UNIT_JOB_ATTEMPT_SECONDS } from './queue-lim
 import type {StageContext,StageExecutionResult,StageGraphReader,StageUnitTools,ResolvedStageConfiguration,DeferredOperationRef,ReplayDeferredResult} from './stage.js';
 import { canonicalJsonDigest } from '../model/canonical.js';
 import { errorText } from '../model/error-text.js';
-import { producerSucceeded, type ProducerRunOutcome } from './producer-outcomes.js';
+import { producerSucceeded, producerClean } from './producer-outcomes.js';
 import { ClosureRefusal } from '../plugin/closure-refusal.js';
 import { readProducerOutcomes, readProducerOutcomesIn } from '../graph/producer-outcomes.js';
 import type { SqlExecutor } from '../sql-driver.js';
@@ -22,9 +22,11 @@ import {
   type OrchestratorDatabase,
   appendProgress, recordInheritedUnitIn, readSealedChildrenIn,
   appendProgressIn, appendProgressBatchIn, recordUnitReadBatchIn, unitPlanIn, type FillProgressEvent,
+  readConfirmedRoots, recordConfirmedRootsIn, type ConfirmedRoot,
   appendProgresses,
   readRunConfiguration,
   readRunPlans,
+  readRunPlansIn,
   readRunPublicationCount,
   readRunPlanningSnapshot,
   readSealedChildren,
@@ -59,6 +61,7 @@ import {
   readRunUnits,
   readRunUnitsIn,
   readRunInheritedUnitsIn,
+  readUnitsNamedIn,
   lockFillScope, lockRunSnapshotIn,
   readUnit,
   readUnitIn,
@@ -1156,11 +1159,16 @@ interface AdmissionOutcome {
   readonly admittedNow: number;
 }
 
-/** What a run's barrier found in the roots it waits for: ready, still waiting, or a root that ended un-successfully. */
+/** What a run's barrier found in the roots it waits for: ready with the generations it confirmed, still waiting, or a root that ended un-successfully. */
 type BarrierReadiness =
-  | { readonly state: 'ready' }
+  | { readonly state: 'ready'; readonly roots: readonly ConfirmedRoot[] }
   | { readonly state: 'waiting' }
   | { readonly state: 'blocked'; readonly reason: string };
+
+/** A unit's recorded completion as a finalizer reads it: its terminal state and problems, never the words of its reason. */
+function completionClean(unit: UnitRecord): boolean {
+  return producerClean({ outcome: unit.outcome ?? 'failed', ...(unit.end === undefined ? {} : { end: unit.end }), ...(unit.problems === undefined ? {} : { problems: unit.problems }) });
+}
 
 /**
  * Whether the roots a run's barrier waits for published successfully, read under the run's own lock. Only the
@@ -1171,26 +1179,28 @@ type BarrierReadiness =
  * it. An `inapplicable` answer is a producer's own result and counts as success.
  */
 async function barrierReadinessIn(executor: SqlExecutor, options: { readonly runId: string; readonly stageId: string; readonly roots: readonly string[] }): Promise<BarrierReadiness> {
-  const own = new Map((await readRunUnitsIn(executor, options.runId)).map((unit) => [unit.unitId, unit] as const));
+  const wanted = options.roots.map((root) => unitIdFor(options.stageId, root));
+  // Only the roots are read, in one pass over their names, and no completion of the run's other units answers this
+  // barrier: `readRunUnitsIn` read every unit the run holds, split descendants and all, under the write lock.
+  const own = new Map((await readUnitsNamedIn(executor, wanted)).filter((unit) => unit.runId === options.runId).map((unit) => [unit.unitId, unit] as const));
   const inherited = new Map((await readRunInheritedUnitsIn(executor, options.runId)).map((unit) => [unit.unitId, unit] as const));
-  // The outcomes answer for this run's own units and the ones it inherited (their alias names this run).
-  const outcomes = new Map((await readProducerOutcomesIn(executor, { runId: options.runId }))
-    .filter((outcome) => outcome.runId === options.runId)
-    .map((outcome) => [outcome.unitId, outcome] as const));
-  for (const root of options.roots) {
-    const unitId = unitIdFor(options.stageId, root);
+  const confirmed: ConfirmedRoot[] = [];
+  for (const unitId of wanted) {
     const unit = own.get(unitId) ?? inherited.get(unitId);
     if (unit === undefined) return { state: 'waiting' };
     if (unit.state === 'failed' || unit.state === 'blocked' || unit.state === 'cancelled' || unit.state === 'skipped') {
       return { state: 'blocked', reason: `required root ${unitId} generation ${unit.generation} ended ${unit.state}` };
     }
     if (unit.state !== 'published') return { state: 'waiting' };
-    const outcome: ProducerRunOutcome | undefined = outcomes.get(unitId);
-    if (outcome === undefined) return { state: 'blocked', reason: `required root ${unitId} generation ${unit.generation} published with no recorded completion` };
-    if (outcome.generation !== unit.generation) return { state: 'blocked', reason: `required root ${unitId} generation ${unit.generation} holds its completion of generation ${outcome.generation}` };
-    if (!producerSucceeded(outcome.outcome)) return { state: 'blocked', reason: `required root ${unitId} generation ${unit.generation} completed as ${outcome.outcome}` };
+    // The unit's own completion answers, inherited or not: an inherited alias renames the run, never the answer the
+    // producing run recorded, so a partial answer stays partial through the inheritance.
+    if (unit.outcome === undefined) return { state: 'blocked', reason: `required root ${unitId} generation ${unit.generation} published with no recorded completion` };
+    if (!completionClean(unit)) {
+      return { state: 'blocked', reason: `required root ${unitId} generation ${unit.generation} completed as ${unit.outcome}${unit.end === undefined ? '' : ` (${unit.end})`}${unit.problems === undefined || unit.problems === 0 ? '' : ` with ${String(unit.problems)} problem${unit.problems === 1 ? '' : 's'}`}` };
+    }
+    confirmed.push({ unitId, generation: unit.generation });
   }
-  return { state: 'ready' };
+  return { state: 'ready', roots: confirmed };
 }
 
 /**
@@ -1303,16 +1313,20 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
       const unaffected = snapshot !== undefined && await lockRunSnapshotIn(executor, snapshot);
       const currentRun = unaffected ? snapshot!.run : await readRunIn(executor, run.runId);
       if (currentRun?.state !== 'running') return { admitted: false as const, why: 'run-state' as const };
-      // The plan row the scheduling answers from is re-read where the pass's snapshot no longer stands (a re-plan
-      // moved it): the dependencies of a unit whose scope the plan holds are only as good as that record.
-      const passPlan = plans.get(unit.unitId);
-      const currentPlan = unaffected ? passPlan : (await unitPlanIn(executor, unit.unitId, unit.generation)) ?? passPlan;
+      // The plan rows the scheduling answers from are re-read as one set where the pass's snapshot no longer stands (a
+      // re-plan moved them): the dependencies of a unit whose scope the plan holds are only as good as that record, and
+      // the groups the run already occupies are the ones its current plans name — never the replaced pass's.
+      const currentPlans: ReadonlyMap<string, UnitPlanRecord> = unaffected ? plans : new Map((await readRunPlansIn(executor, run.runId)).map((plan) => [plan.unitId, plan] as const));
+      const currentPlan: UnitPlanRecord | undefined = currentPlans.get(unit.unitId);
       const scheduling = currentPlan === undefined ? undefined : stageOf(orchestrator, unit.stageId).unitScheduling?.(currentPlan.stageUnitId, currentPlan.scope);
       if (scheduling !== undefined && scheduling.reuseAcrossRuns === false) {
         // A unit its stage does not carry between runs is the run's barrier: its dependencies are the roots of THIS
         // run's plan or the published generations it recorded as inherited, answered by their recorded completion.
         const readiness = await barrierReadinessIn(executor, { runId: run.runId, stageId: unit.stageId, roots: scheduling.after });
         if (readiness.state === 'waiting') return { admitted: false as const, why: 'dependencies' as const };
+        // The generations the barrier confirmed are recorded with its own row: the sweep reads them back to tell when a
+        // root moved on to another generation, which is work this answer never covered.
+        if (readiness.state === 'ready') await recordConfirmedRootsIn(executor, { unitId: unit.unitId, generation: unit.generation, roots: readiness.roots });
         if (readiness.state === 'blocked') {
           // Planned units cannot block directly: admit without enqueueing, then take the ordinary block step.
           const admitted = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'admit', at, generation: unit.generation } });
@@ -1331,7 +1345,7 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
           const cached = state === 'published' ? publishedOutcomes.get(outcomeKey(dependencyId, generation)) : undefined;
           const latest = cached ?? (state === 'published'
             ? (await readProducerOutcomesIn(executor, { unitId: dependencyId, generation })).at(-1) : undefined);
-          if (['failed', 'blocked', 'cancelled'].includes(state ?? '') || (state === 'published' && unit.stageId === 'plugin-turns' && (latest === undefined || !producerSucceeded(latest.outcome)))) {
+          if (['failed', 'blocked', 'cancelled'].includes(state ?? '') || (state === 'published' && unit.stageId === 'plugin-turns' && (latest === undefined || !producerClean(latest)))) {
             // Planned units cannot block directly: admit without enqueueing, then take the ordinary block step.
             const admitted = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'admit', at, generation: unit.generation } });
             if (!admitted.ok) return { admitted: false as const, why: 'refused' as const, refusal: admitted.refusal };
@@ -1348,7 +1362,7 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
       if (scheduling !== undefined) {
         const stage = stageOf(orchestrator, unit.stageId);
         const groupInFlight = states.filter((row) => row.stageId === unit.stageId && (ADMITTED_STATES.includes(row.state) || row.state === 'retry_wait')
-          && stage.unitScheduling?.(plans.get(row.unitId)?.stageUnitId ?? row.unitId.slice(`${unit.stageId}/`.length), plans.get(row.unitId)?.scope)?.group === scheduling.group).length;
+          && stage.unitScheduling?.(currentPlans.get(row.unitId)?.stageUnitId ?? row.unitId.slice(`${unit.stageId}/`.length), currentPlans.get(row.unitId)?.scope)?.group === scheduling.group).length;
         if (groupInFlight >= scheduling.concurrency) return { admitted: false as const, why: 'producer-slots' as const };
       }
       const inFlight = states.filter((row) => ADMITTED_STATES.includes(row.state)).length;
@@ -1505,7 +1519,9 @@ async function childOutcomes(orchestrator: FillOrchestrator, unit: UnitRecord): 
       continue;
     }
     const published = record.state === 'published';
-    const failed = record.state === 'failed' || record.state === 'cancelled' || record.state === 'stale';
+    // A published child whose completion is partial or carries problems is no clean child: it settles through the run's
+    // own policy for a failed child instead of joining a split whose answer is known to be incomplete.
+    const failed = record.state === 'failed' || record.state === 'cancelled' || record.state === 'stale' || (published && !completionClean(record));
     const plan = await readUnitPlan(orchestrator.database, child.unitId, child.generation);
     const fresh = published && plan !== null ? await readsFresh(orchestrator, record, plan) : false;
     outcomes.push({ unitId: child.unitId, generation: child.generation, published, fresh, failed });
@@ -1538,7 +1554,7 @@ async function settleJoin(
       const record = await readUnitGenerationIn(tx, child.unitId, child.generation);
       const checked = prepared.find(answer => answer.unitId === child.unitId && answer.generation === child.generation);
       const published = record?.state === 'published';
-      const failed = record === null || record.state === 'failed' || record.state === 'cancelled' || record.state === 'stale';
+      const failed = record === null || record.state === 'failed' || record.state === 'cancelled' || record.state === 'stale' || (published && !completionClean(record));
       children.push({ unitId: child.unitId, generation: child.generation, published, failed, fresh: published && checked?.published === true && checked.fresh });
     }
     if (children.length === 0) return null;
@@ -3001,6 +3017,26 @@ export async function invalidateStaleUnits(orchestrator: FillOrchestrator, optio
       ? `the versions that decide what it reads and answers moved: ${versions.join(', ')}`
       : `the unit's named inputs moved: ${unit.inputsDigest} is now ${key.digest}`;
     await replace(unit, plan, key.digest, cause);
+  }
+
+  // A run's finalizing barrier stands on the root generations it confirmed. When one of those roots moved on to
+  // another generation — replaced in this sweep, or by an earlier pass — the published barrier never saw that
+  // generation's work, so it is replaced too and runs again once the new root settles. Without this the barrier
+  // stays `published` over a root whose deferred work no finalizer would ever read.
+  for (const unit of own) {
+    if (unit.state !== 'published') continue;
+    const plan = plans.get(unit.unitId);
+    if (plan === undefined) continue;
+    if (stageOf(orchestrator, unit.stageId).unitScheduling?.(plan.stageUnitId, plan.scope)?.reuseAcrossRuns !== false) continue;
+    const confirmed = await readConfirmedRoots(database, unit.unitId, unit.generation);
+    if (confirmed.length === 0) continue;
+    const moved: string[] = [];
+    for (const root of confirmed) {
+      const current = await readUnit(database, root.unitId);
+      if (current !== null && current.generation !== root.generation) moved.push(`${root.unitId} generation ${root.generation} is now ${current.generation}`);
+    }
+    if (moved.length === 0) continue;
+    await replace(unit, plan, unit.inputsDigest, `the roots it finalized moved: ${moved.join('; ')}`);
   }
 
   // What a commit reaches over the graph's edges: the product's published generations this run did not

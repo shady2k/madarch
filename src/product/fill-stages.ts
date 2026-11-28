@@ -16,6 +16,7 @@ import { createOneGraphSchema } from '../graph/one-graph.js';
 import { withAssertionContract } from '../graph/system-contract.js';
 import { createOperationHost,replayDeferredOperation,resolveOperationScope,setProductOperationRunState } from '../graph/operation-host.js';
 import { EMPTY_CONTRACT } from '../graph/contract.js';
+import { newUid } from '../graph/uid.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
 import { planManifestFill } from '../plugin/fill-declarations.js';
 import type { PluginAgentOptions } from '../plugin/agent.js';
@@ -261,14 +262,14 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
       if(authority===undefined)throw new Error(`${folder}/madarch/catalog.yaml:1: the deferred group "${ref.groupKey}" names "${ref.unitId}", which no declared plugin produces`);
       const fullContract=withAssertionContract(withManifestContract(contract));
       const roots=finalizeRetirementsScheduling(request.plan.scope).after;
-      const opened=await options.database.transaction('write',async tx=>{
-        const {binding:capability}=await startupBinding(tx,fullContract,authority.sourceName,authority.permissions);
-        const barrier=await startupBinding(tx,fullContract,request.unit.stageId,[]);
-        const scope=await resolveOperationScope(tx,fullContract,barrier.binding,{runId:request.unit.runId,unitId:request.unit.unitId,generation:request.unit.generation});
-        await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
-        return {...scope,capability};
-      });
-      return await replayDeferredOperation({owner:options.database,queue:request.queue,job:request.job,contract:fullContract,runUid:opened.runUid,unitUid:opened.unitUid,capability:opened.capability,roots},ref);
+      // The producer's grant is re-derived inside the replay's own transaction, once its attempt proved current and no
+      // replay receipt stands: a stale attempt and an idempotent retry resolve nothing and write nothing, where a grant
+      // resolved in a transaction of its own would state an operation and its author edge on every such call. The
+      // binding names the replay's operation explicitly, so installing it states no second operation of its own.
+      return await replayDeferredOperation({owner:options.database,queue:request.queue,job:request.job,contract:fullContract,
+        barrier:{runId:request.unit.runId,unitId:request.unit.unitId,generation:request.unit.generation},
+        capability:async tx=>(await startupBinding(tx,fullContract,authority.sourceName,authority.permissions,newUid())).binding,
+        roots},ref);
     }},
     snapshot: () => ({ ...snapshotOf(identity, registry, repin()), ...(options.targets === undefined ? {} : { targets: options.targets }) }),
     configuration: (): FillStageConfigurationRead => configurationOfWorkflow(workflow, fillStageConfigurationFrom(files, folder), registry),

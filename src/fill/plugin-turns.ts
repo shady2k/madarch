@@ -466,7 +466,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     if (mark !== undefined) {
       // The turn finds the kind already marked inapplicable: it searches nothing and states no new mark, so its
       // completion is the absence the kind carries, never the absence of a search it did not make.
-      completeOutcome({plugin:unit.plugin.id,kind:unit.kind.name,outcome:'inapplicable',produced:0,reason:mark.reason});
+      completeOutcome({plugin:unit.plugin.id,kind:unit.kind.name,outcome:'inapplicable',produced:0,end:'inapplicable',problems:0,reason:mark.reason});
       return;
     }
   }
@@ -731,7 +731,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           await assertApplicability(tx,wiring.contract,unit.kind.name,'inapplicable',end.searched,end.evidence.flatMap(draftEvidence));
           await cascadeApplicability(tx,wiring.contract,wiring.manifest);
         });
-        completeOutcome({plugin:unit.plugin.id,kind:unit.kind.name,outcome:'inapplicable',produced:0,reason:outcome.result.end.searched});
+        completeOutcome({plugin:unit.plugin.id,kind:unit.kind.name,outcome:'inapplicable',produced:0,end:'inapplicable',problems:0,reason:outcome.result.end.searched});
         return;
       }
       producedCount = asserted;
@@ -756,7 +756,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         });
       }
       if (partialReason !== undefined && producedEntries === 0) {
-        completeOutcome( { plugin: unit.plugin.id, kind: unit.kind.name, outcome: 'abstained', produced: 0, reason: partialReason });
+        completeOutcome( { plugin: unit.plugin.id, kind: unit.kind.name, outcome: 'abstained', produced: 0, end: 'partial', problems: problems.length, reason: partialReason });
         progress?.(`the plugin ${unit.plugin.id} abstained: ${partialReason}`);
         await meter?.flush();
         const stop = meter?.stop();
@@ -765,7 +765,10 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       }
       if (partialReason !== undefined) progress?.(`the plugin ${unit.plugin.id} answered partly and published what it held (${String(producedEntries)}): ${partialReason}`);
       const producerVersion = agentReport === undefined ? unit.lock.version : `${unit.lock.version}/${agentReport.agentId}`;
-      completeOutcome( { plugin: unit.plugin.id, kind: unit.kind.name, producerVersion, outcome: producedEntries > 0 ? 'completed' : retired > 0 ? 'empty' : priorFactCount > 0 ? 'unchanged' : 'empty', produced: producedEntries, ...(partialReason === undefined ? (problemsText === undefined ? {} : { reason: problemsText }) : { reason: partialReason }) });
+      // The outcome says whether the producer did its work, and `end`/`problems` say whether its answer is one a
+      // finalizer may act on: a partial answer that published entries is a `completed` producer whose turn left places
+      // unread, and both facts are recorded so nothing downstream infers completeness from the reason's words.
+      completeOutcome( { plugin: unit.plugin.id, kind: unit.kind.name, producerVersion, outcome: producedEntries > 0 ? 'completed' : retired > 0 ? 'empty' : priorFactCount > 0 ? 'unchanged' : 'empty', produced: producedEntries, end: partialReason === undefined ? 'complete' : 'partial', problems: problems.length, ...(partialReason === undefined ? (problemsText === undefined ? {} : { reason: problemsText }) : { reason: partialReason }) });
     } finally {
       signal?.removeEventListener('abort', cancel);
       const stderr = session.stderr();
@@ -892,7 +895,7 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
         const partitions = context.sealedChildren.map((child) => ({ runId: context.runId!, unitId: child.unitId, generation: child.generation }));
         const outcome = await pluginPartitionOutcome(wiring.owner, partitions);
         if (!outcome.complete) throw new Error(`partitioned output ${unit.id} did not complete; earlier graph opinions remain unchanged`);
-        context.completeOutcome?.({ plugin: selected.plugin.id, kind: selected.kind.name, producerVersion: selected.lock.version, outcome: outcome.produced === 0 ? 'empty' : 'completed', produced: outcome.produced });
+        context.completeOutcome?.({ plugin: selected.plugin.id, kind: selected.kind.name, producerVersion: selected.lock.version, outcome: outcome.produced === 0 ? 'empty' : 'completed', produced: outcome.produced, end: 'complete', problems: 0 });
         return { outcome: 'draft' };
       }
       if (childScope !== undefined && 'partitions' in childScope) return { outcome: 'split', children: partitionChildren(unit.id, context.runId, childScope.partitions) };
@@ -918,7 +921,7 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
         if (!seen.has(canonicalKey(entity.key))) { seen.add(canonicalKey(entity.key)); partitions.push({ keys: [entity.key] }); }
       }
       if (partitions.length === 0) {
-        context.completeOutcome?.( { plugin: selected.plugin.id, kind: selected.kind.name, producerVersion: selected.lock.version, outcome: 'empty', produced: 0 });
+        context.completeOutcome?.( { plugin: selected.plugin.id, kind: selected.kind.name, producerVersion: selected.lock.version, outcome: 'empty', produced: 0, end: 'complete', problems: 0 });
         return { outcome: 'draft' };
       }
       return { outcome: 'split', children: partitionChildren(unit.id, context.runId, partitions) };
@@ -960,7 +963,9 @@ export function finalizeRetirementsScheduling(scope: string | undefined): { read
     throw new Error(`${import.meta.path}:1: the plan scope of the finalizing unit "${FINALIZE_RETIREMENTS_UNIT}" is not JSON: ${JSON.stringify(scope)}`);
   }
   const roots = parsed !== null && typeof parsed === 'object' ? (parsed as { roots?: unknown }).roots : undefined;
-  if (!Array.isArray(roots) || !roots.every((root) => typeof root === 'string')
+  // A scope that names no root waits for nothing, and a plan that selected nothing has no finalizing work: the
+  // barrier refuses an empty list as a plan fault instead of running with no dependency at all.
+  if (!Array.isArray(roots) || roots.length === 0 || !roots.every((root) => typeof root === 'string')
     || roots.some((root: string) => root === FINALIZE_RETIREMENTS_UNIT || root.includes('#'))) {
     throw new Error(`${import.meta.path}:1: the plan scope of the finalizing unit "${FINALIZE_RETIREMENTS_UNIT}" names no root ids: ${JSON.stringify(scope)}`);
   }

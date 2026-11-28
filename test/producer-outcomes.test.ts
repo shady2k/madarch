@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { producerSucceeded } from '../src/fill/producer-outcomes.js';
+import { producerClean, producerSucceeded } from '../src/fill/producer-outcomes.js';
 import { readProducerOutcomes, readProducerOutcomesIn } from '../src/graph/producer-outcomes.js';
 import { EMPTY_CONTRACT } from '../src/graph/contract.js';
 import { ensureVertex, publishGraphDrafts, writeAssertion } from '../src/graph/write.js';
@@ -11,6 +11,19 @@ describe('observable producer completion', () => {
   test('empty checks succeed and abstention is not successful completion', () => {
     for (const outcome of ['completed', 'unchanged', 'empty'] as const) expect(producerSucceeded(outcome)).toBe(true);
     for (const outcome of ['abstained', 'failed'] as const) expect(producerSucceeded(outcome)).toBe(false);
+  });
+
+  test('only a complete, problem-free success is a completion a finalizer may act on', () => {
+    // A turn that published entries and could not read every place it selected is stored as `completed`: its
+    // terminal state and its problems, not its outcome, say that its answer is not clean.
+    expect(producerClean({ outcome: 'completed', end: 'partial', problems: 2 })).toBe(false);
+    expect(producerClean({ outcome: 'completed', end: 'complete', problems: 1 })).toBe(false);
+    expect(producerClean({ outcome: 'abstained', end: 'partial', problems: 0 })).toBe(false);
+    expect(producerClean({ outcome: 'failed' })).toBe(false);
+    expect(producerClean({ outcome: 'completed', end: 'complete', problems: 0 })).toBe(true);
+    expect(producerClean({ outcome: 'inapplicable', end: 'inapplicable', problems: 0 })).toBe(true);
+    // A deterministic stage of the run states no terminal decoration, so its success stands as a clean one.
+    expect(producerClean({ outcome: 'completed' })).toBe(true);
   });
 
   test('reads graph-only outcomes with scalar identity and run-edge filters, optional metadata and code-point ordering', async () => {

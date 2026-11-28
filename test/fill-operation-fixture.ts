@@ -1,4 +1,4 @@
-/** Trusted immediate operations for scheduler fixtures; no private drafts or fact replay. */
+/** Trusted immediate operations for scheduler fixtures, and the closed deferred replay a barrier asks for. */
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import type { UnitOperations } from '../src/fill/orchestrator.js';
 import type { StageContext } from '../src/fill/stage.js';
@@ -7,6 +7,10 @@ import { startupBinding } from '../src/graph/manifest-publication.js';
 import { changeOperationRunState, createOperationHost, replayDeferredOperation, resolveOperationScope } from '../src/graph/operation-host.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
 import { publishGraphDrafts, type WriteCapability } from '../src/graph/write.js';
+import { newUid } from '../src/graph/uid.js';
+
+/** The one contract the fixture's units are read and written under. */
+const FIXTURE_CONTRACT = withAssertionContract(EMPTY_CONTRACT);
 
 /** What one fixture producer may write: its name and the permissions its declaration grants. */
 export interface FixtureProducer {
@@ -55,14 +59,13 @@ export function fixtureOperations(owner: DatabaseOwner, replay?: FixtureDeferred
       replayDeferredOperation: async ({ unit, job, queue }, ref) => {
         const producer = replay.producers[ref.unitId];
         if (producer === undefined) throw new Error(`the fixture declares no producer for ${ref.unitId}`);
-        const opened = await owner.transaction('write', async (tx) => {
-          const original = await startupBinding(tx, EMPTY_CONTRACT, producer.sourceName, producer.permissions);
-          const barrier = await startupBinding(tx, original.contract, 'scheduler-fixture');
-          const scope = await resolveOperationScope(tx, original.contract, barrier.binding, { runId: unit.runId, unitId: unit.unitId, generation: unit.generation });
-          await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
-          return { contract: original.contract, capability: original.binding, ...scope };
-        });
-        return await replayDeferredOperation({ owner, queue, job, contract: opened.contract, runUid: opened.runUid, unitUid: opened.unitUid, capability: opened.capability, roots: replay.roots }, ref);
+        // The producer's grant is resolved inside the replay's own transaction, and only once the attempt proved
+        // current: the fixture writes nothing, and states no operation of its own, on a refused or cached call. The
+        // binding names the replay's operation, so installing it publishes no operation of its own either.
+        return await replayDeferredOperation({ owner, queue, job, contract: FIXTURE_CONTRACT,
+          barrier: { runId: unit.runId, unitId: unit.unitId, generation: unit.generation },
+          capability: async (tx) => (await startupBinding(tx, FIXTURE_CONTRACT, producer.sourceName, producer.permissions, newUid())).binding,
+          roots: replay.roots }, ref);
       },
     }),
   };
