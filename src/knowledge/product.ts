@@ -38,7 +38,7 @@ import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { requestStorePreparation, requestStoreReset } from '../product/store-preparation.js';
 import { storedApplicability } from '../graph/applicability.js';
-import { createDatabaseOwner, type DatabaseOwner } from '../adapters/database-owner.js';
+import { boundedReadOwner, createDatabaseOwner, type DatabaseOwner } from '../adapters/database-owner.js';
 import { openPreparedDatabaseOwner } from '../adapters/store-readiness.js';
 import { SCHEMA_LOCK_SQL, storeSchemaLockKey } from '../adapters/schema-lock.js';
 import { byCodePoint } from '../model/order.js';
@@ -170,6 +170,23 @@ export { WikiReadError } from './read-error.js';
 
 /** A reader nobody has asked for this long is closed, and its memory given back; the next page opens it again. */
 const READER_IDLE_MS = 10 * 60_000;
+
+/**
+ * The store's connections the Problems listing may hold at once (ALX-2081). The pool holds eight; a listing that took
+ * all of them made every page wait for a connection and answer TIMEOUT, so it is given two.
+ */
+const PROBLEMS_CONNECTIONS = 2;
+
+/**
+ * Whether a read ended at its deadline or at its caller's abort, rather than at a failure of the store: PostgreSQL's own
+ * `query_canceled` (57014) is the deadline's statement timeout or the cancellation of a read whose reader left, and the
+ * read's own clock answers with the abort it made.
+ */
+function isReadBound(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error.name === 'TimeoutError' || error.name === 'AbortError') return true;
+  return (error as { code?: unknown }).code === '57014';
+}
 
 /** Starts the agent that writes the pages; the error names why it cannot. */
 export type AgentFactory = (agentId: string, journal: Journal) => (UnitAgent & { close(): Promise<void> }) | { error: string };
@@ -2701,8 +2718,8 @@ export class KnowledgeProduct {
     throw new LoopRefusal(410, `${resolve(this.folder, 'madarch/catalog.yaml')}:1: authored entities now live in the database. Open the kind in the catalogue and use New or Edit, or use madarch entity. Lifecycle operations are not available on this path.`);
   }
 
-  async problems(): Promise<ProblemListing> {
-    return await this.problemListing();
+  async problems(signal?: AbortSignal): Promise<ProblemListing> {
+    return await this.problemListing(signal);
   }
 
   /**
@@ -2732,7 +2749,7 @@ export class KnowledgeProduct {
   }
 
   /** The listing the dismissal reads: collected once per key, from the graph and the manifest. */
-  private async problemListing(): Promise<ProblemListing> {
+  private async problemListing(signal?: AbortSignal): Promise<ProblemListing> {
     const product = this.product();
     if ('message' in product) throw new WikiReadError(product.message);
     const file = join(product.folder, KINDS_FILE);
@@ -2741,7 +2758,14 @@ export class KnowledgeProduct {
     const read = await this.manifestRead(product.folder);
     if (!read.present) return { problems: [], categories: [], sections: { code: 0, documents: 0, wiki: 0 }, open: 0, closed: 0, dismissed: 0, notes: [{ message: `the product has no ${file} in the graph yet: start a fill to read the product repository` }] };
     const owner: DatabaseOwner = await this.open();
-    return await this.problemsFor(await this.problemsKey(), owner);
+    try {
+      return await this.problemsFor(await this.problemsKey(), owner, signal);
+    } catch (error) {
+      // A listing that met its deadline is said, never hung on: the page is read again on the next visit, and the
+      // store's own failure stays the failure it is (ALX-2081: this read had no bound and ran 386 s).
+      if (!isReadBound(error)) throw error;
+      return { problems: [], categories: [], sections: { code: 0, documents: 0, wiki: 0 }, open: 0, closed: 0, dismissed: 0, notes: [{ message: `the problems did not finish within ${String(this.readDeadlineMs)} ms; open the page again to read them` }] };
+    }
   }
 
   /**
@@ -2766,11 +2790,11 @@ export class KnowledgeProduct {
   }
 
   /** Collects the listing once per key: a reader that asks while it runs waits for the same collection. */
-  private problemsFor(key: string, owner: DatabaseOwner): Promise<ProblemListing> {
+  private problemsFor(key: string, owner: DatabaseOwner, signal?: AbortSignal): Promise<ProblemListing> {
     if (this.problemsCache?.key === key) return Promise.resolve(this.problemsCache.listing);
     if (this.problemsFlight?.key === key) return this.problemsFlight.promise;
     const sequence = (this.problemsSequence += 1);
-    const promise = this.collectProblems(owner)
+    const promise = this.collectProblems(owner, signal)
       .then((listing) => {
         if (this.problemsCache === undefined || this.problemsCache.sequence < sequence) this.problemsCache = { key, sequence, listing };
         // The body is not made again for a listing that landed: its count is read from this cache by every answer
@@ -2784,13 +2808,28 @@ export class KnowledgeProduct {
     return promise;
   }
 
-  private async collectProblems(owner: DatabaseOwner): Promise<ProblemListing> {
+  /**
+   * The listing itself, read under a bound (ALX-2081): every statement of it ends at the product's read deadline, and it
+   * holds at most `PROBLEMS_CONNECTIONS` of the store's connections, so a slow problems read cannot starve the pages
+   * that wait behind it.
+   */
+  private async collectProblems(owner: DatabaseOwner, signal?: AbortSignal): Promise<ProblemListing> {
     const product = this.product();
     if ('message' in product) throw new WikiReadError(product.message);
     const read = await this.manifestRead(product.folder);
     if (!read.present) throw new WikiReadError(`the product has no ${join(product.folder, KINDS_FILE)}: the wiki shows the kinds that file declares`);
     const manifest = read.manifest;
     const kinds = graphKindsOf(manifest);
+    const bound = boundedReadOwner(owner, { deadlineMs: this.readDeadlineMs, connections: PROBLEMS_CONNECTIONS, ...(signal === undefined ? {} : { signal }) });
+    try {
+      return await this.problemsUnder(bound.owner, manifest, kinds);
+    } finally {
+      bound.close();
+    }
+  }
+
+  /** The listing's own reads, made through an owner that already carries its bound. */
+  private async problemsUnder(owner: DatabaseOwner, manifest: KindsManifest, kinds: ReturnType<typeof graphKindsOf>): Promise<ProblemListing> {
     const graph = new GraphReader(owner, () => this.validAt(), undefined, undefined, kinds.declared, kinds.generated, kinds.edges, graphContractOf(manifest), manifest);
     const repository = this.singleRepository();
     const [dismissals, markdownRead, documents] = await Promise.all([

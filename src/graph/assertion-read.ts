@@ -57,6 +57,10 @@ export function assertionSelectionSql(raw: string, selector: AssertionSqlSelecto
   const fences = parameter
     ? `NOT EXISTS(SELECT 1 FROM jsonb_to_recordset(${parameter(JSON.stringify(cutoffs))}::jsonb) fence(context bigint,sequence bigint) WHERE fence.context=r.context_id AND r.recorded_sequence::bigint>fence.sequence)`
     : cutoffs.map(fence => `(r.context_id<>${fence.context} OR r.recorded_sequence::bigint<=${fence.sequence})`).join(' AND ') || 'TRUE';
+  // A current-value answer is made of the rows that are candidates for a stream: a row outside its stream's instant is
+  // never picked and never output, so the picks read only the candidates and the history's sort stays out of their way.
+  // The flags a history read states (diagnostics) keep every row, so this narrowing applies to current values alone.
+  const narrowedRows = selector.currentValues === true && selector.diagnostics !== true;
   // Keep raw columns in a composite so window bookkeeping never changes the public row.
   // Candidate flags partition each rank; key-wide flags preserve identity semantics for repeated raw rows.
   return `WITH RECURSIVE context_path AS (
@@ -74,11 +78,12 @@ export function assertionSelectionSql(raw: string, selector: AssertionSqlSelecto
   ), candidates AS (
     SELECT layers.*,coalesce(eligible AND layer=nearest AND (raw_row).valid_from<=${valid}
       AND ((raw_row).valid_to IS NULL OR (raw_row).valid_to>${valid}),false) AS stream_candidate FROM layers
-  ), streams AS (
-    SELECT candidates.*,stream_candidate AND row_number() OVER (
+  )${narrowedRows ? `, picked AS MATERIALIZED (
+    SELECT * FROM candidates WHERE stream_candidate)` : ''}, streams AS (
+    SELECT ${narrowedRows ? 'picked' : 'candidates'}.*,stream_candidate AND row_number() OVER (
       PARTITION BY (raw_row).request_index,stream_subject_id,(raw_row).property,(raw_row).language,(raw_row).source,stream_candidate
       ORDER BY (raw_row).recorded_sequence::bigint DESC,(raw_row).id COLLATE "C" DESC)=1 AS stream_pick
-    FROM candidates
+    FROM ${narrowedRows ? 'picked' : 'candidates'}
   ), active AS (
     SELECT streams.*,stream_pick AND (raw_row).operation='assert' AS active_pick FROM streams
   ), selected AS (

@@ -3,7 +3,7 @@ import { decodeCitation, type Citation } from '../page-contract/citation.js';
 import type { DatabaseOwner, OuterTransaction } from '../adapters/database-owner.js';
 import { byCodePoint } from '../model/order.js';
 import { GIT_KINDS } from '../fill/stages/git-contract.js';
-import { commitFacts, fileFacts, listFiles, listRepositories, repositoryFacts, productFileIndex } from '../graph/index.js';
+import { commitFacts, fileFacts, listFiles, repositoryFacts, repositoryFactsAll, productFileIndex } from '../graph/index.js';
 import type { FileDate, FileRecord } from '../graph/index.js';
 import { readKindAssertions } from '../graph/records.js';
 import { assertionReadSql } from '../graph/assertion-read.js';
@@ -276,15 +276,20 @@ export class GraphReader {
     };
   }
 
-  /** Every repository the graph holds, in code point order of the names, each read as its page states it. */
+  /**
+   * Every repository the graph holds, in code point order of the names, each read as its page states it. The code
+   * records are the product's, so one statement reads them for all repositories (ALX-2081: a product of two
+   * repositories read its whole file tree twice, once per repository, on the path of every page's frame).
+   */
   async repositoryFactsAll(): Promise<GraphRepositoryFacts[]> {
-    const held = await listRepositories(this.storeOwner(), this.declared);
-    const out: GraphRepositoryFacts[] = [];
-    for (const one of held) {
-      const facts = await this.repository(one.name);
-      if (facts !== null) out.push(facts);
-    }
-    return out;
+    const held = await repositoryFactsAll(this.storeOwner(), this.declared);
+    return held.map((facts) => ({
+      nodeId: facts.nodeId, id: `code.repository:${facts.name}`, name: facts.name, url: facts.url,
+      defaultBranch: facts.defaultBranch, asIsCommit: facts.asIsCommit,
+      asIsHref: facts.asIsCommit === null ? null : entityAddress(`code.commit:${facts.asIsCommit}`),
+      counts: { files: facts.fileCount, commits: facts.commitCount, folders: facts.directoryCount },
+      historyShallow: facts.historyShallow, steps: { tree: facts.hasTree, history: facts.commitCount > 0 },
+    }));
   }
 
   /** Every file of a repository's current tree, in code point order: the product repository read whole once per revision. */
