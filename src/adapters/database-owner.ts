@@ -36,7 +36,7 @@ import { join } from 'node:path';
 import { Client, types } from 'pg';
 import { withSpan, withSpanSync } from '../obs/trace.js';
 import { GRAPH_CHECK_STATS, GRAPH_CHECK_DIAGNOSTIC_SCHEMA } from './schemas/graph-definition.js';
-import type { Pool, PoolConfig } from 'pg';
+import type { Pool, PoolClient, PoolConfig } from 'pg';
 import type { OuterTransaction } from '../history-types.js';
 import type { SqlExecutor, SqlTransactionKind } from '../sql-driver.js';
 import { clusterEndpoint, clusterPaths, clusterQuery, openCluster, CLUSTER_ADMIN_DATABASE, CLUSTER_PORT, CLUSTER_USER, type RunningCluster } from './postgres-cluster.js';
@@ -354,14 +354,53 @@ class PostgresOwner implements DatabaseOwner {
     }
   }
 
+  /**
+   * A connection waited for within the caller's budget (ALX-2100): a read whose deadline passes while the pool is busy
+   * stops waiting, and a connection the pool grants after that is given back at once instead of being held by a read
+   * that has already given up. There is no second clock of its own: the caller's signal is the whole bound.
+   */
+  private async connectWork(signal?: AbortSignal): Promise<PoolClient> {
+    return await withSpan('db.connection.wait', { 'db.system': 'postgres' }, async () => {
+      const waiting = (async () => {
+        await this.ready;
+        return await this.named(async () => await this.pool.connect());
+      })();
+      if (signal === undefined) return await waiting;
+      signal.throwIfAborted();
+      return await new Promise<PoolClient>((resolve, reject) => {
+        let settled = false;
+        const leave = (): void => {
+          if (settled) return;
+          settled = true;
+          signal.removeEventListener('abort', leave);
+          reject(signal.reason as Error);
+        };
+        signal.addEventListener('abort', leave, { once: true });
+        void waiting.then((client) => {
+          if (!settled && !signal.aborted) {
+            settled = true;
+            signal.removeEventListener('abort', leave);
+            resolve(client);
+            return;
+          }
+          // The read gave up before the pool answered: its connection goes straight back.
+          client.release();
+          leave();
+        }, (error: unknown) => {
+          if (settled) return;
+          settled = true;
+          signal.removeEventListener('abort', leave);
+          reject(error as Error);
+        });
+      });
+    });
+  }
+
   private async transactionWork<T>(kind: SqlTransactionKind, work: (transaction: OuterTransaction) => Promise<T>, signal?: AbortSignal): Promise<T> {
     signal?.throwIfAborted();
     this.ensureOpen();
     this.ensureOutsideOwnWork();
-    const client = await withSpan('db.connection.wait', { 'db.system': 'postgres' }, async () => {
-      await this.ready;
-      return await this.named(async () => await this.pool.connect());
-    });
+    const client = await this.connectWork(signal);
     let releaseError: Error | undefined;
     let activeStatement = false;
     let cancellation: Promise<void> | undefined;
@@ -637,6 +676,176 @@ export async function createPostgresDatabaseOwner(options: PoolConfig, store?: s
   const { Pool } = await import('pg');
   const pool = new Pool(options);
   return new PostgresOwner(pool, options, true, store);
+}
+
+/** The share of the pool a bounded read may hold: one per read, or one handed to every read of a product. */
+export interface ConnectionShare {
+  /** Waits for a slot: the answer gives it back. A caller whose signal aborts stops waiting (ALX-2100). */
+  acquire(signal?: AbortSignal): Promise<() => void>;
+}
+
+/**
+ * `connections` slots, shared by every read made through one of them: a product that starts a second listing when its key
+ * changes keeps the pool to the same two connections instead of taking two more (ALX-2100).
+ */
+export function connectionShare(connections: number): ConnectionShare {
+  if (!Number.isSafeInteger(connections) || connections < 1) throw new Error(`${import.meta.path}:1: a connection share needs a positive whole number of connections`);
+  let running = 0;
+  const waiting: { hand: () => void; left: () => void }[] = [];
+  const slot = (): (() => void) => {
+    let given = false;
+    return () => {
+      if (given) return;
+      given = true;
+      const next = waiting.shift();
+      if (next === undefined) running -= 1;
+      else next.hand();
+    };
+  };
+  const hold = (): (() => void) => { running += 1; return slot(); };
+  return {
+    acquire: async (signal?: AbortSignal): Promise<() => void> => {
+      signal?.throwIfAborted();
+      if (running < connections) return hold();
+      return await new Promise<() => void>((resolve, reject) => {
+        const entry = {
+          hand: (): void => {
+            signal?.removeEventListener('abort', leave);
+            resolve(slot());
+          },
+          left: (): void => {
+            const at = waiting.indexOf(entry);
+            if (at !== -1) waiting.splice(at, 1);
+            reject(signal?.reason as Error);
+          },
+        };
+        const leave = (): void => { entry.left(); };
+        waiting.push(entry);
+        signal?.addEventListener('abort', leave, { once: true });
+      });
+    },
+  };
+}
+
+/** What a bounded read may cost: its clock, the connections it may hold, and the caller's own abort. */
+export interface BoundedReadOptions {
+  readonly deadlineMs: number;
+  /** The most transactions of this read that run at once: the rest of the pool stays for pages (ALX-2081). */
+  readonly connections: number;
+  /** The caller's abort, honoured beside the deadline: a request whose reader left cancels its statements. */
+  readonly signal?: AbortSignal;
+  /** The share its transactions wait for: one per product, so a replaced read adds no connections of its own (ALX-2100). */
+  readonly share?: ConnectionShare;
+}
+
+/** A read held to its bound: the owner it must be given to, and the handle that gives its clock up. */
+export interface BoundedRead {
+  /** The owner every statement of this read is made through; it carries the deadline, the pool share and the abort. */
+  readonly owner: DatabaseOwner;
+  /** The read's own abort: the caller's signal and the deadline, whichever comes first. */
+  readonly signal: AbortSignal;
+  /** Whether the clock is what ended the read, rather than the caller leaving or a failure of the store. */
+  timedOut(): boolean;
+  /**
+   * Gives the clock up: the read's abort ends its remaining branches, new ones are refused, and the answer comes once
+   * every branch that ran has ended and given its connection back (ALX-2100). Called once, always.
+   */
+  close(): Promise<void>;
+}
+
+/**
+ * A product read that is not a page's operation — the Problems listing, a status answer — made to the same bound a page
+ * has (ALX-2081). A page's GraphQL operation has set both of these since decision 0036: a statement timeout inside its
+ * snapshot (`src/graph/graphql-execute.ts`) and one connection at a time. A read outside that path had neither: one
+ * statement of the Problems listing ran 109 s, eight of its reads held all eight pool connections, and the pages waiting
+ * behind them answered TIMEOUT. This gives such a read a deadline over every statement and a share of the pool.
+ */
+export function boundedReadOwner(owner: DatabaseOwner, options: BoundedReadOptions): BoundedRead {
+  if (!Number.isFinite(options.deadlineMs) || options.deadlineMs <= 0) throw new Error('src/adapters/database-owner.ts:1: a bounded read needs a positive deadline in milliseconds');
+  if (!Number.isSafeInteger(options.connections) || options.connections < 1) throw new Error('src/adapters/database-owner.ts:1: a bounded read needs a positive whole number of connections');
+  const controller = new AbortController();
+  const share = options.share ?? connectionShare(options.connections);
+  let expired = false;
+  let closed = false;
+  /** The transactions this read started that have not ended yet: close waits for them. */
+  const running = new Set<Promise<unknown>>();
+  const timer = setTimeout(() => {
+    expired = true;
+    controller.abort(new DOMException(`the read did not finish within ${String(options.deadlineMs)} ms`, 'TimeoutError'));
+  }, options.deadlineMs);
+  const caller = options.signal;
+  const forward = (): void => { controller.abort(caller?.reason); };
+  if (caller !== undefined) {
+    if (caller.aborted) forward();
+    else caller.addEventListener('abort', forward, { once: true });
+  }
+  /** The read's signal beside the one a caller of this owner already holds: whichever aborts first ends the statement. */
+  const together = (held?: AbortSignal): AbortSignal => {
+    if (held === undefined || held === controller.signal) return controller.signal;
+    const joined = new AbortController();
+    for (const from of [controller.signal, held]) {
+      if (from.aborted) { joined.abort(from.reason); break; }
+      from.addEventListener('abort', () => { if (!joined.signal.aborted) joined.abort(from.reason); }, { once: true });
+    }
+    return joined.signal;
+  };
+  // At most a share's transactions at once: a bulk read waits for its share instead of taking the pool.
+  const transaction = async <T>(kind: SqlTransactionKind, work: (transaction: OuterTransaction) => Promise<T>, held?: TransactionOptions): Promise<T> => {
+    controller.signal.throwIfAborted();
+    if (closed) throw new Error(`${import.meta.path}:1: the bounded read is closed`);
+    // The branch is registered before it waits for its connection: a read that ends ends the wait too, and close waits
+    // for it like the branches that already hold one (ALX-2100).
+    const branch = (async () => {
+      const release = await share.acquire(controller.signal);
+      try {
+        return await owner.transaction<T>(kind, async (tx) => {
+          // The statement timeout a page's operation sets for itself, set here for a read that never meets the executor.
+          await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
+            const sql = "SELECT set_config('statement_timeout', $1, true)";
+            span.setAttribute('db.sql.bytes', Buffer.byteLength(sql));
+            const result = await tx.query(sql, [String(options.deadlineMs)]);
+            span.setAttribute('db.rows', result.rows.length);
+            return result;
+          });
+          return await work(tx);
+        }, { signal: together(held?.signal) });
+      } finally {
+        release();
+      }
+    })();
+    running.add(branch);
+    // A branch a failure ends is a rejection close already accounts for: it must not surface as an unhandled one.
+    void branch.catch(() => undefined);
+    try { return await branch; } finally { running.delete(branch); }
+  };
+  const bound = new Proxy(owner, {
+    get(target, key, receiver) {
+      // Its bulk reads are transactions, and those carry the bound. A `run` holds one statement of one connection: it is
+      // passed through as it is, so a listing's cheap probe never waits for the share its own reads use.
+      if (key === 'transaction') return transaction;
+      const value = Reflect.get(target, key, receiver) as unknown;
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  }) as DatabaseOwner;
+  return {
+    owner: bound,
+    signal: controller.signal,
+    timedOut: () => expired,
+    close: async () => {
+      if (closed) return;
+      closed = true;
+      clearTimeout(timer);
+      caller?.removeEventListener('abort', forward);
+      // The first failure ends the read, not its other branches: they end at this abort, and the clock and the caller's
+      // listener are given up only once every one of them has ended and given its connection back (ALX-2100).
+      if (!controller.signal.aborted) {
+        // A listener of the abort is what ends the branch it belongs to; its own failure is not this read's answer.
+        try { controller.abort(new Error('the bounded read answered or failed; its other branches are ended')); }
+        catch { /* the branch's own listener failed; its rejection is the branch's to report */ }
+      }
+      await Promise.allSettled([...running]);
+    },
+  };
 }
 
 /** A cluster another part of the run already started, which an owner only connects to. */

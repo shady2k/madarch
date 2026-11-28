@@ -1,0 +1,104 @@
+/**
+ * Every repository's facts in one read (ALX-2081). The code records — the contains edges, the files, the directories —
+ * belong to the product, not to one repository, so a product of two repositories read its whole file tree twice, once
+ * per repository, on the path every page's frame takes. The batch answers each repository the same facts the single
+ * read does, from one transaction.
+ */
+import { expect, test } from 'bun:test';
+import type { DatabaseOwner } from '../src/adapters/database-owner.js';
+import { repositoryFacts, repositoryFactsAll } from '../src/graph/index.js';
+import { publishGraphDrafts } from '../src/graph/write.js';
+import { GIT_KINDS } from '../src/fill/stages/git-contract.js';
+import { GraphReader } from '../src/knowledge/graph-read.js';
+import { repositoryContract, repositoryEdgeReads, repositoryKindReads } from './repository-contract-fixture.js';
+import { createRecordOwner, fileRef, fixtureProducer, recordGraph, repoRef } from './assertion-record-fixture.js';
+
+/** A directory contains a file, so the fixture's contains edge may leave a repository or a directory (0039 item 1). */
+const nested = { ...recordGraph, edge: recordGraph.edge.map(edge => edge.name === GIT_KINDS.contains
+  ? { ...edge, from: [GIT_KINDS.repository, GIT_KINDS.directory], to: [GIT_KINDS.directory, GIT_KINDS.file] }
+  : edge) };
+
+/** An owner that counts the transactions opened on it: one read of all repositories opens one, one read each opens two. */
+function counting(owner: DatabaseOwner): { owner: DatabaseOwner; transactions: () => number } {
+  let count = 0;
+  const wrapped = new Proxy(owner, {
+    get(target, key, receiver) {
+      if (key === 'transaction') {
+        return async (...args: Parameters<DatabaseOwner['transaction']>): Promise<unknown> => {
+          count += 1;
+          return await (target.transaction as (...held: typeof args) => Promise<unknown>)(...args);
+        };
+      }
+      const value = Reflect.get(target, key, receiver) as unknown;
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  }) as DatabaseOwner;
+  return { owner: wrapped, transactions: () => count };
+}
+
+const file = (path: string) => ({ ...fileRef(path), values: { blob: 'b'.repeat(40), bytes: 1, form: 'text', lines: 1, language: 'TypeScript', languages: ['TypeScript'] }, ...fixtureProducer });
+const directory = { kind: GIT_KINDS.directory, key: { path: 'src' } };
+
+/** Two repositories: the first holds a directory with a file in it, the second a file of its own. */
+async function twoRepositories(): Promise<DatabaseOwner> {
+  const store = await createRecordOwner({ contract: nested });
+  await store.transaction('write', tx => publishGraphDrafts(tx, nested, {
+    vertices: [
+      { ...repoRef('first'), values: { url: 'https://example.invalid/first', default_branch: 'main', tree_snapshot: 'tree-1', history_shallow: false }, ...fixtureProducer },
+      { ...repoRef('second'), values: { url: 'https://example.invalid/second', default_branch: 'main', tree_snapshot: 'tree-1' }, ...fixtureProducer },
+      { ...directory, ...fixtureProducer },
+      file('src/a.ts'),
+      file('src/b.ts'),
+    ],
+    edges: [
+      { kind: GIT_KINDS.contains, from: repoRef('first'), to: directory, ...fixtureProducer },
+      { kind: GIT_KINDS.contains, from: directory, to: fileRef('src/a.ts'), ...fixtureProducer },
+      { kind: GIT_KINDS.contains, from: repoRef('second'), to: fileRef('src/b.ts'), ...fixtureProducer },
+    ],
+    removals: [],
+  }));
+  return store;
+}
+
+test('a product of two repositories reads its code records once and states each repository as its own read does', async () => {
+  const store = await twoRepositories();
+  try {
+    const once = counting(store);
+    const all = await repositoryFactsAll(once.owner);
+    expect(once.transactions()).toBe(1);
+    expect(all.map(facts => facts.name)).toEqual(['first', 'second']);
+
+    const each = counting(store);
+    const first = await repositoryFacts(each.owner, 'first');
+    const second = await repositoryFacts(each.owner, 'second');
+    expect(each.transactions()).toBe(2);
+    expect(all).toEqual([first!, second!]);
+    // The counts are the repository's own contains tree: the second repository's file is not the first's.
+    expect(first).toMatchObject({ fileCount: 1, directoryCount: 1, historyShallow: false, hasTree: true, url: 'https://example.invalid/first' });
+    expect(second).toMatchObject({ fileCount: 1, directoryCount: 0, historyShallow: null, hasTree: true });
+  } finally {
+    await store.close();
+  }
+}, 30_000);
+
+test('a product without a repository states no facts', async () => {
+  const store = await createRecordOwner({ contract: nested });
+  try {
+    expect(await repositoryFactsAll(store)).toEqual([]);
+  } finally {
+    await store.close();
+  }
+}, 30_000);
+
+test('the reader’s answer for every repository carries the page’s own addresses and counts', async () => {
+  const store = await twoRepositories();
+  try {
+    const reader = new GraphReader(store, () => '', undefined, undefined, undefined, repositoryKindReads, repositoryEdgeReads, repositoryContract);
+    const all = await reader.repositoryFactsAll();
+    expect(all.map(facts => facts.id)).toEqual(['code.repository:first', 'code.repository:second']);
+    expect(all[0]).toMatchObject({ name: 'first', counts: { files: 1, folders: 1 }, steps: { tree: true, history: false } });
+    expect(await reader.repository('second')).toEqual(all[1]!);
+  } finally {
+    await store.close();
+  }
+}, 30_000);

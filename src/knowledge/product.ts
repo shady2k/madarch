@@ -38,7 +38,8 @@ import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { requestStorePreparation, requestStoreReset } from '../product/store-preparation.js';
 import { storedApplicability } from '../graph/applicability.js';
-import { createDatabaseOwner, type DatabaseOwner } from '../adapters/database-owner.js';
+import { boundedReadOwner, connectionShare, createDatabaseOwner, type DatabaseOwner } from '../adapters/database-owner.js';
+import { sharedRead, type SharedRead } from './shared-read.js';
 import { openPreparedDatabaseOwner } from '../adapters/store-readiness.js';
 import { SCHEMA_LOCK_SQL, storeSchemaLockKey } from '../adapters/schema-lock.js';
 import { byCodePoint } from '../model/order.js';
@@ -170,6 +171,34 @@ export { WikiReadError } from './read-error.js';
 
 /** A reader nobody has asked for this long is closed, and its memory given back; the next page opens it again. */
 const READER_IDLE_MS = 10 * 60_000;
+
+/**
+ * The store's connections the Problems listing may hold at once (ALX-2081). The pool holds eight; a listing that took
+ * all of them made every page wait for a connection and answer TIMEOUT, so it is given two.
+ */
+const PROBLEMS_CONNECTIONS = 2;
+
+/**
+ * The answers of `branches`, waited for to the last: one failure is the answer's failure, and no branch is left running
+ * past the bound of the read that started it (ALX-2100).
+ */
+async function allOrFirst<T extends readonly unknown[]>(branches: T): Promise<{ -readonly [K in keyof T]: Awaited<T[K]> }> {
+  const settled = await Promise.allSettled(branches);
+  const failed = settled.find((one): one is PromiseRejectedResult => one.status === 'rejected');
+  if (failed !== undefined) throw failed.reason;
+  return settled.map((one) => (one as PromiseFulfilledResult<unknown>).value) as { -readonly [K in keyof T]: Awaited<T[K]> };
+}
+
+/**
+ * Whether a read ended at its deadline or at its caller's abort, rather than at a failure of the store: PostgreSQL's own
+ * `query_canceled` (57014) is the deadline's statement timeout or the cancellation of a read whose reader left, and the
+ * read's own clock answers with the abort it made.
+ */
+function isReadBound(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error.name === 'TimeoutError' || error.name === 'AbortError') return true;
+  return (error as { code?: unknown }).code === '57014';
+}
 
 /** Starts the agent that writes the pages; the error names why it cannot. */
 export type AgentFactory = (agentId: string, journal: Journal) => (UnitAgent & { close(): Promise<void> }) | { error: string };
@@ -339,8 +368,15 @@ export class KnowledgeProduct {
    * it; a page's badge reads it; the Problems page, the first reader of a product and a background refresh collect it.
    */
   private problemsCache: { key: string; sequence: number; listing: ProblemListing } | undefined;
-  /** The listing being collected for a key: a reader that asks while it runs waits for the same work, never a second walk. */
-  private problemsFlight: { key: string; promise: Promise<ProblemListing> } | undefined;
+  /**
+   * The listing being collected for a key: a reader that asks while it runs waits for the same work, never a second walk.
+   * Its readers are counted, so one of them leaving cancels that reader's wait and not the listing of the others (ALX-2100).
+   */
+  private problemsFlight: { key: string; started: number; read: SharedRead<ProblemListing> } | undefined;
+  /** Every listing that has not answered yet, a superseded key's included: a reset or a close waits for all of them. */
+  private readonly problemsReads = new Set<SharedRead<ProblemListing>>();
+  /** The product's own two connections, shared by every listing: a changed key adds a walk, never two more connections. */
+  private readonly problemsConnections = connectionShare(PROBLEMS_CONNECTIONS);
   /** Orders collections, so a listing for older inputs that lands late never replaces a newer one. */
   private problemsSequence = 0;
   private idleTimer: ReturnType<typeof setInterval> | undefined;
@@ -1989,7 +2025,11 @@ export class KnowledgeProduct {
         await this.swapping;
         await this.opening;
         await this.verdictRun;
-        await this.problemsFlight?.promise;
+        // A listing still walking holds the store's connections and reads the store this reset replaces: every one
+        // ends here, and the reset waits until they all have (ALX-2100).
+        const listings = [...this.problemsReads];
+        for (const listing of listings) listing.cancel(new Error('the store this listing read is being started over'));
+        await Promise.allSettled(listings.map((listing) => listing.promise));
         const held = this.fillQueue;
         this.fillQueue = undefined;
         if (held !== undefined) await held.stop();
@@ -2701,8 +2741,8 @@ export class KnowledgeProduct {
     throw new LoopRefusal(410, `${resolve(this.folder, 'madarch/catalog.yaml')}:1: authored entities now live in the database. Open the kind in the catalogue and use New or Edit, or use madarch entity. Lifecycle operations are not available on this path.`);
   }
 
-  async problems(): Promise<ProblemListing> {
-    return await this.problemListing();
+  async problems(signal?: AbortSignal): Promise<ProblemListing> {
+    return await this.problemListing(signal);
   }
 
   /**
@@ -2732,7 +2772,9 @@ export class KnowledgeProduct {
   }
 
   /** The listing the dismissal reads: collected once per key, from the graph and the manifest. */
-  private async problemListing(): Promise<ProblemListing> {
+  private async problemListing(signal?: AbortSignal): Promise<ProblemListing> {
+    // The read's whole budget starts here: its manifest, the revision the key names and the store are one read (ALX-2100).
+    const started = Date.now();
     const product = this.product();
     if ('message' in product) throw new WikiReadError(product.message);
     const file = join(product.folder, KINDS_FILE);
@@ -2741,7 +2783,15 @@ export class KnowledgeProduct {
     const read = await this.manifestRead(product.folder);
     if (!read.present) return { problems: [], categories: [], sections: { code: 0, documents: 0, wiki: 0 }, open: 0, closed: 0, dismissed: 0, notes: [{ message: `the product has no ${file} in the graph yet: start a fill to read the product repository` }] };
     const owner: DatabaseOwner = await this.open();
-    return await this.problemsFor(await this.problemsKey(), owner);
+    try {
+      return await this.problemsFor(await this.problemsKey(), owner, started, signal);
+    } catch (error) {
+      // A read its reader left is that reader's own outcome; a read that met its deadline is said as the timeout it is.
+      // An empty listing would tell the reader there are no problems, show a `0` count and answer a problem that exists
+      // with a false 404 (ALX-2100).
+      if (signal?.aborted === true || !isReadBound(error)) throw error;
+      throw new LoopRefusal(504, `the problems did not finish within ${String(this.readDeadlineMs)} ms; open the page again to read them`);
+    }
   }
 
   /**
@@ -2766,38 +2816,67 @@ export class KnowledgeProduct {
   }
 
   /** Collects the listing once per key: a reader that asks while it runs waits for the same collection. */
-  private problemsFor(key: string, owner: DatabaseOwner): Promise<ProblemListing> {
+  private problemsFor(key: string, owner: DatabaseOwner, started: number, signal?: AbortSignal): Promise<ProblemListing> {
     if (this.problemsCache?.key === key) return Promise.resolve(this.problemsCache.listing);
-    if (this.problemsFlight?.key === key) return this.problemsFlight.promise;
-    const sequence = (this.problemsSequence += 1);
-    const promise = this.collectProblems(owner)
-      .then((listing) => {
-        if (this.problemsCache === undefined || this.problemsCache.sequence < sequence) this.problemsCache = { key, sequence, listing };
-        // The body is not made again for a listing that landed: its count is read from this cache by every answer
-        // (`statusLive`), so the count appears on the next poll without re-reading a single file (madarch-u3vw.8).
-        return listing;
-      })
-      .finally(() => {
-        if (this.problemsFlight?.promise === promise) this.problemsFlight = undefined;
-      });
-    this.problemsFlight = { key, promise };
-    return promise;
+    if (this.problemsFlight === undefined || this.problemsFlight.key !== key) this.startProblems(key, owner, started);
+    return this.problemsFlight!.read.join(signal);
   }
 
-  private async collectProblems(owner: DatabaseOwner): Promise<ProblemListing> {
+  /**
+   * Starts the walk for a key as one shared read (ALX-2100): its readers come and go on their own signals, and the walk
+   * ends with the last of them or at the product's deadline, whichever comes first.
+   */
+  private startProblems(key: string, owner: DatabaseOwner, started: number): void {
+    const sequence = (this.problemsSequence += 1);
+    const read = sharedRead<ProblemListing>(async (leaving) => {
+      const listing = await this.collectProblems(owner, started, leaving);
+      if (this.problemsCache === undefined || this.problemsCache.sequence < sequence) this.problemsCache = { key, sequence, listing };
+      // The body is not made again for a listing that landed: its count is read from this cache by every answer
+      // (`statusLive`), so the count appears on the next poll without re-reading a single file (madarch-u3vw.8).
+      return listing;
+    });
+    const flight = { key, started, read };
+    this.problemsReads.add(read);
+    this.problemsFlight = flight;
+    void read.promise.then(() => undefined, () => undefined).then(() => {
+      this.problemsReads.delete(read);
+      if (this.problemsFlight === flight) this.problemsFlight = undefined;
+    });
+  }
+
+  /**
+   * The listing itself, read under a bound (ALX-2081): every statement of it ends at what is left of the product's read
+   * deadline from the request's start, and it holds at most `PROBLEMS_CONNECTIONS` of the store's connections — the
+   * product's own two, however many listings are walked at once — so a slow problems read cannot starve the pages.
+   */
+  private async collectProblems(owner: DatabaseOwner, started: number, signal: AbortSignal): Promise<ProblemListing> {
     const product = this.product();
     if ('message' in product) throw new WikiReadError(product.message);
     const read = await this.manifestRead(product.folder);
     if (!read.present) throw new WikiReadError(`the product has no ${join(product.folder, KINDS_FILE)}: the wiki shows the kinds that file declares`);
     const manifest = read.manifest;
     const kinds = graphKindsOf(manifest);
+    const budget = Math.max(1, this.readDeadlineMs - (Date.now() - started));
+    const bound = boundedReadOwner(owner, { deadlineMs: budget, connections: PROBLEMS_CONNECTIONS, share: this.problemsConnections, signal });
+    try {
+      return await this.problemsUnder(bound.owner, manifest, kinds);
+    } finally {
+      // The first failure ends the read, not its other branches: close waits for every one of them (ALX-2100).
+      await bound.close();
+    }
+  }
+
+  /** The listing's own reads, made through an owner that already carries its bound. */
+  private async problemsUnder(owner: DatabaseOwner, manifest: KindsManifest, kinds: ReturnType<typeof graphKindsOf>): Promise<ProblemListing> {
     const graph = new GraphReader(owner, () => this.validAt(), undefined, undefined, kinds.declared, kinds.generated, kinds.edges, graphContractOf(manifest), manifest);
     const repository = this.singleRepository();
-    const [dismissals, markdownRead, documents] = await Promise.all([
+    // Every branch is waited for: the first failure fails the listing, and the others end with the read's own abort
+    // instead of running on past the deadline it was given (ALX-2100).
+    const [dismissals, markdownRead, documents] = await allOrFirst([
       graphProblemDismissals(graph),
       graphMarkdownEntities(graph, pageOpinionKinds(manifest, kinds.generated)),
       documentOpinions(graph, manifest),
-    ]);
+    ] as const);
     const dismissed = new Set(dismissals.map((item) => item.id));
     const markdown = new Map(markdownRead.entities.map((entity) => [entity.id, entity] as const));
     const resolver = new Resolver({
@@ -2936,6 +3015,10 @@ export class KnowledgeProduct {
     // left it open under a store a caller then removed: an unhandled postmaster-exit error between tests
     // (madarch-8bdc.2.9).
     await this.verdictRun?.catch(() => undefined);
+    // The listings hold the store's own connections: they end here, and the store closes only after them (ALX-2100).
+    const listings = [...this.problemsReads];
+    for (const listing of listings) listing.cancel(new Error('the wiki is shutting down'));
+    await Promise.allSettled(listings.map((listing) => listing.promise));
     await this.opening?.catch(() => undefined);
     await this.swapping.catch(() => undefined);
     this.listeners.clear();

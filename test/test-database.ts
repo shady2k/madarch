@@ -480,13 +480,15 @@ export async function createTestDatabaseOwner(options: TestDatabaseOptions = {})
     ready: openedOwner.ready,
     allowConcurrentSnapshots: openedOwner.allowConcurrentSnapshots,
     hasVector: openedOwner.hasVector,
-    transaction: async (kind, work) => {
-      if (kind !== 'write' || options.authenticated === false) return await openedOwner.transaction(kind, work);
-      const held = await writeCapability();
+    // The options a case passes — the signal that aborts a read, above all — reach the owner it borrows: dropping them
+    // here made every abort test of the store pass a signal nobody listened to (ALX-2081).
+    transaction: async (kind, work, held) => {
+      if (kind !== 'write' || options.authenticated === false) return await openedOwner.transaction(kind, work, held);
+      const capability = await writeCapability();
       return await openedOwner.transaction(kind, async tx => {
-        bindWriteCapability(tx, held);
+        bindWriteCapability(tx, capability);
         return await work(tx);
-      });
+      }, held);
     },
     run: (work) => openedOwner.run(work),
     exec: (text) => openedOwner.exec(text),
