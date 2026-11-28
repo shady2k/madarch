@@ -779,11 +779,19 @@ async function readIncidentEdges(executor:SqlExecutor,subjects:readonly string[]
   FROM active JOIN incident USING(id) ORDER BY incident.id`,[subjects,context]))).rows;
 }
 
-/** Enumerate the bound source's streams before the common assertion admission. */
-async function retractStreams(executor:SqlExecutor,contract:GraphContract,inputs:AssertionInput[],context:number):Promise<void>{
- if(inputs.length===0)return;
+/**
+ * Enumerate the bound source's streams before the common assertion admission. The write context is a layer of the pin
+ * chain, so a stream the source stated in a base layer is visible here, and the retraction that masks it is written in
+ * this layer (0039 item 25: the nearest layer masks the inherited stream). Each pin's recorded cutoff fences what the
+ * layer may see, exactly as `contextLayers` and `assertionSelectionSql` read it.
+ */
+async function retractStreams(executor:SqlExecutor,contract:GraphContract,inputs:AssertionInput[],context:number):Promise<number>{
+ if(inputs.length===0)return 0;
  const {sourceUid}=requireWriteCapability(executor);
- const result=await withSpan('graph.write.retractionLanguages',{'db.system':'postgres'},()=>executor.query<{ord:number;language:string|null}>(`WITH wanted AS MATERIALIZED (
+ const result=await withSpan('graph.write.retractionLanguages',{'db.system':'postgres'},()=>executor.query<{ord:number;language:string|null}>(`WITH RECURSIVE layers AS (
+   SELECT id,parent,parent_recorded_seq,0 AS layer,NULL::bigint AS cutoff FROM context WHERE id=$3::bigint
+   UNION ALL SELECT c.id,c.parent,c.parent_recorded_seq,layers.layer+1,least(layers.cutoff,layers.parent_recorded_seq) FROM layers JOIN context c ON c.id=layers.parent
+  ), wanted AS MATERIALIZED (
    SELECT (ord-1)::int AS ord,(draft->>'subjectId')::bigint AS subject,draft->>'sort' AS sort,draft->>'property' AS property
    FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY r(draft,ord)
   ), subjects AS MATERIALIZED (
@@ -798,15 +806,21 @@ async function retractStreams(executor:SqlExecutor,contract:GraphContract,inputs
    CROSS JOIN LATERAL (SELECT assertion_id FROM assertion_edge_subject WHERE edge_id=w.subject OFFSET 0) s
    WHERE w.sort='edge'
   ), streams AS MATERIALIZED (
-   SELECT x.sort,x.subject,a.property,a.language FROM attached x
-   CROSS JOIN LATERAL (SELECT language,property,context_id FROM assertion WHERE assertion_id=x.assertion_id OFFSET 0) a
+   SELECT x.sort,x.subject,a.property,a.language,a.operation,a.recorded_sequence,layers.layer FROM attached x
+   CROSS JOIN LATERAL (SELECT language,property,operation,recorded_sequence,context_id FROM assertion WHERE assertion_id=x.assertion_id OFFSET 0) a
    CROSS JOIN LATERAL (SELECT entity_id,to_node FROM edge WHERE from_node=x.assertion_id OFFSET 0) source
-   WHERE a.context_id=$3::bigint
-     AND source.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
+   JOIN layers ON layers.id=a.context_id
+   WHERE source.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
      AND source.to_node=(SELECT id FROM node WHERE uid=$2::uuid)
+     AND (layers.cutoff IS NULL OR a.recorded_sequence<=layers.cutoff)
+  ), nearest AS MATERIALIZED (
+   SELECT streams.*,min(layer) OVER (PARTITION BY sort,subject,property,language) AS nearest_layer FROM streams
+  ), standing AS MATERIALIZED (
+   SELECT DISTINCT ON (sort,subject,property,language) sort,subject,property,language,operation FROM nearest
+   WHERE layer=nearest_layer ORDER BY sort,subject,property,language,recorded_sequence DESC
   )
-  SELECT DISTINCT w.ord,s.language COLLATE "C" AS language FROM wanted w JOIN streams s USING(sort,subject,property)
-  ORDER BY w.ord,language NULLS FIRST`,
+  SELECT DISTINCT w.ord,s.language COLLATE "C" AS language FROM wanted w JOIN standing s USING(sort,subject,property)
+  WHERE s.operation='assert' ORDER BY w.ord,language NULLS FIRST`,
     [JSON.stringify(inputs.map(({sort,subjectId,property})=>({sort,subjectId,property}))),sourceUid,context]));
  const languages=new Map<number,(string|null)[]>();
  for(const {ord,language} of result.rows){
@@ -814,8 +828,18 @@ async function retractStreams(executor:SqlExecutor,contract:GraphContract,inputs
   stream.push(language);
   languages.set(ord,stream);
  }
- await admitAssertionInputs(executor,contract,inputs.flatMap((input,index)=>
-  (languages.get(index)??[null]).map(language=>({...input,language}))),context);
+ // A subject this source holds no stream on is no retraction of this source's (ALX-2101, decision 0039 item 26): an
+ // incident edge another source owns stands as it does, and the input writes nothing — no phantom retraction stream
+ // and no refusal of a field this source never stated. What does stand is still admitted under the same capability:
+ // the filter decides which streams are this source's, never whether this source may retract them.
+ const owned:AssertionInput[]=[];
+ for(const [index,input] of inputs.entries()){
+  const stream=languages.get(index);
+  if(stream===undefined||stream.length===0)continue;
+  for(const language of stream)owned.push({...input,language});
+ }
+ if(owned.length>0)await admitAssertionInputs(executor,contract,owned,context);
+ return owned.length;
 }
 
 function vertexRetractions(contract:GraphContract,kindName:string,id:string,evidence:readonly EvidenceDraft[]|undefined):AssertionInput[]{
@@ -967,7 +991,14 @@ export async function removeEntity(executor:SqlExecutor,declared:GraphContract,d
  });
 }
 
+/**
+ * An explicitly named edge is an explicit request: this source's capability and scope decide whether it may ask at all,
+ * before the own-stream rule decides whether there is anything of its own to withdraw (ALX-2103). A request that holds
+ * no stream on the edge writes nothing and answers `false` — the edge another source states stands.
+ */
 async function withdrawEdge(executor:SqlExecutor,contract:GraphContract,kind:string,edgeId:string,context:number,evidence?:readonly EvidenceDraft[]):Promise<boolean>{
- await retractStreams(executor,contract,edgeRetractions(contract,kind,edgeId,evidence),context);
- return true;
+ const binding=requireWriteCapability(executor);
+ permitted(binding,contract,kind,'$exists',true);
+ await requireAssertionScope(executor,contract,binding,{sort:'edge',subjectId:edgeId},context);
+ return await retractStreams(executor,contract,edgeRetractions(contract,kind,edgeId,evidence),context)>0;
 }

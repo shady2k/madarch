@@ -193,12 +193,47 @@ export interface StageUnitTools {
   close(): void;
 }
 
+/**
+ * One existing operation receipt and one atomic group inside it, as a finalizing unit
+ * names them (decision 0027, the stage barrier). The reference carries no body, no
+ * source, no capability and no precondition: everything the replay writes is read
+ * from the receipt the original producer recorded, under the writer's own lock.
+ */
+export interface DeferredOperationRef {
+  /** The original producer's stage unit id, in the stage's own vocabulary (`disk:code.repository`). */
+  readonly unitId: string;
+  /** The generation whose attempt recorded the receipt's group. */
+  readonly generation: number;
+  /** The operation key of the receipt the group was recorded in. */
+  readonly operationKey: string;
+  /** The atomic group's key inside that receipt. */
+  readonly groupKey: string;
+}
+
+/** What replaying one deferred group answered. */
+export interface ReplayDeferredResult {
+  /** `applied` where this call wrote the group, `existing` where an earlier replay of it stands. */
+  readonly status: 'applied' | 'existing';
+  /** How many statements the group's write carried: vertices, their assertions, edges and removals. */
+  readonly written: number;
+}
+
 /** What a stage's `execute` runs in: never a database, never a file path. */
 export interface StageContext {
   readonly completeOutcome?: (outcome:import('./producer-outcomes.js').ProducerOutcomeDraft)=>void;
   readonly operationSourceUid?: string;
   readonly operationUnitUid?: string;
   readonly executeOperation?: <Result>(key:string,request:unknown,apply:(tx:import('../history-types.js').OuterTransaction)=>Promise<Result>,preconditions?:readonly import('../graph/operation-host.js').OperationPrecondition[])=>Promise<Result>;
+  /**
+   * Replays one atomic group an earlier unit's receipt recorded `deferred`, where the
+   * stage is the run's finalizing barrier. The stage hands over only the reference: the
+   * writer reads the group's immutable body and preconditions from the original receipt,
+   * derives the original producer's capability from the product's declarations at the
+   * pinned revision, and verifies this attempt's authority under its own lock. The
+   * assertion source stays the original producer's; the lease, state and new receipt
+   * belong to the active barrier. Absent where the run wired no such seam.
+   */
+  readonly replayDeferredOperation?: (ref: DeferredOperationRef) => Promise<ReplayDeferredResult>;
   /** The run owning this attempt; omitted only by standalone stage callers. */
   readonly runId?: string;
   /** The unit being run. */
@@ -257,8 +292,15 @@ export interface FillStage {
   defaults: StageDefaults;
   /** A semantic bound when units must publish in plan order. Larger configured concurrency is refused. */
   readonly maxConcurrency?: number;
-  /** Declaration-derived dependencies and a shared admission limit for one unit's producer. */
-  unitScheduling?(id: string): { readonly after: readonly string[]; readonly group: string; readonly concurrency: number };
+  /**
+   * Declaration-derived dependencies and a shared admission limit for one unit's producer.
+   * `scope` is the unit's own `UnitPlanRecord.scope` — the store's record of what the unit
+   * covers — so a stage whose dependencies follow from the plan (the run's finalizing
+   * barrier) answers from it rather than from a second table. `reuseAcrossRuns: false`
+   * states that a published generation of the unit is never inherited into a later run;
+   * left out, a unit is inherited exactly as decision 0026's cache key says.
+   */
+  unitScheduling?(id: string, scope?: string): { readonly after: readonly string[]; readonly group: string; readonly concurrency: number; readonly reuseAcrossRuns?: boolean };
   /**
    * Whether the stage is one of decision 0033's static stages: its units read one
    * file's bytes and bounded graph queries through `StageContext.static`, and its

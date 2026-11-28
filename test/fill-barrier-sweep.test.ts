@@ -1,0 +1,48 @@
+/**
+ * The stage barrier and the quiet sweep (decision 0027): a barrier that finalized the roots of generation 1
+ * stands published, and a root's named inputs then move. The root is replaced with generation 2, and the
+ * barrier must run again — otherwise the work generation 2 defers has no finalizer at all.
+ */
+import { expect, test } from 'bun:test';
+import { readConfirmedRoots } from '../src/graph/fill-orchestration.js';
+import { readRun, readUnit, readUnitGeneration } from '../src/graph/fill-state.js';
+import { admitUnits, invalidateStaleUnits, planRun, startRun, workOnce } from '../src/fill/orchestrator.js';
+import { BARRIER, barrierWorld, seamsStage } from './fill-barrier-fixture.js';
+
+test('a published barrier runs again when a root it confirmed moved on to another generation', async () => {
+  const inputs = { value: 'same' };
+  const opened = await barrierWorld(seamsStage({ roots: ['a', 'b'] }), inputs);
+  const { orchestrator } = opened;
+  try {
+    expect((await startRun(orchestrator, { runId: 'run-1' })).ok).toBe(true);
+    expect((await planRun(orchestrator, { runId: 'run-1' })).outcome).toBe('planned');
+    // The run is driven step by step, so it is still running when the sweep moves a root under the published barrier.
+    expect((await admitUnits(orchestrator, { runId: 'run-1' })).admitted.map((unit) => unit.unitId)).toEqual(['seams/a', 'seams/b']);
+    expect((await workOnce(orchestrator, { worker: 'worker-1' })).result).toBe('published');
+    expect((await workOnce(orchestrator, { worker: 'worker-1' })).result).toBe('published');
+    expect((await admitUnits(orchestrator, { runId: 'run-1' })).admitted.map((unit) => unit.unitId)).toEqual([BARRIER]);
+    expect((await workOnce(orchestrator, { worker: 'worker-1' })).result).toBe('published');
+    expect((await readRun(orchestrator.database, 'run-1'))?.state).toBe('running');
+    expect((await readUnit(orchestrator.database, BARRIER))?.generation).toBe(1);
+    expect((await readUnit(orchestrator.database, BARRIER))?.state).toBe('published');
+    // A root's named inputs move: the quiet sweep replaces it with generation 2, and the barrier that finalized
+    // generation 1 never saw what generation 2 will defer, so it must run again.
+    inputs.value = 'moved';
+    const swept = await invalidateStaleUnits(orchestrator, { runId: 'run-1' });
+    expect(swept.invalidated.map((unit) => `${unit.unitId}/${unit.generation}`).sort()).toEqual(['seams/a/1', 'seams/b/1', BARRIER + '/1'].sort());
+    expect((await readUnitGeneration(orchestrator.database, BARRIER, 1))?.state).toBe('stale');
+    expect((await readUnit(orchestrator.database, BARRIER))?.generation).toBe(2);
+    // The barrier waits for the new root generations, and runs once they settle.
+    expect((await admitUnits(orchestrator, { runId: 'run-1' })).admitted.map((unit) => unit.unitId)).toEqual(['seams/a', 'seams/b']);
+    expect((await workOnce(orchestrator, { worker: 'worker-1' })).result).toBe('published');
+    expect((await admitUnits(orchestrator, { runId: 'run-1' })).admitted).toEqual([]);
+    expect((await workOnce(orchestrator, { worker: 'worker-1' })).result).toBe('published');
+    expect((await admitUnits(orchestrator, { runId: 'run-1' })).admitted.map((unit) => unit.unitId)).toEqual([BARRIER]);
+    expect((await workOnce(orchestrator, { worker: 'worker-1' })).result).toBe('published');
+    expect((await readUnit(orchestrator.database, BARRIER))?.generation).toBe(2);
+    expect((await readUnit(orchestrator.database, BARRIER))?.state).toBe('published');
+    expect(await readConfirmedRoots(orchestrator.database, BARRIER, 2)).toEqual([{ unitId: 'seams/a', generation: 2 }, { unitId: 'seams/b', generation: 2 }]);
+  } finally {
+    await opened.close();
+  }
+}, 60_000);

@@ -4,7 +4,7 @@ import * as crypto from 'node:crypto';
 import { loadAssertions } from '../src/graph/assertion-read.js';
 import { pinContext } from '../src/graph/context.js';
 import { generatedTableName, type GraphContract } from '../src/graph/contract.js';
-import { publishGraphDrafts } from '../src/graph/write.js';
+import { bindWriteCapability, publishGraphDrafts } from '../src/graph/write.js';
 import { createTestDatabaseOwner } from './test-database.js';
 import { bindTestWriteCapability, TEST_SOURCE_UID } from './write-capability-fixture.js';
 
@@ -86,13 +86,127 @@ test('batch retirement keeps language streams, prior valid and recorded views, a
         expect(after.filter(row => row.active && row.source === otherSource && row.property === 'text').map(row => row.value))
           .toEqual(sort === 'vertex' ? ['theirs', 'theirs'] : ['theirs']);
         const retractions = after.filter(row => row.operation === 'retract' && row.property === 'text');
-        // The link stays active for the other source, so both of its endpoint removals withdraw the caller's streams.
-        expect(retractions).toHaveLength(sort === 'vertex' ? 6 : 4);
+        // The first endpoint's retirement withdraws the caller's two language streams; the second endpoint asks for the
+        // same, already withdrawn streams and writes nothing — one stream is retracted once.
+        expect(retractions).toHaveLength(sort === 'vertex' ? 6 : 2);
         for (const row of retractions) expect(row.evidenceAttachments).toHaveLength(1);
         expect(after.filter(row => row.operation === 'assert' && row.property === 'text' && row.source === TEST_SOURCE_UID)
           .every(row => row.evidenceAttachments.length === 1)).toBe(true);
       }
       expect((await loadAssertions(tx, 'vertex', 'retire.snapshot', ['content'])).map(row => row.value)).toEqual([content]);
+    });
+  } finally { await owner.close(); }
+});
+
+test('a retirement withdraws only the streams this source holds and leaves another source\'s edge as it stands', async () => {
+  const owner = await createTestDatabaseOwner({ graphContract: graph, authenticated: false });
+  try {
+    const mine = root('mine'), theirs = root('theirs');
+    const link = { kind: 'retire.link', from: mine, to: theirs, ...producer };
+    await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, graph);
+      await publishGraphDrafts(tx, graph, { vertices: [mine, { ...theirs, values: { text: 'ours' }, lang: 'en' }], edges: [{ ...link, values: { text: 'ours' }, lang: 'en' }], removals: [] });
+    });
+    // The removing source states the vertex itself and holds no permission on the edge kind at all: the link is the
+    // other source's stream, and a retraction of it is neither written nor demanded of a capability it never had.
+    const retired = await owner.transaction('write', async tx => {
+      const held = await bindTestWriteCapability(tx, graph, otherSource);
+      await publishGraphDrafts(tx, graph, { vertices: [{ ...theirs, values: { text: 'theirs' }, lang: 'en' }], removals: [] });
+      bindWriteCapability(tx, { ...held, permissions: held.permissions.filter(permission => permission.kind !== 'retire.link') });
+      return await publishGraphDrafts(tx, graph, { vertices: [], removals: [theirs] });
+    });
+    expect(retired).toBe(1);
+    await owner.run(async tx => {
+      const validAt = '2099-01-01T00:00:00Z';
+      const edges = await loadAssertions(tx, 'edge', 'retire.link', ['text', '$exists'], undefined, { validAt });
+      // No phantom retraction stream of the removing source stands on another source's edge.
+      expect(edges.filter(row => row.source === otherSource)).toEqual([]);
+      expect(edges.filter(row => row.active && row.property === 'text').map(row => [row.source, row.value])).toEqual([[TEST_SOURCE_UID, 'ours']]);
+      expect(edges.filter(row => row.active && row.property === '$exists')).toHaveLength(1);
+      const vertices = await loadAssertions(tx, 'vertex', 'retire.root', ['text', '$exists'], undefined, { validAt });
+      const theirsUid = (await tx.query<{ uid: string }>(`SELECT n.uid::text AS uid FROM node n JOIN entity k ON k.id=n.entity_id WHERE k.name='retire.root' AND n.key->>'name'='theirs'`)).rows[0]!.uid;
+      const onTheirs = (row: (typeof vertices)[number]) => row.subject.type === 'vertex' && row.subject.uid === theirsUid;
+      // Its own streams are withdrawn, and the other source's statement on the same vertex stands.
+      expect(vertices.filter(row => onTheirs(row) && row.operation === 'retract' && row.source === otherSource && row.property === 'text')).toHaveLength(1);
+      expect(vertices.filter(row => onTheirs(row) && row.active && row.property === 'text').map(row => [row.source, row.value])).toEqual([[TEST_SOURCE_UID, 'ours']]);
+      // Both existence streams decide for themselves: the removing source's is retracted, the other source's stands.
+      expect(vertices.filter(row => onTheirs(row) && row.active && row.property === '$exists').map(row => row.source)).toEqual([TEST_SOURCE_UID]);
+      expect(vertices.filter(row => onTheirs(row) && row.operation === 'retract' && row.property === '$exists').map(row => row.source)).toEqual([otherSource]);
+    });
+  } finally { await owner.close(); }
+});
+
+test('a pinned child retires a vertex its base stated, and the base keeps it', async () => {
+  const owner = await createTestDatabaseOwner({ graphContract: graph, authenticated: false });
+  try {
+    const inherited = root('inherited');
+    await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, graph);
+      await publishGraphDrafts(tx, graph, { vertices: [{ ...inherited, values: { text: 'base' }, lang: 'en' }], removals: [] });
+    });
+    const branch = await owner.transaction('write', async tx => Number(await pinContext(tx, '1', 'retire-in-child')));
+    const retired = await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, graph, TEST_SOURCE_UID, branch);
+      return await publishGraphDrafts(tx, graph, { vertices: [], removals: [inherited] }, branch);
+    });
+    expect(retired).toBe(1);
+    await owner.run(async tx => {
+      const id = (await tx.query<{ id: string }>(`SELECT n.id::text AS id FROM node n JOIN entity k ON k.id=n.entity_id WHERE k.name='retire.root' AND n.key->>'name'='inherited'`)).rows[0]!.id;
+      const active = async (context: number) => (await tx.query<{ active: boolean }>(`SELECT graph_vertex_active($1::bigint,'retire.root',$2::bigint) AS active`, [id, context])).rows[0]!.active;
+      // The inherited stream is masked in the pinned layer alone, so the identity stays active in its base.
+      expect(await active(branch)).toBe(false);
+      expect(await active(1)).toBe(true);
+      const retractions = (await tx.query<{ context: string; operation: string }>(`SELECT a.context_id::text AS context,a.operation FROM assertion a JOIN assertion_vertex_subject s USING(assertion_id)
+        WHERE a.property='$exists' AND s.subject_edge_id IN (SELECT e.id FROM edge e WHERE e.to_node=$1::bigint AND e.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject'))
+        ORDER BY a.recorded_sequence DESC`, [id])).rows;
+      expect(retractions[0]).toEqual({ context: String(branch), operation: 'retract' });
+    });
+  } finally { await owner.close(); }
+});
+
+test('an explicit edge removal without permission on the edge is refused', async () => {
+  const owner = await createTestDatabaseOwner({ graphContract: graph, authenticated: false });
+  try {
+    const left = root('left'), right = root('right');
+    const link = { kind: 'retire.link', from: left, to: right, ...producer };
+    await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, graph);
+      await publishGraphDrafts(tx, graph, { vertices: [left, right], edges: [{ ...link, values: { text: 'ours' }, lang: 'en' }], removals: [] });
+    });
+    const refused = await owner.transaction('write', async tx => {
+      const held = await bindTestWriteCapability(tx, graph, otherSource);
+      bindWriteCapability(tx, { ...held, permissions: held.permissions.filter(permission => permission.kind !== 'retire.link') });
+      return await publishGraphDrafts(tx, graph, { vertices: [], removals: [], edgeRemovals: [link] }).catch((error: unknown) => error);
+    });
+    // A named edge is an explicit request, judged by this source's capability even when it holds no stream on the edge.
+    expect(refused).toBeInstanceOf(Error);
+    expect((refused as Error).message).toContain('FORBIDDEN_SOURCE: retire.link.$exists');
+  } finally { await owner.close(); }
+});
+
+test('an authorized explicit edge removal with no own stream withdraws nothing', async () => {
+  const owner = await createTestDatabaseOwner({ graphContract: graph, authenticated: false });
+  try {
+    const left = root('left'), right = root('right');
+    const link = { kind: 'retire.link', from: left, to: right, ...producer };
+    await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, graph);
+      await publishGraphDrafts(tx, graph, { vertices: [left, right], edges: [{ ...link, values: { text: 'ours' }, lang: 'en' }], removals: [] });
+    });
+    const edgeAssertions = async () => await owner.run(async tx => (await tx.query<{ n: string }>(`SELECT count(*)::text AS n FROM assertion a JOIN assertion_edge_subject s USING(assertion_id)
+      JOIN edge e ON e.id=s.edge_id JOIN entity k ON k.id=e.entity_id WHERE k.name='retire.link'`)).rows[0]!.n);
+    const before = await edgeAssertions();
+    const written = await owner.transaction('write', async tx => {
+      // Authorized for the kind, but the edge carries only the other source's streams.
+      await bindTestWriteCapability(tx, graph, otherSource);
+      return await publishGraphDrafts(tx, graph, { vertices: [], removals: [], edgeRemovals: [link] });
+    });
+    expect(written).toBe(0);
+    expect(await edgeAssertions()).toBe(before);
+    await owner.run(async tx => {
+      const edges = await loadAssertions(tx, 'edge', 'retire.link', ['text', '$exists'], undefined, { validAt: '2099-01-01T00:00:00Z' });
+      expect(edges.filter(row => row.source === otherSource)).toEqual([]);
+      expect(edges.filter(row => row.active && row.property === '$exists').map(row => row.source)).toEqual([TEST_SOURCE_UID]);
     });
   } finally { await owner.close(); }
 });
@@ -156,7 +270,7 @@ async function measure(count: number) {
       }) as typeof createHash);
       tx.query = async (sql, parameters) => {
         statements++;
-        if (sql.includes('SELECT DISTINCT') && sql.includes('.language') && !sql.includes('recorded_sequence')) {
+        if (sql.includes('AS language')) {
           languageCalls.push({ sql, parameters });
         }
         return await query(sql, parameters);

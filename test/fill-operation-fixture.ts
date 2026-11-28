@@ -1,14 +1,34 @@
-/** Trusted immediate operations for scheduler fixtures; no private drafts or fact replay. */
+/** Trusted immediate operations for scheduler fixtures, and the closed deferred replay a barrier asks for. */
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import type { UnitOperations } from '../src/fill/orchestrator.js';
 import type { StageContext } from '../src/fill/stage.js';
 import { EMPTY_CONTRACT } from '../src/graph/contract.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
-import { changeOperationRunState, createOperationHost, resolveOperationScope } from '../src/graph/operation-host.js';
+import { changeOperationRunState, createOperationHost, replayDeferredOperation, resolveOperationScope } from '../src/graph/operation-host.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
-import { publishGraphDrafts } from '../src/graph/write.js';
+import { publishGraphDrafts, type WriteCapability } from '../src/graph/write.js';
+import { newUid } from '../src/graph/uid.js';
 
-export function fixtureOperations(owner: DatabaseOwner): UnitOperations {
+/** The one contract the fixture's units are read and written under. */
+const FIXTURE_CONTRACT = withAssertionContract(EMPTY_CONTRACT);
+
+/** What one fixture producer may write: its name and the permissions its declaration grants. */
+export interface FixtureProducer {
+  readonly sourceName: string;
+  readonly permissions: WriteCapability['permissions'];
+}
+
+/**
+ * The deferred replay a fixture wires: the roots the barrier waits for and the producers the fixture declares,
+ * each with its own permissions. A ref naming a producer this map does not hold is refused, so a case proves
+ * that authority comes from the original producer's declaration and never from the unit asking for the replay.
+ */
+export interface FixtureDeferredReplay {
+  readonly roots: readonly string[];
+  readonly producers: Readonly<Record<string, FixtureProducer>>;
+}
+
+export function fixtureOperations(owner: DatabaseOwner, replay?: FixtureDeferredReplay): UnitOperations {
   const scopes = new Map<string, { binding: Awaited<ReturnType<typeof startupBinding>>['binding']; contract: Awaited<ReturnType<typeof startupBinding>>['contract']; runUid: string }>();
   let installed: Awaited<ReturnType<typeof startupBinding>> | undefined;
   return {
@@ -29,6 +49,25 @@ export function fixtureOperations(owner: DatabaseOwner): UnitOperations {
         else await owner.transaction('write', async (tx) => await changeOperationRunState(tx, scope.contract, scope.binding, scope.runUid, state));
       }
     },
+    ...(replay === undefined ? {} : {
+      /**
+       * The narrow replay seam over the same real host: the fixture derives the ORIGINAL producer's capability from
+       * its own declaration and hands it to the writer, while the barrier's identity stays the one its unit record
+       * names. It is never a stub with unconditional rights — a producer the fixture does not declare, and a group
+       * the declaration does not grant, are refused by the writer itself.
+       */
+      replayDeferredOperation: async ({ unit, job, queue }, ref) => {
+        const producer = replay.producers[ref.unitId];
+        if (producer === undefined) throw new Error(`the fixture declares no producer for ${ref.unitId}`);
+        // The producer's grant is resolved inside the replay's own transaction, and only once the attempt proved
+        // current: the fixture writes nothing, and states no operation of its own, on a refused or cached call. The
+        // binding names the replay's operation, so installing it publishes no operation of its own either.
+        return await replayDeferredOperation({ owner, queue, job, contract: FIXTURE_CONTRACT,
+          barrier: { runId: unit.runId, unitId: unit.unitId, generation: unit.generation },
+          capability: async (tx) => (await startupBinding(tx, FIXTURE_CONTRACT, producer.sourceName, producer.permissions, newUid())).binding,
+          roots: replay.roots }, ref);
+      },
+    }),
   };
 }
 

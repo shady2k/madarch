@@ -148,6 +148,10 @@ function reservedKind(contract: GraphContract, kind: string): boolean {
 /** Runtime-only authority, resolved from the selected plugin declaration rather than producer input. */
 export function pluginTurnAuthority(wiring: PluginTurnWiring, id: string): { sourceName: string; version: string; permissions: import('../graph/write.js').WriteCapability['permissions'] } | undefined {
   if (id.startsWith(MISSING_KIND_UNIT)) return undefined;
+  // The run's finalizing barrier is a service root of the stage, not a plugin's output: it produces no fact and
+  // holds no producer's capability. The groups it replays are written under the capability their own producer's
+  // declaration grants, re-derived where the receipt is read (0027, the stage barrier).
+  if (id === FINALIZE_RETIREMENTS_UNIT) return undefined;
   const unit = unitOf(wiring, id);
   const plan = planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, wiring.agent !== undefined, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
   const fields = plan.outputs.get(unit.plugin.id)?.get(unit.kind.name) ?? [];
@@ -462,7 +466,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     if (mark !== undefined) {
       // The turn finds the kind already marked inapplicable: it searches nothing and states no new mark, so its
       // completion is the absence the kind carries, never the absence of a search it did not make.
-      completeOutcome({plugin:unit.plugin.id,kind:unit.kind.name,outcome:'inapplicable',produced:0,reason:mark.reason});
+      completeOutcome({plugin:unit.plugin.id,kind:unit.kind.name,outcome:'inapplicable',produced:0,end:'inapplicable',problems:0,reason:mark.reason});
       return;
     }
   }
@@ -727,7 +731,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           await assertApplicability(tx,wiring.contract,unit.kind.name,'inapplicable',end.searched,end.evidence.flatMap(draftEvidence));
           await cascadeApplicability(tx,wiring.contract,wiring.manifest);
         });
-        completeOutcome({plugin:unit.plugin.id,kind:unit.kind.name,outcome:'inapplicable',produced:0,reason:outcome.result.end.searched});
+        completeOutcome({plugin:unit.plugin.id,kind:unit.kind.name,outcome:'inapplicable',produced:0,end:'inapplicable',problems:0,reason:outcome.result.end.searched});
         return;
       }
       producedCount = asserted;
@@ -752,7 +756,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         });
       }
       if (partialReason !== undefined && producedEntries === 0) {
-        completeOutcome( { plugin: unit.plugin.id, kind: unit.kind.name, outcome: 'abstained', produced: 0, reason: partialReason });
+        completeOutcome( { plugin: unit.plugin.id, kind: unit.kind.name, outcome: 'abstained', produced: 0, end: 'partial', problems: problems.length, reason: partialReason });
         progress?.(`the plugin ${unit.plugin.id} abstained: ${partialReason}`);
         await meter?.flush();
         const stop = meter?.stop();
@@ -761,7 +765,10 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       }
       if (partialReason !== undefined) progress?.(`the plugin ${unit.plugin.id} answered partly and published what it held (${String(producedEntries)}): ${partialReason}`);
       const producerVersion = agentReport === undefined ? unit.lock.version : `${unit.lock.version}/${agentReport.agentId}`;
-      completeOutcome( { plugin: unit.plugin.id, kind: unit.kind.name, producerVersion, outcome: producedEntries > 0 ? 'completed' : retired > 0 ? 'empty' : priorFactCount > 0 ? 'unchanged' : 'empty', produced: producedEntries, ...(partialReason === undefined ? (problemsText === undefined ? {} : { reason: problemsText }) : { reason: partialReason }) });
+      // The outcome says whether the producer did its work, and `end`/`problems` say whether its answer is one a
+      // finalizer may act on: a partial answer that published entries is a `completed` producer whose turn left places
+      // unread, and both facts are recorded so nothing downstream infers completeness from the reason's words.
+      completeOutcome( { plugin: unit.plugin.id, kind: unit.kind.name, producerVersion, outcome: producedEntries > 0 ? 'completed' : retired > 0 ? 'empty' : priorFactCount > 0 ? 'unchanged' : 'empty', produced: producedEntries, end: partialReason === undefined ? 'complete' : 'partial', problems: problems.length, ...(partialReason === undefined ? (problemsText === undefined ? {} : { reason: problemsText }) : { reason: partialReason }) });
     } finally {
       signal?.removeEventListener('abort', cancel);
       const stderr = session.stderr();
@@ -824,7 +831,10 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
     // contract of every unit moved, so a run on an unchanged commit plans its units again instead of inheriting the
     // publication of a turn that read the product's own checkout.
     version: 12,
-    unitScheduling(id) {
+    unitScheduling(id, scope) {
+      // The run's finalizing barrier stands on the roots its own plan recorded in its scope, and is never carried
+      // into a later run: the retractions it finishes belong to the run that recorded them.
+      if (id === FINALIZE_RETIREMENTS_UNIT) return finalizeRetirementsScheduling(scope);
       // A kind nothing produces is planned as one unit that fails with the plan's error, so the run reports that kind
       // and the others still run (madarch-64o5.60).
       if (id.startsWith(MISSING_KIND_UNIT)) return { after: [], group: id, concurrency: 1 };
@@ -885,7 +895,10 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
         const partitions = context.sealedChildren.map((child) => ({ runId: context.runId!, unitId: child.unitId, generation: child.generation }));
         const outcome = await pluginPartitionOutcome(wiring.owner, partitions);
         if (!outcome.complete) throw new Error(`partitioned output ${unit.id} did not complete; earlier graph opinions remain unchanged`);
-        context.completeOutcome?.({ plugin: selected.plugin.id, kind: selected.kind.name, producerVersion: selected.lock.version, outcome: outcome.produced === 0 ? 'empty' : 'completed', produced: outcome.produced });
+        // The joined parent carries what its parts reported: a part that ended partially, or left places unread, leaves
+        // the joined completion with that same terminal state and problem count. Its facts are published and the run goes
+        // on, while the barrier and a deferred replay read the decorations and refuse the answer (ALX-2106).
+        context.completeOutcome?.({ plugin: selected.plugin.id, kind: selected.kind.name, producerVersion: selected.lock.version, outcome: outcome.produced === 0 ? 'empty' : 'completed', produced: outcome.produced, end: outcome.end, problems: outcome.problems });
         return { outcome: 'draft' };
       }
       if (childScope !== undefined && 'partitions' in childScope) return { outcome: 'split', children: partitionChildren(unit.id, context.runId, childScope.partitions) };
@@ -911,7 +924,7 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
         if (!seen.has(canonicalKey(entity.key))) { seen.add(canonicalKey(entity.key)); partitions.push({ keys: [entity.key] }); }
       }
       if (partitions.length === 0) {
-        context.completeOutcome?.( { plugin: selected.plugin.id, kind: selected.kind.name, producerVersion: selected.lock.version, outcome: 'empty', produced: 0 });
+        context.completeOutcome?.( { plugin: selected.plugin.id, kind: selected.kind.name, producerVersion: selected.lock.version, outcome: 'empty', produced: 0, end: 'complete', problems: 0 });
         return { outcome: 'draft' };
       }
       return { outcome: 'split', children: partitionChildren(unit.id, context.runId, partitions) };
@@ -921,6 +934,50 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
 
 /** The stage's id, as a workflow may name it. */
 export const PLUGIN_TURN_STAGE_ID = 'plugin-turns';
+
+/**
+ * The stable service root of the run's finalizing barrier (decision 0027): a unit of the plugin turn
+ * stage, never a plugin id and never a producer of facts. It waits for the roots one plan selected and
+ * finishes what the units deferred.
+ */
+export const FINALIZE_RETIREMENTS_UNIT = 'finalize-retirements';
+
+/**
+ * The canonical scope of the finalizing barrier: the sorted unique root unit ids the plan selected, the
+ * `missing:` units a kind no producer fills included. The barrier itself and the children a split sealed
+ * are never roots of it — a child is confirmed through its parent's join, and the barrier cannot wait on
+ * itself. Written with the plan row and read back by `unitScheduling`, so both answer the same list.
+ */
+export function finalizeRetirementsScope(rootIds: readonly string[]): string {
+  const roots = [...new Set(rootIds.filter((id) => id !== FINALIZE_RETIREMENTS_UNIT && !id.includes('#')))].sort(byCodePoint);
+  return JSON.stringify({ roots });
+}
+
+/**
+ * The barrier's dependencies: every root its plan recorded, one group of one unit, and no reuse across runs.
+ * A scope that names no root is a plan fault rather than a barrier that waits for nothing, so it refuses.
+ */
+export function finalizeRetirementsScheduling(scope: string | undefined): { readonly after: readonly string[]; readonly group: string; readonly concurrency: number; readonly reuseAcrossRuns: boolean } {
+  if (scope === undefined) throw new Error(`${import.meta.path}:1: the finalizing unit "${FINALIZE_RETIREMENTS_UNIT}" stands planned with no plan scope, so nothing says which roots it waits for`);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(scope);
+  } catch {
+    throw new Error(`${import.meta.path}:1: the plan scope of the finalizing unit "${FINALIZE_RETIREMENTS_UNIT}" is not JSON: ${JSON.stringify(scope)}`);
+  }
+  const roots = parsed !== null && typeof parsed === 'object' ? (parsed as { roots?: unknown }).roots : undefined;
+  // A scope that names no root waits for nothing, and a plan that selected nothing has no finalizing work: the
+  // barrier refuses an empty list as a plan fault instead of running with no dependency at all.
+  if (!Array.isArray(roots) || roots.length === 0 || !roots.every((root) => typeof root === 'string')
+    || roots.some((root: string) => root === FINALIZE_RETIREMENTS_UNIT || root.includes('#'))) {
+    throw new Error(`${import.meta.path}:1: the plan scope of the finalizing unit "${FINALIZE_RETIREMENTS_UNIT}" names no root ids: ${JSON.stringify(scope)}`);
+  }
+  const ordered = [...new Set(roots as string[])].sort(byCodePoint);
+  // The plan row's scope is the canonical form and nothing else: a list the reader would normalise differently is a
+  // plan this stage cannot answer for, so it refuses instead of waiting for roots the plan never selected.
+  if (finalizeRetirementsScope(ordered) !== scope) throw new Error(`${import.meta.path}:1: the plan scope of the finalizing unit "${FINALIZE_RETIREMENTS_UNIT}" is not canonical: ${JSON.stringify(scope)}`);
+  return { after: ordered, group: FINALIZE_RETIREMENTS_UNIT, concurrency: 1, reuseAcrossRuns: false };
+}
 
 /** The id prefix of the one unit a kind nothing produces is planned as: its failure carries the plan's error. */
 const MISSING_KIND_UNIT = 'missing:';
