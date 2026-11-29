@@ -6,9 +6,17 @@
  * This is what the MCP server's "graph building" answer says: the trace is the
  * one record, and this reads it as it is written rather than keeping a second
  * count beside it.
+ *
+ * A status poll reads the fill's progress every few seconds. The fold is kept
+ * per reader and advanced only by the lines the file grew: each poll folds the
+ * appended lines into the same small state (a stage map, a plan map and a few
+ * counters — O(stages), never a `TraceSpan[]`), and a trace that did not grow
+ * answers the same `FillProgress` object it answered before. The file is read
+ * in 1 MiB chunks like the trace report: a live file's incomplete trailing
+ * line stays unread until its writer completes it.
  */
-import { readTraceSpans, type TraceSpan, type TraceSpanReader } from './trace-report.js';
-import { traceFiles } from './trace.js';
+import { LiveTraceFile, readTraceFile, type RawTraceLine, type TraceSpanReader } from './trace-report.js';
+import { traceFileOf } from './trace.js';
 
 /** What one stage has done so far. */
 interface StageProgress {
@@ -39,88 +47,124 @@ export interface FillProgress {
   readonly pass: PassProgress | null;
 }
 
-function textOf(span: TraceSpan, key: string): string | undefined {
-  const value = span.attributes[key];
-  return typeof value === 'string' ? value : undefined;
-}
-
-function numberOf(span: TraceSpan, key: string): number | undefined {
-  const value = span.attributes[key];
-  return typeof value === 'number' ? value : undefined;
-}
-
-/** The progress the spans state: one pass over them, in the order the trace wrote them. */
-function fillProgressOf(spans: readonly TraceSpan[]): FillProgress {
-  const stages = new Map<string, { planned: number; published: number; failed: number; blocked: number }>();
-  const plannedByStep = new Map<string, number>();
-  let published = 0;
-  let failed = 0;
-  let blocked = 0;
-  let last: string | null = null;
-  /** The newest span written, whatever it is: a run whose first unit has not landed still says what it is doing. */
-  let newest: string | null = null;
-  let pass: PassProgress | null = null;
-  const stageOf = (stage: string) => {
-    const held = stages.get(stage) ?? { planned: 0, published: 0, failed: 0, blocked: 0 };
-    stages.set(stage, held);
-    return held;
-  };
-  for (const span of spans) {
-    // The newest step-level span: the store's own statements are the run's plumbing, not what it did.
-    if (span.name.startsWith('fill.') || span.name.startsWith('scheduler.')) newest = span.name;
-    if (span.name === 'fill.step') {
-      const step = textOf(span, 'madarch.step');
-      const units = numberOf(span, 'madarch.units');
-      if (step !== undefined && units !== undefined) plannedByStep.set(step, Math.max(plannedByStep.get(step) ?? 0, units));
-    }
-    if (span.name === 'fill.unit') {
-      const stage = textOf(span, 'madarch.stage') ?? '';
-      const outcome = textOf(span, 'madarch.outcome') ?? 'none';
-      const held = stageOf(stage);
-      if (outcome === 'published' || outcome === 'replayed') { held.published += 1; published += 1; }
-      if (outcome === 'failed') { held.failed += 1; failed += 1; }
-      if (outcome === 'blocked') { held.blocked += 1; blocked += 1; }
-      last = `${span.name} ${textOf(span, 'madarch.unit') ?? ''} (${outcome})`;
-    }
-    if (span.name === 'scheduler.pass') {
-      const phases: Record<string, number> = {};
-      for (const [key, value] of Object.entries(span.attributes)) {
-        if (key.startsWith('madarch.phase.') && typeof value === 'number') phases[key.slice('madarch.phase.'.length)] = value;
-      }
-      pass = {
-        pass: numberOf(span, 'madarch.pass') ?? 0,
-        units: numberOf(span, 'madarch.units') ?? 0,
-        ms: span.end - span.start,
-        phases,
-      };
-      last = `scheduler pass ${String(pass.pass)} on ${String(pass.units)} units took ${(pass.ms / 1000).toFixed(1)}s`;
-    }
+/** The raw-record accessors: a trace line's OTLP attribute array, read without building an attributes map. */
+function rawTextOf(attributes: readonly { readonly key?: string; readonly value?: Record<string, unknown> }[], key: string): string | undefined {
+  for (const attribute of attributes) {
+    if (attribute.key !== key) continue;
+    const held = attribute.value;
+    if (held === undefined) return undefined;
+    const value = held['stringValue'];
+    if (typeof value === 'string' && value !== '') return value;
+    return undefined;
   }
-  for (const [step, units] of plannedByStep) stageOf(step).planned = units;
-  const held: Record<string, StageProgress> = {};
-  for (const [stage, progress] of [...stages].sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))) held[stage] = { ...progress };
-  return { spans: spans.length, planned: [...plannedByStep.values()].reduce((sum, units) => sum + units, 0), published, failed, blocked, stages: held, last: last ?? newest, pass };
+  return undefined;
 }
 
-/**
- * The fold kept from the last read of one trace by one reader: a status poll
- * reads the fill's progress every few seconds, and folding a store's whole
- * trace per poll cost 4 to 11 ms on a 150 000-span trace — 67 ms on a loaded CI
- * runner, past the poll's own bound (madarch-64o5.81). A reader appends to the
- * array it answered before and never drops from it, so the same array length is
- * the same spans: a trace that did not grow answers the fold it answered before.
- */
-const heldProgress = new WeakMap<TraceSpanReader, { file: string; spans: number; progress: FillProgress }>();
+function rawNumberOf(attributes: readonly { readonly key?: string; readonly value?: Record<string, unknown> }[], key: string): number | undefined {
+  for (const attribute of attributes) {
+    if (attribute.key !== key) continue;
+    const held = attribute.value;
+    if (held === undefined) return undefined;
+    const raw = 'intValue' in held ? Number(held['intValue']) : held['doubleValue'];
+    if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+    return undefined;
+  }
+  return undefined;
+}
 
-/** The progress of one trace file. */
-export function readFillProgress(file: string, reader?: TraceSpanReader): FillProgress {
-  if (reader === undefined) return fillProgressOf(readTraceSpans(file));
-  const held = heldProgress.get(reader);
-  const spans = reader.read(file);
-  if (held !== undefined && held.file === file && held.spans === spans.length) return held.progress;
-  const progress = fillProgressOf(spans);
-  heldProgress.set(reader, { file, spans: spans.length, progress });
-  return progress;
+/** The fold kept from one read of one trace: the aggregates a poll advances, and nothing per span. */
+interface FillFold {
+  readonly stages: Map<string, { planned: number; published: number; failed: number; blocked: number }>;
+  readonly plannedByStep: Map<string, number>;
+  published: number;
+  failed: number;
+  blocked: number;
+  last: string | null;
+  newest: string | null;
+  pass: PassProgress | null;
+  totalLines: number;
+}
+
+function newFillFold(): FillFold {
+  return { stages: new Map(), plannedByStep: new Map(), published: 0, failed: 0, blocked: 0, last: null, newest: null, pass: null, totalLines: 0 };
+}
+
+function stageOf(fold: FillFold, stage: string): { planned: number; published: number; failed: number; blocked: number } {
+  const held = fold.stages.get(stage) ?? { planned: 0, published: 0, failed: 0, blocked: 0 };
+  fold.stages.set(stage, held);
+  return held;
+}
+
+/** Folds one raw trace line into the progress state: the span's own fields, read without a `TraceSpan` or an attributes map. */
+function foldRawTraceLine(fold: FillFold, line: RawTraceLine): void {
+  const name = line.name;
+  if (name.startsWith('fill.') || name.startsWith('scheduler.')) fold.newest = name;
+  if (name === 'fill.step') {
+    const step = rawTextOf(line.attributes, 'madarch.step');
+    const units = rawNumberOf(line.attributes, 'madarch.units');
+    if (step !== undefined && units !== undefined) fold.plannedByStep.set(step, Math.max(fold.plannedByStep.get(step) ?? 0, units));
+  }
+  if (name === 'fill.unit') {
+    const stage = rawTextOf(line.attributes, 'madarch.stage') ?? '';
+    const outcome = rawTextOf(line.attributes, 'madarch.outcome') ?? 'none';
+    const held = stageOf(fold, stage);
+    if (outcome === 'published' || outcome === 'replayed') { held.published += 1; fold.published += 1; }
+    if (outcome === 'failed') { held.failed += 1; fold.failed += 1; }
+    if (outcome === 'blocked') { held.blocked += 1; fold.blocked += 1; }
+    fold.last = `${name} ${rawTextOf(line.attributes, 'madarch.unit') ?? ''} (${outcome})`;
+  }
+  if (name === 'scheduler.pass') {
+    const phases: Record<string, number> = {};
+    for (const attribute of line.attributes) {
+      if (attribute.key !== undefined && attribute.key.startsWith('madarch.phase.') && typeof attribute.value === 'object' && attribute.value !== null) {
+        const held = 'intValue' in attribute.value ? Number(attribute.value['intValue']) : attribute.value['doubleValue'];
+        if (typeof held === 'number' && Number.isFinite(held)) phases[attribute.key.slice('madarch.phase.'.length)] = held;
+      }
+    }
+    const pass = rawNumberOf(line.attributes, 'madarch.pass') ?? 0;
+    const units = rawNumberOf(line.attributes, 'madarch.units') ?? 0;
+    fold.pass = { pass, units, ms: line.end - line.start, phases };
+    fold.last = `scheduler pass ${String(pass)} on ${String(units)} units took ${((line.end - line.start) / 1000).toFixed(1)}s`;
+  }
+  fold.totalLines += 1;
+}
+
+/** The progress the fold now states. */
+function fillProgressOfFold(fold: FillFold): FillProgress {
+  for (const [step, units] of fold.plannedByStep) stageOf(fold, step).planned = units;
+  const stages: Record<string, StageProgress> = {};
+  const ordered = [...fold.stages].sort((left, right) => (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0));
+  for (const [stage, progress] of ordered) stages[stage] = { ...progress };
+  return {
+    spans: fold.totalLines,
+    planned: [...fold.plannedByStep.values()].reduce((sum, units) => sum + units, 0),
+    published: fold.published,
+    failed: fold.failed,
+    blocked: fold.blocked,
+    stages,
+    last: fold.last ?? fold.newest,
+    pass: fold.pass,
+  };
+}
+
+/** Each live reader keeps one progress projection, independently of its summary. */
+const heldProgress = new WeakMap<TraceSpanReader, LiveTraceFile<FillFold, FillProgress>>();
+
+/** The progress of one trace file: strict when read once, live when polled. */
+export function readFillProgress(file: string): FillProgress;
+export function readFillProgress(file: string, reader: TraceSpanReader): Promise<FillProgress>;
+export function readFillProgress(file: string, reader?: TraceSpanReader): FillProgress | Promise<FillProgress> {
+  if (reader === undefined) {
+    const fold = newFillFold();
+    readTraceFile(file, raw => foldRawTraceLine(fold, raw));
+    return fillProgressOfFold(fold);
+  }
+  let live = heldProgress.get(reader);
+  if (live === undefined) {
+    live = new LiveTraceFile(newFillFold, foldRawTraceLine, fillProgressOfFold);
+    heldProgress.set(reader, live);
+  }
+  return live.read(file);
 }
 
 /** No run has written a span yet: what a reader sees before the first one is written. */
@@ -131,9 +175,13 @@ const NOTHING: FillProgress = { spans: 0, planned: 0, published: 0, failed: 0, b
  * another run's trace (a server's own, a fill of another commit) answers the
  * run asked for and never the newest file that happens to be there.
  */
-export function readFillProgressOf(store: string, runId: string, reader?: TraceSpanReader): FillProgress {
-  const file = traceFiles(store).find((one) => one.runId === runId);
-  return file === undefined ? NOTHING : readFillProgress(file.file, reader);
+export async function readFillProgressOf(store: string, runId: string, reader: TraceSpanReader): Promise<FillProgress> {
+  const file = traceFileOf(store, runId);
+  if (file === undefined) return NOTHING;
+  try {
+    return await readFillProgress(file, reader);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    return NOTHING;
+  }
 }
-
-

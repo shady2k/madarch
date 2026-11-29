@@ -102,27 +102,25 @@ describe('the progress a status poll reads', () => {
     ],
   });
 
-  test('a trace that did not grow answers the fold it answered before, and one that grew is folded again', () => {
-    // The poll asks every few seconds, and a store's trace can hold 150 000 spans: folding it per poll cost 4 to 11 ms
-    // here and 67 ms on a loaded CI runner, past the poll's own bound (madarch-64o5.81). The reader already keeps the
-    // spans it parsed; the fold of them is kept beside it while no span lands.
+  test('a trace that did not grow answers the fold it answered before, and one that grew is folded again', async () => {
+    // The poll asks every few seconds; only new lines advance its progress fold.
     const root = mkdtempSync(join(tmpdir(), 'madarch-fill-progress-'));
     try {
       mkdirSync(join(root, 'traces'));
       const file = join(root, 'traces', 'fill-run-progress.jsonl');
       writeFileSync(file, `${span('s1', 'a')}\n`);
       const reader = new TraceSpanReader();
-      const first = readFillProgress(file, reader);
+      const first = await readFillProgress(file, reader);
       expect(first.spans).toBe(1);
       expect(first.published).toBe(1);
       // The same object, not one built again: the poll on a trace that did not move reads nothing.
-      expect(readFillProgress(file, reader)).toBe(first);
+      expect(await readFillProgress(file, reader)).toBe(first);
       writeFileSync(file, `${span('s2', 'b')}\n`, { flag: 'a' });
-      const grown = readFillProgress(file, reader);
+      const grown = await readFillProgress(file, reader);
       expect(grown).not.toBe(first);
       expect(grown.spans).toBe(2);
       expect(grown.published).toBe(2);
-      expect(readFillProgress(file, reader)).toBe(grown);
+      expect(await readFillProgress(file, reader)).toBe(grown);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

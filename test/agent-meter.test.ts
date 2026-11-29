@@ -9,7 +9,7 @@
  * program of the test's own that speaks ACP over stdio and reports the usage the script tells it to.
  */
 import { afterEach, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
@@ -72,19 +72,13 @@ function meterOf(options: Partial<ConstructorParameters<typeof AgentMeter>[0]> =
 /** The tokens a turn's streamed text estimates, at four code points a token (owner's decision, 2026-11-15). */
 const estimatedTokens = (text: string): number => Math.ceil([...text].length / 4);
 
-/**
- * The run's usage as the api role reads it while the fill works: its trace file, flushed as it grows (`TraceSpanReader`
- * leaves an unterminated line for the next read). The wait is for the flush, not the machine: the answer must stand
- * before the bound, whatever the box's speed.
- */
-async function untilUsage(file: string, done: (usage: AgentUsageReport) => boolean, ms = 10_000): Promise<AgentUsageReport> {
-  const reader = new TraceSpanReader();
-  const start = Date.now();
-  let usage = agentUsageOf([]);
-  while (Date.now() - start < ms) {
-    usage = agentUsageOf(existsSync(file) ? reader.read(file) : []);
-    if (done(usage)) return usage;
+/** Poll the growing trace through the same live summary reader as the run page. */
+async function untilUsage(reader: TraceSpanReader, file: string, done: (usage: AgentUsageReport) => boolean): Promise<AgentUsageReport> {
+  const deadline = Date.now() + 10_000;
+  let usage = (await reader.readTraceRunSummary(file)).report.agentUsage;
+  while (!done(usage) && Date.now() < deadline) {
     await Bun.sleep(25);
+    usage = (await reader.readTraceRunSummary(file)).report.agentUsage;
   }
   return usage;
 }
@@ -95,6 +89,29 @@ function chunk(kind: 'message' | 'thought', text: string): import('../src/fill/a
 }
 
 const USAGE = { totalTokens: 1000, inputTokens: 800, outputTokens: 200 };
+
+test('usage reconciles currencies per turn and keeps the first plugin and stops in trace order', () => {
+  const span = (attributes: Readonly<Record<string, unknown>>, spanId = 'same-turn') => ({ name: 'agent.usage', spanId, attributes });
+  const firstStop = { 'agent.bound.stop': 'cost', 'agent.bound.scope': 'plugin' };
+  const lastStop = { 'agent.bound.stop': 'tokens', 'agent.bound.scope': 'run' };
+  const spans = [
+    span({ 'agent.plugin': 'first', 'agent.estimate': true, 'agent.tokens.input': 7, 'agent.cost.EUR': 0.2, 'agent.cost.USD': 0.07, ...firstStop }),
+    span({ 'agent.estimate': true, 'agent.tokens.output': 3, 'agent.cost.USD': 0.01 }),
+    span({ 'agent.turn': 'other', 'agent.cost.USD': 0.7 }),
+    span({ 'agent.plugin': 'later', 'agent.tokens.input': 20, 'agent.tokens.total': 19, 'agent.cost.JPY': 0.12345678, 'agent.cost.USD': 0.01 }),
+    span({ 'agent.tokens.output': 2, 'agent.tokens.cache_write': 6, 'agent.tokens.cache_read': 40, 'agent.tokens.total': 10, ...lastStop }),
+    span({ 'agent.estimate': true, 'agent.tokens.input': 500, 'agent.cost.EUR': 2, ...firstStop }),
+  ];
+  const stop = { bound: 'tokens', scope: 'run' } as const;
+  const cost = [{ currency: 'JPY', amount: 0.123457 }, { currency: 'USD', amount: 0.71 }];
+  const spend = { inputTokens: 20, outputTokens: 2, cachedWriteTokens: 6, cachedReadTokens: 40, totalTokens: 30, cost, turns: 2 };
+  const line = { kind: '', field: '', model: '' };
+  expect(agentUsageOf(spans)).toEqual({
+    ...spend,
+    lines: [{ ...line, ...spend, plugin: 'first', stopped: stop }],
+    stops: [{ ...line, bound: 'cost', scope: 'plugin' }, { ...line, ...stop }],
+  });
+});
 
 describe('the meter counts what the agent reports', () => {
   test('a cumulative report is counted once: the second turn adds the difference, per field and model', async () => {
@@ -414,13 +431,14 @@ describe('the run\'s trace', () => {
     const budget = new AgentRunBudget({ tokens: 100_000 });
     const trace = openTrace({ store: where, runId: 'fill-open' });
     const meter = meterOf({ run: 'fill-open', budget });
+    const reader = new TraceSpanReader();
     try {
       meter.beginTurn({ field: 'definition', model: 'sonnet' });
       // 400 code points, four a token: the charge the stream makes before the turn answers.
       meter.meterSessionUpdate(chunk('thought', 'x'.repeat(400)));
       // The run page reads the trace: a turn that has not answered yet states what it already spent, and the run's cap
       // holds exactly that figure — the review's finding was a page reading zero here.
-      const live = await untilUsage(trace.file, (usage) => usage.totalTokens > 0);
+      const live = await untilUsage(reader, trace.file, (usage) => usage.totalTokens > 0);
       expect(live).toMatchObject({ inputTokens: 100, outputTokens: 0, cachedWriteTokens: 0, cachedReadTokens: 0, totalTokens: 100, turns: 0 });
       expect(budget.tokens).toBe(100);
       const open = readTraceSpans(trace.file).filter((span) => span.name === 'agent.usage');
@@ -429,13 +447,15 @@ describe('the run\'s trace', () => {
       // The turn answers with its own report: the estimate is taken back out of the row and the cap, and the report stands
       // once — not the estimate plus the report.
       await meter.endTurn({ usage: { inputTokens: 120, outputTokens: 20, cachedWriteTokens: 14, cachedReadTokens: 60, totalTokens: 214 } });
-      const settled = await untilUsage(trace.file, (usage) => usage.turns === 1);
+      const settled = await untilUsage(reader, trace.file, (usage) => usage.turns === 1);
       expect(settled).toMatchObject({ inputTokens: 120, outputTokens: 20, cachedWriteTokens: 14, cachedReadTokens: 60, totalTokens: 214, turns: 1 });
+      expect(live).toMatchObject({ inputTokens: 100, totalTokens: 100, turns: 0 });
       // The cap counts input, output and cache writes, never the cache reads (owner's decision, 2026-11-15).
       expect(budget.tokens).toBe(120 + 20 + 14);
       expect(meter.spent()).toMatchObject({ inputTokens: 120, outputTokens: 20, cachedWriteTokens: 14, cachedReadTokens: 60, totalTokens: 214, tokens: 154 });
     } finally {
       closeTrace(trace);
+      await reader.readTraceRunSummary(trace.file);
     }
   });
 

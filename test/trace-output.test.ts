@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { log } from '../src/obs/log.js';
@@ -35,6 +35,41 @@ test('opt-in output mirrors live spans and unit reasons, and closes with run que
     expect(Number(attributes['madarch.elapsed_ms'].doubleValue ?? attributes['madarch.elapsed_ms'].intValue)).toBeGreaterThanOrEqual(0);
   } finally {
     closeTrace(run);
+    if (previous === undefined) delete process.env['MADARCH_TRACE_OUTPUT']; else process.env['MADARCH_TRACE_OUTPUT'] = previous;
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test('reopening a run replaces both trace names without redirecting the first writer', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'trace-generation-'));
+  const previous = process.env['MADARCH_TRACE_OUTPUT'];
+  process.env['MADARCH_TRACE_OUTPUT'] = join(folder, 'evidence');
+  const options = { store: join(folder, 'store'), runId: 'fill-restarted' };
+  const runs: ReturnType<typeof openTrace>[] = [];
+  const earlier: number[] = [];
+  try {
+    const first = openTrace(options);
+    runs.push(first);
+    const published = [first.file, first.outputFile!];
+    for (const file of published) earlier.push(openSync(file, 'r'));
+    const second = openTrace(options);
+    runs.push(second);
+    for (const file of published) expect(readFileSync(file, 'utf8')).toBe('');
+
+    await runInTrace(first, async () => withSpanSync('first-generation', {}, () => {}));
+    closeTrace(first);
+    for (const file of published) expect(readFileSync(file, 'utf8')).toBe('');
+    for (const fd of earlier) {
+      const spans = readFileSync(fd, 'utf8').trim().split('\n').map(line => JSON.parse(line).name);
+      expect(spans.slice(-2)).toEqual(['first-generation', 'trace.summary']);
+    }
+
+    await runInTrace(second, async () => withSpanSync('second-generation', {}, () => {}));
+    closeTrace(second);
+    for (const file of published) expect(lines(file).map(span => span.name)).toEqual(['second-generation', 'trace.summary']);
+  } finally {
+    for (const run of runs) closeTrace(run);
+    for (const fd of earlier) closeSync(fd);
     if (previous === undefined) delete process.env['MADARCH_TRACE_OUTPUT']; else process.env['MADARCH_TRACE_OUTPUT'] = previous;
     rmSync(folder, { recursive: true, force: true });
   }
