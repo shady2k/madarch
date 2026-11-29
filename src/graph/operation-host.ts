@@ -1,6 +1,7 @@
 /** Immediate checked writes and graph receipts, decision 0039 item 24. */
 import { assertOutcomeApplicability } from './applicability.js';
 import {withFillStateIn,readRunGraphUidIn,readUnitGraphUidIn,readUnitGenerationIn,edgeRowsIn,type GraphWriteContext} from './fill-state.js';
+import {readConfirmedDeferredIn} from './fill-orchestration.js';
 import {readSealedParentsIn} from './fill-orchestration.js';
 import {startupBinding} from './manifest-publication.js';
 import type { DatabaseOwner } from '../adapters/database-owner.js';
@@ -10,7 +11,8 @@ import { canonicalJsonDigest } from '../model/canonical.js';
 import { withSpan } from '../obs/trace.js';
 import { assertionValueTableName, type GraphContract } from './contract.js';
 import { loadAssertionsBatch } from './assertion-read.js';
-import { acquireGraphWriteLock, bindWriteCapability, bootstrapWriteIdentity, canonicalJson, publishGraphDrafts, subjectUid, writeAssertion, writeAssertions, type GraphDrafts, type WriteCapability, type WriteSubject } from './write.js';
+import { acquireGraphWriteLock, admitRetirements, bindWriteCapability, blockedRetirements, bootstrapWriteIdentity, canonicalJson, publishGraphDrafts, subjectUid, writeAssertion, writeAssertions, type WriteCapability, type WriteSubject } from './write.js';
+import { recordedOperationDrafts } from './graph-writes.js';
 import { newUid } from './uid.js';
 import { reconcileDisputes } from './disputes.js';
 import { readProducerOutcomesIn } from './producer-outcomes.js';
@@ -59,14 +61,21 @@ export interface OperationHostOptions {
   readonly contract:GraphContract; readonly capability:WriteCapability;
   readonly runUid:string; readonly unitUid:string; readonly context?:number;
 }
-export interface OperationWriteContext extends GraphWriteContext { readonly binding:WriteCapability; }
+export interface OperationWriteContext extends GraphWriteContext { readonly binding:WriteCapability;
+  /**
+   * One group's terms, checked under this operation's own lock and before it writes a fact (ALX-2107). The immediate
+   * variant's terms are checked before the callback runs; the final variant asks per group, so a group decided from a
+   * stale read fails the revision check before it can apply or be deferred.
+   */
+  checkPreconditions(preconditions: readonly OperationPrecondition[]): Promise<void>;
+}
 export interface OperationHost {
   fail(reason:string,apply?:(tx:OuterTransaction,context:OperationWriteContext)=>Promise<void>):Promise<boolean>;
   execute<Result>(request:OperationRequest,apply:(tx:OuterTransaction,context:OperationWriteContext)=>Promise<Result>):Promise<Result>;
 }
 
 const systemPermissions = [
-  ...['system.run','system.unit'].map(kind=>({kind,properties:Object.keys({committed_operations:true,last_progress:true,reason:true,outcome:true,produced_kind:true,producer:true,produced:true,producer_version:true,end_state:true,problems:true,plan_scope:true,$exists:true}),assert:true,retractOwn:true})),
+  ...['system.run','system.unit'].map(kind=>({kind,properties:Object.keys({committed_operations:true,last_progress:true,reason:true,outcome:true,produced_kind:true,producer:true,produced:true,producer_version:true,end_state:true,problems:true,confirmed_deferred:true,plan_scope:true,$exists:true}),assert:true,retractOwn:true})),
   ...['system.operation','system.operation-unit','system.operation-author','system.kind-applicability','system.applicability-kind','system.applicability-product'].map(kind=>({kind,properties:['*'],assert:true,retractOwn:true})),
 ];
 function trusted(binding:WriteCapability,operationUid:string,unitUid:string):WriteCapability {
@@ -264,6 +273,19 @@ async function operationPreflight(tx:OuterTransaction,options:OperationHostOptio
   });
 }
 
+/**
+ * What one callback of an admitted operation runs with: its contract, the operation and unit it writes under, and the
+ * check of one group's terms under the same lock. Asking for the terms rebinds the producer's own grant afterwards, so
+ * the facts that follow a check write under this operation's bookkeeping grant exactly as they did before it.
+ */
+function writeContext(tx:OuterTransaction,options:OperationHostOptions,operationUid:string,context:number):OperationWriteContext {
+  return {contract:options.contract,operationUid,unitUid:options.unitUid,binding:trusted(options.capability,operationUid,options.unitUid),
+    checkPreconditions:async(preconditions)=>{
+      await checkPreconditions(tx,options,preconditions,context);
+      bindWriteCapability(tx,trusted(options.capability,operationUid,options.unitUid));
+    }};
+}
+
 export function createOperationHost(options:OperationHostOptions):OperationHost {
   const context=options.context??1;
   return {fail:async(reason,apply)=>await withSpan('fill.operation.failure',{'madarch.unit':options.unitUid},async()=>await options.owner.transaction('write',async tx=>{
@@ -277,7 +299,7 @@ export function createOperationHost(options:OperationHostOptions):OperationHost 
     if(!principal)throw new Error(`${WHERE}:120: TARGET_MISSING principal ${options.capability.principalUid}`);
     // The operation's own record and its two links enter as one admission, not a statement each.
     await publishGraphDrafts(tx,options.contract,{vertices:[{kind:'system.operation',uid:operationUid,key:{},values:{},producer:options.capability.sourceUid,producerVersion:options.capability.contractVersion}],removals:[],edges:[{kind:'system.operation-unit',from:{kind:'system.operation',uid:operationUid,key:{}},to:{kind:'system.unit',uid:options.unitUid,key:{}},producer:options.capability.sourceUid,producerVersion:options.capability.contractVersion},{kind:'system.operation-author',from:{kind:'system.operation',uid:operationUid,key:{}},to:{kind:principal.kind,uid:options.capability.principalUid,key:{}},producer:options.capability.sourceUid,producerVersion:options.capability.contractVersion}]},context);
-    if(apply){await apply(tx,{contract:options.contract,operationUid,unitUid:options.unitUid,binding:trusted(options.capability,operationUid,options.unitUid)});bindWriteCapability(tx,trusted(options.capability,operationUid,options.unitUid));}
+    if(apply){await apply(tx,writeContext(tx,options,operationUid,context));bindWriteCapability(tx,trusted(options.capability,operationUid,options.unitUid));}
     else {
       await withFillStateIn(tx,options.contract,{operationUid,unitUid:options.unitUid},async()=>{
         await set(tx,options.contract,'system.unit',options.unitUid,'state','failed',context);
@@ -331,7 +353,7 @@ export function createOperationHost(options:OperationHostOptions):OperationHost 
         await publishGraphDrafts(tx,options.contract,{vertices:[
           {kind:'system.operation',uid:operationUid,key:{},values:{},producer:options.capability.sourceUid,producerVersion:options.capability.contractVersion??'system'},
         ],removals:[],edges:[{kind:'system.operation-unit',from:{kind:'system.operation',uid:operationUid,key:{}},to:{kind:'system.unit',uid:options.unitUid,key:{}},producer:options.capability.sourceUid,producerVersion:options.capability.contractVersion??'system'},{kind:'system.operation-author',from:{kind:'system.operation',uid:operationUid,key:{}},to:{kind:principal.kind,uid:options.capability.principalUid,key:{}},producer:options.capability.sourceUid,producerVersion:options.capability.contractVersion??'system'}]},context);
-        const result=await apply(tx,{contract:options.contract,operationUid,unitUid:options.unitUid,binding:trusted(options.capability,operationUid,options.unitUid)});
+        const result=await apply(tx,writeContext(tx,options,operationUid,context));
         bindWriteCapability(tx,trusted(options.capability,operationUid,options.unitUid));
         const canonicalResult = result === undefined ? undefined : canonicalJson(result);
         // What `apply` stated is what the receipt completes: the raised counter and the scope an outcome is cited
@@ -353,7 +375,7 @@ export function createOperationHost(options:OperationHostOptions):OperationHost 
             // and the outcome's assertion is the evidence the applicability mark cites.
             // The turn's own terminal state and the places it could not read are recorded with its outcome: a finalizer
             // reads them instead of inferring completeness from the reason's words (decision 0027, the stage barrier).
-            const values = {produced_kind:outcome.kind,producer:outcome.plugin,outcome:outcome.outcome,produced:outcome.produced,...(outcome.end===undefined?{}:{end_state:outcome.end}),...(outcome.problems===undefined?{}:{problems:outcome.problems}),...(outcome.reason===undefined?{}:{reason:outcome.reason}),...(outcome.producerVersion===undefined?{}:{producer_version:outcome.producerVersion})};
+            const values = {produced_kind:outcome.kind,producer:outcome.plugin,outcome:outcome.outcome,produced:outcome.produced,...(outcome.end===undefined?{}:{end_state:outcome.end}),...(outcome.problems===undefined?{}:{problems:outcome.problems}),...(outcome.reason===undefined?{}:{reason:outcome.reason}),...(outcome.producerVersion===undefined?{}:{producer_version:outcome.producerVersion}),...(outcome.deferred===undefined||outcome.deferred.length===0||outcome.end!=='complete'||(outcome.problems??0)!==0?{}:{confirmed_deferred:JSON.stringify([...outcome.deferred].sort((left,right)=>byCodePoint(left.operationKey,right.operationKey)||byCodePoint(left.groupKey,right.groupKey)))})};
             const inputs = Object.entries(values).map(([property,value]) => ({sort:'vertex' as const,kind:'system.unit',subjectId:preflight.unitId!,property,operation:'assert' as const,value}));
             const assertionUids = await writeAssertions(tx,options.contract,inputs,context);
             await assertOutcomeApplicability(tx,options.contract,outcome,Object.fromEntries(inputs.map((input,index)=>[input.property,assertionUids[index]])).outcome!,String(measured.plan_scope ?? measured.scope ?? options.unitUid));
@@ -404,7 +426,9 @@ export interface DeferredReplayOptions {
 /** What a queued unit attempt carries: the unit generation its claim runs. */
 export interface DeferredReplayJobData { readonly unitId:string; readonly generation:number }
 /** One atomic group as the original receipt recorded it: its body is a graph write, its terms are its preconditions. */
-interface DeferredGroupRecord { readonly key:string; readonly operation:GraphDrafts; readonly preconditions?:readonly OperationPrecondition[] }
+interface DeferredGroupRecord { readonly key:string; readonly operation:import('../plugin/protocol.js').PluginFactsOperation; readonly preconditions?:readonly OperationPrecondition[] }
+/** What the final batch recorded about the producer it was admitted for: its plugin, its version and the plan's fields. */
+interface RecordedBatchSource { readonly source?:import('./graph-writes.js').RecordedOperationSource }
 interface DeferredGroupAnswer { readonly key:string; readonly status:string }
 
 /**
@@ -498,15 +522,22 @@ export async function replayDeferredOperation(options:DeferredReplayOptions,ref:
     const replayKey=`replay/${receipt.uid}/${ref.groupKey}`;
     const standing=await operationReceipt(tx,options.contract,unitUid,replayKey,context);
     if(standing!==undefined){
-      const result=standing.result===undefined?undefined:JSON.parse(standing.result) as import('../fill/stage.js').ReplayDeferredResult;
-      return {status:'existing' as const,written:result===undefined?0:result.written};
+      const result=standing.result===undefined?undefined:JSON.parse(standing.result) as {written?:unknown};
+      return {status:'existing' as const,written:typeof result?.written==='number'?result.written:0};
     }
     const recorded=JSON.parse(receipt.canonicalRequest) as OperationReceiptRequest;
-    const groups=(recorded.request as {groups?:readonly DeferredGroupRecord[]}).groups??[];
+    const batch=recorded.request as RecordedBatchSource & {groups?:readonly DeferredGroupRecord[]};
+    const groups=batch.groups??[];
     const group=groups.find(one=>one.key===ref.groupKey);
     if(group===undefined)throw new Error(`${WHERE}:${REPLAY_LINE.NO_GROUP}: TARGET_MISSING group ${ref.groupKey} of receipt ${ref.operationKey}`);
     const answers=receipt.result===undefined?undefined:JSON.parse(receipt.result) as {groups?:readonly DeferredGroupAnswer[]};
     if(answers?.groups?.find(one=>one.key===ref.groupKey)?.status!=='deferred')throw new Error(`${WHERE}:${REPLAY_LINE.NOT_DEFERRED}: SOURCE_FORBIDDEN group ${ref.groupKey} of receipt ${ref.operationKey} is not recorded deferred`);
+    // The confirmed set is the winning attempt's own record: a receipt an earlier, failed attempt of the same generation
+    // wrote is not made valid by a later attempt that published, so the reference must be one the recording completion
+    // confirmed (ALX-2101, PR A's TODO). A generation that confirmed nothing replays nothing.
+    const confirmed=await readConfirmedDeferredIn(tx,`${stage}/${ref.unitId}`,ref.generation);
+    if(!confirmed.some(one=>one.operationKey===ref.operationKey&&one.groupKey===ref.groupKey))
+      throw new Error(`${WHERE}:${REPLAY_LINE.NOT_CONFIRMED}: SOURCE_FORBIDDEN group ${ref.groupKey} of receipt ${ref.operationKey} was not confirmed by the completion of ${ref.unitId} generation ${ref.generation}`);
     // Everything the reference can be refused for has been answered: only now is the producer's grant re-derived, in
     // this transaction and never in one of its own, so a call that writes nothing leaves the graph as it found it.
     const capability=await options.capability(tx);
@@ -514,7 +545,27 @@ export async function replayDeferredOperation(options:DeferredReplayOptions,ref:
     if(!principal)throw new Error(`${WHERE}:${REPLAY_LINE.NO_PRINCIPAL}: TARGET_MISSING principal ${capability.principalUid}`);
     const operationUid=newUid();
     const producerGrant={...capability,operationUid,unitUid};
+    // The typed dependency check runs under the producer's own grant before the group is written or its receipt
+    // recorded: a retirement a `restrict` role or another source's standing edge still holds answers `blocked` with
+    // what holds it, writes nothing, and is not retried in a loop. Only this typed answer defers; a permission,
+    // contract, scope or revision refusal stays a refusal.
+    bindWriteCapability(tx,producerGrant);
+    // The group's own terms come first, under this lock: a group decided from a read the graph has left behind fails its
+    // revision check instead of answering `blocked` and being replayed against a newer fact (ALX-2107). Its retirements
+    // are then admitted by the writer's own permission rule, and only then classified: a grant the producer lacks is a
+    // refusal, never a deferral.
     await checkPreconditions(tx,{owner:options.owner,queue:options.queue,job:options.job,contract:options.contract,capability,runUid,unitUid,context},group.preconditions??[],context);
+    bindWriteCapability(tx,producerGrant);
+    await admitRetirements(tx,options.contract,group.operation.removals??[],context);
+    const blockers=await blockedRetirements(tx,options.contract,group.operation.removals??[],context);
+    if(blockers.length>0)return {status:'blocked' as const,blockers};
+    // The recorded body is the plugin protocol's own shape, never the writer's drafts: a removal-only receipt names no
+    // vertices at all, and its evidence is one object that becomes the writer's array. It is translated across the
+    // recorded producer and version together with the plan's own fields, by the same function the initial apply uses
+    // (ALX-2107).
+    const source=batch.source;
+    if(source===undefined||typeof source.plugin!=='string'||typeof source.version!=='string')
+      throw new Error(`${WHERE}:${REPLAY_LINE.NO_SOURCE}: TARGET_MISSING receipt ${ref.operationKey} of ${ref.unitId} records no producer to replay its group under`);
     await bootstrapWriteIdentity(tx,'system.operation',operationUid,capability.productUid,context);
     bindWriteCapability(tx,trusted(capability,operationUid,unitUid));
     await publishGraphDrafts(tx,options.contract,{vertices:[
@@ -523,7 +574,7 @@ export async function replayDeferredOperation(options:DeferredReplayOptions,ref:
     // The recorded body runs under the producer's own grant: the host's bookkeeping rights are not lent to it, so a
     // receipt that named `committed_operations` or any other host property is refused by the writer itself.
     bindWriteCapability(tx,producerGrant);
-    const written=await publishGraphDrafts(tx,options.contract,group.operation,context);
+    const written=await publishGraphDrafts(tx,options.contract,recordedOperationDrafts(group.operation,source),context,{author:`${source.plugin}@${source.version}`});
     bindWriteCapability(tx,trusted(producerGrant,operationUid,unitUid));
     const canonical=canonicalJson({replay:ref});
     const digest=canonicalJsonDigest({canonical});
@@ -564,4 +615,4 @@ async function sealedRootOf(tx:OuterTransaction,options:{readonly stage:string;r
   }
 }
 /** The lines the replay seam's refusals name, kept in one place so a reader can open each of them. */
-const REPLAY_LINE={STALE:200,NOT_WRITABLE:201,NO_STAGE:202,ATTEMPT:203,ORIGINAL_MISSING:204,FOREIGN_RUN:205,GENERATION:206,UNPUBLISHED:207,UNSUCCESSFUL:208,NOT_A_ROOT:209,NO_RECEIPT:210,NO_GROUP:211,NOT_DEFERRED:212,NO_PRINCIPAL:213,FENCE:214} as const;
+const REPLAY_LINE={STALE:200,NOT_WRITABLE:201,NO_STAGE:202,ATTEMPT:203,ORIGINAL_MISSING:204,FOREIGN_RUN:205,GENERATION:206,UNPUBLISHED:207,UNSUCCESSFUL:208,NOT_A_ROOT:209,NO_RECEIPT:210,NO_GROUP:211,NOT_DEFERRED:212,NO_PRINCIPAL:213,FENCE:214,NOT_CONFIRMED:215,NO_SOURCE:216} as const;

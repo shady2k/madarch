@@ -145,7 +145,7 @@ export async function checkConformance(options: ConformanceOptions): Promise<Con
       operations: { apply: async (unitId, key, operation, preconditions, contractVersion) => {
         if (!Value.Check(PluginFactsApplyRequest, { unitId, key, operation, ...(preconditions === undefined ? {} : { preconditions }), ...(contractVersion === undefined ? {} : { contractVersion }) })) throw new Error('conformance facts.apply has malformed parameters');
         if (declaration === undefined) throw new Error('conformance facts.apply precedes the introduction');
-        const checked = validateUnitResult(declaration, { unitId, ...(operation as import('./protocol.js').PluginFactsApplyRequest['operation']), end: { state: 'complete' } });
+        const checked = validateUnitResult(declaration, { unitId, ...(operation as import('./protocol.js').PluginFactsOperation), end: { state: 'complete' } });
         if (!checked.ok) throw new Error(checked.refusal.message);
         return { validation: true, key };
       } },
@@ -246,8 +246,12 @@ export async function checkReconciliationConformance(options: ConformanceOptions
     const field = Object.keys(staleValues).sort(byCodePoint)[0]!;
     const value = staleValues[field];
     staleValues[field] = typeof value === 'number' ? value + 1 : typeof value === 'boolean' ? !value : typeof value === 'string' ? `${value}-stale` : 'stale-conformance-value';
+    // A kind the plugin declares immutable is no retirement candidate (0039, item 28), so the missing fact has to be cut
+    // from a mutable kind: for `disk` the second vertex is a `code.blob`, and that removal would never be written.
+    const immutable = new Set(session.declared.outputs.vertices.filter(kind => kind.evidence?.immutable === true).map(kind => kind.kind));
+    const template = vertices.find(vertex => !immutable.has(vertex.kind)) ?? vertices[2]!;
     const removed: PluginVertexResult = {
-      ...vertices[2]!, key: Object.fromEntries(Object.entries(vertices[2]!.key).map(([key, value], at) => [key, at === 0 ? 'removed-conformance-item' : value])),
+      ...template, key: Object.fromEntries(Object.entries(template.key).map(([key, value], at) => [key, at === 0 ? 'removed-conformance-item' : value])),
     };
     current = {
       vertices: [...vertices.slice(1).map(vertex => vertex === changedVertex ? { ...vertex, values: staleValues } : vertex), removed],

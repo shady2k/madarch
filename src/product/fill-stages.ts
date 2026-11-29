@@ -22,7 +22,7 @@ import { planManifestFill } from '../plugin/fill-declarations.js';
 import type { PluginAgentOptions } from '../plugin/agent.js';
 import type { FillProduct, ProductFillWiring } from '../fill/orchestrator-host.js';
 import type { UnitRef } from '../fill/orchestrator.js';
-import {readSplitParents} from '../graph/fill-orchestration.js';
+import {readConfirmedRoots,readOpenDeferred,readSplitParents} from '../graph/fill-orchestration.js';
 import type { RunSnapshot } from '../graph/fill-orchestration.js';
 import type { StageRegistry } from '../fill/registry.js';
 import { createGitSnapshotSource, type RepositoryPin, type SnapshotSource } from '../plugin/repository-snapshot.js';
@@ -270,6 +270,12 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
         barrier:{runId:request.unit.runId,unitId:request.unit.unitId,generation:request.unit.generation},
         capability:async tx=>(await startupBinding(tx,fullContract,authority.sourceName,authority.permissions,newUid())).binding,
         roots},ref);
+    },openDeferred:async(request)=>{
+      // The groups a barrier still has to finish: the roots its own row recorded as confirmed, and their sealed
+      // descendants, less every group a replay under this unit already closed. One batched read of the store.
+      if(request.plan.stageUnitId!==FINALIZE_RETIREMENTS_UNIT)throw new Error(`${folder}/madarch/catalog.yaml:1: only the finalizing barrier reads open deferred groups; unit "${request.plan.stageUnitId}" asked`);
+      const roots=await readConfirmedRoots(options.database,request.unit.unitId,request.unit.generation);
+      return await readOpenDeferred(options.database,{runId:request.unit.runId,unitId:request.unit.unitId,generation:request.unit.generation,roots});
     }},
     snapshot: () => ({ ...snapshotOf(identity, registry, repin()), ...(options.targets === undefined ? {} : { targets: options.targets }) }),
     configuration: (): FillStageConfigurationRead => configurationOfWorkflow(workflow, fillStageConfigurationFrom(files, folder), registry),

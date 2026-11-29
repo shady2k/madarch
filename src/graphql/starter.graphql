@@ -10334,6 +10334,8 @@ type KindSystemUnit implements Entity {
   problemsAssertions: [Assertion!]!
   confirmedRoots: String
   confirmedRootsAssertions: [Assertion!]!
+  confirmedDeferred: String
+  confirmedDeferredAssertions: [Assertion!]!
   scope: String
   scopeAssertions: [Assertion!]!
   state: String
@@ -22696,6 +22698,20 @@ input KindSystemUnitCommittedOperationsFilter {
   _is_null: Boolean
 }
 
+input KindSystemUnitConfirmedDeferredFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
 input KindSystemUnitConfirmedRootsFilter {
   _eq: String
   _neq: String
@@ -23140,6 +23156,7 @@ input KindSystemUnitWhere {
   endState: KindSystemUnitEndStateFilter
   problems: KindSystemUnitProblemsFilter
   confirmedRoots: KindSystemUnitConfirmedRootsFilter
+  confirmedDeferred: KindSystemUnitConfirmedDeferredFilter
   scope: KindSystemUnitScopeFilter
   state: KindSystemUnitStateFilter
   committedOperations: KindSystemUnitCommittedOperationsFilter
@@ -25224,6 +25241,7 @@ enum KindSystemUnitOrderField {
   endState
   problems
   confirmedRoots
+  confirmedDeferred
   scope
   state
   committedOperations

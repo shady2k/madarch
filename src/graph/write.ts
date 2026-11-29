@@ -10,6 +10,7 @@ import {validateEvidenceLocator} from './evidence-locator.js';
 import { validateFieldValue,validateValueContracts } from './value-validation.js';
 import { scanMentions } from './mentions.js';
 import { canonicalAssertionValue } from './assertion-selection.js';
+import { byCodePoint } from '../model/order.js';
 import { GraphRefusal, fieldPath, validateFields } from './validation.js';
 export type {EdgeDraft,EdgeRemovalDraft} from './contract.js';
 
@@ -965,6 +966,247 @@ async function removeIndependentEntities(executor:SqlExecutor,contract:GraphCont
   vertices.add(id);
  }
  await flush();
+}
+
+/**
+ * Why one retirement cannot stand as it is written: the subject that would be left behind, and the declared role or the
+ * open edge that still holds it.
+ *
+ * `restrict` is a declared child role — `on-parent-delete: restrict` — that still has an active child, and `dependency`
+ * is an active edge of a kind no cascade role covers whose stream belongs to another source, so this source cannot
+ * withdraw it and a removed end would stand beside it. Neither is an error text read back: both are read from the
+ * contract's declarations and the graph, before anything is written.
+ */
+export interface RetirementBlocker {
+  /** The subject the group asked to retire: its kind and the key values it named. */
+  readonly subject: { readonly kind: string; readonly key: Readonly<Record<string, KeyValueDraft>> };
+  /** The declared child role that still has a child, or `edge` for an active edge another source states. */
+  readonly role: string;
+  /** The edge kind that stands between the subject and what still holds it. */
+  readonly edge: string;
+  /** The kind of the child the role still holds. */
+  readonly child: string;
+  readonly reason: 'restrict' | 'dependency';
+}
+
+/** One retirement a group asks for, as the group names it: a kind, a key and the parents its key carries. */
+export interface RetirableRef {
+  readonly keyEdges?: Readonly<Record<string, EntityRefDraft>>;
+  readonly kind: string;
+  readonly key: Readonly<Record<string, KeyValueDraft>>;
+  readonly uid?: string;
+  /** Only some fields are withdrawn, so the vertex is not retired at all. */
+  readonly selectedFields?: readonly string[];
+  /** A person's own withdrawal: no producer's group decides it. */
+  readonly withdrawAll?: boolean;
+}
+
+/**
+ * One atomic group a finalizing pass decided to write: the key the receipt records its answer under, and the
+ * retirements it asks for. A group with no retirement has nothing to defer and is admitted at once.
+ */
+export interface RetirableGroup {
+  readonly key: string;
+  readonly removals: readonly RetirableRef[];
+}
+
+/**
+ * Refuse a retirement the writer itself would refuse, before any dependency is classified as a deferrable one
+ * (ALX-2107): every subject the group asks to retire must be one this source may retract, a selected-fields
+ * withdrawal must name fields it may withdraw, and a person's own `withdrawAll` is no producer's retirement at all.
+ * The check reads no graph and writes nothing; it is the writer's own permission rule, asked first.
+ */
+export async function admitRetirements(executor:SqlExecutor,declared:GraphContract,removals:readonly RetirableRef[],context=1):Promise<void>{
+ return await withSpan('graph.write.admitRetirements',{'graph.retirements':removals.length},async()=>{
+  const {contract}=preparePublicationContract(declared);
+  const binding=requireWriteCapability(executor);
+  checkBindingRevision(binding,graphContractVersion(contract),context);
+  for(const draft of removals){
+   if(!contract.vertex.some(kind=>kind.name===draft.kind))throw new Error(`${WHERE}:58: UNKNOWN_KIND ${draft.kind}`);
+   if(draft.withdrawAll===true)throw new Error(`${WHERE}:190: GLOBAL_REMOVAL_REQUIRES_AUTHORIZED_OPERATION`);
+   if(draft.selectedFields!==undefined){
+    for(const property of draft.selectedFields)permitted(binding,contract,draft.kind,property,true);
+    continue;
+   }
+   permitted(binding,contract,draft.kind,'$exists',true);
+  }
+ });
+}
+
+/**
+ * What each atomic group's retirements would be refused for, as typed blockers instead of a refusal (decisions 0027 and
+ * 0039 item 28). A finalizing pass asks this before it writes a group, under the same graph write lock and in the same
+ * transaction: a group whose retirement a `restrict` role or another source's standing edge still holds is recorded
+ * `deferred` and left untouched, and a group with no blocker is written whole. Nothing here mutates the graph, and no
+ * blocker is inferred from an error text: the roles come from the contract's declarations and the standing edges from the
+ * graph's own records.
+ *
+ * The reads are batched over the WHOLE batch — one locked endpoint read, one incident-edge read, one active-stream read
+ * and one read per cascade level for every group together — so a batch of a thousand independent groups costs the
+ * same reads as a batch of one, and no group pays a query of its own.
+ *
+ * The answer follows the writer's own retirement order (ALX-2107): a `restrict` child the same group retires BEFORE its
+ * parent holds nothing, a cascade child the group retires is walked like the writer walks it, and a cascade grandchild a
+ * `restrict` role still holds is named as a blocker here instead of failing inside the writer.
+ */
+export async function blockedRetirementsByGroup(executor:SqlExecutor,declared:GraphContract,groups:readonly RetirableGroup[],context=1):Promise<ReadonlyMap<string,readonly RetirementBlocker[]>>{
+ return await withSpan('graph.write.blockedRetirements',{'graph.groups':groups.length},async()=>{
+  const answers=new Map<string,RetirementBlocker[]>();
+  // Only a whole-vertex retirement is a candidate: a partial withdrawal and a person's own withdrawal are no
+  // producer's retirement, and asking about them would name a dependency of a write nobody makes.
+  const named:{readonly group:string;readonly draft:RetirableRef}[]=[];
+  for(const group of groups)for(const draft of group.removals)if(draft.withdrawAll!==true&&draft.selectedFields===undefined)named.push({group:group.key,draft});
+  if(named.length===0)return answers;
+  const {contract}=preparePublicationContract(declared);
+  const binding=requireWriteCapability(executor);
+  checkBindingRevision(binding,graphContractVersion(contract),context);
+  const endpoints=await readEndpoints(executor,contract,named.map(one=>one.draft),context);
+  const found:{id:string;uid:string;kind:string;group:string;draft:RetirableRef}[]=[];
+  for(const [index,held] of endpoints.entries()){
+   if('error' in held)throw held.error;
+   if(!held.active)continue;
+   found.push({id:held.id,uid:held.uid,kind:held.kind,group:named[index]!.group,draft:named[index]!.draft});
+  }
+  if(found.length===0)return answers;
+  // Every declared key-edge role is a candidate: `childRoles` names the kind that DECLARES the key edge (the child),
+  // and the direction alone says which end a retirement would leave behind.
+  const roles=childRoles(contract);
+  const incident=await readIncidentEdges(executor,found.map(one=>one.id),context);
+  // The neighbouring EDGES are what the stream read asks about: a subject's own id is no edge id.
+  const foreignEdges=await foreignIncidentEdges(executor,incident.map(edge=>edge.id),context);
+  // The active children of every subject and of every cascade child under them, one read per level for the whole
+  // batch: a `restrict` child is a blocker, and a cascade child is retired with its parent, so its own children are
+  // the next level. An identity already expanded is never read again, so a cyclic key-edge chain ends.
+  const children=new Map<string,ChildRole[]>();
+  let frontier=[...new Set(found.map(one=>one.id))];
+  const expanded=new Set<string>();
+  while(frontier.length>0){
+   const rows=await readActiveChildren(executor,contract,frontier,context);
+   const next=new Set<string>();
+   for(const row of rows){
+    const held=children.get(row.parent)??[];
+    held.push(row);
+    children.set(row.parent,held);
+    if(row.onDelete!=='restrict')next.add(row.child);
+   }
+   frontier=[...next].filter(id=>!expanded.has(id));
+   for(const id of frontier)expanded.add(id);
+  }
+  const covered=new Set(roles.map(({role})=>role.edge));
+  const byGroup=new Map<string,{id:string;uid:string;kind:string;draft:RetirableRef}[]>();
+  for(const one of found){const held=byGroup.get(one.group)??[];held.push(one);byGroup.set(one.group,held);}
+  for(const group of groups){
+   const held=byGroup.get(group.key);
+   if(held===undefined)continue;
+   const blockers:RetirementBlocker[]=[];
+   // The group's own order is the writer's: an earlier retirement leaves nothing behind for a later one, and a
+   // cascade child retires with its parent, so its own `restrict` children hold the group that retired it.
+   const retired=new Set<string>();
+   for(const one of held){
+    const subject={kind:one.kind,key:one.draft.key};
+    const retire=(id:string):void=>{
+     if(retired.has(id))return;
+     retired.add(id);
+     for(const child of children.get(id)??[]){
+      if(child.onDelete==='restrict'){
+       if(!retired.has(child.child))blockers.push({subject,role:child.role,edge:child.edge,child:child.kind,reason:'restrict'});
+       continue;
+      }
+      retire(child.child);
+     }
+    };
+    retire(one.id);
+   }
+   // A standing edge of a kind no cascade role covers, whose stream another source states, would survive this source's
+   // own retraction and leave a removed end: that is the second typed dependency, and it is deferred, not refused.
+   for(const one of held)for(const edge of incident){
+    if(edge.fromId!==one.id&&edge.toId!==one.id)continue;
+    if(covered.has(edge.kind)||!foreignEdges.has(edge.id))continue;
+    blockers.push({subject:{kind:one.kind,key:one.draft.key},role:'edge',edge:edge.kind,child:edge.kind,reason:'dependency'});
+   }
+   if(blockers.length>0)answers.set(group.key,[...new Map(blockers.map(blocker=>[canonicalJson(blocker),blocker])).entries()].sort(([left],[right])=>byCodePoint(left,right)).map(([,blocker])=>blocker));
+  }
+  return answers;
+ });
+}
+
+/** One atomic group's blockers, as a replay asks them alone. */
+export async function blockedRetirements(executor:SqlExecutor,declared:GraphContract,removals:readonly RetirableRef[],context=1):Promise<readonly RetirementBlocker[]>{
+ const answers=await blockedRetirementsByGroup(executor,declared,[{key:'',removals}],context);
+ return answers.get('')??[];
+}
+
+/** One active child a declared key-edge role still holds: the parent it belongs to, and what the role does with it. */
+interface ChildRole extends Record<string,unknown>{
+ readonly parent:string;
+ readonly child:string;
+ readonly kind:string;
+ readonly edge:string;
+ readonly role:string;
+ readonly onDelete:'restrict'|'cascade';
+}
+
+/**
+ * The active children of a set of vertices, through every declared key-edge role, in ONE read for the whole set: the
+ * same roles and the same activity the writer's own cascade walks (ALX-2107). A role's `direction` names which end of
+ * the edge DECLARES the key, so the child is that end and the parent the other, whatever the edge is called.
+ */
+async function readActiveChildren(executor:SqlExecutor,contract:GraphContract,parents:readonly string[],context:number):Promise<ChildRole[]>{
+ if(parents.length===0)return [];
+ const roles=childRoles(contract);
+ if(roles.length===0)return [];
+ const rows=(await withSpan('graph.write.activeChildren',{'db.system':'postgres'},()=>executor.query<ChildRole&{edge_kind:string}>(`WITH roles AS MATERIALIZED (
+   SELECT role.edge,role.child_kind,role.child_end,role.on_delete,role.role_name
+   FROM unnest($2::text[],$3::text[],$4::text[],$5::text[],$6::text[]) role(edge,child_kind,child_end,on_delete,role_name)
+  ), wanted AS MATERIALIZED (SELECT unnest($1::bigint[]) AS id)
+  SELECT DISTINCT wanted.id::text AS parent,edge.id::text AS edge,child.id::text AS child,roles.child_kind AS kind,
+    roles.edge AS edge_kind,roles.on_delete AS "onDelete",roles.role_name AS role
+  FROM wanted CROSS JOIN roles
+  CROSS JOIN LATERAL (
+   SELECT e.id,e.from_node,e.to_node FROM edge e JOIN entity ek ON ek.id=e.entity_id
+   WHERE ek.name=roles.edge AND ((roles.child_end='from' AND e.to_node=wanted.id) OR (roles.child_end='to' AND e.from_node=wanted.id))
+  ) edge
+  JOIN node child ON child.id=CASE WHEN roles.child_end='from' THEN edge.from_node ELSE edge.to_node END
+  JOIN entity child_kind ON child_kind.id=child.entity_id
+  WHERE child_kind.name=roles.child_kind
+    AND graph_edge_active(edge.id,roles.edge,$7::bigint)
+    AND graph_vertex_active(child.id,roles.child_kind,$7::bigint)`,
+  [parents,roles.map(one=>one.role.edge),roles.map(one=>one.kind),roles.map(one=>one.role.direction),roles.map(one=>one.role.onDelete),roles.map(one=>one.role.role),context]))).rows;
+ // The edge a blocker names is its KIND, never the row's own id.
+ return rows.map(row=>({...row,edge:row.edge_kind}));
+}
+
+/**
+ * Which of the named active edges carry a stream another source still states. The answer is the stream, not a
+ * historical assertion (ALX-2107): the `$exists` statements are read through this write's own layer chain with each
+ * pin's recorded cutoff, the nearest layer per source and language masks an inherited stream exactly as the writer's
+ * retraction reads it, and only a stream whose nearest statement ASSERTS and belongs to another source counts. An edge
+ * another source asserted once and later withdrew is its own source's again, so this source's retirement of it is not
+ * held for ever.
+ */
+async function foreignIncidentEdges(executor:SqlExecutor,edgeIds:readonly string[],context:number):Promise<Set<string>>{
+ if(edgeIds.length===0)return new Set();
+ const {sourceUid}=requireWriteCapability(executor);
+ const rows=(await withSpan('graph.write.foreignEdges',{'db.system':'postgres'},()=>executor.query<{id:string}>(`WITH RECURSIVE layers AS (
+   SELECT id,parent,parent_recorded_seq,0 AS layer,NULL::bigint AS cutoff FROM context WHERE id=$3::bigint
+   UNION ALL SELECT c.id,c.parent,c.parent_recorded_seq,layers.layer+1,least(layers.cutoff,layers.parent_recorded_seq) FROM layers JOIN context c ON c.id=layers.parent
+  ), streams AS MATERIALIZED (
+   SELECT target.id AS edge_id,source.to_node AS source_uid,a.language,a.operation,a.recorded_sequence,layers.layer
+   FROM unnest($1::bigint[]) target(id)
+   CROSS JOIN LATERAL (SELECT assertion_id FROM assertion_edge_subject WHERE edge_id=target.id) s
+   CROSS JOIN LATERAL (SELECT language,property,operation,recorded_sequence,context_id FROM assertion WHERE assertion_id=s.assertion_id AND property='$exists') a
+   CROSS JOIN LATERAL (SELECT entity_id,to_node FROM edge WHERE from_node=s.assertion_id) source
+   JOIN layers ON layers.id=a.context_id
+   WHERE source.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
+     AND (layers.cutoff IS NULL OR a.recorded_sequence<=layers.cutoff)
+  ), nearest AS MATERIALIZED (
+   SELECT streams.*,min(layer) OVER (PARTITION BY edge_id,source_uid,language) AS nearest_layer FROM streams
+  ), standing AS MATERIALIZED (
+   SELECT DISTINCT ON (edge_id,source_uid,language) edge_id,source_uid,operation FROM nearest
+   WHERE layer=nearest_layer ORDER BY edge_id,source_uid,language,recorded_sequence DESC
+  ) SELECT DISTINCT edge_id::text AS id FROM standing
+   WHERE operation='assert' AND source_uid<>(SELECT id FROM node WHERE uid=$2::uuid)`,[edgeIds,sourceUid,context]))).rows;
+ return new Set(rows.map(row=>row.id));
 }
 
 async function removeEntities(executor:SqlExecutor,contract:GraphContract,drafts:readonly VertexRemovalDraft[],context:number):Promise<number>{

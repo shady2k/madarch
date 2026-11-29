@@ -2,12 +2,12 @@
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import type { UnitOperations } from '../src/fill/orchestrator.js';
 import type { StageContext } from '../src/fill/stage.js';
-import { EMPTY_CONTRACT } from '../src/graph/contract.js';
+import { EMPTY_CONTRACT, type GraphContract } from '../src/graph/contract.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
 import { changeOperationRunState, createOperationHost, replayDeferredOperation, resolveOperationScope } from '../src/graph/operation-host.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
-import { publishGraphDrafts, type WriteCapability } from '../src/graph/write.js';
 import { newUid } from '../src/graph/uid.js';
+import { publishGraphDrafts, type WriteCapability } from '../src/graph/write.js';
 
 /** The one contract the fixture's units are read and written under. */
 const FIXTURE_CONTRACT = withAssertionContract(EMPTY_CONTRACT);
@@ -28,13 +28,13 @@ export interface FixtureDeferredReplay {
   readonly producers: Readonly<Record<string, FixtureProducer>>;
 }
 
-export function fixtureOperations(owner: DatabaseOwner, replay?: FixtureDeferredReplay): UnitOperations {
+export function fixtureOperations(owner: DatabaseOwner, replay?: FixtureDeferredReplay, declared: GraphContract = FIXTURE_CONTRACT): UnitOperations {
   const scopes = new Map<string, { binding: Awaited<ReturnType<typeof startupBinding>>['binding']; contract: Awaited<ReturnType<typeof startupBinding>>['contract']; runUid: string }>();
   let installed: Awaited<ReturnType<typeof startupBinding>> | undefined;
   return {
     open: async ({ unit, plan, job, queue }) => {
       const opened = await owner.transaction('write', async (tx) => {
-        installed ??= await startupBinding(tx, EMPTY_CONTRACT, 'scheduler-fixture');
+        installed ??= await startupBinding(tx, declared, 'scheduler-fixture');
         const { binding, contract } = installed;
         const scope = await resolveOperationScope(tx, contract, binding, { runId: unit.runId, unitId: unit.unitId, generation: unit.generation, scope: plan.stageUnitId });
         return { binding, contract, ...scope };
@@ -60,11 +60,12 @@ export function fixtureOperations(owner: DatabaseOwner, replay?: FixtureDeferred
         const producer = replay.producers[ref.unitId];
         if (producer === undefined) throw new Error(`the fixture declares no producer for ${ref.unitId}`);
         // The producer's grant is resolved inside the replay's own transaction, and only once the attempt proved
-        // current: the fixture writes nothing, and states no operation of its own, on a refused or cached call. The
-        // binding names the replay's operation, so installing it publishes no operation of its own either.
-        return await replayDeferredOperation({ owner, queue, job, contract: FIXTURE_CONTRACT,
+        // current: the fixture writes nothing on a refused, blocked or cached call, because the whole transaction rolls
+        // back. The binding names the replay's own operation explicitly, so resolving it states no operation and no
+        // author edge of its own — the same read-only resolution the product's wiring uses (ALX-2107).
+        return await replayDeferredOperation({ owner, queue, job, contract: declared,
           barrier: { runId: unit.runId, unitId: unit.unitId, generation: unit.generation },
-          capability: async (tx) => (await startupBinding(tx, FIXTURE_CONTRACT, producer.sourceName, producer.permissions, newUid())).binding,
+          capability: async (tx) => (await startupBinding(tx, declared, producer.sourceName, producer.permissions, newUid())).binding,
           roots: replay.roots }, ref);
       },
     }),

@@ -1491,38 +1491,273 @@
           "const": "facts.apply"
         },
         "params": {
-          "type": "object",
-          "required": [
-            "unitId",
-            "key",
-            "operation"
-          ],
-          "properties": {
-            "preconditions": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "required": [
-                  "subject"
-                ],
-                "properties": {
-                  "subject": {
-                    "anyOf": [
-                      {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": [
+                "unitId",
+                "key",
+                "operation"
+              ],
+              "properties": {
+                "preconditions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "subject"
+                    ],
+                    "properties": {
+                      "subject": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "required": [
+                              "sort",
+                              "kind",
+                              "key"
+                            ],
+                            "properties": {
+                              "sort": {
+                                "type": "string",
+                                "const": "vertex"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "key": {
+                                "type": "object",
+                                "patternProperties": {
+                                  "^.*$": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "boolean"
+                                      }
+                                    ]
+                                  }
+                                }
+                              },
+                              "keyEdges": {
+                                "type": "object",
+                                "patternProperties": {
+                                  "^.*$": {
+                                    "$defs": {
+                                      "Entity": {
+                                        "type": "object",
+                                        "required": [
+                                          "kind",
+                                          "key"
+                                        ],
+                                        "properties": {
+                                          "kind": {
+                                            "type": "string",
+                                            "minLength": 1
+                                          },
+                                          "key": {
+                                            "type": "object",
+                                            "patternProperties": {
+                                              "^.*$": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "number"
+                                                  },
+                                                  {
+                                                    "type": "boolean"
+                                                  }
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          "keyEdges": {
+                                            "type": "object",
+                                            "patternProperties": {
+                                              "^.*$": {
+                                                "$ref": "Entity"
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "additionalProperties": false,
+                                        "$id": "Entity"
+                                      }
+                                    },
+                                    "$ref": "Entity"
+                                  }
+                                }
+                              }
+                            },
+                            "additionalProperties": false,
+                            "description": "A vertex subject by its kind and natural key."
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "sort",
+                              "kind",
+                              "from",
+                              "to"
+                            ],
+                            "properties": {
+                              "sort": {
+                                "type": "string",
+                                "const": "edge"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "from": {
+                                "$defs": {
+                                  "Entity": {
+                                    "type": "object",
+                                    "required": [
+                                      "kind",
+                                      "key"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "key": {
+                                        "type": "object",
+                                        "patternProperties": {
+                                          "^.*$": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "number"
+                                              },
+                                              {
+                                                "type": "boolean"
+                                              }
+                                            ]
+                                          }
+                                        }
+                                      },
+                                      "keyEdges": {
+                                        "type": "object",
+                                        "patternProperties": {
+                                          "^.*$": {
+                                            "$ref": "Entity"
+                                          }
+                                        }
+                                      }
+                                    },
+                                    "additionalProperties": false,
+                                    "$id": "Entity"
+                                  }
+                                },
+                                "$ref": "Entity"
+                              },
+                              "to": {
+                                "$defs": {
+                                  "Entity": {
+                                    "type": "object",
+                                    "required": [
+                                      "kind",
+                                      "key"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "key": {
+                                        "type": "object",
+                                        "patternProperties": {
+                                          "^.*$": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "number"
+                                              },
+                                              {
+                                                "type": "boolean"
+                                              }
+                                            ]
+                                          }
+                                        }
+                                      },
+                                      "keyEdges": {
+                                        "type": "object",
+                                        "patternProperties": {
+                                          "^.*$": {
+                                            "$ref": "Entity"
+                                          }
+                                        }
+                                      }
+                                    },
+                                    "additionalProperties": false,
+                                    "$id": "Entity"
+                                  }
+                                },
+                                "$ref": "Entity"
+                              },
+                              "discriminator": {
+                                "type": "string",
+                                "description": "What tells repeats between the same ends apart; an empty string where the kind does not repeat."
+                              }
+                            },
+                            "additionalProperties": false,
+                            "description": "An edge subject by its kind and ends."
+                          }
+                        ],
+                        "description": "One subject of a graph read: a vertex by kind and key, or an edge by kind and ends."
+                      },
+                      "recordedSequence": {
+                        "type": "string",
+                        "minLength": 1,
+                        "pattern": "^[0-9]+$",
+                        "description": "The last recorded sequence of this source's stream for the subject the operation was decided from; absent, the source has never asserted the subject."
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "The subject an operation touches and the sequence its read saw."
+                  }
+                },
+                "contractVersion": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "unitId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "key": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "operation": {
+                  "type": "object",
+                  "properties": {
+                    "vertices": {
+                      "type": "array",
+                      "items": {
                         "type": "object",
                         "required": [
-                          "sort",
                           "kind",
                           "key"
                         ],
                         "properties": {
-                          "sort": {
-                            "type": "string",
-                            "const": "vertex"
-                          },
                           "kind": {
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "description": "The vertex kind, one the plugin's contract declares."
                           },
                           "key": {
                             "type": "object",
@@ -1592,27 +1827,114 @@
                                 "$ref": "Entity"
                               }
                             }
+                          },
+                          "values": {
+                            "type": "object",
+                            "patternProperties": {
+                              "^.*$": {}
+                            },
+                            "description": "The field values this producer states, by field name: every value is an opinion."
+                          },
+                          "evidence": {
+                            "type": "object",
+                            "required": [
+                              "target"
+                            ],
+                            "properties": {
+                              "target": {
+                                "$defs": {
+                                  "Entity": {
+                                    "type": "object",
+                                    "required": [
+                                      "kind",
+                                      "key"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "key": {
+                                        "type": "object",
+                                        "patternProperties": {
+                                          "^.*$": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "number"
+                                              },
+                                              {
+                                                "type": "boolean"
+                                              }
+                                            ]
+                                          }
+                                        }
+                                      },
+                                      "keyEdges": {
+                                        "type": "object",
+                                        "patternProperties": {
+                                          "^.*$": {
+                                            "$ref": "Entity"
+                                          }
+                                        }
+                                      }
+                                    },
+                                    "additionalProperties": false,
+                                    "$id": "Entity"
+                                  }
+                                },
+                                "$ref": "Entity"
+                              },
+                              "commit": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "The commit the value was read at."
+                              },
+                              "digest": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "The content digest the value was read at."
+                              },
+                              "path": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "The path inside that repository, when the value has one."
+                              },
+                              "lineStart": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "description": "The first line the value was read at, counted from 1."
+                              },
+                              "lineEnd": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "description": "The last line the value was read at, counted from 1."
+                              }
+                            },
+                            "additionalProperties": false,
+                            "description": "What one value stands on: where it was read, and at which lines."
                           }
                         },
                         "additionalProperties": false,
-                        "description": "A vertex subject by its kind and natural key."
-                      },
-                      {
+                        "description": "One vertex a unit produced: its kind, its key and the field values of one opinion with its evidence."
+                      }
+                    },
+                    "edges": {
+                      "type": "array",
+                      "items": {
                         "type": "object",
                         "required": [
-                          "sort",
                           "kind",
                           "from",
                           "to"
                         ],
                         "properties": {
-                          "sort": {
-                            "type": "string",
-                            "const": "edge"
-                          },
                           "kind": {
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "description": "The edge kind, one the plugin's contract declares."
                           },
                           "from": {
                             "$defs": {
@@ -1709,795 +2031,1514 @@
                           "discriminator": {
                             "type": "string",
                             "description": "What tells repeats between the same ends apart; an empty string where the kind does not repeat."
+                          },
+                          "values": {
+                            "type": "object",
+                            "patternProperties": {
+                              "^.*$": {}
+                            }
+                          },
+                          "evidence": {
+                            "type": "object",
+                            "required": [
+                              "target"
+                            ],
+                            "properties": {
+                              "target": {
+                                "$defs": {
+                                  "Entity": {
+                                    "type": "object",
+                                    "required": [
+                                      "kind",
+                                      "key"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "key": {
+                                        "type": "object",
+                                        "patternProperties": {
+                                          "^.*$": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "number"
+                                              },
+                                              {
+                                                "type": "boolean"
+                                              }
+                                            ]
+                                          }
+                                        }
+                                      },
+                                      "keyEdges": {
+                                        "type": "object",
+                                        "patternProperties": {
+                                          "^.*$": {
+                                            "$ref": "Entity"
+                                          }
+                                        }
+                                      }
+                                    },
+                                    "additionalProperties": false,
+                                    "$id": "Entity"
+                                  }
+                                },
+                                "$ref": "Entity"
+                              },
+                              "commit": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "The commit the value was read at."
+                              },
+                              "digest": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "The content digest the value was read at."
+                              },
+                              "path": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "The path inside that repository, when the value has one."
+                              },
+                              "lineStart": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "description": "The first line the value was read at, counted from 1."
+                              },
+                              "lineEnd": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "description": "The last line the value was read at, counted from 1."
+                              }
+                            },
+                            "additionalProperties": false,
+                            "description": "What one value stands on: where it was read, and at which lines."
                           }
                         },
                         "additionalProperties": false,
-                        "description": "An edge subject by its kind and ends."
+                        "description": "One edge a unit produced: its kind, its ends by kind and key, and the values of one opinion with what they stand on."
                       }
-                    ],
-                    "description": "One subject of a graph read: a vertex by kind and key, or an edge by kind and ends."
+                    },
+                    "removals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "key"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "key": {
+                            "type": "object",
+                            "patternProperties": {
+                              "^.*$": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          "keyEdges": {
+                            "type": "object",
+                            "patternProperties": {
+                              "^.*$": {
+                                "$defs": {
+                                  "Entity": {
+                                    "type": "object",
+                                    "required": [
+                                      "kind",
+                                      "key"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "key": {
+                                        "type": "object",
+                                        "patternProperties": {
+                                          "^.*$": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "number"
+                                              },
+                                              {
+                                                "type": "boolean"
+                                              }
+                                            ]
+                                          }
+                                        }
+                                      },
+                                      "keyEdges": {
+                                        "type": "object",
+                                        "patternProperties": {
+                                          "^.*$": {
+                                            "$ref": "Entity"
+                                          }
+                                        }
+                                      }
+                                    },
+                                    "additionalProperties": false,
+                                    "$id": "Entity"
+                                  }
+                                },
+                                "$ref": "Entity"
+                              }
+                            }
+                          },
+                          "evidence": {
+                            "type": "object",
+                            "required": [
+                              "target"
+                            ],
+                            "properties": {
+                              "target": {
+                                "$defs": {
+                                  "Entity": {
+                                    "type": "object",
+                                    "required": [
+                                      "kind",
+                                      "key"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "key": {
+                                        "type": "object",
+                                        "patternProperties": {
+                                          "^.*$": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "number"
+                                              },
+                                              {
+                                                "type": "boolean"
+                                              }
+                                            ]
+                                          }
+                                        }
+                                      },
+                                      "keyEdges": {
+                                        "type": "object",
+                                        "patternProperties": {
+                                          "^.*$": {
+                                            "$ref": "Entity"
+                                          }
+                                        }
+                                      }
+                                    },
+                                    "additionalProperties": false,
+                                    "$id": "Entity"
+                                  }
+                                },
+                                "$ref": "Entity"
+                              },
+                              "commit": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "The commit the value was read at."
+                              },
+                              "digest": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "The content digest the value was read at."
+                              },
+                              "path": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "The path inside that repository, when the value has one."
+                              },
+                              "lineStart": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "description": "The first line the value was read at, counted from 1."
+                              },
+                              "lineEnd": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "description": "The last line the value was read at, counted from 1."
+                              }
+                            },
+                            "additionalProperties": false,
+                            "description": "What one value stands on: where it was read, and at which lines."
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "An entity the plugin produced before that the unit's input no longer holds."
+                      }
+                    },
+                    "edgeRemovals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "from",
+                          "to"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "The edge kind, one the plugin's contract declares."
+                          },
+                          "from": {
+                            "$defs": {
+                              "Entity": {
+                                "type": "object",
+                                "required": [
+                                  "kind",
+                                  "key"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "key": {
+                                    "type": "object",
+                                    "patternProperties": {
+                                      "^.*$": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "number"
+                                          },
+                                          {
+                                            "type": "boolean"
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  "keyEdges": {
+                                    "type": "object",
+                                    "patternProperties": {
+                                      "^.*$": {
+                                        "$ref": "Entity"
+                                      }
+                                    }
+                                  }
+                                },
+                                "additionalProperties": false,
+                                "$id": "Entity"
+                              }
+                            },
+                            "$ref": "Entity"
+                          },
+                          "to": {
+                            "$defs": {
+                              "Entity": {
+                                "type": "object",
+                                "required": [
+                                  "kind",
+                                  "key"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "key": {
+                                    "type": "object",
+                                    "patternProperties": {
+                                      "^.*$": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "number"
+                                          },
+                                          {
+                                            "type": "boolean"
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  "keyEdges": {
+                                    "type": "object",
+                                    "patternProperties": {
+                                      "^.*$": {
+                                        "$ref": "Entity"
+                                      }
+                                    }
+                                  }
+                                },
+                                "additionalProperties": false,
+                                "$id": "Entity"
+                              }
+                            },
+                            "$ref": "Entity"
+                          },
+                          "discriminator": {
+                            "type": "string",
+                            "description": "What tells repeats between the same ends apart; an empty string where the kind does not repeat."
+                          },
+                          "values": {
+                            "type": "object",
+                            "patternProperties": {
+                              "^.*$": {}
+                            }
+                          },
+                          "evidence": {
+                            "type": "object",
+                            "required": [
+                              "target"
+                            ],
+                            "properties": {
+                              "target": {
+                                "$defs": {
+                                  "Entity": {
+                                    "type": "object",
+                                    "required": [
+                                      "kind",
+                                      "key"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "key": {
+                                        "type": "object",
+                                        "patternProperties": {
+                                          "^.*$": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "number"
+                                              },
+                                              {
+                                                "type": "boolean"
+                                              }
+                                            ]
+                                          }
+                                        }
+                                      },
+                                      "keyEdges": {
+                                        "type": "object",
+                                        "patternProperties": {
+                                          "^.*$": {
+                                            "$ref": "Entity"
+                                          }
+                                        }
+                                      }
+                                    },
+                                    "additionalProperties": false,
+                                    "$id": "Entity"
+                                  }
+                                },
+                                "$ref": "Entity"
+                              },
+                              "commit": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "The commit the value was read at."
+                              },
+                              "digest": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "The content digest the value was read at."
+                              },
+                              "path": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "The path inside that repository, when the value has one."
+                              },
+                              "lineStart": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "description": "The first line the value was read at, counted from 1."
+                              },
+                              "lineEnd": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "description": "The last line the value was read at, counted from 1."
+                              }
+                            },
+                            "additionalProperties": false,
+                            "description": "What one value stands on: where it was read, and at which lines."
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "One edge a unit produced: its kind, its ends by kind and key, and the values of one opinion with what they stand on."
+                      }
+                    }
                   },
-                  "recordedSequence": {
-                    "type": "string",
-                    "minLength": 1,
-                    "pattern": "^[0-9]+$",
-                    "description": "The last recorded sequence of this source's stream for the subject the operation was decided from; absent, the source has never asserted the subject."
-                  }
-                },
-                "additionalProperties": false,
-                "description": "The subject an operation touches and the sequence its read saw."
-              }
-            },
-            "contractVersion": {
-              "type": "string",
-              "minLength": 1
-            },
-            "unitId": {
-              "type": "string",
-              "minLength": 1
-            },
-            "key": {
-              "type": "string",
-              "minLength": 1
-            },
-            "operation": {
-              "type": "object",
-              "properties": {
-                "vertices": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "required": [
-                      "kind",
-                      "key"
-                    ],
-                    "properties": {
-                      "kind": {
-                        "type": "string",
-                        "minLength": 1,
-                        "description": "The vertex kind, one the plugin's contract declares."
-                      },
-                      "key": {
-                        "type": "object",
-                        "patternProperties": {
-                          "^.*$": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "number"
-                              },
-                              {
-                                "type": "boolean"
-                              }
-                            ]
-                          }
-                        }
-                      },
-                      "keyEdges": {
-                        "type": "object",
-                        "patternProperties": {
-                          "^.*$": {
-                            "$defs": {
-                              "Entity": {
-                                "type": "object",
-                                "required": [
-                                  "kind",
-                                  "key"
-                                ],
-                                "properties": {
-                                  "kind": {
-                                    "type": "string",
-                                    "minLength": 1
-                                  },
-                                  "key": {
-                                    "type": "object",
-                                    "patternProperties": {
-                                      "^.*$": {
-                                        "anyOf": [
-                                          {
-                                            "type": "string"
-                                          },
-                                          {
-                                            "type": "number"
-                                          },
-                                          {
-                                            "type": "boolean"
-                                          }
-                                        ]
-                                      }
-                                    }
-                                  },
-                                  "keyEdges": {
-                                    "type": "object",
-                                    "patternProperties": {
-                                      "^.*$": {
-                                        "$ref": "Entity"
-                                      }
-                                    }
-                                  }
-                                },
-                                "additionalProperties": false,
-                                "$id": "Entity"
-                              }
-                            },
-                            "$ref": "Entity"
-                          }
-                        }
-                      },
-                      "values": {
-                        "type": "object",
-                        "patternProperties": {
-                          "^.*$": {}
-                        },
-                        "description": "The field values this producer states, by field name: every value is an opinion."
-                      },
-                      "evidence": {
-                        "type": "object",
-                        "required": [
-                          "target"
-                        ],
-                        "properties": {
-                          "target": {
-                            "$defs": {
-                              "Entity": {
-                                "type": "object",
-                                "required": [
-                                  "kind",
-                                  "key"
-                                ],
-                                "properties": {
-                                  "kind": {
-                                    "type": "string",
-                                    "minLength": 1
-                                  },
-                                  "key": {
-                                    "type": "object",
-                                    "patternProperties": {
-                                      "^.*$": {
-                                        "anyOf": [
-                                          {
-                                            "type": "string"
-                                          },
-                                          {
-                                            "type": "number"
-                                          },
-                                          {
-                                            "type": "boolean"
-                                          }
-                                        ]
-                                      }
-                                    }
-                                  },
-                                  "keyEdges": {
-                                    "type": "object",
-                                    "patternProperties": {
-                                      "^.*$": {
-                                        "$ref": "Entity"
-                                      }
-                                    }
-                                  }
-                                },
-                                "additionalProperties": false,
-                                "$id": "Entity"
-                              }
-                            },
-                            "$ref": "Entity"
-                          },
-                          "commit": {
-                            "type": "string",
-                            "minLength": 1,
-                            "description": "The commit the value was read at."
-                          },
-                          "digest": {
-                            "type": "string",
-                            "minLength": 1,
-                            "description": "The content digest the value was read at."
-                          },
-                          "path": {
-                            "type": "string",
-                            "minLength": 1,
-                            "description": "The path inside that repository, when the value has one."
-                          },
-                          "lineStart": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "description": "The first line the value was read at, counted from 1."
-                          },
-                          "lineEnd": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "description": "The last line the value was read at, counted from 1."
-                          }
-                        },
-                        "additionalProperties": false,
-                        "description": "What one value stands on: where it was read, and at which lines."
-                      }
-                    },
-                    "additionalProperties": false,
-                    "description": "One vertex a unit produced: its kind, its key and the field values of one opinion with its evidence."
-                  }
-                },
-                "edges": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "required": [
-                      "kind",
-                      "from",
-                      "to"
-                    ],
-                    "properties": {
-                      "kind": {
-                        "type": "string",
-                        "minLength": 1,
-                        "description": "The edge kind, one the plugin's contract declares."
-                      },
-                      "from": {
-                        "$defs": {
-                          "Entity": {
-                            "type": "object",
-                            "required": [
-                              "kind",
-                              "key"
-                            ],
-                            "properties": {
-                              "kind": {
-                                "type": "string",
-                                "minLength": 1
-                              },
-                              "key": {
-                                "type": "object",
-                                "patternProperties": {
-                                  "^.*$": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "number"
-                                      },
-                                      {
-                                        "type": "boolean"
-                                      }
-                                    ]
-                                  }
-                                }
-                              },
-                              "keyEdges": {
-                                "type": "object",
-                                "patternProperties": {
-                                  "^.*$": {
-                                    "$ref": "Entity"
-                                  }
-                                }
-                              }
-                            },
-                            "additionalProperties": false,
-                            "$id": "Entity"
-                          }
-                        },
-                        "$ref": "Entity"
-                      },
-                      "to": {
-                        "$defs": {
-                          "Entity": {
-                            "type": "object",
-                            "required": [
-                              "kind",
-                              "key"
-                            ],
-                            "properties": {
-                              "kind": {
-                                "type": "string",
-                                "minLength": 1
-                              },
-                              "key": {
-                                "type": "object",
-                                "patternProperties": {
-                                  "^.*$": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "number"
-                                      },
-                                      {
-                                        "type": "boolean"
-                                      }
-                                    ]
-                                  }
-                                }
-                              },
-                              "keyEdges": {
-                                "type": "object",
-                                "patternProperties": {
-                                  "^.*$": {
-                                    "$ref": "Entity"
-                                  }
-                                }
-                              }
-                            },
-                            "additionalProperties": false,
-                            "$id": "Entity"
-                          }
-                        },
-                        "$ref": "Entity"
-                      },
-                      "discriminator": {
-                        "type": "string",
-                        "description": "What tells repeats between the same ends apart; an empty string where the kind does not repeat."
-                      },
-                      "values": {
-                        "type": "object",
-                        "patternProperties": {
-                          "^.*$": {}
-                        }
-                      },
-                      "evidence": {
-                        "type": "object",
-                        "required": [
-                          "target"
-                        ],
-                        "properties": {
-                          "target": {
-                            "$defs": {
-                              "Entity": {
-                                "type": "object",
-                                "required": [
-                                  "kind",
-                                  "key"
-                                ],
-                                "properties": {
-                                  "kind": {
-                                    "type": "string",
-                                    "minLength": 1
-                                  },
-                                  "key": {
-                                    "type": "object",
-                                    "patternProperties": {
-                                      "^.*$": {
-                                        "anyOf": [
-                                          {
-                                            "type": "string"
-                                          },
-                                          {
-                                            "type": "number"
-                                          },
-                                          {
-                                            "type": "boolean"
-                                          }
-                                        ]
-                                      }
-                                    }
-                                  },
-                                  "keyEdges": {
-                                    "type": "object",
-                                    "patternProperties": {
-                                      "^.*$": {
-                                        "$ref": "Entity"
-                                      }
-                                    }
-                                  }
-                                },
-                                "additionalProperties": false,
-                                "$id": "Entity"
-                              }
-                            },
-                            "$ref": "Entity"
-                          },
-                          "commit": {
-                            "type": "string",
-                            "minLength": 1,
-                            "description": "The commit the value was read at."
-                          },
-                          "digest": {
-                            "type": "string",
-                            "minLength": 1,
-                            "description": "The content digest the value was read at."
-                          },
-                          "path": {
-                            "type": "string",
-                            "minLength": 1,
-                            "description": "The path inside that repository, when the value has one."
-                          },
-                          "lineStart": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "description": "The first line the value was read at, counted from 1."
-                          },
-                          "lineEnd": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "description": "The last line the value was read at, counted from 1."
-                          }
-                        },
-                        "additionalProperties": false,
-                        "description": "What one value stands on: where it was read, and at which lines."
-                      }
-                    },
-                    "additionalProperties": false,
-                    "description": "One edge a unit produced: its kind, its ends by kind and key, and the values of one opinion with what they stand on."
-                  }
-                },
-                "removals": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "required": [
-                      "kind",
-                      "key"
-                    ],
-                    "properties": {
-                      "kind": {
-                        "type": "string",
-                        "minLength": 1
-                      },
-                      "key": {
-                        "type": "object",
-                        "patternProperties": {
-                          "^.*$": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "number"
-                              },
-                              {
-                                "type": "boolean"
-                              }
-                            ]
-                          }
-                        }
-                      },
-                      "keyEdges": {
-                        "type": "object",
-                        "patternProperties": {
-                          "^.*$": {
-                            "$defs": {
-                              "Entity": {
-                                "type": "object",
-                                "required": [
-                                  "kind",
-                                  "key"
-                                ],
-                                "properties": {
-                                  "kind": {
-                                    "type": "string",
-                                    "minLength": 1
-                                  },
-                                  "key": {
-                                    "type": "object",
-                                    "patternProperties": {
-                                      "^.*$": {
-                                        "anyOf": [
-                                          {
-                                            "type": "string"
-                                          },
-                                          {
-                                            "type": "number"
-                                          },
-                                          {
-                                            "type": "boolean"
-                                          }
-                                        ]
-                                      }
-                                    }
-                                  },
-                                  "keyEdges": {
-                                    "type": "object",
-                                    "patternProperties": {
-                                      "^.*$": {
-                                        "$ref": "Entity"
-                                      }
-                                    }
-                                  }
-                                },
-                                "additionalProperties": false,
-                                "$id": "Entity"
-                              }
-                            },
-                            "$ref": "Entity"
-                          }
-                        }
-                      },
-                      "evidence": {
-                        "type": "object",
-                        "required": [
-                          "target"
-                        ],
-                        "properties": {
-                          "target": {
-                            "$defs": {
-                              "Entity": {
-                                "type": "object",
-                                "required": [
-                                  "kind",
-                                  "key"
-                                ],
-                                "properties": {
-                                  "kind": {
-                                    "type": "string",
-                                    "minLength": 1
-                                  },
-                                  "key": {
-                                    "type": "object",
-                                    "patternProperties": {
-                                      "^.*$": {
-                                        "anyOf": [
-                                          {
-                                            "type": "string"
-                                          },
-                                          {
-                                            "type": "number"
-                                          },
-                                          {
-                                            "type": "boolean"
-                                          }
-                                        ]
-                                      }
-                                    }
-                                  },
-                                  "keyEdges": {
-                                    "type": "object",
-                                    "patternProperties": {
-                                      "^.*$": {
-                                        "$ref": "Entity"
-                                      }
-                                    }
-                                  }
-                                },
-                                "additionalProperties": false,
-                                "$id": "Entity"
-                              }
-                            },
-                            "$ref": "Entity"
-                          },
-                          "commit": {
-                            "type": "string",
-                            "minLength": 1,
-                            "description": "The commit the value was read at."
-                          },
-                          "digest": {
-                            "type": "string",
-                            "minLength": 1,
-                            "description": "The content digest the value was read at."
-                          },
-                          "path": {
-                            "type": "string",
-                            "minLength": 1,
-                            "description": "The path inside that repository, when the value has one."
-                          },
-                          "lineStart": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "description": "The first line the value was read at, counted from 1."
-                          },
-                          "lineEnd": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "description": "The last line the value was read at, counted from 1."
-                          }
-                        },
-                        "additionalProperties": false,
-                        "description": "What one value stands on: where it was read, and at which lines."
-                      }
-                    },
-                    "additionalProperties": false,
-                    "description": "An entity the plugin produced before that the unit's input no longer holds."
-                  }
-                },
-                "edgeRemovals": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "required": [
-                      "kind",
-                      "from",
-                      "to"
-                    ],
-                    "properties": {
-                      "kind": {
-                        "type": "string",
-                        "minLength": 1,
-                        "description": "The edge kind, one the plugin's contract declares."
-                      },
-                      "from": {
-                        "$defs": {
-                          "Entity": {
-                            "type": "object",
-                            "required": [
-                              "kind",
-                              "key"
-                            ],
-                            "properties": {
-                              "kind": {
-                                "type": "string",
-                                "minLength": 1
-                              },
-                              "key": {
-                                "type": "object",
-                                "patternProperties": {
-                                  "^.*$": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "number"
-                                      },
-                                      {
-                                        "type": "boolean"
-                                      }
-                                    ]
-                                  }
-                                }
-                              },
-                              "keyEdges": {
-                                "type": "object",
-                                "patternProperties": {
-                                  "^.*$": {
-                                    "$ref": "Entity"
-                                  }
-                                }
-                              }
-                            },
-                            "additionalProperties": false,
-                            "$id": "Entity"
-                          }
-                        },
-                        "$ref": "Entity"
-                      },
-                      "to": {
-                        "$defs": {
-                          "Entity": {
-                            "type": "object",
-                            "required": [
-                              "kind",
-                              "key"
-                            ],
-                            "properties": {
-                              "kind": {
-                                "type": "string",
-                                "minLength": 1
-                              },
-                              "key": {
-                                "type": "object",
-                                "patternProperties": {
-                                  "^.*$": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "number"
-                                      },
-                                      {
-                                        "type": "boolean"
-                                      }
-                                    ]
-                                  }
-                                }
-                              },
-                              "keyEdges": {
-                                "type": "object",
-                                "patternProperties": {
-                                  "^.*$": {
-                                    "$ref": "Entity"
-                                  }
-                                }
-                              }
-                            },
-                            "additionalProperties": false,
-                            "$id": "Entity"
-                          }
-                        },
-                        "$ref": "Entity"
-                      },
-                      "discriminator": {
-                        "type": "string",
-                        "description": "What tells repeats between the same ends apart; an empty string where the kind does not repeat."
-                      },
-                      "values": {
-                        "type": "object",
-                        "patternProperties": {
-                          "^.*$": {}
-                        }
-                      },
-                      "evidence": {
-                        "type": "object",
-                        "required": [
-                          "target"
-                        ],
-                        "properties": {
-                          "target": {
-                            "$defs": {
-                              "Entity": {
-                                "type": "object",
-                                "required": [
-                                  "kind",
-                                  "key"
-                                ],
-                                "properties": {
-                                  "kind": {
-                                    "type": "string",
-                                    "minLength": 1
-                                  },
-                                  "key": {
-                                    "type": "object",
-                                    "patternProperties": {
-                                      "^.*$": {
-                                        "anyOf": [
-                                          {
-                                            "type": "string"
-                                          },
-                                          {
-                                            "type": "number"
-                                          },
-                                          {
-                                            "type": "boolean"
-                                          }
-                                        ]
-                                      }
-                                    }
-                                  },
-                                  "keyEdges": {
-                                    "type": "object",
-                                    "patternProperties": {
-                                      "^.*$": {
-                                        "$ref": "Entity"
-                                      }
-                                    }
-                                  }
-                                },
-                                "additionalProperties": false,
-                                "$id": "Entity"
-                              }
-                            },
-                            "$ref": "Entity"
-                          },
-                          "commit": {
-                            "type": "string",
-                            "minLength": 1,
-                            "description": "The commit the value was read at."
-                          },
-                          "digest": {
-                            "type": "string",
-                            "minLength": 1,
-                            "description": "The content digest the value was read at."
-                          },
-                          "path": {
-                            "type": "string",
-                            "minLength": 1,
-                            "description": "The path inside that repository, when the value has one."
-                          },
-                          "lineStart": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "description": "The first line the value was read at, counted from 1."
-                          },
-                          "lineEnd": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "description": "The last line the value was read at, counted from 1."
-                          }
-                        },
-                        "additionalProperties": false,
-                        "description": "What one value stands on: where it was read, and at which lines."
-                      }
-                    },
-                    "additionalProperties": false,
-                    "description": "One edge a unit produced: its kind, its ends by kind and key, and the values of one opinion with what they stand on."
-                  }
+                  "additionalProperties": false
                 }
               },
-              "additionalProperties": false
+              "additionalProperties": false,
+              "description": "One checked atomic fact operation, accepted immediately by the one writer."
+            },
+            {
+              "type": "object",
+              "required": [
+                "unitId",
+                "key",
+                "reconciliation",
+                "groups"
+              ],
+              "properties": {
+                "contractVersion": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "unitId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "key": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "reconciliation": {
+                  "type": "string",
+                  "const": "final"
+                },
+                "groups": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "key",
+                      "operation"
+                    ],
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The canonical digest of this group's body with its preconditions: the name the receipt records the group's answer under."
+                      },
+                      "operation": {
+                        "type": "object",
+                        "properties": {
+                          "vertices": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "kind",
+                                "key"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "description": "The vertex kind, one the plugin's contract declares."
+                                },
+                                "key": {
+                                  "type": "object",
+                                  "patternProperties": {
+                                    "^.*$": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
+                                    }
+                                  }
+                                },
+                                "keyEdges": {
+                                  "type": "object",
+                                  "patternProperties": {
+                                    "^.*$": {
+                                      "$defs": {
+                                        "Entity": {
+                                          "type": "object",
+                                          "required": [
+                                            "kind",
+                                            "key"
+                                          ],
+                                          "properties": {
+                                            "kind": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "key": {
+                                              "type": "object",
+                                              "patternProperties": {
+                                                "^.*$": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "string"
+                                                    },
+                                                    {
+                                                      "type": "number"
+                                                    },
+                                                    {
+                                                      "type": "boolean"
+                                                    }
+                                                  ]
+                                                }
+                                              }
+                                            },
+                                            "keyEdges": {
+                                              "type": "object",
+                                              "patternProperties": {
+                                                "^.*$": {
+                                                  "$ref": "Entity"
+                                                }
+                                              }
+                                            }
+                                          },
+                                          "additionalProperties": false,
+                                          "$id": "Entity"
+                                        }
+                                      },
+                                      "$ref": "Entity"
+                                    }
+                                  }
+                                },
+                                "values": {
+                                  "type": "object",
+                                  "patternProperties": {
+                                    "^.*$": {}
+                                  },
+                                  "description": "The field values this producer states, by field name: every value is an opinion."
+                                },
+                                "evidence": {
+                                  "type": "object",
+                                  "required": [
+                                    "target"
+                                  ],
+                                  "properties": {
+                                    "target": {
+                                      "$defs": {
+                                        "Entity": {
+                                          "type": "object",
+                                          "required": [
+                                            "kind",
+                                            "key"
+                                          ],
+                                          "properties": {
+                                            "kind": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "key": {
+                                              "type": "object",
+                                              "patternProperties": {
+                                                "^.*$": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "string"
+                                                    },
+                                                    {
+                                                      "type": "number"
+                                                    },
+                                                    {
+                                                      "type": "boolean"
+                                                    }
+                                                  ]
+                                                }
+                                              }
+                                            },
+                                            "keyEdges": {
+                                              "type": "object",
+                                              "patternProperties": {
+                                                "^.*$": {
+                                                  "$ref": "Entity"
+                                                }
+                                              }
+                                            }
+                                          },
+                                          "additionalProperties": false,
+                                          "$id": "Entity"
+                                        }
+                                      },
+                                      "$ref": "Entity"
+                                    },
+                                    "commit": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "description": "The commit the value was read at."
+                                    },
+                                    "digest": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "description": "The content digest the value was read at."
+                                    },
+                                    "path": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "description": "The path inside that repository, when the value has one."
+                                    },
+                                    "lineStart": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "description": "The first line the value was read at, counted from 1."
+                                    },
+                                    "lineEnd": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "description": "The last line the value was read at, counted from 1."
+                                    }
+                                  },
+                                  "additionalProperties": false,
+                                  "description": "What one value stands on: where it was read, and at which lines."
+                                }
+                              },
+                              "additionalProperties": false,
+                              "description": "One vertex a unit produced: its kind, its key and the field values of one opinion with its evidence."
+                            }
+                          },
+                          "edges": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "kind",
+                                "from",
+                                "to"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "description": "The edge kind, one the plugin's contract declares."
+                                },
+                                "from": {
+                                  "$defs": {
+                                    "Entity": {
+                                      "type": "object",
+                                      "required": [
+                                        "kind",
+                                        "key"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        "key": {
+                                          "type": "object",
+                                          "patternProperties": {
+                                            "^.*$": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "number"
+                                                },
+                                                {
+                                                  "type": "boolean"
+                                                }
+                                              ]
+                                            }
+                                          }
+                                        },
+                                        "keyEdges": {
+                                          "type": "object",
+                                          "patternProperties": {
+                                            "^.*$": {
+                                              "$ref": "Entity"
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "additionalProperties": false,
+                                      "$id": "Entity"
+                                    }
+                                  },
+                                  "$ref": "Entity"
+                                },
+                                "to": {
+                                  "$defs": {
+                                    "Entity": {
+                                      "type": "object",
+                                      "required": [
+                                        "kind",
+                                        "key"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        "key": {
+                                          "type": "object",
+                                          "patternProperties": {
+                                            "^.*$": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "number"
+                                                },
+                                                {
+                                                  "type": "boolean"
+                                                }
+                                              ]
+                                            }
+                                          }
+                                        },
+                                        "keyEdges": {
+                                          "type": "object",
+                                          "patternProperties": {
+                                            "^.*$": {
+                                              "$ref": "Entity"
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "additionalProperties": false,
+                                      "$id": "Entity"
+                                    }
+                                  },
+                                  "$ref": "Entity"
+                                },
+                                "discriminator": {
+                                  "type": "string",
+                                  "description": "What tells repeats between the same ends apart; an empty string where the kind does not repeat."
+                                },
+                                "values": {
+                                  "type": "object",
+                                  "patternProperties": {
+                                    "^.*$": {}
+                                  }
+                                },
+                                "evidence": {
+                                  "type": "object",
+                                  "required": [
+                                    "target"
+                                  ],
+                                  "properties": {
+                                    "target": {
+                                      "$defs": {
+                                        "Entity": {
+                                          "type": "object",
+                                          "required": [
+                                            "kind",
+                                            "key"
+                                          ],
+                                          "properties": {
+                                            "kind": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "key": {
+                                              "type": "object",
+                                              "patternProperties": {
+                                                "^.*$": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "string"
+                                                    },
+                                                    {
+                                                      "type": "number"
+                                                    },
+                                                    {
+                                                      "type": "boolean"
+                                                    }
+                                                  ]
+                                                }
+                                              }
+                                            },
+                                            "keyEdges": {
+                                              "type": "object",
+                                              "patternProperties": {
+                                                "^.*$": {
+                                                  "$ref": "Entity"
+                                                }
+                                              }
+                                            }
+                                          },
+                                          "additionalProperties": false,
+                                          "$id": "Entity"
+                                        }
+                                      },
+                                      "$ref": "Entity"
+                                    },
+                                    "commit": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "description": "The commit the value was read at."
+                                    },
+                                    "digest": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "description": "The content digest the value was read at."
+                                    },
+                                    "path": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "description": "The path inside that repository, when the value has one."
+                                    },
+                                    "lineStart": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "description": "The first line the value was read at, counted from 1."
+                                    },
+                                    "lineEnd": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "description": "The last line the value was read at, counted from 1."
+                                    }
+                                  },
+                                  "additionalProperties": false,
+                                  "description": "What one value stands on: where it was read, and at which lines."
+                                }
+                              },
+                              "additionalProperties": false,
+                              "description": "One edge a unit produced: its kind, its ends by kind and key, and the values of one opinion with what they stand on."
+                            }
+                          },
+                          "removals": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "kind",
+                                "key"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "key": {
+                                  "type": "object",
+                                  "patternProperties": {
+                                    "^.*$": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
+                                    }
+                                  }
+                                },
+                                "keyEdges": {
+                                  "type": "object",
+                                  "patternProperties": {
+                                    "^.*$": {
+                                      "$defs": {
+                                        "Entity": {
+                                          "type": "object",
+                                          "required": [
+                                            "kind",
+                                            "key"
+                                          ],
+                                          "properties": {
+                                            "kind": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "key": {
+                                              "type": "object",
+                                              "patternProperties": {
+                                                "^.*$": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "string"
+                                                    },
+                                                    {
+                                                      "type": "number"
+                                                    },
+                                                    {
+                                                      "type": "boolean"
+                                                    }
+                                                  ]
+                                                }
+                                              }
+                                            },
+                                            "keyEdges": {
+                                              "type": "object",
+                                              "patternProperties": {
+                                                "^.*$": {
+                                                  "$ref": "Entity"
+                                                }
+                                              }
+                                            }
+                                          },
+                                          "additionalProperties": false,
+                                          "$id": "Entity"
+                                        }
+                                      },
+                                      "$ref": "Entity"
+                                    }
+                                  }
+                                },
+                                "evidence": {
+                                  "type": "object",
+                                  "required": [
+                                    "target"
+                                  ],
+                                  "properties": {
+                                    "target": {
+                                      "$defs": {
+                                        "Entity": {
+                                          "type": "object",
+                                          "required": [
+                                            "kind",
+                                            "key"
+                                          ],
+                                          "properties": {
+                                            "kind": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "key": {
+                                              "type": "object",
+                                              "patternProperties": {
+                                                "^.*$": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "string"
+                                                    },
+                                                    {
+                                                      "type": "number"
+                                                    },
+                                                    {
+                                                      "type": "boolean"
+                                                    }
+                                                  ]
+                                                }
+                                              }
+                                            },
+                                            "keyEdges": {
+                                              "type": "object",
+                                              "patternProperties": {
+                                                "^.*$": {
+                                                  "$ref": "Entity"
+                                                }
+                                              }
+                                            }
+                                          },
+                                          "additionalProperties": false,
+                                          "$id": "Entity"
+                                        }
+                                      },
+                                      "$ref": "Entity"
+                                    },
+                                    "commit": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "description": "The commit the value was read at."
+                                    },
+                                    "digest": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "description": "The content digest the value was read at."
+                                    },
+                                    "path": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "description": "The path inside that repository, when the value has one."
+                                    },
+                                    "lineStart": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "description": "The first line the value was read at, counted from 1."
+                                    },
+                                    "lineEnd": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "description": "The last line the value was read at, counted from 1."
+                                    }
+                                  },
+                                  "additionalProperties": false,
+                                  "description": "What one value stands on: where it was read, and at which lines."
+                                }
+                              },
+                              "additionalProperties": false,
+                              "description": "An entity the plugin produced before that the unit's input no longer holds."
+                            }
+                          },
+                          "edgeRemovals": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "kind",
+                                "from",
+                                "to"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "description": "The edge kind, one the plugin's contract declares."
+                                },
+                                "from": {
+                                  "$defs": {
+                                    "Entity": {
+                                      "type": "object",
+                                      "required": [
+                                        "kind",
+                                        "key"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        "key": {
+                                          "type": "object",
+                                          "patternProperties": {
+                                            "^.*$": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "number"
+                                                },
+                                                {
+                                                  "type": "boolean"
+                                                }
+                                              ]
+                                            }
+                                          }
+                                        },
+                                        "keyEdges": {
+                                          "type": "object",
+                                          "patternProperties": {
+                                            "^.*$": {
+                                              "$ref": "Entity"
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "additionalProperties": false,
+                                      "$id": "Entity"
+                                    }
+                                  },
+                                  "$ref": "Entity"
+                                },
+                                "to": {
+                                  "$defs": {
+                                    "Entity": {
+                                      "type": "object",
+                                      "required": [
+                                        "kind",
+                                        "key"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        "key": {
+                                          "type": "object",
+                                          "patternProperties": {
+                                            "^.*$": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "number"
+                                                },
+                                                {
+                                                  "type": "boolean"
+                                                }
+                                              ]
+                                            }
+                                          }
+                                        },
+                                        "keyEdges": {
+                                          "type": "object",
+                                          "patternProperties": {
+                                            "^.*$": {
+                                              "$ref": "Entity"
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "additionalProperties": false,
+                                      "$id": "Entity"
+                                    }
+                                  },
+                                  "$ref": "Entity"
+                                },
+                                "discriminator": {
+                                  "type": "string",
+                                  "description": "What tells repeats between the same ends apart; an empty string where the kind does not repeat."
+                                },
+                                "values": {
+                                  "type": "object",
+                                  "patternProperties": {
+                                    "^.*$": {}
+                                  }
+                                },
+                                "evidence": {
+                                  "type": "object",
+                                  "required": [
+                                    "target"
+                                  ],
+                                  "properties": {
+                                    "target": {
+                                      "$defs": {
+                                        "Entity": {
+                                          "type": "object",
+                                          "required": [
+                                            "kind",
+                                            "key"
+                                          ],
+                                          "properties": {
+                                            "kind": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "key": {
+                                              "type": "object",
+                                              "patternProperties": {
+                                                "^.*$": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "string"
+                                                    },
+                                                    {
+                                                      "type": "number"
+                                                    },
+                                                    {
+                                                      "type": "boolean"
+                                                    }
+                                                  ]
+                                                }
+                                              }
+                                            },
+                                            "keyEdges": {
+                                              "type": "object",
+                                              "patternProperties": {
+                                                "^.*$": {
+                                                  "$ref": "Entity"
+                                                }
+                                              }
+                                            }
+                                          },
+                                          "additionalProperties": false,
+                                          "$id": "Entity"
+                                        }
+                                      },
+                                      "$ref": "Entity"
+                                    },
+                                    "commit": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "description": "The commit the value was read at."
+                                    },
+                                    "digest": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "description": "The content digest the value was read at."
+                                    },
+                                    "path": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "description": "The path inside that repository, when the value has one."
+                                    },
+                                    "lineStart": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "description": "The first line the value was read at, counted from 1."
+                                    },
+                                    "lineEnd": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "description": "The last line the value was read at, counted from 1."
+                                    }
+                                  },
+                                  "additionalProperties": false,
+                                  "description": "What one value stands on: where it was read, and at which lines."
+                                }
+                              },
+                              "additionalProperties": false,
+                              "description": "One edge a unit produced: its kind, its ends by kind and key, and the values of one opinion with what they stand on."
+                            }
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "preconditions": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "subject"
+                          ],
+                          "properties": {
+                            "subject": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "required": [
+                                    "sort",
+                                    "kind",
+                                    "key"
+                                  ],
+                                  "properties": {
+                                    "sort": {
+                                      "type": "string",
+                                      "const": "vertex"
+                                    },
+                                    "kind": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "key": {
+                                      "type": "object",
+                                      "patternProperties": {
+                                        "^.*$": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "boolean"
+                                            }
+                                          ]
+                                        }
+                                      }
+                                    },
+                                    "keyEdges": {
+                                      "type": "object",
+                                      "patternProperties": {
+                                        "^.*$": {
+                                          "$defs": {
+                                            "Entity": {
+                                              "type": "object",
+                                              "required": [
+                                                "kind",
+                                                "key"
+                                              ],
+                                              "properties": {
+                                                "kind": {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                },
+                                                "key": {
+                                                  "type": "object",
+                                                  "patternProperties": {
+                                                    "^.*$": {
+                                                      "anyOf": [
+                                                        {
+                                                          "type": "string"
+                                                        },
+                                                        {
+                                                          "type": "number"
+                                                        },
+                                                        {
+                                                          "type": "boolean"
+                                                        }
+                                                      ]
+                                                    }
+                                                  }
+                                                },
+                                                "keyEdges": {
+                                                  "type": "object",
+                                                  "patternProperties": {
+                                                    "^.*$": {
+                                                      "$ref": "Entity"
+                                                    }
+                                                  }
+                                                }
+                                              },
+                                              "additionalProperties": false,
+                                              "$id": "Entity"
+                                            }
+                                          },
+                                          "$ref": "Entity"
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "additionalProperties": false,
+                                  "description": "A vertex subject by its kind and natural key."
+                                },
+                                {
+                                  "type": "object",
+                                  "required": [
+                                    "sort",
+                                    "kind",
+                                    "from",
+                                    "to"
+                                  ],
+                                  "properties": {
+                                    "sort": {
+                                      "type": "string",
+                                      "const": "edge"
+                                    },
+                                    "kind": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "from": {
+                                      "$defs": {
+                                        "Entity": {
+                                          "type": "object",
+                                          "required": [
+                                            "kind",
+                                            "key"
+                                          ],
+                                          "properties": {
+                                            "kind": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "key": {
+                                              "type": "object",
+                                              "patternProperties": {
+                                                "^.*$": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "string"
+                                                    },
+                                                    {
+                                                      "type": "number"
+                                                    },
+                                                    {
+                                                      "type": "boolean"
+                                                    }
+                                                  ]
+                                                }
+                                              }
+                                            },
+                                            "keyEdges": {
+                                              "type": "object",
+                                              "patternProperties": {
+                                                "^.*$": {
+                                                  "$ref": "Entity"
+                                                }
+                                              }
+                                            }
+                                          },
+                                          "additionalProperties": false,
+                                          "$id": "Entity"
+                                        }
+                                      },
+                                      "$ref": "Entity"
+                                    },
+                                    "to": {
+                                      "$defs": {
+                                        "Entity": {
+                                          "type": "object",
+                                          "required": [
+                                            "kind",
+                                            "key"
+                                          ],
+                                          "properties": {
+                                            "kind": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "key": {
+                                              "type": "object",
+                                              "patternProperties": {
+                                                "^.*$": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "string"
+                                                    },
+                                                    {
+                                                      "type": "number"
+                                                    },
+                                                    {
+                                                      "type": "boolean"
+                                                    }
+                                                  ]
+                                                }
+                                              }
+                                            },
+                                            "keyEdges": {
+                                              "type": "object",
+                                              "patternProperties": {
+                                                "^.*$": {
+                                                  "$ref": "Entity"
+                                                }
+                                              }
+                                            }
+                                          },
+                                          "additionalProperties": false,
+                                          "$id": "Entity"
+                                        }
+                                      },
+                                      "$ref": "Entity"
+                                    },
+                                    "discriminator": {
+                                      "type": "string",
+                                      "description": "What tells repeats between the same ends apart; an empty string where the kind does not repeat."
+                                    }
+                                  },
+                                  "additionalProperties": false,
+                                  "description": "An edge subject by its kind and ends."
+                                }
+                              ],
+                              "description": "One subject of a graph read: a vertex by kind and key, or an edge by kind and ends."
+                            },
+                            "recordedSequence": {
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": "^[0-9]+$",
+                              "description": "The last recorded sequence of this source's stream for the subject the operation was decided from; absent, the source has never asserted the subject."
+                            }
+                          },
+                          "additionalProperties": false,
+                          "description": "The subject an operation touches and the sequence its read saw."
+                        }
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "One atomic group of a final reconciliation: its body, its terms and the key that names it."
+                  },
+                  "minItems": 1,
+                  "description": "The atomic groups this final pass decided, in the order the run decided them."
+                }
+              },
+              "additionalProperties": false,
+              "description": "The final reconciliation pass: atomic groups the writer applies or defers, and never splits."
             }
-          },
-          "additionalProperties": false
+          ]
         }
       },
       "additionalProperties": false

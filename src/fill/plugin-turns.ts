@@ -28,7 +28,7 @@ import type { GraphContract } from '../graph/contract.js';
 import { graphFiles, producerEntities, successfulPluginSnapshot, pluginSnapshotVertices, pluginGraphValue, pluginPartitionOutcome, sdkReference } from '../graph/plugin-turns.js';
 import { removedEdgeEnds, unevidencedAssertions, type EvidenceDeclaration } from '../graph/index.js';
 import { generatedTableName, graphContractVersion } from '../graph/contract.js';
-import { applyPluginFacts } from '../graph/graph-writes.js';
+import { admitRetirements, applyPluginFacts, blockedRetirementsByGroup, recordedOperationDrafts, wireEvidence, type RecordedOperationSource } from '../graph/graph-writes.js';
 import { producerFacts, reconciliationEndpoint } from '../graph/producer-facts.js';
 import { pluginManifestLine, pluginRightsOf } from '../plugin/closure.js';
 import { lockedClosureOf } from '../plugin/dependency-store.js';
@@ -55,8 +55,15 @@ export type GraphOwner = Parameters<typeof producerEntities>[0];
 /** What the plugin turn reads: the product's manifest, its lock, its checkouts and the graph the fill writes. */
 export interface PluginTurnWiring {
   readonly sourceUid?: string;
+  /**
+   * Whether THIS run's plan holds the finalizing barrier (decision 0027, the stage barrier). A final `facts.apply` is
+   * admitted only where it does (ALX-2107): without the barrier nothing would finish a deferred group, so a plugin that
+   * asks for one in a normal product fill is refused. PR B of ALX-2101 leaves it unset, and PR C sets it with the plan
+   * that adds `finalize-retirements` — one flag, so the plan and the admission can never disagree.
+   */
+  readonly finalReconciliation?: boolean;
   /** The runtime binds run, unit and principal; producers cannot choose authority. */
-  readonly executeOperation?: <Result>(unit: string, key: string, request: unknown, apply: (tx: import('../history-types.js').OuterTransaction) => Promise<Result>, preconditions?: readonly OperationPrecondition[]) => Promise<Result>;
+  readonly executeOperation?: <Result>(unit: string, key: string, request: unknown, apply: (tx: import('../history-types.js').OuterTransaction, context: import('../graph/operation-host.js').OperationWriteContext) => Promise<Result>, preconditions?: readonly OperationPrecondition[]) => Promise<Result>;
   /** Host-owned adapter configuration, present only for a pressed agent fill. */
   readonly agent?: PluginAgentOptions;
   readonly productFolder: string;
@@ -165,6 +172,18 @@ export function pluginTurnAuthority(wiring: PluginTurnWiring, id: string): { sou
       ...(unit.plugin.contract?.edges ?? []).map(edge => ({ kind: edge.kind, properties: ['$exists', ...edge.fields.map(field => field.name)], assert: true, retractOwn: true })),
     ].filter(permission => !reservedKind(wiring.contract, permission.kind)),
   };
+}
+
+/**
+ * A final batch names each of its groups once: a duplicate canonical key would let a safe group overwrite a blocked
+ * sibling's answer, so the host refuses the whole batch instead (ALX-2107).
+ */
+export function assertUniqueGroupKeys(groups: readonly { readonly key: string }[], location: string): void {
+  const keys = new Set<string>();
+  for (const group of groups) {
+    if (keys.has(group.key)) throw new Error(`${location}: DUPLICATE_GROUP_KEY the final batch names the group key ${group.key} twice`);
+    keys.add(group.key);
+  }
 }
 
 /** One unit of a plugin's turn: its selected output kind and declared producer. */
@@ -287,16 +306,7 @@ function unitOf(wiring: PluginTurnWiring, id: string): PluginTurnUnit {
 }
 
 /** The plugin names a pinned source; lineage names its declared graph endpoint (0039 item 14). */
-function draftEvidence(evidence: import('../plugin/protocol.js').PluginEvidence | undefined): import('../graph/contract.js').EvidenceDraft[] {
-  if (evidence === undefined) return [];
-  return [{ target: evidence.target, locator: {
-    ...(evidence.path === undefined ? {} : { path: evidence.path }),
-    ...(evidence.commit === undefined ? {} : { commit: evidence.commit }),
-    ...(evidence.digest === undefined ? {} : { digest: evidence.digest }),
-    ...(evidence.lineStart === undefined ? {} : { lineStart: evidence.lineStart }),
-    ...(evidence.lineEnd === undefined ? {} : { lineEnd: evidence.lineEnd }),
-  } }];
-}
+const draftEvidence = wireEvidence;
 
 /** One drafted vertex as the graph names the entity: `<kind>:<its key values in the contract's order, joined by /">`. */
 function entityIdOf(wiring: PluginTurnWiring, kind: string, key: import('../plugin/protocol.js').PluginKeyValues): string | undefined {
@@ -618,6 +628,57 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const agentMinutes = unit.plugin.bounds?.minutes;
   let asserted = 0;
   let retired = 0;
+  /**
+   * Which retirements this attempt answered `deferred`: the receipt key and the group key, as the writer recorded them.
+   * The unit's completion confirms only these, so a receipt an earlier failed attempt of the same generation wrote is
+   * never made valid by a later attempt that published.
+   */
+  const deferredAnswers = new Set<string>();
+  /** One operation's body, validated by the same checks the immediate and the final variant share. */
+  type CheckedOperation = Extract<ReturnType<typeof validateUnitResult>, { ok: true }>['unit'];
+  const checkOperation = (unitId: string, contractVersion: string | undefined, operation: import('../plugin/protocol.js').PluginFactsOperation): { unit: CheckedOperation } => {
+    if (unitId !== id) throw new Error(`${location}: operation names another unit`);
+    if (contractVersion !== undefined && contractVersion !== graphContractVersion(wiring.contract)) throw new Error(`${location}: CONTRACT_VERSION_MISMATCH`);
+    const checked = validateUnitResult(outputs, { unitId, ...operation, edges: [...(operation.edges ?? []), ...(operation.edgeRemovals ?? [])], end: { state: 'complete' } });
+    if (!checked.ok) throw new Error(`${location}: ${checked.refusal.where}: ${checked.refusal.message}`);
+    access.assertWrites(checked.unit);
+    for (const fact of [...checked.unit.vertices, ...checked.unit.edges, ...(operation.removals ?? [])]) {
+      const path = ('evidence' in fact ? fact.evidence?.path : undefined) ?? ('key' in fact ? fact.key['path'] : undefined);
+      if (wiring.paths !== undefined && (typeof path !== 'string' || !wiring.paths.some(prefix => path === prefix || path.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`)))) throw new Error(`${location}: operation writes outside selected paths`);
+    }
+    const selected = selectedVertex(wiring, unit.kind.name);
+    if (selected !== undefined && [...checked.unit.vertices, ...checked.unit.removals].some(vertex => !supportOutputs.has(vertex.kind) && entityIdOf(wiring, vertex.kind, vertex.key) !== selected)) throw new Error(`${location}: operation writes outside selected entity ${selected}`);
+    const keys = partition?.keys === undefined ? undefined : new Set(partition.keys.map(canonicalKey));
+    if (keys !== undefined) {
+      // Immutable own-kind support may repeat the same source's values across partitions without changing them.
+      for (const vertex of checked.unit.vertices) if (!supportOutputs.has(vertex.kind) && !keys.has(canonicalKey(vertex.key))) {
+        const connectedSupport = support.ownKindSupport && vertex.kind === unit.kind.name && checked.unit.edges.some(edge => edge.from.kind === unit.kind.name && edge.to.kind === unit.kind.name && keys.has(canonicalKey(edge.from.key)) && canonicalEntity(edge.to) === canonicalEntity(vertex));
+        if (!connectedSupport) throw new Error(`${location}: operation writes outside selected partition keys`);
+      }
+      for (const vertex of checked.unit.removals) if (!supportOutputs.has(vertex.kind) && !keys.has(canonicalKey(vertex.key))) throw new Error(`${location}: operation writes outside selected partition keys`);
+      for (const edge of checked.unit.edges) if (!supportOutputs.has(edge.from.kind) && !supportOutputs.has(edge.to.kind) && !keys.has(canonicalKey(edge.from.kind === unit.kind.name ? edge.from.key : edge.to.key))) throw new Error(`${location}: edge writes outside selected partition keys`);
+    }
+    for (const edge of checked.unit.edges) if (!edgeOutputs.some(held => held.kind === edge.kind && held.from === edge.from.kind && held.to === edge.to.kind)) throw new Error(`${location}: write of unselected edge endpoints ${edge.kind}`);
+    return checked as { unit: CheckedOperation };
+  };
+  /**
+   * The producer one recorded operation was admitted under: its plugin, its version and the fields its plan selected.
+   * The initial apply records it with the final batch, so a replay translates the recorded body by the same rules this
+   * turn used, never by a second interpreter of its own (ALX-2107).
+   */
+  const recordedSource: RecordedOperationSource = {
+    plugin: unit.plugin.id, version: unit.lock.version, fields: [...allowedFields],
+    ...(supportOutputs.size === 0 ? {} : { support: Object.fromEntries([...supportOutputs].map(([kind, fields]) => [kind, [...fields]])) }),
+  };
+  /** One operation's drafts, as the one writer admits them. */
+  const applyFacts = async (tx: import('../history-types.js').OuterTransaction, checked: { unit: CheckedOperation }, operation: import('../plugin/protocol.js').PluginFactsOperation): Promise<number> => await applyPluginFacts(tx, wiring.contract, recordedOperationDrafts({
+    vertices: [...checked.unit.vertices], edges: operation.edges, removals: operation.removals, edgeRemovals: operation.edgeRemovals,
+  }, recordedSource), 1, { author: `${unit.plugin.id}@${unit.lock.version}` });
+  /** What one admitted operation stated: the counters its answer reports. */
+  const countWrites = (checked: { unit: CheckedOperation }): void => {
+    asserted += checked.unit.vertices.length + checked.unit.edges.length;
+    retired += checked.unit.removals.length;
+  };
   const host = new PluginHost({
     ...(wiring.agent === undefined ? {} : { agent: { ...wiring.agent, outputs, evidenceContracts: wiring.contract.vertex, ...(agentGraph === undefined ? {} : { mcpServers: [agentGraph.server] }), ...(meter === undefined ? {} : { meter }), onSession: (report: PluginAgentReport) => { agentReport = report; wiring.agent?.onSession?.(report); } } }),
     pluginFolder,
@@ -627,44 +688,67 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     ...(wiring.store === undefined ? {} : { store: wiring.store }),
     repository: wiring.productFolder,
     graph: access.graph,
-    operations: { apply: async (unitId, key, operation, preconditions, contractVersion) => {
-      if (unitId !== id) throw new Error(`${location}: operation names another unit`);
-      if (contractVersion !== undefined && contractVersion !== graphContractVersion(wiring.contract)) throw new Error(`${location}: CONTRACT_VERSION_MISMATCH`);
-      const checked = validateUnitResult(outputs, { unitId, ...operation, edges: [...(operation.edges ?? []), ...(operation.edgeRemovals ?? [])], end: { state: 'complete' } });
-      if (!checked.ok) throw new Error(`${location}: ${checked.refusal.where}: ${checked.refusal.message}`);
-      access.assertWrites(checked.unit);
-      for (const fact of [...checked.unit.vertices, ...checked.unit.edges, ...(operation.removals ?? [])]) {
-        const path = ('evidence' in fact ? fact.evidence?.path : undefined) ?? ('key' in fact ? fact.key['path'] : undefined);
-        if (wiring.paths !== undefined && (typeof path !== 'string' || !wiring.paths.some(prefix => path === prefix || path.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`)))) throw new Error(`${location}: operation writes outside selected paths`);
-      }
-      const selected = selectedVertex(wiring, unit.kind.name);
-      if (selected !== undefined && [...checked.unit.vertices, ...checked.unit.removals].some(vertex => !supportOutputs.has(vertex.kind) && entityIdOf(wiring, vertex.kind, vertex.key) !== selected)) throw new Error(`${location}: operation writes outside selected entity ${selected}`);
-      const keys = partition?.keys === undefined ? undefined : new Set(partition.keys.map(canonicalKey));
-      if (keys !== undefined) {
-        // Immutable own-kind support may repeat the same source's values across partitions without changing them.
-        for (const vertex of checked.unit.vertices) if (!supportOutputs.has(vertex.kind) && !keys.has(canonicalKey(vertex.key))) {
-          const connectedSupport = support.ownKindSupport && vertex.kind === unit.kind.name && checked.unit.edges.some(edge => edge.from.kind === unit.kind.name && edge.to.kind === unit.kind.name && keys.has(canonicalKey(edge.from.key)) && canonicalEntity(edge.to) === canonicalEntity(vertex));
-          if (!connectedSupport) throw new Error(`${location}: operation writes outside selected partition keys`);
-        }
-        for (const vertex of checked.unit.removals) if (!supportOutputs.has(vertex.kind) && !keys.has(canonicalKey(vertex.key))) throw new Error(`${location}: operation writes outside selected partition keys`);
-        for (const edge of checked.unit.edges) if (!supportOutputs.has(edge.from.kind) && !supportOutputs.has(edge.to.kind) && !keys.has(canonicalKey(edge.from.kind === unit.kind.name ? edge.from.key : edge.to.key))) throw new Error(`${location}: edge writes outside selected partition keys`);
-      }
-      for (const edge of checked.unit.edges) if (!edgeOutputs.some(held => held.kind === edge.kind && held.from === edge.from.kind && held.to === edge.to.kind)) throw new Error(`${location}: write of unselected edge endpoints ${edge.kind}`);
-      const execute = wiring.executeOperation;
-      if (execute === undefined) throw new Error(`${location}: immediate operation authority is unavailable`);
-      const written = await execute(id, key, operation, async (tx) => await applyPluginFacts(tx, wiring.contract, {
-        vertices: checked.unit.vertices.map(vertex => ({ ...vertex, selectedFields: supportOutputs.get(vertex.kind) ?? allowedFields, evidence: draftEvidence(vertex.evidence), producer: unit.plugin.id, producerVersion: unit.lock.version })),
-        edges: (operation.edges ?? []).map(edge => ({ ...edge, evidence: draftEvidence(edge.evidence), producer: unit.plugin.id, producerVersion: unit.lock.version })),
-        edgeRemovals: (operation.edgeRemovals ?? []).map(edge => ({ ...edge, evidence: draftEvidence(edge.evidence), producer: unit.plugin.id })),
-        // 0039 items 25-26: a reconciliation retracts only its own statements, existence included. Narrowing the removal
-        // to the declared fields would retract opinions and never existence, so the unit names no selected fields and
-        // removeEntity retires what this source alone stated, while the key stays identity.
-        removals: (operation.removals ?? []).map(ref => ({ ...ref, evidence: draftEvidence(ref.evidence), producer: unit.plugin.id })),
-      }, 1, { author: `${unit.plugin.id}@${unit.lock.version}` }), preconditions);
-      asserted += checked.unit.vertices.length + checked.unit.edges.length;
-      retired += checked.unit.removals.length;
-      return written;
-    } },
+    operations: {
+      apply: async (unitId, key, operation, preconditions, contractVersion) => {
+        const checked = checkOperation(unitId, contractVersion, operation);
+        const execute = wiring.executeOperation;
+        if (execute === undefined) throw new Error(`${location}: immediate operation authority is unavailable`);
+        const written = await execute(id, key, operation, async (tx) => await applyFacts(tx, checked, operation), preconditions);
+        countWrites(checked);
+        return written;
+      },
+      // The FINAL reconciliation (decision 0027, the stage barrier): the atomic groups the SDK's last pass decided, each
+      // validated by the same helper the immediate variant uses — one interpreter, never a second — and then processed
+      // under ONE graph write lock. A group whose retirements a `restrict` role or another source's standing edge still
+      // holds is recorded `deferred` with its typed blockers and left untouched; every other group is written whole.
+      // Nothing is split and nothing is retried here: a refusal, a revision conflict or a permission error stays one,
+      // and the whole batch is rolled back with it.
+      applyFinal: async (unitId, key, groups, contractVersion) => {
+        const execute = wiring.executeOperation;
+        if (execute === undefined) throw new Error(`${location}: immediate operation authority is unavailable`);
+        // Deferring is admission, not a plugin's choice (ALX-2107): only a run whose plan holds the finalizing barrier
+        // may leave a group for it, because nothing else would ever finish one.
+        if (wiring.finalReconciliation !== true) throw new Error(`${location}: reconciliation 'final' requires the run's finalizing barrier in its plan`);
+        assertUniqueGroupKeys(groups, location);
+        const checkedGroups = groups.map(group => ({ group, checked: checkOperation(unitId, contractVersion, group.operation) }));
+        const answers = new Map<string, { key: string; status: 'applied'; written: number } | { key: string; status: 'deferred'; blockers: readonly import('../graph/write.js').RetirementBlocker[] }>();
+        const applied: { unit: CheckedOperation }[] = [];
+        const deferredNow: string[] = [];
+        // What the batch was admitted for is recorded with its receipt: the producer and the fields its plan selected,
+        // so a later replay translates the recorded body by these rules and never by a second interpreter (ALX-2107).
+        const result = await execute(id, key, { reconciliation: 'final', groups, source: recordedSource }, async (tx, context) => {
+          // The writer's own admission of every group's retirements comes first: a grant the producer lacks, or a
+          // person's own withdrawal, is a refusal — never a deferral.
+          for (const { group } of checkedGroups) await admitRetirements(tx, wiring.contract, group.operation.removals ?? []);
+          // One read of the whole batch, never one per group: the typed blockers of every group's retirements at once.
+          const blockers = await blockedRetirementsByGroup(tx, wiring.contract, checkedGroups.map(({ group }) => ({ key: group.key, removals: group.operation.removals ?? [] })));
+          for (const { group, checked } of checkedGroups) {
+            // The group's terms, under this lock and before it may apply OR defer: a group decided from a stale read is
+            // a revision conflict for the whole batch, and the SDK rereads and replans instead (ALX-2107).
+            await context.checkPreconditions(group.preconditions ?? []);
+            const held = blockers.get(group.key) ?? [];
+            if (held.length > 0) {
+              // A group that also states a fact is never deferred: a downstream unit may depend on that fact, and this
+              // pass cannot prove it does not. The refusal names what holds the retirement.
+              if ((group.operation.vertices?.length ?? 0) + (group.operation.edges?.length ?? 0) + (group.operation.edgeRemovals?.length ?? 0) > 0) throw new Error(`${location}: DEFERRED_GROUP_HAS_CREATIONS group ${group.key} would defer a creation beside a held retirement (${held.map(one => `${one.subject.kind}.${one.role}`).join(', ')})`);
+              answers.set(group.key, { key: group.key, status: 'deferred', blockers: held });
+              deferredNow.push(`${key}\u0000${group.key}`);
+              continue;
+            }
+            const written = await applyFacts(tx, checked, group.operation);
+            applied.push(checked);
+            answers.set(group.key, { key: group.key, status: 'applied', written });
+          }
+          return { groups: groups.map(group => answers.get(group.key)!) };
+        });
+        // An identical resubmit answers the standing receipt without running the callback: that answer is the
+        // authoritative one, and this attempt counted and deferred nothing (ALX-2107). Counters and the deferred set
+        // move only after a successful execution, so a rollback leaves no stale key behind.
+        for (const checked of applied) countWrites(checked);
+        for (const answer of deferredNow) deferredAnswers.add(answer);
+        return result as { groups: readonly ({ key: string; status: 'applied'; written: number } | { key: string; status: 'deferred'; blockers: readonly import('../graph/write.js').RetirementBlocker[] })[] };
+      },
+    },
     workRoot,
     filesystemInputs: repositoryInputs.filesystemInputs,
     trust: 'production',
@@ -764,11 +848,18 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         return;
       }
       if (partialReason !== undefined) progress?.(`the plugin ${unit.plugin.id} answered partly and published what it held (${String(producedEntries)}): ${partialReason}`);
+      // Attempt-level confirmation (decision 0027, the stage barrier): the answer's deferred references must be groups
+      // THIS attempt's own command answered `deferred` for. A reference to a receipt an earlier, failed attempt wrote is
+      // refused here rather than published as a promise the graph never made, and the host records the confirmed set
+      // with the completion only when the answer is complete and carries no problem.
+      const deferredRefs = outcome.result.deferred ?? [];
+      const unconfirmed = deferredRefs.filter(ref => !deferredAnswers.has(`${ref.operationKey}\u0000${ref.groupKey}`));
+      if (unconfirmed.length > 0) throw new Error(`${location}: CONFIRMED_DEFERRED_UNVERIFIED the answer names ${unconfirmed.map(ref => `${ref.operationKey}/${ref.groupKey}`).join(', ')}, which this attempt did not answer deferred`);
       const producerVersion = agentReport === undefined ? unit.lock.version : `${unit.lock.version}/${agentReport.agentId}`;
       // The outcome says whether the producer did its work, and `end`/`problems` say whether its answer is one a
       // finalizer may act on: a partial answer that published entries is a `completed` producer whose turn left places
       // unread, and both facts are recorded so nothing downstream infers completeness from the reason's words.
-      completeOutcome( { plugin: unit.plugin.id, kind: unit.kind.name, producerVersion, outcome: producedEntries > 0 ? 'completed' : retired > 0 ? 'empty' : priorFactCount > 0 ? 'unchanged' : 'empty', produced: producedEntries, end: partialReason === undefined ? 'complete' : 'partial', problems: problems.length, ...(partialReason === undefined ? (problemsText === undefined ? {} : { reason: problemsText }) : { reason: partialReason }) });
+      completeOutcome( { plugin: unit.plugin.id, kind: unit.kind.name, producerVersion, outcome: producedEntries > 0 ? 'completed' : retired > 0 ? 'empty' : priorFactCount > 0 ? 'unchanged' : 'empty', produced: producedEntries, end: partialReason === undefined ? 'complete' : 'partial', problems: problems.length, ...(partialReason === undefined ? (problemsText === undefined ? {} : { reason: problemsText }) : { reason: partialReason }), ...(deferredRefs.length === 0 ? {} : { deferred: deferredRefs }) });
     } finally {
       signal?.removeEventListener('abort', cancel);
       const stderr = session.stderr();
@@ -846,6 +937,7 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
     consumes: { required: [], optional: [] },
     produces: [{ kind: 'plugin-claim', schemaVersion: 1, scope: 'product' }],
     after: [],
+    finalizesDeferred: FINALIZE_RETIREMENTS_UNIT,
     configSchema: Type.Object({}),
     defaults: { ...DEFAULT_STAGE_DEFAULTS, enabled: true, concurrency: [...(wiring.manifest.plugins?.values() ?? [])].reduce((sum, plugin) => sum + (plugin.declaration?.concurrency ?? 1), 0) || 1, config: {} },
     async plan() {
@@ -869,6 +961,8 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
     async execute(unit, context) {
       const scopedWiring: PluginTurnWiring = {
         ...wiring,
+        // What the run's plan says decides: a plan without the finalizing barrier admits no final batch (ALX-2107).
+        finalReconciliation: context.finalizerPlanned ?? wiring.finalReconciliation,
         sourceUid: context.operationSourceUid,
         executeOperation: context.executeOperation === undefined ? undefined : (_unit, key, request, apply, preconditions) => context.executeOperation!(key, request, apply, preconditions),
       };

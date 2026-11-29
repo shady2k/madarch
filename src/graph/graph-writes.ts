@@ -18,7 +18,7 @@ import { graphContractOf } from '../fill/stages/plugin-contract.js';
 import { withManifestContract } from './manifest-contract.js';
 import { readPublishedManifest } from './manifest-publication.js';
 import { semanticBinding } from '../knowledge/semantic-bindings.js';
-import { resolveEntityRef, publishGraphDrafts, fieldScansMentions } from './write.js';
+import { resolveEntityRef, publishGraphDrafts, fieldScansMentions, type GraphDrafts } from './write.js';
 import { readKindAssertions } from './records.js';
 import { newUid } from './uid.js';
 import { scanMentionHints, type MentionCandidate, type MentionHint } from './mentions.js';
@@ -427,6 +427,52 @@ export async function retractAssertion(tx: OuterTransaction, source: WriteSource
 }
 
 /** Semantic plugin facts enter the one physical writer only after trusted admission. */
+export { admitRetirements, blockedRetirementsByGroup } from './write.js';
+
+/** The evidence a plugin states, as the writer's own draft: one target and the place it was read from. */
+export function wireEvidence(evidence: import('../plugin/protocol.js').PluginEvidence | undefined): EvidenceDraft[] {
+  if (evidence === undefined) return [];
+  return [{ target: evidence.target, locator: {
+    ...(evidence.path === undefined ? {} : { path: evidence.path }),
+    ...(evidence.commit === undefined ? {} : { commit: evidence.commit }),
+    ...(evidence.digest === undefined ? {} : { digest: evidence.digest }),
+    ...(evidence.lineStart === undefined ? {} : { lineStart: evidence.lineStart }),
+    ...(evidence.lineEnd === undefined ? {} : { lineEnd: evidence.lineEnd }),
+  } }];
+}
+
+/**
+ * The producer a recorded operation was admitted under: the plugin whose declaration granted it, the version it ran, and
+ * the fields its plan selected — the unit's own output fields and the support kinds its declaration allowed. A replay
+ * writes the recorded body exactly as its own turn admitted it, so both paths translate through this one record.
+ */
+export interface RecordedOperationSource {
+  readonly plugin: string;
+  readonly version: string;
+  /** The fields of the unit's own kind the turn was admitted to state; absent where the plan narrowed nothing. */
+  readonly fields?: readonly string[];
+  /** What each support kind may state, where the turn admitted one. */
+  readonly support?: Readonly<Record<string, readonly string[]>>;
+}
+
+/**
+ * One operation as the plugin protocol writes it (vertices, edges, removals and edge removals are all optional) as the
+ * one writer's drafts: the arrays the body leaves out are empty here, its evidence objects become the writer's evidence
+ * arrays, and every fact carries the recorded producer and version (ALX-2107). Both the initial apply and a deferred
+ * replay translate through this function, so a receipt the SDK recorded is replayed by the same rules its turn used.
+ */
+export function recordedOperationDrafts(operation: import('../plugin/protocol.js').PluginFactsOperation, source: RecordedOperationSource): GraphDrafts {
+  const selected = (kind: string): readonly string[] | undefined => source.support?.[kind] ?? source.fields;
+  return {
+    vertices: (operation.vertices ?? []).map(vertex => ({ ...vertex, ...(selected(vertex.kind) === undefined ? {} : { selectedFields: selected(vertex.kind)! }), evidence: wireEvidence(vertex.evidence), producer: source.plugin, producerVersion: source.version })),
+    edges: (operation.edges ?? []).map(edge => ({ ...edge, evidence: wireEvidence(edge.evidence), producer: source.plugin, producerVersion: source.version })),
+    edgeRemovals: (operation.edgeRemovals ?? []).map(edge => ({ ...edge, evidence: wireEvidence(edge.evidence), producer: source.plugin })),
+    // 0039 items 25-26: a reconciliation retracts only its own statements, existence included. The body names no
+    // selected fields, so the writer retires what this source alone stated while the key stays identity.
+    removals: (operation.removals ?? []).map(ref => ({ ...ref, evidence: wireEvidence(ref.evidence), producer: source.plugin })),
+  };
+}
+
 export async function applyPluginFacts(tx: OuterTransaction, contract: GraphContract, facts: Parameters<typeof publishGraphDrafts>[2], context = 1, metadata?: Parameters<typeof publishGraphDrafts>[4]): Promise<number> {
   return await publishGraphDrafts(tx, contract, facts, context, metadata);
 }

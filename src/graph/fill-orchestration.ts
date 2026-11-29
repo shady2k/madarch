@@ -372,6 +372,135 @@ export async function recordConfirmedRootsIn(tx:SqlExecutor,options:{readonly un
  if(current===undefined||Number(current.values['generation'])!==options.generation||current.values['replacement_generation']!=null)throw new Error(`${import.meta.path}: the barrier ${options.unitId} generation ${options.generation} is no longer the one in force`);
  await write(tx,'system.unit',uid,{confirmed_roots:JSON.stringify([...options.roots].sort((left,right)=>byCodePoint(left.unitId,right.unitId)).map(root=>({unitId:root.unitId,generation:root.generation})))});
 }
+/** One atomic group a unit's winning completion confirmed as deferred, as that completion recorded it. */
+export interface ConfirmedDeferred{readonly operationKey:string;readonly groupKey:string}
+/** The deferred groups one unit generation confirmed, read inside a caller's own transaction, or none. */
+export async function readConfirmedDeferredIn(tx:SqlExecutor,unitId:string,generation:number):Promise<readonly ConfirmedDeferred[]>{
+ const uid=await readUnitGraphUidIn(tx,unitId,generation); if(uid===undefined)return [];
+ const row=(await readKindAssertions(tx,'vertex','system.unit',['confirmed_deferred'],[uid]))[0];
+ return confirmedDeferredOf(row?.values['confirmed_deferred']);
+}
+/** One deferred group a finalizing barrier still has to replay: the generation that confirmed it, its receipt and the group. */
+export interface OpenDeferredGroup extends ConfirmedDeferred{readonly unitId:string;readonly generation:number}
+/**
+ * The deferred groups still OPEN for a finalizing barrier: every group a root generation the barrier waits for — or a
+ * generation a SEALED join chain reaches from one — confirmed in its own clean completion, that no
+ * `replay/<receipt>/<group>` receipt under the barrier has replayed yet. A closed group is the replay's own record, so
+ * a barrier that already finished a group never meets it again.
+ *
+ * The reads are batched, and none of them is a graph walk: one read per split depth for the join links of a level, one
+ * batched read of the reached generations' confirmed sets, and one receipt read per generation (its own operations,
+ * and the barrier's replays once). A generation with a hundred deferred groups costs the same reads as one with a
+ * single group. The answer is in code-point order — unit, then receipt, then group.
+ */
+export async function readOpenDeferredIn(tx:SqlExecutor,options:{readonly runId:string;readonly unitId:string;readonly generation:number;readonly roots:readonly ConfirmedRoot[]}):Promise<readonly OpenDeferredGroup[]>{
+ return await withSpan('graph.deferred.open',{'madarch.deferred.roots':options.roots.length},async()=>{
+  const reached=new Map<string,{uid:string;unitId:string;generation:number}>();
+  let frontier:{id:number;uid:string;unitId:string;generation:number}[]=[];
+  // The roots the barrier waits for, matched in ONE read of the unit records this store holds — never a lookup and a
+  // record read per root (ALX-2107). The records carry the node id and uid the walk needs, and the reader matches them
+  // against the plan's own (name, generation) pairs and nothing else.
+  const roots=[...options.roots].sort((left,right)=>byCodePoint(left.unitId,right.unitId)||left.generation-right.generation);
+  if(roots.length===0)return [];
+  const wanted=new Set(roots.map(root=>`${root.unitId}\u0000${root.generation}`));
+  for(const row of await readKindAssertions(tx,'vertex','system.unit',['unit_name','generation'])){
+   const unitId=String(row.values['unit_name']??''),generation=Number(row.values['generation']);
+   if(!wanted.has(`${unitId}\u0000${generation}`))continue;
+   reached.set(row.uid,{uid:row.uid,unitId,generation});
+   frontier.push({id:Number(row.id),uid:row.uid,unitId,generation});
+  }
+  if(reached.size===0)return [];
+  // The split descendants, one level per batched read: a `system.unit-parent` edge is child -> parent, and only a link
+  // the join sealed at a moment carries the child into what this barrier covers. The walk stops when a level reaches
+  // nothing it has not reached, so a link that points back changes no answer.
+  for(;;){
+   const links=await edgeRowsIn(tx,'system.unit-parent','to',frontier.map(one=>one.id));
+   if(links.length===0)break;
+   const sealed=new Set((await readRecordsIn(tx,'edge','system.unit-parent',['sealed_at'],links.map(link=>link.id))).filter(link=>link.values['sealed_at']!==undefined).map(link=>String(link.id)));
+   const childIds=[...new Set(links.filter(link=>sealed.has(String(link.id))).map(link=>link.from))].filter(id=>!frontier.some(one=>one.id===id));
+   if(childIds.length===0)break;
+   const uids=new Map((await tx.query<{id:string;uid:string}>('SELECT id::text AS id,uid::text AS uid FROM node WHERE id=ANY($1::bigint[])',[childIds])).rows.map(row=>[Number(row.id),row.uid]));
+   const held=await readRecordsIn(tx,'vertex','system.unit',['unit_name','generation'],childIds);
+   frontier=[];
+   for(const row of held){
+    const unitId=String(row.values['unit_name']??''),generation=Number(row.values['generation']),uid=uids.get(Number(row.id));
+    if(uid===undefined||unitId.length===0||!Number.isFinite(generation)||reached.has(uid))continue;
+    reached.set(uid,{uid,unitId,generation});
+    frontier.push({id:Number(row.id),uid,unitId,generation});
+   }
+  }
+  if(reached.size===0)return [];
+  // Only this run's own generations answer: a published unit of ANOTHER run that happens to hold the same name is no
+  // work of this barrier (the same rule its readiness follows). One edge read over the reached units decides it.
+  const runUid=await readRunGraphUidIn(tx,options.runId);
+  if(runUid===undefined)return [];
+  const runNode=await read(tx,'system.run',runUid);
+  if(runNode===undefined)return [];
+  const nodes=new Map((await tx.query<{id:string;uid:string}>('SELECT id::text AS id,uid::text AS uid FROM node WHERE uid=ANY($1::uuid[])',[[...reached.keys()]])).rows.map(row=>[Number(row.id),row.uid]));
+  const owned=new Set((await edgeRowsIn(tx,'system.unit-run','from',[...nodes.keys()])).filter(link=>link.to===Number(runNode.id)).map(link=>nodes.get(link.from)));
+  const units=[...reached.values()].filter(one=>owned.has(one.uid)).sort((left,right)=>byCodePoint(left.unitId,right.unitId)||left.generation-right.generation);
+  if(units.length===0)return [];
+  const confirmed=await readKindAssertions(tx,'vertex','system.unit',['confirmed_deferred'],units.map(one=>one.uid));
+  const sets=new Map(confirmed.map(row=>[String(row.uid),confirmedDeferredOf(row.values['confirmed_deferred'])]));
+  // The replays the barrier holds: each names the original receipt and the group it closed.
+  const barrierUid=await readUnitGraphUidIn(tx,options.unitId,options.generation);
+  const replayed=new Set<string>();
+  if(barrierUid!==undefined)for(const receipt of await related(tx,'system.operation','system.operation-unit',barrierUid,['key'])){
+   const key=String(receipt.values['key']??'');
+   if(!key.startsWith('replay/'))continue;
+   const cut=key.indexOf('/','replay/'.length);
+   if(cut<0)continue;
+   replayed.add(`${key.slice('replay/'.length,cut)}\u0000${key.slice(cut+1)}`);
+  }
+  // Every reached generation's receipts in ONE read of their links and their keys, never one read per unit: a
+  // generation with a hundred deferred groups costs the same as one with a single group (ALX-2107).
+  const nodeIdOf=new Map([...nodes].map(([id,uid])=>[uid,id]));
+  const unitNodes=units.map(unit=>[unit.uid,nodeIdOf.get(unit.uid)!] as const);
+  const links=await edgeRowsIn(tx,'system.operation-unit','to',unitNodes.map(([,id])=>id));
+  const receipts=links.length===0?[]:await readRecordsIn(tx,'vertex','system.operation',['key'],[...new Set(links.map(link=>Number(link.from)))]);
+  const keyOf=new Map(receipts.map(receipt=>[Number(receipt.id),{key:String(receipt.values['key']??''),uid:receipt.uid}]));
+  const receiptsOfUnit=new Map<number,Map<string,string>>();
+  for(const link of links){
+   const receipt=keyOf.get(Number(link.from));
+   if(receipt===undefined)continue;
+   const held=receiptsOfUnit.get(Number(link.to))??new Map<string,string>();
+   held.set(receipt.key,receipt.uid);
+   receiptsOfUnit.set(Number(link.to),held);
+  }
+  const cut=options.unitId.indexOf('/');
+  const stage=cut>0?options.unitId.slice(0,cut):undefined;
+  const open:OpenDeferredGroup[]=[];
+  for(const unit of units){
+   const refs=sets.get(unit.uid)??[];
+   if(refs.length===0)continue;
+   const unitReceipts=receiptsOfUnit.get(nodeIdOf.get(unit.uid)!)??new Map<string,string>();
+   for(const ref of refs){
+    const receiptUid=unitReceipts.get(ref.operationKey);
+    if(receiptUid===undefined)continue;
+    if(replayed.has(`${receiptUid}\u0000${ref.groupKey}`))continue;
+    // The reference a replay seam takes is the STAGE's own vocabulary: the barrier prepends the stage when it resolves
+    // the original generation, so a reader that hands over `plugin-turns/disk:code.repository` sends it to a unit that
+    // does not exist (ALX-2107).
+    const unitId=stage!==undefined&&unit.unitId.startsWith(`${stage}/`)?unit.unitId.slice(stage.length+1):unit.unitId;
+    open.push({unitId,generation:unit.generation,operationKey:ref.operationKey,groupKey:ref.groupKey});
+   }
+  }
+  return open.sort((left,right)=>byCodePoint(left.unitId,right.unitId)||left.generation-right.generation||byCodePoint(left.operationKey,right.operationKey)||byCodePoint(left.groupKey,right.groupKey));
+ });
+}
+/** The same answer, read from a snapshot of the store: what a barrier that writes nothing asks for. */
+export async function readOpenDeferred(database:FillStateSnapshotDatabase,options:{readonly runId:string;readonly unitId:string;readonly generation:number;readonly roots:readonly ConfirmedRoot[]}):Promise<readonly OpenDeferredGroup[]>{return snapshotTransaction(database,async tx=>await readOpenDeferredIn(tx,options));}
+/** The canonical form of a confirmed set: code-point order by receipt, then group. */
+function confirmedDeferredOf(value:unknown):readonly ConfirmedDeferred[]{
+ const held:unknown[]=typeof value==='string'?(()=>{try{const parsed:unknown=JSON.parse(value);return Array.isArray(parsed)?parsed:[];}catch{return [];}})():[];
+ const groups:ConfirmedDeferred[]=[];
+ for(const entry of held){
+  const one=entry as {operationKey?:unknown;groupKey?:unknown};
+  if(typeof one?.operationKey!=='string'||typeof one.groupKey!=='string')return [];
+  groups.push({operationKey:one.operationKey,groupKey:one.groupKey});
+ }
+ return [...groups].sort((left,right)=>byCodePoint(left.operationKey,right.operationKey)||byCodePoint(left.groupKey,right.groupKey));
+}
 /** The root generations one barrier generation confirmed, or none where it recorded no such set. */
 export async function readConfirmedRoots(database:FillStateSnapshotDatabase,unitId:string,generation:number):Promise<readonly ConfirmedRoot[]>{return snapshotTransaction(database,async tx=>{
  const uid=await readUnitGraphUidIn(tx,unitId,generation); if(uid===undefined)return [];

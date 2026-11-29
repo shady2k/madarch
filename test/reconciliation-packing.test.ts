@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { reconciliationBatches, type ContractDeclaration, type EntityRef, type ReconciliationWrite } from '../src/plugin-sdk.js';
+import { reconciliationBatches, reconciliationGroupBatches, type ContractDeclaration, type EntityRef, type ReconciliationGroup, type ReconciliationWrite } from '../src/plugin-sdk.js';
 
 const unit = { unitId: 'scan-7', kind: 'scan', key: { id: 'source' } };
 const vertex = (id: string): EntityRef => ({ kind: 'item', key: { id } });
@@ -159,3 +159,35 @@ test('ordering 5000 retirements indexes children instead of canonicalizing every
   expect(result[0]!.removals!.at(-1)).toEqual(parent);
   expect(canonicalKeyReads).toBeLessThan(500_000);
 }, 120_000);
+
+/**
+ * The final variant is measured as it is SENT (ALX-2107): each group's canonical key, its body and the revision terms
+ * the read that decided it recorded, inside the request that carries them. The terms are half the wire and arrive
+ * after the group is formed, so a packer that measured only the body let an oversized request through.
+ */
+const precondition = (id: string) => ({ subject: { sort: 'vertex' as const, kind: 'item', key: { id } }, recordedSequence: '1' });
+const decided = (group: ReconciliationGroup) => {
+  const removals = (group.operation.removals ?? []) as readonly { readonly key: Record<string, string | number | boolean> }[];
+  const preconditions = removals.flatMap(removal => [precondition(String(removal.key['id']))]);
+  // The host records each group under a digest of its body and terms, never under the identity itself.
+  const key = `group-${createHash('sha256').update(JSON.stringify({ operation: group.operation, preconditions })).digest('hex')}`;
+  return { key, operation: group.operation, ...(preconditions.length === 0 ? {} : { preconditions }) };
+};
+const decide = (group: ReconciliationGroup) => decided(group);
+
+test('a group whose terms push its own request past the wire limit is refused, never sent', () => {
+  // 275 KiB of key in the body and the same subject in its terms: 550 KiB on the wire, though each half alone fits.
+  const id = 'x'.repeat(275 * 1024);
+  const writes: ReconciliationWrite[] = [{ operation: 'remove', vertex: vertex(id) }];
+  expect(() => [...reconciliationGroupBatches(writes, contract(), unit, (group) => ({ key: `group-${createHash('sha256').update(JSON.stringify(group.operation)).digest('hex')}`, operation: group.operation, preconditions: [precondition(id)] }))]).toThrow(/is one indivisible group of \d+ serialized bytes and 1 facts; with its request it exceeds the 512 KB wire limit/u);
+});
+
+test('groups are packed on the whole request, terms included, and split when they no longer fit', () => {
+  const wide = (name: string): ReconciliationWrite => ({ operation: 'remove', vertex: { kind: 'item', key: { id: `${name}-${'y'.repeat(200 * 1024)}` } } });
+  const writes = [wide('a'), wide('b')];
+  const result = [...reconciliationGroupBatches(writes, contract(), unit, decide)];
+  // Each group is about 400 KiB with its terms: one request holds neither pair, and neither group is ever split.
+  expect(result).toHaveLength(2);
+  expect(result.map(batch => batch.length)).toEqual([1, 1]);
+  for (const batch of result) expect(Buffer.byteLength(JSON.stringify(batch))).toBeLessThan(420 * 1024);
+});

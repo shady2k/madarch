@@ -13,12 +13,16 @@ import { createTestDatabaseOwner, type TestDatabaseOwner } from './test-database
 import { fixtureOperations, type FixtureProducer } from './fill-operation-fixture.js';
 import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
 import { prepareQueueSchema } from '../src/adapters/schemas/queue.js';
-import { EMPTY_CONTRACT } from '../src/graph/contract.js';
+import { EMPTY_CONTRACT, generatedTableName, type GraphContract } from '../src/graph/contract.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
 import { createOperationHost, operationReceipt, resolveOperationScope } from '../src/graph/operation-host.js';
 import { bindWriteCapability, publishGraphDrafts } from '../src/graph/write.js';
+import { bindTestWriteCapability } from './write-capability-fixture.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
 import { readUnit } from '../src/graph/fill-state.js';
+import { readOpenDeferredIn } from '../src/graph/fill-orchestration.js';
+import { readKindAssertions } from '../src/graph/records.js';
+import { recordedOperationDrafts } from '../src/graph/graph-writes.js';
 import type { UnitPlanRecord } from '../src/graph/fill-orchestration.js';
 import type { ClaimedJob, QueueService } from '../src/fill/queue.js';
 import type { DeferredOperationRef } from '../src/fill/stage.js';
@@ -40,6 +44,7 @@ const PRODUCER: FixtureProducer = { sourceName: 'fixture-a', permissions: [{ kin
  * receipt records. Its `producer` is the original source's uid, so a replay that writes it under any other
  * capability is refused by the writer itself.
  */
+const SOURCE = { plugin: 'fixture-a', version: 'fixture-v1', support: { 'system.unit': ['scope'] } };
 const group = (key: string, world: ReplayWorld, unitUid = world.originalUid) => ({
   key,
   operation: { vertices: [{ kind: 'system.unit', uid: unitUid, key: {}, values: { scope: `deferred-group/${key}` }, producer: world.capability.sourceUid, producerVersion: 'fixture-v1' }], removals: [] },
@@ -61,14 +66,16 @@ interface ReplayWorld {
 }
 
 /** The real store, queue and operation host: one published-or-not original unit, and the barrier's own unit. */
-async function world(options: { readonly run?: string } = {}): Promise<ReplayWorld> {
-  const owner = await createTestDatabaseOwner();
+async function world(options: { readonly run?: string; readonly contract?: GraphContract; readonly producer?: FixtureProducer; readonly declared?: GraphContract } = {}): Promise<ReplayWorld> {
+  const declared = options.declared ?? CONTRACT;
+  const producer = options.producer ?? PRODUCER;
+  const owner = await createTestDatabaseOwner(options.contract === undefined ? {} : { graphContract: options.contract });
   const queue = await createPgBossQueue({ owner, supervise: false });
   await prepareQueueSchema(owner, { declarations: [declaration] });
   await queue.declare(declaration);
   await queue.enqueue({ queue: declaration.name, data: { unitId: BARRIER_UNIT, generation: 1 } });
   const [job] = await queue.claim({ queue: declaration.name });
-  const installed = await owner.transaction('write', async (tx) => await startupBinding(tx, CONTRACT, PRODUCER.sourceName, PRODUCER.permissions));
+  const installed = await owner.transaction('write', async (tx) => await startupBinding(tx, declared, producer.sourceName, producer.permissions));
   const barrier = await owner.transaction('write', async (tx) => {
     const { binding } = await startupBinding(tx, installed.contract, 'scheduler-fixture');
     return await resolveOperationScope(tx, installed.contract, binding, { runId: RUN, unitId: BARRIER_UNIT, generation: 1 });
@@ -88,10 +95,14 @@ async function world(options: { readonly run?: string } = {}): Promise<ReplayWor
   };
 }
 
+/** The groups each unit's attempt answered `deferred`: what its completion confirms, once it succeeds cleanly. */
+const confirmedByUnit = new Map<string, readonly { readonly operationKey: string; readonly groupKey: string }[]>();
+
 /** Records one operation receipt under the original unit, answering each group with the status the caller names. */
 async function record(world: ReplayWorld, groups: readonly { readonly key: string; readonly status: string }[], key = 'batch', unitUid = world.originalUid): Promise<void> {
   const host = createOperationHost({ owner: world.owner, queue: world.queue, job: world.job, contract: world.contract, capability: world.capability, runUid: world.runUid, unitUid });
-  await host.execute({ key, request: { unitId: ROOT, key, reconciliation: 'final', groups: groups.map((one) => group(one.key, world, unitUid)) } }, async () => ({ groups }));
+  await host.execute({ key, request: { unitId: ROOT, key, reconciliation: 'final', groups: groups.map((one) => group(one.key, world, unitUid)), source: SOURCE } }, async () => ({ groups }));
+  confirmedByUnit.set(unitUid, groups.filter((one) => one.status === 'deferred').map((one) => ({ operationKey: key, groupKey: one.key })));
 }
 
 /**
@@ -100,6 +111,9 @@ async function record(world: ReplayWorld, groups: readonly { readonly key: strin
  * partial answer that holds facts, or a complete answer that carries problems.
  */
 async function publishUnit(world: ReplayWorld, uid: string, completion: { readonly state?: string; readonly outcome?: string; readonly end?: string; readonly problems?: number } = {}): Promise<void> {
+  // Only a clean, complete answer confirms what its attempt deferred: a partial answer or one with problems confirms
+  // nothing, exactly as the host records it (ALX-2101, PR B).
+  const confirmed = (completion.end ?? 'complete') === 'complete' && (completion.problems ?? 0) === 0 ? confirmedByUnit.get(uid) ?? [] : [];
   await world.owner.transaction('write', async (tx) => {
     const { binding } = await startupBinding(tx, world.contract, 'fixture-store', [{ kind: 'system.unit', properties: ['*'], assert: true, retractOwn: true }]);
     bindWriteCapability(tx, binding);
@@ -108,6 +122,7 @@ async function publishUnit(world: ReplayWorld, uid: string, completion: { readon
         state: completion.state ?? 'published', outcome: completion.outcome ?? 'completed',
         ...(completion.end === undefined ? {} : { end_state: completion.end }),
         ...(completion.problems === undefined ? {} : { problems: completion.problems }),
+        ...(confirmed.length === 0 ? {} : { confirmed_deferred: JSON.stringify(confirmed) }),
       }, producer: binding.sourceUid, producerVersion: 'fixture-v1' }],
       removals: [],
     });
@@ -157,8 +172,8 @@ async function graphOperations(world: ReplayWorld): Promise<{ readonly operation
 }
 
 /** The replay the fixture wires, over the real host: the roots, and the producers it declares. */
-function replayOperations(world: ReplayWorld, roots: readonly string[], producers: Readonly<Record<string, FixtureProducer>> = { [ROOT]: PRODUCER }) {
-  return fixtureOperations(world.owner, { roots, producers });
+function replayOperations(world: ReplayWorld, roots: readonly string[], producers: Readonly<Record<string, FixtureProducer>> = { [ROOT]: PRODUCER }, declared: GraphContract = CONTRACT) {
+  return fixtureOperations(world.owner, { roots, producers }, declared);
 }
 
 /** The barrier's own plan record, as its stored scope names the roots it waits for. */
@@ -169,9 +184,9 @@ function barrierPlan(roots: readonly string[]): UnitPlanRecord {
   } as unknown as UnitPlanRecord;
 }
 
-async function replay(world: ReplayWorld, ref: DeferredOperationRef, options: { readonly roots?: readonly string[]; readonly producers?: Readonly<Record<string, FixtureProducer>>; readonly job?: ClaimedJob } = {}) {
+async function replay(world: ReplayWorld, ref: DeferredOperationRef, options: { readonly roots?: readonly string[]; readonly producers?: Readonly<Record<string, FixtureProducer>>; readonly job?: ClaimedJob; readonly declared?: GraphContract } = {}) {
   const roots = options.roots ?? [ROOT];
-  const operations = replayOperations(world, roots, options.producers);
+  const operations = replayOperations(world, roots, options.producers, options.declared);
   const unit = (await readUnit(world.owner, BARRIER_UNIT))!;
   return await operations.replayDeferredOperation!({ unit, plan: barrierPlan(roots), job: options.job ?? world.job, queue: world.queue }, ref);
 }
@@ -185,18 +200,19 @@ test('a deferred group replays under its own producer, once, and answers its own
     await publishUnit(opened, opened.originalUid);
     const first = await replay(opened, REF);
     expect(first.status).toBe('applied');
-    expect(first.written).toBeGreaterThan(0);
+    const written = first.status === 'blocked' ? 0 : first.written;
+    expect(written).toBeGreaterThan(0);
     // The assertion stands under the ORIGINAL producer, never under the barrier's unit or its source.
     expect(await scopeWrites(opened, opened.originalUid)).toEqual([opened.capability.sourceUid]);
     // The new receipt names the original receipt's uid and the group, and its unit link is the active barrier's.
     const originalReceipt = (await opened.owner.transaction('snapshot', (tx) => operationReceipt(tx, opened.contract, opened.originalUid, 'batch')))!;
     const replayReceipt = await opened.owner.transaction('snapshot', (tx) => operationReceipt(tx, opened.contract, opened.unitUid, `replay/${originalReceipt.uid}/g1`));
-    expect(JSON.parse(replayReceipt!.result!)).toEqual({ status: 'applied', written: first.written });
+    expect(JSON.parse(replayReceipt!.result!)).toEqual({ status: 'applied', written });
     // A second replay after the first answers the standing receipt and writes nothing again — no fact, no
     // operation, and no author edge.
     const before = await graphOperations(opened);
     const second = await replay(opened, REF);
-    expect(second).toEqual({ status: 'existing', written: first.written });
+    expect(second).toEqual({ status: 'existing', written });
     expect(await scopeWrites(opened, opened.originalUid)).toHaveLength(1);
     expect(await graphOperations(opened)).toEqual(before);
   } finally {
@@ -243,6 +259,24 @@ test('refuses a receipt of another run, a generation that never published, and a
   }
 }, 60_000);
 
+test('refuses a receipt a later successful attempt of the same generation never confirmed', async () => {
+  const opened = await world();
+  try {
+    // The attempt records a deferred group, then loses its lease: its receipt stands, and the generation later
+    // publishes cleanly from a SECOND attempt that deferred nothing. The old receipt is not made valid by that
+    // publication — the winning completion confirms only what its own attempt answered (ALX-2101, PR B).
+    await record(opened, [{ key: 'g1', status: 'deferred' }]);
+    confirmedByUnit.set(opened.originalUid, []);
+    await publishUnit(opened, opened.originalUid);
+    const before = await graphOperations(opened);
+    await expect(replay(opened, REF)).rejects.toThrow(/was not confirmed by the completion/u);
+    expect(await graphOperations(opened)).toEqual(before);
+    expect(await scopeWrites(opened, opened.originalUid)).toEqual([]);
+  } finally {
+    await opened.close();
+  }
+}, 30_000);
+
 test('refuses a partial answer that published facts, and a complete one that carries problems', async () => {
   const partial = await world();
   try {
@@ -274,9 +308,10 @@ test('writes only what the original producer was granted, and refuses a body tha
     const host = createOperationHost({ owner: opened.owner, queue: opened.queue, job: opened.job, contract: opened.contract, capability: opened.capability, runUid: opened.runUid, unitUid: opened.originalUid });
     await host.execute({ key: 'batch', request: { unitId: ROOT, key: 'batch', reconciliation: 'final', groups: [{
       key: 'g1',
-      operation: { vertices: [{ kind: 'system.unit', uid: opened.originalUid, key: {}, values: { inputs_digest: 'widened' }, producer: opened.capability.sourceUid, producerVersion: 'fixture-v1' }], removals: [] },
+      operation: { vertices: [{ kind: 'system.unit', uid: opened.originalUid, key: {}, values: { inputs_digest: 'widened' } }], removals: [] },
       preconditions: [],
-    }] } }, async () => ({ groups: [{ key: 'g1', status: 'deferred' }] }));
+    }], source: { plugin: 'fixture-a', version: 'fixture-v1', support: { 'system.unit': ['inputs_digest'] } } } }, async () => ({ groups: [{ key: 'g1', status: 'deferred' }] }));
+    confirmedByUnit.set(opened.originalUid, [{ operationKey: 'batch', groupKey: 'g1' }]);
     await publishUnit(opened, opened.originalUid);
     // The barrier is the unit asking, and it holds no grant of its own: the group writes under the original producer's
     // declaration, so the writer refuses the wider statement instead of lending the barrier any authority.
@@ -295,9 +330,10 @@ test("refuses a recorded body that reaches for the host's own bookkeeping proper
     const host = createOperationHost({ owner: opened.owner, queue: opened.queue, job: opened.job, contract: opened.contract, capability: opened.capability, runUid: opened.runUid, unitUid: opened.originalUid });
     await host.execute({ key: 'batch', request: { unitId: ROOT, key: 'batch', reconciliation: 'final', groups: [{
       key: 'g1',
-      operation: { vertices: [{ kind: 'system.unit', uid: opened.originalUid, key: {}, values: { committed_operations: 99 }, producer: opened.capability.sourceUid, producerVersion: 'fixture-v1' }], removals: [] },
+      operation: { vertices: [{ kind: 'system.unit', uid: opened.originalUid, key: {}, values: { committed_operations: 99 } }], removals: [] },
       preconditions: [],
-    }] } }, async () => ({ groups: [{ key: 'g1', status: 'deferred' }] }));
+    }], source: { plugin: 'fixture-a', version: 'fixture-v1', support: { 'system.unit': ['committed_operations'] } } } }, async () => ({ groups: [{ key: 'g1', status: 'deferred' }] }));
+    confirmedByUnit.set(opened.originalUid, [{ operationKey: 'batch', groupKey: 'g1' }]);
     await publishUnit(opened, opened.originalUid);
     await expect(replay(opened, REF)).rejects.toThrow(/FORBIDDEN_SOURCE: system\.unit\.committed_operations/u);
     expect(await scopeWrites(opened, opened.originalUid)).toEqual([]);
@@ -359,7 +395,10 @@ test('accepts a published leaf of a sealed nested split, and refuses an unsealed
     await record(nested, [{ key: 'g1', status: 'deferred' }], 'batch', leaf.uid);
     await publishUnit(nested, leaf.uid);
     await publishUnit(nested, parent.uid);
-    const applied = await replay(nested, { ...REF, unitId: LEAF }, { producers: { [LEAF]: PRODUCER } });
+    // The reader's own answer names the SEALED LEAF in the stage's vocabulary, and the replay seam takes it directly.
+    const open = await openDeferred(nested, { runId: RUN, unitId: `${BARRIER_UNIT}`, generation: 1, roots: [{ unitId: `plugin-turns/${ROOT}`, generation: 1 }] });
+    expect(open).toEqual([{ unitId: LEAF, generation: 1, operationKey: 'batch', groupKey: 'g1' }]);
+    const applied = await replay(nested, { ...REF, unitId: open[0]!.unitId, generation: open[0]!.generation }, { producers: { [LEAF]: PRODUCER } });
     expect(applied.status).toBe('applied');
   } finally {
     await nested.close();
@@ -378,5 +417,233 @@ test('accepts a published leaf of a sealed nested split, and refuses an unsealed
     await expect(replay(unsealed, { ...REF, unitId: LEAF }, { producers: { [LEAF]: PRODUCER } })).rejects.toThrow(/is no sealed descendant of a root the barrier waits for/u);
   } finally {
     await unsealed.close();
+  }
+}, 60_000);
+
+/** The barrier's open deferred groups, read in a snapshot transaction of the store. */
+async function openDeferred(world: ReplayWorld, options: { readonly runId: string; readonly unitId: string; readonly generation: number; readonly roots: readonly { readonly unitId: string; readonly generation: number }[] }) {
+  return await world.owner.transaction('snapshot', async (tx) => await readOpenDeferredIn(tx, options));
+}
+
+/** Whether the graph still holds an active vertex of this kind under this key value. */
+async function activeVertex(world: ReplayWorld, kind: string, field: string, value: string): Promise<boolean> {
+  return (await world.owner.run((tx) => tx.query<{ active: boolean }>(`SELECT graph_vertex_active(n.id,$1::text,1) AS active
+    FROM node n JOIN entity k ON k.id=n.entity_id WHERE k.name=$1 AND n.key->>$2::text=$3::text`, [kind, field, value]))).rows[0]?.active ?? false;
+}
+
+/**
+ * The real `on-parent-delete: restrict` shape: a repository whose file is a `restrict` child, the file stated by
+ * another source (a person's own stream), and a deferred group that asks to retire the repository. The replay cannot
+ * withdraw the child, so it answers `blocked` with the typed blocker and writes nothing — never a refusal read back
+ * from an error text, and never a retry in a loop.
+ */
+const RETIRED = 'fixture.repo';
+const CHILD = 'fixture.file';
+const RESTRICT_EDGE = 'fixture.file-repository';
+const restrictedContract: GraphContract = {
+  vertex: [
+    { name: RETIRED, table: generatedTableName(RETIRED, 'vertex'), key: ['name'], fields: [{ name: 'name', type: 'text' }], capability: 'fixture' },
+    { name: CHILD, table: generatedTableName(CHILD, 'vertex'), key: ['path'], keyEdges: [{ role: 'repository', edge: RESTRICT_EDGE, direction: 'from', onDelete: 'restrict' }], fields: [{ name: 'path', type: 'text' }], capability: 'fixture' },
+  ],
+  edge: [{ name: RESTRICT_EDGE, table: generatedTableName(RESTRICT_EDGE, 'edge'), from: [CHILD], to: [RETIRED], repeats: false, cardinality: { from: 'many', to: 'one' }, labels: { en: { out: 'in repository', in: 'holds' }, ru: { out: 'в репозитории', in: 'держит' } }, fields: [], capability: 'fixture' }],
+  dictionary: [],
+};
+const RESTRICT_CONTRACT = withAssertionContract(restrictedContract);
+const REPO_REF = { kind: RETIRED, key: { name: 'example' } };
+const FILE_REF = { kind: CHILD, key: { path: 'src/main.ts' }, keyEdges: { repository: REPO_REF } };
+const HUMAN_SOURCE = '019a0000-0000-7000-8000-0000000000aa';
+/** The producer may retire its own repository — the writer is never the thing that stops this replay. */
+const RESTRICT_PRODUCER: FixtureProducer = { sourceName: 'fixture-a', permissions: [
+  { kind: 'system.unit', properties: ['$exists', 'scope'], assert: true, retractOwn: true },
+  { kind: RETIRED, properties: ['$exists'], assert: true, retractOwn: true },
+] };
+
+test('answers blocked, writing nothing, where a restrict child another source states still holds the retirement', async () => {
+  const opened = await world({ contract: restrictedContract, declared: RESTRICT_CONTRACT, producer: RESTRICT_PRODUCER });
+  try {
+    // The producer's declaration is installed once before the case counts rows, so the replay's own resolution meets
+    // a remembered installation and writes no operation of the fixture's.
+    await opened.owner.transaction('write', async (tx) => await startupBinding(tx, RESTRICT_CONTRACT, RESTRICT_PRODUCER.sourceName, RESTRICT_PRODUCER.permissions));
+    // The repository and the file belong to a person, not to the producer whose group is replayed.
+    await opened.owner.transaction('write', async (tx) => {
+      await bindTestWriteCapability(tx, RESTRICT_CONTRACT, HUMAN_SOURCE);
+      await publishGraphDrafts(tx, RESTRICT_CONTRACT, {
+        vertices: [{ ...REPO_REF, producer: 'human', producerVersion: '1' }, { ...FILE_REF, producer: 'human', producerVersion: '1' }],
+        edges: [{ kind: RESTRICT_EDGE, from: FILE_REF, to: REPO_REF, producer: 'human', producerVersion: '1' }],
+        removals: [],
+      });
+    });
+    // The original producer's receipt records the group its final pass left deferred: one retirement of the repository.
+    const host = createOperationHost({ owner: opened.owner, queue: opened.queue, job: opened.job, contract: opened.contract, capability: opened.capability, runUid: opened.runUid, unitUid: opened.originalUid });
+    await host.execute({ key: 'batch', request: { unitId: ROOT, key: 'batch', reconciliation: 'final', groups: [{
+      key: 'g1',
+      operation: { vertices: [], removals: [{ ...REPO_REF }] },
+      preconditions: [],
+    }], source: SOURCE } }, async () => ({ groups: [{ key: 'g1', status: 'deferred' }] }));
+    confirmedByUnit.set(opened.originalUid, [{ operationKey: 'batch', groupKey: 'g1' }]);
+    await publishUnit(opened, opened.originalUid);
+    /** The replay receipts the barrier holds: one per group it actually replayed, and none for a blocked answer. */
+    const replayReceipts = async (): Promise<number> => {
+      const uids = (await opened.owner.run((tx) => tx.query<{ uid: string }>(`SELECT n.uid::text AS uid FROM node n JOIN entity k ON k.id=n.entity_id
+        WHERE k.name='system.operation' AND EXISTS(SELECT 1 FROM edge e JOIN entity ek ON ek.id=e.entity_id
+          WHERE ek.name='system.operation-unit' AND e.from_node=n.id AND e.to_node=(SELECT id FROM node WHERE uid=$1::uuid))`, [opened.unitUid]))).rows.map((row) => row.uid);
+      const receipts = await opened.owner.transaction('snapshot', async (tx) => await readKindAssertions(tx, 'vertex', 'system.operation', ['key'], { subjectUids: uids }));
+      return receipts.filter((row) => String(row.values['key'] ?? '').startsWith('replay/')).length;
+    };
+    const before = Number(await replayReceipts());
+    // Nothing at all is written: no replay receipt, and no operation or author edge of the resolution's own.
+    const rows = await graphOperations(opened);
+    const answer = await replay(opened, REF, { declared: RESTRICT_CONTRACT, producers: { [ROOT]: RESTRICT_PRODUCER } });
+    expect(answer.status).toBe('blocked');
+    expect(answer.status === 'blocked' ? answer.blockers : []).toEqual([{ subject: { kind: RETIRED, key: { name: 'example' } }, role: 'repository', edge: RESTRICT_EDGE, child: CHILD, reason: 'restrict' }]);
+    // A blocked answer is no write at all: no replay receipt of its own, and the person's rows stand as they were.
+    expect(Number(await replayReceipts())).toBe(before);
+    expect(await graphOperations(opened)).toEqual(rows);
+    expect(await activeVertex(opened, RETIRED, 'name', 'example')).toBe(true);
+    expect(await activeVertex(opened, CHILD, 'path', 'src/main.ts')).toBe(true);
+  } finally {
+    await opened.close();
+  }
+}, 60_000);
+
+test('the open deferred reader answers confirmed, not-yet-replayed groups in code-point order', async () => {
+  const opened = await world();
+  try {
+    // One receipt deferred two groups and applied a third: only what a barrier must still finish is open.
+    await record(opened, [{ key: 'g2', status: 'deferred' }, { key: 'g1', status: 'deferred' }, { key: 'g3', status: 'applied' }]);
+    await publishUnit(opened, opened.originalUid);
+    const options = { runId: RUN, unitId: BARRIER_UNIT, generation: 1, roots: [{ unitId: `plugin-turns/${ROOT}`, generation: 1 }] };
+    expect(await openDeferred(opened, options)).toEqual([
+      { unitId: ROOT, generation: 1, operationKey: 'batch', groupKey: 'g1' },
+      { unitId: ROOT, generation: 1, operationKey: 'batch', groupKey: 'g2' },
+    ]);
+    // The reader's own answer is what a production barrier hands the replay seam, unchanged: a root's reference is
+    // already in the stage's vocabulary, so the group resolves and applies (ALX-2107).
+    const first = (await openDeferred(opened, options))[0]!;
+    expect((await replay(opened, { unitId: first.unitId, generation: first.generation, operationKey: first.operationKey, groupKey: first.groupKey })).status).toBe('applied');
+    // The replay closes the group it wrote: it is no longer open, and its sibling still waits.
+    expect(await openDeferred(opened, options)).toEqual([
+      { unitId: ROOT, generation: 1, operationKey: 'batch', groupKey: 'g2' },
+    ]);
+    // A generation a barrier does not cover — one the plan did not name — is no open work of this barrier.
+    const elsewhere = await world({ run: 'other' });
+    try {
+      await record(elsewhere, [{ key: 'g1', status: 'deferred' }]);
+      await publishUnit(elsewhere, elsewhere.originalUid);
+      expect(await openDeferred(elsewhere, options)).toEqual([]);
+    } finally {
+      await elsewhere.close();
+    }
+  } finally {
+    await opened.close();
+  }
+}, 60_000);
+
+/**
+ * The receipt the SDK really records: a body in the plugin protocol's own shape, where removals are the only array and
+ * the vertices key is absent altogether, and an evidence object rather than the writer's array. The replay translates it
+ * through the same function the initial apply uses (ALX-2107).
+ */
+test('replays a removal-only receipt in the plugin protocol shape', async () => {
+  const producer: FixtureProducer = { sourceName: 'fixture-a', permissions: [
+    { kind: 'system.unit', properties: ['$exists', 'scope'], assert: true, retractOwn: true },
+    { kind: RETIRED, properties: ['$exists', 'name'], assert: true, retractOwn: true },
+  ] };
+  const opened = await world({ contract: restrictedContract, declared: RESTRICT_CONTRACT, producer });
+  try {
+    await opened.owner.transaction('write', async (tx) => {
+      const { binding } = await startupBinding(tx, RESTRICT_CONTRACT, producer.sourceName, producer.permissions);
+      bindWriteCapability(tx, binding);
+      await publishGraphDrafts(tx, RESTRICT_CONTRACT, {
+        vertices: [
+          { ...REPO_REF, producer: producer.sourceName, producerVersion: 'fixture-v1' },
+          { kind: RETIRED, key: { name: 'own' }, producer: producer.sourceName, producerVersion: 'fixture-v1' },
+        ],
+        removals: [],
+      });
+    });
+    const host = createOperationHost({ owner: opened.owner, queue: opened.queue, job: opened.job, contract: opened.contract, capability: opened.capability, runUid: opened.runUid, unitUid: opened.originalUid });
+    await host.execute({ key: 'batch', request: { unitId: ROOT, key: 'batch', reconciliation: 'final', groups: [{
+      // Exactly what `reconciliationGroupBatches` yields for a retirement: no `vertices`, no `edges`, one removal.
+      key: 'g1', operation: { removals: [{ kind: RETIRED, key: { name: 'own' } }] }, preconditions: [],
+    }], source: SOURCE } }, async () => ({ groups: [{ key: 'g1', status: 'deferred' }] }));
+    confirmedByUnit.set(opened.originalUid, [{ operationKey: 'batch', groupKey: 'g1' }]);
+    await publishUnit(opened, opened.originalUid);
+    expect((await replay(opened, REF, { declared: RESTRICT_CONTRACT, producers: { [ROOT]: producer } })).status).toBe('applied');
+    expect(await activeVertex(opened, RETIRED, 'name', 'own')).toBe(false);
+    expect(await activeVertex(opened, RETIRED, 'name', 'example')).toBe(true);
+  } finally {
+    await opened.close();
+  }
+}, 60_000);
+
+test('the recorded operation is translated into the writer\'s drafts, evidence included', () => {
+  // The SDK's body is the plugin protocol's shape, the writer's is another: absent arrays are empty, and one evidence
+  // object becomes the writer's evidence array. Both paths translate through this function (ALX-2107).
+  const drafts = recordedOperationDrafts({ removals: [{ kind: RETIRED, key: { name: 'own' } }], vertices: [{ kind: CHILD, key: { path: 'src/main.ts' }, evidence: { target: REPO_REF, path: 'src/main.ts', lineStart: 3, lineEnd: 4 } }] }, SOURCE);
+  expect(drafts.vertices).toEqual([{ kind: CHILD, key: { path: 'src/main.ts' }, evidence: [{ target: REPO_REF, locator: { path: 'src/main.ts', lineStart: 3, lineEnd: 4 } }], producer: 'fixture-a', producerVersion: 'fixture-v1' }]);
+  expect(drafts.edges).toEqual([]);
+  expect(drafts.edgeRemovals).toEqual([]);
+  expect(drafts.removals).toEqual([{ kind: RETIRED, key: { name: 'own' }, evidence: [], producer: 'fixture-a' }]);
+});
+
+test('checks a group\'s terms before it can be answered blocked, and a stale group is a revision conflict', async () => {
+  const opened = await world({ contract: restrictedContract, declared: RESTRICT_CONTRACT, producer: RESTRICT_PRODUCER });
+  try {
+    await opened.owner.transaction('write', async (tx) => {
+      await bindTestWriteCapability(tx, RESTRICT_CONTRACT, HUMAN_SOURCE);
+      await publishGraphDrafts(tx, RESTRICT_CONTRACT, {
+        vertices: [{ ...REPO_REF, producer: 'human', producerVersion: '1' }, { ...FILE_REF, producer: 'human', producerVersion: '1' }],
+        edges: [{ kind: RESTRICT_EDGE, from: FILE_REF, to: REPO_REF, producer: 'human', producerVersion: '1' }],
+        removals: [],
+      });
+    });
+    const host = createOperationHost({ owner: opened.owner, queue: opened.queue, job: opened.job, contract: opened.contract, capability: opened.capability, runUid: opened.runUid, unitUid: opened.originalUid });
+    await host.execute({ key: 'batch', request: { unitId: ROOT, key: 'batch', reconciliation: 'final', groups: [{
+      key: 'g1',
+      operation: { removals: [{ ...REPO_REF }] },
+      // A read that saw a sequence the graph has left behind: the terms are checked before the blockers, so the answer
+      // is a revision conflict to reread and replan from, never `blocked` against a newer fact (ALX-2107).
+      preconditions: [{ subject: { sort: 'vertex', kind: RETIRED, key: { name: 'example' } }, recordedSequence: '999' }],
+    }], source: SOURCE } }, async () => ({ groups: [{ key: 'g1', status: 'deferred' }] }));
+    confirmedByUnit.set(opened.originalUid, [{ operationKey: 'batch', groupKey: 'g1' }]);
+    await publishUnit(opened, opened.originalUid);
+    const before = await graphOperations(opened);
+    await expect(replay(opened, REF, { declared: RESTRICT_CONTRACT, producers: { [ROOT]: RESTRICT_PRODUCER } })).rejects.toThrow(/REVISION_CONFLICT/u);
+    expect(await graphOperations(opened)).toEqual(before);
+    expect(await activeVertex(opened, RETIRED, 'name', 'example')).toBe(true);
+  } finally {
+    await opened.close();
+  }
+}, 60_000);
+
+test('a many-rooted barrier reads its open groups in one lookup and one receipt read', async () => {
+  const opened = await world();
+  try {
+    await record(opened, [{ key: 'g1', status: 'deferred' }]);
+    await publishUnit(opened, opened.originalUid);
+    const roots: { readonly unitId: string; readonly generation: number }[] = [{ unitId: `plugin-turns/${ROOT}`, generation: 1 }];
+    for (let index = 0; index < 40; index += 1) {
+      const id = `disk:code.repository#${String(index).padStart(4, '0')}`;
+      const { uid } = await childUnit(opened, id);
+      await publishUnit(opened, uid);
+      roots.push({ unitId: `plugin-turns/${id}`, generation: 1 });
+    }
+    const measure = async (measured: readonly { readonly unitId: string; readonly generation: number }[]): Promise<{ readonly answer: readonly unknown[]; readonly statements: number }> => {
+      let statements = 0;
+      const answer = await opened.owner.transaction('snapshot', async (tx) => {
+        const query = tx.query.bind(tx);
+        tx.query = (async (sql: string, values?: readonly unknown[]) => { statements += 1; return await query(sql, values); }) as typeof tx.query;
+        try { return await readOpenDeferredIn(tx, { runId: RUN, unitId: BARRIER_UNIT, generation: 1, roots: measured }); } finally { tx.query = query; }
+      });
+      return { answer, statements };
+    };
+    const few = await measure(roots.slice(0, 1));
+    const many = await measure(roots);
+    expect(many.answer).toEqual([{ unitId: ROOT, generation: 1, operationKey: 'batch', groupKey: 'g1' }]);
+    // Forty-one roots cost what one root costs: the reader's reads are fixed, never one or two per root.
+    expect(many.statements - few.statements).toBeLessThanOrEqual(2);
+  } finally {
+    await opened.close();
   }
 }, 60_000);
