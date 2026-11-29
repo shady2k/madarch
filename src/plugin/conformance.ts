@@ -246,8 +246,12 @@ export async function checkReconciliationConformance(options: ConformanceOptions
     const field = Object.keys(staleValues).sort(byCodePoint)[0]!;
     const value = staleValues[field];
     staleValues[field] = typeof value === 'number' ? value + 1 : typeof value === 'boolean' ? !value : typeof value === 'string' ? `${value}-stale` : 'stale-conformance-value';
+    // A kind the plugin declares immutable is no retirement candidate (0039, item 28), so the missing fact has to be cut
+    // from a mutable kind: for `disk` the second vertex is a `code.blob`, and that removal would never be written.
+    const immutable = new Set(session.declared.outputs.vertices.filter(kind => kind.evidence?.immutable === true).map(kind => kind.kind));
+    const template = vertices.find(vertex => !immutable.has(vertex.kind)) ?? vertices[2]!;
     const removed: PluginVertexResult = {
-      ...vertices[2]!, key: Object.fromEntries(Object.entries(vertices[2]!.key).map(([key, value], at) => [key, at === 0 ? 'removed-conformance-item' : value])),
+      ...template, key: Object.fromEntries(Object.entries(template.key).map(([key, value], at) => [key, at === 0 ? 'removed-conformance-item' : value])),
     };
     current = {
       vertices: [...vertices.slice(1).map(vertex => vertex === changedVertex ? { ...vertex, values: staleValues } : vertex), removed],
