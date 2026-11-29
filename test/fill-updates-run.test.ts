@@ -152,6 +152,7 @@ describe('the update a default-branch commit starts', () => {
     const roots = unitIds.filter((unitId) => !unitId.includes('#'));
     expect(roots.sort()).toEqual([
       'plugin-turns/disk:code.directory', 'plugin-turns/disk:code.file', 'plugin-turns/disk:code.gitlink', 'plugin-turns/disk:code.repository',
+      'plugin-turns/finalize-retirements',
       'plugin-turns/git:code.author', 'plugin-turns/git:code.commit', 'plugin-turns/git:code.file', 'plugin-turns/git:code.repository',
     ]);
     expect(new Set(unitIds).size).toBe(unitIds.length);

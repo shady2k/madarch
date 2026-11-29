@@ -352,7 +352,8 @@ test('review 1: a field no producer fills is an error, never a silent gap', asyn
   expect(plan.skipped).toEqual([{ kind: 'File', fields: ['body'], reason: 'no producer in the manifest' }]);
   const wiring = { manifest, productFolder: '/product', targets: { kinds: ['File'], requested: ['File'] }, locks: new Map([['index', { id: 'index', version: '1.0.0', closure: 'a'.repeat(64), path: 'plugins/index', line: 1 }]]) } as unknown as PluginTurnWiring;
   const planned = await createPluginTurnStage(wiring).plan(undefined as never);
-  expect(planned.units.map((unit) => unit.id)).toEqual(['index:File']);
+  // The plan closes with the run's finalizing barrier whatever the roots are (ALX-2108).
+  expect(planned.units.map((unit) => unit.id)).toEqual(['index:File', 'finalize-retirements']);
 });
 
 test('review 2: target selection does not count an unasked kind\'s agent fallback reads', async () => {

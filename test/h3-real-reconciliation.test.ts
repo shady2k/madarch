@@ -110,6 +110,15 @@ async extract(unit,context){await new Promise(resolve=>setTimeout(resolve,2000))
     if(!bootstrap)expect(peak).toBeGreaterThanOrEqual(2);
     if(!pinBootstrap)await assertOpinions(runId,runIndex);
    }
+   /** One fact body a receipt carried: the immediate variant names its facts flat, and a run's final one (the
+    * barrier's, ALX-2108) hands the writer atomic groups instead, each group worth one body. */
+   type FactBody={vertices?:{kind:string;key:{hash?:string}}[];edges?:{kind:string;from:{key:{hash?:string}};to:{key:{hash?:string}}}[]};
+   function requestBodies(operation:{values:Record<string,unknown>}):FactBody[]{
+    const raw=operation.values['canonical_request'];const canonical=typeof raw==='string'?JSON.parse(raw):raw;const request=canonical?.request;
+    if(request===undefined)return [];
+    if(Array.isArray(request.groups))return request.groups.map((group:{operation:FactBody})=>group.operation);
+    return request.vertices!==undefined||request.edges!==undefined?[request]:[];
+   }
    async function assertOpinions(runId:string,runIndex:number){
    const contract=await readPinnedGraphContract(product);
    await owner.transaction('snapshot',async tx=>{
@@ -135,8 +144,8 @@ async extract(unit,context){await new Promise(resolve=>setTimeout(resolve,2000))
     const links=(await tx.query<{operation:string;unit:string}>(`SELECT o.uid::text AS operation,u.uid::text AS unit FROM edge ou JOIN entity ouk ON ouk.id=ou.entity_id JOIN node o ON o.id=ou.from_node JOIN node u ON u.id=ou.to_node JOIN edge ur ON ur.from_node=u.id JOIN entity urk ON urk.id=ur.entity_id JOIN node r ON r.id=ur.to_node WHERE ouk.name='system.operation-unit' AND urk.name='system.unit-run' AND r.uid=$1::uuid`,[run.uid])).rows;
     const summaries=units.filter(unit=>String(unit.values['unit_name']).includes('git:code.commit#')&&links.some(link=>link.unit===unit.uid)).map(unit=>{
      const own=operations.filter(operation=>links.some(link=>link.unit===unit.uid&&link.operation===operation.uid));
-     const applies=own.filter(operation=>{const raw=operation.values['canonical_request'];const canonical=typeof raw==='string'?JSON.parse(raw):raw;const request=canonical?.request;return request!==undefined&&(request.vertices!==undefined||request.edges!==undefined);});
-     return {unit:unit.values['unit_name'],committed:unit.values['committed_operations'],operations:own.length,applies:applies.length,outcome:unit.values['outcome'],foreignApplies:own.filter(operation=>{const raw=operation.values['canonical_request'];const canonical=typeof raw==='string'?JSON.parse(raw):raw;return (canonical?.request?.vertices??[]).some((vertex:{kind:string})=>vertex.kind==='code.blob');}).length};
+     const applies=own.filter(operation=>requestBodies(operation).length>0);
+     return {unit:unit.values['unit_name'],committed:unit.values['committed_operations'],operations:own.length,applies:applies.length,outcome:unit.values['outcome'],foreignApplies:own.filter(operation=>requestBodies(operation).some(body=>(body.vertices??[]).some(vertex=>vertex.kind==='code.blob'))).length};
     });
     console.info(JSON.stringify({helper:'real-git',runId,operationSummary:summaries}));
     if(runIndex===2){groupedChildren=summaries.length;expect(groupedChildren).toBeGreaterThan(1);expect(groupedChildren).toBeLessThan(hashes.length);}

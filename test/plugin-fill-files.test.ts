@@ -22,7 +22,7 @@ test('2,603 fully covered Files fill without scheduling the available general ag
     const result = await run('Files', 'files-covered');
     expect(result.ok).toBe(true); if (!result.ok) throw new Error(JSON.stringify(result));
     expect(result.state).toBe('succeeded');
-    expect(result.units.filter(unit => unit.stageId === 'plugin-turns').map(unit => unit.unitId)).toEqual(['plugin-turns/scenarios:Files']);
+    expect(result.units.filter(unit => unit.stageId === 'plugin-turns').map(unit => unit.unitId)).toEqual(['plugin-turns/finalize-retirements', 'plugin-turns/scenarios:Files']);
     const actual = await rows('Files');
     expect(actual).toHaveLength(2603);
     expect(actual.map(row => [row.path, row.content, row.description]).sort((a, b) => byCodePoint(String(a[0]), String(b[0])))).toEqual(f.files.map(file => [file.path, file.content, file.description]).sort((a, b) => byCodePoint(a[0]!, b[0]!)));
@@ -40,6 +40,10 @@ test('2,603 fully covered Files fill without scheduling the available general ag
           && JSON.parse(attachment.locator).locator.lineStart === 1 && JSON.parse(attachment.locator).locator.lineEnd === 1));
     })).toBe(true);
     expect(await rows('Summary')).toEqual([]);
-    expect(await readProducerOutcomes(owner, { runId: 'files-covered' })).toEqual([expect.objectContaining({ kind: 'Files', outcome: 'completed', produced: 2603 })]);
+    // The barrier answers for its own kind alone: it deferred nothing here, so it wrote no fact (ALX-2108).
+    expect(await readProducerOutcomes(owner, { runId: 'files-covered' })).toEqual([
+      expect.objectContaining({ unitId: 'plugin-turns/finalize-retirements', kind: 'finalize-retirements', outcome: 'empty', produced: 0 }),
+      expect.objectContaining({ kind: 'Files', outcome: 'completed', produced: 2603 }),
+    ]);
   } finally { await owner.close(); }
 }, 300_000);
