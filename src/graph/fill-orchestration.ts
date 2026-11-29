@@ -7,7 +7,7 @@ import { byCodePoint } from '../model/order.js';
 import { raise, here, withLocation } from '../fill/fsm-core.js';
 import { withSpan } from '../obs/trace.js';
 import { FACT_RANK_FIELDS } from '../fill/facts.js';
-import { advanceRun, edgeRowsIn, readRecordsIn, readRun, readRunGraphUidIn, readUnitGraphUidIn, readUnitsNamedIn, type FillStateDatabase, type FillStateSnapshotDatabase } from './fill-state.js';
+import { advanceRun, edgeRowsIn, readRecordsIn, readRun, readRunGraphUidIn, readRunIn, readUnitGraphUidIn, readUnitsNamedIn, type FillStateDatabase, type FillStateSnapshotDatabase } from './fill-state.js';
 import { readKindAssertions as readSelectedKindAssertions, type AssertionRecord } from './records.js';
 import { EMPTY_CONTRACT, type GraphContract } from './contract.js';
 import { startupBinding } from './manifest-publication.js';
@@ -880,7 +880,28 @@ export async function readFillEnd(database:FillStateSnapshotDatabase,runId:strin
  const unread=(await related(tx,'system.unread','system.unread-run',uid)).map(row=>({repository:String(row.values.repository),path:String(row.values.path),reason:String(row.values.reason)}));
  return {runId,state:String(run.values.end_state),...(run.values.end_message?{message:String(run.values.end_message)}:{}),...(unread.length?{unread}:{})};
 });}
-export async function askRunControl(database:OrchestratorDatabase,request:{readonly runId:string;readonly action:'pause'|'stop';readonly at:number}):Promise<void>{await transaction(database,'write',async tx=>{await locked(tx);await write(tx,'system.run',await requiredRun(tx,request.runId),{control_action:request.action,control_at:request.at});});}
+/**
+ * Asks one run to pause or stop by writing the control the run's holder reads before its next step. `whileStates` makes
+ * the write conditional on the run still standing in a state the action can end: that state and the write share one
+ * write-locked transaction, so a run that ended since the caller chose it takes no control (ALX-2160).
+ */
+export async function askRunControl(database:OrchestratorDatabase,request:{readonly runId:string;readonly action:'pause'|'stop';readonly at:number;readonly whileStates?:readonly string[]}):Promise<boolean>{return await transaction(database,'write',async tx=>{
+ await locked(tx);const uid=await requiredRun(tx,request.runId);
+ if(request.whileStates!==undefined){const held=await readRunIn(tx,request.runId);if(held===null||!request.whileStates.includes(held.state))return false;}
+ await write(tx,'system.run',uid,{control_action:request.action,control_at:request.at});return true;});}
+/**
+ * Asks one run to stop, deciding the run's state in the same write-locked transaction as the write (ALX-2160). A paused
+ * run has no holder reading its control — the fill role's poll ended with the pause — so the answer names it and the
+ * caller cancels the run instead of writing a control nobody reads. `null` is a run that has ended, or one standing in a
+ * state `whileStates` does not name.
+ */
+export async function askRunStop(database:OrchestratorDatabase,request:{readonly runId:string;readonly at:number;readonly whileStates:readonly string[]}):Promise<'asked'|'paused'|null>{return await transaction(database,'write',async tx=>{
+ await locked(tx);const uid=await readRunGraphUidIn(tx,request.runId);
+ if(uid===undefined)return null;
+ const held=await readRunIn(tx,request.runId);
+ if(held?.state==='paused')return 'paused';
+ if(held===null||!request.whileStates.includes(held.state))return null;
+ await write(tx,'system.run',uid,{control_action:'stop',control_at:request.at});return 'asked';});}
 export async function readRunControl(database:OrchestratorDatabase,runId:string):Promise<'pause'|'stop'|null>{return transaction(database,'write',async tx=>{
  await locked(tx);const uid=await readRunGraphUidIn(tx,runId);if(!uid)return null;const row=await read(tx,'system.run',uid),action=row?.values.control_action;
  if(action!=='pause'&&action!=='stop')return null;await write(tx,'system.run',uid,{control_action:''});return action;

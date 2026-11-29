@@ -24,6 +24,17 @@ import { declareFileTextQueue, serveFileTexts } from './file-texts.js';
 import { closeFileTextSessions } from '../plugin/file-reads.js';
 import { refuseStarts, stopStoreForExit } from '../adapters/postgres-cluster.js';
 
+/**
+ * One poll of a person's pause or stop, as `--role fill` takes it every quarter second: the control the api wrote is read
+ * from the store and taken by the run's own state machine (madarch-8bdc.9). A poll that ends with the run reads nothing
+ * after it, which is why the api cancels a paused run instead of writing a stop no poll would take (ALX-2160).
+ */
+export async function takeRunControl(run: { readonly control: (action: 'pause' | 'stop') => Promise<unknown> }, read: () => Promise<'pause' | 'stop' | null>): Promise<'pause' | 'stop' | null> {
+  const action = await read();
+  if (action !== null) await run.control(action).catch(() => undefined);
+  return action;
+}
+
 /** The owner one store is read through, as `startKnowledgeFill` takes it: derived, so this module holds no connection. */
 type StoreOwner = NonNullable<Parameters<typeof startKnowledgeFill>[0]['database']>;
 
@@ -370,8 +381,7 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
     while (!finished) {
       await Bun.sleep(250);
       if (finished) break;
-      const action = await readRunControl(await metadata(owner), data.runId).catch(() => null);
-      if (action !== null) await run.control(action).catch(() => undefined);
+      await takeRunControl(run, async () => await readRunControl(await metadata(owner), data.runId).catch(() => null));
     }
     const result = await done;
     await run.close();

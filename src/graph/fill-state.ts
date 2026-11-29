@@ -381,8 +381,8 @@ async function selection(tx: SqlExecutor, run: AssertionRecord): Promise<RunSele
     groups: entries.filter(row => row.values['role'] === 'group').map(row => ({kind: text(row.values['name']), group: row.values['group_name'] == null ? null : text(row.values['group_name']), plugin: text(row.values['plugin_name']), stageUnitId: text(row.values['stage_unit_name'])})),
   };
 }
-async function runRecord(tx: SqlExecutor, row: AssertionRecord): Promise<RunRecord> {
-  const v = row.values, selected = await selection(tx, row);
+async function runRecord(tx: SqlExecutor, row: AssertionRecord, selections = true): Promise<RunRecord> {
+  const v = row.values, selected = selections ? await selection(tx, row) : undefined;
   const context: RunContext = {planningEpoch: number(v['planning_epoch']), planningClosed: v['planning_closed'] === true, ...(selected === undefined ? {} : {selection:selected})};
   return {runId: text(v['run_name']), product: text(v['product_name']), state: requireState(RUN_STATES,v['state'],'system.run',row.uid), context, createdAt:number(v.created_at),updatedAt:number(v['updated_at'])};
 }
@@ -468,13 +468,19 @@ export async function createRun(database:FillStateDatabase,options:{readonly run
 }
 export async function readRunIn(tx:SqlExecutor,runId:string):Promise<RunRecord|null>{const row=await runNode(tx,runId);return row?await runRecord(tx,row):null;}
 export async function readRun(database:FillStateSnapshotDatabase,runId:string):Promise<RunRecord|null>{return await snapshotRun(here(),database,`readRun(${runId})`,tx=>readRunIn(tx,runId));}
-/** A product's runs, from its chain: the chain names its runs by its own edges (0039.25). */
-async function productRuns(tx: SqlExecutor, product: string, chainNode?: AssertionRecord | null): Promise<RunRecord[]> {
+/**
+ * A product's runs, from its chain: the chain names its runs by its own edges (0039.25). One run is read after another —
+ * a history of many fills is never a burst of selection reads at once (ALX-2160) — and a caller that needs no run's plan
+ * reads none of their selections.
+ */
+async function productRuns(tx: SqlExecutor, product: string, chainNode?: AssertionRecord | null, selections = true): Promise<RunRecord[]> {
   const chain = chainNode === undefined ? (await readNamedRecords(tx, 'system.chain', 'product_name', product)).find(row => row.values['product_name'] === product) : chainNode;
   if (chain == null) return [];
   const edges = await edgeRowsIn(tx, 'system.chain-run', 'from', [chain.id]);
   const runs = await readRecordsIn(tx, 'vertex', 'system.run', fields.run, edges.map(edge => edge.to));
-  return await Promise.all(runs.filter(row => row.values['product_name'] === product).map(row => runRecord(tx, row)));
+  const records: RunRecord[] = [];
+  for (const row of runs.filter(row => row.values['product_name'] === product)) records.push(await runRecord(tx, row, selections));
+  return records;
 }
 const newest=(a:RunRecord,b:RunRecord):number=>b.createdAt-a.createdAt||byCodePoint(b.runId,a.runId);
 /** The fill records and their invalidation stamp belong to one committed graph snapshot. */
@@ -489,6 +495,23 @@ export async function readProductFillState(database: FillStateSnapshotDatabase, 
   });
 }
 export async function readRuns(database:FillStateSnapshotDatabase,product:string):Promise<readonly RunRecord[]>{return await snapshotRun(here(),database,`readRuns(${product})`,async tx=>(await productRuns(tx,product)).sort(newest));}
+/**
+ * The run a product's fill state names as its fill: the chain's active run, and the newest run when the chain follows
+ * none — the rule `/api/status` has always adopted a run by (ALX-2160). The run page asks the same question of the same
+ * store, so the one live trace index is built for the one live run, never one index by each page.
+ */
+export function storeFillRunOf(snapshot: {readonly chain: ChainRecord | null; readonly runs: readonly RunRecord[]}): RunRecord | null {
+  const chain = snapshot.chain;
+  if (chain?.state === 'active' && chain.context.activeRunId !== null) return snapshot.runs.find(run => run.runId === chain.context.activeRunId) ?? null;
+  return snapshot.runs[0] ?? null;
+}
+/** The run `storeFillRunOf` names, read without any run's selection: an identity for a live trace, not a plan. */
+export async function readStoreFillRun(database:FillStateSnapshotDatabase,product:string):Promise<RunRecord|null>{
+  return await snapshotRun(here(),database,`readStoreFillRun(${product})`,async tx=>{
+    const chain = await readChainIn(tx, product);
+    return storeFillRunOf({chain: chain?.record ?? null, runs: (await productRuns(tx, product, chain?.node ?? null, false)).sort(newest)});
+  });
+}
 export async function readLatestRun(database:FillStateSnapshotDatabase,product:string):Promise<RunRecord|null>{return (await readRuns(database,product))[0]??null;}
 const LIVE_RUN_STATES: readonly RunState[] = ['created','planning','running','pausing','cancelling'];
 export async function readLiveRun(database:FillStateSnapshotDatabase,product:string):Promise<RunRecord|null>{return await snapshotRun(here(),database,'readLiveRun',async tx=>(await productRuns(tx,product)).filter(r=>LIVE_RUN_STATES.includes(r.state)).sort(newest)[0]??null);}
