@@ -408,7 +408,7 @@
     "test/queue-reservations.test.ts": 19023,
     "test/queue.test.ts": 47800,
     "test/reconcile-batches.test.ts": 5007,
-    "test/reconciliation-packing.test.ts": 2035,
+    "test/reconciliation-packing.test.ts": 3621,
     "test/reference-graph-by-place.test.ts": 7500,
     "test/relation-declarations.test.ts": 8000,
     "test/relation-graph-labels.test.ts": 15100,

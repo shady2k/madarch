@@ -191,3 +191,30 @@ test('groups are packed on the whole request, terms included, and split when the
   expect(result.map(batch => batch.length)).toEqual([1, 1]);
   for (const batch of result) expect(Buffer.byteLength(JSON.stringify(batch))).toBeLessThan(420 * 1024);
 });
+
+/**
+ * A group is deferred only by the typed blockers of its own retirements, so a run of adjacent groups that retire nothing
+ * can never answer `deferred`. The final variant therefore hands them over as ONE group, which the writer admits and
+ * applies in one call under the write lock instead of one call per group (ALX-2108, the cost #415 carried into every
+ * clean fill: 2,603 facts, 2,603 admissions).
+ */
+test('adjacent groups that retire nothing travel as one whole group', () => {
+  const result = [...reconciliationGroupBatches([add('a'), add('b'), add('c')], contract(), unit, decide)];
+  expect(result).toHaveLength(1);
+  expect(result[0]).toHaveLength(1);
+  expect(result[0]![0]!.operation).toEqual({ vertices: [vertex('a'), vertex('b'), vertex('c')] });
+  // The key is the digest of what is sent: the merged body with the terms its own subjects state.
+  expect(result[0]![0]!.key).toBe(`group-${createHash('sha256').update(JSON.stringify({ operation: { vertices: [vertex('a'), vertex('b'), vertex('c')] }, preconditions: [] })).digest('hex')}`);
+});
+
+test('a group that retires a vertex is never merged, and the run beside it still travels whole', () => {
+  const result = [...reconciliationGroupBatches([add('a'), add('b'), { operation: 'remove', vertex: vertex('gone') }, add('c'), add('d')], contract(), unit)];
+  expect(result).toHaveLength(1);
+  // Phases order the additions before the retirement, and the retirement stands alone: only its own removals are classified.
+  expect(result[0]!.map(group => group.operation)).toEqual([{ vertices: [vertex('a'), vertex('b'), vertex('c'), vertex('d')] }, { removals: [vertex('gone')] }]);
+});
+
+test('the merged group keeps the fact bound, so 600 facts still travel in two requests', () => {
+  const result = [...reconciliationGroupBatches(Array.from({ length: 600 }, (_, index) => add(String(index).padStart(3, '0'))), contract(), unit)];
+  expect(result.map(batch => (batch[0]!.operation.vertices ?? []).length)).toEqual([500, 100]);
+});

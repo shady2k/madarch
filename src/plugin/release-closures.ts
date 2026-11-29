@@ -37,7 +37,7 @@ export const SUPERSEDED_CLOSURE_HASHES: readonly string[] = [
   // trusts is the supported upgrade, and this entry is the one that makes the refresh run without a person's approval:
   // it is the hash of the superseded folder bytes beside the SDK this build hands every plugin, which is exactly what the
   // product's unchanged folder hashes to now (test/plugin-release-upgrade.test.ts).
-  '9eafabe061255894ed2f221232cc32b6a5eae893af2875a84eb704cee60e5237',
+  'e8cfc32bdef0b73a68ad4c179622a0ef94626b1c4854b5f69da8125643dcf43c',
 ];
 
 /** Every closure this release trusts: its own, and the closures of the release it supersedes. */
