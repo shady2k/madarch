@@ -23,10 +23,13 @@ const questionProperties=['segment_from','segment_to','state'];
 const lineageKinds=['system.dispute-anchor','system.dispute-question-resolution','system.dispute-supersedes','system.resolution-assertion','system.dispute-candidate'];
 type Lineage = { origin:string; uid:string; id:number; kind:string };
 /** One snapshot's recorded question fields and lineage, shared by every requested slot. */
-async function disputeSnapshot(tx:SqlExecutor,selectors:Selectors,requests:readonly AssertionReadRequest[]=[]) {
+async function disputeSnapshot(tx:SqlExecutor,selectors:Selectors,requests:readonly AssertionReadRequest[]=[],questionIds?:readonly number[]) {
  return await withSpan('graph.dispute.snapshot',{},async()=>{
- const lineage=(await tx.query<Lineage>(`SELECT origin.uid::text AS origin,target.uid::text AS uid,e.id,k.name AS kind FROM edge e JOIN entity k ON k.id=e.entity_id JOIN node origin ON origin.id=e.from_node JOIN node target ON target.id=e.to_node WHERE k.name=ANY($1::text[]) ORDER BY target.uid::text COLLATE "C"`,[lineageKinds])).rows;
- const batches=await loadAssertionsBatch(tx,[...requests,{sort:'vertex',kind:'system.dispute-question',properties:questionProperties},...lineageKinds.map(kind=>({sort:'edge' as const,kind,properties:['$exists'],subjectIds:lineage.filter(link=>link.kind===kind).map(link=>Number(link.id))}))],selectors);
+ // A scoped snapshot reads the lineage of the questions it was given and of their resolutions, never the store's
+ // whole dispute history: a read of a few subjects must not load every dispute ever recorded (madarch-47vw.8).
+ const scoped=questionIds===undefined?'':` AND (origin.id=ANY($2::bigint[]) OR origin.id IN (SELECT resolution_edge.to_node FROM edge resolution_edge JOIN entity resolution_kind ON resolution_kind.id=resolution_edge.entity_id AND resolution_kind.name='system.dispute-question-resolution' WHERE resolution_edge.from_node=ANY($2::bigint[])))`;
+ const lineage=(await tx.query<Lineage>(`SELECT origin.uid::text AS origin,target.uid::text AS uid,e.id,k.name AS kind FROM edge e JOIN entity k ON k.id=e.entity_id JOIN node origin ON origin.id=e.from_node JOIN node target ON target.id=e.to_node WHERE k.name=ANY($1::text[])${scoped} ORDER BY target.uid::text COLLATE "C"`,[lineageKinds,...(questionIds===undefined?[]:[questionIds])])).rows;
+ const batches=await loadAssertionsBatch(tx,[...requests,{sort:'vertex',kind:'system.dispute-question',properties:questionProperties,...(questionIds===undefined?{}:{subjectIds:questionIds})},...lineageKinds.map(kind=>({sort:'edge' as const,kind,properties:['$exists'],subjectIds:lineage.filter(link=>link.kind===kind).map(link=>Number(link.id))}))],selectors);
  const questions=new Map<string,Record<string,unknown>>();
  for(const row of batches[requests.length]!){const uid=subject(row),fields=questions.get(uid)??{};if(row.selected)fields[row.property]=row.value;questions.set(uid,fields);}
  const visible=new Set(batches.slice(requests.length+1).flat().filter(row=>row.selected&&row.value===true).map(row=>row.subjectId));
@@ -54,16 +57,54 @@ export interface DisputeSlot {
  readonly sort:'vertex'|'edge'; readonly kind:string; readonly subjectId:number; readonly property:string; readonly language:string|null;
  readonly rows:readonly StoredAssertion[]; readonly dispute:DisputeView;
 }
+/**
+ * The slots a caller may disturb, optionally narrowed to the subjects it reads: `scope.vertex` and `scope.edge` are the
+ * subject ids of one read, and a scoped read touches neither the anchors nor the question lineage of any other subject.
+ */
+export interface DisputeSlotScope {readonly vertex?:readonly number[];readonly edge?:readonly number[]}
+/** One anchored slot: its question ids are the lineage a scoped snapshot needs, and nothing beyond them. */
+type AnchorRow={sort:'vertex'|'edge';kind:string;subject_id:number;property:string;language:string|null;question_ids:readonly number[]};
+/** Every anchored slot of the store, for a read that asks for all subjects. */
+const anchoredSlotsSql=`WITH anchors AS (
+   SELECT DISTINCT anchor.from_node AS question_id,a.assertion_id,a.property,a.language FROM edge anchor JOIN entity k ON k.id=anchor.entity_id AND k.name='system.dispute-anchor' JOIN assertion a ON a.assertion_id=anchor.to_node
+  ), slots AS (
+   SELECT 'vertex'::text AS sort,k.name AS kind,graph_assertion_target(n.id,a.assertion_id,$1::bigint,$2::timestamptz,$3::timestamptz) AS subject_id,a.property,a.language,a.question_id FROM anchors a JOIN assertion_vertex_subject attachment ON attachment.assertion_id=a.assertion_id JOIN edge subject_edge ON subject_edge.id=attachment.subject_edge_id JOIN node n ON n.id=subject_edge.to_node JOIN entity k ON k.id=n.entity_id
+   UNION SELECT 'edge'::text AS sort,k.name AS kind,e.id AS subject_id,a.property,a.language,a.question_id FROM anchors a JOIN assertion_edge_subject attachment ON attachment.assertion_id=a.assertion_id JOIN edge e ON e.id=attachment.edge_id JOIN entity k ON k.id=e.entity_id
+  ) SELECT sort,kind,subject_id,property,language,array_agg(DISTINCT question_id) AS question_ids FROM slots GROUP BY sort,kind,subject_id,property,language`;
+/**
+ * The same slots narrowed to one read's subjects. The walk starts at the requested subjects' own assertion attachments and
+ * probes the anchor index for each attached assertion, so the store's unrelated anchor history is never read
+ * (madarch-47vw.8). The attachments are exactly the rows the read loads, so its subject ids are the read's subjects; a
+ * merge allocation still projects the slot the way `graph_assertion_target` judges the rows themselves.
+ */
+const scopedSlotsSql=`WITH anchors AS MATERIALIZED (
+   SELECT 'vertex'::text AS sort,asked.to_node AS subject_id,own.assertion_id,anchor.from_node AS question_id
+    FROM unnest($4::bigint[]) wanted(id)
+    JOIN edge asked ON asked.to_node=wanted.id AND asked.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
+    JOIN assertion_vertex_subject own ON own.subject_edge_id=asked.id
+    JOIN edge anchor ON anchor.to_node=own.assertion_id AND anchor.entity_id=(SELECT id FROM entity WHERE name='system.dispute-anchor')
+    WHERE EXISTS (SELECT 1 FROM edge WHERE entity_id=(SELECT id FROM entity WHERE name='system.dispute-anchor') LIMIT 1)
+   UNION ALL
+   SELECT 'edge'::text AS sort,wanted.id AS subject_id,own.assertion_id,anchor.from_node AS question_id
+    FROM unnest($5::bigint[]) wanted(id)
+    JOIN assertion_edge_subject own ON own.edge_id=wanted.id
+    JOIN edge anchor ON anchor.to_node=own.assertion_id AND anchor.entity_id=(SELECT id FROM entity WHERE name='system.dispute-anchor')
+    WHERE EXISTS (SELECT 1 FROM edge WHERE entity_id=(SELECT id FROM entity WHERE name='system.dispute-anchor') LIMIT 1)
+  ), slots AS (
+   SELECT anchors.sort,k.name AS kind,graph_assertion_target(n.id,a.assertion_id,$1::bigint,$2::timestamptz,$3::timestamptz) AS subject_id,a.property,a.language,anchors.question_id
+    FROM anchors JOIN assertion a ON a.assertion_id=anchors.assertion_id JOIN node n ON n.id=anchors.subject_id JOIN entity k ON k.id=n.entity_id WHERE anchors.sort='vertex'
+   UNION ALL
+   SELECT anchors.sort,k.name AS kind,e.id AS subject_id,a.property,a.language,anchors.question_id
+    FROM anchors JOIN assertion a ON a.assertion_id=anchors.assertion_id JOIN edge e ON e.id=anchors.subject_id JOIN entity k ON k.id=e.entity_id WHERE anchors.sort='edge'
+  ) SELECT sort,kind,subject_id,property,language,array_agg(DISTINCT question_id) AS question_ids FROM slots GROUP BY sort,kind,subject_id,property,language`;
 /** Read the persisted question state and lineage once for every anchored slot. */
-export async function listDisputeSlots(tx:SqlExecutor,declared:GraphContract,selectors:Selectors):Promise<readonly DisputeSlot[]> {
+export async function listDisputeSlots(tx:SqlExecutor,declared:GraphContract,selectors:Selectors,scope?:DisputeSlotScope):Promise<readonly DisputeSlot[]> {
  return await withSpan('graph.dispute.slots',{},async()=>{
   const contract=withAssertionContract(declared);const result:DisputeSlot[]=[];
-  const anchors=(await tx.query<{sort:'vertex'|'edge';kind:string;subject_id:number;property:string;language:string|null}>(`WITH anchors AS (
-   SELECT DISTINCT a.assertion_id,a.property,a.language FROM edge e JOIN entity k ON k.id=e.entity_id AND k.name='system.dispute-anchor' JOIN assertion a ON a.assertion_id=e.to_node
-  ) SELECT 'vertex'::text AS sort,k.name AS kind,graph_assertion_target(n.id,a.assertion_id,$1::bigint,$2::timestamptz,$3::timestamptz) AS subject_id,a.property,a.language FROM anchors a JOIN assertion_vertex_subject attachment ON attachment.assertion_id=a.assertion_id JOIN edge subject_edge ON subject_edge.id=attachment.subject_edge_id JOIN node n ON n.id=subject_edge.to_node JOIN entity k ON k.id=n.entity_id
-  UNION SELECT 'edge'::text AS sort,k.name AS kind,e.id AS subject_id,a.property,a.language FROM anchors a JOIN assertion_edge_subject attachment ON attachment.assertion_id=a.assertion_id JOIN edge e ON e.id=attachment.edge_id JOIN entity k ON k.id=e.entity_id`,[selectors.contexts?.[0]??1,selectors.validAt,selectors.recordedAt])).rows;
-  const groups=new Map<string,{sort:'vertex'|'edge';kind:string;properties:Set<string>;subjects:Set<number>;slots:typeof anchors}>();
-  for(const anchor of anchors){
+  const anchored=(await tx.query<AnchorRow>(scope===undefined?anchoredSlotsSql:scopedSlotsSql,
+   scope===undefined?[selectors.contexts?.[0]??1,selectors.validAt,selectors.recordedAt]:[selectors.contexts?.[0]??1,selectors.validAt,selectors.recordedAt,scope.vertex??[],scope.edge??[]])).rows.map(row=>({...row,subject_id:Number(row.subject_id),question_ids:row.question_ids.map(Number)}));
+  const groups=new Map<string,{sort:'vertex'|'edge';kind:string;properties:Set<string>;subjects:Set<number>;slots:typeof anchored}>();
+  for(const anchor of anchored){
    const definition=contract[anchor.sort].find(kind=>kind.name===anchor.kind);
    if(!definition||!isDisputableProperty(anchor.sort,anchor.kind,anchor.property)||('key'in definition&&definition.key.includes(anchor.property)))continue;
    const key=JSON.stringify([anchor.sort,anchor.kind]);let group=groups.get(key);
@@ -72,7 +113,9 @@ export async function listDisputeSlots(tx:SqlExecutor,declared:GraphContract,sel
   }
   if(groups.size===0)return result;
   const requested=[...groups.values()];
-  const snapshot=await disputeSnapshot(tx,{...selectors,projectMergedSubjects:true},requested.map(group=>({sort:group.sort,kind:group.kind,properties:[...group.properties],subjectIds:[...group.subjects]})));
+  // A scoped read judges the questions anchored at the subjects it reads; every other question is another subject's.
+  const questions=scope===undefined?undefined:[...new Set(anchored.flatMap(anchor=>anchor.question_ids))];
+  const snapshot=await disputeSnapshot(tx,{...selectors,projectMergedSubjects:true},requested.map(group=>({sort:group.sort,kind:group.kind,properties:[...group.properties],subjectIds:[...group.subjects]})),questions);
   for(const [index,group] of requested.entries()){
    const all=snapshot.batches[index]!;
    for(const anchor of group.slots){

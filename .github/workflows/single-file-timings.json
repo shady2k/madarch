@@ -534,6 +534,10 @@
     "test/fill-pin-rename-blocked.test.ts": 19610,
     "test/fill-pin-rename-partial.test.ts": 11740,
     "test/fill-partition-plan.test.ts": 3616,
-    "test/fill-split-blocked.test.ts": 22737
+    "test/fill-split-blocked.test.ts": 22737,
+    "test/publication-dispute-scope.test.ts": 22930,
+    "test/publication-dispute-counts.test.ts": 18999,
+    "test/publication-dispute-pages.test.ts": 23909,
+    "test/publication-evidence-dispute.test.ts": 20482
   }
 }

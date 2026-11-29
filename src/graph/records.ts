@@ -45,6 +45,13 @@ export interface AssertionRecordSelector {
   readonly currentValues?: boolean;
 }
 
+/** The subjects of one batch, per sort: dispute judgement is asked for these and for no others (madarch-47vw.8). */
+function requestedSubjects(requests: readonly AssertionRecordRequest[], identities: readonly (readonly { id: number }[])[]): { vertex: number[]; edge: number[] } {
+  const scope = { vertex: new Set<number>(), edge: new Set<number>() };
+  for (const [index, request] of requests.entries()) for (const row of identities[index]!) scope[request.sort].add(Number(row.id));
+  return { vertex: [...scope.vertex], edge: [...scope.edge] };
+}
+
 /** A batch reads identities once, then applies item 25 entirely in SQL. */
 export async function readKindsAssertions(tx: SqlExecutor, requests: readonly AssertionRecordRequest[], selector: AssertionRecordSelector = {}): Promise<AssertionRecord[][]> {
   return await withSpan('graph.records.batch', {}, async () => {
@@ -94,7 +101,7 @@ export async function readKindsAssertions(tx: SqlExecutor, requests: readonly As
     let loaded: StoredAssertion[][] | undefined;
     if (suppliedIdentities) loaded = await load([], suppliedIdentityExecutor);
     const now = disputable && (!suppliedIdentities || snapshot?.anchored) ? new Date(snapshot?.now ?? (await tx.query<{ now: string | Date }>(`SELECT ${currentInstant()} AS now`)).rows[0]!.now).toISOString() : undefined;
-    const disputes = disputable && (!suppliedIdentities || snapshot?.anchored) ? await listDisputeSlots(tx, withAssertionContract(selector.contract!), { validAt: selector.validAt ?? now!, recordedAt: selector.recordedAt ?? now!, contexts: selector.contexts ?? [1], ...(selector.contextRecordedThrough === undefined ? {} : { contextRecordedThrough: selector.contextRecordedThrough }) }) : [];
+    const disputes = disputable && (!suppliedIdentities || snapshot?.anchored) ? await listDisputeSlots(tx, withAssertionContract(selector.contract!), { validAt: selector.validAt ?? now!, recordedAt: selector.recordedAt ?? now!, contexts: selector.contexts ?? [1], ...(selector.contextRecordedThrough === undefined ? {} : { contextRecordedThrough: selector.contextRecordedThrough }) }, requestedSubjects(requests, identities)) : [];
     const resolvedAssertionIds = disputes.flatMap(slot => slot.dispute.selectedAssertionUid === null ? [] : [slot.dispute.selectedAssertionUid]);
     const resolved = new Set(resolvedAssertionIds);
     if (loaded === undefined || loaded.some(batch => batch.some(assertion => resolved.has(assertion.id)))) loaded = await load(resolvedAssertionIds);
