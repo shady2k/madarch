@@ -211,19 +211,32 @@ export interface DeferredOperationRef {
 }
 
 /** What replaying one deferred group answered. */
-export interface ReplayDeferredResult {
-  /** `applied` where this call wrote the group, `existing` where an earlier replay of it stands. */
-  readonly status: 'applied' | 'existing';
-  /** How many statements the group's write carried: vertices, their assertions, edges and removals. */
-  readonly written: number;
-}
+export type ReplayDeferredResult =
+  | {
+    /** `applied` where this call wrote the group, `existing` where an earlier replay of it stands. */
+    readonly status: 'applied' | 'existing';
+    /** How many statements the group's write carried: vertices, their assertions, edges and removals. */
+    readonly written: number;
+  }
+  | {
+    /**
+     * `blocked` where the group's retirements are still held: nothing was written, and the typed blockers say
+     * what holds them — a `restrict` child role, or an active edge another source states. Repeating the same
+     * replay cannot change that, so a finalizing pass reports it instead of looping.
+     */
+    readonly status: 'blocked';
+    /** The typed blockers that stand: the subject, the role or edge, and what still holds it. */
+    readonly blockers: readonly import('../graph/write.js').RetirementBlocker[];
+  };
 
 /** What a stage's `execute` runs in: never a database, never a file path. */
 export interface StageContext {
+  /** Whether THIS run's plan holds the stage's finalizing barrier, read from the plan rows of the run. */
+  readonly finalizerPlanned?: boolean;
   readonly completeOutcome?: (outcome:import('./producer-outcomes.js').ProducerOutcomeDraft)=>void;
   readonly operationSourceUid?: string;
   readonly operationUnitUid?: string;
-  readonly executeOperation?: <Result>(key:string,request:unknown,apply:(tx:import('../history-types.js').OuterTransaction)=>Promise<Result>,preconditions?:readonly import('../graph/operation-host.js').OperationPrecondition[])=>Promise<Result>;
+  readonly executeOperation?: <Result>(key:string,request:unknown,apply:(tx:import('../history-types.js').OuterTransaction,context:import('../graph/operation-host.js').OperationWriteContext)=>Promise<Result>,preconditions?:readonly import('../graph/operation-host.js').OperationPrecondition[])=>Promise<Result>;
   /**
    * Replays one atomic group an earlier unit's receipt recorded `deferred`, where the
    * stage is the run's finalizing barrier. The stage hands over only the reference: the
@@ -234,6 +247,14 @@ export interface StageContext {
    * belong to the active barrier. Absent where the run wired no such seam.
    */
   readonly replayDeferredOperation?: (ref: DeferredOperationRef) => Promise<ReplayDeferredResult>;
+  /**
+   * The deferred groups this barrier still has to replay, as the store records them: each group a root the barrier
+   * waits for — or a generation a sealed join chain reaches from one — confirmed in a clean completion, and no
+   * replay under this barrier has closed. The answer is in code-point order and reads only the run's own units, so
+   * a barrier asks once for the whole set instead of walking the graph per group. Absent where the host wired no
+   * such seam.
+   */
+  readonly openDeferred?: () => Promise<readonly import('../graph/fill-orchestration.js').OpenDeferredGroup[]>;
   /** The run owning this attempt; omitted only by standalone stage callers. */
   readonly runId?: string;
   /** The unit being run. */
@@ -286,6 +307,12 @@ export interface FillStage {
   produces: readonly StageProduces[];
   /** An optional ordering beside the capability-derived edges: run after these stages when they run. */
   after?: readonly string[];
+  /**
+   * The unit id of this stage's finalizing barrier, where its plan may hold one (decision 0027). A run that plans that
+   * unit admits a final `facts.apply`; one that does not refuses it, because nothing would finish a deferred group
+   * (ALX-2107). Left out, the stage plans no barrier and never defers.
+   */
+  finalizesDeferred?: string;
   /** The schema of the stage's own configuration, as the product's configuration may set it. */
   configSchema: TSchema;
   /** The stage's defaults, before the product's configuration speaks. */

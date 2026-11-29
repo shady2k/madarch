@@ -182,7 +182,13 @@ export interface UnitOperations { setRunState?(runId:string,state:'running'|'pau
    * the body, its preconditions and the producer's capability are read from the original receipt under the
    * writer's lock, never supplied here. Absent where the host wired no such seam.
    */
-  replayDeferredOperation?(request:UnitOperationOpening,ref:DeferredOperationRef):Promise<ReplayDeferredResult>; }
+  replayDeferredOperation?(request:UnitOperationOpening,ref:DeferredOperationRef):Promise<ReplayDeferredResult>;
+  /**
+   * The deferred groups `request`'s unit still has to replay: the groups the generations it waits for — and the
+   * sealed descendants of them — confirmed in a clean completion, that no replay under this unit closed yet. The
+   * reader writes nothing, and reads only the run's own generations. Absent where the host wired no such seam.
+   */
+  openDeferred?(request:UnitOperationOpening):Promise<readonly import('../graph/fill-orchestration.js').OpenDeferredGroup[]>; }
 export interface OrchestratorOptions {
   readonly operations:UnitOperations;
   /** The process's one database owner (madarch-tzte.19.1). Never opened, never closed here. */
@@ -1973,11 +1979,16 @@ async function attemptUnitPhases(
       // a child's publication could move.
       const sealedChildren = await readSealedChildren(database, unit.unitId, unit.generation);
       const immediate = attemptOperations = await orchestrator.operations.open({unit,plan,job:request.job,queue:orchestrator.queue});
+      // Whether this run's plan holds the stage's finalizing barrier: the plan rows say it, never the stage's own
+      // wishes, so a final batch is admitted exactly where something will finish what it defers (ALX-2107).
+      const finalizerPlanned = stage.finalizesDeferred === undefined ? undefined : (await readRunUnits(database, unit.runId)).some(one => one.unitId === unitIdFor(unit.stageId, stage.finalizesDeferred!));
       context = {
-        ...{operationSourceUid:immediate.sourceUid,operationUnitUid:immediate.unitUid,executeOperation:<Result>(key:string,request:unknown,apply:(tx:import('../history-types.js').OuterTransaction)=>Promise<Result>,preconditions?:readonly import('../graph/operation-host.js').OperationPrecondition[])=>immediate.host.execute({key,request,...(preconditions===undefined?{}:{preconditions})},apply)},
+        ...(finalizerPlanned === undefined ? {} : { finalizerPlanned }),
+        ...{operationSourceUid:immediate.sourceUid,operationUnitUid:immediate.unitUid,executeOperation:<Result>(key:string,request:unknown,apply:(tx:import('../history-types.js').OuterTransaction,context:import('../graph/operation-host.js').OperationWriteContext)=>Promise<Result>,preconditions?:readonly import('../graph/operation-host.js').OperationPrecondition[])=>immediate.host.execute({key,request,...(preconditions===undefined?{}:{preconditions})},apply)},
         // The barrier's own attempt replays what earlier units deferred: it hands over the reference alone, and the
         // host reads the group's body and the producer's capability from the receipt under its lock.
         ...(orchestrator.operations.replayDeferredOperation === undefined ? {} : {replayDeferredOperation:(ref:DeferredOperationRef)=>orchestrator.operations.replayDeferredOperation!({unit,plan,job:request.job,queue:orchestrator.queue},ref)}),
+        ...(orchestrator.operations.openDeferred === undefined ? {} : {openDeferred:async()=>await orchestrator.operations.openDeferred!({unit,plan,job:request.job,queue:orchestrator.queue})}),
         completeOutcome:outcome=>{producerOutcome=outcome;},
         runId: unit.runId,
         unit: { id: plan.stageUnitId, scope: plan.scope },

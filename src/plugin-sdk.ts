@@ -246,7 +246,7 @@ export function batchPreconditions(operation: FactsOperation, kind: string, fact
  * Decision 0039 items 18 and 26: reconcile only this source, never sweep an
  * incomplete scan. Evidence changes alone do not turn equal values into updates.
  */
-export function reconcileFacts(source: UnitResult, current: OwnFacts, scope: ReconciliationScope, ownership?: { readonly kind: string; readonly keys: readonly KeyValues[] }): ReconciliationWrite[] {
+export function reconcileFacts(source: UnitResult, current: OwnFacts, scope: ReconciliationScope, ownership?: { readonly kind: string; readonly keys: readonly KeyValues[] }, immutable?: ReadonlySet<string>): ReconciliationWrite[] {
   const writes: ReconciliationWrite[] = [];
   const selected = ownership === undefined ? undefined : new Set(ownership.keys.map(key => canonical(key)));
   const support = (fact: VertexResult | EdgeResult): boolean => ownership !== undefined && 'key' in fact && fact.kind === ownership.kind && !selected!.has(canonical(fact.key));
@@ -278,6 +278,10 @@ export function reconcileFacts(source: UnitResult, current: OwnFacts, scope: Rec
       if (!after.has(key)) {
         const fact = before.get(key)!;
         if (support(fact)) continue;
+        // A kind the plugin declares immutable is evidence by its content, not a fact its producer holds up to date:
+        // a stale one is no retirement candidate at all (decision 0039 item 28; `code.commit` is the standing case).
+        // Its own stale edges are still reconciled normally — the exclusion is the vertex, never the relations.
+        if (type === 'vertex' && immutable?.has(fact.kind) === true) continue;
         const evidence = fact.evidence;
         writes.push({ operation: 'remove', [type]: fact, ...(evidence === undefined ? {} : { evidence }) });
       }
@@ -291,8 +295,34 @@ export function reconcileFacts(source: UnitResult, current: OwnFacts, scope: Rec
 // Half the protocol message limit leaves room for the RPC envelope and operation metadata.
 const reconciliationBytes = 512 * 1024;
 const reconciliationFacts = 500;
+/** One atomic group of a final reconciliation: its immutable body and the key that names it inside the receipt. */
+export interface ReconciliationGroup {
+  readonly key: string;
+  readonly operation: FactsOperation;
+}
+/**
+ * One atomic group as the final request carries it: its canonical key, its body and the revision terms the read that
+ * decided it recorded. The terms are part of the key and part of the wire size, so a group is measured as it is sent.
+ */
+export interface DecidedReconciliationGroup extends ReconciliationGroup {
+  readonly preconditions?: readonly Precondition[];
+}
+
 /** Pack atomic dependency groups, not individual facts, into deterministic requests. */
 export function* reconciliationBatches(writes: readonly ReconciliationWrite[], contract: ContractDeclaration, unit: Unit): Generator<FactsOperation> {
+  for (const packed of reconciliationPacking(writes, contract, unit, false)) yield packed as FactsOperation;
+}
+
+/**
+ * The same groups, packed WHOLE: a final reconciliation hands the writer each atomic group as its own entry, so the
+ * writer applies or defers a group and never splits one. The established packing keeps its bounds — 512 KiB and 500
+ * facts — measured with the group metadata the request carries.
+ */
+export function* reconciliationGroupBatches(writes: readonly ReconciliationWrite[], contract: ContractDeclaration, unit: Unit, decide?: (group: ReconciliationGroup) => DecidedReconciliationGroup): Generator<readonly DecidedReconciliationGroup[]> {
+  for (const packed of reconciliationPacking(writes, contract, unit, true, decide)) yield packed as readonly DecidedReconciliationGroup[];
+}
+
+function* reconciliationPacking(writes: readonly ReconciliationWrite[], contract: ContractDeclaration, unit: Unit, whole: boolean, decide?: (group: ReconciliationGroup) => DecidedReconciliationGroup): Generator<FactsOperation | readonly DecidedReconciliationGroup[]> {
   const identity = (ref: EntityRef): string => canonical([ref.kind, ref.key, ref.keyEdges ?? {}]);
   const phases = ['vertices', 'edges', 'edgeRemovals', 'removals'] as const;
   type Phase = (typeof phases)[number];
@@ -505,6 +535,35 @@ export function* reconciliationBatches(writes: readonly ReconciliationWrite[], c
       throw new Error(`${import.meta.filename}:422: reconciliation unit ${unit.unitId} ${unit.kind} ${canonical(unit.key)} group ${group.name} has ${group.count} facts and ${bytes} serialized bytes; exceeds ${bytes > reconciliationBytes ? '512 KB operation limit' : '500 fact cycle limit'}`);
     }
   }
+  if (whole) {
+    // Whole groups, in the order the dependency graph decided them: a group the writer defers is deferred entire, and
+    // a group after it that does not depend on it still travels in the same request. Each group is measured AS SENT —
+    // its canonical key, its body and its revision terms, inside the request that carries it — so a group whose terms
+    // push the request past the wire limit is refused instead of sent oversized (ALX-2107).
+    const decidedOf = decide ?? ((group: ReconciliationGroup): DecidedReconciliationGroup => ({ key: group.key, operation: group.operation }));
+    const envelope = Buffer.byteLength(JSON.stringify({ unitId: unit.unitId, key: `reconcile-final-${'0'.repeat(64)}`, reconciliation: 'final', groups: [] }));
+    let held: DecidedReconciliationGroup[] = [];
+    let heldBytes = 0;
+    let heldCount = 0;
+    for (const group of ordered) {
+      const decided = decidedOf({ key: group.name, operation: group.operation as FactsOperation });
+      const size = Buffer.byteLength(JSON.stringify(decided));
+      if (envelope + size > reconciliationBytes) {
+        throw new Error(`${import.meta.filename}:422: reconciliation unit ${unit.unitId} ${unit.kind} ${canonical(unit.key)} group ${group.name} is one indivisible group of ${size} serialized bytes and ${group.count} facts; with its request it exceeds the 512 KB wire limit`);
+      }
+      if (held.length > 0 && (heldCount + group.count > reconciliationFacts || envelope + heldBytes + (held.length - 1) + size > reconciliationBytes)) {
+        yield held;
+        held = [];
+        heldBytes = 0;
+        heldCount = 0;
+      }
+      held.push(decided);
+      heldBytes += size;
+      heldCount += group.count;
+    }
+    if (held.length > 0) yield held;
+    return;
+  }
   let batch: Batch = {};
   let count = 0;
   let bytes = 2;
@@ -704,6 +763,13 @@ export interface OutputPlan {
 export interface PluginDefinition {
   /** Read-only plugins do not reconcile their extraction results. */
   readonly readOnly?: boolean;
+  /**
+   * Whether the turn's final reconcile pass asks the host to apply or defer atomic groups (`reconciliation: 'final'`).
+   * Absent, the final pass is the established one: every group is applied immediately, and a retraction an active
+   * dependency holds fails the unit. A plugin that turns this on must run under a run whose plan carries the
+   * finalizing barrier (decision 0027), because a deferred group waits for it.
+   */
+  readonly finalReconciliation?: boolean;
   readonly name: string;
   readonly version: string;
   readonly contract: ContractDeclaration;
@@ -868,9 +934,15 @@ export async function definePlugin(definition: PluginDefinition): Promise<void> 
         const appliedEdges = new Set<string>();
         const keys = (unit.inputs as { keys?: readonly KeyValues[] } | undefined)?.keys;
         const ownership = keys === undefined ? undefined : { kind: unit.kind, keys };
-        const reconcile = async (source: UnitResult, scope: ReconciliationScope, retainApplied = false): Promise<void> => {
+        // The kinds the plugin declares immutable are no retirement candidates: their content is the evidence, and a
+        // stale one is not a fact the producer holds up to date (decision 0039 item 28).
+        const immutableKinds = new Set((definition.contract.vertices ?? []).filter(kind => kind.evidence?.immutable === true).map(kind => kind.kind));
+        // The groups the LAST successful reconcile pass left deferred, as references: the attempt's own answer, which a
+        // completion confirms only when it succeeded completely.
+        let lastDeferred: readonly { readonly operationKey: string; readonly groupKey: string }[] = [];
+        const reconcile = async (source: UnitResult, scope: ReconciliationScope, retainApplied = false, final = false): Promise<void> => {
           // Discard the result intentionally: validate duplicates and scope before merging retained facts.
-          if (retainApplied) reconcileFacts(source, { vertices: [], edges: [] }, scope, ownership);
+          if (retainApplied) reconcileFacts(source, { vertices: [], edges: [] }, scope, ownership, immutableKinds);
           let desired = source;
           for (let attempt = 1; ; attempt += 1) {
             const current = await askHost<OwnFacts>('graph.ownFacts', { unitId: unit.unitId, scope });
@@ -879,9 +951,37 @@ export async function definePlugin(definition: PluginDefinition): Promise<void> 
               vertices: [...new Map([...current.vertices.filter(vertex => appliedVertices.has(vertexIdentity(vertex))), ...(source.vertices ?? [])].map(vertex => [vertexIdentity(vertex), vertex])).values()],
               edges: [...new Map([...current.edges.filter(edge => appliedEdges.has(edgeIdentity(edge))), ...(source.edges ?? [])].map(edge => [edgeIdentity(edge), edge])).values()],
             } : source;
-            const operations = reconciliationBatches(reconcileFacts(desired, current, scope, ownership), definition.contract, unit);
+            const planned = reconcileFacts(desired, current, scope, ownership, immutableKinds);
+            const deferredRefs: { operationKey: string; groupKey: string }[] = [];
             try {
-              for (const operation of operations) {
+              if (final) {
+                // The final pass hands the writer atomic groups: each is applied or deferred whole, and what a group
+                // leaves deferred is not counted as applied, so a later read still sees it as a difference.
+                // The terms are decided before the batch is packed: they change the group's canonical key and its wire
+                // size, so the packer measures what is actually sent (ALX-2107).
+                const decideGroup = (group: ReconciliationGroup): DecidedReconciliationGroup => {
+                  const preconditions = batchPreconditions(group.operation, unit.kind, current);
+                  return { key: `group-${createHash('sha256').update(canonical({ operation: group.operation, preconditions })).digest('hex')}`, operation: group.operation, ...(preconditions.length === 0 ? {} : { preconditions }) };
+                };
+                for (const decided of reconciliationGroupBatches(planned, definition.contract, unit, decideGroup)) {
+                  if (controller.signal.aborted) throw new Error(`${import.meta.filename}:639: reconciliation cancelled for unit ${unit.unitId}`);
+                  const request = { unitId: unit.unitId, key: `reconcile-final-${createHash('sha256').update(canonical(decided)).digest('hex')}`, reconciliation: 'final' as const, groups: decided };
+                  const answer = await askHost<{ groups?: readonly { readonly key: string; readonly status: string }[] }>('facts.apply', request);
+                  for (const group of decided) {
+                    if (answer?.groups?.find(one => one.key === group.key)?.status === 'deferred') {
+                      deferredRefs.push({ operationKey: request.key, groupKey: group.key });
+                      continue;
+                    }
+                    for (const vertex of group.operation.vertices ?? []) appliedVertices.add(vertexIdentity(vertex));
+                    for (const edge of group.operation.edges ?? []) appliedEdges.add(edgeIdentity(edge));
+                    for (const vertex of group.operation.removals ?? []) appliedVertices.delete(vertexIdentity(vertex));
+                    for (const edge of group.operation.edgeRemovals ?? []) appliedEdges.delete(edgeIdentity(edge));
+                  }
+                }
+                lastDeferred = deferredRefs;
+                break;
+              }
+              for (const operation of reconciliationBatches(planned, definition.contract, unit)) {
                 if (controller.signal.aborted) throw new Error(`${import.meta.filename}:639: reconciliation cancelled for unit ${unit.unitId}`);
                 // 0039 item 24: the key is the digest of the canonical request, its preconditions included, so a batch
                 // decided from a different read is a different operation and never the receipt of an earlier one.
@@ -934,11 +1034,14 @@ export async function definePlugin(definition: PluginDefinition): Promise<void> 
           const produced = result as UnitResult;
           for (const vertex of produced.removals ?? []) appliedVertices.delete(vertexIdentity(vertex));
           if (!explicitlyReconciled || (produced.vertices?.length ?? 0) > 0 || (produced.edges?.length ?? 0) > 0 || (produced.removals?.length ?? 0) > 0) {
-            await reconcile(produced, {}, true);
+            // The final variant is a promise the run's barrier finishes: the SDK asks for it only for a clean, complete
+            // answer, so a partial or problem-bearing turn never leaves a group nobody may replay (ALX-2107).
+            const clean = produced.end.state === 'complete' && (produced.problems?.length ?? 0) === 0;
+            await reconcile(produced, {}, true, definition.finalReconciliation === true && clean);
           }
           if (!running.has(id)) return;
           const { vertices: _vertices, edges: _edges, removals: _removals, ...terminal } = produced;
-          answer(id, { unitId: unit.unitId, ...terminal });
+          answer(id, { unitId: unit.unitId, ...terminal, ...(lastDeferred.length === 0 ? {} : { deferred: lastDeferred }) });
         }
       } catch (error) {
         if (!running.has(id)) return;

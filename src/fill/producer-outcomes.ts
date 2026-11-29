@@ -20,6 +20,12 @@ export interface ProducerOutcomeDraft {
   readonly problems?: number;
   readonly reason?: string;
   readonly producerVersion?: string;
+  /**
+   * The atomic groups the turn's LAST final reconcile pass left deferred, as that pass confirmed them in this attempt:
+   * references only. A completion records them only where the turn ended `complete` with no problem, so a failed or
+   * partial attempt confirms nothing, and nothing here counts as a retired fact.
+   */
+  readonly deferred?: readonly { readonly operationKey: string; readonly groupKey: string }[];
 }
 export interface ProducerRunOutcome extends ProducerOutcomeDraft {
   readonly runId: string;

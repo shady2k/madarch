@@ -16,11 +16,11 @@ import { startSpan, withSpan } from '../obs/trace.js';
 import type { PluginManifest } from './closure.js';
 import { UnitBoundStop } from '../fill/unit-bound.js';
 import type { GraphAnswerer } from './host.js';
-import { PluginUnitResult, PluginFactsApplyRequest, type PluginContractDeclaration } from './protocol.js';
+import { PluginUnitResult, PluginFactsOperation, type PluginContractDeclaration } from './protocol.js';
 
 import { canonicalEntity, validateUnitResult } from './results.js';
 
-const AgentExtraction = Type.Object({ ...PluginUnitResult.properties, ...PluginFactsApplyRequest.properties.operation.properties }, { additionalProperties: false });
+const AgentExtraction = Type.Object({ ...PluginUnitResult.properties, ...PluginFactsOperation.properties }, { additionalProperties: false });
 type AgentExtraction = Static<typeof AgentExtraction>;
 
 import { catalogueFileTextRole, type FileTextRole } from '../knowledge/file-text-kind.js';

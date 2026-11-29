@@ -1,6 +1,6 @@
 /** Invocation boundaries derived only from the expanded output declarations. */
 import type { GraphAnswerer } from './host.js';
-import type { PluginFactsApplyRequest } from './protocol.js';
+import type { PluginFactsOperation } from './protocol.js';
 
 export type DeclaredRead = string | { readonly kind: string; readonly version: 'earlier'; readonly producer: string };
 
@@ -56,7 +56,7 @@ export function pluginInvocationAccess(graph: GraphAnswerer, scope: {
   return {
     graph: scoped,
     assertAllowed(): void { if (violation !== undefined) throw violation; },
-    assertWrites(result: { readonly vertices?: Readonly<NonNullable<PluginFactsApplyRequest['operation']['vertices']>>; readonly edges?: Readonly<NonNullable<PluginFactsApplyRequest['operation']['edges']>>; readonly removals?: Readonly<NonNullable<PluginFactsApplyRequest['operation']['removals']>>; readonly edgeRemovals?: Readonly<NonNullable<PluginFactsApplyRequest['operation']['edgeRemovals']>> }): void {
+    assertWrites(result: { readonly vertices?: Readonly<NonNullable<PluginFactsOperation['vertices']>>; readonly edges?: Readonly<NonNullable<PluginFactsOperation['edges']>>; readonly removals?: Readonly<NonNullable<PluginFactsOperation['removals']>>; readonly edgeRemovals?: Readonly<NonNullable<PluginFactsOperation['edgeRemovals']>> }): void {
       if (violation !== undefined) throw violation;
       for (const vertex of result.vertices ?? []) {
         const support = scope.supportOutputs?.get(vertex.kind);

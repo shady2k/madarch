@@ -177,14 +177,28 @@ export const PluginUnitEnd = Type.Union(
   { description: 'How a unit ended: complete, partial with the cause, or inapplicable with the searched scope and evidence.' },
 );
 
+/**
+ * One atomic group a final reconciliation left to a later pass: the receipt it was recorded in and the group's own key
+ * inside that receipt. The reference names an operation the writer recorded as `deferred`, never a body: the body and its
+ * terms stay in the receipt the producer wrote, so a later pass replays what the writer holds.
+ */
+export const PluginDeferredReference = Type.Object(
+  {
+    operationKey: Type.String({ minLength: 1, description: 'The key of the facts.apply receipt the group was recorded in.' }),
+    groupKey: Type.String({ minLength: 1, description: 'The group\'s key inside that receipt.' }),
+  },
+  { additionalProperties: false, description: 'One atomic group an earlier pass of this attempt recorded deferred.' },
+);
+
 /** The answer to one unit: what the plugin found, and how far it got. */
 export const PluginUnitResult = Type.Object(
   {
     unitId: Type.String({ minLength: 1 }),
     problems: Type.Optional(Type.Array(PluginUnitProblem)),
     end: PluginUnitEnd,
+    deferred: Type.Optional(Type.Array(PluginDeferredReference, { description: 'The groups the last successful reconcile pass left deferred: references only, and never counted as retired facts.' })),
   },
-  { additionalProperties: false, description: 'One unit completion: its problems and terminal status. Facts are admitted only through facts.apply.' },
+  { additionalProperties: false, description: 'One unit completion: its problems, its terminal status, and what the final reconciliation left to a later pass. Facts are admitted only through facts.apply.' },
 );
 
 /**
@@ -526,19 +540,54 @@ export const PluginPrecondition = Type.Object(
   { additionalProperties: false, description: 'The subject an operation touches and the sequence its read saw.' },
 );
 
-/** One checked atomic fact operation, accepted immediately by the one writer. */
-export const PluginFactsApplyRequest = Type.Object({
+/** The body of one checked fact operation: what it creates, what it retracts, and nothing about its terms. */
+export const PluginFactsOperation = Type.Object({
+  vertices: Type.Optional(Type.Array(PluginVertexResult)),
+  edges: Type.Optional(Type.Array(PluginEdgeResult)),
+  removals: Type.Optional(Type.Array(PluginRemoval)),
+  edgeRemovals: Type.Optional(Type.Array(PluginEdgeResult)),
+}, { additionalProperties: false });
+
+/**
+ * One atomic group of a FINAL reconciliation: a connected dependency group the SDK would otherwise flatten into the
+ * batch, its terms, and the key that names it inside the receipt. The writer applies or defers a whole group; it never
+ * splits one.
+ */
+export const PluginFactsGroup = Type.Object({
+  key: Type.String({ minLength: 1, description: 'The canonical digest of this group\'s body with its preconditions: the name the receipt records the group\'s answer under.' }),
+  operation: PluginFactsOperation,
+  preconditions: Type.Optional(Type.Array(PluginPrecondition)),
+}, { additionalProperties: false, description: 'One atomic group of a final reconciliation: its body, its terms and the key that names it.' });
+
+/**
+ * One checked atomic fact operation. Two variants share the unit, the key and the contract version:
+ *
+ * - the established one names one `operation`, accepted immediately by the one writer, and refuses a retraction an
+ *   active dependency still holds — the answer is the same shape every caller already reads;
+ * - the FINAL one — `reconciliation: 'final'` — names `groups`, the atomic groups the SDK's final pass decided to
+ *   write, and is answered per group: `applied` with the statements it wrote, or `deferred` with the typed blockers
+ *   that stood. Only the SDK's own final reconcile pass asks for it, and it grants nothing the established variant does
+ *   not: every group is validated and written under the same producer's capability.
+ */
+export const PluginFactsApplyImmediate = Type.Object({
   preconditions: Type.Optional(Type.Array(PluginPrecondition)),
   contractVersion: Type.Optional(Type.String({ minLength: 1 })),
   unitId: Type.String({ minLength: 1 }),
   key: Type.String({ minLength: 1 }),
-  operation: Type.Object({
-    vertices: Type.Optional(Type.Array(PluginVertexResult)),
-    edges: Type.Optional(Type.Array(PluginEdgeResult)),
-    removals: Type.Optional(Type.Array(PluginRemoval)),
-    edgeRemovals: Type.Optional(Type.Array(PluginEdgeResult)),
-  }, { additionalProperties: false }),
-}, { additionalProperties: false });
+  operation: PluginFactsOperation,
+}, { additionalProperties: false, description: 'One checked atomic fact operation, accepted immediately by the one writer.' });
+export const PluginFactsApplyFinal = Type.Object({
+  contractVersion: Type.Optional(Type.String({ minLength: 1 })),
+  unitId: Type.String({ minLength: 1 }),
+  key: Type.String({ minLength: 1 }),
+  reconciliation: Type.Literal('final'),
+  groups: Type.Array(PluginFactsGroup, { minItems: 1, description: 'The atomic groups this final pass decided, in the order the run decided them.' }),
+}, { additionalProperties: false, description: 'The final reconciliation pass: atomic groups the writer applies or defers, and never splits.' });
+export const PluginFactsApplyRequest = Type.Union([PluginFactsApplyImmediate, PluginFactsApplyFinal]);
+/** Which variant a request is: the final pass names `reconciliation` and groups, and the immediate one names an operation. */
+export function finalFactsApply(request: PluginFactsApplyRequest): PluginFactsApplyFinal | undefined {
+  return 'reconciliation' in request ? request : undefined;
+}
 const FactsApplyMessage = Type.Object({ jsonrpc: Type.Literal('2.0'), id: RpcId, method: Type.Literal('facts.apply'), params: PluginFactsApplyRequest }, { additionalProperties: false });
 
 /** One notification either side sends, with its own params. */
@@ -592,6 +641,11 @@ export type PluginSubject = Static<typeof PluginSubject>;
 export type PluginSubjectRevision = Static<typeof PluginSubjectRevision>;
 export type PluginReconciliationCoverage = Static<typeof PluginReconciliationCoverage>;
 export type PluginPrecondition = Static<typeof PluginPrecondition>;
+export type PluginFactsOperation = Static<typeof PluginFactsOperation>;
+export type PluginFactsGroup = Static<typeof PluginFactsGroup>;
+export type PluginDeferredReference = Static<typeof PluginDeferredReference>;
+export type PluginFactsApplyImmediate = Static<typeof PluginFactsApplyImmediate>;
+export type PluginFactsApplyFinal = Static<typeof PluginFactsApplyFinal>;
 export type PluginFactsApplyRequest = Static<typeof PluginFactsApplyRequest>;
 export type PluginIntroduce = Static<typeof PluginIntroduce>;
 export type PluginUnitRequest = Static<typeof PluginUnitRequest>;

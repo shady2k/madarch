@@ -145,7 +145,7 @@ export async function checkConformance(options: ConformanceOptions): Promise<Con
       operations: { apply: async (unitId, key, operation, preconditions, contractVersion) => {
         if (!Value.Check(PluginFactsApplyRequest, { unitId, key, operation, ...(preconditions === undefined ? {} : { preconditions }), ...(contractVersion === undefined ? {} : { contractVersion }) })) throw new Error('conformance facts.apply has malformed parameters');
         if (declaration === undefined) throw new Error('conformance facts.apply precedes the introduction');
-        const checked = validateUnitResult(declaration, { unitId, ...(operation as import('./protocol.js').PluginFactsApplyRequest['operation']), end: { state: 'complete' } });
+        const checked = validateUnitResult(declaration, { unitId, ...(operation as import('./protocol.js').PluginFactsOperation), end: { state: 'complete' } });
         if (!checked.ok) throw new Error(checked.refusal.message);
         return { validation: true, key };
       } },

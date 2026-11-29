@@ -25,7 +25,7 @@ import { log } from '../obs/log.js';
 import { annotateSpan, withSpan, withSpanSync } from '../obs/trace.js';
 import type { CgroupCounters } from './cgroup.js';
 import { ClosureRefusal, closureOf, interpreterPinProblem, PLUGIN_MANIFEST_FILE, pluginReadsOf, pluginRightsOf, type Closure } from './closure.js';
-import { PluginGraphOwnFactsRequest, type PluginGraphOwnFactsResult, graphReadsOf, PluginOutputPlan, PluginReadResult, PluginFileReadAsk, type PluginReadRequest, PluginFactsApplyRequest, type PluginPrecondition, PluginGraphFilesRequest, PluginAgentRunRequest, PluginGraphValueRequest, PluginUnitResult, PROTOCOL_VERSION, PluginGraphPageRequest, type PluginGraphRead, type PluginGraphRemovedEnd, type PluginGraphUnevidencedAssertion, type PluginIntroduce, type PluginProgress, type PluginUnitRequest, type PluginErrorReport, type PluginRights } from './protocol.js';
+import { finalFactsApply, PluginGraphOwnFactsRequest, type PluginGraphOwnFactsResult, graphReadsOf, PluginOutputPlan, PluginReadResult, PluginFileReadAsk, type PluginReadRequest, PluginFactsApplyRequest, type PluginFactsApplyFinal, type PluginFactsApplyImmediate, PluginFactsOperation, type PluginFactsGroup, type PluginPrecondition, PluginGraphFilesRequest, PluginAgentRunRequest, PluginGraphValueRequest, PluginUnitResult, PROTOCOL_VERSION, PluginGraphPageRequest, type PluginGraphRead, type PluginGraphRemovedEnd, type PluginGraphUnevidencedAssertion, type PluginIntroduce, type PluginProgress, type PluginUnitRequest, type PluginErrorReport, type PluginRights } from './protocol.js';
 import { capabilityProblem, declarationOf, environmentOf, type PluginEnvironment } from './capabilities.js';
 import { closureTrustProblem, snapshotClosure, type ClosureTrust } from './snapshot.js';
 import { closureOptionsFor } from './dependency-store.js';
@@ -187,7 +187,9 @@ export interface PluginHostOptions {
   readonly graph?: GraphAnswerer;
   /** Trusted host binding. The producer names no source, principal or attempt. */
   readonly operations?: {
-    apply(unitId: string, key: string, operation: PluginFactsApplyRequest['operation'], preconditions?: readonly PluginPrecondition[], contractVersion?: string): Promise<unknown>;
+    apply(unitId: string, key: string, operation: PluginFactsOperation, preconditions?: readonly PluginPrecondition[], contractVersion?: string): Promise<unknown>;
+    /** The final reconciliation pass: atomic groups the writer applies or defers, and never splits. */
+    applyFinal?(unitId: string, key: string, groups: readonly PluginFactsGroup[], contractVersion?: string): Promise<unknown>;
   };
   /** Host-owned ACP adapter, environment, confined connector and optional catalogue outputs. */
   readonly agent?: PluginAgentOptions;
@@ -451,12 +453,21 @@ ${text === '' ? '(empty)' : text}` };
         return { outcome: 'refused', size: 0, cause: 'malformed-operation' };
       }
       const request = params as PluginFactsApplyRequest;
+      const final: PluginFactsApplyFinal | undefined = finalFactsApply(request);
       span.setAttribute('madarch.unit', request.unitId);
+      span.setAttribute('madarch.operation.reconciliation', final === undefined ? 'immediate' : 'final');
       // Names only: diagnose missing fields at admission without recording graph values or keys.
-      span.setAttribute('madarch.operation.vertex_fields', JSON.stringify((request.operation.vertices ?? []).map(vertex => ({ kind: vertex.kind, fields: Object.keys(vertex.values ?? {}).sort(byCodePoint) }))));
-      span.setAttribute('madarch.operation.edge_fields', JSON.stringify((request.operation.edges ?? []).map(edge => ({ kind: edge.kind, fields: Object.keys(edge.values ?? {}).sort(byCodePoint) }))));
-      if (this.inFlight.get(request.unitId)?.acceptsOperations !== true || this.options.operations === undefined) {
+      const spans = final === undefined ? [(request as PluginFactsApplyImmediate).operation] : final.groups.map(group => group.operation);
+      span.setAttribute('madarch.operation.vertex_fields', JSON.stringify(spans.flatMap(operation => (operation.vertices ?? []).map(vertex => ({ kind: vertex.kind, fields: Object.keys(vertex.values ?? {}).sort(byCodePoint) })))));
+      span.setAttribute('madarch.operation.edge_fields', JSON.stringify(spans.flatMap(operation => (operation.edges ?? []).map(edge => ({ kind: edge.kind, fields: Object.keys(edge.values ?? {}).sort(byCodePoint) })))));
+      const operations = this.options.operations;
+      if (this.inFlight.get(request.unitId)?.acceptsOperations !== true || operations === undefined) {
         this.write(failureText(id, RPC_INVALID_REQUEST, `${WHERE}:441: facts.apply requires an active unit and a trusted operation host`));
+        span.setAttribute('madarch.operation.outcome', 'refused');
+        return { outcome: 'refused', size: 0, cause: 'operation-not-bound' };
+      }
+      if (final !== undefined && operations.applyFinal === undefined) {
+        this.write(failureText(id, RPC_INVALID_REQUEST, `${WHERE}:442: facts.apply reconciliation "final" requires a host that applies or defers atomic groups`));
         span.setAttribute('madarch.operation.outcome', 'refused');
         return { outcome: 'refused', size: 0, cause: 'operation-not-bound' };
       }
@@ -466,7 +477,9 @@ ${text === '' ? '(empty)' : text}` };
         return { outcome: 'refused', size: 0, cause: 'writer-denied' };
       }
       try {
-        const answer = await this.options.operations.apply(request.unitId, request.key, request.operation, request.preconditions, request.contractVersion);
+        const answer = final === undefined
+          ? await operations.apply(request.unitId, request.key, (request as PluginFactsApplyImmediate).operation, (request as PluginFactsApplyImmediate).preconditions, request.contractVersion)
+          : await operations.applyFinal!(final.unitId, final.key, final.groups, final.contractVersion);
         const size = Buffer.byteLength(JSON.stringify(answer));
         this.write(successText(id, answer));
         span.setAttribute('madarch.operation.outcome', 'answered');
