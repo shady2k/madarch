@@ -1184,6 +1184,11 @@ interface AdmissionOutcome {
   readonly waitingForSlot: readonly string[];
   readonly refused: readonly { readonly unitId: string; readonly code: string; readonly reason: string }[];
   readonly admittedNow: number;
+  /**
+   * The units this pass blocked because the producer they wait for did not complete: a block is movement, and a
+   * pass that blocked a unit moved the run even though it admitted nothing (ALX-2118).
+   */
+  readonly blockedNow: number;
 }
 
 /** What a run's barrier found in the roots it waits for: ready with the generations it confirmed, still waiting, or a root that ended un-successfully. */
@@ -1273,7 +1278,7 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
   const at = orchestrator.clock();
   const run = (state === undefined ? await readRun(database, options.runId) : (await state()).run);
   if (run === null) raise(`no run ${options.runId} is recorded: a run is created before it admits anything`);
-  if (run.state !== 'running') return { run, admitted: [], waitingForSlot: [], refused: [], admittedNow: 0 };
+  if (run.state !== 'running') return { run, admitted: [], waitingForSlot: [], refused: [], admittedNow: 0, blockedNow: 0 };
   const graph = await currentGraph(orchestrator, run.runId);
   const snapshot = state === undefined ? undefined : await state();
   const units = snapshot === undefined ? await readRunUnits(database, run.runId) : snapshot.units;
@@ -1302,6 +1307,7 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
   // candidates that found no slot). The count is re-read under the run's own lock inside every
   // admission, so this is an early answer and never the decision.
   let held = 0;
+  let blocked = 0;
   const heldByStage = new Map<string, number>();
   const unitsById = new Map(units.map((unit) => [unit.unitId, unit]));
   const statesByUnit = new Map(units.map((unit) => [unit.unitId, unit.state]));
@@ -1445,7 +1451,13 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
     if (admissionEvent !== undefined) await orchestrator.sink?.(admissionEvent);
     if (!outcome.admitted) {
       if (outcome.why === 'refused') refused.push({ unitId: unit.unitId, code: outcome.refusal.code, reason: outcome.refusal.reason });
-      else if (outcome.why === 'dependency-failed') { /* The block and its event committed together. */ }
+      else if (outcome.why === 'dependency-failed') {
+        // The block and its event committed together: the unit stands blocked, and this pass's own view of the run's
+        // units says so. A dependant of that unit would otherwise wait for a producer that is blocked and never
+        // publishes, and the run would hold itself open with nothing able to move it (ALX-2118).
+        statesByUnit.set(unit.unitId, 'blocked');
+        blocked += 1;
+      }
       else waitingForSlot.push(unit.unitId);
       continue;
     }
@@ -1459,7 +1471,7 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
     admitted.push({ unitId: unit.unitId, generation: unit.generation, stageId: unit.stageId, priority, jobId: outcome.jobId });
 
   }
-  return { run, admitted, waitingForSlot, refused, admittedNow: admitted.length };
+  return { run, admitted, waitingForSlot, refused, admittedNow: admitted.length, blockedNow: blocked };
 }
 
 
@@ -1583,12 +1595,21 @@ async function childOutcomes(orchestrator: FillOrchestrator, unit: UnitRecord): 
     // children that published, and a partial one is still a published answer the run's policy accepts. A partitioned
     // plugin join is where a partial child is read strictly — `pluginPartitionOutcome` carries it into the joined
     // parent's own completion, which the barrier and a deferred replay then refuse.
-    const failed = record.state === 'failed' || record.state === 'cancelled' || record.state === 'stale';
+    const failed = childEndedWithoutPublishing(record.state);
     const plan = await readUnitPlan(orchestrator.database, child.unitId, child.generation);
     const fresh = published && plan !== null ? await readsFresh(orchestrator, record, plan) : false;
     outcomes.push({ unitId: child.unitId, generation: child.generation, published, fresh, failed });
   }
   return outcomes;
+}
+
+/**
+ * What a child of a split says when it ends without publishing: its generation failed, was cancelled or replaced,
+ * or stands `blocked`. A blocked child is settled too — it waits for a resolution that will not come from the split
+ * — and a parent that kept waiting for it would hold the run open with nothing able to move it (madarch-47vw.8).
+ */
+function childEndedWithoutPublishing(state: UnitState): boolean {
+  return state === 'failed' || state === 'cancelled' || state === 'stale' || state === 'blocked';
 }
 
 /**
@@ -1612,28 +1633,35 @@ async function settleJoin(
     if (current?.state !== 'waiting_children' || current.generation !== unit.generation) return null;
     const sealed = await readSealedChildrenIn(tx, unit.unitId, unit.generation);
     const children: UnitChildOutcome[] = [];
+    const blockedChildren: string[] = [];
     for (const child of sealed) {
       const record = await readUnitGenerationIn(tx, child.unitId, child.generation);
       const checked = prepared.find(answer => answer.unitId === child.unitId && answer.generation === child.generation);
       const published = record?.state === 'published';
-      const failed = record === null || record.state === 'failed' || record.state === 'cancelled' || record.state === 'stale';
+      const failed = record === null || childEndedWithoutPublishing(record.state);
+      // The child that is blocked, named with the generation that stands blocked: a reader of the reason knows which
+      // child of which generation waits for a resolution, and not only that one of them does (ALX-2118).
+      if (record?.state === 'blocked') blockedChildren.push(`${child.unitId} (generation ${String(child.generation)})`);
       children.push({ unitId: child.unitId, generation: child.generation, published, failed, fresh: published && checked?.published === true && checked.fresh });
     }
     if (children.length === 0) return null;
     const failedChild = children.some(child => child.failed);
     const allSettled = children.every(child => child.failed || (child.published && child.fresh));
+    // The reason a blocked child gives the parent: it will not publish until someone resolves it, so the parent is
+    // never left waiting on it.
+    const blockedBy = `a child it waits for is blocked (${blockedChildren.sort(byCodePoint).join(', ')}) and will not publish until it is resolved`;
     let event: UnitAdvanceEvent;
     let progress: ProgressDraft;
     let outcome: SweptUnit;
     if (failedChild && orchestrator.limits.failedChildPolicy === 'propagate') {
       event = { type: 'fail', at, generation: unit.generation, fence: current.context.fence, cause: 'child-failed' };
-      progress = { runId: request.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-failed', summary: `${unit.unitId} failed: a child it waits for failed and the run propagates it` };
-      outcome = { unitId: unit.unitId, outcome: 'join-failed', reason: 'a child failed and the policy propagates it' };
+      progress = { runId: request.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-failed', summary: `${unit.unitId} failed: ${blockedChildren.length > 0 ? blockedBy : 'a child it waits for failed'} and the run propagates it` };
+      outcome = { unitId: unit.unitId, outcome: 'join-failed', reason: blockedChildren.length > 0 ? blockedBy : 'a child failed and the policy propagates it' };
     } else if (!allSettled) return null;
     else if (failedChild && orchestrator.limits.failedChildPolicy === 'block') {
-      event = { type: 'block', at, generation: unit.generation, fence: current.context.fence, reason: `child-failed: ${children.filter(child => child.failed).map(child => child.unitId).join(', ')}` };
-      progress = { runId: request.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-blocked', summary: `${unit.unitId} waits for a resolution: a child failed` };
-      outcome = { unitId: unit.unitId, outcome: 'join-failed', reason: 'a child failed and the policy blocks' };
+      event = { type: 'block', at, generation: unit.generation, fence: current.context.fence, reason: `${blockedChildren.length > 0 ? 'child-blocked' : 'child-failed'}: ${children.filter(child => child.failed).map(child => `${child.unitId} (generation ${String(child.generation)})`).sort(byCodePoint).join(', ')}` };
+      progress = { runId: request.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-blocked', summary: `${unit.unitId} waits for a resolution: ${blockedChildren.length > 0 ? blockedBy : 'a child failed'}` };
+      outcome = { unitId: unit.unitId, outcome: 'join-failed', reason: blockedChildren.length > 0 ? blockedBy : 'a child failed and the policy blocks' };
     } else {
       event = { type: 'join', at, generation: unit.generation, children, failedChildPolicy: orchestrator.limits.failedChildPolicy };
       progress = { runId: request.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-joined', summary: `${unit.unitId} joins ${children.length} children and resumes` };
@@ -2043,6 +2071,9 @@ async function attemptUnitPhases(
         completeOutcome:outcome=>{producerOutcome=outcome;},
         runId: unit.runId,
         unit: { id: plan.stageUnitId, scope: plan.scope },
+        // The split bounds this run holds: a stage that splits its own work asks for the children this run accepts,
+        // not the ones its own defaults would name (ALX-2118).
+        split: { fanout: orchestrator.limits.maxSplitChildren, depth: orchestrator.limits.maxSplitDepth },
         ...(tools === undefined ? {} : { tools }),
         config,
         graph: attemptReader,
@@ -2107,7 +2138,7 @@ async function attemptUnitPhases(
       return { claimed: true, unitId: unit.unitId, generation: unit.generation, result: 'blocked', summary: result.reason, job: 'completed' };
     }
     if (result.outcome === 'split') {
-      return await splitAttempt(orchestrator, { unit: started.record, plan, fence, job: request.job, children: result.children });
+      return await splitAttempt(orchestrator, { unit: started.record, plan, fence, job: request.job, children: result.children, ...(result.plan === undefined ? {} : { splitPlan: result.plan }) });
     }
 
     {
@@ -2316,6 +2347,12 @@ async function splitAttempt(
     readonly job: ClaimedJob<{ unitId: string; generation: number }>;
     readonly children: readonly { readonly id: string; readonly scope: string; readonly estimatedTokens?: number }[];
     /**
+     * The bounds the stage's own split declares, when it declares them: a key plan is the stage's validated list of
+     * partitions, split by the stage itself, and the levels it needs are what bound it. The run's own depth bound
+     * governs every other split (ALX-2118).
+     */
+    readonly splitPlan?: import('./stage.js').StageSplitPlan;
+    /**
      * The writes the stopping attempt made before it split (0026: "a unit at a limit
      * returns what it has with its coverage"): the parent's checkpoint, recorded in
      * the same transaction that seals the children, so the graph holds what the
@@ -2383,8 +2420,18 @@ async function splitAttempt(
     }
   }
   const depth = await splitDepth(orchestrator, unit.unitId, unit.generation);
-  if (depth + 1 > orchestrator.limits.maxSplitDepth) {
-    return await refuse(`the split would nest ${depth + 1} deep, past the ${orchestrator.limits.maxSplitDepth} splits may nest`);
+  // A stage's own key plan is bounded by the levels its validated list needs, not by the run's generic depth: a
+  // repository planned into more partitions than one level of the tree holds would otherwise ask for a split the run
+  // refuses, and every unit of that level would stand blocked with its parents waiting on them (madarch-47vw.8).
+  // The plan's bound is the stage's own, computed from the size of the list it holds; the run's bound still governs
+  // every split that is not such a plan, and the guards above and below it — the child count, the work, the seal and
+  // the ancestry — are the same for both.
+  const keyPlan = request.splitPlan?.kind === 'key-plan' ? request.splitPlan : undefined;
+  const bound = keyPlan === undefined ? orchestrator.limits.maxSplitDepth : Math.max(orchestrator.limits.maxSplitDepth, keyPlan.levels);
+  if (depth + 1 > bound) {
+    return await refuse(keyPlan === undefined
+      ? `the split would nest ${depth + 1} deep, past the ${orchestrator.limits.maxSplitDepth} splits may nest`
+      : `the split would nest ${depth + 1} deep, past the ${bound} levels its key plan allows`);
   }
   const work = request.children.reduce((total, child) => total + (child.estimatedTokens ?? 0), 0);
   if (work > orchestrator.limits.maxSplitWork) {
@@ -2798,28 +2845,35 @@ async function controlEvidenceIn(tx: SqlExecutor, orchestrator: RunCleanupContex
 
 async function skipOutstandingUnits(orchestrator: RunCleanupContext, run: RunRecord, reason: string, _state?: RunStateReader): Promise<readonly string[]> {
   const units = await readRunUnits(orchestrator.database, run.runId);
+  // The units the run did not finish are filtered before any lock is taken: a run of thousands of units would
+  // otherwise read its whole unit set once per unit, under the fill's own lock, and the settlement of a run whose
+  // units are all published would cost the square of the run's size (ALX-2118).
+  const candidates = units.filter(unit => !isFinalUnitState(unit.state));
+  if (candidates.length === 0) return [];
+  const failed = units.find(unit => unit.state === 'failed');
+  const cause = failed ? `unit ${failed.unitId} failed` : reason;
   const skipped: string[] = [];
-  for (const candidate of units) {
-    const changed = await controlWrite(orchestrator, run.runId, async (tx, events) => {
-      const currentRun = await readRunIn(tx, run.runId);
-      if (!currentRun) return false;
-      if (currentRun.state === 'running') {
-        const evidence = await controlEvidenceIn(tx, orchestrator, run.runId);
-        if (evidence.runnable + evidence.inFlight + evidence.waiting > 0) return false;
-      }
-      const units = await readRunUnitsIn(tx, run.runId);
-      const unit = units.find(unit => unit.unitId === candidate.unitId && unit.generation === candidate.generation);
-      if (!unit || isFinalUnitState(unit.state)) return false;
-      const failed = units.find(unit => unit.state === 'failed');
-      const cause = failed ? `unit ${failed.unitId} failed` : reason;
+  await controlWrite(orchestrator, run.runId, async (tx, events) => {
+    const currentRun = await readRunIn(tx, run.runId);
+    if (!currentRun) return;
+    if (currentRun.state === 'running') {
+      // The run's own evidence is read once, under the lock: it answers for the run and not for a candidate, so
+      // reading it per candidate would say the same thing every time.
+      const evidence = await controlEvidenceIn(tx, orchestrator, run.runId);
+      if (evidence.runnable + evidence.inFlight + evidence.waiting > 0) return;
+    }
+    for (const candidate of candidates) {
+      // The generation the candidate named is the one that is skipped, and only if it still stands: a generation
+      // that was replaced or finished in the meantime is left alone.
+      const unit = await readUnitIn(tx, candidate.unitId);
+      if (!unit || unit.generation !== candidate.generation || isFinalUnitState(unit.state)) continue;
       const at = orchestrator.clock();
       const step = await advanceUnitIn(tx, { unitId: unit.unitId, event: { type: 'skip', at, cause } });
-      if (!step.ok) return false;
+      if (!step.ok) continue;
       events.push(await appendProgressIn(tx, { runId: run.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-skipped', summary: `${unit.unitId} is skipped: ${cause}` }));
-      return true;
-    });
-    if (changed) skipped.push(candidate.unitId);
-  }
+      skipped.push(unit.unitId);
+    }
+  });
   return skipped;
 }
 
@@ -3366,7 +3420,7 @@ export async function schedulerPass(orchestrator: FillOrchestrator, options: { r
     stale: stale.invalidated.length,
     settlement,
     refused,
-    moved: admission.admittedNow > 0 || swept.swept.length > 0 || stale.invalidated.length > 0 || (wave.outcome === 'planned' && wave.planned) || (settlement.outcome !== 'waiting' && settlement.outcome !== 'unchanged'),
+    moved: admission.admittedNow > 0 || admission.blockedNow > 0 || swept.swept.length > 0 || stale.invalidated.length > 0 || (wave.outcome === 'planned' && wave.planned) || (settlement.outcome !== 'waiting' && settlement.outcome !== 'unchanged'),
     guarded,
     reused: waveReused,
     foundNothing: waveFoundNothing,

@@ -532,6 +532,8 @@
     "test/yaml-position.test.ts": 6700,
     "test/fill-pin-rename-reconciliation.test.ts": 20576,
     "test/fill-pin-rename-blocked.test.ts": 19610,
-    "test/fill-pin-rename-partial.test.ts": 11740
+    "test/fill-pin-rename-partial.test.ts": 11740,
+    "test/fill-partition-plan.test.ts": 3616,
+    "test/fill-split-blocked.test.ts": 22737
   }
 }
