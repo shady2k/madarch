@@ -66,8 +66,7 @@ import { graphMarkdownEntities, pageOpinionKinds } from './markdown.js';
 import type { AgentOffer, ChangeNotice, ChangedPage, FillErrorView, FillRunView, FillState, RepositoryCounts, WikiStatus, WriterState, WriterBounds } from './model.js';
 import { kindOfUnit } from './unit-kind.js';
 import { readFillProgressOf } from '../obs/progress.js';
-import { agentUsageOf, readTraceRunSummary, TraceSpanReader } from '../obs/trace-report.js';
-import { traceFiles } from '../obs/trace.js';
+import { agentUsageOf, readTraceRunSummary, TraceSpanReader, type TraceRunSummaryValue } from '../obs/trace-report.js';
 import { withSpan } from '../obs/trace.js';
 import { assertPluginTurnsEnabled, fillStageConfigurationFrom } from '../product/manifest/fill-config.js';
 import { firstFillStagesOfFiles, engineFirstFillStages, WORKFLOWS_FILE } from '../product/manifest/workflows.js';
@@ -263,6 +262,7 @@ interface PausedRun {
 export type SourceRead = { readonly text: string; readonly commit: string | null };
 
 export class KnowledgeProduct {
+  private static readonly traceReader = new TraceSpanReader();
   /** The store the reads are made on: a snapshot of the primary store, or an empty one before any fill (see `fill-protocol.ts`). */
   /**
    * The store's owner, read directly (madarch-8bdc.9): one owner of `<store>/graph` in this process, no reader copy and no
@@ -338,8 +338,6 @@ export class KnowledgeProduct {
   private fillRun: KnowledgeFillRun | undefined;
   /** The run id of the fill under way: the trace it writes is read by that id, never as "the newest file". */
   private fillRunId: string | undefined;
-  /** What the last finished run's trace and the store's counts say: the end state's numbers. */
-  private fillExtras: { counts?: FillState['counts']; run?: FillRunView; outcomes?: FillState['outcomes']; error?: FillErrorView } = {};
   /** A person asked for a stop: the run ends now, and the page in progress stays as it was before the run. */
   private stopAsked = false;
   /** The pause kept beside the store was read into this product's state; one read is enough for the life of the process. */
@@ -1234,7 +1232,6 @@ export class KnowledgeProduct {
     }
     this.changedPages = undefined;
     this.changedLoaded = true;
-    this.fillExtras = {};
     const chosen = this.chosenAgent();
     const seeded = resuming && this.writer.units.length > 0 ? this.writer : undefined;
     const agent = seeded?.agent ?? chosen;
@@ -2052,7 +2049,6 @@ export class KnowledgeProduct {
       this.problemsCache = undefined;
       this.pins.clear();
       this.fill = { state: 'idle' };
-      this.fillExtras = {};
       this.fillRun = undefined;
       this.fillRunId = undefined;
       this.pausedRun = undefined;
@@ -2254,25 +2250,21 @@ export class KnowledgeProduct {
     // An unfilled product opens no store merely to answer a poll: without one, the manifest is the checkout's own file.
     const stored = existsSync(storeDatabasePath(this.storeFolder()));
     if (!stored) return this.unpublishedStatus(product);
-    await this.open();
+    const owner = await this.open();
     await this.followStoreFill();
     this.restorePause();
     // The revision this poll answers is the one it started at: a publication during the manifest read moves the reader
     // to a later revision, and these counts must not be remembered under that later one.
     const statusSeq = this.reader?.seq ?? 0;
+    const activeRunId = this.fillRunId;
+    const runSnapshot = this.fillStateMemo;
     const read = await this.manifestRead(product.folder);
-    const run = await this.runViewOf(undefined, this.fillStateMemo).catch(() => null);
+    const run = await this.runViewOf(undefined, runSnapshot).catch(() => null);
     // What the last run's trace and the store's producer results say: the fill's end state, read for the poll.
-    const runId = this.fillRunId ?? run?.runId;
-    const outcomes = runId === undefined ? undefined : await this.producerOutcomes(this.reader!.owner, runId);
+    const runId = activeRunId ?? run?.runId;
+    const outcomes = runId === undefined ? undefined : await this.producerOutcomes(owner, runId);
     const counts = await this.repositoryCounts();
-    this.fillExtras = {
-      ...(counts === undefined ? {} : { counts }),
-      ...(run === null ? {} : { run }),
-      ...(outcomes === undefined ? {} : { outcomes }),
-      ...(this.fill.state === 'failed' && this.fill.message !== undefined ? { error: this.errorOf(this.fill.message) } : {}),
-    };
-    const fill = this.statusFill();
+    const fill = await this.statusFill(activeRunId, { counts, run, outcomes });
     const manifestFile = join(product.folder, KINDS_FILE);
     const base: WikiStatus = {
       product: { name: product.name, id: product.id },
@@ -2287,7 +2279,7 @@ export class KnowledgeProduct {
       repositories: this.repositories().map((repo) => ({ name: repo.name, filled: (this.pins.get(repo.name)?.filledCommits ?? 0) > 0 })),
       filled: this.fillStateMemo?.snapshot.runs.some(run => run.state === 'succeeded') ?? false,
       incomplete: [...this.pins.values()].some((pin) => pin.filledCommits < pin.commits || pin.commits === 0),
-      fill: { ...fill, ...(run === null ? {} : { run }) },
+      fill,
       writer: this.writerOf(),
       bounds: { ...WRITER_BOUNDS, editorialRequestsPerPage: this.editorialRequestsPerPage() },
       chosenAgent: this.chosenAgent(),
@@ -2344,12 +2336,21 @@ export class KnowledgeProduct {
    * The fill the poll shows: live while it runs, and the store's last finish once it is idle and every repository is
    * filled. The counts are the run's own, never a second count kept here.
    */
-  private statusFill(): WikiStatus['fill'] {
+  private async statusFill(activeRunId: string | undefined, fields: { counts: FillState['counts']; run: FillRunView | null; outcomes: FillState['outcomes'] }): Promise<WikiStatus['fill']> {
+    const progress = this.fill.state === 'running' && activeRunId !== undefined && activeRunId === this.fillRunId
+      ? await readFillProgressOf(this.storeFolder(), activeRunId, KnowledgeProduct.traceReader) : undefined;
+    const sameRun = activeRunId === this.fillRunId;
+    const run = sameRun && fields.run !== null ? { run: fields.run } : {};
     if (this.fill.state === 'running') {
-      const progress = this.fillRunId === undefined ? undefined : readFillProgressOf(this.storeFolder(), this.fillRunId, this.traceReader);
-      return { ...this.fill, ...(this.fillRunId === undefined ? {} : { runId: this.fillRunId }), ...(progress === undefined ? {} : { progress }) };
+      return { ...this.fill, ...(this.fillRunId === undefined ? {} : { runId: this.fillRunId }), ...(sameRun && progress !== undefined ? { progress } : {}), ...run };
     }
-    const ended: WikiStatus['fill'] = { ...this.fill, ...this.fillExtras };
+    const extras = {
+      ...(fields.counts === undefined ? {} : { counts: fields.counts }),
+      ...(sameRun && fields.outcomes !== undefined ? { outcomes: fields.outcomes } : {}),
+      ...(this.fill.state === 'failed' && this.fill.message !== undefined ? { error: this.errorOf(this.fill.message) } : {}),
+      ...run,
+    };
+    const ended: WikiStatus['fill'] = { ...this.fill, ...extras };
     const incomplete = [...this.pins.values()].some((pin) => pin.filledCommits < pin.commits || pin.commits === 0);
     if (this.fill.state !== 'idle' || this.pins.size === 0 || incomplete) return ended;
     const last = this.lastFill();
@@ -2358,7 +2359,7 @@ export class KnowledgeProduct {
       state: 'done',
       ...(last?.finishedAt === undefined ? {} : { finishedAt: last.finishedAt }),
       ...(changed === undefined ? {} : { changed }),
-      ...this.fillExtras,
+      ...extras,
     };
   }
 
@@ -2564,15 +2565,14 @@ export class KnowledgeProduct {
     const record = runId === undefined ? memo!.snapshot.runs[0] ?? null : await readRun(owner, runId);
     if (record === null || record.product !== product.name) return null;
     const configuration = memo === undefined ? await readRunConfiguration(owner, record.runId) : memo.configuration;
-    const chosenEntry = traceFiles(this.storeFolder()).find((one) => one.runId === record.runId);
-    let run: ReturnType<typeof readTraceRunSummary> | undefined;
-    if (chosenEntry !== undefined) {
-      const stat = withSpanSync('fs.stat', { 'file.path': chosenEntry.file }, () => statSync(chosenEntry.file));
-      const key = `${chosenEntry.file}:${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
-      if (this.traceSummaryMemo?.key !== key) {
-        this.traceSummaryMemo = { key, value: readTraceRunSummary({ store: this.storeFolder(), runId: record.runId }, this.traceReader) };
-      }
-      run = this.traceSummaryMemo.value;
+    const latest = this.fillStateMemo?.snapshot.runs[0];
+    const hot = !this.closed && !this.resetting && record.state !== 'paused' && !FINAL_RUN_STATES.includes(record.state)
+      && (runId === undefined ? latest?.runId === record.runId : this.fill.state === 'running' && this.fillRunId === runId);
+    let run: TraceRunSummaryValue | undefined;
+    try {
+      run = await readTraceRunSummary({ store: this.storeFolder(), runId: record.runId, live: hot }, KnowledgeProduct.traceReader);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
     return {
       runId: record.runId,
@@ -2633,10 +2633,6 @@ export class KnowledgeProduct {
     }
     return { ok: true as const, runId };
   }
-
-  private readonly traceReader = new TraceSpanReader();
-
-  private traceSummaryMemo: { key: string; value: ReturnType<typeof readTraceRunSummary> } | undefined;
 
   /** The newest run of the store's trace, or the named one. */
   async runView(runId?: string): Promise<FillRunView | null> {

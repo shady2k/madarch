@@ -9,7 +9,7 @@
 import { afterAll, beforeAll, describe, expect, mock, test, setDefaultTimeout } from 'bun:test';
 setDefaultTimeout(60_000);
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseDocument } from 'yaml';
@@ -20,6 +20,11 @@ import { SAMPLE_DOMAIN, SAMPLE_IDENTITY, commitProduct, makeProduct, writeSample
 import { fillInProcess } from './fill-inline.js';
 import { publishSamplePageOpinions } from './knowledge-page-opinions.js';
 import { quarantined } from './quarantine.js';
+import { createDatabaseOwner } from '../src/adapters/database-owner.js';
+import { createRun } from '../src/graph/fill-state.js';
+import { withAssertionContract } from '../src/graph/system-contract.js';
+import { readPinnedGraphContract } from '../src/product/fill-stages.js';
+import { productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 
 const realKinds = await import('../src/product/manifest/kinds.js');
 const realReadKinds = realKinds.readKinds;
@@ -143,4 +148,38 @@ describe('a status answer reads the manifest once per key', () => {
     expect((answer.body.groups as { group: string }[]).map((group) => group.group)).toContain('stamp-probe');
     expect(manifestReads, "the working tree's manifest, read by a reader of a page").toBe(0);
   });
+});
+
+test('status and named run metrics follow only the persisted run and newly completed trace lines', async () => {
+  const store = productStoreFolder(folder, join(work, 'store'));
+  const traces = join(store, 'traces');
+  const runId = 'status-trace-fixture';
+  const file = join(traces, `${runId}.jsonl`);
+  const owner = await createDatabaseOwner({ store: storeDatabasePath(store), connectOnly: true });
+  try {
+    const graphContract = withAssertionContract(await readPinnedGraphContract(folder));
+    await createRun({ transaction: owner.transaction.bind(owner), graphContract }, { runId, product: SHOP, at: Date.now() });
+  } finally { await owner.close(); }
+
+  const span = (id: string) => JSON.stringify({
+    traceId: 'status-trace', spanId: id, name: 'fill.unit', startTimeUnixNano: 1_000_000, endTimeUnixNano: 2_000_000,
+    attributes: [{ key: 'madarch.stage', value: { stringValue: 'fixture' } }, { key: 'madarch.outcome', value: { stringValue: 'published' } }],
+  });
+  // The store has other traces, but before this run writes anything it owns no progress or metrics.
+  const before = await get('/api/status');
+  expect(before.status).toBe(200);
+  expect(before.body.fill).toMatchObject({ runId, progress: { spans: 0, published: 0 }, run: { runId, spans: 0 } });
+
+  const second = span('second');
+  writeFileSync(file, `${span('first')}\n${second.slice(0, 15)}`);
+  const started = await get('/api/status');
+  expect(started.status).toBe(200);
+  expect(started.body.fill).toMatchObject({ runId, progress: { spans: 1, published: 1 }, run: { runId, spans: 1 } });
+
+  appendFileSync(file, `${second.slice(15)}\n`);
+  const [grown, named] = await Promise.all([get('/api/status'), get(`/api/run?run=${runId}`)]);
+  expect(grown.status).toBe(200);
+  expect(grown.body.fill).toMatchObject({ runId, progress: { spans: 2, published: 2 }, run: { runId, spans: 2 } });
+  expect(named.status).toBe(200);
+  expect(named.body.run).toEqual(grown.body.fill.run);
 });

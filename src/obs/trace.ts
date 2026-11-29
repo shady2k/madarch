@@ -17,10 +17,11 @@
  * again when it ends.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { errorText } from '../model/error-text.js';
-import { appendFileSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { DEFAULT_RAW_DAYS, sweepRawTelemetry, type RawRetention } from './retention.js';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { ROOT_CONTEXT, SpanKind, SpanStatusCode, trace, type Attributes, type AttributeValue, type Span } from '@opentelemetry/api';
 import { BasicTracerProvider, type ReadableSpan, type SpanProcessor } from '@opentelemetry/sdk-trace-base';
 
@@ -68,6 +69,8 @@ export interface TraceRun {
 
 /** The run a piece of work belongs to: a fill, a served session, a wiki server. */
 const runStorage = new AsyncLocalStorage<TraceRun>();
+/** The append handles follow one generation, even after another run replaces its path. */
+const traceWriters = new WeakMap<TraceRun, { readonly local: number; readonly mirror: number | undefined }>();
 /** The span that is open in this piece of work, for a span started without its parent named. */
 const spanStorage = new AsyncLocalStorage<Span>();
 /** The run a span was started under, so a span that outlives a nested run still lands in its own file. */
@@ -166,9 +169,11 @@ function flushRun(run: TraceRun): void {
   if (run.buffer.length === 0) return;
   const text = run.buffer.join('');
   run.buffer = [];
-  try { appendFileSync(run.file, text, 'utf8'); } catch { /* the trace is evidence, not the work: a full disk must not fail a fill */ }
-  if (run.outputFile !== undefined) {
-    try { appendFileSync(run.outputFile, text, 'utf8'); } catch { /* outside evidence must not fail the work */ }
+  const writer = traceWriters.get(run);
+  if (writer === undefined) return;
+  try { appendFileSync(writer.local, text, 'utf8'); } catch { /* the trace is evidence, not the work: a full disk must not fail a fill */ }
+  if (writer.mirror !== undefined) {
+    try { appendFileSync(writer.mirror, text, 'utf8'); } catch { /* outside evidence must not fail the work */ }
   }
 }
 
@@ -259,6 +264,24 @@ function traceFileName(runId: string): string {
   return `${traceStem(runId)}.jsonl`;
 }
 
+function closeTraceFile(fd: number): void {
+  try { closeSync(fd); } catch { /* evidence loss must not fail the work */ }
+}
+
+/** Publishes an empty generation without truncating the file a reader or earlier writer holds. */
+function publishTraceFile(file: string): number {
+  const temp = join(dirname(file), `.trace-${randomUUID()}.tmp`);
+  const fd = openSync(temp, 'ax');
+  try {
+    renameSync(temp, file);
+    return fd;
+  } catch (error) {
+    closeTraceFile(fd);
+    try { withSpanSync('fs.remove', { 'file.path': temp }, () => rmSync(temp, { force: true })); } catch { /* report the publication error */ }
+    throw error;
+  }
+}
+
 /** Opens one run's trace: its file starts empty and its lines are buffered. */
 export function openTrace(options: { readonly store: string; readonly runId: string; readonly console?: boolean; readonly retention?: Partial<RawRetention> }): TraceRun {
   enabled = process.env['MADARCH_TRACE'] !== 'off';
@@ -267,8 +290,13 @@ export function openTrace(options: { readonly store: string; readonly runId: str
   const file = join(folder, traceFileName(options.runId));
   const logFile = join(folder, `${traceStem(options.runId)}.log.jsonl`);
   // A trace is this run's own record: a second start of one run id replaces the first, never appends to it.
-  withSpanSync('fs.write', { 'file.path': file, 'file.bytes': 0 }, () => writeFileSync(file, '', 'utf8'));
-  withSpanSync('fs.write', { 'file.path': logFile, 'file.bytes': 0 }, () => writeFileSync(logFile, '', 'utf8'));
+  const local = withSpanSync('fs.write', { 'file.path': file, 'file.bytes': 0 }, () => publishTraceFile(file));
+  try {
+    withSpanSync('fs.write', { 'file.path': logFile, 'file.bytes': 0 }, () => writeFileSync(logFile, '', 'utf8'));
+  } catch (error) {
+    closeTraceFile(local);
+    throw error;
+  }
   // Retention (decision 0039, item 33): the machine's age, byte and run bounds, the oldest records first — the
   // raw streams are evidence of a run, not an archive, and the durable results are the graph's.
   try {
@@ -277,6 +305,7 @@ export function openTrace(options: { readonly store: string; readonly runId: str
   const output = process.env['MADARCH_TRACE_OUTPUT'];
   let outputFile: string | undefined;
   let outputLogFile: string | undefined;
+  let mirror: number | undefined;
   if (enabled && output !== undefined && output !== '') {
     try {
       mkdirSync(output, { recursive: true });
@@ -284,19 +313,24 @@ export function openTrace(options: { readonly store: string; readonly runId: str
       const targetLog = join(output, `${traceStem(options.runId)}.log.jsonl`);
       // Pointing at the store's own trace directory must not double every record.
       if (resolve(target) !== resolve(file)) {
-        writeFileSync(target, '', 'utf8');
+        mirror = publishTraceFile(target);
         writeFileSync(targetLog, '', 'utf8');
         outputFile = target;
         outputLogFile = targetLog;
       }
-    } catch { /* outside evidence must not fail the work */ }
+    } catch {
+      if (mirror !== undefined) closeTraceFile(mirror);
+      mirror = undefined;
+    }
   }
   const run: TraceRun = {
     runId: options.runId, store: options.store, file, logFile, startedAt: Date.now(), console: options.console === true,
     buffer: [], lines: 0, closed: !enabled, samples: [], statements: 0,
     ...(outputFile === undefined ? {} : { outputFile, outputLogFile }),
   };
-  if (enabled) {
+  if (!enabled) closeTraceFile(local);
+  else {
+    traceWriters.set(run, { local, mirror });
     // The run samples the process's memory as it goes: a span's peak is the highest reading of its
     // own window, never the two readings at its ends, which miss what a step reached in between.
     run.samples.push(sampleNow());
@@ -326,6 +360,12 @@ export function closeTrace(run: TraceRun): void {
   if (run.flushSoon !== undefined) { clearTimeout(run.flushSoon); run.flushSoon = undefined; }
   flushRun(run);
   run.closed = true;
+  const writer = traceWriters.get(run);
+  if (writer !== undefined) {
+    traceWriters.delete(run);
+    closeTraceFile(writer.local);
+    if (writer.mirror !== undefined) closeTraceFile(writer.mirror);
+  }
   if (latest === run) latest = undefined;
 }
 
@@ -399,6 +439,12 @@ export function annotateSpan(attributes: SpanAttributes): void {
   const span = spanStorage.getStore();
   if (span === undefined) return;
   for (const [key, value] of Object.entries(attributes)) span.setAttribute(key, value);
+}
+
+/** The path for an exact run id as listed by `traceFiles`, without scanning other runs. */
+export function traceFileOf(store: string, runId: string): string | undefined {
+  if (traceStem(runId) !== runId || runId.endsWith('.log')) return undefined;
+  return join(store, 'traces', traceFileName(runId));
 }
 
 /** The trace files a store holds, newest first. */

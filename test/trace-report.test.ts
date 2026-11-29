@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { runFill } from '../src/fill/run.js';
 import { prepareStore } from '../src/adapters/prepare-store.js';
 import { readPinnedGraphContract } from '../src/product/fill-stages.js';
-import { readTraceReport, readTraceRunSummary, readTraceSpans, stepReportsOf, traceReportOf, type StepReport, type TraceSpan } from '../src/obs/trace-report.js';
+import { readTraceReport, readTraceRunSummary, readTraceSpans, traceReportOf, type TraceSpan } from '../src/obs/trace-report.js';
 import { closeTrace, openTrace, runInTrace, withSpan } from '../src/obs/trace.js';
 import { main } from '../src/product/cli.js';
 import { writeProduct } from './fixtures/code-stages/repository.js';
@@ -82,7 +82,7 @@ describe('madarch trace', () => {
         expect(step.slowest[0]!.selfMs).toBeGreaterThanOrEqual(step.slowest[step.slowest.length - 1]!.selfMs);
       }
       // The same spans read again say the same steps: the page's numbers are a function of the file.
-      const again: readonly StepReport[] = stepReportsOf(readTraceSpans(run.file));
+      const again = readTraceRunSummary({ store, runId: 'steps' }).steps;
       expect(again.map((step) => [step.step, step.wallMs, step.peakRssBytes])).toEqual(run.steps.map((step) => [step.step, step.wallMs, step.peakRssBytes]));
       // The steps' own time stands inside the run's.
       expect(run.steps.reduce((sum, step) => sum + step.wallMs, 0)).toBeGreaterThan(0);
@@ -121,7 +121,7 @@ describe('madarch trace', () => {
       expect(peak).toBeGreaterThan(40 * 1024 * 1024);
       expect(peak).toBeGreaterThanOrEqual(start);
       // The step that holds it states the same peak, so the run page's column is the sampled one.
-      const step = stepReportsOf(spans).find((one) => one.step === 'memory-probe')!;
+      const step = readTraceRunSummary({ store, runId: 'peak' }).steps.find((one) => one.step === 'memory-probe')!;
       expect(step.peakRssBytes).toBe(peak);
       expect(step.peakRssBytes).toBeGreaterThan(40 * 1024 * 1024);
       held = [];
@@ -186,7 +186,7 @@ test('one trace read gives the same report and steps as the public builders', ()
     const read = readTraceRunSummary({ store: root });
     const { spanCount, wallMs, names, agentUsage } = traceReportOf(spans, file);
     expect(read.report).toEqual({ spanCount, wallMs, names, agentUsage });
-    expect(read.steps).toEqual(stepReportsOf(spans));
+    expect(read.steps.map((step) => step.step)).toEqual(['tree', 'other']);
     expect(read.steps.find((step) => step.step === 'tree')?.slowest.find((name) => name.name === 'plan')?.selfMs).toBe(6);
   } finally {
     rmSync(root, { recursive: true, force: true });

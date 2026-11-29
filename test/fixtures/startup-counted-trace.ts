@@ -6,8 +6,26 @@ import { join } from 'node:path';
 const actual = { ...fs };
 const startupWrites: { bytes: number; text: string }[] = [];
 const appends: { file: string; bytes: number; lines: number }[] = [];
+// A trace generation is published under a temporary name and renamed into place, and its records are appended
+// through that generation's descriptor rather than its path: follow the handle to the path it now stands for.
+const openPaths = new Map<number, string>();
+const fileOf = (file: unknown): string => (typeof file === 'number' ? openPaths.get(file) ?? String(file) : String(file));
 mock.module('node:fs', () => ({
  ...actual,
+ openSync: (...args: Parameters<typeof fs.openSync>) => {
+  const fd = Reflect.apply(actual.openSync, actual, args) as number;
+  openPaths.set(fd, String(args[0]));
+  return fd;
+ },
+ renameSync: (...args: Parameters<typeof fs.renameSync>) => {
+  const result = Reflect.apply(actual.renameSync, actual, args);
+  for (const [fd, path] of openPaths) if (path === String(args[0])) openPaths.set(fd, String(args[1]));
+  return result;
+ },
+ closeSync: (...args: Parameters<typeof fs.closeSync>) => {
+  openPaths.delete(args[0]);
+  return Reflect.apply(actual.closeSync, actual, args);
+ },
  writeSync: (...args: Parameters<typeof fs.writeSync>) => {
   if (args[0] === 2 && typeof args[1] === 'string') {
    const text = args[1];
@@ -17,7 +35,7 @@ mock.module('node:fs', () => ({
  },
  appendFileSync: (...args: Parameters<typeof fs.appendFileSync>) => {
   const text = typeof args[1] === 'string' ? args[1] : Buffer.from(args[1]).toString('utf8');
-  appends.push({ file: String(args[0]), bytes: Buffer.byteLength(text), lines: text.split('\n').length - 1 });
+  appends.push({ file: fileOf(args[0]), bytes: Buffer.byteLength(text), lines: text.split('\n').length - 1 });
   return Reflect.apply(actual.appendFileSync, actual, args);
  },
 }));

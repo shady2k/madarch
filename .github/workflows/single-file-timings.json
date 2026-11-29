@@ -538,6 +538,7 @@
     "test/publication-dispute-scope.test.ts": 22930,
     "test/publication-dispute-counts.test.ts": 18999,
     "test/publication-dispute-pages.test.ts": 23909,
-    "test/publication-evidence-dispute.test.ts": 20482
+    "test/publication-evidence-dispute.test.ts": 20482,
+    "test/trace-mem-guard.test.ts": 4300
   }
 }
