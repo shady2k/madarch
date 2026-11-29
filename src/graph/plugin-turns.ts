@@ -119,8 +119,14 @@ export interface GraphFileRow {
  * Every file vertex of the graph, in code point order of its repository and path: a file that is in a repository's
  * current tree (its `contains` edge stands) and not removed. A product that declares no code kind holds no file
  * table, and the answer is empty — never an error.
+ *
+ * `repositories` is the current run's pinned revision set (ALX-2108): a repository the run does not pin — a renamed or
+ * unlinked one — is no input of this run's turns, so its files are not listed for `git`, `imports`, `db-schema` or
+ * `glossary` to read. The producer's own facts (`graph.ownFacts`) keep the old repository in its source's scope, which is
+ * how a `git`/`imports` turn reconciles and retires what it stated there: a listing answers what this run may fill, never
+ * what an older run left behind. A read that names no set lists every active file, as a conformance probe asks it.
  */
-export async function graphFiles(owner: DatabaseOwner, contract: GraphContract): Promise<GraphFileRow[]> {
+export async function graphFiles(owner: DatabaseOwner, contract: GraphContract, options: { readonly repositories?: readonly string[] } = {}): Promise<GraphFileRow[]> {
   return await withSpan('graph.pluginFiles', {}, async () => await owner.transaction('snapshot', async tx => {
     const { readPublishedManifest } = await import('./manifest-publication.js');
     const manifest = await readPublishedManifest(tx);
@@ -162,7 +168,8 @@ export async function graphFiles(owner: DatabaseOwner, contract: GraphContract):
       listed.push({ file, path, name });
     }
     const references = await referencesOf(tx, contract, fileRole.kind, listed.map(entry => entry.file.id));
-    const rows: GraphFileRow[] = listed.map(entry => ({ repository: entry.name, path: entry.path, keyEdges: sdkReference(references.get(entry.file.id)!).keyEdges ?? {} }));
+    const pinned = options.repositories === undefined ? undefined : new Set(options.repositories);
+    const rows: GraphFileRow[] = listed.filter(entry => pinned === undefined || pinned.has(entry.name)).map(entry => ({ repository: entry.name, path: entry.path, keyEdges: sdkReference(references.get(entry.file.id)!).keyEdges ?? {} }));
     return rows.sort((a,b)=>a.repository<b.repository?-1:a.repository>b.repository?1:a.path<b.path?-1:a.path>b.path?1:0);
   }));
 }

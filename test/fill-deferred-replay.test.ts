@@ -397,7 +397,7 @@ test('accepts a published leaf of a sealed nested split, and refuses an unsealed
     await publishUnit(nested, parent.uid);
     // The reader's own answer names the SEALED LEAF in the stage's vocabulary, and the replay seam takes it directly.
     const open = await openDeferred(nested, { runId: RUN, unitId: `${BARRIER_UNIT}`, generation: 1, roots: [{ unitId: `plugin-turns/${ROOT}`, generation: 1 }] });
-    expect(open).toEqual([{ unitId: LEAF, generation: 1, operationKey: 'batch', groupKey: 'g1' }]);
+    expect(open).toEqual([{ unitId: LEAF, generation: 1, operationKey: 'batch', groupKey: 'g1', removesVertices: false, depth: 0 }]);
     const applied = await replay(nested, { ...REF, unitId: open[0]!.unitId, generation: open[0]!.generation }, { producers: { [LEAF]: PRODUCER } });
     expect(applied.status).toBe('applied');
   } finally {
@@ -514,8 +514,8 @@ test('the open deferred reader answers confirmed, not-yet-replayed groups in cod
     await publishUnit(opened, opened.originalUid);
     const options = { runId: RUN, unitId: BARRIER_UNIT, generation: 1, roots: [{ unitId: `plugin-turns/${ROOT}`, generation: 1 }] };
     expect(await openDeferred(opened, options)).toEqual([
-      { unitId: ROOT, generation: 1, operationKey: 'batch', groupKey: 'g1' },
-      { unitId: ROOT, generation: 1, operationKey: 'batch', groupKey: 'g2' },
+      { unitId: ROOT, generation: 1, operationKey: 'batch', groupKey: 'g1', removesVertices: false, depth: 0 },
+      { unitId: ROOT, generation: 1, operationKey: 'batch', groupKey: 'g2', removesVertices: false, depth: 0 },
     ]);
     // The reader's own answer is what a production barrier hands the replay seam, unchanged: a root's reference is
     // already in the stage's vocabulary, so the group resolves and applies (ALX-2107).
@@ -523,7 +523,7 @@ test('the open deferred reader answers confirmed, not-yet-replayed groups in cod
     expect((await replay(opened, { unitId: first.unitId, generation: first.generation, operationKey: first.operationKey, groupKey: first.groupKey })).status).toBe('applied');
     // The replay closes the group it wrote: it is no longer open, and its sibling still waits.
     expect(await openDeferred(opened, options)).toEqual([
-      { unitId: ROOT, generation: 1, operationKey: 'batch', groupKey: 'g2' },
+      { unitId: ROOT, generation: 1, operationKey: 'batch', groupKey: 'g2', removesVertices: false, depth: 0 },
     ]);
     // A generation a barrier does not cover — one the plan did not name — is no open work of this barrier.
     const elsewhere = await world({ run: 'other' });
@@ -640,7 +640,7 @@ test('a many-rooted barrier reads its open groups in one lookup and one receipt 
     };
     const few = await measure(roots.slice(0, 1));
     const many = await measure(roots);
-    expect(many.answer).toEqual([{ unitId: ROOT, generation: 1, operationKey: 'batch', groupKey: 'g1' }]);
+    expect(many.answer).toEqual([{ unitId: ROOT, generation: 1, operationKey: 'batch', groupKey: 'g1', removesVertices: false, depth: 0 }]);
     // Forty-one roots cost what one root costs: the reader's reads are fixed, never one or two per root.
     expect(many.statements - few.statements).toBeLessThanOrEqual(2);
   } finally {

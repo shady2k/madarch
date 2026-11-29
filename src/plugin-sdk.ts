@@ -764,10 +764,11 @@ export interface PluginDefinition {
   /** Read-only plugins do not reconcile their extraction results. */
   readonly readOnly?: boolean;
   /**
-   * Whether the turn's final reconcile pass asks the host to apply or defer atomic groups (`reconciliation: 'final'`).
-   * Absent, the final pass is the established one: every group is applied immediately, and a retraction an active
-   * dependency holds fails the unit. A plugin that turns this on must run under a run whose plan carries the
-   * finalizing barrier (decision 0027), because a deferred group waits for it.
+   * Declares that this plugin's answers may leave atomic groups deferred (`reconciliation: 'final'`) — never a right and
+   * never a licence to write: the HOST decides per unit whether the run's plan holds the finalizing barrier that finishes
+   * a deferred group, and the SDK asks for the final variant only where that signal stands and the answer is clean
+   * (`complete` with no problem). A declaration of `false` lets a product refuse the deferral for a plugin that must not
+   * use it; absent, the host's own signal decides alone.
    */
   readonly finalReconciliation?: boolean;
   readonly name: string;
@@ -1034,10 +1035,14 @@ export async function definePlugin(definition: PluginDefinition): Promise<void> 
           const produced = result as UnitResult;
           for (const vertex of produced.removals ?? []) appliedVertices.delete(vertexIdentity(vertex));
           if (!explicitlyReconciled || (produced.vertices?.length ?? 0) > 0 || (produced.edges?.length ?? 0) > 0 || (produced.removals?.length ?? 0) > 0) {
-            // The final variant is a promise the run's barrier finishes: the SDK asks for it only for a clean, complete
-            // answer, so a partial or problem-bearing turn never leaves a group nobody may replay (ALX-2107).
+            // The final variant is a promise the run's barrier finishes: the SDK asks for it only where THIS unit's request
+            // says the run's plan holds the finalizing barrier (the host's own signal, decision 0027) AND the answer is a
+            // clean `complete` — a partial or problem-bearing turn never leaves a group nobody may replay (ALX-2107,
+            // ALX-2108). A direct `facts.apply`, an explicit `reconcile` and a conformance probe (a run with no barrier)
+            // all keep the immediate variant.
             const clean = produced.end.state === 'complete' && (produced.problems?.length ?? 0) === 0;
-            await reconcile(produced, {}, true, definition.finalReconciliation === true && clean);
+            const barrierPlanned = (unit.inputs as { finalReconciliation?: unknown } | undefined)?.finalReconciliation === true;
+            await reconcile(produced, {}, true, barrierPlanned && definition.finalReconciliation !== false && clean);
           }
           if (!running.has(id)) return;
           const { vertices: _vertices, edges: _edges, removals: _removals, ...terminal } = produced;

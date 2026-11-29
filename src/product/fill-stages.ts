@@ -286,7 +286,9 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
         transaction: async (_kind, work) => await work(transaction as OuterTransaction),
         run: async (work) => await work(transaction as OuterTransaction),
       };
-      const answerer = kindsRead.present ? pluginGraphAnswerer({ owner, manifest: kindsRead.manifest, contract }) : undefined;
+      // A plugin's file listing is what this run pins (ALX-2108): a repository the product renamed or unlinked is no
+      // input of these turns, while its `ownFacts` still lets `git`/`imports` retire what they stated there.
+      const answerer = kindsRead.present ? pluginGraphAnswerer({ owner, manifest: kindsRead.manifest, contract, pinnedRepositories: pins().map((pin) => pin.id) }) : undefined;
       return { query: async (text) => {
         if (answerer === undefined) throw new Error('src/product/fill-stages.ts:1: plugin graph reads require the product kind declarations');
         return await answerPluginGraphQuery(answerer, text);

@@ -22,7 +22,7 @@ import {
   type OrchestratorDatabase,
   appendProgress, recordInheritedUnitIn, readSealedChildrenIn,
   appendProgressIn, appendProgressBatchIn, recordUnitReadBatchIn, unitPlanIn, type FillProgressEvent,
-  readConfirmedRoots, recordConfirmedRootsIn, type ConfirmedRoot,
+  readConfirmedRoots, recordConfirmedRootsIn, readDeferredSettlement, readDeferredSettlementIn, type ConfirmedRoot,
   appendProgresses,
   readRunConfiguration,
   readRunPlans,
@@ -882,9 +882,18 @@ async function planStageUnitsSpanned(
             // never inherited, however its cache key stands: the work it finishes belongs to the run that recorded
             // it, so this run plans generation N+1 on top of the publication instead of reusing it.
             const scheduling = stage.unitScheduling?.(scope.id, scope.scope);
+            // A published root is inherited only where the run that recorded it settled the work it left: a generation
+            // whose confirmed deferred groups nothing replayed, or whose run never finalized, is work this run plans
+            // again instead of carrying a promise no barrier will keep (decision 0027, ALX-2108). This is the crossing of
+            // runs alone — inside one run a unit whose groups wait for its barrier is not invalidated for waiting.
+            const settled = scheduling?.reuseAcrossRuns === false ? undefined : await readDeferredSettlement(orchestrator.database, { unitId: answer.unitId, generation: answer.generation });
             const verdict = scheduling?.reuseAcrossRuns === false
               ? { fresh: false as const, cause: `the unit is not carried between runs: the work it finishes belongs to the run that recorded it`, digest }
-              : await generationFresh(orchestrator, answer, { digest, versions: stageCacheVersions(stage) });
+              : settled !== undefined && (settled.open.length > 0 || !settled.finalized)
+                ? { fresh: false as const, cause: settled.open.length > 0
+                  ? `the run that recorded it left ${String(settled.open.length)} confirmed deferred group${settled.open.length === 1 ? '' : 's'} nothing replayed: ${settled.open.map((group) => `${group.operationKey}/${group.groupKey}`).join(', ')}`
+                  : `the run that recorded it did not finalize its deferred work`, digest }
+                : await generationFresh(orchestrator, answer, { digest, versions: stageCacheVersions(stage) });
             if (verdict.fresh) {
               const inheritedEvent = await writeOrchestration(database, async tx => {
                 await lockFillScope(tx, run.runId);
@@ -1191,6 +1200,9 @@ async function barrierReadinessIn(executor: SqlExecutor, options: { readonly run
   const own = new Map((await readUnitsNamedIn(executor, wanted)).filter((unit) => unit.runId === options.runId).map((unit) => [unit.unitId, unit] as const));
   const inherited = new Map((await readRunInheritedUnitsIn(executor, options.runId)).map((unit) => [unit.unitId, unit] as const));
   const confirmed: ConfirmedRoot[] = [];
+  // A root that ended with places unread and confirmed nothing of its own: it holds no group the barrier must finish,
+  // and it is no settled work either when a sibling left groups the barrier WOULD replay over its partial answer.
+  const unclean: { readonly unitId: string; readonly generation: number; readonly reason: string }[] = [];
   for (const unitId of wanted) {
     const unit = own.get(unitId) ?? inherited.get(unitId);
     if (unit === undefined) return { state: 'waiting' };
@@ -1202,9 +1214,27 @@ async function barrierReadinessIn(executor: SqlExecutor, options: { readonly run
     // producing run recorded, so a partial answer stays partial through the inheritance.
     if (unit.outcome === undefined) return { state: 'blocked', reason: `required root ${unitId} generation ${unit.generation} published with no recorded completion` };
     if (!completionClean(unit)) {
-      return { state: 'blocked', reason: `required root ${unitId} generation ${unit.generation} completed as ${unit.outcome}${unit.end === undefined ? '' : ` (${unit.end})`}${unit.problems === undefined || unit.problems === 0 ? '' : ` with ${String(unit.problems)} problem${unit.problems === 1 ? '' : 's'}`}` };
+      // A partial or problem-bearing answer blocks the barrier only where it OWES something: a turn that left places
+      // unread confirms no deferred group (the host confirms a set only for a clean `complete`), so a root with nothing
+      // open is settled work and the run reaches its end (owner's rule, 2026-11-15, `test/db-schema-path.test.ts`). A
+      // root whose groups nothing finished, or whose own turn failed, is where finalization stops.
+      const settlement = producerSucceeded(unit.outcome) ? await readDeferredSettlementIn(executor, { unitId: unit.unitId, generation: unit.generation }) : { open: [] as const, finalized: false };
+      if (settlement.open.length > 0) {
+        return { state: 'blocked', reason: `required root ${unitId} generation ${unit.generation} completed as ${unit.outcome}${unit.end === undefined ? '' : ` (${unit.end})`}${unit.problems === undefined || unit.problems === 0 ? '' : ` with ${String(unit.problems)} problem${unit.problems === 1 ? '' : 's'}`} and left ${String(settlement.open.length)} deferred group${settlement.open.length === 1 ? '' : 's'} nothing may replay` };
+      }
+      unclean.push({ unitId, generation: unit.generation, reason: `completed as ${String(unit.outcome)}${unit.end === undefined ? '' : ` (${unit.end})`}${unit.problems === undefined || unit.problems === 0 ? '' : ` with ${String(unit.problems)} problem${unit.problems === 1 ? '' : 's'}`}` });
     }
     confirmed.push({ unitId, generation: unit.generation });
+  }
+  // A partial root beside a sibling that left confirmed deferred work: replaying the sibling's retirements would write
+  // over an answer that never finished reading, so the barrier waits only where every root is clean or nothing at all is
+  // open (ALX-2108). A run whose roots all answered cleanly, or whose groups are all closed, admits as before.
+  for (const held of unclean) {
+    for (const root of confirmed) {
+      const settlement = await readDeferredSettlementIn(executor, { unitId: root.unitId, generation: root.generation });
+      if (settlement.open.length === 0) continue;
+      return { state: 'blocked', reason: `required root ${held.unitId} generation ${held.generation} ${held.reason}, while root ${root.unitId} generation ${root.generation} holds ${String(settlement.open.length)} confirmed deferred group${settlement.open.length === 1 ? '' : 's'} the barrier may not replay over it` };
+    }
   }
   return { state: 'ready', roots: confirmed };
 }

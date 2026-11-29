@@ -96,7 +96,12 @@ test('a root that ended un-successfully blocks the barrier, and the block names 
   }
 }, 30_000);
 
-test('a root that published a partial answer blocks the barrier, in its own run and through inheritance', async () => {
+test('a partial root that owes no deferred group does not block the barrier, and its run reaches its end', async () => {
+  // The owner's rule of 2026-11-15 (`test/db-schema-path.test.ts`): a turn that publishes what it could read and leaves
+  // places unread is `completed` with problems, and the kinds after it must still publish and the run still succeed. A
+  // partial answer confirms no deferred group (the host confirms a set only for a clean `complete`), so it leaves the
+  // barrier nothing to finish: the barrier runs, and only a root that FAILED — or one that left confirmed work nothing
+  // may replay — stops finalization.
   const opened = await barrierWorld(seamsStage({ roots: ['a', 'b'], partial: ['b'] }));
   const { orchestrator } = opened;
   try {
@@ -107,23 +112,22 @@ test('a root that published a partial answer blocks the barrier, in its own run 
     const results = [(await workOnce(orchestrator, { worker: 'worker-1' })).result, (await workOnce(orchestrator, { worker: 'worker-1' })).result].sort();
     expect(results).toEqual(['published', 'published']);
     expect((await readUnit(orchestrator.database, 'seams/b'))?.state).toBe('published');
-    expect((await admitUnits(orchestrator, { runId: 'run-1' })).admitted).toEqual([]);
-    expect((await readUnit(orchestrator.database, BARRIER))?.state).toBe('blocked');
-    const blocked = (await readProgress(orchestrator.database, 'run-1')).filter((event) => event.kind === 'unit-blocked').at(-1);
-    expect(blocked?.summary).toBe('required root seams/b generation 1 completed as completed (partial) with 2 problems');
-    // The run takes its block, and the next one starts on the roots it left behind.
+    // The barrier is admitted over the partial root: it owes nothing, so finalization goes on.
+    expect((await admitUnits(orchestrator, { runId: 'run-1' })).admitted.map((unit) => unit.unitId)).toEqual([BARRIER]);
+    expect((await workOnce(orchestrator, { worker: 'worker-1' })).result).toBe('published');
+    expect((await readUnit(orchestrator.database, BARRIER))?.state).toBe('published');
+    expect((await readProgress(orchestrator.database, 'run-1')).filter((event) => event.kind === 'unit-blocked')).toEqual([]);
     await driveRun(orchestrator, { runId: 'run-1' });
-    // A later run inherits both roots, and the inherited alias renames the run, never the answer: the alias is
-    // `unchanged`, and the partial completion behind it still blocks the barrier the new run planned.
+    expect((await readRun(orchestrator.database, 'run-1'))?.state).toBe('succeeded');
+    // A later run inherits both roots: the inherited alias renames the run, never the answer, and the partial completion
+    // behind it owes the new run's barrier nothing either.
     expect((await startRun(orchestrator, { runId: 'run-2' })).ok).toBe(true);
     const planned = await planRun(orchestrator, { runId: 'run-2' });
     expect(planned.outcome).toBe('planned');
     if (planned.outcome !== 'planned') return;
     expect(planned.reused).toEqual(['seams/a', 'seams/b']);
     expect(planned.units.find((unit) => unit.unitId === BARRIER)?.generation).toBe(2);
-    expect((await admitUnits(orchestrator, { runId: 'run-2' })).admitted).toEqual([]);
-    const inherited = (await readProgress(orchestrator.database, 'run-2')).filter((event) => event.kind === 'unit-blocked').at(-1);
-    expect(inherited?.summary).toBe('required root seams/b generation 1 completed as completed (partial) with 2 problems');
+    expect((await admitUnits(orchestrator, { runId: 'run-2' })).admitted.map((unit) => unit.unitId)).toEqual([BARRIER]);
   } finally {
     await opened.close();
   }

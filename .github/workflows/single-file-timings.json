@@ -113,6 +113,7 @@
     "test/fill-control-regressions.test.ts": 3982,
     "test/fill-deferred-groups.test.ts": 7263,
     "test/fill-deferred-replay.test.ts": 13563,
+    "test/fill-finalizer-order.test.ts": 3300,
     "test/fill-engine-stage.test.ts": 6500,
     "test/fill-entities.test.ts": 168400,
     "test/fill-facts.test.ts": 6900,
@@ -528,6 +529,9 @@
     "test/writer-journal.test.ts": 5800,
     "test/writer-russian.test.ts": 8400,
     "test/writer-set-based.test.ts": 4349,
-    "test/yaml-position.test.ts": 6700
+    "test/yaml-position.test.ts": 6700,
+    "test/fill-pin-rename-reconciliation.test.ts": 20558,
+    "test/fill-pin-rename-blocked.test.ts": 19628,
+    "test/fill-pin-rename-partial.test.ts": 11858
   }
 }

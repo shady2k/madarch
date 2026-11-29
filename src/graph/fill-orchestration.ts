@@ -17,6 +17,8 @@ import { publishGraphDrafts, acquireGraphWriteLock, bindWriteCapability, type Wr
 import { newUid } from './uid.js';
 import { assertionSelectionSql } from './assertion-read.js';
 import { assertionValueTableName } from './contract.js';
+import { readProducerOutcomesIn } from './producer-outcomes.js';
+import { producerClean } from '../fill/producer-outcomes.js';
 const contract = withAssertionContract(withManifestContract(EMPTY_CONTRACT));
 const transactionBindings=new WeakMap<SqlExecutor,{contract:GraphContract;binding:WriteCapability}>();
 async function orchestrationBinding(tx:SqlExecutor):Promise<{contract:GraphContract;binding:WriteCapability}>{
@@ -380,8 +382,20 @@ export async function readConfirmedDeferredIn(tx:SqlExecutor,unitId:string,gener
  const row=(await readKindAssertions(tx,'vertex','system.unit',['confirmed_deferred'],[uid]))[0];
  return confirmedDeferredOf(row?.values['confirmed_deferred']);
 }
+/**
+ * What one deferred group's retirement asks of the graph's order, read from the group's own recorded body (decision
+ * 0027, the stage barrier): whether it retires a whole vertex at all, and how deep that vertex stands in the declared
+ * key-edge order — a child's identity carries its parent's, so the chain of `keyEdges` in the recorded reference is the
+ * depth, arbitrary and complete, and two vertices that share a scalar key under different parents answer their own.
+ */
+export interface DeferredGroupOrder{
+ /** Whether any removal retires a whole vertex. A group of edge removals alone leaves nothing behind for a vertex. */
+ readonly removesVertices:boolean;
+ /** The deepest whole-vertex retirement's key-edge chain length; 0 where the group retires no whole vertex. */
+ readonly depth:number;
+}
 /** One deferred group a finalizing barrier still has to replay: the generation that confirmed it, its receipt and the group. */
-export interface OpenDeferredGroup extends ConfirmedDeferred{readonly unitId:string;readonly generation:number}
+export interface OpenDeferredGroup extends ConfirmedDeferred,DeferredGroupOrder{readonly unitId:string;readonly generation:number}
 /**
  * The deferred groups still OPEN for a finalizing barrier: every group a root generation the barrier waits for — or a
  * generation a SEALED join chain reaches from one — confirmed in its own clean completion, that no
@@ -457,8 +471,10 @@ export async function readOpenDeferredIn(tx:SqlExecutor,options:{readonly runId:
   const nodeIdOf=new Map([...nodes].map(([id,uid])=>[uid,id]));
   const unitNodes=units.map(unit=>[unit.uid,nodeIdOf.get(unit.uid)!] as const);
   const links=await edgeRowsIn(tx,'system.operation-unit','to',unitNodes.map(([,id])=>id));
-  const receipts=links.length===0?[]:await readRecordsIn(tx,'vertex','system.operation',['key'],[...new Set(links.map(link=>Number(link.from)))]);
+  const receipts=links.length===0?[]:await readRecordsIn(tx,'vertex','system.operation',['key','canonical_request'],[...new Set(links.map(link=>Number(link.from)))]);
   const keyOf=new Map(receipts.map(receipt=>[Number(receipt.id),{key:String(receipt.values['key']??''),uid:receipt.uid}]));
+  /** The recorded request text, by the receipt's own uid: what the ordering index reads a group's body from. */
+  const requestOf=new Map(receipts.map(receipt=>[receipt.uid,String(receipt.values['canonical_request']??'')]));
   const receiptsOfUnit=new Map<number,Map<string,string>>();
   for(const link of links){
    const receipt=keyOf.get(Number(link.from));
@@ -482,7 +498,8 @@ export async function readOpenDeferredIn(tx:SqlExecutor,options:{readonly runId:
     // the original generation, so a reader that hands over `plugin-turns/disk:code.repository` sends it to a unit that
     // does not exist (ALX-2107).
     const unitId=stage!==undefined&&unit.unitId.startsWith(`${stage}/`)?unit.unitId.slice(stage.length+1):unit.unitId;
-    open.push({unitId,generation:unit.generation,operationKey:ref.operationKey,groupKey:ref.groupKey});
+    const order=deferredGroupOrder(requestOf.get(receiptUid??''),ref.groupKey);
+    open.push({unitId,generation:unit.generation,operationKey:ref.operationKey,groupKey:ref.groupKey,...order});
    }
   }
   return open.sort((left,right)=>byCodePoint(left.unitId,right.unitId)||left.generation-right.generation||byCodePoint(left.operationKey,right.operationKey)||byCodePoint(left.groupKey,right.groupKey));
@@ -490,6 +507,101 @@ export async function readOpenDeferredIn(tx:SqlExecutor,options:{readonly runId:
 }
 /** The same answer, read from a snapshot of the store: what a barrier that writes nothing asks for. */
 export async function readOpenDeferred(database:FillStateSnapshotDatabase,options:{readonly runId:string;readonly unitId:string;readonly generation:number;readonly roots:readonly ConfirmedRoot[]}):Promise<readonly OpenDeferredGroup[]>{return snapshotTransaction(database,async tx=>await readOpenDeferredIn(tx,options));}
+
+/**
+ * What one unit generation still owes the finalizer of its own run: the groups its completion confirmed and no replay
+ * under that run's barrier closed, and whether that run's barrier published a clean completion at all.
+ *
+ * A root that answers with no open group is settled work — the barrier either had nothing to finish for it or finished it
+ * — and a root whose barried never ran, failed or answered partly is not. This is the read a barrier's readiness makes of
+ * a root that ended `partial` (it passes where it owes nothing, ALX-2023's owner rule) and the read a run makes before
+ * it inherits a published generation into a later one (ALX-2108).
+ */
+export interface DeferredSettlement{
+ /** The groups the generation confirmed and no replay closed, in code-point order. */
+ readonly open:readonly ConfirmedDeferred[];
+ /** Whether the run's finalizing barrier published a clean completion. */
+ readonly finalized:boolean;
+}
+export async function readDeferredSettlementIn(tx:SqlExecutor,options:{readonly unitId:string;readonly generation:number}):Promise<DeferredSettlement>{
+ const uid=await readUnitGraphUidIn(tx,options.unitId,options.generation);
+ if(uid===undefined)return {open:[],finalized:false};
+ const own=await read(tx,'system.unit',uid);
+ if(own===undefined)return {open:[],finalized:false};
+ const runId=await (async()=>{
+  const link=(await edgeRowsIn(tx,'system.unit-run','from',[Number(own.id)]))[0];
+  if(link===undefined)return undefined;
+  const runs=await readRecordsIn(tx,'vertex','system.run',['run_name'],[link.to]);
+  return runs.length===0?undefined:String(runs[0]!.values['run_name']??'');
+ })();
+ const confirmed=await readConfirmedDeferredIn(tx,options.unitId,options.generation);
+ // The replays that closed a group: a receipt under the run's barrier whose key names the original receipt and group.
+ const closed=new Set<string>();
+ const runUid=runId===undefined?undefined:await readRunGraphUidIn(tx,runId);
+ const runNode=runUid===undefined?undefined:await read(tx,'system.run',runUid);
+ if(runNode!==undefined){
+  // The run's units, one read of their names: the barrier the run planned is the one whose unit name ends with the
+  // service root, and its OWN receipts hold the replays that closed a group.
+  const units=(await edgeRowsIn(tx,'system.unit-run','to',[Number(runNode.id)])).map(link=>link.from);
+  const names=await readRecordsIn(tx,'vertex','system.unit',['unit_name'],units);
+  const barriers=names.filter(row=>String(row.values['unit_name']??'').endsWith('/finalize-retirements')).map(row=>row.uid);
+  for(const barrier of barriers){
+   for(const receipt of await related(tx,'system.operation','system.operation-unit',barrier,['key'])){
+    const key=String(receipt.values['key']??'');
+    if(!key.startsWith('replay/'))continue;
+    const cut=key.indexOf('/','replay/'.length);
+    if(cut<0)continue;
+    closed.add(`${key.slice('replay/'.length,cut)}\u0000${key.slice(cut+1)}`);
+   }
+  }
+ }
+ const receipts=new Map((await related(tx,'system.operation','system.operation-unit',uid,['key'])).map(receipt=>[String(receipt.values['key']??''),receipt.uid]));
+ const open=confirmed.filter(ref=>{const receiptUid=receipts.get(ref.operationKey);return receiptUid===undefined||!closed.has(`${receiptUid}\u0000${ref.groupKey}`);});
+ // The barrier's own completion: a root is settled work only where the run that recorded it finalized cleanly.
+ const finalized=runId===undefined?false:await (async()=>{
+  const outcomes=await readProducerOutcomesIn(tx,{runId});
+  return outcomes.some(outcome=>producerClean({outcome:outcome.outcome,...(outcome.end===undefined?{}:{end:outcome.end}),...(outcome.problems===undefined?{}:{problems:outcome.problems})})&&outcome.unitId.endsWith('/finalize-retirements'));
+ })();
+ return {open,finalized};
+}
+export async function readDeferredSettlement(database:FillStateSnapshotDatabase,options:{readonly unitId:string;readonly generation:number}):Promise<DeferredSettlement>{return snapshotTransaction(database,async tx=>await readDeferredSettlementIn(tx,options));}
+/**
+ * What one group's retirement asks of the ordering, read from the recorded body of the receipt that holds it: a group
+ * the reader finds no body for is ordered as a vertex retirement at the deepest rank, so a barrier that replays it meets
+ * the writer's own typed answer instead of an order this reader guessed from nothing.
+ */
+function deferredGroupOrder(request:string|undefined,groupKey:string):DeferredGroupOrder{
+ const unknown:DeferredGroupOrder={removesVertices:true,depth:Number.MAX_SAFE_INTEGER};
+ if(request===undefined||request==='')return unknown;
+ let parsed:unknown;
+ try{parsed=JSON.parse(request);}catch{return unknown;}
+ const groups=(parsed as {request?:{groups?:readonly {readonly key?:unknown;readonly operation?:import('../plugin/protocol.js').PluginFactsOperation}[]}}|null)?.request?.groups??[];
+ const group=groups.find(one=>one.key===groupKey);
+ if(group?.operation===undefined)return unknown;
+ let removesVertices=false,depth=0;
+ for(const removal of group.operation.removals??[]){
+  // Every recorded removal retires a whole identity: the wire shape names no selected fields, so a group of removals
+  // asks the order of every vertex it retires.
+  removesVertices=true;
+  depth=Math.max(depth,keyEdgeDepth(removal));
+ }
+ return {removesVertices,depth};
+}
+/**
+ * How deep one recorded reference stands in the declared key-edge order: its own key-edge chain's length, read from the
+ * identity the producer recorded and never from a scalar key, so two files with the same `path` under different parents
+ * answer their own. A repeated identity in a recorded body ends that branch, so a cycle a producer invented cannot hang
+ * the reader.
+ */
+function keyEdgeDepth(ref:{readonly keyEdges?:Readonly<Record<string,unknown>>},seen:ReadonlySet<string>=new Set()):number{
+ let depth=0;
+ for(const parent of Object.values(ref.keyEdges??{})){
+  const identity=canonicalJsonDigest(parent);
+  if(seen.has(identity))continue;
+  depth=Math.max(depth,1+keyEdgeDepth(parent as {readonly keyEdges?:Readonly<Record<string,unknown>>},new Set([...seen,identity])));
+ }
+ return depth;
+}
 /** The canonical form of a confirmed set: code-point order by receipt, then group. */
 function confirmedDeferredOf(value:unknown):readonly ConfirmedDeferred[]{
  const held:unknown[]=typeof value==='string'?(()=>{try{const parsed:unknown=JSON.parse(value);return Array.isArray(parsed)?parsed:[];}catch{return [];}})():[];

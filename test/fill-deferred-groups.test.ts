@@ -131,7 +131,9 @@ await definePlugin({ name: '${PLUGIN}', version: '1.0.0', graph: true, graphRead
     owner,
     snapshots: { pins: async () => [] },
     contract: storeContract,
-    finalReconciliation: true,
+    // The host's own signal: a run whose plan holds the finalizing barrier. A case that asks what an immediate pass
+    // does turns it off, and the SDK then never asks for `reconciliation: 'final'` (ALX-2108).
+    finalReconciliation: options.final !== false,
     releaseHashes: [closure.hash],
     unconfined: true,
     manifest: { file: join(folder, 'kinds.yaml'), kinds: new Map([

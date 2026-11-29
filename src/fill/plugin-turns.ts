@@ -27,6 +27,7 @@ import { productEntityOf } from '../product/manifest.js';
 import type { GraphContract } from '../graph/contract.js';
 import { graphFiles, producerEntities, successfulPluginSnapshot, pluginSnapshotVertices, pluginGraphValue, pluginPartitionOutcome, sdkReference } from '../graph/plugin-turns.js';
 import { removedEdgeEnds, unevidencedAssertions, type EvidenceDeclaration } from '../graph/index.js';
+import type { OpenDeferredGroup } from '../graph/fill-orchestration.js';
 import { generatedTableName, graphContractVersion } from '../graph/contract.js';
 import { admitRetirements, applyPluginFacts, blockedRetirementsByGroup, recordedOperationDrafts, wireEvidence, type RecordedOperationSource } from '../graph/graph-writes.js';
 import { producerFacts, reconciliationEndpoint } from '../graph/producer-facts.js';
@@ -39,10 +40,10 @@ import { planManifestFill } from '../plugin/fill-declarations.js';
 import { pluginInvocationAccess } from '../plugin/fill-access.js';
 import type { GraphAnswerer, RequestLog } from '../plugin/host.js';
 import { validateUnitResult, canonicalKey, canonicalEntity } from '../plugin/results.js';
-import { canonicalJsonDigest } from '../model/canonical.js';
+import { canonicalJson, canonicalJsonDigest } from '../model/canonical.js';
 import type { PluginLockEntry } from '../plugin/lock.js';
 import type { SnapshotSource } from '../plugin/repository-snapshot.js';
-import { DEFAULT_STAGE_DEFAULTS, type FillStage } from './stage.js';
+import { DEFAULT_STAGE_DEFAULTS, type FillStage, type StageContext, type StageExecutionResult } from './stage.js';
 import type { PluginAgentOptions, PluginAgentReport } from '../plugin/agent.js';
 import { startAgentGraphMcp } from './agent-graph.js';
 import { UnitBoundStop } from './unit-bound.js';
@@ -77,6 +78,12 @@ export interface PluginTurnWiring {
   readonly prepareRepositoryInputs?: typeof prepareRepositoryInputs;
   /** Optional repository-path prefixes selected by this fill. */
   readonly paths?: readonly string[];
+  /**
+   * The repositories this run pins (ALX-2108): `graph.files` lists their files alone, so a renamed or unlinked repository
+   * is no input of this run's turns while a producer's `ownFacts` still keeps what it stated there. Absent, a listing
+   * answers every active file, as a stage fixture and a conformance probe ask it.
+   */
+  readonly pinnedRepositories?: readonly string[];
   /** The contract the manifest's declarations made: the file table the units are read from, the tables the claims go to. */
   readonly contract: GraphContract;
   /** The release closures trusted without approval; the build's own unless a test names its own. */
@@ -339,7 +346,7 @@ async function producerOwnFacts(wiring: Pick<PluginTurnWiring, 'owner' | 'manife
  * files producer stored it. The plugin never sees a folder (decision 0035, item 9). The host records each request it
  * answers — and each it refuses — in the unit's `RequestLog`, so the answerer states no sizes of its own.
  */
-export function pluginGraphAnswerer(wiring: Pick<PluginTurnWiring, 'owner' | 'manifest' | 'contract' | 'sourceUid'>): GraphAnswerer {
+export function pluginGraphAnswerer(wiring: Pick<PluginTurnWiring, 'owner' | 'manifest' | 'contract' | 'sourceUid' | 'pinnedRepositories'>): GraphAnswerer {
   const snapshots = new Map<string, Promise<Map<string, { readonly key: import('../plugin/protocol.js').PluginKeyValues; readonly keyEdges?: Readonly<Record<string, import('../plugin/protocol.js').PluginEntityRef>>; readonly values: Readonly<Record<string, unknown>> }>>>();
   const vertices = (snapshot: import('../graph/plugin-turns.js').PluginSnapshot, kind: string) => {
     const identity = canonicalJsonDigest({ snapshot, kind });
@@ -356,7 +363,7 @@ export function pluginGraphAnswerer(wiring: Pick<PluginTurnWiring, 'owner' | 'ma
   return {
     ownFacts: async (query) => producerOwnFacts(wiring, query),
     files: async (pattern, snapshot) => {
-      const files = snapshot === undefined ? await graphFiles(wiring.owner, wiring.contract)
+      const files = snapshot === undefined ? await graphFiles(wiring.owner, wiring.contract, wiring.pinnedRepositories === undefined ? {} : { repositories: wiring.pinnedRepositories })
         : [...(await vertices(snapshot, 'code.file')).values()].map(({ key, keyEdges }) => {
           if (typeof key.path !== 'string') throw new Error('immutable code.file snapshot has an invalid declared key');
           return { path: key.path, keyEdges: keyEdges ?? {} };
@@ -779,7 +786,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       // (0039, item 1): the start wrote that vertex under the same identity, and a product with no home kind in the
       // graph has none to name, so the plugin is handed no product and states no such edge.
       const product = productEntityOf(wiring.productFolder, { home: homeKind(wiring.manifest) }, undefined);
-      const request = { unitId: id, kind: unit.kind.name, key: { pattern: unit.patterns[0] ?? '' }, inputs: catalogueAgent && agentInputs !== undefined ? agentInputs : { ...(agentInputs ?? { ...(unit.patterns[0] === undefined ? {} : { pattern: unit.patterns[0] }), patterns: [...unit.patterns] }), contract: outputs, edgeOutputs, outputKinds: outputOrder, declaredKeyEdges, repositories: repositoryInputs.repositories, ...(product === undefined ? {} : { product: { kind: product.kind, key: product.key } }), ...(unit.kind.classes === undefined ? {} : { classRules: unit.kind.classes }), ...(exclude === undefined ? {} : { exclude }), ...(wiring.paths === undefined ? {} : { paths: [...wiring.paths] }), ...(partition?.keys === undefined ? {} : { keys: partition.keys }) } };
+      const request = { unitId: id, kind: unit.kind.name, key: { pattern: unit.patterns[0] ?? '' }, inputs: catalogueAgent && agentInputs !== undefined ? agentInputs : { ...(agentInputs ?? { ...(unit.patterns[0] === undefined ? {} : { pattern: unit.patterns[0] }), patterns: [...unit.patterns] }), contract: outputs, edgeOutputs, outputKinds: outputOrder, declaredKeyEdges, repositories: repositoryInputs.repositories, ...(product === undefined ? {} : { product: { kind: product.kind, key: product.key } }), ...(unit.kind.classes === undefined ? {} : { classRules: unit.kind.classes }), ...(exclude === undefined ? {} : { exclude }), ...(wiring.paths === undefined ? {} : { paths: [...wiring.paths] }), ...(partition?.keys === undefined ? {} : { keys: partition.keys }), ...(wiring.finalReconciliation === true ? { finalReconciliation: true } : {}) } };
       if (partition?.plan !== undefined) {
         const partitions: { readonly keys: readonly import('../plugin/protocol.js').PluginKeyValues[] }[] = [];
         const cursors = new Set<string>();
@@ -955,7 +962,13 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
       // A kind nothing produces is planned as one unit whose failure carries the plan's error, so that kind fails and
       // the others run.
       const missing = plan.errors.map((error) => ({ id: `${MISSING_KIND_UNIT}${error.kind}`, scope: error.kind }));
-      return { units: [...units.map((unit) => ({ id: unit.id, scope: unit.kind.name })), ...missing],
+      // The run's finalizing barrier (decision 0027): one service root over the roots this plan selected, so the units'
+      // deferred retirements are finished in the run that recorded them and a run that selected nothing has none. The
+      // scope is the plan's own record of what the barrier waits for, written with the plan row and read back by
+      // `unitScheduling`, so the plan and the admission can never disagree.
+      const roots = [...units.map((unit) => unit.id), ...missing.map((unit) => unit.id)];
+      const barrier = roots.length === 0 ? [] : [{ id: FINALIZE_RETIREMENTS_UNIT, scope: finalizeRetirementsScope(roots) }];
+      return { units: [...units.map((unit) => ({ id: unit.id, scope: unit.kind.name })), ...missing, ...barrier],
         coverage: units.length === 0 && missing.length === 0 ? 'nothing-found' as const : 'planned' as const };
     },
     async execute(unit, context) {
@@ -970,6 +983,7 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
         const kind = unit.id.slice(MISSING_KIND_UNIT.length);
         throw new Error(declarationPlan.errors.find((error) => error.kind === kind)?.message ?? `${wiring.manifest.file}:1: kind "${kind}" has no producer`);
       }
+      if (unit.id === FINALIZE_RETIREMENTS_UNIT) return await finalizeRetirements(wiring, context);
       const selected = unitOf(wiring, unit.id);
       const partitioned = selected.plugin.declaration?.produces.some((output) => (output.kind === selected.kind.name || output.kind === '*') && output.partition === 'key') === true;
       if (!partitioned) {
@@ -1028,6 +1042,56 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
 
 /** The stage's id, as a workflow may name it. */
 export const PLUGIN_TURN_STAGE_ID = 'plugin-turns';
+
+/**
+ * The order the barrier replays the deferred groups in (decision 0027): a group that retires edges only leaves no vertex
+ * behind, so it goes first; the groups that retire vertices go bottom-up, by the deepest key-edge chain their recorded
+ * identities carry, so a child is gone before the parent that a `restrict` role would otherwise keep. Groups of the same
+ * rank keep the reader's code-point order, and no group is ever split or reordered inside.
+ */
+function deferredReplayOrder(groups: readonly OpenDeferredGroup[]): readonly OpenDeferredGroup[] {
+  return [...groups].sort((left, right) => Number(left.removesVertices) - Number(right.removesVertices)
+    || right.depth - left.depth
+    || byCodePoint(left.unitId, right.unitId)
+    || left.generation - right.generation
+    || byCodePoint(left.operationKey, right.operationKey)
+    || byCodePoint(left.groupKey, right.groupKey));
+}
+
+/**
+ * The run's finalizing barrier (decision 0027): finish what the units of this run deferred, in one bottom-up pass, and
+ * never report a run succeeded while a confirmed deferred group is still open. Each group is replayed through the closed
+ * seam — a reference only, the writer reading the original receipt under its own lock — so no repository is read again
+ * and no body is handed over here. A group the writer still finds blocked ends the barrier with the subject and the role
+ * or edge that holds it; repeating it would change nothing, and a run that swallowed it would report a success the graph
+ * does not hold.
+ */
+async function finalizeRetirements(wiring: PluginTurnWiring, context: StageContext): Promise<StageExecutionResult> {
+  const read = context.openDeferred;
+  if (read === undefined) throw new Error(`${wiring.manifest.file}:1: the finalizing unit "${FINALIZE_RETIREMENTS_UNIT}" has no seam to read the deferred groups it must finish`);
+  const groups = await read();
+  if (groups.length === 0) {
+    // Nothing was deferred: the barrier writes no graph fact at all and finishes cleanly without running a plugin.
+    context.completeOutcome?.({ plugin: FINALIZE_RETIREMENTS_UNIT, kind: FINALIZE_RETIREMENTS_UNIT, outcome: 'empty', produced: 0, end: 'complete', problems: 0 });
+    return { outcome: 'draft' };
+  }
+  const replay = context.replayDeferredOperation;
+  if (replay === undefined) {
+    throw new Error(`${wiring.manifest.file}:1: the finalizing unit "${FINALIZE_RETIREMENTS_UNIT}" has ${String(groups.length)} open deferred group${groups.length === 1 ? '' : 's'} (${groups.map((group) => `${group.unitId}/${group.operationKey}/${group.groupKey}`).join(', ')}) and the run wired no replay seam: refusing rather than leaving them unfinished`);
+  }
+  let written = 0;
+  for (const group of deferredReplayOrder(groups)) {
+    const answer = await replay({ unitId: group.unitId, generation: group.generation, operationKey: group.operationKey, groupKey: group.groupKey });
+    if (answer.status === 'blocked') {
+      const held = answer.blockers.map((blocker) => `${blocker.subject.kind} ${canonicalJson(blocker.subject.key)} is still held by ${blocker.reason === 'restrict' ? `the ${blocker.role} role of a ${blocker.child} through ${blocker.edge}` : `the ${blocker.edge} edge`}`);
+      throw new Error(`${wiring.manifest.file}:1: BLOCKED_DEFERRED_GROUP the deferred group ${group.groupKey} of ${group.unitId} generation ${String(group.generation)} (receipt ${group.operationKey}) cannot be replayed: ${held.join('; ')}`);
+    }
+    written += answer.written;
+  }
+  context.completeOutcome?.({ plugin: FINALIZE_RETIREMENTS_UNIT, kind: FINALIZE_RETIREMENTS_UNIT, outcome: written === 0 ? 'unchanged' : 'completed', produced: 0, end: 'complete', problems: 0 });
+  context.progress(`the finalizing barrier replayed ${String(groups.length)} deferred group${groups.length === 1 ? '' : 's'}: ${String(written)} statement${written === 1 ? '' : 's'}`);
+  return { outcome: 'draft' };
+}
 
 /**
  * The stable service root of the run's finalizing barrier (decision 0027): a unit of the plugin turn

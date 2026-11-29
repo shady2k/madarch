@@ -28,8 +28,10 @@ import { bundledClosureHashes } from './bundled.js';
  */
 export const SUPERSEDED_CLOSURE_HASHES: readonly string[] = [
   // The disk plugin 1.0.0 before ALX-1937 dropped its `product.uses-repository` exception, as this build hashes that
-  // exact folder (`test/plugin-release-upgrade.test.ts` rebuilds it from the folder this release carries).
-  '6df6a60f4cc960c81845b5b7685b5dceb232b0bd927002fa413d9267c42a814b',
+  // exact folder (`test/plugin-release-upgrade.test.ts` rebuilds it from the folder this release carries). The SDK's own
+  // files are part of every closure, so a release that changes `src/plugin-sdk.ts` (ALX-2108, PR C) moves this hash with
+  // it: the record is what this build would hash, never a copy of an older build's.
+  '9eafabe061255894ed2f221232cc32b6a5eae893af2875a84eb704cee60e5237',
 ];
 
 /** Every closure this release trusts: its own, and the closures of the release it supersedes. */
