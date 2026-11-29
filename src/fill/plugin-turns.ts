@@ -931,15 +931,40 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
 }
 
 interface KeyPartition { readonly keys: readonly import('../plugin/protocol.js').PluginKeyValues[] }
-type PartitionScope = KeyPartition | { readonly partitions: readonly KeyPartition[] };
+/**
+ * What a partitioned unit was handed: its own keys, or the partitions it descends into. `levels` is the depth the
+ * plan's tree may reach and `remaining` the levels this branch may still split: both are carried down with the scope,
+ * so a branch knows what it may do without asking the run (madarch-47vw.8).
+ */
+type PartitionScope = KeyPartition | { readonly partitions: readonly KeyPartition[]; readonly levels?: number; readonly remaining?: number };
 
-function partitionChildren(id: string, runId: string | undefined, partitions: readonly KeyPartition[]): { id: string; scope: string }[] {
-  const fanout = DEFAULT_ORCHESTRATOR_LIMITS.maxSplitChildren;
+/**
+ * The levels a list of that many partitions needs to reach one partition per leaf, at a fan-out of that many children:
+ * the size is halved as many times as it takes. It is the plan's own depth, computed from the size of the list the
+ * plan holds, so a repository of any size has a finite one (madarch-47vw.8). A fan-out of one never descends, and
+ * the list of more than one partition has no depth at all then.
+ */
+export function planLevels(count: number, fanout: number): number {
+  if (fanout < 2) return count > 1 ? Number.POSITIVE_INFINITY : 0;
+  let levels = 0;
+  let size = count;
+  while (size > 1) {
+    size = Math.ceil(size / fanout);
+    levels += 1;
+  }
+  return levels;
+}
+
+/**
+ * Seals the children of one split: each takes a slice of the partitions, the levels the plan may reach and the levels
+ * this branch may still split. A group of one partition is a leaf and runs it; a group of more is split again.
+ */
+export function partitionChildren(id: string, runId: string | undefined, partitions: readonly KeyPartition[], fanout: number, levels: number): { id: string; scope: string }[] {
   const width = Math.ceil(partitions.length / fanout);
   const children: { id: string; scope: string }[] = [];
   for (let offset = 0; offset < partitions.length; offset += width) {
     const group = partitions.slice(offset, offset + width).map(({ keys }) => ({ keys: [...keys].sort((left, right) => byCodePoint(canonicalKey(left), canonicalKey(right))) }));
-    const scope: PartitionScope = group.length === 1 ? group[0]! : { partitions: group };
+    const scope: PartitionScope = group.length === 1 ? group[0]! : { partitions: group, levels, remaining: planLevels(group.length, fanout) };
     const hash = createHash('sha256').update(JSON.stringify({ runId, scope })).digest('hex');
     children.push({ id: `${id}#${hash}`, scope: JSON.stringify(scope) });
   }
@@ -1005,6 +1030,10 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
         sourceUid: context.operationSourceUid,
         executeOperation: context.executeOperation === undefined ? undefined : (_unit, key, request, apply, preconditions) => context.executeOperation!(key, request, apply, preconditions),
       };
+      /** The fan-out one split of this run may seal: the run's own effective limit, never the stage's default. */
+      const fanout = context.split?.fanout ?? DEFAULT_ORCHESTRATOR_LIMITS.maxSplitChildren;
+      /** The depth this run allows a split to nest to: the run's own effective limit. */
+      const runDepth = context.split?.depth ?? DEFAULT_ORCHESTRATOR_LIMITS.maxSplitDepth;
       if (unit.id.startsWith(MISSING_KIND_UNIT)) {
         const kind = unit.id.slice(MISSING_KIND_UNIT.length);
         throw new Error(declarationPlan.errors.find((error) => error.kind === kind)?.message ?? `${wiring.manifest.file}:1: kind "${kind}" has no producer`);
@@ -1035,7 +1064,22 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
         context.completeOutcome?.({ plugin: selected.plugin.id, kind: selected.kind.name, producerVersion: selected.lock.version, outcome: outcome.produced === 0 ? 'empty' : 'completed', produced: outcome.produced, end: outcome.end, problems: outcome.problems });
         return { outcome: 'draft' };
       }
-      if (childScope !== undefined && 'partitions' in childScope) return { outcome: 'split', children: partitionChildren(unit.id, context.runId, childScope.partitions) };
+      if (childScope !== undefined && 'partitions' in childScope) {
+        // The plan's tree: every leaf holds one partition, so a partition's writes have their own unit identity and
+        // their own receipt, and a branch that runs out of levels before its list is a leaf is blocked with the reason
+        // (madarch-47vw.8). A scope the old planner sealed carries no level: it is split with the run's own fan-out
+        // and the depth its own size needs, so it descends into leaves as well.
+        const legacy = childScope.remaining === undefined;
+        const remaining = legacy ? planLevels(childScope.partitions.length, fanout) : childScope.remaining;
+        if (!Number.isFinite(remaining)) {
+          return { outcome: 'blocked', reason: `the run allows ${String(fanout)} child${fanout === 1 ? '' : 'ren'} per split and the plan holds ${String(childScope.partitions.length)} partitions: it cannot descend into one partition per leaf` };
+        }
+        if (remaining > 0) {
+          const levels = legacy ? runDepth + remaining : (childScope.levels ?? remaining);
+          return { outcome: 'split', children: partitionChildren(unit.id, context.runId, childScope.partitions, fanout, levels), plan: { kind: 'key-plan', levels } };
+        }
+        return { outcome: 'blocked', reason: `the key plan of ${unit.id} has no level left and still holds ${String(childScope.partitions.length)} partitions: the plan's own depth is exhausted` };
+      }
       let planned: readonly { readonly keys: readonly import('../plugin/protocol.js').PluginKeyValues[] }[] = [];
       await runPluginTurn(scopedWiring, unit.id, context.completeOutcome ?? (() => { throw new Error(`${import.meta.path}:1: operation outcome authority unavailable`); }), context.progress, context.signal, trackedPluginAnswerer(context.graph), context.runId, { plan: (partitions) => { planned = partitions; } });
       const declaredKey = wiring.contract.vertex.find((vertex) => vertex.name === selected.kind.name)?.key ?? [];
@@ -1061,7 +1105,14 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
         context.completeOutcome?.( { plugin: selected.plugin.id, kind: selected.kind.name, producerVersion: selected.lock.version, outcome: 'empty', produced: 0, end: 'complete', problems: 0 });
         return { outcome: 'draft' };
       }
-      return { outcome: 'split', children: partitionChildren(unit.id, context.runId, partitions) };
+      // The plan's tree, at the run's own fan-out: one partition per leaf, and the levels that list needs to get
+      // there. The plan declares its own depth, so a repository of any size nests as deep as its size asks and no
+      // deeper (madarch-47vw.8).
+      if (fanout < 2 && partitions.length > 1) {
+        return { outcome: 'blocked', reason: `the run allows ${String(fanout)} child${fanout === 1 ? '' : 'ren'} per split and the plan holds ${String(partitions.length)} partitions: it cannot descend into one partition per leaf` };
+      }
+      const levels = Math.max(1, planLevels(partitions.length, fanout));
+      return { outcome: 'split', children: partitionChildren(unit.id, context.runId, partitions, fanout, levels), plan: { kind: 'key-plan', levels } };
     },
   };
 }

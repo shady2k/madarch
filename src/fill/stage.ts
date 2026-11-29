@@ -275,6 +275,12 @@ export interface StageContext {
   /** Cancelled when the run or the unit is cancelled. */
   signal: AbortSignal;
   /**
+   * The split bounds this run holds, as the orchestrator's own effective limits: the fan-out one split may seal and
+   * the depth the run may nest to. A stage that splits its own work uses these and not its own defaults, so the
+   * splits it asks for are the ones this run accepts (ALX-2118).
+   */
+  readonly split?: { readonly fanout: number; readonly depth: number };
+  /**
    * The child set this generation sealed, when it stands: a unit that split and was
    * joined (decision 0027) finds its sealed children here, so it can tell its first
    * attempt from the attempt that follows its join without reading the graph for an
@@ -286,10 +292,26 @@ export interface StageContext {
   readonly sealedChildren?: readonly StageSealedChild[];
 }
 
+/**
+ * The bounds a stage's own split declares: a key plan is the stage's own validated list of partitions, split by the
+ * stage itself rather than by an answer the plugin gave, and the levels the list needs are what bound it. The
+ * orchestrator reads this to tell such a split from an arbitrary one, whose depth the run's own bound governs
+ * (ALX-2118).
+ */
+export interface StageSplitPlan {
+  /** The kind of split: 'key-plan' — the stage's own validated key plan. */
+  readonly kind: 'key-plan';
+  /**
+   * The depth the plan's tree may reach: the levels the run may nest for it. The plan computes it from the size of
+   * the list it holds, so it is finite and a repository of any size has one.
+   */
+  readonly levels: number;
+}
+
 /** How `execute` ends: a draft to publish, a split into children, or a block. */
 export type StageExecutionResult =
   | { outcome: 'draft' }
-  | { outcome: 'split'; children: readonly StageUnitScope[] }
+  | { outcome: 'split'; children: readonly StageUnitScope[]; readonly plan?: StageSplitPlan }
   | { outcome: 'blocked'; reason: string };
 
 /** The shape of a stage id: a word, the same shape a product's configuration may name. */

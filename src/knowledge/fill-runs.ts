@@ -47,6 +47,22 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
     return { kind: group.kind, group: group.group, plugin: group.plugin, done: matching.filter((unit) => unit.state === 'published').length, total: matching.length, state, phase: state === 'unplanned' ? 'waiting' : state === 'published' ? 'done' : state === 'superseded' ? SKIPPED_UNIT_PHASE : unitPhaseOf(state as import('../fill/fsm.js').UnitState) };
   });
   const completed = units.filter((unit) => unit.state === 'published').length;
+  // Why a generation stands blocked, from the run's own durable words: the last `unit-blocked` event of that unit
+  // generation, which every step that blocks a unit writes in the block's own transaction. A reader of the unit no
+  // longer has to read the whole journal to learn what stopped it (madarch-47vw.8).
+  const blockedBecause = new Map<string, string>();
+  for (const event of events) {
+    if (event.kind !== 'unit-blocked' || event.unitId === '' || event.generation === null) continue;
+    blockedBecause.set(`${event.unitId}@${event.generation}`, shown(event.summary));
+  }
+  /** The cause a generation was blocked for, when the run's journal holds one for that generation. */
+  const blockCause = (unit: { readonly unitId: string; readonly generation: number; readonly state: string }): string | undefined => {
+    // The cause belongs to the generation that was blocked: a generation that ended as skipped keeps it, so a reader
+    // of the finished run sees why the unit was left out rather than the run's own reason for skipping it. A
+    // generation that was unblocked and published afterwards holds none, and a history without the event has none.
+    if (unit.state !== 'blocked' && unit.state !== 'skipped') return undefined;
+    return blockedBecause.get(`${unit.unitId}@${unit.generation}`);
+  };
   const elapsedMs = Math.max(0, (finished || run.state === 'paused' ? run.updatedAt : options.now) - run.createdAt);
   // A changing plan is an approximation, not a promised completion time.
   const remainingMs = run.state === 'succeeded' ? 0
@@ -61,7 +77,7 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
     vertex: selected === undefined ? options.summary?.selection?.vertex ?? null : selected.vertex ?? null,
     groups,
     ...(options.summary === undefined ? {} : { summary: options.summary }),
-    units: units.map((unit) => ({ unitId: unit.unitId, stage: unit.stageId, scope: unit.scopeKey, status: unit.state, phase: unitPhaseOf(unit.state), final: isFinalUnitPhase(unitPhaseOf(unit.state)), ...(unit.context.skippedBecause === undefined || unit.context.skippedBecause === null ? {} : { skippedBecause: unit.context.skippedBecause }), generation: unit.generation, attempts: unit.context.attempt })),
+    units: units.map((unit) => ({ unitId: unit.unitId, stage: unit.stageId, scope: unit.scopeKey, status: unit.state, phase: unitPhaseOf(unit.state), final: isFinalUnitPhase(unitPhaseOf(unit.state)), ...(unit.context.skippedBecause === undefined || unit.context.skippedBecause === null ? {} : { skippedBecause: unit.context.skippedBecause }), ...(blockCause(unit) === undefined ? {} : { blockedBecause: blockCause(unit)! }), generation: unit.generation, attempts: unit.context.attempt })),
     events: events.map((event) => ({ seq: event.seq, at: new Date(event.at).toISOString(), stage: event.stage, unitId: event.unitId, type: event.kind, summary: shown(event.summary) })),
     records, publishedUnits, agentUsage: options.summary?.agentUsage ?? options.agentUsage ?? null,
     ...(options.detail === true ? {
