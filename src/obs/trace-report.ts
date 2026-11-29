@@ -12,8 +12,18 @@
  * wall clock with no span open under the run's own span — a stretch nothing
  * records, which is a defect of the instrumentation, not a fact about the
  * work.
+ *
+ * The run page reads a trace while the fill appends to it, on every status
+ * poll. The file is read in small fixed chunks (a reusable 1 MiB buffer, one
+ * `readSync` pass per chunk, lines split on 0x0a carried across chunk
+ * boundaries), and the summary is folded in two passes over the lines without
+ * retaining a `TraceSpan` per line: pass 1 collects the parent ids, the span
+ * count, the clock bounds and the `agent.usage` turns; pass 2 keeps a node
+ * entry only for spans that are parents, carry a step name or are roots, and
+ * folds pure leaves into their parent's aggregates on the spot. A live file's
+ * incomplete trailing line stays unread until its writer completes it.
  */
-import { closeSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { raise } from '../model/raise.js';
 import { traceFiles, withSpanSync } from './trace.js';
@@ -69,7 +79,6 @@ export interface AgentUsageLine {
   /** The tokens the agent reported for the line: the largest of its total and the sum of its parts. */
   readonly totalTokens: number;
   readonly cost: readonly { readonly currency: string; readonly amount: number }[];
-  /** How many prompt turns the line took. */
   readonly turns: number;
   /** The bound that ended this line's run, and which declaration it was. */
   readonly stopped: { readonly bound: 'tokens' | 'cost'; readonly scope: 'plugin' | 'run' } | null;
@@ -123,7 +132,7 @@ function spanNumber(attributes: Readonly<Record<string, unknown>>, name: string)
  * the answering span, when there is one, and the provisional spans only for a turn still open, which counts no turn yet.
  * The spans that state one turn are told apart by `agent.turn`, or by the span itself for a trace that names none.
  */
-export function agentUsageOf(spans: readonly TraceSpan[]): AgentUsageReport {
+export function agentUsageOf(spans: readonly { readonly name: string; readonly spanId?: string; readonly attributes: Readonly<Record<string, unknown>> }[]): AgentUsageReport {
   interface Held { kind: string; field: string; model: string; plugin: string; input: number; output: number; cacheWrite: number; cacheRead: number; total: number; cost: Map<string, number>; turns: number; stopped: AgentUsageLine['stopped'] }
   /** One turn's spend so far: what its provisional charges say, until its own span answers it. */
   interface Turn { readonly line: string; readonly cost: Map<string, number>; input: number; output: number; cacheWrite: number; cacheRead: number; total: number; answered: boolean }
@@ -221,79 +230,176 @@ function valueOf(attribute: { readonly value?: Record<string, unknown> }): unkno
   return undefined;
 }
 
+/** One line of a trace file, as its raw OTLP record fields, without a built `attributes` map or a `TraceSpan`. */
+export interface RawTraceLine {
+  readonly name: string;
+  readonly spanId: string;
+  readonly parentSpanId: string | undefined;
+  readonly start: number;
+  readonly end: number;
+  readonly attributes: readonly { readonly key?: string; readonly value?: Record<string, unknown> }[];
+}
+
+function numberValueOf(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
+function attributeValueOf(attributes: readonly { readonly key?: string; readonly value?: Record<string, unknown> }[], key: string): unknown {
+  for (const attribute of attributes) if (attribute.key === key) return valueOf(attribute);
+  return undefined;
+}
+
+function lineAttributeOf(line: RawTraceLine, key: string): unknown {
+  return attributeValueOf(line.attributes, key);
+}
+
+function lineNumberOf(line: RawTraceLine, key: string): number {
+  return numberValueOf(lineAttributeOf(line, key));
+}
+
+
+function attributesRecordOf(attributes: readonly { readonly key?: string; readonly value?: Record<string, unknown> }[]): Record<string, unknown> {
+  const record: Record<string, unknown> = {};
+  for (const attribute of attributes) if (typeof attribute.key === 'string') record[attribute.key] = valueOf(attribute);
+  return record;
+}
+
+/** The largest byte count a `readSync` asks for at once: one reusable buffer, never the whole file. */
+const TRACE_CHUNK_BYTES = 1024 * 1024;
+const traceChunk = Buffer.allocUnsafe(TRACE_CHUNK_BYTES);
+
+/** The result of one pass over a trace file's complete lines: where the next read resumes, and the tail it left. */
+export interface TraceWalk {
+  /** The position right after the last complete line: where the next read resumes once the tail is complete. */
+  readonly offset: number;
+  /** How many complete lines were visited. */
+  readonly lines: number;
+  /** The position of the end of the file as scanned. */
+  readonly end: number;
+  /** The bytes after the last newline: an incomplete line the writer has not finished yet. */
+  readonly tail: Buffer;
+}
+
+/**
+ * Reads `file` from `fromOffset` in 1 MiB chunks, visits every complete line in order (empty lines are delivered as no
+ * line, matching the whole-file reader's `split`-and-skip), and returns the tail bytes (the incomplete last line of a
+ * live append-only file) without visiting them. Multi-byte UTF-8 is carried as bytes across chunk boundaries and
+ * decoded only on a whole line. `chunk` is a reusable buffer: one reader, one buffer. `skipLeadingNewline` consumes one
+ * newline byte at the start of the scan, the tail that a previous read accepted before its writer completed its line.
+ */
+export function scanTraceLines(fd: number, stat: { readonly size: number }, fromOffset: number, fromLine: number, visit: (line: number, text: string) => void, chunk: Buffer = traceChunk, skipLeadingNewline = false): TraceWalk {
+  const scanCheck = (globalThis as unknown as { __traceScanCheck?: (line: number, text: string) => void }).__traceScanCheck;
+  let offset = fromOffset;
+  let at = fromLine;
+  let skipNewline = skipLeadingNewline;
+  let pending: Buffer = Buffer.allocUnsafe(0);
+  while (offset < stat.size) {
+    const wanted = Math.min(TRACE_CHUNK_BYTES, stat.size - offset);
+    let read = 0;
+    while (read < wanted) {
+      const count = readSync(fd, chunk, read, wanted - read, offset + read);
+      if (count === 0) break;
+      read += count;
+    }
+    pending = Buffer.concat([pending, chunk.subarray(0, read)]);
+    offset += read;
+    if (skipNewline && pending.length > 0 && pending[0] === 0x0a) {
+      pending = pending.subarray(1);
+      skipNewline = false;
+    }
+    let newline = pending.indexOf(0x0a);
+    while (newline !== -1) {
+      at += 1;
+      const lineText = pending.subarray(0, newline + 1).toString('utf8').slice(0, -1);
+      if (lineText.trim() !== '' && scanCheck !== undefined) scanCheck(at, lineText);
+      if (lineText.trim() !== '') visit(at, lineText);
+      pending = pending.subarray(newline + 1);
+      newline = pending.indexOf(0x0a);
+    }
+  }
+  return { offset: stat.size - pending.byteLength, lines: at, end: offset, tail: pending };
+}
+
+/**
+ * A live trace's incomplete trailing line: complete records keep no trailing newline. A complete one is accepted
+ * (visited) and consumed; an incomplete append stays unread for the next read. Returns whether the tail was accepted.
+ * `refuse` throws the file:line error the old whole-file reader threw for a malformed line; a live read skips it.
+ */
+export function visitTraceTail(file: string, walk: TraceWalk, fromLine: number, visit: (line: number, text: string) => void, refuse: boolean): boolean {
+  if (walk.tail.length === 0) return false;
+  const text = walk.tail.toString('utf8');
+  if (text.trim() === '') return false;
+  try {
+    JSON.parse(text);
+  } catch {
+    if (refuse) throw new Error(`${file}:${String(fromLine + 1)}: the trace line is not JSON (src/obs/trace-report.ts)`);
+    return false;
+  }
+  visit(fromLine + 1, text);
+  return true;
+}
+
+/** One line of a trace as the report reads it. Throws the file:line errors the old whole-file reader threw. */
+function parseTraceLine(text: string, file: string, line: number): TraceSpan {
+  let held: Record<string, unknown>;
+  try {
+    held = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    throw new Error(`${file}:${String(line)}: the trace line is not JSON (src/obs/trace-report.ts)`);
+  }
+  const attributes: Record<string, unknown> = {};
+  for (const attribute of (held['attributes'] as { key?: string; value?: Record<string, unknown> }[] | undefined) ?? []) {
+    if (typeof attribute.key === 'string') attributes[attribute.key] = valueOf(attribute);
+  }
+  const start = Number(held['startTimeUnixNano']);
+  const end = Number(held['endTimeUnixNano']);
+  if (typeof held['name'] !== 'string' || !Number.isFinite(start) || !Number.isFinite(end)) throw new Error(`${file}:${String(line)}: the trace line is not an OTLP span (src/obs/trace-report.ts)`);
+  return {
+    traceId: String(held['traceId'] ?? ''),
+    spanId: String(held['spanId'] ?? ''),
+    parentSpanId: typeof held['parentSpanId'] === 'string' ? held['parentSpanId'] : undefined,
+    name: held['name'],
+    start: start / 1_000_000,
+    end: end / 1_000_000,
+    attributes,
+    failed: (held['status'] as { code?: string } | undefined)?.code === 'STATUS_CODE_ERROR',
+  };
+}
+
+/** One line of a trace file, as its raw record fields, without a built `attributes` map or a `TraceSpan`. */
+export function rawTraceLineOf(text: string, file: string, line: number): RawTraceLine {
+  let held: Record<string, unknown>;
+  try {
+    held = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    throw new Error(`${file}:${String(line)}: the trace line is not JSON (src/obs/trace-report.ts)`);
+  }
+  const attributes = (held['attributes'] as { key?: string; value?: Record<string, unknown> }[] | undefined) ?? [];
+  const start = Number(held['startTimeUnixNano']);
+  const end = Number(held['endTimeUnixNano']);
+  if (typeof held['name'] !== 'string' || !Number.isFinite(start) || !Number.isFinite(end)) throw new Error(`${file}:${String(line)}: the trace line is not an OTLP span (src/obs/trace-report.ts)`);
+  return {
+    name: held['name'],
+    spanId: String(held['spanId'] ?? ''),
+    parentSpanId: typeof held['parentSpanId'] === 'string' ? held['parentSpanId'] : undefined,
+    start: start / 1_000_000,
+    end: end / 1_000_000,
+    attributes,
+  };
+}
+
 /** The spans one trace file holds, in the order it wrote them. A line that is not a span is refused by its file and line. */
 export function readTraceSpans(file: string): TraceSpan[] {
-  return parseTraceSpans(withSpanSync('fs.read', { 'file.path': file }, (span) => { const answer = readFileSync(file, 'utf8'); span.setAttribute('file.bytes', Buffer.byteLength(answer)); return answer; }), file);
-}
-
-function parseTraceSpans(text: string, file: string, line = 0): TraceSpan[] {
   const spans: TraceSpan[] = [];
-  let at = line;
-  for (const line of text.split('\n')) {
-    at += 1;
-    if (line.trim() === '') continue;
-    let held: Record<string, unknown>;
-    try { held = JSON.parse(line) as Record<string, unknown>; } catch { throw new Error(`${file}:${String(at)}: the trace line is not JSON (src/obs/trace-report.ts)`); }
-    const attributes: Record<string, unknown> = {};
-    for (const attribute of (held['attributes'] as { key?: string; value?: Record<string, unknown> }[] | undefined) ?? []) {
-      if (typeof attribute.key === 'string') attributes[attribute.key] = valueOf(attribute);
-    }
-    const start = Number(held['startTimeUnixNano']);
-    const end = Number(held['endTimeUnixNano']);
-    if (typeof held['name'] !== 'string' || !Number.isFinite(start) || !Number.isFinite(end)) throw new Error(`${file}:${String(at)}: the trace line is not an OTLP span (src/obs/trace-report.ts)`);
-    spans.push({
-      traceId: String(held['traceId'] ?? ''),
-      spanId: String(held['spanId'] ?? ''),
-      parentSpanId: typeof held['parentSpanId'] === 'string' ? held['parentSpanId'] : undefined,
-      name: held['name'],
-      start: start / 1_000_000,
-      end: end / 1_000_000,
-      attributes,
-      failed: (held['status'] as { code?: string } | undefined)?.code === 'STATUS_CODE_ERROR',
-    });
+  const fd = openSync(file, 'r');
+  try {
+    const stat = fstatSync(fd);
+    const walk = scanTraceLines(fd, stat, 0, 0, (line, text) => { spans.push(parseTraceLine(text, file, line)); });
+    visitTraceTail(file, walk, walk.lines, (line, text) => { spans.push(parseTraceLine(text, file, line)); }, true);
+  } finally {
+    closeSync(fd);
   }
   return spans;
-}
-
-/** A live trace is append-only. Keep its parsed prefix, not another record of the run's counters. */
-export class TraceSpanReader {
-  private held: { file: string; dev: number; ino: number; size: number; mtime: number; offset: number; lines: number; spans: TraceSpan[] } | undefined;
-
-  read(file: string): TraceSpan[] {
-    const fd = openSync(file, 'r');
-    try {
-      const stat = fstatSync(fd);
-      const previous = this.held;
-      const held = previous !== undefined && previous.file === file && previous.dev === stat.dev && previous.ino === stat.ino
-        && stat.size >= previous.size && (stat.size !== previous.size || stat.mtimeMs === previous.mtime)
-        ? previous : { file, dev: stat.dev, ino: stat.ino, size: 0, mtime: 0, offset: 0, lines: 0, spans: [] };
-      const bytes = Buffer.alloc(stat.size - held.offset);
-      let read = 0;
-      while (read < bytes.length) {
-        const count = readSync(fd, bytes, read, bytes.length - read, held.offset + read);
-        if (count === 0) break;
-        read += count;
-      }
-      const content = bytes.subarray(0, read);
-      const end = content.lastIndexOf(10) + 1;
-      const text = content.subarray(0, end).toString('utf8');
-      const added = parseTraceSpans(text, file, held.lines);
-      // Leave the unterminated suffix unread until its writer completes the line.
-      held.spans.push(...added);
-      held.offset += end;
-      held.lines += text.split('\n').length - 1;
-      held.size = stat.size;
-      held.mtime = stat.mtimeMs;
-      this.held = held;
-      const tail = content.subarray(end).toString('utf8');
-      if (tail.trim() === '') return held.spans;
-      // A complete record need not have its newline yet. An incomplete append is retried next time.
-      try { JSON.parse(tail); } catch { return held.spans; }
-      return [...held.spans, ...parseTraceSpans(tail, file, held.lines)];
-    } finally {
-      closeSync(fd);
-    }
-  }
 }
 
 interface Interval { readonly start: number; readonly end: number }
@@ -530,35 +636,359 @@ function traceFileNameOf(runId: string): string {
   return `${runId.replace(/[^A-Za-z0-9._-]/gu, '-')}.jsonl`;
 }
 
-/** One run's trace as the run page and the report read it: the spans' report and their steps, from one read of the file. */
-export interface TraceRunReport {
+/** The default run summary: span count, wall clock, top names and agent usage, plus the steps of the run. */
+export interface TraceRunSummaryValue {
   readonly file: string;
   readonly runId: string;
-  readonly report: TraceReport;
+  readonly report: TraceSummary;
   readonly steps: readonly StepReport[];
-  /** When the run's first span started and its last ended, in epoch milliseconds. */
   readonly startedAtMs: number;
   readonly endedAtMs: number;
 }
 
+/** A span kept in the summary fold: parents, step carriers and roots only; leaves fold into their parent's aggregates. */
+interface TraceSummaryNode {
+  readonly nameIndex: number;
+  readonly parentSpanId: string | undefined;
+  readonly ownStepIndex: number | undefined;
+  fillStep: boolean;
+  start: number;
+  end: number;
+  rssStart: number;
+  rssEnd: number;
+  rssPeak: number;
+}
+
+interface TraceSummaryBounds {
+  minStart: number;
+  maxEnd: number;
+  maxPeak: number;
+  anyPeak: boolean;
+  maxEndRss: number;
+  firstStartRss: number;
+}
+
+interface TraceStepAggregate {
+  readonly step: string;
+  planSpanId: string | undefined;
+  readonly nameStats: Map<number, { count: number; selfMs: number }>;
+  readonly bounds: TraceSummaryBounds;
+}
+
 /** The exact report fields the live run page consumes; the detailed CLI diagnostics are not collected. */
-export function readTraceRunSummary(options: { readonly store: string; readonly runId?: string }, reader?: TraceSpanReader): Omit<TraceRunReport, 'report'> & { report: TraceSummary } {
+export function summarizeTraceFile(file: string): TraceRunSummaryValue {
+  const fd = openSync(file, 'r');
+  try {
+    const stat = fstatSync(fd);
+    return withSpanSync('trace.read', {}, () => summarizeTraceFileFrom(fd, stat, file));
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function summarizeTraceFileFrom(fd: number, stat: { readonly size: number }, file: string, chunk: Buffer = traceChunk): TraceRunSummaryValue {
+  const parentIds = new Set<string>();
+  const seenIds = new Set<string>();
+  let spanCount = 0;
+  let from = Number.POSITIVE_INFINITY;
+  let to = Number.NEGATIVE_INFINITY;
+  const agentUsageLines: { readonly name: string; readonly spanId: string | undefined; readonly attributes: Record<string, unknown> }[] = [];
+  const pass1 = (line: number, text: string) => {
+    const held = rawTraceLineOf(text, file, line);
+    spanCount += 1;
+    seenIds.add(held.spanId);
+    if (held.start < from) from = held.start;
+    if (held.end > to) to = held.end;
+    if (held.name === 'agent.usage') agentUsageLines.push({ name: held.name, spanId: held.spanId, attributes: attributesRecordOf(held.attributes) });
+    if (held.parentSpanId !== undefined) parentIds.add(held.parentSpanId);
+  };
+  {
+    const walk = scanTraceLines(fd, stat, 0, 0, pass1, chunk);
+    visitTraceTail(file, walk, walk.lines, pass1, false);
+  }
+  const wallMs = from === Number.POSITIVE_INFINITY ? 0 : Math.max(0, to - from);
+  const startedAtMs = from === Number.POSITIVE_INFINITY ? 0 : from;
+  const endedAtMs = to === Number.NEGATIVE_INFINITY ? 0 : to;
+
+  const nameIndex = new Map<string, number>();
+  const namesList: string[] = [];
+  const stepIndex = new Map<string, number>();
+  const stepsList: string[] = [];
+  const internName = (name: string): number => {
+    let at = nameIndex.get(name);
+    if (at === undefined) { at = namesList.length; nameIndex.set(name, at); namesList.push(name); }
+    return at;
+  };
+  const internStep = (name: string): number => {
+    let at = stepIndex.get(name);
+    if (at === undefined) { at = stepsList.length; stepIndex.set(name, at); stepsList.push(name); }
+    return at;
+  };
+  const ownStepOf = (attributes: readonly { readonly key?: string; readonly value?: Record<string, unknown> }[]): string | undefined => {
+    const named = attributeValueOf(attributes, 'madarch.step') ?? attributeValueOf(attributes, 'madarch.stage');
+    return typeof named === 'string' && named !== '' ? named : undefined;
+  };
+  const ownStepIndexOf = (attributes: readonly { readonly key?: string; readonly value?: Record<string, unknown> }[]): number | undefined => {
+    const held = ownStepOf(attributes);
+    return held === undefined ? undefined : internStep(held);
+  };
+
+  const foldBounds = (id: string, start: number, end: number, rssPeak: number, rssStart: number, rssEnd: number): void => {
+    let bounds = boundsById.get(id);
+    if (bounds === undefined) {
+      bounds = { minStart: start, maxEnd: end, maxPeak: rssPeak > 0 ? rssPeak : 0, anyPeak: rssPeak > 0, maxEndRss: rssEnd, firstStartRss: rssStart };
+      boundsById.set(id, bounds);
+      return;
+    }
+    if (start < bounds.minStart) { bounds.minStart = start; bounds.firstStartRss = rssStart; }
+    if (end > bounds.maxEnd) bounds.maxEnd = end;
+    bounds.anyPeak = bounds.anyPeak || rssPeak > 0;
+    if (rssPeak > 0) bounds.maxPeak = Math.max(bounds.maxPeak, rssPeak);
+    else bounds.maxEndRss = Math.max(bounds.maxEndRss, rssEnd);
+  };
+  const foldInterval = (id: string, start: number, end: number): void => {
+    const held = childIntervals.get(id) ?? [];
+    held.push({ start, end });
+    childIntervals.set(id, held);
+  };
+
+  const nodes = new Map<string, TraceSummaryNode>();
+  const childIntervals = new Map<string, Interval[]>();
+  const leafStatsByParent = new Map<string, Map<number, { count: number; selfMs: number }>>();
+  const boundsById = new Map<string, TraceSummaryBounds>();
+  const nameStats = new Map<number, { count: number; selfMs: number }>();
+  const foldLeafStats = (parentSpanId: string, nameIndexValue: number, count: number, selfMs: number): void => {
+    const held = leafStatsByParent.get(parentSpanId) ?? new Map<number, { count: number; selfMs: number }>();
+    const stat = held.get(nameIndexValue) ?? { count: 0, selfMs: 0 };
+    stat.count += count;
+    stat.selfMs += selfMs;
+    held.set(nameIndexValue, stat);
+    leafStatsByParent.set(parentSpanId, held);
+  };
+  const foldNameStats = (nameIndexValue: number, count: number, selfMs: number): void => {
+    const held = nameStats.get(nameIndexValue) ?? { count: 0, selfMs: 0 };
+    held.count += count;
+    held.selfMs += selfMs;
+    nameStats.set(nameIndexValue, held);
+  };
+
+  const pass2 = (line: number, text: string) => {
+    const held = rawTraceLineOf(text, file, line);
+    const nameIndexValue = internName(held.name);
+    const ownStepIndex = ownStepIndexOf(held.attributes);
+    const parentSpanId = held.parentSpanId;
+    const leaf = parentSpanId !== undefined && seenIds.has(parentSpanId) && !parentIds.has(held.spanId) && ownStepIndex === undefined;
+    const rssPeak = lineNumberOf(held, 'process.rss.peak');
+    const rssStart = lineNumberOf(held, 'process.rss.start');
+    const rssEnd = lineNumberOf(held, 'process.rss.end');
+    if (leaf) {
+      const selfMs = Math.max(0, held.end - held.start);
+      foldInterval(parentSpanId, held.start, held.end);
+      foldLeafStats(parentSpanId, nameIndexValue, 1, selfMs);
+      foldBounds(parentSpanId, held.start, held.end, rssPeak, rssStart, rssEnd);
+      foldNameStats(nameIndexValue, 1, selfMs);
+    } else {
+      let node = nodes.get(held.spanId);
+      if (node === undefined) {
+        node = { nameIndex: nameIndexValue, parentSpanId, ownStepIndex, fillStep: held.name === 'fill.step', start: held.start, end: held.end, rssStart, rssEnd, rssPeak };
+        nodes.set(held.spanId, node);
+      } else {
+        node.start = held.start;
+        node.end = held.end;
+        node.rssStart = rssStart;
+        node.rssEnd = rssEnd;
+        node.rssPeak = rssPeak;
+        node.fillStep = held.name === 'fill.step';
+      }
+      foldBounds(held.spanId, held.start, held.end, rssPeak, rssStart, rssEnd);
+      if (parentSpanId !== undefined && seenIds.has(parentSpanId)) foldInterval(parentSpanId, held.start, held.end);
+    }
+  };
+  {
+    const walk = scanTraceLines(fd, stat, 0, 0, pass2, chunk);
+    visitTraceTail(file, walk, walk.lines, pass2, false);
+  }
+
+  const stepOfSpan = new Map<string, string | undefined>();
+  const stepFor = (spanId: string): string | undefined => {
+    const held = stepOfSpan.get(spanId);
+    if (held !== undefined || stepOfSpan.has(spanId)) return held;
+    const node = nodes.get(spanId);
+    if (node === undefined) { stepOfSpan.set(spanId, undefined); return undefined; }
+    if (node.ownStepIndex !== undefined) { const step = stepsList[node.ownStepIndex]!; stepOfSpan.set(spanId, step); return step; }
+    const parent = node.parentSpanId === undefined ? undefined : stepFor(node.parentSpanId);
+    stepOfSpan.set(spanId, parent);
+    return parent;
+  };
+
+  const stepAggregates = new Map<string, TraceStepAggregate>();
+  for (const [spanId, node] of nodes) {
+    const nodeChildMs = coveredMs(childIntervals.get(spanId) ?? []);
+    const nodeSelfMs = Math.max(0, node.end - node.start - nodeChildMs);
+    foldNameStats(node.nameIndex, 1, nodeSelfMs);
+    const step = stepFor(spanId);
+    if (step === undefined) continue;
+    let aggregate = stepAggregates.get(step);
+    if (aggregate === undefined) {
+      aggregate = { step, planSpanId: undefined, nameStats: new Map<number, { count: number; selfMs: number }>(), bounds: { minStart: Number.POSITIVE_INFINITY, maxEnd: Number.NEGATIVE_INFINITY, maxPeak: 0, anyPeak: false, maxEndRss: 0, firstStartRss: 0 } };
+      stepAggregates.set(step, aggregate);
+    }
+    if (node.fillStep && aggregate.planSpanId === undefined) aggregate.planSpanId = spanId;
+    const foldName = (index: number, count: number, selfMs: number): void => {
+      const held = aggregate.nameStats.get(index) ?? { count: 0, selfMs: 0 };
+      held.count += count;
+      held.selfMs += selfMs;
+      aggregate.nameStats.set(index, held);
+    };
+    foldName(node.nameIndex, 1, nodeSelfMs);
+    const leafStats = leafStatsByParent.get(spanId);
+    if (leafStats !== undefined) for (const [index, held] of leafStats) foldName(index, held.count, held.selfMs);
+    const bounds = boundsById.get(spanId);
+    if (bounds !== undefined) {
+      const aggregateBounds = aggregate.bounds;
+      if (bounds.minStart < aggregateBounds.minStart) { aggregateBounds.minStart = bounds.minStart; aggregateBounds.firstStartRss = bounds.firstStartRss; }
+      if (bounds.maxEnd > aggregateBounds.maxEnd) aggregateBounds.maxEnd = bounds.maxEnd;
+      aggregateBounds.anyPeak = aggregateBounds.anyPeak || bounds.anyPeak;
+      if (bounds.anyPeak) aggregateBounds.maxPeak = Math.max(aggregateBounds.maxPeak, bounds.maxPeak);
+      else aggregateBounds.maxEndRss = Math.max(aggregateBounds.maxEndRss, bounds.maxEndRss);
+    }
+  }
+
+  const nameShares = [...nameStats.entries()]
+    .map(([index, held]) => ({ name: namesList[index]!, count: held.count, selfMs: held.selfMs, percent: wallMs === 0 ? 0 : (held.selfMs / wallMs) * 100 }))
+    .sort((left, right) => right.selfMs - left.selfMs || (left.name < right.name ? -1 : 1))
+    .slice(0, 20);
+
+  const stepReports: StepReport[] = [];
+  for (const aggregate of stepAggregates.values()) {
+    const { bounds } = aggregate;
+    const wallMsStep = Math.max(0, bounds.maxEnd - bounds.minStart);
+    const slowest = [...aggregate.nameStats.entries()]
+      .map(([index, held]) => ({ name: namesList[index]!, count: held.count, selfMs: held.selfMs }))
+      .sort((left, right) => right.selfMs - left.selfMs || (left.name < right.name ? -1 : 1))
+      .slice(0, STEP_NAMES);
+    stepReports.push({
+      step: aggregate.step,
+      spanId: aggregate.planSpanId ?? '',
+      wallMs: wallMsStep,
+      peakRssBytes: Math.max(bounds.firstStartRss, bounds.anyPeak ? bounds.maxPeak : bounds.maxEndRss),
+      startRssBytes: bounds.firstStartRss,
+      slowest,
+    });
+  }
+  const startOf = new Map(stepReports.map((report) => [report.step, (stepAggregates.get(report.step)?.bounds.minStart) ?? Number.POSITIVE_INFINITY]));
+  stepReports.sort((left, right) => (startOf.get(left.step) ?? 0) - (startOf.get(right.step) ?? 0) || (left.step < right.step ? -1 : left.step > right.step ? 1 : 0));
+
+  return {
+    file,
+    runId: file.split('/').pop()?.replace(/\.jsonl$/u, '') ?? '',
+    report: { spanCount, wallMs, names: nameShares, agentUsage: agentUsageOf(agentUsageLines) },
+    steps: stepReports,
+    startedAtMs,
+    endedAtMs,
+  };
+}
+
+/** A live trace is append-only. Keep its parsed prefix, not another record of the run's counters. */
+export class TraceSpanReader {
+  private held: { file: string; dev: number; ino: number; size: number; mtime: number; offset: number; lines: number; spans: TraceSpan[]; tailAccepted: boolean } | undefined;
+  private summaryHeld: { file: string; dev: number; ino: number; size: number; mtime: number; ctime: number; value: TraceRunSummaryValue } | undefined;
+  private readonly chunk = Buffer.allocUnsafe(TRACE_CHUNK_BYTES);
+
+  /** The spans of a trace file, folded chunk by chunk: the legacy path now reads the same way the summary does. */
+  read(file: string): TraceSpan[] {
+    const fd = openSync(file, 'r');
+    try {
+      const stat = fstatSync(fd);
+      const previous = this.held;
+      const held = previous !== undefined && previous.file === file && previous.dev === stat.dev && previous.ino === stat.ino
+        && stat.size >= previous.size && (stat.size !== previous.size || stat.mtimeMs === previous.mtime)
+        ? previous : { file, dev: stat.dev, ino: stat.ino, size: 0, mtime: 0, offset: 0, lines: 0, spans: [], tailAccepted: false };
+      const walk = scanTraceLines(fd, stat, held.offset, held.lines, (line, text) => { held.spans.push(parseTraceLine(text, file, line)); }, this.chunk, held.tailAccepted);
+      held.tailAccepted = false;
+      if (visitTraceTail(file, walk, walk.lines, (line, text) => { held.spans.push(parseTraceLine(text, file, line)); }, false)) {
+        held.lines = walk.lines + 1;
+        held.offset = walk.end;
+        held.tailAccepted = true;
+      } else {
+        held.lines = walk.lines;
+        held.offset = walk.offset;
+      }
+      held.size = stat.size;
+      held.mtime = stat.mtimeMs;
+      this.held = held;
+      return held.spans;
+    } finally {
+      closeSync(fd);
+    }
+  }
+
+  /** The run's summary read from the file in two passes, with only the compact answer cached per file. */
+  readTraceRunSummary(file: string): TraceRunSummaryValue {
+    const fd = openSync(file, 'r');
+    try {
+      const stat = fstatSync(fd);
+      const held = this.summaryHeld;
+      if (held !== undefined && held.file === file && held.dev === stat.dev && held.ino === stat.ino
+        && held.size === stat.size && held.mtime === stat.mtimeMs && held.ctime === stat.ctimeMs) return held.value;
+      const value = summarizeTraceFileFrom(fd, stat, file, this.chunk);
+      this.summaryHeld = { file, dev: stat.dev, ino: stat.ino, size: stat.size, mtime: stat.mtimeMs, ctime: stat.ctimeMs, value };
+      return value;
+    } finally {
+      closeSync(fd);
+    }
+  }
+}
+
+/** One request over a threshold, as `madarch trace --slow` lists it, with the work its trace names it took. */
+export interface SlowRequest {
+  readonly method: string;
+  readonly path: string;
+  readonly status: number;
+  readonly ms: number;
+  readonly stages: readonly { readonly name: string; readonly ms: number }[];
+}
+
+/**
+ * Every request of one run that took longer than the threshold, latest first, with its child spans: the stage that took
+ * the time a hung request's reader looks for (`madarch trace --slow`).
+ */
+export function readSlowRequests(options: { readonly store: string; readonly runId?: string; readonly overMs?: number }): SlowRequest[] {
+  const files = traceFiles(options.store);
+  const runId = options.runId;
+  const chosen = runId === undefined ? files[0] : files.find((one) => one.runId === runId || one.file.endsWith(`/${traceFileNameOf(runId)}`));
+  if (chosen === undefined) return [];
+  const spans = readTraceSpans(chosen.file);
+  const overMs = options.overMs ?? 1_000;
+  const requests = spans.filter((span) => span.name === 'http.request' && span.end - span.start >= overMs).sort((left, right) => (right.end - right.start) - (left.end - left.start));
+  return requests.map((request) => {
+    const children = spans.filter((span) => span.parentSpanId === request.spanId);
+    const stages: { name: string; ms: number }[] = [];
+    const walk = (parent: string): void => {
+      for (const span of spans.filter((one) => one.parentSpanId === parent)) {
+        stages.push({ name: span.name, ms: Math.round((span.end - span.start) * 10) / 10 });
+        walk(span.spanId);
+      }
+    };
+    walk(request.spanId);
+    void children;
+    return {
+      method: String(request.attributes['http.request.method'] ?? request.attributes['http.method'] ?? ''),
+      path: String(request.attributes['url.path'] ?? request.attributes['http.path'] ?? ''),
+      status: Number(request.attributes['http.response.status_code'] ?? request.attributes['http.status'] ?? 0),
+      ms: Math.round((request.end - request.start) * 10) / 10,
+      stages,
+    };
+  });
+}
+
+/** The exact report fields the live run page consumes; the detailed CLI diagnostics are not collected. */
+export function readTraceRunSummary(options: { readonly store: string; readonly runId?: string }, reader?: TraceSpanReader): TraceRunSummaryValue {
   const files = traceFiles(options.store);
   if (files.length === 0) raise(`the store holds no trace: its traces are one JSON lines file per run in ${join(options.store, 'traces')}, and a fill writes one`);
   const chosen = options.runId === undefined ? files[0]! : files.find((one) => one.runId === options.runId || one.file.endsWith(`/${traceFileNameOf(options.runId!)}`));
   if (chosen === undefined) raise(`the store holds no trace of run ${JSON.stringify(options.runId)}; its runs are ${files.map((one) => JSON.stringify(one.runId)).join(', ')}`);
-  const spans = withSpanSync('trace.read', {}, () => reader === undefined ? readTraceSpans(chosen.file) : reader.read(chosen.file));
-  const index = withSpanSync('trace.index', {}, () => indexSpans(spans));
-  const startedAt = spans.length === 0 ? 0 : spans.reduce((first, span) => Math.min(first, span.start), Number.POSITIVE_INFINITY);
-  const endedAt = spans.length === 0 ? 0 : spans.reduce((last, span) => Math.max(last, span.end), Number.NEGATIVE_INFINITY);
-  return {
-    file: chosen.file,
-    runId: chosen.runId,
-    report: withSpanSync('trace.report', {}, () => traceSummaryOf(spans, index)),
-    steps: withSpanSync('trace.steps', {}, () => stepReportsOf(spans, index)),
-    startedAtMs: startedAt,
-    endedAtMs: endedAt,
-  };
+  return reader === undefined ? summarizeTraceFile(chosen.file) : reader.readTraceRunSummary(chosen.file);
 }
 
 /** The report of one store's trace: `--run` names it, and the newest one is read when it does not. */
@@ -606,46 +1036,4 @@ export function renderTraceReport(report: TraceReport): string {
     for (const stop of usage.stops) lines.push(`  stopped: the ${stop.scope} ${stop.bound} bound ended the ${stop.kind}${stop.field === '' ? '' : `/${stop.field}`} turn${stop.model === '' ? '' : ` of ${stop.model}`}`);
   }
   return `${lines.join('\n')}\n`;
-}
-
-/** One request over a threshold, as `madarch trace --slow` lists it, with the work its trace names it took. */
-export interface SlowRequest {
-  readonly method: string;
-  readonly path: string;
-  readonly status: number;
-  readonly ms: number;
-  readonly stages: readonly { readonly name: string; readonly ms: number }[];
-}
-
-/**
- * Every request of one run that took longer than the threshold, latest first, with its child spans: the stage that took
- * the time a hung request's reader looks for (`madarch trace --slow`).
- */
-export function readSlowRequests(options: { readonly store: string; readonly runId?: string; readonly overMs?: number }): SlowRequest[] {
-  const files = traceFiles(options.store);
-  const runId = options.runId;
-  const chosen = runId === undefined ? files[0] : files.find((one) => one.runId === runId || one.file.endsWith(`/${traceFileNameOf(runId)}`));
-  if (chosen === undefined) return [];
-  const spans = readTraceSpans(chosen.file);
-  const overMs = options.overMs ?? 1_000;
-  const requests = spans.filter((span) => span.name === 'http.request' && span.end - span.start >= overMs).sort((left, right) => (right.end - right.start) - (left.end - left.start));
-  return requests.map((request) => {
-    const children = spans.filter((span) => span.parentSpanId === request.spanId);
-    const stages: { name: string; ms: number }[] = [];
-    const walk = (parent: string): void => {
-      for (const span of spans.filter((one) => one.parentSpanId === parent)) {
-        stages.push({ name: span.name, ms: Math.round((span.end - span.start) * 10) / 10 });
-        walk(span.spanId);
-      }
-    };
-    walk(request.spanId);
-    void children;
-    return {
-      method: String(request.attributes['http.request.method'] ?? request.attributes['http.method'] ?? ''),
-      path: String(request.attributes['url.path'] ?? request.attributes['http.path'] ?? ''),
-      status: Number(request.attributes['http.response.status_code'] ?? request.attributes['http.status'] ?? 0),
-      ms: Math.round((request.end - request.start) * 10) / 10,
-      stages,
-    };
-  });
 }
