@@ -8,6 +8,7 @@ import { readKindAssertions } from './records.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import { entityDraft, evidenceOf, writeContractOf } from './graph-writes.js';
 import { bindStartupWriter, readPublishedManifest } from './manifest-publication.js';
+import { reconcileDisputes } from './disputes.js';
 import { publishGraphDrafts } from './write.js';
 import type { KeyValueDraft, VertexRemovalDraft } from './contract.js';
 import type { ProductEntity } from '../product/manifest.js';
@@ -29,5 +30,9 @@ export async function writeProductEntity(tx: SqlExecutor, entity: ProductEntity 
     const records = await readKindAssertions(tx, 'vertex', vertex.name, [], { contract, ...selector });
     const removals: VertexRemovalDraft[] = records.filter(one => JSON.stringify(one.key) !== JSON.stringify(entity.key)).map(one => ({kind: entity.kind,key:one.key as Record<string,KeyValueDraft>,uid:one.uid,producer:'start'}));
     await publishGraphDrafts(tx, contract, { vertices: [draft], removals }, 1, { author: 'start@1' });
+    // The home entity is its own operation, so it is not one of the publication's declarations: its own writes are
+    // reconciled here, before the publication's fingerprint write, or a rename leaves an answered dispute on the old
+    // title standing (madarch-47vw.8).
+    await reconcileDisputes(tx, contract);
   });
 }

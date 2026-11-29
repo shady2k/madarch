@@ -30,9 +30,10 @@ import { storeMemoryIn } from './store-identity.js';
 import { productPageTemplate } from '../knowledge/page-template-kind.js';
 import { homeKind } from '../product/manifest/kinds.js';
 import { publicationContractOf, publicationReadSelector } from './publication-contract.js';
+import { evidenceSupportRoles } from './evidence-support.js';
 
 // Raise this whenever publication logic changes, even when its input and contract stay the same.
-const PUBLICATION_REVISION = 6;
+const PUBLICATION_REVISION = 7;
 
 export interface ValidatedManifests {
   readonly folder: string;
@@ -440,6 +441,18 @@ export async function publishedSourceText(tx: SqlExecutor, manifest: KindsManife
   return typeof snapshot?.values.content === 'string' ? snapshot.values.content : undefined;
 }
 
+/**
+ * The evidence schema a contract declares for its immutable kinds: the fields and algorithm every stored resolution's proof
+ * is judged with. A publication that changes any of them leaves the proof of the resolutions that cite those kinds
+ * unproven, and the evidence they cite is a retained vertex outside the publication's own operation (madarch-47vw.8).
+ */
+function evidenceSchema(contract: GraphContract | undefined): string {
+  if (contract === undefined) return canonicalJson(null);
+  return canonicalJson(contract.vertex.filter(kind => kind.evidence !== undefined)
+    .sort((left, right) => byCodePoint(left.name, right.name))
+    .map(kind => [kind.name, kind.evidence!.immutable, kind.evidence!.digestField ?? null, kind.evidence!.contentField ?? null, kind.evidence!.digestAlgorithm ?? null]));
+}
+
 /** All semantic inputs to publication; evidence for the page comes from catalogue snapshots, not entity.evidence. */
 export function publicationFingerprint(validated: ValidatedManifests, contract: GraphContract,
   entity: Pick<import('../product/manifest.js').ProductEntity, 'kind' | 'key' | 'values'> | null,
@@ -462,11 +475,14 @@ export async function publishValidatedManifests(owner: DatabaseOwner, validated:
   const written = await publishing.transaction('write', async tx => {
     await acquireGraphWriteLock(tx);
     if (await readPublicationFingerprint(tx) === fingerprint) return 0;
-    const declarations = await publishDeclarations(tx, validated, contract, signal);
+    // One publication is one operation: every assertion it writes is attributed to it, so the dispute reconciliation
+    // it ends with reads the slots this publication wrote and no other writer's (madarch-47vw.8).
+    const { binding } = await startupBinding(tx, contract, 'manifest');
+    const declarations = await publishDeclarations(tx, validated, contract, signal, binding.operationUid);
     signal?.throwIfAborted();
     await writeProductEntity(tx, entity);
     signal?.throwIfAborted();
-    const { contract: publicationContract } = await startupBinding(tx, contract, 'manifest');
+    const { contract: publicationContract } = await startupBinding(tx, contract, 'manifest', undefined, binding.operationUid);
     const catalogue = validated.vertices.find(draft => draft.kind === 'manifest.catalogue' && draft.key['name'] === 'product');
     if (catalogue === undefined) throw new Error(`${import.meta.path}:327: publication requires the product catalogue`);
     await publishGraphDrafts(tx, publicationContract, { vertices: [{ ...catalogue,
@@ -480,11 +496,16 @@ export async function publishValidatedManifests(owner: DatabaseOwner, validated:
   return written;
 }
 
-/** The declarations phase of the caller's publication transaction. */
-async function publishDeclarations(tx: SqlExecutor, validated: ValidatedManifests, authored?: GraphContract, signal?: AbortSignal): Promise<number> {
+/** The phase of the caller's publication transaction; the operation is the caller's, so its own writes are one set. */
+async function publishDeclarations(tx: SqlExecutor, validated: ValidatedManifests, authored?: GraphContract, signal?: AbortSignal, operationUid?: string): Promise<number> {
   return await withSpan('manifest.publishDeclarations', {}, async () => {
     const contract = publicationContractOf(validated.manifest, authored);
-    const { contract: publicationContract, binding } = await startupBinding(tx, contract, 'manifest');
+    // Read before this phase writes: the evidence-support binding and the evidence kinds' own schema decide every stored
+    // resolution's proof, so a publication that changes either is one that must revalidate the store whole.
+    const previous = await readPublishedManifest(tx, await publicationReadSelector(tx, contract));
+    const previouslySupported = canonicalJson(evidenceSupportRoles(previous?.semanticBindings) ?? null);
+    const previouslyEvidenced = evidenceSchema(previous === undefined ? undefined : publicationContractOf(previous));
+    const { contract: publicationContract, binding } = await startupBinding(tx, contract, 'manifest', undefined, operationUid);
     const identity = (draft: Pick<VertexDraft, 'kind' | 'key' | 'keyEdges'>): string => canonicalJson([draft.kind, draft.key, draft.keyEdges ?? {}]);
     // Only valid between writer calls: a publication can create, retract or revive these endpoints.
     const resolvedRefs = new Map<string, { id: string; uid: string }>();
@@ -618,7 +639,16 @@ async function publishDeclarations(tx: SqlExecutor, validated: ValidatedManifest
       kind: kindName, key: row.key as VertexRemovalDraft['key'], producer: 'manifest',
     }));
     written += await publish(tx, publicationContract, { vertices: validated.templates, removals: removedTemplates }, 1, { author: 'manifest' });
-    await reconcileDisputes(tx, publicationContract, 'all');
+    // Publication writes its own declarations and the values and templates the manifest names, so the disputes it can
+    // disturb are those of the slots it wrote: the same affected-slot reconciliation every other writer runs. The global
+    // inputs are the evidence-support binding and the evidence schema, so a publication that changes either revalidates
+    // the store whole, in bounded batches (madarch-47vw.8).
+    await reconcileDisputes(tx, publicationContract);
+    const changedSupport = canonicalJson(evidenceSupportRoles(validated.manifest.semanticBindings) ?? null) !== previouslySupported;
+    // A store with no published manifest declared no evidence kind, so nothing there is judged by a schema this
+    // publication changes; the first publication is not a schema change.
+    const changedEvidence = previous !== undefined && evidenceSchema(publicationContract) !== previouslyEvidenced;
+    if (changedSupport || changedEvidence) await reconcileDisputes(tx, publicationContract, 'all');
     return written;
   });
 }

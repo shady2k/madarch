@@ -236,6 +236,13 @@ async function resolutionEvidenceValid(tx:SqlExecutor,contract:GraphContract,uid
 }
 /** Call once after the operation's final assertions and deferred evidence, while its write lock is held. */
 export interface AffectedDisputeSlot {readonly sort:'vertex'|'edge';readonly kind:string;readonly subjectId:number;readonly property:string;readonly language?:string|null}
+/**
+ * The anchors one batch of a store-wide revalidation judges at a time: a whole dispute corpus never enters one snapshot,
+ * so the work grows in fixed pages instead of in the store's history (madarch-47vw.8). The page matches the one the
+ * consistency evidence walk reads (`vanishedCurrentEvidence`, 200 rows).
+ */
+const GLOBAL_ANCHORS=200;
+type AnchorSlot={sort:'vertex'|'edge';kind:string;subject_id:number;property:string;language:string|null};
 export async function reconcileDisputes(tx:SqlExecutor,declared:GraphContract,affected?:readonly AffectedDisputeSlot[]|'all',propagate=true):Promise<void>{
  return await withSpan('graph.dispute.reconcile',{},async()=>{
  const contract=withAssertionContract(declared);const binding=requireWriteCapability(tx);
@@ -246,13 +253,13 @@ export async function reconcileDisputes(tx:SqlExecutor,declared:GraphContract,af
  const touched=(await tx.query<{sort:'vertex'|'edge';kind:string;subject_id:number;property:string;language:string|null}>(`SELECT CASE WHEN vertex.assertion_id IS NOT NULL THEN 'vertex' ELSE 'edge' END AS sort,k.name AS kind,coalesce(subject.id,edge_subject.id) AS subject_id,a.property,a.language FROM assertion a JOIN edge lineage ON lineage.from_node=a.assertion_id JOIN entity lineage_kind ON lineage_kind.id=lineage.entity_id AND lineage_kind.name='system.assertion-operation' JOIN node op ON op.id=lineage.to_node LEFT JOIN assertion_vertex_subject vertex ON vertex.assertion_id=a.assertion_id LEFT JOIN edge attachment ON attachment.id=vertex.subject_edge_id LEFT JOIN node subject ON subject.id=attachment.to_node LEFT JOIN assertion_edge_subject edge_attachment ON edge_attachment.assertion_id=a.assertion_id LEFT JOIN edge edge_subject ON edge_subject.id=edge_attachment.edge_id JOIN entity k ON k.id=coalesce(subject.entity_id,edge_subject.entity_id) WHERE op.uid=$1::uuid`,[operationUid])).rows;
  const relevant=affected===undefined||affected==='all'?touched.map(row=>({sort:row.sort,kind:row.kind,subjectId:Number(row.subject_id),property:row.property,language:row.language})):affected;
  // Reverse structural evidence dependencies are bounded by subjects written by this operation.
- const support=affected===undefined?evidenceSupportRoles((await readPublishedManifest(tx))?.semanticBindings):undefined;
+ // The support roles are read at their own instant, so a publication's read carries the cutoff it judged at.
+ const supportAt=affected===undefined?(await tx.query<{now:string}>('SELECT clock_timestamp()::text AS now')).rows[0]!.now:undefined;
+ const support=affected===undefined?evidenceSupportRoles((await readPublishedManifest(tx,{contract,validAt:supportAt,recordedAt:supportAt,contexts:selectors.contexts}))?.semanticBindings):undefined;
  const here=support?.direction==='to'?'to_node':'from_node',there=support?.direction==='to'?'from_node':'to_node';
  const evidenceTargets=affected===undefined?(await tx.query<{id:number}>(`WITH vertices AS (SELECT DISTINCT unnest($1::bigint[]) AS id), written_edges AS (SELECT e.* FROM edge e JOIN entity k ON k.id=e.entity_id WHERE e.id=ANY($2::bigint[]) AND k.name=$3), sources AS (SELECT ${there} AS id FROM written_edges)
  SELECT id FROM vertices UNION SELECT ${here} FROM written_edges UNION SELECT e.${here} FROM edge e JOIN entity k ON k.id=e.entity_id WHERE e.${there} IN (SELECT id FROM sources UNION SELECT id FROM vertices) AND k.name=$3`,[touched.filter(row=>row.sort==='vertex').map(row=>Number(row.subject_id)),touched.filter(row=>row.sort==='edge').map(row=>Number(row.subject_id)),support?.edgeKind??null])).rows.map(row=>Number(row.id)):[];
- type AnchorSlot={sort:'vertex'|'edge';kind:string;subject_id:number;property:string;language:string|null};
- const slots=new Map<string,StoredAssertion[]>();
- const loadSlots=async(locations:readonly AffectedDisputeSlot[])=>{
+ const loadSlots=async(slots:Map<string,StoredAssertion[]>,locations:readonly AffectedDisputeSlot[])=>{
   for(const sort of ['vertex','edge'] as const)for(const kind of contract[sort]){
    const changed=locations.filter(slot=>slot.sort===sort&&slot.kind===kind.name&&isDisputableProperty(sort,kind.name,slot.property));if(changed.length===0)continue;
    const rows=await mergedAssertions(tx,sort,kind.name,[...new Set(changed.map(slot=>slot.property))],[...new Set(changed.map(slot=>slot.subjectId))],selectors,affected===undefined?current.merged:undefined);
@@ -261,76 +268,96 @@ export async function reconcileDisputes(tx:SqlExecutor,declared:GraphContract,af
    for(const [key,rows] of grouped)slots.set(key,rows);
   }
  };
- await loadSlots(relevant);
- const anchorParameters=[selectors.contexts[0],selectors.validAt,selectors.recordedAt];
- let anchors:AnchorSlot[];let additional:AnchorSlot[];
- if(affected==='all'){
-  anchors=(await tx.query<AnchorSlot>(`SELECT CASE WHEN vertex.assertion_id IS NOT NULL THEN 'vertex' ELSE 'edge' END AS sort,k.name AS kind,CASE WHEN subject.id IS NOT NULL THEN graph_assertion_target(subject.id,a.assertion_id,$1::bigint,$2::timestamptz,$3::timestamptz) ELSE edge_subject.id END AS subject_id,a.property,a.language FROM edge anchor JOIN entity ak ON ak.id=anchor.entity_id AND ak.name='system.dispute-anchor' JOIN assertion a ON a.assertion_id=anchor.to_node LEFT JOIN assertion_vertex_subject vertex ON vertex.assertion_id=a.assertion_id LEFT JOIN edge attachment ON attachment.id=vertex.subject_edge_id LEFT JOIN node subject ON subject.id=attachment.to_node LEFT JOIN assertion_edge_subject edge_attachment ON edge_attachment.assertion_id=a.assertion_id LEFT JOIN edge edge_subject ON edge_subject.id=edge_attachment.edge_id JOIN entity k ON k.id=coalesce(subject.entity_id,edge_subject.entity_id)`,anchorParameters)).rows;additional=anchors;
- }else{
-  // Q1 follows the immutable assertions of the already merge-projected slots.
-  // The anchor names an assertion node, so one probe of `assertion` reads the anchored row: joining it
-  // once inside the anchor lateral and again outside priced two full scans of `assertion` per driver row
-  // (madarch-64o5.202).
-  const direct=(await tx.query<AnchorSlot>(`${anchorTargetSql} FROM node header CROSS JOIN LATERAL (SELECT candidate.to_node FROM edge candidate WHERE candidate.to_node=header.id AND candidate.entity_id=(SELECT id FROM entity WHERE name='system.dispute-anchor') OFFSET 0) anchor CROSS JOIN LATERAL (SELECT assertion_id,property,language FROM assertion WHERE assertion_id=anchor.to_node OFFSET 0) a ${anchorSubjectSql} WHERE header.uid=ANY($4::uuid[])`,[...anchorParameters,[...slots.values()].flat().map(row=>row.id)])).rows;
-  // Q2 starts with this operation's evidence dependencies, never the question catalogue.
-  const dependent=evidenceTargets.length===0?[]:(await tx.query<AnchorSlot>(`${anchorTargetSql} FROM edge evidence CROSS JOIN LATERAL (SELECT judged.assertion_id FROM assertion judged WHERE judged.assertion_id=evidence.from_node AND judged.property='rationale' OFFSET 0) ra CROSS JOIN LATERAL (SELECT attachment.subject_edge_id FROM assertion_vertex_subject attachment WHERE attachment.assertion_id=ra.assertion_id OFFSET 0) rationale JOIN edge rs ON rs.id=rationale.subject_edge_id CROSS JOIN LATERAL (SELECT candidate.* FROM edge candidate WHERE candidate.to_node=rs.to_node AND candidate.entity_id=(SELECT id FROM entity WHERE name='system.dispute-question-resolution') OFFSET 0) qr CROSS JOIN LATERAL (SELECT candidate.* FROM edge candidate WHERE candidate.from_node=qr.from_node AND candidate.entity_id=(SELECT id FROM entity WHERE name='system.dispute-anchor') OFFSET 0) anchor JOIN assertion a ON a.assertion_id=anchor.to_node ${anchorSubjectSql} WHERE evidence.to_node=ANY($4::bigint[]) AND evidence.entity_id=(SELECT id FROM entity WHERE name='system.assertion-evidence')`,[...anchorParameters,evidenceTargets])).rows;
-  anchors=[...direct,...dependent];additional=dependent;
- }
- const affectedSlots=[...relevant,...anchors.map(row=>({sort:row.sort,kind:row.kind,subjectId:Number(row.subject_id),property:row.property,language:row.language}))];
- await loadSlots(additional.map(row=>({sort:row.sort,kind:row.kind,subjectId:Number(row.subject_id),property:row.property,language:row.language})));
- if(slots.size===0)return;
- const anchoredSlots=new Set(anchors.map(row=>JSON.stringify([row.sort,Number(row.subject_id),row.property,row.language])));
- for(const [key,rows] of slots){
-  const row=rows[0]!;
-  // One source cannot disagree with itself; anchored slots still need evidence revalidation.
-  if(!anchoredSlots.has(JSON.stringify([row.subject.type,row.subjectId,row.property,row.language]))&&new Set(rows.filter(row=>row.operation==='assert').map(row=>row.source)).size<=1)slots.delete(key);
- }
- if(slots.size>0)await internal(tx,contract,async()=>{let snapshot=await reconciliationSnapshot(tx,[...slots.values()].flat());for(const rows of slots.values()){
-  const instants=[...new Set([now,...rows.flatMap(row=>[row.validFrom,...(row.validTo===null?[]:[row.validTo])])])];
-  for(const validAt of instants){
-  const segmentSelectors={...selectors,validAt,recordedAt:snapshot.at};
-  const candidateRows=snapshot.producerRows(rows);
-  const selection=selectAssertions(candidateRows,segmentSelectors);
-  const existing=await judgeDispute(tx,contract,candidateRows,segmentSelectors,snapshot);
-  if(existing){
-   const desired=existing.state;
-   const held=snapshot.records('system.dispute-question',segmentSelectors).get(existing.id);
-   if(held?.['state']!==desired){
-    if(desired!=='RESOLVED')for(const resolution of existing.supersededResolutions){
-     const assertion=await loadResolutionAssertion(tx,contract,resolution,rows,segmentSelectors);if(!assertion)continue;
-     const evidenceValid=await resolutionEvidenceValid(tx,contract,resolution,{...segmentSelectors,validAt:now},snapshot);
-     const from=evidenceValid?segmentAt(candidateRows,validAt).from:assertion.validFrom;
-     const subjectKind=(await tx.query<{kind:string}>(`SELECT k.name AS kind FROM ${assertion.subject.type==='vertex'?'node':'edge'} s JOIN entity k ON k.id=s.entity_id WHERE s.id=$1::bigint`,[assertion.subjectId])).rows[0]!.kind;
-     const previous=requireWriteCapability(tx);
-     try{
-      bindWriteCapability(tx,{...binding,sourceUid:assertion.source,permissions:[{kind:subjectKind,properties:[assertion.property],assert:false,retractOwn:true}]});
-      await writeAssertion(tx,contract,{sort:assertion.subject.type,kind:subjectKind,subjectId:String(assertion.subjectId),property:assertion.property,language:assertion.language,operation:'retract',validFrom:from,validTo:assertion.validTo},binding.context);
-     }finally{bindWriteCapability(tx,previous);}
-    }
-    const oldCandidates=snapshot.links(existing.id,'system.dispute-candidate',segmentSelectors);
-    for(const candidate of oldCandidates.filter(uid=>!selection.candidates.some(row=>row.id===uid))){
-     const edge=(await tx.query<{id:string}>(`SELECT e.id::text AS id FROM edge e JOIN entity k ON k.id=e.entity_id JOIN node origin ON origin.id=e.from_node JOIN node target ON target.id=e.to_node WHERE k.name='system.dispute-candidate' AND origin.uid=$1::uuid AND target.uid=$2::uuid`,[existing.id,candidate])).rows[0];
-     if(edge)await writeAssertion(tx,contract,{sort:'edge',kind:'system.dispute-candidate',subjectId:edge.id,property:'$exists',operation:'retract',validFrom:'0001-01-01T00:00:00.000Z'},binding.context);
-    }
-    await recordQuestionState(tx,contract,existing.id,desired,selection.candidates.filter(row=>!oldCandidates.includes(row.id)).map(row=>({kind:'system.dispute-candidate',target:row.id,targetKind:'system.assertion'})),segmentAt(candidateRows,validAt));
-    snapshot=await reconciliationSnapshot(tx,rows,existing.id,snapshot);
-   }
-   continue;
+ const slotOf=(row:AnchorSlot):AffectedDisputeSlot=>({sort:row.sort,kind:row.kind,subjectId:Number(row.subject_id),property:row.property,language:row.language});
+ // One pass judges one bounded set of slots: the caller's own writes, and the anchors that reach them. A caller that
+ // already loaded its own slots passes them in, so the anchors it reads are the ones those slots name.
+ const judgeSlots=async(locations:readonly AffectedDisputeSlot[],loaded:readonly AnchorSlot[],anchors:readonly AnchorSlot[],seeded?:Map<string,StoredAssertion[]>):Promise<void>=>{
+  const slots=seeded??new Map<string,StoredAssertion[]>();
+  if(seeded===undefined)await loadSlots(slots,locations);
+  await loadSlots(slots,loaded.map(slotOf));
+  if(slots.size===0)return;
+  const anchoredSlots=new Set(anchors.map(row=>JSON.stringify([row.sort,Number(row.subject_id),row.property,row.language])));
+  for(const [key,rows] of slots){
+   const row=rows[0]!;
+   // One source cannot disagree with itself; anchored slots still need evidence revalidation.
+   if(!anchoredSlots.has(JSON.stringify([row.subject.type,row.subjectId,row.property,row.language]))&&new Set(rows.filter(row=>row.operation==='assert').map(row=>row.source)).size<=1)slots.delete(key);
   }
-  if(!selection.contested)continue;
-  const segment=segmentAt(selection.candidates,validAt);const uid=newUid();
-  await save(tx,contract,'system.dispute-question',uid,{property:rows[0]!.property,language:rows[0]!.language,segment_from:segment.from,segment_to:segment.to,state:'OPEN'},[
-   {kind:'system.dispute-anchor',target:rows[0]!.id,targetKind:'system.assertion'},
-   ...selection.candidates.map(row=>({kind:'system.dispute-candidate',target:row.id,targetKind:'system.assertion'})),
-  ],undefined,segment);
-  snapshot=await reconciliationSnapshot(tx,rows,uid,snapshot);
- }}});
- if(propagate){
+  if(slots.size>0)await internal(tx,contract,async()=>{let snapshot=await reconciliationSnapshot(tx,[...slots.values()].flat());for(const rows of slots.values()){
+   const instants=[...new Set([now,...rows.flatMap(row=>[row.validFrom,...(row.validTo===null?[]:[row.validTo])])])];
+   for(const validAt of instants){
+   const segmentSelectors={...selectors,validAt,recordedAt:snapshot.at};
+   const candidateRows=snapshot.producerRows(rows);
+   const selection=selectAssertions(candidateRows,segmentSelectors);
+   const existing=await judgeDispute(tx,contract,candidateRows,segmentSelectors,snapshot);
+   if(existing){
+    const desired=existing.state;
+    const held=snapshot.records('system.dispute-question',segmentSelectors).get(existing.id);
+    if(held?.['state']!==desired){
+     if(desired!=='RESOLVED')for(const resolution of existing.supersededResolutions){
+      const assertion=await loadResolutionAssertion(tx,contract,resolution,rows,segmentSelectors);if(!assertion)continue;
+      const evidenceValid=await resolutionEvidenceValid(tx,contract,resolution,{...segmentSelectors,validAt:now},snapshot);
+      const from=evidenceValid?segmentAt(candidateRows,validAt).from:assertion.validFrom;
+      const subjectKind=(await tx.query<{kind:string}>(`SELECT k.name AS kind FROM ${assertion.subject.type==='vertex'?'node':'edge'} s JOIN entity k ON k.id=s.entity_id WHERE s.id=$1::bigint`,[assertion.subjectId])).rows[0]!.kind;
+      const previous=requireWriteCapability(tx);
+      try{
+       bindWriteCapability(tx,{...binding,sourceUid:assertion.source,permissions:[{kind:subjectKind,properties:[assertion.property],assert:false,retractOwn:true}]});
+       await writeAssertion(tx,contract,{sort:assertion.subject.type,kind:subjectKind,subjectId:String(assertion.subjectId),property:assertion.property,language:assertion.language,operation:'retract',validFrom:from,validTo:assertion.validTo},binding.context);
+      }finally{bindWriteCapability(tx,previous);}
+     }
+     const oldCandidates=snapshot.links(existing.id,'system.dispute-candidate',segmentSelectors);
+     for(const candidate of oldCandidates.filter(uid=>!selection.candidates.some(row=>row.id===uid))){
+      const edge=(await tx.query<{id:string}>(`SELECT e.id::text AS id FROM edge e JOIN entity k ON k.id=e.entity_id JOIN node origin ON origin.id=e.from_node JOIN node target ON target.id=e.to_node WHERE k.name='system.dispute-candidate' AND origin.uid=$1::uuid AND target.uid=$2::uuid`,[existing.id,candidate])).rows[0];
+      if(edge)await writeAssertion(tx,contract,{sort:'edge',kind:'system.dispute-candidate',subjectId:edge.id,property:'$exists',operation:'retract',validFrom:'0001-01-01T00:00:00.000Z'},binding.context);
+     }
+     await recordQuestionState(tx,contract,existing.id,desired,selection.candidates.filter(row=>!oldCandidates.includes(row.id)).map(row=>({kind:'system.dispute-candidate',target:row.id,targetKind:'system.assertion'})),segmentAt(candidateRows,validAt));
+     snapshot=await reconciliationSnapshot(tx,rows,existing.id,snapshot);
+    }
+    continue;
+   }
+   if(!selection.contested)continue;
+   const segment=segmentAt(selection.candidates,validAt);const uid=newUid();
+   await save(tx,contract,'system.dispute-question',uid,{property:rows[0]!.property,language:rows[0]!.language,segment_from:segment.from,segment_to:segment.to,state:'OPEN'},[
+    {kind:'system.dispute-anchor',target:rows[0]!.id,targetKind:'system.assertion'},
+    ...selection.candidates.map(row=>({kind:'system.dispute-candidate',target:row.id,targetKind:'system.assertion'})),
+   ],undefined,segment);
+   snapshot=await reconciliationSnapshot(tx,rows,uid,snapshot);
+  }}});
+  if(!propagate)return;
+  const affectedSlots=[...locations,...anchors.map(slotOf)];
   const children=(await tx.query<{id:string}>(`WITH RECURSIVE children AS (SELECT id FROM context WHERE parent=$1::bigint AND parent_recorded_seq IS NULL UNION ALL SELECT c.id FROM context c JOIN children p ON c.parent=p.id WHERE c.parent_recorded_seq IS NULL) SELECT id::text AS id FROM children`,[binding.context])).rows;
   for(const child of children){
    const owns=(await tx.query<{owned:boolean}>(`SELECT EXISTS(SELECT 1 FROM assertion WHERE context_id=$1::bigint) AS owned`,[child.id])).rows[0]?.owned;if(!owns)continue;
    try{bindWriteCapability(tx,{...binding,context:Number(child.id)});await reconcileDisputes(tx,contract,affectedSlots,false);}finally{bindWriteCapability(tx,binding);}
   }
+ };
+ const anchorParameters=[selectors.contexts[0],selectors.validAt,selectors.recordedAt];
+ let anchors:AnchorSlot[];let additional:AnchorSlot[];
+ if(affected==='all'){
+  // The store-wide pass stays bounded: it reads its anchors a page at a time, and each page reads only its own lineages,
+  // so no snapshot ever holds the whole dispute corpus (madarch-47vw.8).
+  let after=0;let first=true;
+  for(;;){
+   const batch=(await tx.query<AnchorSlot&{anchor_id:string}>(`SELECT anchor.id AS anchor_id,CASE WHEN vertex.assertion_id IS NOT NULL THEN 'vertex' ELSE 'edge' END AS sort,k.name AS kind,CASE WHEN subject.id IS NOT NULL THEN graph_assertion_target(subject.id,a.assertion_id,$1::bigint,$2::timestamptz,$3::timestamptz) ELSE edge_subject.id END AS subject_id,a.property,a.language FROM edge anchor JOIN entity ak ON ak.id=anchor.entity_id AND ak.name='system.dispute-anchor' JOIN assertion a ON a.assertion_id=anchor.to_node LEFT JOIN assertion_vertex_subject vertex ON vertex.assertion_id=a.assertion_id LEFT JOIN edge attachment ON attachment.id=vertex.subject_edge_id LEFT JOIN node subject ON subject.id=attachment.to_node LEFT JOIN assertion_edge_subject edge_attachment ON edge_attachment.assertion_id=a.assertion_id LEFT JOIN edge edge_subject ON edge_subject.id=edge_attachment.edge_id JOIN entity k ON k.id=coalesce(subject.entity_id,edge_subject.entity_id) WHERE anchor.id>$4::bigint ORDER BY anchor.id LIMIT $5::integer`,[...anchorParameters,after,GLOBAL_ANCHORS])).rows;
+   // The operation's own writes are judged once, even on a store that anchors nothing.
+   await judgeSlots(first?relevant:[],batch,batch);
+   first=false;
+   if(batch.length<GLOBAL_ANCHORS)break;
+   after=Number(batch.at(-1)!.anchor_id);
+  }
+  return;
+ }
+ {
+  // Q1 follows the immutable assertions of the already merge-projected slots.
+  const loaded=new Map<string,StoredAssertion[]>();
+  await loadSlots(loaded,relevant);
+  // The anchor names an assertion node, so one probe of `assertion` reads the anchored row: joining it
+  // once inside the anchor lateral and again outside priced two full scans of `assertion` per driver row
+  // (madarch-64o5.202).
+  const direct=(await tx.query<AnchorSlot>(`${anchorTargetSql} FROM node header CROSS JOIN LATERAL (SELECT candidate.to_node FROM edge candidate WHERE candidate.to_node=header.id AND candidate.entity_id=(SELECT id FROM entity WHERE name='system.dispute-anchor') OFFSET 0) anchor CROSS JOIN LATERAL (SELECT assertion_id,property,language FROM assertion WHERE assertion_id=anchor.to_node OFFSET 0) a ${anchorSubjectSql} WHERE header.uid=ANY($4::uuid[])`,[...anchorParameters,[...loaded.values()].flat().map(row=>row.id)])).rows;
+  // Q2 starts with this operation's evidence dependencies, never the question catalogue.
+  const dependent=evidenceTargets.length===0?[]:(await tx.query<AnchorSlot>(`${anchorTargetSql} FROM edge evidence CROSS JOIN LATERAL (SELECT judged.assertion_id FROM assertion judged WHERE judged.assertion_id=evidence.from_node AND judged.property='rationale' OFFSET 0) ra CROSS JOIN LATERAL (SELECT attachment.subject_edge_id FROM assertion_vertex_subject attachment WHERE attachment.assertion_id=ra.assertion_id OFFSET 0) rationale JOIN edge rs ON rs.id=rationale.subject_edge_id CROSS JOIN LATERAL (SELECT candidate.* FROM edge candidate WHERE candidate.to_node=rs.to_node AND candidate.entity_id=(SELECT id FROM entity WHERE name='system.dispute-question-resolution') OFFSET 0) qr CROSS JOIN LATERAL (SELECT candidate.* FROM edge candidate WHERE candidate.from_node=qr.from_node AND candidate.entity_id=(SELECT id FROM entity WHERE name='system.dispute-anchor') OFFSET 0) anchor JOIN assertion a ON a.assertion_id=anchor.to_node ${anchorSubjectSql} WHERE evidence.to_node=ANY($4::bigint[]) AND evidence.entity_id=(SELECT id FROM entity WHERE name='system.assertion-evidence')`,[...anchorParameters,evidenceTargets])).rows;
+  anchors=[...direct,...dependent];additional=dependent;
+  await judgeSlots(relevant,additional,anchors,loaded);
  }
  });
 }
