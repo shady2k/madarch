@@ -22,12 +22,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Type } from 'typebox';
 import { byCodePoint } from '../model/order.js';
+import { semanticBinding } from '../knowledge/semantic-bindings.js';
 import { fileTextKind, homeKind, kindsInDependencyOrder, matchesAny, type KindDecl, type KindsManifest, type PluginDecl } from '../product/manifest/kinds.js';
 import { productEntityOf } from '../product/manifest.js';
 import type { GraphContract } from '../graph/contract.js';
 import { graphFiles, producerEntities, successfulPluginSnapshot, pluginSnapshotVertices, pluginGraphValue, pluginPartitionOutcome, sdkReference } from '../graph/plugin-turns.js';
 import { removedEdgeEnds, unevidencedAssertions, type EvidenceDeclaration } from '../graph/index.js';
-import type { OpenDeferredGroup } from '../graph/fill-orchestration.js';
 import { generatedTableName, graphContractVersion } from '../graph/contract.js';
 import { admitRetirements, applyPluginFacts, blockedRetirementsByGroup, recordedOperationDrafts, wireEvidence, type RecordedOperationSource } from '../graph/graph-writes.js';
 import { producerFacts, reconciliationEndpoint } from '../graph/producer-facts.js';
@@ -342,6 +342,24 @@ async function producerOwnFacts(wiring: Pick<PluginTurnWiring, 'owner' | 'manife
 }
 
 /**
+ * The repository a file stands in as a RECORDED input names it: read from the key edges the row itself carries, never
+ * from a second look at the graph, so an earlier-version snapshot keeps the identity and the time it recorded while the
+ * run's pin set still decides whether it is an input of this run (ALX-2113).
+ */
+export function recordedRepositoryOf(manifest: KindsManifest, keyEdges: Readonly<Record<string, import('../plugin/protocol.js').PluginEntityRef>>): string | undefined {
+  const repositoryRole = semanticBinding(manifest, 'repository');
+  const nameField = repositoryRole.fields['name'];
+  if (nameField === undefined) return undefined;
+  for (const role of Object.keys(keyEdges).sort(byCodePoint)) {
+    const parent = keyEdges[role];
+    if (parent === undefined || parent.kind !== repositoryRole.kind) continue;
+    const name = parent.key[nameField];
+    if (typeof name === 'string') return name;
+  }
+  return undefined;
+}
+
+/**
  * The graph the host answers a plugin's reads from: the file vertices its pattern names, and a file's content as the
  * files producer stored it. The plugin never sees a folder (decision 0035, item 9). The host records each request it
  * answers — and each it refuses — in the unit's `RequestLog`, so the answerer states no sizes of its own.
@@ -363,10 +381,18 @@ export function pluginGraphAnswerer(wiring: Pick<PluginTurnWiring, 'owner' | 'ma
   return {
     ownFacts: async (query) => producerOwnFacts(wiring, query),
     files: async (pattern, snapshot) => {
-      const files = snapshot === undefined ? await graphFiles(wiring.owner, wiring.contract, wiring.pinnedRepositories === undefined ? {} : { repositories: wiring.pinnedRepositories })
+      const pinned = wiring.pinnedRepositories === undefined ? undefined : new Set(wiring.pinnedRepositories);
+      const files = snapshot === undefined
+        ? await graphFiles(wiring.owner, wiring.contract, pinned === undefined ? {} : { repositories: [...pinned] })
         : [...(await vertices(snapshot, 'code.file')).values()].map(({ key, keyEdges }) => {
           if (typeof key.path !== 'string') throw new Error('immutable code.file snapshot has an invalid declared key');
           return { path: key.path, keyEdges: keyEdges ?? {} };
+        }).filter((file) => {
+          if (pinned === undefined) return true;
+          // The pin's membership rule, on the row's own recorded identity: a repository this run does not pin is no
+          // input even where an earlier version recorded it.
+          const repository = recordedRepositoryOf(wiring.manifest, file.keyEdges);
+          return repository !== undefined && pinned.has(repository);
         });
       return files.filter((file) => matchesAny([pattern], file.path))
         .map((file) => sdkReference({ kind: 'code.file', key: { path: file.path }, keyEdges: file.keyEdges }));
@@ -720,7 +746,6 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         const checkedGroups = groups.map(group => ({ group, checked: checkOperation(unitId, contractVersion, group.operation) }));
         const answers = new Map<string, { key: string; status: 'applied'; written: number } | { key: string; status: 'deferred'; blockers: readonly import('../graph/write.js').RetirementBlocker[] }>();
         const applied: { unit: CheckedOperation }[] = [];
-        const deferredNow: string[] = [];
         // What the batch was admitted for is recorded with its receipt: the producer and the fields its plan selected,
         // so a later replay translates the recorded body by these rules and never by a second interpreter (ALX-2107).
         const result = await execute(id, key, { reconciliation: 'final', groups, source: recordedSource }, async (tx, context) => {
@@ -739,7 +764,6 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
               // pass cannot prove it does not. The refusal names what holds the retirement.
               if ((group.operation.vertices?.length ?? 0) + (group.operation.edges?.length ?? 0) + (group.operation.edgeRemovals?.length ?? 0) > 0) throw new Error(`${location}: DEFERRED_GROUP_HAS_CREATIONS group ${group.key} would defer a creation beside a held retirement (${held.map(one => `${one.subject.kind}.${one.role}`).join(', ')})`);
               answers.set(group.key, { key: group.key, status: 'deferred', blockers: held });
-              deferredNow.push(`${key}\u0000${group.key}`);
               continue;
             }
             const written = await applyFacts(tx, checked, group.operation);
@@ -748,11 +772,13 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           }
           return { groups: groups.map(group => answers.get(group.key)!) };
         });
-        // An identical resubmit answers the standing receipt without running the callback: that answer is the
-        // authoritative one, and this attempt counted and deferred nothing (ALX-2107). Counters and the deferred set
-        // move only after a successful execution, so a rollback leaves no stale key behind.
+        // An identical resubmit answers the standing receipt without running the callback. That answer is the
+        // authoritative one for THIS attempt too: the request's own digest proves the standing receipt holds the same
+        // batch, and the groups it deferred are the ones this attempt may confirm — otherwise a retry of an attempt that
+        // committed an all-deferred batch and died before completing could never publish what the graph already holds
+        // (ALX-2113). A group the standing answer applied is no deferred reference, and nothing enters the set twice.
         for (const checked of applied) countWrites(checked);
-        for (const answer of deferredNow) deferredAnswers.add(answer);
+        for (const group of result.groups) if (group.status === 'deferred') deferredAnswers.add(`${key}\u0000${group.key}`);
         return result as { groups: readonly ({ key: string; status: 'applied'; written: number } | { key: string; status: 'deferred'; blockers: readonly import('../graph/write.js').RetirementBlocker[] })[] };
       },
     },
@@ -1044,27 +1070,12 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
 export const PLUGIN_TURN_STAGE_ID = 'plugin-turns';
 
 /**
- * The order the barrier replays the deferred groups in (decision 0027): a group that retires edges only leaves no vertex
- * behind, so it goes first; the groups that retire vertices go bottom-up, by the deepest key-edge chain their recorded
- * identities carry, so a child is gone before the parent that a `restrict` role would otherwise keep. Groups of the same
- * rank keep the reader's code-point order, and no group is ever split or reordered inside.
- */
-function deferredReplayOrder(groups: readonly OpenDeferredGroup[]): readonly OpenDeferredGroup[] {
-  return [...groups].sort((left, right) => Number(left.removesVertices) - Number(right.removesVertices)
-    || right.depth - left.depth
-    || byCodePoint(left.unitId, right.unitId)
-    || left.generation - right.generation
-    || byCodePoint(left.operationKey, right.operationKey)
-    || byCodePoint(left.groupKey, right.groupKey));
-}
-
-/**
- * The run's finalizing barrier (decision 0027): finish what the units of this run deferred, in one bottom-up pass, and
- * never report a run succeeded while a confirmed deferred group is still open. Each group is replayed through the closed
- * seam — a reference only, the writer reading the original receipt under its own lock — so no repository is read again
- * and no body is handed over here. A group the writer still finds blocked ends the barrier with the subject and the role
- * or edge that holds it; repeating it would change nothing, and a run that swallowed it would report a success the graph
- * does not hold.
+ * The run's finalizing barrier (decision 0027): finish what the units of this run deferred, in the order the reader
+ * ordered them (the dependency graph of the recorded bodies and blockers, ALX-2113), and never report a run succeeded
+ * while a confirmed deferred group is still open. Each group is replayed through the closed seam — a reference only, the
+ * writer reading the original receipt under its own lock — so no repository is read again and no body is handed over
+ * here. A group the writer still finds blocked ends the barrier with the subject and the role or edge that holds it;
+ * repeating it would change nothing, and a run that swallowed it would report a success the graph does not hold.
  */
 async function finalizeRetirements(wiring: PluginTurnWiring, context: StageContext): Promise<StageExecutionResult> {
   const read = context.openDeferred;
@@ -1080,7 +1091,10 @@ async function finalizeRetirements(wiring: PluginTurnWiring, context: StageConte
     throw new Error(`${wiring.manifest.file}:1: the finalizing unit "${FINALIZE_RETIREMENTS_UNIT}" has ${String(groups.length)} open deferred group${groups.length === 1 ? '' : 's'} (${groups.map((group) => `${group.unitId}/${group.operationKey}/${group.groupKey}`).join(', ')}) and the run wired no replay seam: refusing rather than leaving them unfinished`);
   }
   let written = 0;
-  for (const group of deferredReplayOrder(groups)) {
+  // The reader answered the groups in the one order they can be replayed in: edge retirements first, an identity a
+  // `restrict` child holds after the group that retires that child, and a subject another source's ordinary edge holds
+  // after the group that retires the edge's other end. The stage never re-sorts what the reader ordered (ALX-2113).
+  for (const group of groups) {
     const answer = await replay({ unitId: group.unitId, generation: group.generation, operationKey: group.operationKey, groupKey: group.groupKey });
     if (answer.status === 'blocked') {
       const held = answer.blockers.map((blocker) => `${blocker.subject.kind} ${canonicalJson(blocker.subject.key)} is still held by ${blocker.reason === 'restrict' ? `the ${blocker.role} role of a ${blocker.child} through ${blocker.edge}` : `the ${blocker.edge} edge`}`);

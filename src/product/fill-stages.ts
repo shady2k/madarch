@@ -286,9 +286,11 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
         transaction: async (_kind, work) => await work(transaction as OuterTransaction),
         run: async (work) => await work(transaction as OuterTransaction),
       };
-      // A plugin's file listing is what this run pins (ALX-2108): a repository the product renamed or unlinked is no
-      // input of these turns, while its `ownFacts` still lets `git`/`imports` retire what they stated there.
-      const answerer = kindsRead.present ? pluginGraphAnswerer({ owner, manifest: kindsRead.manifest, contract, pinnedRepositories: pins().map((pin) => pin.id) }) : undefined;
+      // A plugin's file listing is what this run pins, and a CODE pin: the product's own checkout is pinned so the
+      // manifests are read, and it reaches no producer of code, so its stale graph files never become an `imports`
+      // input (ALX-2113). The old facts of a renamed or unlinked repository stay in its producer's scope, which is where
+      // `git`/`imports` retire them.
+      const answerer = kindsRead.present ? pluginGraphAnswerer({ owner, manifest: kindsRead.manifest, contract, pinnedRepositories: codeRepositoryPins(pins()).map((pin) => pin.id) }) : undefined;
       return { query: async (text) => {
         if (answerer === undefined) throw new Error('src/product/fill-stages.ts:1: plugin graph reads require the product kind declarations');
         return await answerPluginGraphQuery(answerer, text);

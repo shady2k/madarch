@@ -17,6 +17,8 @@ import { StageRegistry } from '../src/fill/registry.js';
 import { DEFAULT_ORCHESTRATOR_LIMITS, createOrchestrator, driveRun, planRun, startRun, stopHeartbeat, type FillOrchestrator, type UnitOperationOpening, type UnitOperations } from '../src/fill/orchestrator.js';
 import { answerPluginGraphQuery, createPluginTurnStage, pluginGraphAnswerer, pluginTurnAuthority, FINALIZE_RETIREMENTS_UNIT, finalizeRetirementsScheduling, type PluginTurnWiring } from '../src/fill/plugin-turns.js';
 import { closureOf, parsePluginManifest } from '../src/plugin/closure.js';
+import { referencesOf, sdkReference } from '../src/graph/plugin-turns.js';
+import { canonicalJsonDigest } from '../src/model/canonical.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import type { DeferredOperationRef } from '../src/fill/stage.js';
 import type { GraphContract } from '../src/graph/contract.js';
@@ -282,6 +284,37 @@ export async function currentFacts(world: World): Promise<Record<string, number>
     FROM node n JOIN entity k ON k.id=n.entity_id WHERE k.name IN ('code.repository','code.directory','code.file','code.commit','code.marker')
     GROUP BY k.name ORDER BY k.name`))).rows;
   return Object.fromEntries(rows.map((row) => [row.kind, Number(row.count)]));
+}
+
+/**
+ * Every ACTIVE identity of the product's own kinds, by its whole key-edge chain, and every active edge by its ends'
+ * identities: what a repeat fill must leave exactly as it stands (ALX-2113). A `node` row alone answers nothing here —
+ * a retirement appends a retraction and leaves the identity row in place — so the walk reads the graph's own activity
+ * and the identity's own chain, never a count of rows.
+ */
+export async function activeIdentities(world: World): Promise<{ readonly vertices: readonly string[]; readonly edges: readonly string[] }> {
+  const kinds = ['code.repository', 'code.directory', 'code.file', 'code.commit', 'code.marker'];
+  return await world.owner.transaction('snapshot', async (tx) => {
+    const nodes = (await tx.query<{ id: string; kind: string; active: boolean }>(`SELECT n.id::text AS id,k.name AS kind,graph_vertex_active(n.id,k.name,1) AS active
+      FROM node n JOIN entity k ON k.id=n.entity_id WHERE k.name=ANY($1::text[])`, [kinds])).rows;
+    const identities = new Map<number, string>();
+    const vertices: string[] = [];
+    for (const kind of kinds) {
+      const ids = nodes.filter((node) => node.kind === kind && node.active).map((node) => Number(node.id));
+      if (ids.length === 0) continue;
+      const references = await referencesOf(tx, world.contract, kind, ids);
+      for (const [id, reference] of references) {
+        const identity = canonicalJsonDigest(sdkReference(reference));
+        identities.set(id, identity);
+        vertices.push(identity);
+      }
+    }
+    const edgeKinds = world.contract.edge.map((edge) => edge.name);
+    const edges = (await tx.query<{ kind: string; from_node: string; to_node: string }>(`SELECT k.name AS kind,e.from_node::text AS from_node,e.to_node::text AS to_node
+      FROM edge e JOIN entity k ON k.id=e.entity_id WHERE k.name=ANY($1::text[]) AND graph_edge_active(e.id,k.name,1)`, [edgeKinds])).rows
+      .map((edge) => `${edge.kind} ${identities.get(Number(edge.from_node)) ?? `node:${edge.from_node}`} -> ${identities.get(Number(edge.to_node)) ?? `node:${edge.to_node}`}`);
+    return { vertices: vertices.sort((left, right) => (left < right ? -1 : left > right ? 1 : 0)), edges: edges.sort((left, right) => (left < right ? -1 : left > right ? 1 : 0)) };
+  });
 }
 
 /** The barrier's unit id in this stage, as the store records it. */

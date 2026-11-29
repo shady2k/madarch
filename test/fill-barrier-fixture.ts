@@ -17,10 +17,11 @@ import { FINALIZE_RETIREMENTS_UNIT, finalizeRetirementsScheduling, finalizeRetir
 export const BARRIER = `seams/${FINALIZE_RETIREMENTS_UNIT}`;
 
 /** A stage of the seam alone: roots it plans, and the finalizing barrier that waits for them. */
-export function seamsStage(options: { readonly roots: readonly string[]; readonly fail?: readonly string[]; readonly partial?: readonly string[] }): FillStage {
+export function seamsStage(options: { readonly roots: readonly string[]; readonly fail?: readonly string[]; readonly partial?: readonly string[]; readonly barrierFails?: { value: boolean }; readonly barrier?: boolean }): FillStage {
+  // A stage that uses no deferred finalization plans its roots alone: nothing of its publications ever awaits a barrier.
   const units = (): StageUnitScope[] => [
     ...options.roots.map((root) => ({ id: root, scope: root })),
-    { id: FINALIZE_RETIREMENTS_UNIT, scope: finalizeRetirementsScope(options.roots) },
+    ...(options.barrier === false ? [] : [{ id: FINALIZE_RETIREMENTS_UNIT, scope: finalizeRetirementsScope(options.roots) }]),
   ];
   return {
     id: 'seams', version: 1, consumes: { required: [], optional: [] }, produces: [],
@@ -32,6 +33,9 @@ export function seamsStage(options: { readonly roots: readonly string[]; readonl
     },
     execute: (unit, context) => {
       if (options.fail?.includes(unit.id) === true) throw new Error(`the ${unit.id} root failed`);
+      // The barrier's own generation, failed on demand: a case proves that a clean generation the sweep replaced never
+      // settles the root a newer generation failed over (ALX-2113).
+      if (unit.id === FINALIZE_RETIREMENTS_UNIT && options.barrierFails?.value === true) throw new Error(`the ${unit.id} barrier failed`);
       if (options.partial?.includes(unit.id) === true) {
         // A turn that published entries and could not read every place it selected: `completed`, and not a clean answer.
         context.completeOutcome?.({ plugin: 'seam', kind: 'seam-output', outcome: 'completed', produced: 1, end: 'partial', problems: 2 });

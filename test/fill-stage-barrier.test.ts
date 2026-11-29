@@ -6,7 +6,12 @@
  * (`fill-barrier-fixture.ts`).
  */
 import { expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { readConfirmedRoots, readProgress } from '../src/graph/fill-orchestration.js';
+import { closeTrace, openTrace, runInTrace } from '../src/obs/trace.js';
+import { readTraceSpans } from '../src/obs/trace-report.js';
 import { readRun, readUnit, readUnitGeneration } from '../src/graph/fill-state.js';
 import { admitUnits, driveRun, planRun, startRun, workOnce } from '../src/fill/orchestrator.js';
 import { FINALIZE_RETIREMENTS_UNIT, createPluginTurnStage, finalizeRetirementsScheduling, finalizeRetirementsScope, pluginTurnAuthority, type PluginTurnWiring } from '../src/fill/plugin-turns.js';
@@ -160,3 +165,65 @@ test('the barrier is planned again in the next run while its roots are inherited
     await opened.close();
   }
 }, 30_000);
+
+test('a stage that uses no deferred finalization keeps its published generation across runs', async () => {
+  // ALX-2113: the settlement question belongs to stages whose plan holds a finalizing barrier (`finalizesDeferred`). A
+  // stage that uses no deferred finalization leaves no deferred group behind, so nothing of its publications ever awaits
+  // a barrier — and asking anyway would label every one of them unfinalized and replan work that did not move.
+  const opened = await barrierWorld(seamsStage({ roots: ['a', 'b'], barrier: false }));
+  const { orchestrator } = opened;
+  try {
+    expect((await startRun(orchestrator, { runId: 'run-1' })).ok).toBe(true);
+    const first = await planRun(orchestrator, { runId: 'run-1' });
+    if (first.outcome !== 'planned') throw new Error(`run-1 did not plan: ${JSON.stringify(first)}`);
+    expect((await driveRun(orchestrator, { runId: 'run-1' })).run.state).toBe('succeeded');
+    // The same run again over unchanged named inputs: every root is inherited, and this stage plans nothing at all.
+    expect((await startRun(orchestrator, { runId: 'run-2' })).ok).toBe(true);
+    const second = await planRun(orchestrator, { runId: 'run-2' });
+    if (second.outcome !== 'planned') throw new Error(`run-2 did not plan: ${JSON.stringify(second)}`);
+    expect(second.reused).toEqual(['seams/a', 'seams/b']);
+    expect(second.units).toEqual([]);
+  } finally {
+    await opened.close();
+  }
+}, 60_000);
+
+test('barrier admission with many partial roots settles every root in ONE read', async () => {
+  // ALX-2113's cost, named by the store itself: readiness asks what each root the barrier waits for still owes, and with
+  // U partial roots beside R clean ones a read per (partial, root) pair cost U×R of them under the write lock. The
+  // settlement is one batched read, so the trace holds exactly one.
+  const opened = await barrierWorld(seamsStage({ roots: ['a', 'b', 'c', 'd', 'e', 'f'], partial: ['a', 'b', 'c'] }));
+  const { orchestrator } = opened;
+  const store = mkdtempSync(join(tmpdir(), 'fill-barrier-admission-'));
+  try {
+    expect((await startRun(orchestrator, { runId: 'run-1' })).ok).toBe(true);
+    expect((await planRun(orchestrator, { runId: 'run-1' })).outcome).toBe('planned');
+    // The run admits within its slots: every pass is worked to its end, and the six roots publish in a handful of them.
+    // The pass that admits the barrier is the traced one, so the read the readiness makes is the only read measured.
+    const roots = ['a', 'b', 'c', 'd', 'e', 'f'];
+    for (;;) {
+      const pass = await admitUnits(orchestrator, { runId: 'run-1' });
+      for (const unit of pass.admitted) {
+        expect(unit.unitId).not.toBe(BARRIER);
+        expect((await workOnce(orchestrator, { worker: 'worker-1' })).result).toBe('published');
+      }
+      const published = await Promise.all(roots.map(async (root) => (await readUnit(orchestrator.database, `seams/${root}`))?.state));
+      if (published.every((state) => state === 'published')) break;
+    }
+    const trace = openTrace({ store, runId: 'barrier-admission' });
+    let traced: readonly string[] = [];
+    try {
+      traced = await runInTrace(trace, async () => (await admitUnits(orchestrator, { runId: 'run-1' })).admitted.map((unit) => unit.unitId));
+    } finally {
+      closeTrace(trace);
+    }
+    expect(traced).toEqual([BARRIER]);
+    const settlements = readTraceSpans(trace.file).filter((span) => span.name === 'graph.deferred.settlements');
+    // Three partial roots beside three clean ones: one settlement read answers all six, where the per-root walk made twelve.
+    expect(settlements).toHaveLength(1);
+    expect(settlements[0]!.attributes['madarch.deferred.targets']).toBe(6);
+  } finally {
+    rmSync(store, { recursive: true, force: true });
+    await opened.close();
+  }
+}, 60_000);
