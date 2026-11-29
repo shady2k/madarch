@@ -1042,11 +1042,6 @@
   {
     "rule": "no-regex",
     "file": "src/adapters/database-owner.ts",
-    "symbol": "/(?:\\bFROM|\\bINTO|\\bUPDATE|\\bTABLE|\\bJOIN)\\s+(?:IF\\s+(?:NOT\\s+)?EXISTS\\s+)?([A-Za-z_][A-Za-z0-9_.]*)/"
-  },
-  {
-    "rule": "no-regex",
-    "file": "src/adapters/database-owner.ts",
     "symbol": "/^\\s*(?:\\/\\*[\\s\\S]*?\\*\\/\\s*)*([A-Za-z]+)/"
   },
   {

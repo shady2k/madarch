@@ -131,13 +131,13 @@ test('run snapshots bind producer outcomes to their run and invalidate after an 
   try {
     const first = await readRunStateSnapshot(opened.owner, 'run');
     expect(first.producerOutcomes).toEqual([]);
-    expect(await readRunStateSnapshot(opened.owner, 'run', first)).toBe(first);
+    expect(await readRunStateSnapshot(opened.owner, 'run', { previous: first })).toBe(first);
     await opened.owner.transaction('write', async tx => {
       const uid = await readUnitGraphUidIn(tx, 'source/one', 1);
       if (uid === undefined) throw new Error('fixture unit is missing');
       await putFillVertexIn(tx, 'system.unit', uid, { produced_kind: 'example', producer: 'external', outcome: 'failed', produced: 0 });
     });
-    const changed = await readRunStateSnapshot(opened.owner, 'run', first);
+    const changed = await readRunStateSnapshot(opened.owner, 'run', { previous: first });
     expect(changed.stamp).not.toBe(first.stamp);
     expect(changed.producerOutcomes).toEqual([{ runId: 'run', unitId: 'source/one', generation: 1, plugin: 'external', kind: 'example', outcome: 'failed', produced: 0 }]);
     opened.reset();
@@ -145,8 +145,8 @@ test('run snapshots bind producer outcomes to their run and invalidate after an 
     expect(evidence.coverageMet).toBe(false);
     expect(opened.snapshots()).toBe(0);
     await createRun(opened.owner, { runId: 'other', product: 'snapshot-product', at: Date.now() });
-    const current = await readRunStateSnapshot(opened.owner, 'run', changed);
-    const other = await readRunStateSnapshot(opened.owner, 'other', current);
+    const current = await readRunStateSnapshot(opened.owner, 'run', { previous: changed });
+    const other = await readRunStateSnapshot(opened.owner, 'other', { previous: current });
     expect(other).not.toBe(current);
     expect(other.run?.runId).toBe('other');
     expect(other.units).toEqual([]);
@@ -159,7 +159,7 @@ test('run snapshots bind producer outcomes to their run and invalidate after an 
         fillEdge('system.run-inherited-unit', 'system.run', runUid, 'system.unit', unitUid),
       ]);
     });
-    const inherited = await readRunStateSnapshot(opened.owner, 'other', other);
+    const inherited = await readRunStateSnapshot(opened.owner, 'other', { previous: other });
     expect(inherited.units).toEqual([]);
     expect(inherited.producerOutcomes).toEqual([{ runId: 'other', unitId: 'source/one', generation: 1, plugin: 'external', kind: 'example', outcome: 'unchanged', produced: 1 }]);
   } finally { await opened.close(); }

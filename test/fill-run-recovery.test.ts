@@ -25,7 +25,7 @@ import { runFill } from '../src/fill/run.js';
 import { writeOrchestration, writeFillEndIfAbsent, readSealedChildren, sealSplitIn } from '../src/graph/fill-orchestration.js';
 import { readFillEnd, readProgress } from '../src/graph/fill-orchestration.js';
 import { assertionValueTableName } from '../src/graph/contract.js';
-import { advanceChainIn, advanceRun, advanceUnitIn, createRun, createUnitIn, openChainIn, readChain, readRun, readRunUnits, readUnit, readUnitGeneration, type UnitRecord } from '../src/graph/fill-state.js';
+import { advanceChainIn, advanceRun, advanceUnitIn, createRun, createUnitIn, openChainIn, readChain, readRun, readRunUnits, readUnit, type UnitRecord } from '../src/graph/fill-state.js';
 import { listRepositories } from '../src/graph/records.js';
 import type { FillStateDatabase } from '../src/graph/fill-state.js';
 import { claimFillRun, enqueueFillRun, FILL_RUN_QUEUE, fillRunHeldElsewhere, openFillRunQueue, settleFillRun } from '../src/fill/run-jobs.js';
@@ -33,7 +33,7 @@ import { admitUnits, createOrchestrator, DEFAULT_ORCHESTRATOR_LIMITS, failAndSet
 import { DEFAULT_STAGE_DEFAULTS, type FillStage } from '../src/fill/stage.js';
 import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
 import { StageRegistry } from '../src/fill/registry.js';
-import { fixtureOperations } from './fill-operation-fixture.js';
+import { fixtureOperations, readUnitGeneration } from './fill-operation-fixture.js';
 import { createStagesFill } from '../src/product/fill-stages.js';
 import { runFillRole } from '../src/knowledge/fill-role.js';
 import type { OuterTransaction } from '../src/history-types.js';

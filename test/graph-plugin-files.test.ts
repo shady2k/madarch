@@ -13,7 +13,7 @@ import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { graphFiles } from '../src/graph/plugin-turns.js';
 import { answerPluginGraphQuery, pluginGraphAnswerer, recordedRepositoryOf } from '../src/fill/plugin-turns.js';
-import { closeTrace, openTrace, runInTrace } from '../src/obs/trace.js';
+import { closeTrace, currentSpan, openTrace, runInTrace } from '../src/obs/trace.js';
 import { readTraceSpans } from '../src/obs/trace-report.js';
 import { bindTestWriteCapability, TEST_SOURCE_UID } from './write-capability-fixture.js';
 import { createTestDatabaseOwner } from './test-database.js';
@@ -106,7 +106,16 @@ async function measureListing(owner: DatabaseOwner, contract: GraphContract) {
   const store = mkdtempSync(join(tmpdir(), 'graph-plugin-files-'));
   try {
     const trace = openTrace({ store, runId: 'listing' });
-    const rows = await runInTrace(trace, () => graphFiles(owner, contract)).finally(() => closeTrace(trace));
+    const parents: (string | undefined)[] = [];
+    const counting = Object.create(owner) as DatabaseOwner;
+    counting.transaction = (kind, work, options) => owner.transaction(kind, tx => work({
+      ...tx,
+      query: (sql, values) => {
+        parents.push(currentSpan()?.spanContext().spanId);
+        return tx.query(sql, values);
+      },
+    }), options);
+    const rows = await runInTrace(trace, () => graphFiles(counting, contract)).finally(() => closeTrace(trace));
     const spans = readTraceSpans(trace.file);
     const byId = new Map(spans.map(span => [span.spanId, span]));
     const inReferenceRead = (parentId: string | undefined): boolean => {
@@ -115,9 +124,7 @@ async function measureListing(owner: DatabaseOwner, contract: GraphContract) {
       }
       return false;
     };
-    const statements = spans.filter(span => span.name === 'db.statement' || span.name === 'db.query' || span.name === 'db.commit');
-    return { rows, statements: statements.length,
-      referenceStatements: statements.filter(span => inReferenceRead(span.parentSpanId)).length };
+    return { rows, statements: parents.length, referenceStatements: parents.filter(inReferenceRead).length };
   } finally {
     rmSync(store, { recursive: true, force: true });
   }

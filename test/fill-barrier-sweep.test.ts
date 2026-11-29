@@ -5,7 +5,8 @@
  */
 import { expect, test } from 'bun:test';
 import { deferredSettlementKey, readConfirmedRoots, readDeferredSettlements } from '../src/graph/fill-orchestration.js';
-import { readRun, readUnit, readUnitGeneration } from '../src/graph/fill-state.js';
+import { readRun, readUnit } from '../src/graph/fill-state.js';
+import { readUnitGeneration } from './fill-operation-fixture.js';
 import { admitUnits, invalidateStaleUnits, planRun, startRun, workOnce } from '../src/fill/orchestrator.js';
 import { BARRIER, barrierWorld, seamsStage } from './fill-barrier-fixture.js';
 

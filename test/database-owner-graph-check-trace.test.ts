@@ -51,8 +51,9 @@ test('graph check diagnostics distinguish deferred COMMIT, explicit constraints 
       expect(span.attributes['db.graph_relations_check.self_ms']).toBeGreaterThanOrEqual(0);
     }
     const transactions = spans.filter(span => span.name === 'db.transaction' && span.attributes['db.diagnostic.statements'] !== undefined);
-    expect(transactions.map(span => span.attributes['db.statements'])).toEqual([1, 2, 1]);
-    expect(transactions.map(span => span.attributes['db.diagnostic.statements'])).toEqual([5, 7, 5]);
+    expect(transactions.map(span => span.attributes['db.statements'])).toEqual([1, 2, 1, 1]);
+    expect(transactions.map(span => span.attributes['db.diagnostic.statements'])).toEqual([5, 7, 2, 5]);
+    expect(transactions.map(span => span.failed)).toEqual([false, false, true, false]);
     expect(await owner.run(async tx => (await tx.query('SELECT * FROM graph_check_probe')).rows)).toHaveLength(4);
     process.env['MADARCH_TRACE_GRAPH_CHECKS'] = '1';
     let published = false;
@@ -65,6 +66,46 @@ test('graph check diagnostics distinguish deferred COMMIT, explicit constraints 
     });
     expect(published).toBe(true);
     expect(await owner.run(async tx => (await tx.query('SELECT * FROM graph_check_probe')).rows)).toHaveLength(5);
+  } finally {
+    closeTrace(run);
+    await owner.close();
+    if (old === undefined) delete process.env['MADARCH_TRACE_GRAPH_CHECKS']; else process.env['MADARCH_TRACE_GRAPH_CHECKS'] = old;
+    rmSync(store, { recursive: true, force: true });
+  }
+});
+
+test('graph check diagnostics count the probes before a rejected COMMIT', async () => {
+  const old = process.env['MADARCH_TRACE_GRAPH_CHECKS'];
+  const store = mkdtempSync(join(tmpdir(), 'graph-check-trace-'));
+  const owner = await createPostgresDatabaseOwner({ host: process.env['MADARCH_TEST_PG_SOCKET']!, port: CLUSTER_PORT, user: 'postgres', database: 'postgres', max: 1 });
+  const run = openTrace({ store, runId: 'graph-checks-rejected-commit' });
+  process.env['MADARCH_TRACE_GRAPH_CHECKS'] = '1';
+  try {
+    await owner.exec(`CREATE TEMP TABLE graph_commit_probe (value integer,
+      CONSTRAINT unique_probe UNIQUE (value) DEFERRABLE INITIALLY DEFERRED)`);
+    let inserted = false;
+    let published = false;
+    await runInTrace(run, async () => {
+      await expect(owner.transaction('write', async tx => {
+        await tx.query('INSERT INTO graph_commit_probe VALUES (1), (1)');
+        inserted = true;
+        tx.afterCommit!(() => { published = true; });
+      })).rejects.toMatchObject({ code: '23505', constraint: 'unique_probe' });
+    });
+    expect(inserted).toBe(true);
+    expect(published).toBe(false);
+    closeTrace(run);
+    const spans = readTraceSpans(run.file);
+    const transaction = spans.filter(span => span.name === 'db.transaction');
+    const commit = spans.filter(span => span.name === 'db.commit');
+    expect(transaction).toHaveLength(1);
+    expect(commit).toHaveLength(1);
+    expect(commit[0]!.parentSpanId).toBe(transaction[0]!.spanId);
+    expect(commit[0]!.failed).toBe(true);
+    expect(transaction[0]!.failed).toBe(true);
+    expect(transaction[0]!.attributes['db.statements']).toBe(1);
+    expect(transaction[0]!.attributes['db.diagnostic.statements']).toBe(4);
+    expect(await owner.run(async tx => (await tx.query('SELECT * FROM graph_commit_probe')).rows)).toEqual([]);
   } finally {
     closeTrace(run);
     await owner.close();

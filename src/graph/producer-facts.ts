@@ -19,31 +19,27 @@ type EvidenceLink = { origin: string; id: number; kind: string; discriminator: s
 type SubjectSequence = { readonly id: number; readonly recordedSequence: string };
 
 /**
- * The last recorded sequence of the source's stream for each subject of the covered kinds (0039 item 24, clarification of
+ * The last recorded sequence of the source's stream for each candidate subject (0039 item 24, clarification of
  * 2026-11-18): the read a reconcile batch is decided from states it, and a retraction is a statement of the stream too, so
  * a withdrawn subject has a sequence and a later assertion of the same subject is planned from it. Two statements: one
- * for vertex subjects, one for edge subjects, each grouped by subject — the cost is the source's own stream, not a fact.
+ * for vertex subjects and one for edge subjects, each grouped by subject.
  */
-async function sourceSubjectSequences(tx: SqlExecutor, sourceUid: string, kinds: readonly string[], edgeKinds: readonly string[]): Promise<{ vertices: SubjectSequence[]; edges: SubjectSequence[] }> {
+async function sourceSubjectSequences(tx: SqlExecutor, sourceUid: string, vertexIds: readonly number[], edgeIds: readonly number[]): Promise<{ vertices: SubjectSequence[]; edges: SubjectSequence[] }> {
   return await withSpan('graph.producer-facts.sequences', {}, async () => {
   const source = `JOIN edge source ON source.from_node=a.assertion_id
       JOIN entity source_kind ON source_kind.id=source.entity_id AND source_kind.name='system.assertion-source' AND source_kind.sort='edge'
       JOIN node source_node ON source_node.id=source.to_node`;
-  const vertices = kinds.length === 0 ? [] : (await tx.query<SubjectSequence>(`SELECT n.id,max(a.recorded_sequence)::text AS "recordedSequence" FROM assertion a
+  const vertices = vertexIds.length === 0 ? [] : (await tx.query<SubjectSequence>(`SELECT attachment.to_node AS id,max(a.recorded_sequence)::text AS "recordedSequence" FROM assertion a
       ${source}
       JOIN assertion_vertex_subject subject ON subject.assertion_id=a.assertion_id
       JOIN edge attachment ON attachment.id=subject.subject_edge_id
-      JOIN node n ON n.id=attachment.to_node
-      JOIN entity k ON k.id=n.entity_id
-    WHERE source_node.uid::text=$1 AND k.name=ANY($2::text[])
-    GROUP BY n.id`, [sourceUid, kinds])).rows;
-  const edges = edgeKinds.length === 0 ? [] : (await tx.query<SubjectSequence>(`SELECT e.id,max(a.recorded_sequence)::text AS "recordedSequence" FROM assertion a
+    WHERE source_node.uid::text=$1 AND attachment.to_node=ANY($2::bigint[])
+    GROUP BY attachment.to_node`, [sourceUid, vertexIds])).rows;
+  const edges = edgeIds.length === 0 ? [] : (await tx.query<SubjectSequence>(`SELECT subject.edge_id AS id,max(a.recorded_sequence)::text AS "recordedSequence" FROM assertion a
       ${source}
       JOIN assertion_edge_subject subject ON subject.assertion_id=a.assertion_id
-      JOIN edge e ON e.id=subject.edge_id
-      JOIN entity k ON k.id=e.entity_id
-    WHERE source_node.uid::text=$1 AND k.name=ANY($2::text[])
-    GROUP BY e.id`, [sourceUid, edgeKinds])).rows;
+    WHERE source_node.uid::text=$1 AND subject.edge_id=ANY($2::bigint[])
+    GROUP BY subject.edge_id`, [sourceUid, edgeIds])).rows;
   return { vertices, edges };
   });
 }
@@ -71,13 +67,29 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
       const fields = kind.fields.filter(field => sort === 'edge' || !('key' in kind && kind.key.includes(field.name))).map(field => field.name);
       return { sort, name, fields };
     }));
-    const identities = requested.length === 0 ? [] : (await tx.query<IdentityRow>(
+    // Evidence or same-kind edges may add supporting vertices outside the pack. Keep those candidates
+    // when support was requested; the ordinary pack can bound both sorts before loading their assertions.
+    const identities = requested.length === 0 ? [] : scope?.keys === undefined ? (await tx.query<IdentityRow>(
       `SELECT 'vertex' AS sort,k.name,n.id,n.key,NULL::bigint AS from_node,NULL::bigint AS to_node,NULL::text AS discriminator,n.uid
        FROM node n JOIN entity k ON k.id=n.entity_id WHERE k.name=ANY($1::text[])
        UNION ALL
        SELECT 'edge' AS sort,k.name,n.id,NULL::jsonb AS key,n.from_node,n.to_node,n.discriminator,n.uid
        FROM edge n JOIN entity k ON k.id=n.entity_id WHERE k.name=ANY($2::text[])
-       ORDER BY uid`, [kinds, edgeKinds])).rows;
+       ORDER BY uid`, [kinds, edgeKinds])).rows : (await tx.query<IdentityRow>(
+      `WITH keys AS (SELECT value FROM jsonb_array_elements($4::jsonb)),
+       owned_edges AS (SELECT * FROM jsonb_to_recordset($5::jsonb) AS owned(kind text, "from" text, "to" text))
+       SELECT 'vertex' AS sort,k.name,n.id,n.key,NULL::bigint AS from_node,NULL::bigint AS to_node,NULL::text AS discriminator,n.uid
+       FROM node n JOIN entity k ON k.id=n.entity_id
+       WHERE k.name=$3 AND k.name=ANY($1::text[]) AND ($6::boolean OR n.key IN (SELECT value FROM keys))
+       UNION ALL
+       SELECT 'edge' AS sort,k.name,e.id,NULL::jsonb AS key,e.from_node,e.to_node,e.discriminator,e.uid
+       FROM edge e JOIN entity k ON k.id=e.entity_id
+       JOIN node f ON f.id=e.from_node JOIN entity fk ON fk.id=f.entity_id
+       JOIN node t ON t.id=e.to_node JOIN entity tk ON tk.id=t.entity_id
+       WHERE k.name=ANY($2::text[])
+         AND EXISTS (SELECT 1 FROM owned_edges owned WHERE owned.kind=k.name AND owned."from"=fk.name AND owned."to"=tk.name)
+         AND (CASE WHEN fk.name=$3 THEN f.key ELSE t.key END) IN (SELECT value FROM keys)
+       ORDER BY uid`, [kinds, edgeKinds, scope.kind, JSON.stringify(scope.keys), JSON.stringify(scope.ownedEdges ?? []), scope.supportKeys === true])).rows;
     const identitiesByKind = new Map<string, Identity[]>();
     // `node.id` and `edge.id` are independent sequences, so one number may name both a vertex and an edge. A subject's
     // own sort decides which row answers for it: a map keyed by the bare id answers one sort with the other's row, and
@@ -120,7 +132,7 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
     for (const item of held) if (item.own.some(assertion => assertion.evidence.length > 0)) {
       item.link = item.own.map(assertion => assertion.id).sort().map(id => byAssertion.get(id)).find(link => link !== undefined);
     }
-    const sequences = await sourceSubjectSequences(tx, sourceUid, kinds, edgeKinds);
+    const sequences = await sourceSubjectSequences(tx, sourceUid, [...vertexIdentityById.keys()], [...edgeIdentityById.keys()]);
     const endIds = [...new Set([
       ...held.filter(item => item.sort === 'edge').flatMap(item => [Number(item.row.from_node), Number(item.row.to_node)]),
       ...sequences.edges.flatMap(sequence => { const row = identityOf('edge', sequence); return [Number(row.from_node), Number(row.to_node)]; }),
