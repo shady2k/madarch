@@ -40,14 +40,15 @@ test('one multi-output process reads X for A and Y for B without selecting the o
   try {
     const a = await run('A', 'only-a'); expect(a.ok).toBe(true); if (!a.ok) throw new Error(JSON.stringify(a));
     expect(a.state).toBe('succeeded');
-    expect(a.units.filter(unit => unit.stageId === 'plugin-turns').map(unit => unit.unitId).sort()).toEqual(['plugin-turns/scenarios:A', 'plugin-turns/scenarios:X']);
+    expect(a.units.filter(unit => unit.stageId === 'plugin-turns').map(unit => unit.unitId).sort()).toEqual(['plugin-turns/finalize-retirements', 'plugin-turns/scenarios:A', 'plugin-turns/scenarios:X']);
     expect(await rows('A')).toEqual([expect.objectContaining({ text: 'authored X' })]);
     expect(await rows('Y')).toEqual([]); expect(await rows('B')).toEqual([]);
     const b = await run('B', 'only-b'); expect(b.ok).toBe(true); if (!b.ok) throw new Error(JSON.stringify(b));
     expect(b.state).toBe('succeeded');
     expect(await rows('B')).toEqual([expect.objectContaining({ text: 'authored Y' })]);
     const outcomes = await readProducerOutcomes(owner, { runId: 'only-b' });
-    expect(outcomes.map(outcome => outcome.kind).sort()).toEqual(['B', 'Y']);
+    // The run's barrier is a producer unit of this stage too, and it deferred nothing here (ALX-2108).
+    expect(outcomes.map(outcome => outcome.kind).sort()).toEqual(['B', 'Y', 'finalize-retirements']);
     for (const kind of ['X', 'A', 'Y', 'B']) {
       const [output] = await rows(kind);
       await expectOutputOperation(owner, kind, output?.assertions.find(assertion => assertion.property === 'text'));

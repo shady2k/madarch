@@ -6,7 +6,12 @@
  * (`fill-barrier-fixture.ts`).
  */
 import { expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { readConfirmedRoots, readProgress } from '../src/graph/fill-orchestration.js';
+import { closeTrace, openTrace, runInTrace } from '../src/obs/trace.js';
+import { readTraceSpans } from '../src/obs/trace-report.js';
 import { readRun, readUnit, readUnitGeneration } from '../src/graph/fill-state.js';
 import { admitUnits, driveRun, planRun, startRun, workOnce } from '../src/fill/orchestrator.js';
 import { FINALIZE_RETIREMENTS_UNIT, createPluginTurnStage, finalizeRetirementsScheduling, finalizeRetirementsScope, pluginTurnAuthority, type PluginTurnWiring } from '../src/fill/plugin-turns.js';
@@ -96,7 +101,12 @@ test('a root that ended un-successfully blocks the barrier, and the block names 
   }
 }, 30_000);
 
-test('a root that published a partial answer blocks the barrier, in its own run and through inheritance', async () => {
+test('a partial root that owes no deferred group does not block the barrier, and its run reaches its end', async () => {
+  // The owner's rule of 2026-11-15 (`test/db-schema-path.test.ts`): a turn that publishes what it could read and leaves
+  // places unread is `completed` with problems, and the kinds after it must still publish and the run still succeed. A
+  // partial answer confirms no deferred group (the host confirms a set only for a clean `complete`), so it leaves the
+  // barrier nothing to finish: the barrier runs, and only a root that FAILED — or one that left confirmed work nothing
+  // may replay — stops finalization.
   const opened = await barrierWorld(seamsStage({ roots: ['a', 'b'], partial: ['b'] }));
   const { orchestrator } = opened;
   try {
@@ -107,23 +117,22 @@ test('a root that published a partial answer blocks the barrier, in its own run 
     const results = [(await workOnce(orchestrator, { worker: 'worker-1' })).result, (await workOnce(orchestrator, { worker: 'worker-1' })).result].sort();
     expect(results).toEqual(['published', 'published']);
     expect((await readUnit(orchestrator.database, 'seams/b'))?.state).toBe('published');
-    expect((await admitUnits(orchestrator, { runId: 'run-1' })).admitted).toEqual([]);
-    expect((await readUnit(orchestrator.database, BARRIER))?.state).toBe('blocked');
-    const blocked = (await readProgress(orchestrator.database, 'run-1')).filter((event) => event.kind === 'unit-blocked').at(-1);
-    expect(blocked?.summary).toBe('required root seams/b generation 1 completed as completed (partial) with 2 problems');
-    // The run takes its block, and the next one starts on the roots it left behind.
+    // The barrier is admitted over the partial root: it owes nothing, so finalization goes on.
+    expect((await admitUnits(orchestrator, { runId: 'run-1' })).admitted.map((unit) => unit.unitId)).toEqual([BARRIER]);
+    expect((await workOnce(orchestrator, { worker: 'worker-1' })).result).toBe('published');
+    expect((await readUnit(orchestrator.database, BARRIER))?.state).toBe('published');
+    expect((await readProgress(orchestrator.database, 'run-1')).filter((event) => event.kind === 'unit-blocked')).toEqual([]);
     await driveRun(orchestrator, { runId: 'run-1' });
-    // A later run inherits both roots, and the inherited alias renames the run, never the answer: the alias is
-    // `unchanged`, and the partial completion behind it still blocks the barrier the new run planned.
+    expect((await readRun(orchestrator.database, 'run-1'))?.state).toBe('succeeded');
+    // A later run inherits both roots: the inherited alias renames the run, never the answer, and the partial completion
+    // behind it owes the new run's barrier nothing either.
     expect((await startRun(orchestrator, { runId: 'run-2' })).ok).toBe(true);
     const planned = await planRun(orchestrator, { runId: 'run-2' });
     expect(planned.outcome).toBe('planned');
     if (planned.outcome !== 'planned') return;
     expect(planned.reused).toEqual(['seams/a', 'seams/b']);
     expect(planned.units.find((unit) => unit.unitId === BARRIER)?.generation).toBe(2);
-    expect((await admitUnits(orchestrator, { runId: 'run-2' })).admitted).toEqual([]);
-    const inherited = (await readProgress(orchestrator.database, 'run-2')).filter((event) => event.kind === 'unit-blocked').at(-1);
-    expect(inherited?.summary).toBe('required root seams/b generation 1 completed as completed (partial) with 2 problems');
+    expect((await admitUnits(orchestrator, { runId: 'run-2' })).admitted.map((unit) => unit.unitId)).toEqual([BARRIER]);
   } finally {
     await opened.close();
   }
@@ -156,3 +165,65 @@ test('the barrier is planned again in the next run while its roots are inherited
     await opened.close();
   }
 }, 30_000);
+
+test('a stage that uses no deferred finalization keeps its published generation across runs', async () => {
+  // ALX-2113: the settlement question belongs to stages whose plan holds a finalizing barrier (`finalizesDeferred`). A
+  // stage that uses no deferred finalization leaves no deferred group behind, so nothing of its publications ever awaits
+  // a barrier — and asking anyway would label every one of them unfinalized and replan work that did not move.
+  const opened = await barrierWorld(seamsStage({ roots: ['a', 'b'], barrier: false }));
+  const { orchestrator } = opened;
+  try {
+    expect((await startRun(orchestrator, { runId: 'run-1' })).ok).toBe(true);
+    const first = await planRun(orchestrator, { runId: 'run-1' });
+    if (first.outcome !== 'planned') throw new Error(`run-1 did not plan: ${JSON.stringify(first)}`);
+    expect((await driveRun(orchestrator, { runId: 'run-1' })).run.state).toBe('succeeded');
+    // The same run again over unchanged named inputs: every root is inherited, and this stage plans nothing at all.
+    expect((await startRun(orchestrator, { runId: 'run-2' })).ok).toBe(true);
+    const second = await planRun(orchestrator, { runId: 'run-2' });
+    if (second.outcome !== 'planned') throw new Error(`run-2 did not plan: ${JSON.stringify(second)}`);
+    expect(second.reused).toEqual(['seams/a', 'seams/b']);
+    expect(second.units).toEqual([]);
+  } finally {
+    await opened.close();
+  }
+}, 60_000);
+
+test('barrier admission with many partial roots settles every root in ONE read', async () => {
+  // ALX-2113's cost, named by the store itself: readiness asks what each root the barrier waits for still owes, and with
+  // U partial roots beside R clean ones a read per (partial, root) pair cost U×R of them under the write lock. The
+  // settlement is one batched read, so the trace holds exactly one.
+  const opened = await barrierWorld(seamsStage({ roots: ['a', 'b', 'c', 'd', 'e', 'f'], partial: ['a', 'b', 'c'] }));
+  const { orchestrator } = opened;
+  const store = mkdtempSync(join(tmpdir(), 'fill-barrier-admission-'));
+  try {
+    expect((await startRun(orchestrator, { runId: 'run-1' })).ok).toBe(true);
+    expect((await planRun(orchestrator, { runId: 'run-1' })).outcome).toBe('planned');
+    // The run admits within its slots: every pass is worked to its end, and the six roots publish in a handful of them.
+    // The pass that admits the barrier is the traced one, so the read the readiness makes is the only read measured.
+    const roots = ['a', 'b', 'c', 'd', 'e', 'f'];
+    for (;;) {
+      const pass = await admitUnits(orchestrator, { runId: 'run-1' });
+      for (const unit of pass.admitted) {
+        expect(unit.unitId).not.toBe(BARRIER);
+        expect((await workOnce(orchestrator, { worker: 'worker-1' })).result).toBe('published');
+      }
+      const published = await Promise.all(roots.map(async (root) => (await readUnit(orchestrator.database, `seams/${root}`))?.state));
+      if (published.every((state) => state === 'published')) break;
+    }
+    const trace = openTrace({ store, runId: 'barrier-admission' });
+    let traced: readonly string[] = [];
+    try {
+      traced = await runInTrace(trace, async () => (await admitUnits(orchestrator, { runId: 'run-1' })).admitted.map((unit) => unit.unitId));
+    } finally {
+      closeTrace(trace);
+    }
+    expect(traced).toEqual([BARRIER]);
+    const settlements = readTraceSpans(trace.file).filter((span) => span.name === 'graph.deferred.settlements');
+    // Three partial roots beside three clean ones: one settlement read answers all six, where the per-root walk made twelve.
+    expect(settlements).toHaveLength(1);
+    expect(settlements[0]!.attributes['madarch.deferred.targets']).toBe(6);
+  } finally {
+    rmSync(store, { recursive: true, force: true });
+    await opened.close();
+  }
+}, 60_000);

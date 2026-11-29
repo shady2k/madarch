@@ -134,11 +134,52 @@ test('a standing edge another source states is a dependency, and its own stated 
     const otherSource = await granting(owner, OTHER_SOURCE_UID);
     await publish(owner, otherSource, { edges: [{ kind: 'item-tag', from: itemRef('keep', 'main'), to: tagRef('host'), ...producer }] });
     const foreign = await check(owner, testSource, [tagRef('host')]);
-    expect(foreign).toEqual([{ subject: { kind: 'tag', key: { name: 'host' } }, role: 'edge', edge: 'item-tag', child: 'item-tag', reason: 'dependency' }]);
+    // The blocker names the subject whole and the OTHER end of the standing edge whole — kind, key and the key-edge
+    // chain behind it — so a finalizer's order can tell which group frees the subject without reading the graph again
+    // (ALX-2113). The `uid` is the recorded identity's own and no part of the identity itself.
+    expect(foreign).toHaveLength(1);
+    const held = foreign[0] as { readonly subject: unknown; readonly role: string; readonly edge: string; readonly child: string; readonly reason: string; readonly counterpart?: Record<string, unknown> };
+    expect({ subject: held.subject, role: held.role, edge: held.edge, child: held.child, reason: held.reason })
+      .toEqual({ subject: { kind: 'tag', key: { name: 'host' } }, role: 'edge', edge: 'item-tag', child: 'item-tag', reason: 'dependency' });
+    expect(held.counterpart).toMatchObject({ kind: 'item', key: { name: 'keep' }, keyEdges: { hub: { kind: 'hub', key: { name: 'main' } } } });
     // The tag now stands whole again once this source states no such edge of its own, so its own retraction of the
     // very same kind answers nothing: only another source's stream defers.
     const own = await check(owner, otherSource, [tagRef('host')]);
     expect(own).toEqual([]);
+  } finally {
+    await owner.close();
+  }
+}, 30_000);
+
+test('a shallow retirement another source\'s ordinary edge holds names the end whose group frees it', async () => {
+  // The exact Q -> P shape a rank of depth cannot order (ALX-2113): source A retires P, a tag; source B states an
+  // ordinary edge from its item Q to that tag, so P stands held while Q itself is held by a `restrict` child that a turn
+  // of B retires before the barrier. Both retirements stand at one depth — P is a root and Q is a root — so the order
+  // comes from the blocker's own record and from nothing else, and the group that retires Q is the one that frees P.
+  const owner = await createTestDatabaseOwner({ graphContract: contract });
+  try {
+    const testSource = await granting(owner, TEST_SOURCE_UID);
+    const otherSource = await granting(owner, OTHER_SOURCE_UID);
+    await publish(owner, testSource, { vertices: [{ ...hubRef('main'), ...producer }, { ...tagRef('host'), ...producer }] });
+    await publish(owner, otherSource, {
+      vertices: [{ ...itemRef('peer', 'main'), values: { text: 'one' }, ...producer }],
+      edges: [{ kind: 'item-tag', from: itemRef('peer', 'main'), to: tagRef('host'), ...producer }],
+    });
+    // A holds the tag alone and B holds the item alone: each group is a whole-vertex retirement of a root identity.
+    const holder = (await check(owner, testSource, [tagRef('host')]))[0] as { readonly counterpart?: { readonly key: { readonly name: string } } };
+    expect(holder.counterpart?.key.name).toBe('peer');
+    // The group that retires the item is B's own, and it is written by B: the tag's retirement is free afterwards, so
+    // replaying B's group before A's is what lets A's group apply at all.
+    await owner.transaction('write', async (tx) => {
+      bindWriteCapability(tx, otherSource);
+      await publishGraphDrafts(tx, contract, { vertices: [], removals: [{ ...itemRef('peer', 'main'), ...producer }] as never });
+    });
+    expect(await check(owner, testSource, [tagRef('host')])).toEqual([]);
+    await owner.transaction('write', async (tx) => {
+      bindWriteCapability(tx, testSource);
+      await publishGraphDrafts(tx, contract, { vertices: [], removals: [{ ...tagRef('host'), ...producer }] as never });
+    });
+    expect(await active(owner, 'tag', 'host')).toBe(false);
   } finally {
     await owner.close();
   }
@@ -245,7 +286,9 @@ test('a cascaded child whose restrict grandchild stands is named before the writ
     expect(ordered.get('g1') ?? []).toEqual([]);
     // Retiring the shelf while its book still stands is the same refusal the writer makes, named as a blocker.
     const parentFirst = await checkGroups(owner, testSource, [{ key: 'g1', removals: [shelfRef('s1', 'main'), hubRef('main')] }]);
-    expect(parentFirst.get('g1')).toEqual([{ subject: { kind: 'shelf', key: { name: 's1' } }, role: 'shelf', edge: 'book-shelf', child: 'book', reason: 'restrict' }]);
+    // The subject is the whole identity the group named, its key edge included: a child at the same scalar key under
+    // another parent is another identity, and the blocker says which one it holds (ALX-2113).
+    expect(parentFirst.get('g1')).toEqual([{ subject: { kind: 'shelf', key: { name: 's1' }, keyEdges: { hub: hubRef('main') } }, role: 'shelf', edge: 'book-shelf', child: 'book', reason: 'restrict' }]);
   } finally {
     await owner.close();
   }

@@ -12,6 +12,7 @@ import { scanMentions } from './mentions.js';
 import { canonicalAssertionValue } from './assertion-selection.js';
 import { byCodePoint } from '../model/order.js';
 import { GraphRefusal, fieldPath, validateFields } from './validation.js';
+import { referencesOf } from './plugin-turns.js';
 export type {EdgeDraft,EdgeRemovalDraft} from './contract.js';
 
 const WHERE=import.meta.path;
@@ -978,8 +979,11 @@ async function removeIndependentEntities(executor:SqlExecutor,contract:GraphCont
  * contract's declarations and the graph, before anything is written.
  */
 export interface RetirementBlocker {
-  /** The subject the group asked to retire: its kind and the key values it named. */
-  readonly subject: { readonly kind: string; readonly key: Readonly<Record<string, KeyValueDraft>> };
+  /**
+   * The subject the group asked to retire: its kind, the key values it named and the parents its key carries — the
+   * whole identity, so two files that share a `path` under different parents are never read as one (ALX-2113).
+   */
+  readonly subject: { readonly kind: string; readonly key: Readonly<Record<string, KeyValueDraft>>; readonly keyEdges?: Readonly<Record<string, EntityRefDraft>> };
   /** The declared child role that still has a child, or `edge` for an active edge another source states. */
   readonly role: string;
   /** The edge kind that stands between the subject and what still holds it. */
@@ -987,6 +991,12 @@ export interface RetirementBlocker {
   /** The kind of the child the role still holds. */
   readonly child: string;
   readonly reason: 'restrict' | 'dependency';
+  /**
+   * For a `dependency` blocker only: the OTHER end of the standing edge, by its whole identity. A group that retires
+   * this end, or the edge itself, is what frees the subject — the one relationship a finalizer's order needs, recorded
+   * where the writer already knew it (ALX-2113), so no reader re-derives it from the graph.
+   */
+  readonly counterpart?: EntityRefDraft;
 }
 
 /** One retirement a group asks for, as the group names it: a kind, a key and the parents its key carries. */
@@ -1095,6 +1105,26 @@ export async function blockedRetirementsByGroup(executor:SqlExecutor,declared:Gr
   const covered=new Set(roles.map(({role})=>role.edge));
   const byGroup=new Map<string,{id:string;uid:string;kind:string;draft:RetirableRef}[]>();
   for(const one of found){const held=byGroup.get(one.group)??[];held.push(one);byGroup.set(one.group,held);}
+  // The counterpart of every standing edge a `dependency` blocker will name, by its whole identity, in ONE read per
+  // involved kind: two files that share a `path` under different parents answer their own, and the reader that orders a
+  // finalizer's groups never has to look at the graph again (ALX-2113). A subject that names no standing edge other
+  // than its own never reaches this read.
+  const counterpartOf=new Map<string,EntityRefDraft>();
+  const counterpartIds:string[]=[];
+  for(const held of byGroup.values())for(const one of held)for(const edge of incident){
+   if(edge.fromId!==one.id&&edge.toId!==one.id)continue;
+   if(covered.has(edge.kind)||!foreignEdges.has(edge.id))continue;
+   counterpartIds.push(String(edge.fromId===one.id?edge.toId:edge.fromId));
+  }
+  if(counterpartIds.length>0){
+   const kinds=(await executor.query<{id:string;kind:string}>('SELECT n.id::text AS id,k.name AS kind FROM node n JOIN entity k ON k.id=n.entity_id WHERE n.id=ANY($1::bigint[])',[[...new Set(counterpartIds)]])).rows;
+   const byKind=new Map<string,number[]>();
+   for(const row of kinds){const id=Number(row.id);const held=byKind.get(row.kind)??[];held.push(id);byKind.set(row.kind,held);}
+   for(const [kind,ids] of byKind){
+    const references=await referencesOf(executor,contract,kind,ids);
+    for(const [id,reference] of references)counterpartOf.set(String(id),reference);
+   }
+  }
   for(const group of groups){
    const held=byGroup.get(group.key);
    if(held===undefined)continue;
@@ -1103,7 +1133,7 @@ export async function blockedRetirementsByGroup(executor:SqlExecutor,declared:Gr
    // cascade child retires with its parent, so its own `restrict` children hold the group that retired it.
    const retired=new Set<string>();
    for(const one of held){
-    const subject={kind:one.kind,key:one.draft.key};
+    const subject={kind:one.kind,key:one.draft.key,...(one.draft.keyEdges===undefined?{}:{keyEdges:one.draft.keyEdges})};
     const retire=(id:string):void=>{
      if(retired.has(id))return;
      retired.add(id);
@@ -1122,7 +1152,8 @@ export async function blockedRetirementsByGroup(executor:SqlExecutor,declared:Gr
    for(const one of held)for(const edge of incident){
     if(edge.fromId!==one.id&&edge.toId!==one.id)continue;
     if(covered.has(edge.kind)||!foreignEdges.has(edge.id))continue;
-    blockers.push({subject:{kind:one.kind,key:one.draft.key},role:'edge',edge:edge.kind,child:edge.kind,reason:'dependency'});
+    const counterpart=counterpartOf.get(String(edge.fromId===one.id?edge.toId:edge.fromId));
+    blockers.push({subject:{kind:one.kind,key:one.draft.key,...(one.draft.keyEdges===undefined?{}:{keyEdges:one.draft.keyEdges})},role:'edge',edge:edge.kind,child:edge.kind,reason:'dependency',...(counterpart===undefined?{}:{counterpart})});
    }
    if(blockers.length>0)answers.set(group.key,[...new Map(blockers.map(blocker=>[canonicalJson(blocker),blocker])).entries()].sort(([left],[right])=>byCodePoint(left,right)).map(([,blocker])=>blocker));
   }

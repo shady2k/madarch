@@ -226,7 +226,9 @@ async extract(unit,context){await new Promise(resolve=>setTimeout(resolve,2000))
     const links=(await tx.query<{operation:string;unit:string}>(`SELECT o.uid::text AS operation,u.uid::text AS unit FROM edge ou JOIN entity ouk ON ouk.id=ou.entity_id JOIN node o ON o.id=ou.from_node JOIN node u ON u.id=ou.to_node JOIN edge ur ON ur.from_node=u.id JOIN entity urk ON urk.id=ur.entity_id JOIN node r ON r.id=ur.to_node WHERE ouk.name='system.operation-unit' AND urk.name='system.unit-run' AND r.uid=$1::uuid`,[run.uid])).rows;
     const summaries=units.filter(unit=>String(unit.values['unit_name']).includes('git:code.commit#')&&links.some(link=>link.unit===unit.uid)).map(unit=>{
      const own=operations.filter(operation=>links.some(link=>link.unit===unit.uid&&link.operation===operation.uid));
-     const applies=own.filter(operation=>{const request=JSON.parse(String(operation.values['canonical_request'])).request as Record<string,unknown>;return ['vertices','edges','removals','edgeRemovals'].some(field=>Array.isArray(request[field]));});
+     const applies=own.filter(operation=>{const request=JSON.parse(String(operation.values['canonical_request'])).request as Record<string,unknown>;// A receipt that carried facts: the immediate variant names them flat, and the run's final one (the barrier's,
+      // ALX-2108) hands the writer atomic groups instead.
+      return ['vertices','edges','removals','edgeRemovals'].some(field=>Array.isArray(request[field]))||Array.isArray((request as {groups?:unknown}).groups);});
      return {unit:unit.values['unit_name'],committed:unit.values['committed_operations'],operations:own.length,applies:applies.length,keys:own.map(operation=>operation.values['key']),outcome:unit.values['outcome'],requests:applies.map(operation=>{const request=JSON.parse(String(operation.values['canonical_request'])).request;return {vertices:request.vertices?.map((vertex:{kind:string;key:unknown})=>({kind:vertex.kind,key:vertex.key})),edges:request.edges?.length,removals:request.removals?.length};})};
     });
     console.info(JSON.stringify({helper:name,runId,operationSummary:summaries}));

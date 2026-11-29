@@ -12,9 +12,10 @@ import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { graphFiles } from '../src/graph/plugin-turns.js';
+import { answerPluginGraphQuery, pluginGraphAnswerer, recordedRepositoryOf } from '../src/fill/plugin-turns.js';
 import { closeTrace, openTrace, runInTrace } from '../src/obs/trace.js';
 import { readTraceSpans } from '../src/obs/trace-report.js';
-import { bindTestWriteCapability } from './write-capability-fixture.js';
+import { bindTestWriteCapability, TEST_SOURCE_UID } from './write-capability-fixture.js';
 import { createTestDatabaseOwner } from './test-database.js';
 import type { GraphContract } from '../src/graph/contract.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
@@ -93,6 +94,12 @@ async function deleteRepositoryNode(owner: DatabaseOwner, name: string): Promise
     await tx.query('DELETE FROM node WHERE id=$1::bigint', [found.rows[0]!.id]);
   });
 }
+
+/** One row as `repository/path`: the identity a listing answers, in words. */
+const canonicalRow = (row: unknown): string => {
+  const held = row as { readonly key: { readonly path: string }; readonly keyEdges: { readonly repository: { readonly key: { readonly name: string } } } };
+  return `${held.keyEdges.repository.key.name}/${held.key.path}`;
+};
 
 /** Count the whole listing and the SQL it runs within reference resolution, including nested graph reads. */
 async function measureListing(owner: DatabaseOwner, contract: GraphContract) {
@@ -216,6 +223,42 @@ test('file listing skips a file without membership whose key edge parent is gone
     expect(await graphFiles(owner, contract)).toEqual([
       { repository: 'orphan-live', path: 'normal.ts', keyEdges: { repository: { kind: 'fixture.repository', key: { name: 'orphan-live' } } } },
     ]);
+  } finally { await owner.close(); }
+}, 60_000);
+
+test('the run\'s code pins decide which files a plugin reads, through the plugin RPC', async () => {
+  // A file's identity is its whole key-edge chain, so `src/main.ts` under two repositories is two files (ALX-2113). The
+  // listing answers only the repositories the run pins: a renamed or unlinked repository is no input of this run's turns,
+  // while the producer's `ownFacts` still keeps its facts in the producer's own scope.
+  const { owner, contract, publish } = await fixture();
+  try {
+    await publish({ vertices: [
+      repositoryDraft('repo-old'), repositoryDraft('repo-new'),
+      file('src/main.ts', 'repo-old'), file('src/main.ts', 'repo-new'), file('only-old.ts', 'repo-old'),
+    ], removals: [] });
+    await publish({ vertices: [], removals: [], edges: [
+      membership('src/main.ts', 'repo-old'), membership('src/main.ts', 'repo-new'), membership('only-old.ts', 'repo-old'),
+    ] });
+    const manifest = manifestOf();
+    const answerer = (pinnedRepositories?: readonly string[]) => pluginGraphAnswerer({
+      owner, contract, manifest, sourceUid: TEST_SOURCE_UID, ...(pinnedRepositories === undefined ? {} : { pinnedRepositories }),
+    });
+    const asked = async (pinned: readonly string[] | undefined): Promise<unknown> =>
+      (await answerPluginGraphQuery(answerer(pinned), JSON.stringify({ read: 'plugin', method: 'files', args: ['**'] })))[0];
+    // The pinned run reads the file of its own repository alone, and never the same path under the old one.
+    expect(await asked(['repo-new'])).toEqual([
+      { kind: 'code.file', key: { path: 'src/main.ts' }, keyEdges: { repository: { kind: 'fixture.repository', key: { name: 'repo-new' } } } },
+    ]);
+    // An unpinned read lists every active file: a conformance probe and a stage fixture ask it that way.
+    expect((await asked(undefined) as readonly unknown[]).map((row) => canonicalRow(row))).toEqual([
+      'repo-new/src/main.ts', 'repo-old/only-old.ts', 'repo-old/src/main.ts',
+    ].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0)));
+    // The recorded-snapshot branch applies the same membership rule to the row's OWN recorded key edges, never to a second
+    // read of the graph: the snapshot keeps the identity and time it recorded, and the pin set still decides.
+    const recorded = (name: string) => ({ repository: { kind: 'fixture.repository', key: { name } } });
+    expect(recordedRepositoryOf(manifest, recorded('repo-new'))).toBe('repo-new');
+    expect(recordedRepositoryOf(manifest, recorded('repo-old'))).toBe('repo-old');
+    expect(new Set(['repo-new']).has(recordedRepositoryOf(manifest, recorded('repo-old')) ?? '')).toBe(false);
   } finally { await owner.close(); }
 }, 60_000);
 

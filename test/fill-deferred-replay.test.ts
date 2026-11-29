@@ -20,7 +20,7 @@ import { bindWriteCapability, publishGraphDrafts } from '../src/graph/write.js';
 import { bindTestWriteCapability } from './write-capability-fixture.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
 import { readUnit } from '../src/graph/fill-state.js';
-import { readOpenDeferredIn } from '../src/graph/fill-orchestration.js';
+import { deferredSettlementKey, readDeferredSettlementsIn, readOpenDeferredIn } from '../src/graph/fill-orchestration.js';
 import { readKindAssertions } from '../src/graph/records.js';
 import { recordedOperationDrafts } from '../src/graph/graph-writes.js';
 import type { UnitPlanRecord } from '../src/graph/fill-orchestration.js';
@@ -397,9 +397,17 @@ test('accepts a published leaf of a sealed nested split, and refuses an unsealed
     await publishUnit(nested, parent.uid);
     // The reader's own answer names the SEALED LEAF in the stage's vocabulary, and the replay seam takes it directly.
     const open = await openDeferred(nested, { runId: RUN, unitId: `${BARRIER_UNIT}`, generation: 1, roots: [{ unitId: `plugin-turns/${ROOT}`, generation: 1 }] });
-    expect(open).toEqual([{ unitId: LEAF, generation: 1, operationKey: 'batch', groupKey: 'g1' }]);
+    expect(open).toEqual([{ unitId: LEAF, generation: 1, operationKey: 'batch', groupKey: 'g1', }]);
+    // Readiness asks the SAME walk what the root still owes (ALX-2113): a group a leaf a join sealed confirmed is part of
+    // that root's settlement, so a partial sibling root is never admitted over it, and the execution walk finds it too.
+    const settled = (await nested.owner.transaction('snapshot', async (tx) => await readDeferredSettlementsIn(tx, [{ unitId: `plugin-turns/${ROOT}`, generation: 1 }])))!;
+    expect(settled.get(deferredSettlementKey(`plugin-turns/${ROOT}`, 1))?.open).toEqual([{ operationKey: 'batch', groupKey: 'g1' }]);
     const applied = await replay(nested, { ...REF, unitId: open[0]!.unitId, generation: open[0]!.generation }, { producers: { [LEAF]: PRODUCER } });
     expect(applied.status).toBe('applied');
+    // The replay closed the leaf's group for the root as well: both reads answer no open work once it stands.
+    expect(await openDeferred(nested, { runId: RUN, unitId: BARRIER_UNIT, generation: 1, roots: [{ unitId: `plugin-turns/${ROOT}`, generation: 1 }] })).toEqual([]);
+    const closed = (await nested.owner.transaction('snapshot', async (tx) => await readDeferredSettlementsIn(tx, [{ unitId: `plugin-turns/${ROOT}`, generation: 1 }])))!;
+    expect(closed.get(deferredSettlementKey(`plugin-turns/${ROOT}`, 1))?.open).toEqual([]);
   } finally {
     await nested.close();
   }
@@ -514,8 +522,8 @@ test('the open deferred reader answers confirmed, not-yet-replayed groups in cod
     await publishUnit(opened, opened.originalUid);
     const options = { runId: RUN, unitId: BARRIER_UNIT, generation: 1, roots: [{ unitId: `plugin-turns/${ROOT}`, generation: 1 }] };
     expect(await openDeferred(opened, options)).toEqual([
-      { unitId: ROOT, generation: 1, operationKey: 'batch', groupKey: 'g1' },
-      { unitId: ROOT, generation: 1, operationKey: 'batch', groupKey: 'g2' },
+      { unitId: ROOT, generation: 1, operationKey: 'batch', groupKey: 'g1', },
+      { unitId: ROOT, generation: 1, operationKey: 'batch', groupKey: 'g2', },
     ]);
     // The reader's own answer is what a production barrier hands the replay seam, unchanged: a root's reference is
     // already in the stage's vocabulary, so the group resolves and applies (ALX-2107).
@@ -523,7 +531,7 @@ test('the open deferred reader answers confirmed, not-yet-replayed groups in cod
     expect((await replay(opened, { unitId: first.unitId, generation: first.generation, operationKey: first.operationKey, groupKey: first.groupKey })).status).toBe('applied');
     // The replay closes the group it wrote: it is no longer open, and its sibling still waits.
     expect(await openDeferred(opened, options)).toEqual([
-      { unitId: ROOT, generation: 1, operationKey: 'batch', groupKey: 'g2' },
+      { unitId: ROOT, generation: 1, operationKey: 'batch', groupKey: 'g2', },
     ]);
     // A generation a barrier does not cover — one the plan did not name — is no open work of this barrier.
     const elsewhere = await world({ run: 'other' });
@@ -640,9 +648,23 @@ test('a many-rooted barrier reads its open groups in one lookup and one receipt 
     };
     const few = await measure(roots.slice(0, 1));
     const many = await measure(roots);
-    expect(many.answer).toEqual([{ unitId: ROOT, generation: 1, operationKey: 'batch', groupKey: 'g1' }]);
+    expect(many.answer).toEqual([{ unitId: ROOT, generation: 1, operationKey: 'batch', groupKey: 'g1', }]);
     // Forty-one roots cost what one root costs: the reader's reads are fixed, never one or two per root.
     expect(many.statements - few.statements).toBeLessThanOrEqual(2);
+    // Readiness asks the same store what every root still OWES, and that read is batched the same way: forty-one roots
+    // cost what one costs, where a settlement read per root cost U×R under the write lock (ALX-2113).
+    const settle = async (measured: readonly { readonly unitId: string; readonly generation: number }[]): Promise<{ readonly statements: number }> => {
+      let statements = 0;
+      await opened.owner.transaction('snapshot', async (tx) => {
+        const query = tx.query.bind(tx);
+        tx.query = (async (sql: string, values?: readonly unknown[]) => { statements += 1; return await query(sql, values); }) as typeof tx.query;
+        try { await readDeferredSettlementsIn(tx, measured); } finally { tx.query = query; }
+      });
+      return { statements };
+    };
+    const fewSettled = await settle(roots.slice(0, 1));
+    const manySettled = await settle(roots);
+    expect(manySettled.statements - fewSettled.statements).toBeLessThanOrEqual(2);
   } finally {
     await opened.close();
   }

@@ -27,9 +27,17 @@ import { bundledClosureHashes } from './bundled.js';
  * item 3, describes.
  */
 export const SUPERSEDED_CLOSURE_HASHES: readonly string[] = [
-  // The disk plugin 1.0.0 before ALX-1937 dropped its `product.uses-repository` exception, as this build hashes that
-  // exact folder (`test/plugin-release-upgrade.test.ts` rebuilds it from the folder this release carries).
-  '6df6a60f4cc960c81845b5b7685b5dceb232b0bd927002fa413d9267c42a814b',
+  // The disk plugin 1.0.0 before ALX-1937 dropped its `product.uses-repository` exception, as THIS build hashes that exact
+  // folder (`test/plugin-release-upgrade.test.ts` rebuilds it from the folder this release carries).
+  //
+  // The SDK's own files are part of every closure, so a release that changes `src/plugin-sdk.ts` (ALX-2108, PR C) moves
+  // the hash every folder hashes to — this entry included. The consequence is stated, never papered over: a product whose
+  // `plugins.lock` was written by the previous build still records the PREVIOUS build's hash, and `lockedClosureOf`
+  // refuses that lock as `closure-lock` because the runtime closure changed. Refreshing the lock to a closure this release
+  // trusts is the supported upgrade, and this entry is the one that makes the refresh run without a person's approval:
+  // it is the hash of the superseded folder bytes beside the SDK this build hands every plugin, which is exactly what the
+  // product's unchanged folder hashes to now (test/plugin-release-upgrade.test.ts).
+  'e8cfc32bdef0b73a68ad4c179622a0ef94626b1c4854b5f69da8125643dcf43c',
 ];
 
 /** Every closure this release trusts: its own, and the closures of the release it supersedes. */

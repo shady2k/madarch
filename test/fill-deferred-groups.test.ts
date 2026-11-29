@@ -131,7 +131,9 @@ await definePlugin({ name: '${PLUGIN}', version: '1.0.0', graph: true, graphRead
     owner,
     snapshots: { pins: async () => [] },
     contract: storeContract,
-    finalReconciliation: true,
+    // The host's own signal: a run whose plan holds the finalizing barrier. A case that asks what an immediate pass
+    // does turns it off, and the SDK then never asks for `reconciliation: 'final'` (ALX-2108).
+    finalReconciliation: options.final !== false,
     releaseHashes: [closure.hash],
     unconfined: true,
     manifest: { file: join(folder, 'kinds.yaml'), kinds: new Map([
@@ -215,7 +217,7 @@ test('one final batch applies the safe group and defers the group a restrict chi
     expect(batch.groups.map(group => group.status)).toEqual(['deferred', 'applied']);
     const deferred = batch.groups.find(group => group.status === 'deferred')!;
     expect(deferred.key).toBe(outcome.deferred![0]!.groupKey);
-    expect(deferred.blockers).toEqual([{ subject: { kind: 'item', key: { name: 'anchored' } }, role: 'item', edge: 'leaf-item', child: 'leaf', reason: 'restrict' }]);
+    expect(deferred.blockers).toEqual([{ subject: { kind: 'item', key: { name: 'anchored' }, keyEdges: { hub: hubRef('main') } }, role: 'item', edge: 'leaf-item', child: 'leaf', reason: 'restrict' }]);
     const applied = batch.groups.find(group => group.status === 'applied')!;
     expect(applied.written).toBeGreaterThan(0);
 
@@ -311,6 +313,38 @@ test('an identical resubmission answers the standing receipt, never an empty ans
     // The thought-through consequence: the held item was never retired and its leaf still holds it.
     expect(await active(opened.owner, 'item', { name: 'anchored' })).toBe(true);
     expect(await active(opened.owner, 'leaf', { name: 'child' })).toBe(true);
+  } finally {
+    await opened.close();
+  }
+}, 60_000);
+
+test('a fresh attempt that meets a committed all-deferred receipt confirms the groups the receipt holds', async () => {
+  // The first attempt commits its batch and dies before its completion: the receipt stands and the unit is not
+  // published. A second attempt of the same generation sends the identical request, the host answers the standing
+  // receipt without running the callback, and the attempt must read THAT answer as its own confirmation — otherwise the
+  // clean answer's deferred reference is refused as unverified and the group the graph already holds is never finished
+  // (ALX-2113).
+  const opened = await world({ vertices: [], edges: [], end: { state: 'complete' } });
+  try {
+    await seed(opened, { vertices: [
+      { ...hubRef('main'), ...producer },
+      { ...itemRef('anchored', 'main'), values: { text: 'one' }, ...producer },
+      { ...leafRef('child', 'anchored'), ...producer },
+    ] });
+    // The first attempt: the batch is deferred whole, nothing of it is written, and the attempt never completes.
+    await runPluginTurn(opened.wiring, UNIT, () => undefined);
+    const batch = await finalBatch(opened.owner, opened.unitUid);
+    expect(batch.groups.map((group) => group.status)).toEqual(['deferred']);
+    // The second attempt's own command is answered by the standing receipt, and its completion confirms exactly what
+    // that receipt recorded deferred: one attempt, one confirmed set, and the group the barrier will replay.
+    const outcome = await turn(opened);
+    expect(outcome.deferred).toEqual([{ operationKey: batch.key, groupKey: batch.groups[0]!.key }]);
+    const unit = (await opened.owner.transaction('snapshot', async (tx) => await readKindAssertions(tx, 'vertex', 'system.unit', ['confirmed_deferred'], { subjectUids: [opened.unitUid] })))[0]!;
+    expect(JSON.parse(String(unit.values['confirmed_deferred']))).toEqual([{ operationKey: batch.key, groupKey: batch.groups[0]!.key }]);
+    const receipts = await finalBatch(opened.owner, opened.unitUid);
+    expect(receipts.key).toBe(batch.key);
+    // The deferred retirement was never made: its leaf still holds the item.
+    expect(await active(opened.owner, 'item', { name: 'anchored' })).toBe(true);
   } finally {
     await opened.close();
   }
