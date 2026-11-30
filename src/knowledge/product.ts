@@ -1397,20 +1397,13 @@ export class KnowledgeProduct {
     // Plugins-only is the person's explicit choice: it runs the deterministic producers and leaves the agent's fields
     // unfilled. A press that names no agent and no plugins-only choice is the agent plan's to refuse or accept.
     const pluginsOnly = options.pluginsOnly === true || options.targets?.pluginsOnly === true;
-    // The cap this run spends under, when it runs an agent: the press's own, or the product's default (madarch-64o5.90).
-    let tokenCap: number | undefined;
-    // The optional pause the pressed run takes: off unless the product's own setting names a spend (owner's decision,
-    // 2026-11-30). It is written on the run's record, so a resumed run keeps the same bound.
-    let pauseAfterTokens: number | null = null;
+    // An explicit hard cap belongs to this press. The product's soft pause is recorded separately for agent runs.
+    const tokenCap = options.tokenCap;
+    let pauseAfterTokens: number | null;
     try {
-      if (options.tokenCap !== undefined && (!Number.isInteger(options.tokenCap) || options.tokenCap < 1)) throw new Error(`${read.manifest.file}:1: token cap must be a positive integer`);
-      const wantedAgent = options.agent === undefined ? this.chosenAgent()?.id ?? null : options.agent;
-      // A press names no cap by default (owner's decision, 2026-11-30): the run works until it has an answer, and the
-      // optional pause after a token count is a setting of its own. A cap named for this run — the CLI's smoke
-      // `--token-cap`, or an API caller's — is the run's own and is written nowhere else.
-      tokenCap = pluginsOnly || wantedAgent === null || options.agent === null ? options.tokenCap : options.tokenCap;
-      pauseAfterTokens = pluginsOnly ? null : this.pauseAfterTokens();
+      if (tokenCap !== undefined && (!Number.isInteger(tokenCap) || tokenCap < 1)) throw new Error(`${read.manifest.file}:1: token cap must be a positive integer`);
       const selectedAgent = pluginsOnly ? undefined : options.agent === undefined ? configuredPluginAgent(this.storeFolder(), this.env) : options.agent === null ? undefined : pluginAgentOptions(options.agent, this.env, join(this.storeFolder(), 'agent-runs'), preferences);
+      pauseAfterTokens = selectedAgent === undefined ? null : this.pauseAfterTokens();
       const plan = planManifestFill(read.manifest, product.folder, options.targets?.kinds, selectedAgent !== undefined, options.targets?.requested, pluginsOnly);
       const files = workingTreeFiles(product.folder);
       assertPluginTurnsEnabled(plan.order, files.has(WORKFLOWS_FILE) ? firstFillStagesOfFiles(files, product.folder) : engineFirstFillStages(), fillStageConfigurationFrom(files, product.folder));
