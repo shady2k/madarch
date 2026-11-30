@@ -51,13 +51,13 @@ async function waitFor<T>(check: () => T | undefined, what: string, bound = 10_0
 }
 
 /** A connection to the fake agent in one of its scenarios, with its recording file. */
-async function connect(scenario: string, options: { timeoutMs?: number; env?: Record<string, string> } = {}): Promise<{ connection: AcpConnection; record: string; pid: string; messages: () => { method?: string; params?: Record<string, unknown>; argv?: string[] }[] }> {
+async function connect(scenario: string, options: { timeoutMs?: number; env?: Record<string, string>; args?: readonly string[] } = {}): Promise<{ connection: AcpConnection; record: string; pid: string; messages: () => { method?: string; params?: Record<string, unknown>; argv?: string[] }[] }> {
   const folder = scratchFolder();
   const record = join(folder, 'record.jsonl');
   const pid = join(folder, 'pid');
   writeFileSync(record, '');
   const connection = await connectAcpAgent(
-    { id: 'fake', command: process.execPath, args: [FAKE_AGENT, '--scenario', scenario, '--record', record, '--pid-file', pid] },
+    { id: 'fake', command: process.execPath, args: [FAKE_AGENT, '--scenario', scenario, '--record', record, '--pid-file', pid, ...(options.args ?? [])] },
     { cwd: process.cwd(), ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }), ...(options.env === undefined ? {} : { env: options.env }) },
   );
   connections.push(connection);
@@ -269,6 +269,62 @@ describe('a prompt turn streams its updates and its usage', () => {
     await session.cancel();
     expect((await first).stopReason).toBe('cancelled');
     expect(session.running()).toBe(false);
+  });
+});
+
+describe('the session\'s model is one snapshot of three answers', () => {
+  test('the current option is the agent\'s answer, and a caller\'s request is kept beside it, never in it', async () => {
+    const { connection } = await connect('default', { args: ['--models'] });
+    await connection.initialize();
+    const session = await connection.newSession({ cwd: process.cwd() });
+    expect(session.modelState()).toEqual({ requested: null, confirmed: 'sonnet', reported: null, effective: 'sonnet' });
+    expect(session.model).toBe('sonnet');
+
+    await session.setConfigOption('model', 'opus');
+    // The agent answered the change: the option it states now is the model the turn runs as, and the request is recorded
+    // separately, so a spend is never signed with a value the agent did not confirm.
+    expect(session.modelState()).toEqual({ requested: 'opus', confirmed: 'opus', reported: null, effective: 'opus' });
+  });
+
+  test('the earlier models form answers when the current options are unavailable, and only then', async () => {
+    const legacy = await connect('default', { args: ['--models', 'legacy'] });
+    await legacy.connection.initialize();
+    const legacySession = await legacy.connection.newSession({ cwd: process.cwd() });
+    expect(legacySession.modelState()).toEqual({ requested: null, confirmed: 'sonnet', reported: 'sonnet', effective: 'sonnet' });
+
+    // Both forms at once, naming different models: the current option wins, and the earlier form is never what a spend is
+    // signed with. This is the defect the snapshot closes — the earlier form was preferred over the agent's own options.
+    const both = await connect('default', { args: ['--models', 'both'] });
+    await both.connection.initialize();
+    const bothSession = await both.connection.newSession({ cwd: process.cwd() });
+    expect(bothSession.modelState()).toEqual({ requested: null, confirmed: 'sonnet', reported: 'legacy-model', effective: 'sonnet' });
+  });
+
+  test('a config change the agent announces mid-turn moves the confirmed model, and the request stands apart', async () => {
+    const folder = scratchFolder();
+    const script = join(folder, 'script.json');
+    writeFileSync(script, JSON.stringify({
+      steps: [
+        { config: [
+          { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'opus', options: [{ value: 'sonnet', name: 'Sonnet 4.6' }, { value: 'opus', name: 'Opus 4.7' }] },
+        ] },
+        { answer: { done: true } },
+      ],
+    }));
+    const { connection } = await connect('script', { args: ['--models', '--script', script] });
+    await connection.initialize();
+    const session = await connection.newSession({ cwd: process.cwd() });
+    expect(session.model).toBe('sonnet');
+    await session.prompt('change the model');
+    expect(session.modelState()).toEqual({ requested: null, confirmed: 'opus', reported: null, effective: 'opus' });
+  });
+
+  test('a session whose agent names one model in the earlier form answers it as both answers, and no request', async () => {
+    const { connection } = await connect('default');
+    await connection.initialize();
+    const session = await connection.newSession({ cwd: process.cwd() });
+    expect(session.modelState()).toEqual({ requested: null, confirmed: 'fake-model-1', reported: 'fake-model-1', effective: 'fake-model-1' });
+    expect(session.model).toBe('fake-model-1');
   });
 });
 

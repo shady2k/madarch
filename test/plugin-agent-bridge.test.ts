@@ -33,6 +33,7 @@ function setup(turn: (options: ConnectAcpOptions, signal?: AbortSignal) => Promi
       expect(options.exactEnv).toBeUndefined();
       const session: AcpSession = {
         sessionId: 'session', model: 'fake-model', configOptions: [], models: null, modes: null,
+        modelState: () => ({ requested: null, confirmed: 'fake-model', reported: 'fake-model', effective: 'fake-model' }),
         setConfigOption: async () => { throw new Error('No fixture config options'); },
         setModel: async () => { throw new Error('No fixture models'); },
         cancel: async () => undefined, running: () => false,
