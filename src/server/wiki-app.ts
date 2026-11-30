@@ -33,6 +33,10 @@ const eventBytes = new TextEncoder();
  */
 export interface OutsideChanges {
   revision(): string;
+  /** The revisions each scope stands at (ALX-2181), so an opening notice answers what a reconnecting reader holds. */
+  revisions?(): Readonly<Record<'catalogue' | 'fact' | 'run', string>>;
+  /** Starts the store's wake for the pages that are open; a stream opens no connection of its own. */
+  watch?(): void | Promise<void>;
   subscribe(listener: (notice: ChangeNotice) => void): () => void;
 }
 
@@ -48,16 +52,25 @@ function streamingEvents(changes: OutsideChanges, request: Request): Handled {
       const ask = (notice?: ChangeNotice): void => {
         if (ended) return;
         const revision = notice?.revision ?? changes.revision();
-        if (revision === lastRevision && notice?.kinds === undefined && notice?.structure !== true) return;
+        if (revision === lastRevision && notice?.kinds === undefined && notice?.structure !== true
+          && notice?.catalogue === undefined && notice?.fact === undefined && notice?.run === undefined) return;
         lastRevision = revision;
+        const scopes: Partial<Record<'catalogue' | 'fact' | 'run', string>> = notice === undefined ? (changes.revisions?.() ?? {}) : notice;
         const data = {
           revision,
           ...(notice?.kinds === undefined ? {} : { kinds: notice.kinds }),
           ...(notice?.facts === undefined ? {} : { facts: notice.facts }),
           ...(notice?.structure === true ? { structure: true } : {}),
+          ...(scopes.catalogue === undefined ? {} : { catalogue: scopes.catalogue }),
+          ...(scopes.fact === undefined ? {} : { fact: scopes.fact }),
+          ...(scopes.run === undefined ? {} : { run: scopes.run }),
         };
         write(`event: change\ndata: ${JSON.stringify(data)}\n\n`);
       };
+      // The pages that are open ask the store to wake them (ALX-2181); the stream itself opens no database connection.
+      // The opening notice waits for that ask: a `LISTEN` set now compares the store with the revisions the server holds
+      // first, so a stream that opens on a store which moved unannounced speaks after that comparison, never before it.
+      const watching = Promise.resolve(changes.watch?.()).catch(() => undefined);
       const off = changes.subscribe(ask);
       const keepAlive = setInterval(() => write(': ping\n\n'), 30_000);
       close = (): void => {
@@ -69,7 +82,7 @@ function streamingEvents(changes: OutsideChanges, request: Request): Handled {
         if (!cancelled) into.close();
       };
       write('retry: 3000\n\n');
-      ask();
+      void watching.then(() => { if (!ended) ask(); });
       request.signal.addEventListener('abort', close);
       if (request.signal.aborted) close();
     },

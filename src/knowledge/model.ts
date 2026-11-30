@@ -279,11 +279,19 @@ export interface StatusKind {
 
 /**
  * One notice the wiki's change stream carries (madarch-64o5.91): the graph's revision, the kinds a unit publication
- * changed with the facts it wrote, or the product's structure (its manifest and templates) moving.
+ * changed with the facts it wrote, or the product's structure (its manifest and templates) moving. Since ALX-2181 a
+ * notice also names the scopes a committed change moved, each with that scope's revision: a page reads only what the
+ * scope it shows moved, and the revisions let a reader that reconnected compare what it holds with what the store is.
  */
 export interface ChangeNotice {
   readonly revision: string;
   readonly kinds?: readonly string[];
   readonly facts?: number;
   readonly structure?: boolean;
+  /** The published catalogue's revision: the schema, the navigation and the page templates are its. */
+  readonly catalogue?: string;
+  /** The product facts' revision: the kinds the products own, and the pages read from them. */
+  readonly fact?: string;
+  /** The fill's runs' revision: the run page, the frame's indicator and the sidebar's pending counts. */
+  readonly run?: string;
 }

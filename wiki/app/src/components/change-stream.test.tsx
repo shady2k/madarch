@@ -10,7 +10,7 @@ GlobalRegistrator.register({ url: 'http://localhost/' });
 const { act, createElement, useEffect } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { useChangeStream, useCommandRead } = await import('./command.js');
-const { reportOffline, reportOnline } = await import('../connection.js');
+const { connectionGeneration, reportOffline, reportOnline } = await import('../connection.js');
 
 afterAll(() => { GlobalRegistrator.unregister(); });
 
@@ -106,5 +106,100 @@ test('a read does not press the server while the link is away', async () => {
     await act(async () => { root.unmount(); });
     host.remove();
     reportOnline();
+  }
+});
+
+test('a notice names the scopes that moved, and the stream\u2019s first word is not a change', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const seen: { moved?: readonly string[] }[] = [];
+  await act(async () => { root.render(createElement(Reader, { onNotice: (notice) => { seen.push(notice as { moved?: readonly string[] }); } })); });
+  try {
+    const source = FakeSource.all[0]!;
+    // The opening notice names the revisions the page already reads on its own mount.
+    source.emit(JSON.stringify({ revision: '1', catalogue: 'c1', fact: 'f1', run: 'r1' }));
+    expect(seen).toHaveLength(0);
+    // The run moved alone: the page reads the run, not the catalogue.
+    source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f1', run: 'r2' }));
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.moved).toEqual(['run']);
+    // The same revision again is a duplicate wake, not a change.
+    source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f1', run: 'r2' }));
+    expect(seen).toHaveLength(1);
+    // A published catalogue moves one scope, and a published fact another.
+    source.emit(JSON.stringify({ revision: '4', catalogue: 'c2', fact: 'f1', run: 'r2' }));
+    source.emit(JSON.stringify({ revision: '5', catalogue: 'c2', fact: 'f2', run: 'r2', kinds: ['note'], facts: 3 }));
+    expect(seen.map((notice) => notice.moved)).toEqual([['run'], ['catalogue'], ['fact']]);
+  } finally {
+    await act(async () => { root.unmount(); });
+    host.remove();
+  }
+});
+
+test('a read asked to read again while one stands makes one repeat, never a second request beside it', async () => {
+  let calls = 0;
+  let concurrent = 0;
+  let peak = 0;
+  const releases: (() => void)[] = [];
+  let reload: (() => void) | undefined;
+  const state: { held: number | null } = { held: null };
+  function Single(): null {
+    const read = useCommandRead<{ n: number }>('single-flight', async () => {
+      calls += 1;
+      concurrent += 1;
+      peak = Math.max(peak, concurrent);
+      await new Promise<void>((resolve) => { releases.push(resolve); });
+      concurrent -= 1;
+      return { n: calls };
+    });
+    useEffect(() => { reload = read.reload; state.held = read.data?.n ?? null; }, [read.reload, read.data]);
+    return null;
+  }
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => { root.render(createElement(Single)); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  try {
+    expect(calls).toBe(1);
+    // Two presses while the first read stands: one repeat is owed, and no request is aborted or started beside it.
+    await act(async () => { reload?.(); reload?.(); await new Promise((resolve) => setTimeout(resolve, 10)); });
+    expect(calls).toBe(1);
+    await act(async () => { releases.shift()?.(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(calls).toBe(2);
+    await act(async () => { releases.shift()?.(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(calls).toBe(2);
+    expect(peak).toBe(1);
+    expect(state.held).toBe(2);
+  } finally {
+    await act(async () => { root.unmount(); });
+    host.remove();
+  }
+});
+
+test('a stream that reconnects on its own invalidates no read, and only the scopes its notice names are read', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const seen: { moved?: readonly string[] }[] = [];
+  await act(async () => { root.render(createElement(Reader, { onNotice: (notice) => { seen.push(notice as { moved?: readonly string[] }); } })); });
+  try {
+    const source = FakeSource.all[0]!;
+    // The stream's own error is the link's loss; its return is the transport coming back, not the product returning
+    // (the review of ALX-2200, finding 9): no read is invalidated, and nothing is read before the opening notice.
+    source.emit(JSON.stringify({ revision: '1', catalogue: 'c1', fact: 'f1', run: 'r1' }));
+    await act(async () => { reportOffline(); });
+    const before = connectionGeneration();
+    await act(async () => { source.emitOpen(); });
+    expect(connectionGeneration()).toBe(before);
+    expect(seen).toHaveLength(0);
+    // The opening notice compares the revisions this tab read: only the scope that moved while the stream was away is read.
+    source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f1', run: 'r2' }));
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.moved).toEqual(['run']);
+  } finally {
+    await act(async () => { root.unmount(); });
+    host.remove();
   }
 });

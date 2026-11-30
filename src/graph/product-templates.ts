@@ -68,6 +68,27 @@ export function templatesOf(files: readonly TemplateFile[], bodies: ReadonlyMap<
 }
 
 /**
+ * The revision the product's template entities stand at, read in the caller's one snapshot (ALX-2181): how many assertions
+ * the template kind holds and the newest one recorded. Editing a template's body is a fact of the graph and moves no
+ * publication fingerprint, so a cache that names only the publication hands a warm worker the template it read before.
+ */
+export async function templateAssertionsRevision(executor: SqlExecutor, manifest: KindsManifest): Promise<string> {
+  const { name: kindName } = productPageTemplate(manifest);
+  const span = startSpan('graph.templates.revision', { 'madarch.kind': kindName });
+  try {
+    const result = await executor.query<{ held: string; newest: string | null }>(`SELECT count(*)::text AS held,max(a.recorded_sequence)::text AS newest
+      FROM assertion a
+      JOIN assertion_vertex_subject attachment ON attachment.assertion_id=a.assertion_id
+      JOIN edge subject ON subject.id=attachment.subject_edge_id
+      JOIN node n ON n.id=subject.to_node
+      JOIN entity k ON k.id=n.entity_id
+      WHERE k.name=$1`, [kindName]);
+    const row = result.rows[0];
+    return `${row?.held ?? '0'}/${row?.newest ?? '-'}`;
+  } finally { span.end(); }
+}
+
+/**
  * The product's page templates as the graph holds them (the owner's decision of 2026-11-15; decision 0036, section 6): the
  * kind its manifest declares with a `page-template:` role holds one entity per template, with its body as a field of that
  * kind. Read inside the page's own snapshot, so a page sees one revision of its templates, and never from a folder.

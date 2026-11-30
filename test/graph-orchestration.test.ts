@@ -86,3 +86,16 @@ test('allocating progress sequences reads only the existing sequence field',asyn
   expect((await readProgress(owner,'sequence-run')).map(row=>row.summary)).toEqual(['started','next']);
  }finally{await owner.close();}
 },30_000);
+
+test('a progress read after a cursor names only the events that follow it',async()=>{
+ const owner=await createTestDatabaseOwner();
+ try{
+  await createRun(owner,{runId:'cursor-run',product:'cursor-product',at:1});
+  const said=(at:number,summary:string)=>({runId:'cursor-run',at,stage:'',unitId:'',generation:null,kind:'run-started' as const,summary});
+  await appendProgresses(owner,[said(2,'one'),said(3,'two'),said(4,'three')]);
+  expect((await readProgress(owner,'cursor-run')).map(event=>event.seq)).toEqual([1,2,3]);
+  // A reader that holds a cursor reads the events it has not answered, and the journal before them costs nothing.
+  expect((await readProgress(owner,'cursor-run',{sinceSeq:1})).map(event=>[event.seq,event.summary])).toEqual([[2,'two'],[3,'three']]);
+  expect(await readProgress(owner,'cursor-run',{sinceSeq:3})).toEqual([]);
+ }finally{await owner.close();}
+},30000);

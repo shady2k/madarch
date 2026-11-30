@@ -706,12 +706,23 @@ export const eventsAddress = (base: string): string => `${base}/api/events`;
 
 // ---- the reads a component uses -----------------------------------------------------------------------------------
 
-/** One notice the product's change stream carries: its revision and, for a unit publication, the kinds and facts it changed. */
+/** The scopes a committed change moves (ALX-2181): the published catalogue, the product's facts, the fill's runs. */
+export type ChangeScope = 'catalogue' | 'fact' | 'run';
+
+/**
+ * One notice the product's change stream carries: its revision, the scopes that moved with the revision each now stands
+ * at, and, for a unit publication, the kinds and facts it changed.
+ */
 export interface ChangeNotice {
   readonly revision: string;
   readonly kinds?: readonly string[];
   readonly facts?: number;
   readonly structure?: boolean;
+  readonly catalogue?: string;
+  readonly fact?: string;
+  readonly run?: string;
+  /** The scopes this notice moved, against what this tab last read. A reader reloads only what they cover. */
+  readonly moved?: readonly ChangeScope[];
 }
 
 /** What one command read holds: its answer, the message of a failed read, and the way to read it again. */
@@ -741,6 +752,8 @@ interface ReadEntry {
   generation: number;
   /** A page's own answer goes stale when its last reader leaves: the next page reads it again. */
   stale: boolean;
+  /** A read asked for while one is in flight: one repeat follows it, never a second request beside it. */
+  dirty: boolean;
   readonly listeners: Set<() => void>;
   loader: ((signal: AbortSignal) => Promise<unknown>) | null;
   controller: AbortController | null;
@@ -752,7 +765,7 @@ const queuedReloads = new Set<ReadEntry>();
 function entryFor(key: string): ReadEntry {
   let entry = readEntries.get(key);
   if (entry === undefined) {
-    entry = { data: null, error: null, busy: false, hasAnswer: false, changeCount: -1, generation: connectionGeneration(), stale: true, listeners: new Set(), loader: null, controller: null };
+    entry = { data: null, error: null, busy: false, hasAnswer: false, changeCount: -1, generation: connectionGeneration(), stale: true, dirty: false, listeners: new Set(), loader: null, controller: null };
     readEntries.set(key, entry);
   }
   return entry;
@@ -764,7 +777,10 @@ function announce(entry: ReadEntry): void {
 
 function start(entry: ReadEntry): void {
   if (entry.loader === null) return;
-  entry.controller?.abort();
+  // One read at a time per key (ALX-2181): a read asked for while one stands is one repeat behind it, never a second
+  // request beside it and never a request the older answer can overtake.
+  if (entry.controller !== null) { entry.dirty = true; return; }
+  entry.dirty = false;
   const controller = new AbortController();
   entry.controller = controller;
   entry.busy = true;
@@ -772,10 +788,16 @@ function start(entry: ReadEntry): void {
   announce(entry);
   const loader = entry.loader;
   const answeredAt = changes;
+  /** The read ends: a repeat that was asked for while it stood starts now, once. */
+  const settled = (): void => {
+    entry.controller = null;
+    announce(entry);
+    if (entry.dirty && entry.listeners.size > 0) start(entry);
+    else entry.dirty = false;
+  };
   loader(controller.signal).then(
     (answer) => {
       if (entry.controller !== controller) return;
-      entry.controller = null;
       entry.data = answer;
       entry.hasAnswer = true;
       entry.changeCount = answeredAt;
@@ -783,17 +805,16 @@ function start(entry: ReadEntry): void {
       entry.stale = false;
       entry.error = null;
       entry.busy = false;
-      announce(entry);
+      settled();
     },
     (failure: unknown) => {
       if (entry.controller !== controller) return;
-      entry.controller = null;
       entry.busy = false;
-      if (controller.signal.aborted) { announce(entry); return; }
+      if (controller.signal.aborted) { entry.dirty = false; settled(); return; }
       // The frame already says the server cannot be reached: a page does not repeat it in a request's words.
       entry.error = isOffline(failure) ? null : failure instanceof Error ? failure.message : String(failure);
       entry.hasAnswer = false;
-      announce(entry);
+      settled();
     },
   );
 }
@@ -846,6 +867,7 @@ export function useCommandRead<T>(key: string, load: (signal: AbortSignal) => Pr
       if (entry.listeners.size === 0) {
         entry.controller?.abort();
         entry.controller = null;
+        entry.dirty = false;
         entry.busy = false;
         entry.stale = true;
         forgetReadsWhenIdle();
@@ -864,17 +886,27 @@ export function useCommandRead<T>(key: string, load: (signal: AbortSignal) => Pr
 interface SharedStream {
   source: EventSource;
   readonly listeners: Set<(notice: ChangeNotice) => void>;
-  /** Whether the current connection's opening revision was read. */
-  opened: boolean;
   /** The last revision this tab read; a reconnect's opening revision is a change only if it moved. */
   seenRevision: string | undefined;
+  /** The revision each scope stood at when this tab last read it (ALX-2181): a reconnect compares against these. */
+  readonly scopes: Partial<Record<ChangeScope, string>>;
 }
 
 const changeStreams = new Map<string, SharedStream>();
 
+const CHANGE_SCOPE_NAMES: readonly ChangeScope[] = ['catalogue', 'fact', 'run'];
+
+/** The scopes a notice names a revision for. */
+function scopesIn(notice: ChangeNotice): ChangeScope[] {
+  const named: ChangeScope[] = [];
+  if (notice.catalogue !== undefined) named.push('catalogue');
+  if (notice.fact !== undefined) named.push('fact');
+  if (notice.run !== undefined) named.push('run');
+  return named;
+}
+
 function wire(stream: SharedStream): void {
   const source = stream.source;
-  stream.opened = false;
   source.addEventListener('change', (event: MessageEvent<string>) => {
     let notice: ChangeNotice = { revision: '' };
     try {
@@ -884,32 +916,40 @@ function wire(stream: SharedStream): void {
         ...(Array.isArray(data['kinds']) ? { kinds: data['kinds'].filter((kind): kind is string => typeof kind === 'string') } : {}),
         ...(typeof data['facts'] === 'number' ? { facts: data['facts'] } : {}),
         ...(data['structure'] === true ? { structure: true } : {}),
+        ...(typeof data['catalogue'] === 'string' ? { catalogue: data['catalogue'] } : {}),
+        ...(typeof data['fact'] === 'string' ? { fact: data['fact'] } : {}),
+        ...(typeof data['run'] === 'string' ? { run: data['run'] } : {}),
       };
     } catch {
       // A notice without JSON is a revision change alone.
     }
-    const opening = !stream.opened;
-    stream.opened = true;
-    if (opening) {
-      // The first notice names the revision this connection opened at. It is not a change when it is the revision the
-      // tab last read; it is one when the graph moved while the stream was away.
-      if (stream.seenRevision === undefined || notice.revision === stream.seenRevision) {
-        stream.seenRevision = notice.revision;
-        return;
-      }
-    }
-    stream.seenRevision = notice.revision;
+    const named = scopesIn(notice);
+    // The scopes whose revision this tab has not read yet (ALX-2181): a reconnect compares the store's revisions with
+    // the ones this tab read, and reads again only when one of them moved while the stream was away.
+    const moved = named.filter((scope) => stream.scopes[scope] !== notice[scope]);
+    const first = named.length > 0 && CHANGE_SCOPE_NAMES.every((scope) => stream.scopes[scope] === undefined);
+    for (const scope of named) stream.scopes[scope] = notice[scope];
+    const travelled = stream.seenRevision !== undefined && notice.revision !== stream.seenRevision;
+    stream.seenRevision = notice.revision;    // The stream's first word is the state the page already reads on its own mount.
+    if (first) return;
+    // A notice is read when it names a scope this tab has not read, when it names kinds or the structure, or when the
+    // revision travelled since the last notice — the last one is what a reconnect answers when a product file moved
+    // while the stream was away. A duplicate wake (the same revision again) is nothing to read.
+    if (moved.length === 0 && notice.kinds === undefined && notice.structure !== true && !travelled) return;
     changes += 1;
-    for (const listener of stream.listeners) listener(notice);
+    const counted: ChangeNotice = { ...notice, ...(moved.length === 0 ? {} : { moved }) };
+    for (const listener of stream.listeners) listener(counted);
   });
   source.addEventListener('error', () => { reportOffline(); });
-  source.addEventListener('open', () => { stream.opened = false; reportOnline(); });
+  // The transport is back; what moved meanwhile is the opening notice's to say (ALX-2181, the review of ALX-2200 finding
+  // 9): a stream that reconnected on its own invalidates no read, and only the scopes the notice names are read again.
+  source.addEventListener('open', () => { reportOnline({ revalidate: false }); });
 }
 
 function streamFor(base: string): SharedStream {
   let stream = changeStreams.get(base);
   if (stream === undefined) {
-    stream = { source: new EventSource(eventsAddress(base)), listeners: new Set(), opened: false, seenRevision: undefined };
+    stream = { source: new EventSource(eventsAddress(base)), listeners: new Set(), seenRevision: undefined, scopes: {} };
     wire(stream);
     changeStreams.set(base, stream);
   }

@@ -41,7 +41,7 @@ function productOver(work: string, name: string, fields: Record<string, unknown>
   mkdirSync(join(store, 'traces'), { recursive: true });
   const product = Object.create(KnowledgeProduct.prototype) as KnowledgeProduct;
   Object.assign(product, {
-    listeners: new Set(), revision: 0,
+    listeners: new Set(), revision: 0, scopeRevisions: { catalogue: '', fact: '', run: '' },
     options: { productFolder, storeRoot: join(work, 'knowledge') },
     open: async () => owner,
     openStore: async () => owner,

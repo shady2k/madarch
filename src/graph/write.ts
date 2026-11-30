@@ -13,6 +13,7 @@ import { canonicalAssertionValue } from './assertion-selection.js';
 import { byCodePoint } from '../model/order.js';
 import { GraphRefusal, fieldPath, validateFields } from './validation.js';
 import { referencesOf } from './plugin-turns.js';
+import { announceGraphChange } from './change-notifications.js';
 export type {EdgeDraft,EdgeRemovalDraft} from './contract.js';
 
 const WHERE=import.meta.path;
@@ -751,6 +752,9 @@ export async function publishGraphDrafts(executor:SqlExecutor,declared:GraphCont
  let written=await publishBatch(executor,prepared,drafts,context);
  if(drafts.removals.length)written+=await removeEntities(executor,contract,drafts.removals,context);
  for(const draft of drafts.edgeRemovals??[]){const from=await endpoint(executor,contract,draft.from,context);const to=await endpoint(executor,contract,draft.to,context);const edge=(await executor.query<{id:string}>(`SELECT e.id::text AS id FROM edge e JOIN entity k ON k.id=e.entity_id WHERE k.name=$1 AND e.from_node=$2::bigint AND e.to_node=$3::bigint AND e.discriminator=$4 AND e.context_id=$5`,[draft.kind,from.id,to.id,draft.discriminator??'',context])).rows[0];if(edge&&await withdrawEdge(executor,contract,draft.kind,edge.id,context,draft.evidence))written++;}
+ // The one writer raises the wake for the publication it keeps (ALX-2181): inside this transaction, so PostgreSQL
+ // delivers it on commit and discards it on rollback, and a page that hears it reads what actually landed.
+ if(written>0)await announceGraphChange(executor,[...drafts.vertices.map(draft=>draft.kind),...(drafts.removals.map(draft=>draft.kind)),...(drafts.edges??[]).map(draft=>draft.kind),...(drafts.edgeRemovals??[]).map(draft=>draft.kind)]);
  return written;
  });
 }
@@ -1260,6 +1264,10 @@ export async function removeEntity(executor:SqlExecutor,declared:GraphContract,d
   checkBindingRevision(binding,version,context);
   await acquireGraphWriteLock(executor);
   await removeSingleEntity(executor,contract,binding,draft,context);
+  // A deletion is a committed change like any other (ALX-2181, the review of ALX-2200 finding 7): it raises the same
+  // transaction's wake as `publishGraphDrafts`, so a page open in the serving process is told — a local `notify()` in
+  // the CLI that pressed it reaches no other process. PostgreSQL delivers it on commit and discards it on rollback.
+  await announceGraphChange(executor,[draft.kind]);
   return true;
  });
 }

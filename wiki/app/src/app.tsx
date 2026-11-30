@@ -8,11 +8,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { EVERY_ROLE, CATALOGUE_KIND, composePage, splitResponse, type Bootstrap, type PageComposition } from '../../../src/page-contract/index.js';
+import { EVERY_ROLE, composePage, splitResponse, type Bootstrap, type PageComposition } from '../../../src/page-contract/index.js';
 import { basePathOf, codesOf, fetchProducts, postQuery, readBootstrap, readNavigation, type Navigation, type ProductsAnswer, type PublicationState } from './client.js';
 import { reportOffline, reportOnline, setConnectionProbe, useConnection } from './connection.js';
 import { ConnectionBanner } from './components/connection-banner.js';
-import { readProblemsCount, readProduct, readReaderSettings, saveReaderRole, useChangeStream, useCommandRead, type ChangeNotice, type ProblemsCount, type ReaderSettingsAnswer } from './components/command.js';
+import { readProblemsCount, readProduct, readReaderSettings, saveReaderRole, useChangeStream, useCommandRead, type ChangeNotice, type ChangeScope, type ProblemsCount, type ReaderSettingsAnswer } from './components/command.js';
 import { MissingManifest } from './components/missing-manifest.js';
 import { adoptProductLanguage, normalizeLanguage, setWikiLanguage } from './i18n.js';
 import { frameWord, FrameNavigation, FrameToolbar, PhoneNavigation, RebuildingPage } from './frame.js';
@@ -345,6 +345,10 @@ export function App(): ReactElement {
 
   const reload = useCallback((variables: Record<string, unknown>): void => {
     if (loaded === null) return;
+    // A page whose sections ask the graph nothing (`fill`, `run`) is drawn from its own components' command reads: a
+    // reload would send an empty operation, which the server refuses and the frame would show over the page (the review
+    // of ALX-2200, finding 4). The page's sections read again through their own stream listener.
+    if (loaded.composition.operation === '') return;
     const merged = { ...loaded.variables, ...variables };
     // A key set to null drops the variable, as the connection's own default asks.
     for (const [key, value] of Object.entries(variables)) if (value === null) delete merged[key];
@@ -352,32 +356,42 @@ export function App(): ReactElement {
   }, [ask, loaded]);
 
   /**
-   * A change notice: a unit publication names the kinds it moved, so the frame reads only its navigation and, when the
-   * page shows one of those kinds, that page; a structure notice is the product's files or templates moving, and the
-   * whole frame reads again. The changed kinds wear a short highlight.
+   * A change notice (ALX-2181): the notice says which scopes moved, and the frame reads only what they cover. The
+   * catalogue (or an unscoped notice, which stands for a product file moving) is the whole frame: its bootstrap,
+   * its navigation and its page. A fact notice is the frame's counts and, when the page shows one of the kinds it
+   * names, that page. A run notice is the page that shows runs — the home and a run's own page — and never the
+   * catalogue. An unscoped, kindless notice is a revision that moved while the stream was away: it reads everything.
    */
   const replyToNotice = useCallback((notice: ChangeNotice): void => {
     problems.reload();
-    if (notice.structure === true || notice.kinds === undefined || notice.kinds.length === 0) {
+    const moved: readonly ChangeScope[] = notice.moved ?? (notice.structure === true ? ['catalogue', 'fact', 'run'] : ['fact']);
+    // A notice that names no scope and no kinds is a revision that moved while the stream was away: read everything.
+    const everything = notice.structure === true || (notice.moved === undefined && notice.kinds === undefined);
+    if (everything || moved.includes('catalogue')) {
       void loadBootstrap();
       return;
     }
     const kinds = notice.kinds;
-    setChangedKinds((held) => new Set([...held, ...kinds]));
-    if (highlightTimer.current !== undefined) clearTimeout(highlightTimer.current);
-    highlightTimer.current = setTimeout(() => {
-      highlightTimer.current = undefined;
-      setChangedKinds(new Set());
-    }, 2000);
-    void refreshNavigation();
-    // The home shows the counts in its own sections, and an older template reads them from its own query: the home reads
-    // its page again. A catalogue entry page lists the kind its entry names, so that kind's change reads the entry page;
-    // an entity page reads again only when its own kind changed.
-    const kind = address.page.kind === CATALOGUE_KIND && address.page.id !== undefined
-      ? navigation?.kinds.find((one) => one.entryId === address.page.id)?.kind
-      : address.page.kind;
-    if (address.home === true || (kind !== undefined && kinds.includes(kind))) reload({});
-  }, [address.home, address.page.id, address.page.kind, loadBootstrap, navigation, problems.reload, refreshNavigation, reload]);
+    if (moved.includes('fact') && kinds !== undefined && kinds.length > 0) {
+      setChangedKinds((held) => new Set([...held, ...kinds]));
+      if (highlightTimer.current !== undefined) clearTimeout(highlightTimer.current);
+      highlightTimer.current = setTimeout(() => {
+        highlightTimer.current = undefined;
+        setChangedKinds(new Set());
+      }, 2000);
+    }
+    // The navigation's counts move with the product's facts, never with a run: a run notice reads the page that shows
+    // runs and leaves the frame's own numbers alone (the review of ALX-2200, finding 4).
+    if (moved.includes('fact')) void refreshNavigation();
+    // The home shows the fill's last run and its counts, so a run notice reads it; a run's own page reads itself.
+    if (moved.includes('run') && address.home === true) reload({});
+    if (!moved.includes('fact')) return;
+    // A catalogue entry page lists the kind its entry names, so that kind's change reads the entry page; an entity
+    // page reads again when the product's facts moved. The kinds a notice names are what the frame highlights: a wake
+    // that names one kind never stands for the whole scope, because the commits coalesced into it may have written kinds
+    // nobody named (the review of ALX-2200, finding 5), so a fact notice reads the page whatever kinds it names.
+    if (address.home === true || address.page.kind !== undefined) reload({});
+  }, [address.home, address.page.kind, loadBootstrap, problems.reload, refreshNavigation, reload]);
 
   // The product's one event stream: a unit publication changes counts, a structure notice changes the frame.
   useChangeStream(base, replyToNotice);

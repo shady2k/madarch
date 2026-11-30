@@ -98,8 +98,14 @@ export function reportOffline(why: UnreachableReason = 'offline'): void {
   schedule();
 }
 
-/** Reports that the server answered: the calm state lifts, and every reader learns to ask again. */
-export function reportOnline(): void {
+/**
+ * Reports that the server answered: the calm state lifts. A request or the app's own probe invalidates every read, because
+ * a request's success says only that the server is back, not what moved meanwhile. The change stream's own reconnection
+ * does not (ALX-2181, the review of ALX-2200 finding 9): its opening notice compares the revisions the tab holds with the
+ * store's and reads back only the scopes that moved, so a stream that reconnected on an idle link invalidates nothing.
+ */
+export function reportOnline(options: { readonly revalidate?: boolean } = {}): void {
+  const revalidate = options.revalidate !== false;
   if (!offline) return;
   offline = false;
   reason = null;
@@ -109,7 +115,7 @@ export function reportOnline(): void {
     timer = undefined;
   }
   nextRetryAt = null;
-  generation += 1;
+  if (revalidate) generation += 1;
   restored = true;
   if (restoredTimer !== undefined) clearTimeout(restoredTimer);
   restoredTimer = setTimeout(() => {

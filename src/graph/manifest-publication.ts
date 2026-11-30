@@ -656,9 +656,30 @@ async function publishDeclarations(tx: SqlExecutor, validated: ValidatedManifest
 
 /** The complete validated metadata, never a read of the checkout or a fallback to it. */
 export async function readPublishedManifest(tx: SqlExecutor, selector: import('./records.js').AssertionRecordSelector = {}): Promise<KindsManifest | undefined> {
+  return (await readPublishedManifestWithRevision(tx, selector))?.manifest;
+}
+
+/**
+ * The published manifest beside the revision its publication stands at (ALX-2181): the store's own publication
+ * fingerprint when the catalogue carries one, and otherwise a digest of the declaration as the row holds it. Both are
+ * read in the caller's one snapshot, so the revision and the manifest it names are the same publication: a schema cached
+ * under this revision is the schema of exactly this manifest, and a page that reads its facts in the same snapshot reads
+ * them against the schema that published them.
+ *
+ * The revision never moves on a fact: it names the catalogue's publication, and `fingerprint` says whether it covers the
+ * whole published catalogue (declarations and templates) or only the declaration.
+ */
+export async function readPublishedManifestWithRevision(tx: SqlExecutor, selector: import('./records.js').AssertionRecordSelector = {}): Promise<{ manifest: KindsManifest; revision: string; fingerprint: boolean } | undefined> {
   return await withSpan('manifest.readPublished', {}, async () => {
-    const rows = await readKindAssertions(tx, 'vertex', 'manifest.catalogue', ['declaration'], selector);
-    const value = rows.find(row => row.key['name'] === 'product')?.values['declaration'];
-    return value === undefined ? undefined : decode(JSON.parse(String(value))) as KindsManifest;
+    const rows = await readKindAssertions(tx, 'vertex', 'manifest.catalogue', ['declaration', 'publication_fingerprint'], selector);
+    const row = rows.find(one => one.key['name'] === 'product');
+    const value = row?.values['declaration'];
+    if (value === undefined) return undefined;
+    const text = String(value);
+    const manifest = decode(JSON.parse(text)) as KindsManifest;
+    const fingerprint = row?.values['publication_fingerprint'];
+    return typeof fingerprint === 'string' && fingerprint !== ''
+      ? { manifest, revision: fingerprint, fingerprint: true }
+      : { manifest, revision: sha256Hex(new TextEncoder().encode(text)), fingerprint: false };
   });
 }
