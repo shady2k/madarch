@@ -16,8 +16,7 @@ import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
 import { prepareQueueSchema } from '../src/adapters/schemas/queue.js';
 import { agentUsageUid } from '../src/graph/agent-usage.js';
 import { assertionValueTableName, EMPTY_CONTRACT } from '../src/graph/contract.js';
-import { recordUnitPlanIn, writeOrchestration } from '../src/graph/fill-orchestration.js';
-import { createRun, readUnitGraphUidIn } from '../src/graph/fill-state.js';
+import { fillEdge, putFillVertexIn } from '../src/graph/fill-state.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
 import { changeOperationRunState, createOperationHost, initializeOperationScope } from '../src/graph/operation-host.js';
 import { readKindAssertions } from '../src/graph/records.js';
@@ -32,7 +31,6 @@ import { parseKinds } from '../src/product/manifest/kinds.js';
 import { closeTrace, openTrace, runInTrace } from '../src/obs/trace.js';
 import { readTraceSpans } from '../src/obs/trace-report.js';
 import { createTestDatabaseOwner } from './test-database.js';
-import { createUnit } from './fill-unit-fixture.js';
 
 const FAKE_AGENT = join(import.meta.dir, 'fixtures', 'acp-fake-agent', 'acp-fake-agent.ts');
 
@@ -334,14 +332,15 @@ describe('the spend in the graph', () => {
     const owner = await createTestDatabaseOwner();
     owners.push(owner);
     await createLegacyUsage(owner);
-    await createRun(owner, { runId: 'legacy-run', product: 'fixture', at: 1000 });
-    for (const stageUnitId of ['legacy-unit', 'unused-plan']) {
-      const unitId = `planned:${stageUnitId}`;
-      await createUnit(owner, { unitId, product: 'fixture', runId: 'legacy-run', stageId: 'fixture', scopeKey: stageUnitId, inputsDigest: 'fixture', retries: 0, at: 1001 });
-      await writeOrchestration(owner, tx => recordUnitPlanIn(tx, {
-        unitId, generation: 1, runId: 'legacy-run', stageId: 'fixture', stageUnitId, scope: stageUnitId, stagePosition: 0, planPosition: 0, at: 1001,
-      }));
-    }
+    const legacyRunUid = newUid(), legacyUnitUid = newUid();
+    await owner.transaction('write', tx => putFillVertexIn(tx, 'system.run', legacyRunUid, { run_name: 'legacy-run' }));
+    await owner.transaction('write', async tx => {
+      for (const [unitUid, name] of [[legacyUnitUid, 'legacy-unit'], [newUid(), 'unused-plan']] as const) {
+        await putFillVertexIn(tx, 'system.unit', unitUid, { plan_stage_unit_name: name, planned_at: 1001 }, [
+          fillEdge('system.unit-run', 'system.unit', unitUid, 'system.run', legacyRunUid),
+        ]);
+      }
+    });
     await owner.transaction('write', tx => tx.query(`
       INSERT INTO public.agent_usage
       SELECT 'other-run', 'unit', 'fixture', '1', 'doc.term', '',
@@ -377,8 +376,7 @@ describe('the spend in the graph', () => {
     expect(other).toMatchObject({ totalTokens: 306, turns: 102 });
     expect(other.rows.filter(row => row.model === null || row.model === '')).toHaveLength(2);
     await owner.transaction('snapshot', async tx => {
-      const uid = await readUnitGraphUidIn(tx, 'planned:legacy-unit', 1);
-      const [unit] = await readKindAssertions(tx, 'vertex', 'system.unit', [], { subjectUids: [uid!] });
+      const [unit] = await readKindAssertions(tx, 'vertex', 'system.unit', [], { subjectUids: [legacyUnitUid] });
       const edges = await readKindAssertions(tx, 'edge', AGENT_USAGE_UNIT, []);
       expect(edges.map(edge => edge.to)).toEqual([unit!.id, unit!.id]);
     });
