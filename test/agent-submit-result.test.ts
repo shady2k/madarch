@@ -10,6 +10,8 @@
 import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { SubmissionRefused, SUBMISSION_MESSAGE_BYTES, createAgentSubmission, type AgentSubmissionHost } from '../src/fill/agent-submit.js';
+import { DEFAULT_HOST_LIMITS } from '../src/plugin/host-limits.js';
+import { PLUGIN_MESSAGE_BYTES } from '../src/plugin-sdk.js';
 import type { PluginContractDeclaration, PluginFactsOperation } from '../src/plugin/protocol.js';
 
 const content = 'first\nsecond';
@@ -213,6 +215,13 @@ describe('the final marker is the only proof of coverage', () => {
 });
 
 describe('the submission holds the bound of one message and nothing smaller', () => {
+  test('the bound of one call is the plugin protocol\'s own message bound, and no smaller number of its own', () => {
+    // One number is the bound both sides count against (#423): the SDK packs against it, the host reads against it, and
+    // a submission is measured against it. A third, smaller limit here would cut a batch the protocol would have carried.
+    expect(SUBMISSION_MESSAGE_BYTES).toBe(PLUGIN_MESSAGE_BYTES);
+    expect(SUBMISSION_MESSAGE_BYTES).toBe(DEFAULT_HOST_LIMITS.maxMessageBytes);
+  });
+
   test('a call past the message bound is refused by its own byte count, before anything is written', async () => {
     const { submission, committed } = setup();
     const big = { vertices: [{ ...vertex, values: { title: 'x'.repeat(SUBMISSION_MESSAGE_BYTES) } }] };
