@@ -1,5 +1,5 @@
 /** A named run's durable projection; trace usage never supplies lifecycle or identity. */
-import { type FillStateSnapshotDatabase, readRun, readRunUnitHistory } from '../graph/fill-state.js';
+import { type FillStateSnapshotDatabase, readRun, readRunUnitHistory, type RunRecord } from '../graph/fill-state.js';
 import { readProgress, readRunEntityCounts, readRunPlans, readRunPublicationCount, readRunPublicationFacts, type RunEntityCounts } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
 import type { ProducerRunOutcome } from '../fill/producer-outcomes.js';
@@ -23,10 +23,15 @@ export interface FillRunDetailOptions {
    * product stands inside the engine checkout (madarch-64o5.200).
    */
   readonly product?: string;
+  /**
+   * The run's own record, when the reader has just read it: a listing names a history and projects each of its runs from
+   * the record it already holds, so a run's selection is read once and never a second time (ALX-2160).
+   */
+  readonly record?: RunRecord | null;
 }
 
 export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId: string, options: FillRunDetailOptions) {
-  const run = await readRun(owner, runId);
+  const run = options.record === undefined ? await readRun(owner, runId) : options.record;
   if (run === null) return null;
   const [units, events, plans, publishedUnits, records, outcomes, counts] = await Promise.all([
     readRunUnitHistory(owner, runId), readProgress(owner, runId), readRunPlans(owner, runId, { history: true }), readRunPublicationCount(owner, runId), readRunPublicationFacts(owner, runId),
