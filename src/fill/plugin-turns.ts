@@ -717,7 +717,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         unitId: id,
         outputs,
         evidenceContracts: wiring.contract.vertex,
-        readValue: async (kind, key, field) => await pluginGraphValue(wiring.owner, wiring.contract, kind, key, field),
+        readValue: async (kind, key, field, keyEdges) => await pluginGraphValue(wiring.owner, wiring.contract, kind, key, field, keyEdges),
         commit: async (operation) => {
           // The unit's own interpreter refuses a batch in words the agent can act on: that refusal is the tool's own
           // failure, never a lost lease, which propagates and stops the unit.
@@ -733,10 +733,10 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           let wrote = false;
           const answer = await execute<{ written?: number }>(id, receipt, operation, async (tx) => {
             const written = await applyFacts(tx, checked, operation);
-            countWrites(checked);
             wrote = true;
             return { written };
           });
+          countWrites(checked);
           return { receipt, written: answer?.written ?? 0, duplicate: !wrote };
         },
       });

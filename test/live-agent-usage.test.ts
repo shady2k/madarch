@@ -48,6 +48,7 @@ const DECISIONS = [
 
 /** The answer one decision turn gives: a complete submission that states nothing, so the fill goes on. */
 const ANSWER = { vertices: [], end: { state: 'complete' } };
+const ANSWER_TEXT = 'Finished the decision search.';
 /** The thought the peer streams before it stands at its barrier: 400 code points, four a token. */
 const THOUGHT = 'x'.repeat(400);
 /** What the meter charges for the thought: four code points a token (owner's decision, 2026-11-15). */
@@ -109,6 +110,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       send({ id: m.id, result: { stopReason: 'end_turn' } });
     } else {
       await submit(${JSON.stringify(ANSWER)});
+      send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ${JSON.stringify(ANSWER_TEXT)} } } } });
       send({ id: m.id, result: { stopReason: 'end_turn', usage: ${JSON.stringify(REPORT)} } });
     }
   }
@@ -336,7 +338,7 @@ test('a turn that reports its usage states that reported spend over the API whil
     expect(run.agentUsage.cachedReadTokens).toBe(REPORT.cachedReadTokens);
     expect(run.agentUsage.totalTokens).toBe(REPORT.totalTokens + THOUGHT_TOKENS);
     const exchange = run.agentExchanges.find((one) => one.unit.includes(REPORTING));
-    expect(exchange).toMatchObject({ generation: 1, attempt: 1, returned: { text: ANSWER } });
+    expect(exchange).toMatchObject({ generation: 1, attempt: 1, returned: { text: ANSWER_TEXT } });
     expect(exchange?.given.prompt).toContain('Task: ');
     expect(JSON.stringify(exchange)).not.toContain(THOUGHT);
   } finally {

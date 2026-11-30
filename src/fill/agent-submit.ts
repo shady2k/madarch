@@ -31,10 +31,10 @@
 import { createHash } from 'node:crypto';
 import { Type, type Static } from 'typebox';
 import { Value } from 'typebox/value';
-import { canonicalJson } from '../model/canonical.js';
+import { canonicalJson, canonicalJsonDigest } from '../model/canonical.js';
 import { canonicalEntity, validateUnitResult } from '../plugin/results.js';
-import { PluginEdgeResult, PluginRemoval, PluginUnitEnd, PluginUnitProblem, PluginVertexResult } from '../plugin/protocol.js';
-import type { PluginContractDeclaration, PluginEdgeResult as EdgeResult, PluginEntityRef, PluginEvidence, PluginFactsOperation, PluginUnitProblem as UnitProblem, PluginVertexResult as VertexResult } from '../plugin/protocol.js';
+import { PluginEdgeResult, PluginEntityRef, PluginRemoval, PluginUnitEnd, PluginUnitProblem, PluginVertexResult } from '../plugin/protocol.js';
+import type { PluginContractDeclaration, PluginEdgeResult as EdgeResult, PluginEvidence, PluginFactsOperation, PluginUnitProblem as UnitProblem, PluginVertexResult as VertexResult } from '../plugin/protocol.js';
 import type { VertexContract } from '../graph/contract.js';
 import type { McpToolDefinition, UnitToolAnswer } from '../mcp/types.js';
 
@@ -44,7 +44,7 @@ const WHERE = 'src/fill/agent-submit.ts';
 /**
  * The bytes one `submit_result` call may carry: the plugin protocol's own message bound (`maxMessageBytes` in
  * `src/plugin/host-limits.ts`, `PLUGIN_MESSAGE_BYTES` in `src/plugin-sdk.ts`), never a smaller number of its own. An
- * agent with more facts than this sends another batch; nothing here queues one behind another.
+ * agent with more facts than this sends another batch; oversized calls are never split.
  */
 export const SUBMISSION_MESSAGE_BYTES = 1_048_576;
 
@@ -128,36 +128,28 @@ function refused(message: string, code = 'refused'): UnitToolAnswer {
   return { answer: { error: { code, message: `${WHERE}: ${message}` } }, isError: true };
 }
 
-/** Why one entry's evidence is not one of the graph's immutable contents, or undefined when it is. */
-async function evidenceReason(host: AgentSubmissionHost, evidence: PluginEvidence | undefined): Promise<string | undefined> {
-  const declaration = evidence === undefined ? undefined : host.evidenceContracts.find((kind) => kind.name === evidence.target.kind && kind.evidence?.immutable === true);
-  const descriptor = declaration?.evidence;
-  if (evidence === undefined || descriptor === undefined || descriptor.contentField === undefined) return 'it names no declared immutable graph content and line range as its evidence';
-  let content: unknown;
-  try {
-    content = await host.readValue(evidence.target.kind, evidence.target.key, descriptor.contentField, evidence.target.keyEdges);
-  } catch {
-    return `its evidence target ${evidence.target.kind} ${canonicalEntity(evidence.target)} is not in the graph`;
-  }
-  if (typeof content !== 'string') return 'it names no declared immutable graph content and line range as its evidence';
-  if (evidence.lineStart === undefined || evidence.lineEnd === undefined) return 'it names no declared immutable graph content and line range as its evidence';
-  if (descriptor.digestField !== undefined && evidence.target.key[descriptor.digestField] !== createHash('sha256').update(content).digest('hex')) return 'its immutable evidence digest does not match the graph content';
-  const start = evidence.lineStart;
-  const end = evidence.lineEnd;
-  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end > content.split('\n').length) return 'its evidence line range is outside the graph file';
-  return undefined;
-}
+const factLists = { vertices: PluginVertexResult, edges: PluginEdgeResult, removals: PluginRemoval, edgeRemovals: PluginEdgeResult };
+type FactList = keyof typeof factLists;
+type FactEntry<Name extends FactList> = Static<(typeof factLists)[Name]>;
+type RejectedEntry = LeftOutEntry & { readonly identity?: string };
 
-/** The identity two entries of one answer share, so a repeated entity is stated once (the store refuses a repeat). */
-function identityOf(name: 'vertices' | 'edges', entry: unknown): string {
-  if (name === 'vertices') return `v:${canonicalEntity(entry as PluginEntityRef)}`;
-  const held = entry as EdgeResult;
-  return `e:${held.kind}:${canonicalEntity(held.from)}:${canonicalEntity(held.to)}:${held.discriminator ?? ''}`;
+/** An entry can have a usable identity even if its evidence or values do not match the protocol. */
+function identityOf(name: FactList, entry: unknown): string | undefined {
+  if (entry === null || typeof entry !== 'object') return undefined;
+  const { kind, key, keyEdges, from, to, discriminator } = entry as Record<string, unknown>;
+  if (name === 'vertices' || name === 'removals') {
+    const ref = { kind, key, ...(keyEdges === undefined ? {} : { keyEdges }) };
+    return Value.Check(PluginEntityRef, ref) ? JSON.stringify([name, canonicalEntity(ref)]) : undefined;
+  }
+  const edge = { kind, from, to, ...(discriminator === undefined ? {} : { discriminator }) };
+  return Value.Check(PluginEdgeResult, edge)
+    ? JSON.stringify([name, edge.kind, canonicalEntity(edge.from), canonicalEntity(edge.to), edge.discriminator ?? ''])
+    : undefined;
 }
 
 /** The words the left-out entries are named in, as the answer and the run's record carry them. */
 function leftOutText(dropped: readonly LeftOutEntry[]): string {
-  return `${String(dropped.length)} ${dropped.length === 1 ? 'entry' : 'entries'} could not be taken and were left out: ${dropped.map((one) => `${one.where}: ${one.reason}`).join('; ')}`;
+  return `${String(dropped.length)} ${dropped.length === 1 ? 'entry was' : 'entries were'} left out: ${dropped.map((one) => `${one.where}: ${one.reason}`).join('; ')}`;
 }
 
 /**
@@ -193,49 +185,79 @@ export function createAgentSubmission(host: AgentSubmissionHost): { submit(input
   const heldRemovals: PluginRemoval[] = [];
   const heldEdgeRemovals: EdgeResult[] = [];
   const problems: UnitProblem[] = [];
-  const dropped: LeftOutEntry[] = [];
-  const firstAt = new Map<string, string>();
-  /** The receipts of the batches this submission stated, by their canonical payload: an identical batch answers its own. */
-  const statedBatches = new Map<string, { readonly receipt: string; readonly written: number }>();
+  let dropped: RejectedEntry[] = [];
+  type AcceptedEntry = { readonly where: string; readonly entry: FactEntry<FactList> };
+  const firstAt = new Map<string, AcceptedEntry>();
+  const statedBatches = new Map<string, { receipt: string | null; written: number; leftOut: readonly LeftOutEntry[] }>();
+  // Cache only text that exists. A missing target can still be supplied later in this turn.
+  const evidenceContents = new Map<string, { lines: number; digest?: string }>();
   let end: UnitEnd | undefined;
-  let stated = 0;
+  let previous = Promise.resolve();
+
+  const evidenceReason = async (evidence: PluginEvidence | undefined): Promise<string | undefined> => {
+    const descriptor = host.evidenceContracts.find((kind) => kind.name === evidence?.target.kind && kind.evidence?.immutable === true)?.evidence;
+    const missing = 'it names no declared immutable graph content and line range as its evidence';
+    if (evidence?.lineStart === undefined || evidence.lineEnd === undefined || descriptor?.contentField === undefined) return missing;
+    const { target, lineEnd } = evidence;
+    const entity = canonicalEntity(target);
+    const cacheKey = JSON.stringify([entity, descriptor.contentField]);
+    let cached = evidenceContents.get(cacheKey);
+    if (cached === undefined) {
+      let content: unknown;
+      try {
+        content = await host.readValue(target.kind, target.key, descriptor.contentField, target.keyEdges);
+      } catch {
+        return `its evidence target ${target.kind} ${entity} is not in the graph`;
+      }
+      if (typeof content !== 'string') return missing;
+      cached = { lines: content.split('\n').length, ...(descriptor.digestField === undefined ? {} : { digest: createHash('sha256').update(content).digest('hex') }) };
+      evidenceContents.set(cacheKey, cached);
+    }
+    if (descriptor.digestField !== undefined && target.key[descriptor.digestField] !== cached.digest) return 'its immutable evidence digest does not match the graph content';
+    if (lineEnd > cached.lines) return 'its evidence line range is outside the graph file';
+    return undefined;
+  };
 
   /** The entries of one list this submission can take, the rest named by their place and reason. */
-  const take = async (name: 'vertices' | 'edges', list: readonly unknown[], leftOut: LeftOutEntry[], pending: Map<string, string>): Promise<unknown[]> => {
-    const kept: unknown[] = [];
+  const take = async <Name extends FactList>(name: Name, list: readonly unknown[], leftOut: RejectedEntry[], pending: Map<string, AcceptedEntry>): Promise<FactEntry<Name>[]> => {
+    const kept: FactEntry<Name>[] = [];
+    const retracts = name === 'removals' || name === 'edgeRemovals';
+    const resultList = name === 'edgeRemovals' ? 'edges' : name;
     for (const [index, entry] of list.entries()) {
       const where = `${name}[${String(index)}]`;
-      if (!Value.Check(name === 'vertices' ? PluginVertexResult : PluginEdgeResult, entry)) {
-        leftOut.push({ where, reason: `it is no ${name === 'vertices' ? 'vertex' : 'edge'} of the protocol` });
-        continue;
-      }
-      const single = { unitId: host.unitId, vertices: (name === 'vertices' ? [entry] : []) as VertexResult[], edges: (name === 'edges' ? [entry] : []) as EdgeResult[], end: { state: 'complete' as const } };
-      const checked = validateUnitResult(host.outputs, single);
-      if (!checked.ok) {
-        const prefix = `${name}[0]`;
-        const head = checked.refusal.message.startsWith(prefix) ? checked.refusal.message.slice(prefix.length) : checked.refusal.message;
-        leftOut.push({ where, reason: head.startsWith('.') ? head.slice(1) : head });
-        continue;
-      }
-      const reason = await evidenceReason(host, (entry as { evidence?: PluginEvidence }).evidence);
-      if (reason !== undefined) {
-        leftOut.push({ where, reason });
-        continue;
-      }
       const identity = identityOf(name, entry);
-      const first = pending.get(identity) ?? firstAt.get(identity);
-      if (first !== undefined) {
-        leftOut.push({ where, reason: `it is a duplicate of ${first}: the same ${name === 'vertices' ? 'kind and key' : 'ends and discriminator'}` });
+      if (!Value.Check(factLists[name], entry) || identity === undefined) {
+        leftOut.push({ where, identity, reason: 'it does not match the protocol for this list' });
         continue;
       }
-      pending.set(identity, where);
-      kept.push(entry);
+      const checked = validateUnitResult(host.outputs, { unitId: host.unitId, [resultList]: [entry], end: { state: 'complete' } });
+      if (!checked.ok) {
+        const field = checked.refusal.where.slice(`${resultList}[0].`.length);
+        const detail = checked.refusal.message.slice(checked.refusal.where.length + 2);
+        leftOut.push({ where, identity, reason: field === '' ? detail : `${field}: ${detail}` });
+        continue;
+      }
+      const reason = retracts ? undefined : await evidenceReason(entry.evidence);
+      if (reason !== undefined) {
+        leftOut.push({ where, identity, reason });
+        continue;
+      }
+      const earlier = firstAt.get(identity);
+      const first = pending.get(identity) ?? earlier;
+      if (first !== undefined) {
+        if (retracts || (earlier !== undefined && canonicalJson(earlier.entry) === canonicalJson(entry))) continue;
+        leftOut.push({ where, reason: `it is a duplicate of ${first.where}: the same ${name === 'vertices' ? 'kind and key' : 'ends and discriminator'}` });
+        continue;
+      }
+      pending.set(identity, { where, entry });
+      kept.push(entry as FactEntry<Name>);
     }
     return kept;
   };
 
-  const submit = async (input: unknown): Promise<UnitToolAnswer> => {
+  const accept = async (input: unknown): Promise<UnitToolAnswer> => {
     if (host.isToolAuthorityRevoked?.() === true) return refused('this unit\'s authority was revoked, so it takes no new work', 'revoked');
+    if (end !== undefined) return refused(`the unit already ended with ${JSON.stringify(end.state)}: a final marker is stated once, and no batch follows it`);
     if (input === null || typeof input !== 'object' || Array.isArray(input)) return refused('the arguments are one object naming vertices, edges, removals, edgeRemovals, problems and end');
     // A collection that is no list is a malformed call, never an empty complete one: it names nothing, so it states
     // nothing, and the agent is told which field it wrote wrong.
@@ -250,33 +272,23 @@ export function createAgentSubmission(host: AgentSubmissionHost): { submit(input
     const bytes = Buffer.byteLength(canonicalJson(input), 'utf8');
     if (bytes > SUBMISSION_MESSAGE_BYTES) return refused(`this call weighs ${String(bytes)} bytes, past the ${String(SUBMISSION_MESSAGE_BYTES)} byte message the unit's server reads: send the facts in another batch, and nothing is split or queued for you`);
     const held = input as { vertices?: readonly unknown[]; edges?: readonly unknown[]; removals?: readonly unknown[]; edgeRemovals?: readonly unknown[]; problems?: readonly unknown[]; end?: unknown };
-    const leftOut: LeftOutEntry[] = [];
+    const leftOut: RejectedEntry[] = [];
     // A batch stated before, word for word, answers the receipt it stands under: no second write, no second progress,
     // and no second naming of its entries. A call that states the final marker is never short-circuited by this.
-    const payloadKey = held.end === undefined && (held.vertices !== undefined || held.edges !== undefined || held.removals !== undefined || held.edgeRemovals !== undefined)
-      ? canonicalJson({ vertices: held.vertices ?? [], edges: held.edges ?? [], removals: held.removals ?? [], edgeRemovals: held.edgeRemovals ?? [] })
+    const payloadKey = held.end === undefined
+      ? canonicalJsonDigest({ vertices: held.vertices ?? [], edges: held.edges ?? [], removals: held.removals ?? [], edgeRemovals: held.edgeRemovals ?? [], problems: held.problems ?? [] })
       : undefined;
+    const holding = () => ({ retractions: heldRemovals.length + heldEdgeRemovals.length });
     if (payloadKey !== undefined) {
       const standing = statedBatches.get(payloadKey);
-      if (standing !== undefined) return ack(standing.receipt, standing.written, true, [], end);
+      if (standing !== undefined) return ack(standing.receipt, standing.written, true, standing.leftOut, end, holding());
     }
-    // A final marker is stated once and closes the unit: a batch after it would state facts of an answer that already
-    // ended, so none is taken.
-    if (end !== undefined) return refused(`the unit already ended with ${JSON.stringify(end.state)}: a final marker is stated once, and no batch follows it`);
 
-    const pending = new Map<string, string>();
+    const pending = new Map<string, AcceptedEntry>();
     const keptVertices = await take('vertices', held.vertices ?? [], leftOut, pending);
     const keptEdges = await take('edges', held.edges ?? [], leftOut, pending);
-    const keptRemovals: PluginRemoval[] = [];
-    for (const [index, entry] of (held.removals ?? []).entries()) {
-      if (!Value.Check(PluginRemoval, entry)) { leftOut.push({ where: `removals[${String(index)}]`, reason: 'it is no removal of the protocol' }); continue; }
-      keptRemovals.push(entry as PluginRemoval);
-    }
-    const keptEdgeRemovals: EdgeResult[] = [];
-    for (const [index, entry] of (held.edgeRemovals ?? []).entries()) {
-      if (!Value.Check(PluginEdgeResult, entry)) { leftOut.push({ where: `edgeRemovals[${String(index)}]`, reason: 'it is no edge of the protocol' }); continue; }
-      keptEdgeRemovals.push(entry as EdgeResult);
-    }
+    const keptRemovals = await take('removals', held.removals ?? [], leftOut, pending);
+    const keptEdgeRemovals = await take('edgeRemovals', held.edgeRemovals ?? [], leftOut, pending);
     const keptProblems: UnitProblem[] = [];
     for (const [index, entry] of (held.problems ?? []).entries()) {
       if (!Value.Check(PluginUnitProblem, entry)) { leftOut.push({ where: `problems[${String(index)}]`, reason: 'it is no problem of the protocol: a path, a line and the words of what was wrong' }); continue; }
@@ -291,7 +303,7 @@ export function createAgentSubmission(host: AgentSubmissionHost): { submit(input
         return refused(`"end" is no final marker of the protocol: ${first === undefined ? 'its shape is not one of the three' : first.message}`);
       }
       marker = held.end as UnitEnd;
-      if (marker.state === 'inapplicable' && stated + facts > 0) return refused('inapplicable requires a complete search with no instances');
+      if (marker.state === 'inapplicable' && vertices.length + edges.length + facts > 0) return refused('inapplicable requires a complete search with no instances');
       if (marker.state === 'inapplicable' && (problems.length + keptProblems.length > 0 || dropped.length + leftOut.length > 0 || heldRemovals.length + heldEdgeRemovals.length + keptRemovals.length + keptEdgeRemovals.length > 0)) return refused('inapplicable requires a complete search with no unread places, no retraction and no entry left out');
     }
     // The facts of this call, committed whole and acknowledged only once the graph holds them. A refusal is the
@@ -302,33 +314,36 @@ export function createAgentSubmission(host: AgentSubmissionHost): { submit(input
     if (facts > 0) {
       let result: Awaited<ReturnType<AgentSubmissionHost['commit']>>;
       try {
-        result = await host.commit({ ...(keptVertices.length === 0 ? {} : { vertices: keptVertices as VertexResult[] }), ...(keptEdges.length === 0 ? {} : { edges: keptEdges as EdgeResult[] }) });
+        result = await host.commit({ ...(keptVertices.length === 0 ? {} : { vertices: keptVertices }), ...(keptEdges.length === 0 ? {} : { edges: keptEdges }) });
       } catch (error) {
         if (error instanceof SubmissionRefused) return refused(error.message, 'not-committed');
         throw error;
       }
-      for (const [identity, where] of pending) firstAt.set(identity, where);
       receipt = result.receipt;
       written = result.written;
       duplicate = result.duplicate;
-      if (!result.duplicate) {
-        host.onFactBatchCommitted?.();
-        if (payloadKey !== undefined) statedBatches.set(payloadKey, { receipt: result.receipt, written: result.written });
-      }
-      for (const vertex of keptVertices as VertexResult[]) vertices.push(vertex);
-      for (const edge of keptEdges as EdgeResult[]) edges.push(edge);
-      stated += facts;
+      if (!result.duplicate) host.onFactBatchCommitted?.();
+      for (const vertex of keptVertices) vertices.push(vertex);
+      for (const edge of keptEdges) edges.push(edge);
     }
+    for (const [identity, entry] of pending) firstAt.set(identity, entry);
     problems.push(...keptProblems);
     dropped.push(...leftOut);
+    if (pending.size > 0) dropped = dropped.filter(({ identity }) => identity === undefined || !pending.has(identity));
     heldRemovals.push(...keptRemovals);
     heldEdgeRemovals.push(...keptEdgeRemovals);
-    if (marker === undefined) return ack(receipt, written, duplicate, leftOut, end, { retractions: heldRemovals.length + heldEdgeRemovals.length });
+    if (payloadKey !== undefined && (facts + keptProblems.length + keptRemovals.length + keptEdgeRemovals.length > 0 || leftOut.length === 0)) {
+      statedBatches.set(payloadKey, { receipt, written, leftOut });
+    }
+    if (marker === undefined) return ack(receipt, written, duplicate, leftOut, end, holding());
 
     // The final marker settles the retractions this submission holds: a complete answer commits them under their own
     // receipt, and a partial one drops them, so an interrupted unit never deletes what it did not see (0039 item 24).
     const heldCount = heldRemovals.length + heldEdgeRemovals.length;
-    if (marker.state === 'complete' && dropped.length > 0) marker = { state: 'partial', cause: 'Some entries could not be taken' };
+    if (dropped.length > 0) {
+      const cause = leftOutText(dropped);
+      marker = { state: 'partial', cause: marker.state === 'partial' ? `${marker.cause}; ${cause}` : cause };
+    }
     if (marker.state !== 'complete') {
       heldRemovals.length = 0;
       heldEdgeRemovals.length = 0;
@@ -354,15 +369,17 @@ export function createAgentSubmission(host: AgentSubmissionHost): { submit(input
     return ack(retraction.receipt, retraction.written, retraction.duplicate, leftOut, end);
   };
 
-  const read = (): AgentSubmissionView => {
-    const held = [...dropped];
-    let composed: UnitEnd | undefined = end;
-    if (end !== undefined && held.length > 0) {
-      const text = leftOutText(held);
-      composed = end.state === 'partial' ? { state: 'partial', cause: `${end.cause}; ${text}` } : { state: 'partial', cause: text };
-    }
-    return { vertices: [...vertices], edges: [...edges], removals: [...removals], problems: [...problems], end: composed, dropped: held };
+  // Tool requests can overlap. Each observes the receipts and final marker of the calls before it.
+  const submit = (input: unknown): Promise<UnitToolAnswer> => {
+    const current = previous.then(() => accept(input));
+    previous = current.then(() => undefined, () => undefined);
+    return current;
   };
+
+  const read = (): AgentSubmissionView => ({
+    vertices: [...vertices], edges: [...edges], removals: [...removals], problems: [...problems], end,
+    dropped: dropped.map(({ where, reason }) => ({ where, reason })),
+  });
 
   return { submit, read };
 }

@@ -20,7 +20,9 @@ import { prepareStore } from '../src/adapters/prepare-store.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import type { GraphContract } from '../src/graph/contract.js';
 import { readProgress } from '../src/graph/fill-orchestration.js';
+import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
 import { readKindAssertions } from '../src/graph/records.js';
+import { publishGraphDrafts } from '../src/graph/write.js';
 import { byCodePoint } from '../src/model/order.js';
 import { closureOf } from '../src/plugin/closure.js';
 import { checkCgroupDelegation, cgroupParent } from '../src/plugin/cgroup.js';
@@ -162,11 +164,9 @@ plugins:
   return { root, home, product, repo, closure, fake, manifestText };
 }
 
-/**
- * An agent that states nothing its unit can take: it submits a collection that is no list, the tool refuses the call,
- * and it ends its turn with no final marker at all — so the unit fails instead of becoming an empty success.
- */
-const MALFORMED = `import { createInterface } from 'node:readline';
+/** A scripted peer that submits through the real MCP transport without reading the fixture files. */
+const submissionPeer = (prompt: string) => `import { createInterface } from 'node:readline';
+import { appendFileSync, existsSync } from 'node:fs';
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
 let sequence = 0;
 let servers = [];
@@ -183,10 +183,12 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   if (m.method === 'initialize') { send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true, sse: true } } } }); return; }
   if (m.method === 'session/new') { servers = m.params.mcpServers ?? []; send({ id: m.id, result: { sessionId: 'malformed-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } }); return; }
   if (m.method !== 'session/prompt') return;
-  await submit({ vertices: 'malformed' });
+  ${prompt}
   send({ id: m.id, result: { stopReason: 'end_turn' } });
 });
 `;
+
+const MALFORMED = submissionPeer("await submit({ vertices: 'malformed' });");
 
 async function readSummaries(owner: DatabaseOwner, contract: GraphContract) {
   return await owner.transaction('snapshot', (tx) => readKindAssertions(tx, 'vertex', 'probe.summary', ['title'], { contract }));
@@ -204,6 +206,86 @@ async function readSummaryOpinions(owner: DatabaseOwner, contract: GraphContract
 }
 
 describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fill', () => {
+  test('an agent retry counts the standing receipt for a fact citing immutable evidence with a key edge', async () => {
+    const f = fixture(true);
+    const parent = { kind: 'probe.document', key: { name: 'source' } };
+    const target = { kind: 'probe.snapshot', key: { digest }, keyEdges: { document: parent } };
+    const manifest = parseDocument(readFolderManifestText(f.product));
+    const sourceKind = {
+      source: 'graph', group: 'code.structure', purpose: 'structure', audience: ['developer'],
+      sources: ['https://example.test/probe-summary'], acquisition: ['agent-from-graph'],
+      'relation-constraints': { out: [], in: [] }, 'template-policy': 'page',
+    };
+    manifest.setIn(['kinds', parent.kind], {
+      ...sourceKind, id: parent.kind, definition: 'A document with immutable snapshots.',
+      description: { en: 'A document with immutable snapshots.', ru: 'Документ с неизменяемыми снимками.' },
+      labels: { en: { one: 'Document', many: 'Documents' }, ru: { one: 'Документ', many: 'Документы' } },
+      key: ['name'], fields: [{ name: 'name', type: 'text', producers: ['person'] }],
+    });
+    manifest.setIn(['kinds', target.kind], {
+      ...sourceKind, id: target.kind, definition: 'Immutable document content keyed by document and digest.',
+      description: { en: 'Immutable document content keyed by document and digest.', ru: 'Неизменяемое содержимое документа с ключом из документа и хеша.' },
+      labels: { en: { one: 'Snapshot', many: 'Snapshots' }, ru: { one: 'Снимок', many: 'Снимки' } },
+      key: ['digest'],
+      'key-edges': [{ role: 'document', edge: 'probe.snapshot-document', side: 'from' }],
+      fields: [{ name: 'digest', type: 'text', producers: ['person'] }, { name: 'content', type: 'text', producers: ['person'] }],
+      evidence: { immutable: true, digestField: 'digest', contentField: 'content', digestAlgorithm: 'sha256' },
+    });
+    manifest.addIn(['edges'], {
+      name: 'probe.snapshot-document', from: [target.kind], to: [parent.kind], 'on-parent-delete': 'restrict',
+      cardinality: { from: { min: 1, max: 1 }, to: { min: 0, max: null } },
+      labels: { en: { out: 'snapshot of', in: 'snapshots' }, ru: { out: 'снимок', in: 'снимки' } },
+    });
+    writeFolderManifest(f.product, manifest.toString());
+    const declarations = readKinds(f.product);
+    if (!declarations.present) throw new Error('the fixture manifest is absent');
+    expect(declarations.manifest.findings).toEqual([]);
+    execFileSync('git', ['-C', f.product, 'add', '-A']);
+    execFileSync('git', ['-C', f.product, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'declare keyed evidence']);
+
+    const fact = { ...answer.vertices[0]!, evidence: { ...answer.vertices[0]!.evidence, target } };
+    const acknowledgements = join(f.root, 'acknowledgements');
+    writeFileSync(f.fake, submissionPeer(`const log = ${JSON.stringify(acknowledgements)};
+  const retry = existsSync(log);
+  const ack = await submit(${JSON.stringify({ vertices: [fact] })});
+  appendFileSync(log, JSON.stringify(ack) + '\\n');
+  if (retry) await submit({ end: { state: 'complete' } });`));
+
+    const contract = await readPinnedGraphContract(f.product);
+    const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
+    try {
+      await owner.transaction('write', (tx) => publishGraphDrafts(tx, contract, {
+        vertices: [
+          { ...parent, producer: 'fixture', producerVersion: '1' },
+          { ...target, producer: 'fixture', producerVersion: '1', values: { content: alpha } },
+        ],
+        removals: [],
+      }));
+      const run = await runFill({
+        product: f.product, targets: { kinds: ['probe.summary'] }, tokenCap: 10_000, database: owner, home: f.home,
+        prepareContract: async (contract) => { await prepareStore(owner, { contract }); },
+        releaseHashes: [...RELEASE_CLOSURE_HASHES, f.closure], steps: ['plugin-turns'], limits: { retryDelayMs: 0 },
+        pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake] }, connect: connectAcpAgent },
+      });
+      if (!run.ok) throw new Error(JSON.stringify(run));
+      const unitId = 'plugin-turns/probe-summary:probe.summary';
+      expect(run.state).toBe('succeeded');
+      expect(run.units.find((unit) => unit.unitId === unitId)).toMatchObject({ state: 'published', attempts: 2 });
+      const acks = readFileSync(acknowledgements, 'utf8').trim().split('\n').map((line) => JSON.parse(JSON.parse(line).result.content[0].text));
+      expect(acks).toEqual([
+        expect.objectContaining({ receipt: expect.any(String), duplicate: false }),
+        expect.objectContaining({ receipt: acks[0]?.receipt, duplicate: true }),
+      ]);
+      const outcomes = await readProducerOutcomes(owner, { runId: run.runId, unitId });
+      expect(outcomes.at(-1)).toMatchObject({ outcome: 'completed', produced: 1, end: 'complete' });
+      const [summary] = await readSummaries(owner, contract);
+      const [snapshot] = await owner.transaction('snapshot', (tx) => readKindAssertions(tx, 'vertex', target.kind, ['content'], { contract }));
+      expect(snapshot?.values.content).toBe(alpha);
+      expect(summary?.selectedAssertions.find((assertion) => assertion.property === 'title')?.evidenceAttachments[0])
+        .toMatchObject({ targetUid: snapshot?.uid, key: target.key });
+    } finally { await owner.close(); }
+  }, 120_000);
+
   test('a pressed fill runs ACP over two graph files, denies outside reads and writes, and publishes evidence', async () => {
     const f = fixture(true);
     const contract = await readPinnedGraphContract(f.product);

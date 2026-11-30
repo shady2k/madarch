@@ -18,10 +18,12 @@ const content = 'first\nsecond';
 const evidenceTarget = { kind: 'fixture.evidence', key: { digest: createHash('sha256').update(content).digest('hex') } };
 const outputs: PluginContractDeclaration = {
   vertices: [{ kind: 'summary', key: ['id'], fields: [{ name: 'title', type: 'text', required: false, meaning: 'the title', example: 'A' }] }],
-  edges: [],
+  edges: [{ kind: 'summary.related', from: 'summary', to: 'summary', cardinality: { from: 'many', to: 'many' }, labels: { en: { out: 'relates to', in: 'related from' }, ru: { out: 'ссылается на', in: 'упоминается в' } } }],
 };
 const evidenceContracts = [{ name: 'fixture.evidence', evidence: { immutable: true as const, digestField: 'digest', contentField: 'content', digestAlgorithm: 'sha256' as const } }];
 const vertex = { kind: 'summary', key: { id: 'a' }, values: { title: 'A' }, evidence: { target: evidenceTarget, path: 'docs/a.md', lineStart: 1, lineEnd: 1 } };
+const removal = { kind: 'summary', key: { id: 'a' } };
+const edgeRemoval = { kind: 'summary.related', from: removal, to: { kind: 'summary', key: { id: 'b' } } };
 
 /** One submission over a writer that answers as the graph's does: every payload once, and its own receipt after that. */
 function setup(extra: Partial<AgentSubmissionHost> = {}) {
@@ -74,6 +76,27 @@ describe('submit_result commits a batch before its ack', () => {
     expect(first.answer).toMatchObject({ receipt: 'receipt-0' });
     expect(second.answer).toMatchObject({ receipt: 'receipt-0' });
     expect(seen).toEqual(['checkpoint']);
+  });
+
+  test('adding a problem to a submitted batch keeps the problem and does not restate its facts', async () => {
+    const { submission, committed } = setup();
+    const problem = { path: 'docs/b.md', line: 1, message: 'unreadable' };
+    await submission.submit({ vertices: [vertex] });
+    const answer = await submission.submit({ vertices: [vertex], problems: [problem] });
+    expect(answer.answer).toMatchObject({ duplicate: false });
+    expect(answer.answer).not.toHaveProperty('dropped');
+    expect(submission.read().problems).toEqual([problem]);
+    expect(committed).toHaveLength(1);
+  });
+
+  test('retrying a partially accepted batch repeats its dropped entries and receipt', async () => {
+    const { submission, committed } = setup();
+    const batch = { vertices: [{ ...vertex, kind: 'other' }, vertex] };
+    const [first, retry] = await Promise.all([submission.submit(batch), submission.submit(batch)]);
+    expect(first.answer).toMatchObject({ receipt: 'receipt-0', dropped: [expect.stringContaining('vertices[0]')] });
+    expect(retry.answer).toEqual({ ...(first.answer as Record<string, unknown>), duplicate: true });
+    expect(committed).toHaveLength(1);
+    expect(submission.read().dropped).toHaveLength(1);
   });
 
   test('a crash after the commit but before the ack leaves a receipt the retry finds', async () => {
@@ -148,13 +171,38 @@ describe('submit_result leaves an entry it cannot take out, and names it', () =>
     expect(String((submission.read().end as { cause?: string }).cause)).toContain('declares no vertex kind');
   });
 
-  test('an evidence target the graph cannot confirm is left out with its place', async () => {
-    const { submission, committed } = setup();
-    const answer = await submission.submit({ vertices: [{ ...vertex, key: { id: 'b' }, evidence: { target: { kind: 'fixture.evidence', key: { digest: 'missing' } }, path: 'docs/a.md', lineStart: 1, lineEnd: 1 } }] });
+  const { lineStart: _lineStart, ...noStart } = vertex.evidence;
+  const { lineEnd: _lineEnd, ...noEnd } = vertex.evidence;
+  const { evidence: _evidence, ...withoutEvidence } = vertex;
+  test.each([
+    ['no evidence', undefined, 'immutable'],
+    ['no lineStart', noStart, 'line range'],
+    ['no lineEnd', noEnd, 'line range'],
+    ['mutable code.file', { ...vertex.evidence, target: { kind: 'code.file', key: { path: 'docs/a.md' } } }, 'immutable'],
+    ['lineEnd past the file', { ...vertex.evidence, lineEnd: 3 }, 'outside the graph file'],
+    ['missing digest', { ...vertex.evidence, target: { ...evidenceTarget, key: { digest: 'missing' } } }, 'immutable'],
+  ])('%s is left out with its place', async (_case, evidence, reason) => {
+    const { submission, committed } = setup({ evidenceContracts: [...evidenceContracts, { name: 'code.file', evidence: undefined }] });
+    const answer = await submission.submit({ vertices: [{ ...withoutEvidence, ...(evidence === undefined ? {} : { evidence }) }] });
     expect(answer.isError).toBe(false);
     expect(committed).toHaveLength(0);
     expect(JSON.stringify(answer.answer)).toContain('vertices[0]');
-    expect(JSON.stringify(answer.answer)).toContain('immutable');
+    expect(JSON.stringify(answer.answer)).toContain(reason);
+  });
+
+  test('facts across batches share immutable content reads by their full target identity', async () => {
+    const seen: unknown[] = [];
+    const keyEdges = { repository: { kind: 'repository', key: { name: 'a' } } };
+    const otherKeyEdges = { repository: { kind: 'repository', key: { name: 'b' } } };
+    const { submission, committed } = setup({ readValue: async (kind, key, field, parents) => {
+      seen.push({ kind, key, field, parents });
+      return content;
+    } });
+    const fact = (id: string, parents: typeof keyEdges) => ({ ...vertex, key: { id }, evidence: { ...vertex.evidence, target: { ...evidenceTarget, keyEdges: parents } } });
+    await submission.submit({ vertices: [fact('1', keyEdges), fact('2', keyEdges)] });
+    await submission.submit({ vertices: [fact('3', keyEdges), fact('4', otherKeyEdges)] });
+    expect(committed.map((operation) => operation.vertices?.length)).toEqual([2, 2]);
+    expect(seen).toEqual([keyEdges, otherKeyEdges].map((parents) => ({ ...evidenceTarget, field: 'content', parents })));
   });
 
   test('a duplicate of an earlier batch is named, and the first entry stands', async () => {
@@ -176,7 +224,8 @@ describe('the final marker is the only proof of coverage', () => {
 
   test('a marker is stated once, and no batch follows it', async () => {
     const { submission } = setup();
-    await submission.submit({ vertices: [vertex], end: { state: 'complete' } });
+    await submission.submit({ vertices: [vertex] });
+    await submission.submit({ end: { state: 'complete' } });
     const second = await submission.submit({ end: { state: 'complete' } });
     expect(second.isError).toBe(true);
     expect(JSON.stringify(second.answer)).toContain('already ended');
@@ -212,8 +261,50 @@ describe('the final marker is the only proof of coverage', () => {
     await submission.submit({ removals: [{ kind: 'summary', key: { id: 'a' } }] });
     const result = await submission.submit({ vertices: [{ ...vertex, kind: 'other' }], end: { state: 'complete' } });
     expect(result.answer).toMatchObject({ end: 'partial', retractionsDropped: 1 });
-    expect(submission.read().end).toMatchObject({ state: 'partial' });
+    expect(submission.read().end).toEqual({ state: 'partial', cause: expect.stringMatching(/^1 entry was left out: vertices\[0\]/u) });
     expect(committed).toHaveLength(0);
+  });
+
+  test('invalid vertex and edge retractions are reported before a final marker', async () => {
+    const { submission, committed } = setup();
+    const first = await submission.submit({
+      removals: [{ kind: 'summary', key: { wrong: 'c' } }, removal],
+      edgeRemovals: [{ ...edgeRemoval, kind: 'other' }, edgeRemoval],
+    });
+    expect(first.answer).toMatchObject({
+      retractionsHeld: 2,
+      dropped: [expect.stringContaining('removals[0]'), expect.stringContaining('edgeRemovals[0]')],
+    });
+    expect(committed).toHaveLength(0);
+    const end = await submission.submit({ end: { state: 'complete' } });
+    expect(end.answer).toMatchObject({ end: 'partial', retractionsDropped: 2 });
+    expect(committed).toHaveLength(0);
+  });
+
+  test('replaying the same or overlapping retractions holds each identity once', async () => {
+    const { submission, committed } = setup();
+    const batch = { removals: [removal], edgeRemovals: [edgeRemoval] };
+    expect((await submission.submit(batch)).answer).toMatchObject({ duplicate: false, retractionsHeld: 2 });
+    expect((await submission.submit(batch)).answer).toMatchObject({ duplicate: true, retractionsHeld: 2 });
+    expect((await submission.submit({ removals: [removal] })).answer).toMatchObject({ retractionsHeld: 2 });
+    expect((await submission.submit({ end: { state: 'complete' } })).answer).toMatchObject({ end: 'complete', committed: 2 });
+    expect(committed).toEqual([batch]);
+  });
+
+  test('corrected vertex and edge entries allow a complete end and commit the held retraction', async () => {
+    const { submission, committed } = setup();
+    const old = { ...removal, key: { id: 'old' } };
+    const edge = { ...edgeRemoval, evidence: vertex.evidence };
+    const first = await submission.submit({
+      removals: [old],
+      vertices: [{ ...vertex, evidence: { ...vertex.evidence, lineStart: 0 } }],
+      edges: [edgeRemoval],
+    });
+    expect(first.answer).toMatchObject({ dropped: [expect.stringContaining('vertices[0]'), expect.stringContaining('edges[0]')] });
+    const end = await submission.submit({ vertices: [vertex], edges: [edge], end: { state: 'complete' } });
+    expect(end.answer).toMatchObject({ end: 'complete' });
+    expect(committed).toEqual([{ vertices: [vertex], edges: [edge] }, { removals: [old] }]);
+    expect(submission.read().dropped).toEqual([]);
   });
 
   test('a retraction is held until a complete end, and dropped by a partial one', async () => {
