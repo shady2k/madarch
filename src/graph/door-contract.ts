@@ -156,7 +156,12 @@ export function catalogueRequests(contract: GraphContract) {
 
 /** Kind-independent tools use closed envelopes; GraphQL validates its operation against the catalogue SDL. */
 export const readRequests = {
-  graph_schema: z.strictObject({}),
+  graph_schema: z.strictObject({
+    kinds: z.array(text).optional(),
+    edges: z.array(text).optional(),
+    cursor: text.optional(),
+    limit: z.int().min(1).max(500).optional(),
+  }),
   graph_query: z.strictObject({ query: text, variables: z.record(z.string(), z.json()).nullable().optional(), operationName: text.nullable().optional(), lang: text.optional() }),
   render_diagram: z.strictObject({ entity: text, format: z.enum(['likec4', 'mermaid', 'archify']).optional(), depth: z.literal(1).optional(), aggregateAbove: z.int().min(1).optional(), lang: text.optional() }),
 };

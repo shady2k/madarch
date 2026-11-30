@@ -40,6 +40,9 @@ export function isRepositoryPath(value: string): value is RepositoryPath {
 export const REPOSITORY_FORMS = ['code', 'product'] as const;
 export type RepositoryForm = (typeof REPOSITORY_FORMS)[number];
 
+/** The form of a repository whose code a fill reads, as opposed to the checkout the product itself stands in. */
+export const CODE_REPOSITORY_FORM: RepositoryForm = REPOSITORY_FORMS[0];
+
 /** The fields a fact's value holds as one measurement of the whole graph rather than of the node. */
 export const FACT_RANK_FIELDS: Readonly<Record<string, readonly string[]>> = {
   file: ['importance'],

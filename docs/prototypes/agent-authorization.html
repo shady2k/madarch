@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Готовность агента: авторизация на этой машине (madarch-stm0.15)</title>
+<style>
+  :root { color-scheme: light dark; --page:#fff; --ink:#2e3034; --muted:#6e7178; --line:#e4e5e8; --card:#f7f7f8; --ok:#1f7a44; --warn:#9a6a00; }
+  @media (prefers-color-scheme: dark) { :root { --page:#292929; --ink:#e5e5e5; --muted:#a0a0a0; --line:#444; --card:#303030; --ok:#6cc48d; --warn:#d7a53a; } }
+  body { margin:0; padding:32px; background:var(--page); color:var(--ink); font:16px/1.5 system-ui, sans-serif; }
+  main { max-width:880px; margin:0 auto; }
+  h1 { font-size:24px; margin:0 0 4px; }
+  h2 { font-size:18px; margin:32px 0 8px; }
+  p.lead { color:var(--muted); margin:0 0 24px; }
+  .card { display:flex; gap:12px; align-items:flex-start; border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:10px; background:var(--card); }
+  .card[aria-disabled=true] { opacity:.65; }
+  .radio { width:16px; height:16px; margin-top:3px; border:1px solid var(--muted); border-radius:50%; flex:0 0 auto; }
+  .radio[aria-checked=true] { border-color:var(--ink); box-shadow:inset 0 0 0 4px var(--page), inset 0 0 0 8px var(--ink); }
+  .name { font-weight:600; }
+  .state { color:var(--muted); font-size:14px; }
+  .state b { color:var(--ok); font-weight:600; }
+  .state i { color:var(--warn); font-style:normal; font-weight:600; }
+  .source { display:block; margin-top:2px; font:12px/1.5 ui-monospace, monospace; color:var(--muted); word-break:break-all; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Кто пишет страницы</h1>
+  <p class="lead">Карточка выбора агента на странице подготовки: агент виден всегда, а рядом сказано, настроена ли его авторизация на этой машине и по какому признаку это видно.</p>
+
+  <div class="card" aria-disabled="false" data-state="configured">
+    <span class="radio" aria-checked="true"></span>
+    <span>
+      <span class="name">Claude Code</span>
+      <span class="state"> Адаптер установлен, 0.93.0. <b>Авторизация настроена.</b>
+        <span class="source">~/.claude/settings.json apiKeyHelper</span>
+      </span>
+    </span>
+  </div>
+
+  <div class="card" aria-disabled="true" data-state="missing">
+    <span class="radio" aria-checked="false"></span>
+    <span>
+      <span class="name">Claude Code</span>
+      <span class="state"> Адаптер установлен, 0.93.0. <i>Нет авторизации — войдите в Claude Code.</i>
+        <span class="source">~/.claude/.credentials.json нет; ANTHROPIC_API_KEY и ANTHROPIC_AUTH_TOKEN не заданы; ~/.claude/settings.json и ~/.claude/settings.local.json не называют ни apiKeyHelper, ни env.</span>
+      </span>
+    </span>
+  </div>
+
+  <div class="card" aria-disabled="false" data-state="unknown">
+    <span class="radio" aria-checked="false"></span>
+    <span>
+      <span class="name">omp</span>
+      <span class="state"> Адаптер установлен, 18.12.6. Где omp хранит вход, madarch не знает — состояние не определено.
+        <span class="source">unknown</span>
+      </span>
+    </span>
+  </div>
+
+  <h2>Та же проверка в отчёте пробника</h2>
+  <p class="lead">`madarch fill --probe-acp` печатает ту же строку для каждого агента; в ней только имя файла или переменной, никогда — значение.</p>
+  <pre>✓ Claude Code — connected
+  Authorization: configured — /home/person/.claude/settings.json names apiKeyHelper, so Claude Code takes its authorization from that helper. madarch recognises the name and never runs it.</pre>
+</main>
+</body>
+</html>

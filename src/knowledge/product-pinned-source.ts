@@ -12,15 +12,21 @@ import { resolve } from 'node:path';
 import { productRepositoryId } from '../product/identity.js';
 import type { ProductIdentity } from '../product/manifest.js';
 import { headCommitOf } from '../product/fill-updates.js';
-import { isRepositoryPath, REPOSITORY_FORMS } from '../fill/facts.js';
+import { isRepositoryPath, repositoryPath, REPOSITORY_FORMS } from '../fill/facts.js';
 import { matchesAny } from '../product/manifest/kinds.js';
 import { createGitSnapshotSource, type RepositoryPin, type SnapshotReader } from '../plugin/repository-snapshot.js';
 import { withSpan } from '../obs/trace.js';
 import { boundFileText } from './file-text-shape.js';
 import { createHash } from 'node:crypto';
 
+/**
+ * Whether a caller may read one path: a repository path, of the fill's own form, that no exclusion names. The exclusion
+ * is matched against the canonical path a read resolves to, so `./.env` is the `.env` an exclusion leaves out rather
+ * than another name for it.
+ */
 export function visibleSourcePath(path: string, exclude: readonly string[]): boolean {
-  return isRepositoryPath(path) && !path.includes('\\') && !path.includes('\0') && !matchesAny(exclude, path);
+  if (!isRepositoryPath(path) || path.includes('\\') || path.includes('\0')) return false;
+  return !matchesAny(exclude, repositoryPath(path));
 }
 
 export interface SourceRange {
@@ -28,10 +34,12 @@ export interface SourceRange {
   readonly fromColumn?: number;
   readonly to?: number;
   readonly blob?: string;
+  /** The caller already knows the range moved: the blob the graph named is not the one the answer is read at. */
+  readonly moved?: boolean;
 }
 
 export function sourceRange(blob: string, options: SourceRange) {
-  const moved = options.blob !== undefined && options.blob !== blob;
+  const moved = options.moved === true || (options.blob !== undefined && options.blob !== blob);
   return {
     moved,
     from: moved ? 1 : Math.max(1, Math.trunc(options.from ?? 1)),
