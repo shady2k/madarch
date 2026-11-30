@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readSync, renameSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createWikiPart } from '../src/server/wiki-app.js';
@@ -6,7 +6,7 @@ import { createDraft } from '../src/product/draft.js';
 import { gitEnv } from './git-env.js';
 import { useFixturePlugins } from './enabled-plugins-fixture.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test';
 import { createTestDatabaseOwner } from './test-database.js';
 import { openChainIn, advanceChainIn, createRun, readRun, readRuns, advanceRun, readRunUnits, readRunUnitHistory, putFillVertexIn, readUnitGraphUidIn, fillEdge, replaceStaleGenerationIn } from '../src/graph/fill-state.js';
 import { createUnit } from './fill-unit-fixture.js';
@@ -26,6 +26,7 @@ import { assertionValueTableName } from '../src/graph/contract.js';
 import { AGENT_USAGE } from '../src/graph/system-contract.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import { writeUsageFixture } from './agent-usage-fixture.js';
+import { TraceSpanReader } from '../src/obs/trace-report.js';
 let owner: Awaited<ReturnType<typeof createTestDatabaseOwner>>;
 beforeAll(async () => { owner = await createTestDatabaseOwner(); });
 afterAll(async () => { await owner?.close(); });
@@ -318,6 +319,54 @@ test('the run history batches spend in one SQL statement and the named run reads
     expect(existsSync(join(store, 'traces'))).toBe(false);
   } finally {
     await graph.close();
+    rmSync(store, { recursive: true, force: true });
+  }
+});
+
+test('a named run keeps its durable detail when the trace changes during both reads', async () => {
+  const store = mkdtempSync(join(tmpdir(), 'madarch-run-trace-change-'));
+  const runId = 'trace-change';
+  const file = join(store, 'traces', `${runId}.jsonl`);
+  const replacement = join(store, 'traces', 'replacement');
+  const span = (name: string) => JSON.stringify({ name, spanId: name, startTimeUnixNano: '1000000', endTimeUnixNano: '2000000' }) + '\n';
+  let changes = 0;
+  const reader = new TraceSpanReader((fd, chunk, offset, length, position) => {
+    const bytes = readSync(fd, chunk, offset, length, position);
+    if (changes < 2) {
+      writeFileSync(replacement, span(`generation-${++changes}`));
+      renameSync(replacement, file);
+    }
+    return bytes;
+  });
+  const readSummary = reader.readTraceRunSummary.bind(reader);
+  const trace = spyOn(TraceSpanReader.prototype, 'readTraceRunSummary').mockImplementation(readSummary);
+  try {
+    mkdirSync(join(store, 'graph'));
+    mkdirSync(join(store, 'traces'));
+    writeFileSync(file, span('generation-0'));
+    await createRun(owner, { runId, product: 'trace-fixture', at: 1000, selection: { selected: ['doc.term'], order: ['doc.term'] } });
+    const product = Object.create(KnowledgeProduct.prototype) as KnowledgeProduct;
+    Object.assign(product, {
+      options: { productFolder: store }, open: async () => owner, openStore: async () => owner,
+      product: () => ({ name: 'trace-fixture' }), storeFolder: () => store,
+    });
+    const part = createKnowledgePart({
+      json: (status, body) => Response.json(body, { status }),
+      refused: (status, error) => ({ response: Response.json({ error }, { status }) }),
+      errorLog: () => undefined,
+    }, product, () => []);
+    const request = () => new Request(`http://wiki.test/api/fill-runs?run=${runId}`);
+    const during = (await part.fillRuns(request())).response;
+    expect(during.status, await during.clone().text()).toBe(200);
+    expect(changes).toBe(2);
+    expect((await during.json()).run).toMatchObject({
+      runId, state: 'created', selected: ['doc.term'], summary: { spans: 0, steps: [], slowest: [] },
+    });
+    const after = (await part.fillRuns(request())).response;
+    expect(after.status).toBe(200);
+    expect((await after.json()).run.summary).toMatchObject({ spans: 1, slowest: [{ name: 'generation-2', count: 1 }] });
+  } finally {
+    trace.mockRestore();
     rmSync(store, { recursive: true, force: true });
   }
 });

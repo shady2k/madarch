@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { readPinnedGraphContract } from '../src/product/fill-stages.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
-import { writeOrchestration, readFillEnd } from '../src/graph/fill-orchestration.js';
+import { writeOrchestration, readFillEnd, recordRunConfigurationIn } from '../src/graph/fill-orchestration.js';
+import { createRun } from '../src/graph/fill-state.js';
 import { checkCgroupDelegation, cgroupParent } from '../src/plugin/cgroup.js';
 import { createDraft } from '../src/product/draft.js';
 import { manifestWithRepo } from '../src/product/manifest.js';
@@ -184,11 +185,29 @@ describe.skipIf(sandboxProblem !== undefined)('the fill page request', () => {
     expect(term.agentFields).toEqual(['definition']);
   });
 
+  test('the plan for a CLI run uses the requested kinds from its durable configuration', async () => {
+    const owner = Object.assign(await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(folder, join(home, '.madarch', 'knowledge'))), btreeGist: true }), { graphContract: withAssertionContract(await readPinnedGraphContract(folder)) });
+    const runId = 'cli-selection';
+    const targets = { kinds: ['system.product', 'code.repository', 'code.blob'], requested: ['code.blob'] };
+    try {
+      await createRun(owner, { runId, product, at: 1 });
+      await writeOrchestration(owner, tx => recordRunConfigurationIn(tx, {
+        runId, digest: 'cli-fixture', at: 2, snapshot: { repository: folder, defaultBranch: 'main', commit: 'fixture', registryHash: 'fixture', targets },
+      }));
+      const cliRun = await call(`/api/fill-runs?run=${runId}`);
+      expect(cliRun.status).toBe(200);
+      const plan = await call('/api/fill-plan', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ selected: cliRun.body.run.selected ?? cliRun.body.run.order }),
+      });
+      expect(plan.status, JSON.stringify(plan.body)).toBe(200);
+      expect(cliRun.body.run).toMatchObject({ selected: targets.requested, order: targets.kinds });
+    } finally { await owner.close(); }
+  });
+
   test('durable run selection survives reopening and status readers do not hide store faults', async () => {
     // Durable run metadata is readable even when no plugin execution trace exists.
     const newerOwner = Object.assign(await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(folder, join(home, '.madarch', 'knowledge'))), btreeGist: true }), { graphContract: withAssertionContract(await readPinnedGraphContract(folder)) });
-    const { createRun } = await import('../src/graph/fill-state.js');
-    const { recordRunConfigurationIn } = await import('../src/graph/fill-orchestration.js');
     // Order fixture rows explicitly in the past so they cannot outrank the next native request.
     const createdAt = Date.now() - 2000;
     try {
@@ -204,16 +223,6 @@ describe.skipIf(sandboxProblem !== undefined)('the fill page request', () => {
       expect(savedDetail.body.run).toMatchObject({ runId: 'newer-without-trace', state: 'created', selected: null, order: ['doc.term'], vertex: 'named-term', summary: newest.body.run });
       const named = await call('/api/run?run=older-without-trace');
       expect(named.body.run.runId).toBe('older-without-trace');
-      const cliTargets = { kinds: ['system.product', 'code.repository', 'code.blob'], requested: ['code.blob'] };
-      await writeOrchestration(newerOwner, tx => recordRunConfigurationIn(tx, { runId: 'older-without-trace', digest: 'cli-fixture', at: Date.now(), snapshot: { repository: folder, defaultBranch: 'main', commit: 'fixture', registryHash: 'fixture', targets: cliTargets } }));
-      const cliRun = await call('/api/fill-runs?run=older-without-trace');
-      expect(cliRun.status).toBe(200);
-      const plan = await call('/api/fill-plan', {
-        method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ selected: cliRun.body.run.selected ?? cliRun.body.run.order }),
-      });
-      expect(plan.status, JSON.stringify(plan.body)).toBe(200);
-      expect(cliRun.body.run).toMatchObject({ selected: cliTargets.requested, order: cliTargets.kinds });
       const reopened = new (await import('../src/knowledge/product.js')).KnowledgeProduct({ productFolder: folder, storeRoot: join(home, '.madarch', 'knowledge') });
       try {
         expect(await reopened.runView()).toMatchObject({ runId: 'newer-without-trace', state: 'created', selection: newest.body.run.selection });

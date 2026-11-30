@@ -212,7 +212,7 @@ test('a hot hit does not wait behind a historical cold read', async () => {
   } finally { rmSync(folder, { recursive: true, force: true }); }
 });
 
-test('the reader refuses to publish a snapshot replaced during a cold scan', async () => {
+test('the reader retries a cold scan on the replacement generation', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'trace-reader-replaced-while-reading-'));
   const file = join(folder, 'run.jsonl');
   const replacement = join(folder, 'replacement');
@@ -224,7 +224,6 @@ test('the reader refuses to publish a snapshot replaced during a cold scan', asy
   try {
     writeFileSync(file, span('old', 'x'.repeat(2 * 1024 * 1024)) + '\n');
     writeFileSync(replacement, span('new', 'new-generation') + '\n');
-    await expect(reader.readTraceRunSummary(file)).rejects.toThrow(`${file}:2: the trace changed during the read`);
-    expect(await reader.readTraceRunSummary(file)).toEqual(summarizeTraceFile(file));
+    expect(await reader.readTraceRunSummary(file, false)).toEqual(summarizeTraceFile(file));
   } finally { rmSync(folder, { recursive: true, force: true }); }
 });

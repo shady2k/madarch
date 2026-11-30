@@ -115,6 +115,12 @@ function traceError(file: string, line: number, message: string, cause?: unknown
   return new Error(`${file}:${String(line)}: ${message} (src/obs/trace-report.ts)`, cause === undefined ? undefined : { cause });
 }
 
+export class TraceChangedError extends Error {
+  constructor(file: string, line: number) {
+    super(`${file}:${String(line)}: the trace changed during the read (src/obs/trace-report.ts)`);
+  }
+}
+
 function decodeTraceLine(text: string, file: string, line: number, allowIncomplete: boolean): RawTraceLine | undefined {
   let parsed: unknown;
   try {
@@ -661,7 +667,15 @@ export class LiveTraceFile<F, V> {
   read(file: string, readChunk: ReadTraceChunk = readSync): Promise<V> {
     const pending = this.pending.get(file);
     if (pending !== undefined) return pending;
-    const scan = () => this.scan(file, readChunk);
+    const scan = async () => {
+      try {
+        return await this.scan(file, readChunk);
+      } catch (error) {
+        if (!(error instanceof TraceChangedError)) throw error;
+        // The scan discarded its fold. Read the new generation once for all callers waiting on this file.
+        return this.scan(file, readChunk);
+      }
+    };
     const finish = () => {
       this.pending.delete(file);
       if (this.latest === result) this.latest = undefined;
@@ -693,7 +707,7 @@ export class LiveTraceFile<F, V> {
         previous = undefined;
       }
       if (previous !== undefined && sameRevision(stat, previous.stat)) {
-        if (!canExtend(stat, statTracePath(file))) throw traceError(file, previous.cursor.lines + 1, 'the trace changed during the read');
+        if (!canExtend(stat, statTracePath(file))) throw new TraceChangedError(file, previous.cursor.lines + 1);
         return previous.value;
       }
       if (previous?.active === undefined) previous = undefined;
@@ -714,7 +728,7 @@ export class LiveTraceFile<F, V> {
       const cursor = next.value;
       const current = statTracePath(file);
       if (!canExtend(stat, current)) {
-        throw traceError(file, cursor.lines + 1, 'the trace changed during the read');
+        throw new TraceChangedError(file, cursor.lines + 1);
       }
       const value = !changed && previous !== undefined ? previous.value : this.snapshot(fold);
       const sealed = lastName === 'trace.summary' && !cursor.tailAccepted && cursor.offset === stat.size && current.size === stat.size;
