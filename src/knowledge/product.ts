@@ -3292,10 +3292,10 @@ export class KnowledgeProduct {
     this.closed = true;
     this.publicationWait.abort(new Error('the wiki is shutting down'));
     if (this.idleTimer !== undefined) clearInterval(this.idleTimer);
-    // The store's wake is the pages' own: it ends before the store it listens to.
+    // The store's wake is the pages' own: it ends before the store it listens to, and a wake that was still being asked
+    // for is never asked for again.
     await this.changeWatch?.catch(() => undefined);
-    await this.changeListener?.close().catch(() => undefined);
-    this.changeListener = undefined;
+    await this.stopChangeWatch();
     await this.writerAgent?.close().catch(() => undefined);
     await this.fillRun?.control('stop').catch(() => undefined);
     await this.running?.catch(() => undefined);
