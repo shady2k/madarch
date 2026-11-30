@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { reconciliationBatches, reconciliationGroupBatches, type ContractDeclaration, type EntityRef, type ReconciliationGroup, type ReconciliationWrite } from '../src/plugin-sdk.js';
+import { reconciliationBatches, reconciliationGroupBatches, batchPreconditions, PLUGIN_MESSAGE_BYTES, type ContractDeclaration, type EntityRef, type FactsOperation, type Precondition, type ReconciliationGroup, type ReconciliationWrite } from '../src/plugin-sdk.js';
 
 const unit = { unitId: 'scan-7', kind: 'scan', key: { id: 'source' } };
 const vertex = (id: string): EntityRef => ({ kind: 'item', key: { id } });
@@ -68,26 +68,55 @@ test('permutations give identical batches and content keys in code-point order',
   expect(first[0]!.vertices!.map(fact => fact.key['id'])).toEqual(['a', '', '𐀀']);
 });
 
-test('oversized fact refusal names the unit, group kind and key, and actual source location', () => {
-  expect(() => batches([{ operation: 'add', vertex: { ...vertex('huge'), values: { text: '界'.repeat(180000) } } }])).toThrow('scan-7');
-  try { batches([{ operation: 'add', vertex: { ...vertex('huge'), values: { text: '界'.repeat(180000) } } }]); }
-  catch (error) {
-    const message = (error as Error).message;
-    expect(message).toContain('item');
-    expect(message).toContain('huge');
-    expect(message).toContain('512 KB');
-    expect(message).toContain('/src/plugin-sdk.ts:');
-  }
+test('a fact whose body outweighs one message travels alone, for the request that carries it to refuse', () => {
+  // A body heavier than the whole message the host reads can never travel, and the group is never split: the packer hands
+  // it as one operation, and the request formed from it is weighed — named by its id and its exact size — before it is
+  // written (ALX-2170). The packer names no refusal here: a refusal would have to carry the group name the host cannot
+  // read back, and killing the session is worse than failing the unit.
+  const huge = { operation: 'add' as const, vertex: { ...vertex('huge'), values: { text: '界'.repeat(400_000) } } };
+  const result = batches([huge]);
+  expect(result).toHaveLength(1);
+  expect(result[0]!.vertices).toEqual([huge.vertex]);
+  expect(Buffer.byteLength(JSON.stringify(result[0]))).toBeGreaterThan(PLUGIN_MESSAGE_BYTES);
 });
 
-test('a group over 500 facts goes alone, but over the byte request limit is refused whole', () => {
+test('a pack is measured with the terms attached to it, so two large facts are not glued into one request', () => {
+  // Two `item` vertices with keys of 262 050 ASCII bytes hold a body of 524 222 bytes, and a read that covers the kind and
+  // holds no fact names both keys again in the terms: one pack would weigh 1 048 640 bytes, past the message the host
+  // reads, while each request alone weighs 524 426. The boundary is chosen with the terms (ALX-2170, ALX-2173 review).
+  const scanning = { unitId: 'batch', kind: 'item', key: {} };
+  const terms = (operation: FactsOperation): readonly Precondition[] => batchPreconditions(operation, 'item', { coverage: { vertices: { kind: 'item' }, edges: [] } });
+  const large = (id: string): ReconciliationWrite => ({ operation: 'add', vertex: { kind: 'item', key: { id }, values: { text: 'x' } } });
+  const result = [...reconciliationBatches([large('a'.repeat(262_050)), large('b'.repeat(262_050))], contract(), scanning, terms)];
+  expect(result).toHaveLength(2);
+  expect(result.map(operation => operation.vertices!.length)).toEqual([1, 1]);
+  const request = (operation: FactsOperation, preconditions: readonly Precondition[]): number => Buffer.byteLength(JSON.stringify({ jsonrpc: '2.0', id: 'plugin-2', method: 'facts.apply', params: { unitId: 'batch', key: `reconcile-${'0'.repeat(64)}`, operation, ...(preconditions.length === 0 ? {} : { preconditions }) } }));
+  expect(result.every(operation => request(operation, terms(operation)) <= PLUGIN_MESSAGE_BYTES)).toBe(true);
+  // The same facts in one pack weigh more than the host reads, so the terms are what decides where the pack ends.
+  expect(request({ vertices: result.flatMap(operation => operation.vertices ?? []) }, result.flatMap(operation => terms(operation)))).toBeGreaterThan(PLUGIN_MESSAGE_BYTES);
+});
+
+test('a group past the 512 KiB packing target travels alone, and never takes a neighbour with it', () => {
+  const wide = { ...vertex('wide'), values: { text: '界'.repeat(180_000) } };
+  const result = batches([add('a'), { operation: 'add', vertex: wide }, add('z')]);
+  expect(result).toHaveLength(3);
+  expect(result[1]!.vertices).toEqual([wide]);
+  expect(Buffer.byteLength(JSON.stringify(result[1]))).toBeGreaterThan(512 * 1024);
+  expect(Buffer.byteLength(JSON.stringify(result[1]))).toBeLessThanOrEqual(PLUGIN_MESSAGE_BYTES);
+});
+
+test('a group over 500 facts goes alone, and one whose body outweighs one message travels alone too', () => {
   const child = add('z-child');
   const edges: ReconciliationWrite[] = Array.from({ length: 500 }, (_, i) => ({ operation: 'add', edge: edge('z-child', String(i)) }));
   const result = batches([add('a'), child, ...edges], contract('some'));
   expect(result).toHaveLength(2);
   expect(result[1]!.vertices).toEqual([child.vertex!]);
   expect(result[1]!.edges).toHaveLength(500);
-  expect(() => batches([child, ...edges.map(write => ({ ...write, edge: { ...write.edge!, values: { text: 'x'.repeat(1100) } } }))], contract('some'))).toThrow('z-child');
+  // 500 edges of about 2.2 KiB each: one atomic group over the message the host reads. The packer never splits it and never
+  // glues a neighbour to it; the request formed from it is weighed before it is written (ALX-2170).
+  const oversized = batches([child, ...edges.map(write => ({ ...write, edge: { ...write.edge!, values: { text: 'x'.repeat(2200) } } }))], contract('some'));
+  expect(oversized).toHaveLength(1);
+  expect(Buffer.byteLength(JSON.stringify(oversized[0]))).toBeGreaterThan(PLUGIN_MESSAGE_BYTES);
 });
 
 test('UTF-8 byte accounting includes array punctuation and accepts an exact byte boundary', () => {
@@ -175,11 +204,17 @@ const decided = (group: ReconciliationGroup) => {
 };
 const decide = (group: ReconciliationGroup) => decided(group);
 
-test('a group whose terms push its own request past the wire limit is refused, never sent', () => {
-  // 275 KiB of key in the body and the same subject in its terms: 550 KiB on the wire, though each half alone fits.
+test('a group whose terms push its own request past the packing target travels alone, terms included', () => {
+  // 275 KiB of key in the body and the same subject in its terms: 550 KiB with its request, past the 512 KiB target but
+  // inside the message the host reads. The group is neither split nor glued to its neighbour; the request it forms is
+  // weighed whole — id, unit, key, body and terms — before it is written (ALX-2170).
   const id = 'x'.repeat(275 * 1024);
-  const writes: ReconciliationWrite[] = [{ operation: 'remove', vertex: vertex(id) }];
-  expect(() => [...reconciliationGroupBatches(writes, contract(), unit, (group) => ({ key: `group-${createHash('sha256').update(JSON.stringify(group.operation)).digest('hex')}`, operation: group.operation, preconditions: [precondition(id)] }))]).toThrow(/is one indivisible group of \d+ serialized bytes and 1 facts; with its request it exceeds the 512 KB wire limit/u);
+  const writes: ReconciliationWrite[] = [{ operation: 'remove', vertex: vertex(id) }, { operation: 'remove', vertex: vertex('small') }];
+  const result = [...reconciliationGroupBatches(writes, contract(), unit, (group) => ({ key: `group-${createHash('sha256').update(JSON.stringify(group.operation)).digest('hex')}`, operation: group.operation, preconditions: [precondition(String((group.operation.removals ?? [])[0]!.key['id']))] }))];
+  expect(result).toHaveLength(2);
+  expect(result.map(batch => batch.length)).toEqual([1, 1]);
+  const wide = result.find(batch => JSON.stringify(batch[0]!.operation).includes(id))!;
+  expect(Buffer.byteLength(JSON.stringify(wide[0]))).toBeGreaterThan(512 * 1024);
 });
 
 test('groups are packed on the whole request, terms included, and split when they no longer fit', () => {

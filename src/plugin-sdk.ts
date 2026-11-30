@@ -194,6 +194,19 @@ function canonical(value: unknown): string {
   return JSON.stringify(value) ?? 'null';
 }
 
+/**
+ * The characters of a key or a group name a diagnostic reports before it states how much it left out (ALX-2170): the host
+ * reads one message per line, so a refusal that carried a key of a megabyte would weigh more than the answer it travels
+ * in and stop the whole plugin instead of failing the unit it names.
+ */
+const diagnosticKeyChars = 160;
+
+function describeKey(text: string): string {
+  if (text.length <= diagnosticKeyChars) return text;
+  const runes = Array.from(text.slice(0, diagnosticKeyChars * 2));
+  return `${runes.slice(0, diagnosticKeyChars).join('')}… (${String(Buffer.byteLength(text))} bytes, elided)`;
+}
+
 function presentValues(values: Readonly<Record<string, unknown>> | undefined): Record<string, unknown> {
   return Object.fromEntries(Object.entries(values ?? {}).filter(([, value]) => value !== undefined));
 }
@@ -292,8 +305,13 @@ export function reconcileFacts(source: UnitResult, current: OwnFacts, scope: Rec
   return writes;
 }
 
-// Half the protocol message limit leaves room for the RPC envelope and operation metadata.
-const reconciliationBytes = 512 * 1024;
+/**
+ * The bytes one protocol message may weigh, without the newline that delimits it: the host refuses a longer line and
+ * its defaults take this number as they are (`src/plugin/host-limits.ts`), so this is the one bound both sides count
+ * against. The packing target below stays half of it, which leaves room for the RPC envelope and operation metadata.
+ */
+export const PLUGIN_MESSAGE_BYTES = 1_048_576;
+const reconciliationBytes = PLUGIN_MESSAGE_BYTES / 2;
 const reconciliationFacts = 500;
 /** One atomic group of a final reconciliation: its immutable body and the key that names it inside the receipt. */
 export interface ReconciliationGroup {
@@ -308,9 +326,13 @@ export interface DecidedReconciliationGroup extends ReconciliationGroup {
   readonly preconditions?: readonly Precondition[];
 }
 
-/** Pack atomic dependency groups, not individual facts, into deterministic requests. */
-export function* reconciliationBatches(writes: readonly ReconciliationWrite[], contract: ContractDeclaration, unit: Unit): Generator<FactsOperation> {
-  for (const packed of reconciliationPacking(writes, contract, unit, false)) yield packed as FactsOperation;
+/**
+ * Pack atomic dependency groups, not individual facts, into deterministic requests. The `terms` are the preconditions the
+ * caller attaches to every operation it receives: they travel in the request beside the body, so a pack is measured with
+ * them and two groups that each fit alone are never glued into one request their terms push past the bound (ALX-2170).
+ */
+export function* reconciliationBatches(writes: readonly ReconciliationWrite[], contract: ContractDeclaration, unit: Unit, terms?: (operation: FactsOperation) => readonly Precondition[]): Generator<FactsOperation> {
+  for (const packed of reconciliationPacking(writes, contract, unit, false, undefined, terms)) yield packed as FactsOperation;
 }
 
 /**
@@ -322,7 +344,7 @@ export function* reconciliationGroupBatches(writes: readonly ReconciliationWrite
   for (const packed of reconciliationPacking(writes, contract, unit, true, decide)) yield packed as readonly DecidedReconciliationGroup[];
 }
 
-function* reconciliationPacking(writes: readonly ReconciliationWrite[], contract: ContractDeclaration, unit: Unit, whole: boolean, decide?: (group: ReconciliationGroup) => DecidedReconciliationGroup): Generator<FactsOperation | readonly DecidedReconciliationGroup[]> {
+function* reconciliationPacking(writes: readonly ReconciliationWrite[], contract: ContractDeclaration, unit: Unit, whole: boolean, decide?: (group: ReconciliationGroup) => DecidedReconciliationGroup, terms?: (operation: FactsOperation) => readonly Precondition[]): Generator<FactsOperation | readonly DecidedReconciliationGroup[]> {
   const identity = (ref: EntityRef): string => canonical([ref.kind, ref.key, ref.keyEdges ?? {}]);
   const phases = ['vertices', 'edges', 'edgeRemovals', 'removals'] as const;
   type Phase = (typeof phases)[number];
@@ -528,18 +550,21 @@ function* reconciliationPacking(writes: readonly ReconciliationWrite[], contract
       ready.splice(low, 0, candidate);
     }
   }
-  // Validate the entire answer before yielding even its first operation.
+  // Validate the entire answer before yielding even its first operation: a dependency cycle over the fact bound can never
+  // travel, whatever the packing decides. A group over the packing target is not refused here — it travels alone — and a
+  // request that outweighs one message is refused where it is formed, naming its id and its exact size, before any part
+  // of the unit is written (ALX-2170).
   for (const group of ordered) {
-    const bytes = Buffer.byteLength(JSON.stringify(group.operation));
-    if (bytes > reconciliationBytes || (cyclic.has(group.id) && group.count > reconciliationFacts)) {
-      throw new Error(`${import.meta.filename}:422: reconciliation unit ${unit.unitId} ${unit.kind} ${canonical(unit.key)} group ${group.name} has ${group.count} facts and ${bytes} serialized bytes; exceeds ${bytes > reconciliationBytes ? '512 KB operation limit' : '500 fact cycle limit'}`);
+    if (cyclic.has(group.id) && group.count > reconciliationFacts) {
+      const bytes = Buffer.byteLength(JSON.stringify(group.operation));
+      throw new Error(`${import.meta.filename}:543: reconciliation unit ${unit.unitId} ${unit.kind} ${describeKey(canonical(unit.key))} group ${describeKey(group.name)} has ${group.count} facts and ${bytes} serialized bytes; exceeds the ${reconciliationFacts} fact cycle limit`);
     }
   }
   if (whole) {
     // Whole groups, in the order the dependency graph decided them: a group the writer defers is deferred entire, and
     // a group after it that does not depend on it still travels in the same request. Each group is measured AS SENT —
     // its canonical key, its body and its revision terms, inside the request that carries it — so a group whose terms
-    // push the request past the wire limit is refused instead of sent oversized (ALX-2107).
+    // push it past the packing target travels alone instead of being glued to a neighbour (ALX-2107, ALX-2170).
     const decidedOf = decide ?? ((group: ReconciliationGroup): DecidedReconciliationGroup => ({ key: group.key, operation: group.operation }));
     const envelope = Buffer.byteLength(JSON.stringify({ unitId: unit.unitId, key: `reconcile-final-${'0'.repeat(64)}`, reconciliation: 'final', groups: [] }));
     // Only a group's own removals are classified, so a group that retires no vertex can never answer `deferred`. Adjacent
@@ -576,9 +601,8 @@ function* reconciliationPacking(writes: readonly ReconciliationWrite[], contract
       }
       const decided = decidedOf({ key: group.name, operation: body });
       const size = Buffer.byteLength(JSON.stringify(decided));
-      if (envelope + size > reconciliationBytes) {
-        throw new Error(`${import.meta.filename}:422: reconciliation unit ${unit.unitId} ${unit.kind} ${canonical(unit.key)} group ${group.name} is one indivisible group of ${size} serialized bytes and ${group.count} facts; with its request it exceeds the 512 KB wire limit`);
-      }
+      // A group over the packing target is never coalesced with its neighbours and never split: it travels as its own
+      // request, which is weighed whole — terms included — before it is written (ALX-2170).
       if (held.length > 0 && (heldCount + group.count > reconciliationFacts || envelope + heldBytes + (held.length - 1) + size > reconciliationBytes)) {
         yield held;
         held = [];
@@ -598,6 +622,33 @@ function* reconciliationPacking(writes: readonly ReconciliationWrite[], contract
   let count = 0;
   let bytes = 2;
   let phase = -1;
+  // The terms the caller attaches to a pack travel in the same request as its body, so every prospective pack is measured
+  // with the preconditions of the groups it holds — each subject named once, as the request carries them — and a group
+  // whose terms no longer fit the target opens the next pack instead of pushing this one over the message the host reads
+  // (ALX-2170). The terms of a pack are the union of its groups' terms, which is exactly what the caller recomputes for
+  // the operation it receives.
+  const heldTerms = new Set<string>();
+  let termsBytes = 2;
+  const preconditionField = Buffer.byteLength(',"preconditions":');
+  const grownTerms = (conditions: readonly Precondition[]): number => {
+    let grown = termsBytes;
+    let held = heldTerms.size;
+    for (const condition of conditions) {
+      const subject = canonical(condition.subject);
+      if (heldTerms.has(subject)) continue;
+      grown += Buffer.byteLength(JSON.stringify(condition)) + (held === 0 ? 0 : 1);
+      held += 1;
+    }
+    return grown;
+  };
+  const keepTerms = (conditions: readonly Precondition[]): void => {
+    for (const condition of conditions) {
+      const subject = canonical(condition.subject);
+      if (heldTerms.has(subject)) continue;
+      heldTerms.add(subject);
+      termsBytes += Buffer.byteLength(JSON.stringify(condition)) + (heldTerms.size === 1 ? 0 : 1);
+    }
+  };
   for (const group of ordered) {
     // Serialize each fact once. Add field names, separators and array brackets separately.
     const sizes = new Map(phases.filter(field => group.operation[field] !== undefined).map(field => [field, group.operation[field]!.reduce((sum, fact) => sum + Buffer.byteLength(JSON.stringify(fact)) + 1, 0)]));
@@ -613,18 +664,29 @@ function* reconciliationPacking(writes: readonly ReconciliationWrite[], contract
       }
       return added;
     };
-    if (count > 0 && ((phase !== group.phase && group.phase >= 2) || count + group.count > reconciliationFacts || bytes + growth(batch) > reconciliationBytes)) {
+    const groupTerms = terms?.(group.operation as FactsOperation) ?? [];
+    const grown = grownTerms(groupTerms);
+    const termsCost = grown === 2 ? 0 : grown + preconditionField;
+    if (count > 0 && ((phase !== group.phase && group.phase >= 2) || count + group.count > reconciliationFacts || bytes + growth(batch) + termsCost > reconciliationBytes)) {
       yield batch as FactsOperation;
       batch = {};
       count = 0;
       bytes = 2;
+      heldTerms.clear();
+      termsBytes = 2;
     }
     bytes += growth(batch);
+    keepTerms(groupTerms);
     for (const field of phases) if (group.operation[field] !== undefined) (batch[field] ??= []).push(...group.operation[field]!);
     count += group.count;
     phase = group.phase;
   }
   if (count > 0) yield batch as FactsOperation;
+}
+
+/** The facts one operation carries, in all four phases. */
+function factsOf(operation: FactsOperation): number {
+  return (operation.vertices?.length ?? 0) + (operation.edges?.length ?? 0) + (operation.removals?.length ?? 0) + (operation.edgeRemovals?.length ?? 0);
 }
 
 /** The unit the host hands a plugin. */
@@ -860,13 +922,41 @@ function revisionConflict(error: unknown): boolean {
 const pendingOfHost = new Map<RpcId, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
 let askedHost = 0;
 
+/** One question the plugin will ask the host: the id it answers by, and the line it writes, weighed once. */
+interface HostQuestion {
+  readonly id: RpcId;
+  readonly line: string;
+}
+
+/**
+ * Prepares one question to the host (ALX-2170): the line it forms — its id, the method and the params — is weighed
+ * against the same `PLUGIN_MESSAGE_BYTES` the host's reader holds. A line the host could not read whole is refused here,
+ * naming the request, its exact size and the reason, instead of letting the host stop the whole plugin over a line its
+ * reader drops; `description` says whose request it is, so the refusal is worth reading in the unit's own words. A caller
+ * that forms several questions weighs them all before writing the first, so a unit the host can never answer fails
+ * before any earlier part of it was published.
+ */
+function question(method: string, params: unknown, description?: string): HostQuestion {
+  const id = `plugin-${String((askedHost += 1))}`;
+  const line = JSON.stringify({ jsonrpc: '2.0', id, method, params });
+  const bytes = Buffer.byteLength(line);
+  if (bytes > PLUGIN_MESSAGE_BYTES) {
+    throw new Error(`${import.meta.filename}:654: ${description ?? `the ${method} request ${id}`} weighs ${String(bytes)} bytes as request ${id}, more than the ${String(PLUGIN_MESSAGE_BYTES)} byte message limit the host reads: an atomic group is never split and a message is never written over that limit, so the request is refused before it is written`);
+  }
+  return { id, line };
+}
+
+/** Asks a prepared question: its answer, or the failure the host named. */
+function askQuestion<T>(prepared: HostQuestion): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    pendingOfHost.set(prepared.id, { resolve: (value) => resolve(value as T), reject });
+    sendLine(prepared.line);
+  });
+}
+
 /** One question to the host over the protocol: its answer, or the failure the host named. */
 function askHost<T>(method: string, params: unknown): Promise<T> {
-  const id = `plugin-${String((askedHost += 1))}`;
-  return new Promise<T>((resolve, reject) => {
-    pendingOfHost.set(id, { resolve: (value) => resolve(value as T), reject });
-    send({ jsonrpc: '2.0', id, method, params });
-  });
+  return askQuestion<T>(question(method, params));
 }
 
 /** One incoming message, as the SDK reads it. */
@@ -883,9 +973,14 @@ const RPC_METHOD_NOT_FOUND = -32601;
 const RPC_INVALID_PARAMS = -32602;
 const RPC_PLUGIN_ERROR = -32000;
 
+/** Writes one line to standard output: a message the plugin has weighed, flushed by the stream itself. */
+function sendLine(line: string): void {
+  process.stdout.write(`${line}\n`);
+}
+
 /** Writes one message to standard output: one line, flushed by the stream itself. */
 function send(message: Record<string, unknown>): void {
-  process.stdout.write(`${JSON.stringify(message)}\n`);
+  sendLine(JSON.stringify(message));
 }
 
 /** Reads standard input one line at a time, calling `onMessage` for each whole message. */
@@ -917,10 +1012,20 @@ function answer(id: RpcId, result: unknown): void {
   send({ jsonrpc: '2.0', id, result });
 }
 
+/**
+ * The characters of a diagnostic an answer carries: the host reads one message per line, and a refusal that outweighs the
+ * line stops the whole plugin instead of failing the unit it names (ALX-2170).
+ */
+const diagnosticChars = 16_384;
+
+function describeFailure(text: string): string {
+  return text.length <= diagnosticChars ? text : `${text.slice(0, diagnosticChars)}… (${String(text.length)} characters, elided)`;
+}
+
 /** Answers a request with a failure carrying the cause. */
 function refuse(id: RpcId | undefined, code: number, message: string, cause?: string, unitId?: string): void {
   const data = cause === undefined && unitId === undefined ? undefined : { ...(cause === undefined ? {} : { cause }), ...(unitId === undefined ? {} : { unitId }) };
-  send({ jsonrpc: '2.0', id: id ?? null, error: data === undefined ? { code, message } : { code, message, data } });
+  send({ jsonrpc: '2.0', id: id ?? null, error: data === undefined ? { code, message: describeFailure(message) } : { code, message: describeFailure(message), data } });
 }
 
 /**
@@ -997,11 +1102,17 @@ export async function definePlugin(definition: PluginDefinition): Promise<void> 
                   const preconditions = batchPreconditions(group.operation, unit.kind, current);
                   return { key: `group-${createHash('sha256').update(canonical({ operation: group.operation, preconditions })).digest('hex')}`, operation: group.operation, ...(preconditions.length === 0 ? {} : { preconditions }) };
                 };
-                for (const decided of reconciliationGroupBatches(planned, definition.contract, unit, decideGroup)) {
-                  if (controller.signal.aborted) throw new Error(`${import.meta.filename}:639: reconciliation cancelled for unit ${unit.unitId}`);
+                // Every request of the pass is weighed before the first is written: a group the host could not read whole
+                // fails the unit with its own request named, and never after an earlier pack of it was published.
+                const prepared = [...reconciliationGroupBatches(planned, definition.contract, unit, decideGroup)].map((decided) => {
                   const request = { unitId: unit.unitId, key: `reconcile-final-${createHash('sha256').update(canonical(decided)).digest('hex')}`, reconciliation: 'final' as const, groups: decided };
-                  const answer = await askHost<{ groups?: readonly { readonly key: string; readonly status: string }[] }>('facts.apply', request);
-                  for (const group of decided) {
+                  const facts = decided.reduce((sum, one) => sum + factsOf(one.operation), 0);
+                  return { request, asked: question('facts.apply', request, `reconciliation unit ${unit.unitId} ${unit.kind} ${describeKey(canonical(unit.key))} group ${describeKey(decided.map(one => one.key).join(', '))} of ${String(facts)} facts`) };
+                });
+                for (const { request, asked } of prepared) {
+                  if (controller.signal.aborted) throw new Error(`${import.meta.filename}:639: reconciliation cancelled for unit ${unit.unitId}`);
+                  const answer = await askQuestion<{ groups?: readonly { readonly key: string; readonly status: string }[] }>(asked);
+                  for (const group of request.groups) {
                     if (answer?.groups?.find(one => one.key === group.key)?.status === 'deferred') {
                       deferredRefs.push({ operationKey: request.key, groupKey: group.key });
                       continue;
@@ -1015,13 +1126,19 @@ export async function definePlugin(definition: PluginDefinition): Promise<void> 
                 lastDeferred = deferredRefs;
                 break;
               }
-              for (const operation of reconciliationBatches(planned, definition.contract, unit)) {
-                if (controller.signal.aborted) throw new Error(`${import.meta.filename}:639: reconciliation cancelled for unit ${unit.unitId}`);
-                // 0039 item 24: the key is the digest of the canonical request, its preconditions included, so a batch
-                // decided from a different read is a different operation and never the receipt of an earlier one.
-                const preconditions = batchPreconditions(operation, unit.kind, current);
+              // 0039 item 24: the key is the digest of the canonical request, its preconditions included, so a batch
+              // decided from a different read is a different operation and never the receipt of an earlier one. The terms
+              // are also part of the packing bound, so the packs the caller receives are measured with them (ALX-2170),
+              // and every request is weighed before the first is written.
+              const terms = (operation: FactsOperation): readonly Precondition[] => batchPreconditions(operation, unit.kind, current);
+              const prepared = [...reconciliationBatches(planned, definition.contract, unit, terms)].map((operation) => {
+                const preconditions = terms(operation);
                 const request = { unitId: unit.unitId, key: `reconcile-${createHash('sha256').update(canonical({ operation, preconditions })).digest('hex')}`, operation, ...(preconditions.length === 0 ? {} : { preconditions }) };
-                await askHost('facts.apply', request);
+                return { operation, asked: question('facts.apply', request, `reconciliation unit ${unit.unitId} ${unit.kind} ${describeKey(canonical(unit.key))} operation ${request.key} of ${String(factsOf(operation))} facts`) };
+              });
+              for (const { operation, asked } of prepared) {
+                if (controller.signal.aborted) throw new Error(`${import.meta.filename}:639: reconciliation cancelled for unit ${unit.unitId}`);
+                await askQuestion(asked);
                 for (const vertex of operation.vertices ?? []) appliedVertices.add(vertexIdentity(vertex));
                 for (const edge of operation.edges ?? []) appliedEdges.add(edgeIdentity(edge));
                 for (const vertex of operation.removals ?? []) appliedVertices.delete(vertexIdentity(vertex));
