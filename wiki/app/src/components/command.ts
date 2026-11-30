@@ -85,8 +85,9 @@ export interface AgentOffer {
   readonly id: string;
   readonly label: string;
   readonly installed: boolean;
-  readonly login: 'signed-in' | 'not-signed-in' | 'unknown';
-  readonly loginDetail: string;
+  readonly auth: 'configured' | 'missing' | 'unknown';
+  readonly authSource: string;
+  readonly authDetail: string;
   readonly where: string | null;
   readonly version: string | null;
   readonly install: { readonly kind: 'npm' | 'bundled'; readonly package?: string; readonly version?: string; readonly size?: string; readonly folder?: string; readonly program?: string; readonly note?: string } | null;

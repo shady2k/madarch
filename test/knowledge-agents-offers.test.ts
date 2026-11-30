@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { WRITER_AGENTS, configuredPluginAgent, readAgentSettings } from '../src/knowledge/agents.js';
-import { mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
+import { WRITER_AGENTS, configuredPluginAgent, offers, readAgentSettings } from '../src/knowledge/agents.js';
+import { mkdirSync, mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -41,3 +41,25 @@ test('pressed agent fills resolve only a saved choice, never start an adapter wh
 
 
 
+
+test('the wiki\'s offers ask the same authorization question as the probe, of the same host places', () => {
+  const home = mkdtempSync(join(tmpdir(), 'madarch-agent-offers-'));
+  try {
+    const env = { HOME: home, MADARCH_HOME: join(home, 'madarch'), PATH: '' };
+    const missing = new Map(offers(env).map((offer) => [offer.id, offer]));
+    // No adapter is installed, and the agent is still offered: a person may install it from this page.
+    expect(missing.get('claude-code')?.installed).toBe(false);
+    expect(missing.get('claude-code')?.install?.kind).toBe('npm');
+    expect(missing.get('claude-code')?.auth).toBe('missing');
+    expect(missing.get('claude-code')?.authSource).toBe(join(home, '.claude'));
+    mkdirSync(join(home, '.claude'), { recursive: true });
+    writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ apiKeyHelper: '/usr/local/bin/helper' }));
+    const configured = new Map(offers(env).map((offer) => [offer.id, offer]));
+    expect(configured.get('claude-code')?.auth).toBe('configured');
+    expect(configured.get('claude-code')?.authSource).toBe(`${join(home, '.claude', 'settings.json')} apiKeyHelper`);
+    // An agent whose store madarch does not know stays unknown rather than a guess.
+    expect(configured.get('prime-agent')?.auth).toBe('unknown');
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});

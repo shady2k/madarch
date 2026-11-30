@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { ACP_ADAPTERS, acpAdapterBinFolder, acpAgentFolder, acpLoginState, adapterInstallCommand, formatAcpProbe, formatBytes, madarchAgentsFolder, probeAcpAgents, type AcpAdapterCatalogueEntry } from '../src/fill/acp-probe.js';
+import { ACP_ADAPTERS, acpAdapterBinFolder, acpAgentFolder, acpAuthState, adapterInstallCommand, claudeConfigFolder, formatAcpProbe, formatBytes, madarchAgentsFolder, probeAcpAgents, type AcpAdapterCatalogueEntry } from '../src/fill/acp-probe.js';
 
 const scratch: string[] = [];
 afterEach(() => { for (const folder of scratch.splice(0)) rmSync(folder, { recursive: true, force: true }); });
@@ -66,7 +66,8 @@ function entry(overrides: Partial<AcpAdapterCatalogueEntry> = {}): AcpAdapterCat
     launches: [{ binary: 'claude-agent-acp', args: [] }],
     install: { kind: 'npm', package: '@agentclientprotocol/claude-agent-acp', version: '0.93.0', unpackedBytes: 1_956_577, installedBytes: 313_672_155, sizeEvidence: 'test catalogue' },
     login: { kind: 'files', paths: ['.claude/.credentials.json'], detail: 'Claude Code keeps its sign-in there.' },
-    apiKeyEnv: 'ANTHROPIC_API_KEY',
+    auth: 'claude-host',
+    apiKeyEnvs: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
     evidence: 'test catalogue',
     ...overrides,
   };
@@ -183,7 +184,7 @@ describe('the ACP probe reports what this machine can connect', () => {
         launches: [{ binary: 'omp', args: ['acp'] }],
         install: { kind: 'bundled', program: 'omp', note: 'install omp from its own project' },
         login: { kind: 'none', detail: 'omp keeps no sign-in madarch knows.' },
-        apiKeyEnv: undefined,
+        apiKeyEnvs: undefined,
       })],
     });
     const found = report.findings[0]!;
@@ -216,7 +217,7 @@ describe('the ACP probe reports what this machine can connect', () => {
     expect(report.findings[0]?.executable).toBe(join(acpAdapterBinFolder(acpAgentFolder('claude', machineNow.env, machineNow.home)), 'claude-code-acp'));
   });
 
-  test('the report names the PATH and madarch\'s folder it searched, and prints one block per agent with its sign-in', async () => {
+  test('the report names the PATH and madarch\'s folder it searched, and prints one block per agent with its authorization', async () => {
     const machineNow = machine();
     const report = await probeAcpAgents({ cwd: process.cwd(), path: machineNow.path, home: machineNow.home, env: machineNow.env, adapters: [entry(), entry({ id: 'codex', label: 'Codex', fillAgent: 'codex', launches: [{ binary: 'codex-acp', args: [] }] })] });
     expect(report.path).toBe(machineNow.path);
@@ -225,7 +226,7 @@ describe('the ACP probe reports what this machine can connect', () => {
     expect(text).toContain(`Agents that connect over ACP on this machine (PATH ${JSON.stringify(machineNow.path)}, madarch's own folder ${join(machineNow.home, 'madarch', 'agents')}`);
     expect(text).toContain('– Claude Code — not installed');
     expect(text).toContain('– Codex — not installed');
-    expect(text).toContain('Sign-in: not signed in');
+    expect(text).toContain('Authorization: missing');
     expect(text).toContain('Install: npm install --prefix');
     // The report names where each claim comes from, not only what it found.
     expect(text).toContain('Evidence: test catalogue');
@@ -233,24 +234,157 @@ describe('the ACP probe reports what this machine can connect', () => {
   });
 });
 
-describe('whether an agent is signed in, as its own sign-in store tells it', () => {
-  test('a sign-in file that is there is signed in, and one that is not is not, named by its path', () => {
+describe('whether an agent\'s authorization is configured, as the host tells it', () => {
+  test('a sign-in file that is there is configured, and one that is not is missing, named by its path', () => {
     const machineNow = machine();
-    const absent = acpLoginState(entry(), machineNow.home);
-    expect(absent.state).toBe('not-signed-in');
+    const absent = acpAuthState(entry(), { home: machineNow.home, env: machineNow.env });
+    expect(absent.state).toBe('missing');
     expect(absent.detail).toContain(join(machineNow.home, '.claude', '.credentials.json'));
     expect(absent.detail).toContain('madarch never asks for the person\'s agent credentials');
     mkdirSync(join(machineNow.home, '.claude'), { recursive: true });
     writeFileSync(join(machineNow.home, '.claude', '.credentials.json'), '{}');
-    const present = acpLoginState(entry(), machineNow.home);
-    expect(present.state).toBe('signed-in');
-    expect(present.detail).toContain(join(machineNow.home, '.claude', '.credentials.json'));
+    const present = acpAuthState(entry(), { home: machineNow.home, env: machineNow.env });
+    expect(present.state).toBe('configured');
+    expect(present.source).toBe(join(machineNow.home, '.claude', '.credentials.json'));
   });
 
   test('an agent with no sign-in store madarch knows answers unknown rather than a guess', () => {
-    const state = acpLoginState(entry({ login: { kind: 'none', detail: 'pi keeps no sign-in madarch knows.' } }), scratchFolder());
+    const state = acpAuthState(entry({ auth: undefined, login: { kind: 'none', detail: 'pi keeps no sign-in madarch knows.' } }), { home: scratchFolder() });
     expect(state.state).toBe('unknown');
     expect(state.detail).toBe('pi keeps no sign-in madarch knows.');
+  });
+
+  test('an agent whose only store is a file is configured by that file and missing without it', () => {
+    const home = scratchFolder();
+    const codex = entry({ id: 'codex', label: 'Codex', auth: undefined, login: { kind: 'files', paths: ['.codex/auth.json'], detail: 'Codex keeps its sign-in there.' }, apiKeyEnvs: ['OPENAI_API_KEY'] });
+    expect(acpAuthState(codex, { home, env: {} }).state).toBe('missing');
+    mkdirSync(join(home, '.codex'), { recursive: true });
+    writeFileSync(join(home, '.codex', 'auth.json'), '{}');
+    expect(acpAuthState(codex, { home, env: {} }).state).toBe('configured');
+  });
+
+  test('ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN in the adapter environment configures Claude Code, and the value is never echoed', () => {
+    const home = scratchFolder();
+    const key = 'sk-ant-sentinel-value-never-echoed';
+    for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN']) {
+      const found = acpAuthState(entry(), { home, env: { [name]: key } });
+      expect(found.state).toBe('configured');
+      expect(found.source).toBe(`env ${name}`);
+      expect(JSON.stringify(found)).not.toContain(key);
+    }
+    // A variable that is set and empty is not a key.
+    expect(acpAuthState(entry(), { home, env: { ANTHROPIC_API_KEY: '  ' } }).state).toBe('missing');
+  });
+
+  test('a host settings file configures Claude Code by apiKeyHelper or by env, and the helper is never run', () => {
+    const home = scratchFolder();
+    const config = join(home, '.claude');
+    mkdirSync(config, { recursive: true });
+    const sentinel = join(home, 'helper-ran');
+    const helper = join(home, 'key-helper.sh');
+    writeFileSync(helper, `#!/bin/sh\ntouch ${JSON.stringify(sentinel)}\necho sk-ant-helper-value\n`);
+    chmodSync(helper, 0o755);
+    writeFileSync(join(config, 'settings.json'), JSON.stringify({ apiKeyHelper: helper }));
+    const byHelper = acpAuthState(entry(), { home, env: {} });
+    expect(byHelper.state).toBe('configured');
+    expect(byHelper.source).toBe(`${join(config, 'settings.json')} apiKeyHelper`);
+    expect(JSON.stringify(byHelper)).not.toContain('sk-ant-helper-value');
+    expect(existsSync(sentinel)).toBe(false);
+
+    writeFileSync(join(config, 'settings.json'), '{}');
+    writeFileSync(join(config, 'settings.local.json'), JSON.stringify({ env: { ANTHROPIC_AUTH_TOKEN: 'sk-ant-local-value' } }));
+    const byEnv = acpAuthState(entry(), { home, env: {} });
+    expect(byEnv.state).toBe('configured');
+    expect(byEnv.source).toBe(`${join(config, 'settings.local.json')} env.ANTHROPIC_AUTH_TOKEN`);
+    expect(JSON.stringify(byEnv)).not.toContain('sk-ant-local-value');
+  });
+
+  test('CLAUDE_CONFIG_DIR moves the folder both the credentials and the settings are read from', () => {
+    const home = scratchFolder();
+    const elsewhere = scratchFolder();
+    writeFileSync(join(elsewhere, 'settings.json'), JSON.stringify({ apiKeyHelper: '/usr/local/bin/helper' }));
+    const env = { CLAUDE_CONFIG_DIR: elsewhere };
+    expect(claudeConfigFolder({ home, env })).toBe(elsewhere);
+    expect(acpAuthState(entry(), { home, env }).state).toBe('configured');
+    expect(acpAuthState(entry(), { home, env: {} }).state).toBe('missing');
+    // A value a shell passed with spaces around it names the same folder, as `homeFromEnv` and `madarchHome` trim theirs.
+    expect(claudeConfigFolder({ home, env: { CLAUDE_CONFIG_DIR: `  ${elsewhere} ` } })).toBe(elsewhere);
+    expect(claudeConfigFolder({ home, env: { CLAUDE_CONFIG_DIR: '   ' } })).toBe(join(home, '.claude'));
+    expect(acpAuthState(entry(), { home, env: { CLAUDE_CONFIG_DIR: `\t${elsewhere}\n` } }).state).toBe('configured');
+  });
+
+  test('a broken or unreadable settings file answers unknown, and never hides another valid signal', () => {
+    const home = scratchFolder();
+    const config = join(home, '.claude');
+    mkdirSync(config, { recursive: true });
+    writeFileSync(join(config, 'settings.json'), '{ not json at all: sk-ant-secret-fragment');
+    const broken = acpAuthState(entry(), { home, env: {} });
+    expect(broken.state).toBe('unknown');
+    expect(broken.source).toBe(join(config, 'settings.json'));
+    expect(JSON.stringify(broken)).not.toContain('sk-ant-secret-fragment');
+    // Another valid signal answers configured even while one file cannot be read.
+    const withKey = acpAuthState(entry(), { home, env: { ANTHROPIC_API_KEY: 'sentinel' } });
+    expect(withKey.state).toBe('configured');
+    expect(withKey.source).toBe('env ANTHROPIC_API_KEY');
+    // A settings file that is not a JSON object is unreadable in the same way.
+    writeFileSync(join(config, 'settings.json'), '[]');
+    expect(acpAuthState(entry(), { home, env: {} }).state).toBe('unknown');
+  });
+
+  test('a broken settings.json never hides a valid settings.local.json, and a file that cannot be read never hides another signal', () => {
+    const home = scratchFolder();
+    const config = join(home, '.claude');
+    mkdirSync(config, { recursive: true });
+    // (a) settings.json is not JSON while settings.local.json names a helper: the helper answers, and no fragment leaks.
+    writeFileSync(join(config, 'settings.json'), '{ not json at all: sk-ant-local-fragment');
+    writeFileSync(join(config, 'settings.local.json'), JSON.stringify({ apiKeyHelper: '/usr/local/bin/helper' }));
+    const byLocal = acpAuthState(entry(), { home, env: {} });
+    expect(byLocal.state).toBe('configured');
+    expect(byLocal.source).toBe(`${join(config, 'settings.local.json')} apiKeyHelper`);
+    expect(JSON.stringify(byLocal)).not.toContain('sk-ant-local-fragment');
+
+    // (b) a folder where settings.json should be makes the read itself fail (EISDIR, for any user, root included):
+    // alone it answers unknown, without the errno, and another valid signal still answers configured.
+    rmSync(join(config, 'settings.json'), { force: true });
+    rmSync(join(config, 'settings.local.json'), { force: true });
+    mkdirSync(join(config, 'settings.json'));
+    try {
+      const unreadable = acpAuthState(entry(), { home, env: {} });
+      expect(unreadable.state).toBe('unknown');
+      expect(unreadable.source).toBe(join(config, 'settings.json'));
+      expect(JSON.stringify(unreadable)).not.toContain('EISDIR');
+      const withToken = acpAuthState(entry(), { home, env: { ANTHROPIC_AUTH_TOKEN: 'sentinel' } });
+      expect(withToken.state).toBe('configured');
+      expect(withToken.source).toBe('env ANTHROPIC_AUTH_TOKEN');
+    } finally {
+      rmSync(join(config, 'settings.json'), { recursive: true, force: true });
+    }
+  });
+
+  test('a repository\'s own .claude/settings.json is never read: only the host home or CLAUDE_CONFIG_DIR is', async () => {
+    const home = scratchFolder();
+    const repository = scratchFolder();
+    mkdirSync(join(repository, '.claude'), { recursive: true });
+    writeFileSync(join(repository, '.claude', 'settings.json'), JSON.stringify({ apiKeyHelper: '/repo/substituted/helper' }));
+    // The real entry point takes the repository's working directory, so a probe that ever read `join(cwd, '.claude')`
+    // would answer configured here: it must not, and neither the path nor the helper may appear in the answer.
+    const bin = join(home, 'bin');
+    mkdirSync(bin, { recursive: true });
+    const report = await probeAcpAgents({ cwd: repository, path: bin, home, env: { HOME: home, MADARCH_HOME: join(home, 'madarch') }, adapters: [entry()] });
+    const finding = report.findings[0]!;
+    expect(finding.status).toBe('not-installed');
+    expect(finding.auth.state).toBe('missing');
+    expect(JSON.stringify(finding)).not.toContain('/repo/substituted/helper');
+    expect(JSON.stringify(report)).not.toContain(repository);
+  });
+
+  test('the credentials file is only stat\'ed: its content is never read out', () => {
+    const home = scratchFolder();
+    mkdirSync(join(home, '.claude'), { recursive: true });
+    writeFileSync(join(home, '.claude', '.credentials.json'), JSON.stringify({ accessToken: 'sk-ant-credentials-sentinel' }));
+    const found = acpAuthState(entry(), { home, env: {} });
+    expect(found.state).toBe('configured');
+    expect(JSON.stringify(found)).not.toContain('sk-ant-credentials-sentinel');
   });
 });
 
@@ -299,9 +433,13 @@ describe('`madarch fill --probe-acp`', () => {
     const empty = scratchFolder();
     const home = join(empty, 'home');
     mkdirSync(home, { recursive: true });
-    const run = Bun.spawnSync([process.execPath, cli, 'fill', '--probe-acp', '--json'], { cwd: join(import.meta.dir, '..'), env: { ...process.env, PATH: empty, HOME: home, MADARCH_HOME: join(empty, 'madarch') } });
+    // A machine of the test's own: the host's own key, token and Claude config folder are taken out of the child's
+    // environment, so a runner that sets one of them cannot turn this machine's `missing` into `configured`.
+    const childEnv: NodeJS.ProcessEnv = { ...process.env, PATH: empty, HOME: home, MADARCH_HOME: join(empty, 'madarch') };
+    for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CONFIG_DIR']) delete childEnv[name];
+    const run = Bun.spawnSync([process.execPath, cli, 'fill', '--probe-acp', '--json'], { cwd: join(import.meta.dir, '..'), env: childEnv });
     expect(run.exitCode).toBe(0);
-    const report = JSON.parse(run.stdout.toString()) as { path: string; agentsFolder: string; findings: { id: string; status: string; evidence: string; login: { state: string } }[] };
+    const report = JSON.parse(run.stdout.toString()) as { path: string; agentsFolder: string; findings: { id: string; status: string; evidence: string; auth: { state: string } }[] };
     expect(report.path).toBe(empty);
     expect(report.agentsFolder).toBe(join(empty, 'madarch', 'agents'));
     expect(report.findings.map((finding) => finding.id)).toEqual(ACP_ADAPTERS.map((adapter) => adapter.id));
@@ -309,8 +447,8 @@ describe('`madarch fill --probe-acp`', () => {
     expect(report.findings.find((finding) => finding.id === 'prime-agent')?.status).toBe('failed');
     expect(report.findings.every((finding) => finding.evidence.length > 20)).toBe(true);
     // The sign-in state follows the home given, never this machine's own.
-    const signIn = report.findings.map((finding) => finding.login.state);
-    expect(signIn.every((state) => state === 'not-signed-in' || state === 'unknown')).toBe(true);
+    const authorization = report.findings.map((finding) => finding.auth.state);
+    expect(authorization.every((state) => state === 'missing' || state === 'unknown')).toBe(true);
   });
 
   test('its help names the flag', () => {
@@ -329,11 +467,12 @@ describe('the catalogue names the documented adapters', () => {
     expect(byId.get('claude-code')?.launches.map((launch) => launch.binary)).toEqual(['claude-agent-acp', 'claude-code-acp']);
     expect(byId.get('claude-code')?.fillAgent).toBe('claude');
     expect(byId.get('claude-code')?.login).toMatchObject({ kind: 'files', paths: ['.claude/.credentials.json'] });
-    expect(byId.get('claude-code')?.apiKeyEnv).toBe('ANTHROPIC_API_KEY');
+    expect(byId.get('claude-code')?.apiKeyEnvs).toEqual(['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN']);
+    expect(byId.get('claude-code')?.auth).toBe('claude-host');
     expect(byId.get('codex')?.install).toMatchObject({ kind: 'npm', package: '@agentclientprotocol/codex-acp', version: '2.2.2', unpackedBytes: 1_748_544, installedBytes: 461_758_222 });
     expect(byId.get('codex')?.launches.map((launch) => launch.binary)).toEqual(['codex-acp', 'codex-acp.js']);
     expect(byId.get('codex')?.login).toMatchObject({ kind: 'files', paths: ['.codex/auth.json'] });
-    expect(byId.get('codex')?.apiKeyEnv).toBe('OPENAI_API_KEY');
+    expect(byId.get('codex')?.apiKeyEnvs).toEqual(['OPENAI_API_KEY']);
     expect(byId.get('omp')?.launches).toEqual([{ binary: 'omp', args: ['acp'] }]);
     expect(byId.get('omp')?.install).toMatchObject({ kind: 'npm', package: '@oh-my-pi/pi-coding-agent', version: '18.12.6' });
     expect(byId.get('opencode')?.launches).toEqual([{ binary: 'opencode', args: ['acp'] }]);

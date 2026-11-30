@@ -24,7 +24,7 @@ import {
   useChangeStream, useCommandRead,
   type AgentChoice, type AgentChoicesAnswer, type AgentsAnswer, type GraphVerdictsAnswer, type ProductSettingsAnswer, type ReaderSettingsAnswer, type ResolvedModelRole, type ResetPlanAnswer,
 } from './command.js';
-import { agentNote } from './agent-words.js';
+import { agentAuthSignal, agentNote } from './agent-words.js';
 import type { SectionContext } from './types.js';
 
 const SETTINGS_CONTROLS = {
@@ -463,7 +463,10 @@ export function SettingsSection({ context }: { readonly context: SectionContext 
                 <Text className="block font-medium">{agent.label}</Text>
                 <Text className="block min-w-0 break-words text-small text-muted">
                   {agentNote(t, agent)}
-                  {agent.login === 'signed-in' ? ` ${t('knowledge.writer.signedIn')}` : agent.login === 'not-signed-in' ? ` ${t('knowledge.writer.notSignedIn', { agent: agent.label })}` : ''}
+                  {agent.auth === 'configured' ? ` ${t('knowledge.writer.authorized')}` : agent.auth === 'missing' ? ` ${t('knowledge.writer.notAuthorized', { agent: agent.label })}` : ` ${t('knowledge.writer.authorizationUnknown', { agent: agent.label })}`}
+                  {agentAuthSignal(agent) === null ? null : (
+                    <Text className="mt-1 block break-all font-mono text-muted" data-testid={`settings-agent-auth-signal-${agent.id}`} data-auth-signal={agent.auth}>{agentAuthSignal(agent)}</Text>
+                  )}
                 </Text>
               </Text>
               {chosen?.id === agent.id ? <Badge variant="solid" data-testid="settings-agent-chosen">{t('settings.agent.chosen')}</Badge> : (
