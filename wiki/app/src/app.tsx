@@ -12,7 +12,7 @@ import { EVERY_ROLE, CATALOGUE_KIND, composePage, splitResponse, type Bootstrap,
 import { basePathOf, codesOf, fetchProducts, postQuery, readBootstrap, readNavigation, type Navigation, type ProductsAnswer, type PublicationState } from './client.js';
 import { reportOffline, reportOnline, setConnectionProbe, useConnection } from './connection.js';
 import { ConnectionBanner } from './components/connection-banner.js';
-import { readProblemsCount, readProduct, readReaderSettings, saveReaderRole, useChangeStream, useCommandRead, type ChangeNotice, type ProblemsCount, type ReaderSettingsAnswer } from './components/command.js';
+import { readProblemsCount, readProduct, readReaderSettings, saveReaderRole, useChangeStream, useCommandRead, type ChangeNotice, type ChangeScope, type ProblemsCount, type ReaderSettingsAnswer } from './components/command.js';
 import { MissingManifest } from './components/missing-manifest.js';
 import { adoptProductLanguage, normalizeLanguage, setWikiLanguage } from './i18n.js';
 import { frameWord, FrameNavigation, FrameToolbar, PhoneNavigation, RebuildingPage } from './frame.js';
@@ -361,7 +361,8 @@ export function App(): ReactElement {
   const replyToNotice = useCallback((notice: ChangeNotice): void => {
     problems.reload();
     const moved: readonly ChangeScope[] = notice.moved ?? (notice.structure === true ? ['catalogue', 'fact', 'run'] : ['fact']);
-    const everything = notice.structure === true || notice.moved === undefined;
+    // A notice that names no scope and no kinds is a revision that moved while the stream was away: read everything.
+    const everything = notice.structure === true || (notice.moved === undefined && notice.kinds === undefined);
     if (everything || moved.includes('catalogue')) {
       void loadBootstrap();
       return;

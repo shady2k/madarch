@@ -170,3 +170,21 @@ test('producer outcomes stay with the fill snapshot when a publication moves its
     ]);
   } finally { cached.followStoreFill = follow; cached.fillStateMemo = undefined; }
 }, 60_000);
+
+test('a commit another process makes wakes the product without any read of its own', async () => {
+  const notices: ChangeNotice[] = [];
+  const unsubscribe = reader.changes.subscribe(notice => notices.push(notice));
+  // The pages that are open ask the store to wake them (ALX-2181): one LISTEN connection, and every commit of the store
+  // is the signal — no page asks the server on a timer, and no read is what produces the notice.
+  await reader.changes.watch();
+  try {
+    await createRun(database, { runId: 'woken', product: 'poll', at: 900 });
+    const started = performance.now();
+    while (performance.now() - started < 8_000 && !notices.some(notice => notice.run !== undefined)) await Bun.sleep(25);
+    const woken = notices.find(notice => notice.run !== undefined);
+    expect(woken).toBeDefined();
+    expect(reader.changes.revisions().run).not.toBe('');
+    // The notice is a signal: the answer the page reads next names the run the store committed.
+    expect((await reader.status()).fill.run?.runId).toBe('woken');
+  } finally { unsubscribe(); }
+}, 60_000);

@@ -36,7 +36,7 @@ export interface OutsideChanges {
   /** The revisions each scope stands at (ALX-2181), so an opening notice answers what a reconnecting reader holds. */
   revisions?(): Readonly<Record<'catalogue' | 'fact' | 'run', string>>;
   /** Starts the store's wake for the pages that are open; a stream opens no connection of its own. */
-  watch?(): void;
+  watch?(): void | Promise<void>;
   subscribe(listener: (notice: ChangeNotice) => void): () => void;
 }
 
@@ -55,7 +55,7 @@ function streamingEvents(changes: OutsideChanges, request: Request): Handled {
         if (revision === lastRevision && notice?.kinds === undefined && notice?.structure !== true
           && notice?.catalogue === undefined && notice?.fact === undefined && notice?.run === undefined) return;
         lastRevision = revision;
-        const scopes = notice === undefined ? (changes.revisions?.() ?? {}) : notice;
+        const scopes: Partial<Record<'catalogue' | 'fact' | 'run', string>> = notice === undefined ? (changes.revisions?.() ?? {}) : notice;
         const data = {
           revision,
           ...(notice?.kinds === undefined ? {} : { kinds: notice.kinds }),
@@ -68,7 +68,7 @@ function streamingEvents(changes: OutsideChanges, request: Request): Handled {
         write(`event: change\ndata: ${JSON.stringify(data)}\n\n`);
       };
       // The pages that are open ask the store to wake them (ALX-2181); the stream itself opens no database connection.
-      changes.watch?.();
+      void changes.watch?.();
       const off = changes.subscribe(ask);
       const keepAlive = setInterval(() => write(': ping\n\n'), 30_000);
       close = (): void => {

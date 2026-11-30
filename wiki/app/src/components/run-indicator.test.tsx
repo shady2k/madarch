@@ -41,3 +41,29 @@ test('the indicator is drawn while the run goes and gone once the run ends', asy
   const ended = await render('succeeded');
   try { expect(ended.shown).toBe(false); } finally { await ended.close(); }
 });
+
+test('a live run is read on a committed change, never on a timer', async () => {
+  const container = document.createElement('div');
+  document.body.append(container);
+  let requests = 0;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    requests += 1;
+    const url = new URL(String(input), 'http://localhost');
+    if (url.pathname.endsWith('/api/status')) return new Response(JSON.stringify({ fill: { state: 'running', runId: 'run-1' } }), { headers: { 'content-type': 'application/json' } });
+    if (url.pathname.endsWith('/api/fill-runs')) return new Response(JSON.stringify({ run: run('running') }), { headers: { 'content-type': 'application/json' } });
+    return new Response('{}', { headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  const root = createRoot(container);
+  await act(async () => { root.render(createElement(Frame)); });
+  for (let at = 0; at < 10; at += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+  try {
+    expect(container.querySelector('[data-testid="run-indicator"]')).not.toBeNull();
+    const before = requests;
+    // A second of a live run: the page's own clock moves, the server is not asked (ALX-2181).
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1_200)); });
+    expect(requests).toBe(before);
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+  }
+});

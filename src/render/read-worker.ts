@@ -105,23 +105,23 @@ class ReadPool {
       const next = this.waiting.shift()!;
       if (next.detached) continue;
       this.open(next.workerUrl).then(next.resolve, next.reject);
-      return;
     }
   }
 
   private async open(workerUrl: URL | undefined): Promise<ReadThread> {
     this.live += 1;
-    // The compiled binary carries the worker beside itself; a checkout runs the source.
-    const worker = (workerUrl === undefined
-      ? new Worker(Bun.embeddedFiles.length > 0 ? new URL('./src/graph/read-worker.js', import.meta.url) : new URL('../graph/read-worker.ts', import.meta.url))
-      : new Worker(workerUrl.href)) as ReadThread;
-    worker.ref();
-    return worker;
-  }
-
-  /** How many workers the pool holds: what a test and a trace read to see the bound. */
-  size(): { live: number; idle: number; waiting: number } {
-    return { live: this.live, idle: this.idle.length, waiting: this.waiting.length };
+    try {
+      // The compiled binary carries the worker beside itself; a checkout runs the source.
+      const worker = (workerUrl === undefined
+        ? new Worker(Bun.embeddedFiles.length > 0 ? new URL('./src/graph/read-worker.js', import.meta.url) : new URL('../graph/read-worker.ts', import.meta.url))
+        : new Worker(workerUrl.href)) as ReadThread;
+      worker.ref();
+      return worker;
+    } catch (error) {
+      // A worker the runtime refused is no slot held: the request fails and the next one may open its own.
+      this.live -= 1;
+      throw error;
+    }
   }
 }
 

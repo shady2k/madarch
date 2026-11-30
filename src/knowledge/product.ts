@@ -985,7 +985,7 @@ export class KnowledgeProduct {
       return () => this.listeners.delete(listener);
     },
     revisions: () => ({ ...this.scopeRevisions }),
-    watch: () => { this.startChangeWatch(); },
+    watch: (): Promise<void> => this.startChangeWatch(),
   };
 
   private notify(notice: Omit<ChangeNotice, 'revision'> = { structure: true }): void {
@@ -1015,9 +1015,12 @@ export class KnowledgeProduct {
    * second server — wakes it, and the notice names the scopes that moved. No timer stands anywhere: a page that shows
    * nothing new reads nothing.
    */
-  private startChangeWatch(): void {
-    if (this.changeListener !== undefined || this.changeWatch !== undefined || this.closed) return;
+  private startChangeWatch(): Promise<void> {
+    if (this.changeListener !== undefined) return Promise.resolve();
+    if (this.changeWatch !== undefined) return this.changeWatch;
+    if (this.closed) return Promise.resolve();
     this.changeWatch = this.openChangeWatch().catch(() => undefined).finally(() => { this.changeWatch = undefined; });
+    return this.changeWatch;
   }
 
   private async openChangeWatch(): Promise<void> {

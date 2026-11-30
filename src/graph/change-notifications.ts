@@ -115,7 +115,6 @@ const RECONNECT_MS = [250, 500, 1_000, 2_000, 4_000] as const;
  * the revisions. The connection is re-opened after a failure while the listener stands, and never after `close`.
  */
 export async function listenForGraphChanges(connection: PoolConfig, onChange: (scopes: readonly ChangeScope[]) => void, options: ChangeWatchOptions = {}): Promise<ChangeListener> {
-  if (!/^[a-z_][a-z0-9_]*$/u.test(CHANGE_CHANNEL)) throw new Error(`${import.meta.path}:1: CHANGE_CHANNEL ${CHANGE_CHANNEL} is not a plain SQL identifier`);
   const { Client } = await import('pg');
   const coalesceMs = options.coalesceMs ?? 75;
   let closed = false;

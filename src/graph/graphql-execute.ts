@@ -1,4 +1,4 @@
-import { withSpan } from '../obs/trace.js';
+import { withSpan, withSpanSync } from '../obs/trace.js';
 /**
  * The GraphQL API's executor (decision 0036, sections 1, 4 and 5): one operation, one read-only snapshot transaction,
  * the schema derived from the product's published manifest, and the read layer's resolvers. Admission refuses a query
@@ -93,13 +93,6 @@ interface PublishedModel {
  */
 const models = new Map<string, PublishedModel>();
 const MODELS_HELD = 4;
-/** How many published models this process derived: a cache that never rebuilds an unchanged catalogue keeps this flat. */
-let modelBuilds = 0;
-
-/** The published models this process derived so far (ALX-2181): the regression that a fact revision rebuilds nothing. */
-export function publishedModelBuilds(): number {
-  return modelBuilds;
-}
 
 /** The templates of one published catalogue, read and parsed once per revision (ALX-2181). */
 const templateCache = new Map<string, Awaited<ReturnType<typeof readPublishedTemplates>>>();
@@ -108,23 +101,25 @@ function modelOf(manifest: KindsManifest, revision: string | undefined): Publish
   // A caller that brought its own manifest names no publication: its schema is derived, never cached under a key that
   // would answer a different catalogue.
   if (revision === undefined) {
-    const published = publishedManifestOf(manifest);
-    const sdl = graphqlSchemaOf(published);
-    modelBuilds += 1;
-    return { published, sdl, schema: schemaOf(sdl) };
+    return withSpanSync('graphql.schema.derive', { 'graphql.schema.generator': String(SCHEMA_GENERATOR_VERSION) }, () => {
+      const published = publishedManifestOf(manifest);
+      const sdl = graphqlSchemaOf(published);
+      return { published, sdl, schema: schemaOf(sdl) };
+    });
   }
   const key = `${revision}\u0000${SCHEMA_GENERATOR_VERSION}`;
   const held = models.get(key);
   if (held !== undefined) return held;
-  const published = publishedManifestOf(manifest);
-  const sdl = graphqlSchemaOf(published);
-  const schema = schemaOf(sdl);
-  modelBuilds += 1;
+  const derived = withSpanSync('graphql.schema.derive', { 'graphql.schema.generator': String(SCHEMA_GENERATOR_VERSION) }, () => {
+    const published = publishedManifestOf(manifest);
+    const sdl = graphqlSchemaOf(published);
+    return { published, sdl, schema: schemaOf(sdl) };
+  });
   // A key that stands is the one this page reads now: an older publication is dropped before the new one is held.
   models.delete(key);
-  models.set(key, { published, sdl, schema });
+  models.set(key, derived);
   while (models.size > MODELS_HELD) models.delete(models.keys().next().value!);
-  return { published, sdl, schema };
+  return derived;
 }
 
 /** The schema of one SDL, with the scalars' own serialisation and the interface's concrete types. */
