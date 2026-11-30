@@ -109,6 +109,7 @@ import type { Author } from '../loop/entities.js';
 import type { ProblemLink } from '../problems/types.js';
 import { entityPageAddress } from './addresses.js';
 import { noRunUsage, readKindUsage, readRunObservedUsage, readRunObservedUsages, type KindUsageView } from '../adapters/agent-usage.js';
+import type { AgentUsageReport } from '../graph/agent-usage.js';
 import { personBinding, personOperationBinding, agentBinding } from '../graph/system-installation.js';
 import { authoredEntity } from '../graph/authored.js';
 import type { GraphContract } from '../graph/contract.js';
@@ -291,6 +292,7 @@ export class KnowledgeProduct {
     owner: DatabaseOwner;
     snapshot: Awaited<ReturnType<typeof readProductFillState>>;
     configuration: Awaited<ReturnType<typeof readRunConfiguration>>;
+    usage: AgentUsageReport | null | undefined;
     outcomes: Map<string, Awaited<ReturnType<typeof readProducerOutcomes>>>;
     ends: Map<string, Awaited<ReturnType<typeof readFillEnd>>>;
   } | undefined;
@@ -298,9 +300,12 @@ export class KnowledgeProduct {
   /** All fill reads share the stamp of the transaction that read them, not a preflight stamp. */
   private async productFillState(owner: DatabaseOwner, product: string) {
     const revision = await readStoreStamp(owner);
-    if (this.fillStateMemo?.owner === owner && this.fillStateMemo.snapshot.stamp === revision) return this.fillStateMemo;
+    const cached = this.fillStateMemo;
+    if (cached?.owner === owner && cached.snapshot.stamp === revision && cached.usage !== undefined) return cached;
     const memo = await owner.transaction('snapshot', async tx => {
-      const database: Pick<DatabaseOwner, 'transaction'> = { transaction: async (_kind, work) => await work(tx) };
+      const database: Pick<DatabaseOwner, 'location' | 'transaction'> = {
+        location: owner.location, transaction: async (_kind, work) => await work(tx),
+      };
       const snapshot = await readProductFillState(database, product);
       const latest = snapshot.runs[0];
       const configuration = latest === undefined ? null : await readRunConfiguration(database, latest.runId).catch(() => null);
@@ -325,10 +330,28 @@ export class KnowledgeProduct {
         }
         return outcomes;
       });
-      return { owner, snapshot, configuration, outcomes, ends };
+      let usage: AgentUsageReport | null | undefined = null;
+      if (latest !== undefined) {
+        await tx.query('SAVEPOINT agent_usage');
+        try {
+          usage = usageReportOf(await readRunObservedUsage(database, latest.runId));
+        } catch {
+          // Keep the run state and let the next poll retry the optional usage read.
+          await tx.query('ROLLBACK TO SAVEPOINT agent_usage');
+          usage = undefined;
+        } finally {
+          await tx.query('RELEASE SAVEPOINT agent_usage');
+        }
+      }
+      return { owner, snapshot, configuration, usage, outcomes, ends };
     });
     const previous = this.fillStateMemo;
-    if (previous?.owner === owner && previous.snapshot.stamp !== '-' && memo.snapshot.stamp !== '-' && BigInt(previous.snapshot.stamp) > BigInt(memo.snapshot.stamp)) return previous;
+    if (previous?.owner === owner) {
+      const before = previous.snapshot.stamp;
+      const after = memo.snapshot.stamp;
+      if (before === after && previous.usage !== undefined) return previous;
+      if (before !== '-' && after !== '-' && BigInt(before) > BigInt(after)) return previous;
+    }
     this.fillStateMemo = memo;
     return memo;
   }
@@ -2801,7 +2824,7 @@ export class KnowledgeProduct {
    * page, and the one live index this process holds beside a running fill stays that run's. A caller that has read the
    * run's record, or the store's named run, hands both in: the projection then reads no run's record a second time.
    */
-  private async runViewOf(runId?: string, current?: KnowledgeProduct['fillStateMemo'], options: { readonly traces?: boolean; readonly record?: RunRecord | null; readonly storeRun?: RunRecord | null; readonly usage?: import('../graph/agent-usage.js').AgentUsageReport } = {}): Promise<FillRunView | null> {
+  private async runViewOf(runId?: string, current?: KnowledgeProduct['fillStateMemo'], options: { readonly traces?: boolean; readonly record?: RunRecord | null; readonly storeRun?: RunRecord | null; readonly usage?: AgentUsageReport } = {}): Promise<FillRunView | null> {
     if (!existsSync(storeDatabasePath(this.storeFolder()))) return null;
     const product = this.product();
     if ('message' in product) throw new WikiReadError(product.message);
@@ -2813,6 +2836,9 @@ export class KnowledgeProduct {
     const record = options.record ?? (runId === undefined ? memo!.snapshot.runs[0] ?? null : await readRun(owner, runId));
     if (record === null || record.product !== product.name) return null;
     const configuration = memo === undefined ? await readRunConfiguration(owner, record.runId) : memo.configuration;
+    const usage = options.usage ?? (memo === undefined
+      ? await readRunObservedUsage(owner, record.runId).then(usageReportOf).catch(() => undefined)
+      : memo.usage);
     let run: TraceRunSummaryValue | undefined;
     if (options.traces !== false) {
       const storeRun = options.storeRun === undefined ? await this.storeRunOf(owner, product.name, memo) : options.storeRun;
@@ -2837,7 +2863,7 @@ export class KnowledgeProduct {
         step: step.step, wallMs: step.wallMs, peakRssBytes: step.peakRssBytes, startRssBytes: step.startRssBytes,
         slowest: step.slowest,
       })) ?? [],
-      agentUsage: options.usage ?? usageReportOf(await readRunObservedUsage(owner, record.runId)),
+      agentUsage: usage ?? usageReportOf(noRunUsage(record.runId)),
     };
   }
 

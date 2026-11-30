@@ -12,6 +12,8 @@ export type { AgentUsageRecord } from '../graph/agent-usage.js';
 
 const properties = ['$exists', ...AGENT_USAGE_FIELDS.map(field => field.name).filter(name => name !== 'label')];
 
+type UsageReadDatabase = Pick<DatabaseOwner, 'location' | 'transaction'>;
+
 function usageOrder(left: AgentUsageRecord, right: AgentUsageRecord): number {
   return byCodePoint(left.run, right.run) || byCodePoint(left.unit, right.unit)
     || byCodePoint(left.kind, right.kind) || byCodePoint(left.field, right.field)
@@ -52,7 +54,7 @@ function recordOf(values: Record<string, unknown>, uid: string): AgentUsageRecor
   };
 }
 
-async function readUsage(owner: DatabaseOwner, field: 'kind' | 'run_name', values: readonly string[], unit?: string): Promise<AgentUsageRecord[]> {
+async function readUsage(owner: UsageReadDatabase, field: 'kind' | 'run_name', values: readonly string[], unit?: string): Promise<AgentUsageRecord[]> {
   return await owner.transaction('snapshot', tx => readUsageIn(tx, owner.location, field, values, { unit }));
 }
 
@@ -133,7 +135,7 @@ export function noRunUsage(run: string): RunObservedUsage {
 }
 
 /** A page of runs uses one indexed graph statement, including the case where some runs have no spend. */
-export async function readRunObservedUsages(owner: DatabaseOwner, runs: readonly string[]): Promise<Map<string, RunObservedUsage>> {
+export async function readRunObservedUsages(owner: UsageReadDatabase, runs: readonly string[]): Promise<Map<string, RunObservedUsage>> {
   return await withSpan('db.agent-usage.readRunObservedUsages', { 'db.system': 'postgres' }, async () => {
     const asked = [...new Set(runs.filter(run => run !== ''))].sort(byCodePoint);
     const byRun = new Map<string, AgentUsageRecord[]>(asked.map(run => [run, []]));
@@ -144,7 +146,7 @@ export async function readRunObservedUsages(owner: DatabaseOwner, runs: readonly
   });
 }
 
-export async function readRunObservedUsage(owner: DatabaseOwner, run: string): Promise<RunObservedUsage> {
+export async function readRunObservedUsage(owner: UsageReadDatabase, run: string): Promise<RunObservedUsage> {
   return (await readRunObservedUsages(owner, [run])).get(run) ?? noRunUsage(run);
 }
 

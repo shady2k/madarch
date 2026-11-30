@@ -88,7 +88,10 @@ describe('plugin agent graph bridge', () => {
     const { bridge } = setup(async () => result, { meter });
     await bridge.run('unit', {});
     await bridge.run('unit', {});
-    expect(meter.rows()[0]).toMatchObject({ totalTokens: 200, turns: 2 });
+    expect(meter.rows()).toMatchObject([
+      { attempt: 1, turn: 1, totalTokens: 100, turns: 1 },
+      { attempt: 1, turn: 2, totalTokens: 100, turns: 1 },
+    ]);
   });
 
   test('an unusable answer names its source file and line, never the bundle the engine is shipped in', async () => {
