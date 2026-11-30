@@ -400,8 +400,10 @@ test('a unit publication grows the sidebar before the run ends, without a reload
     expect(page.container.querySelector('[data-testid="nav-kind"]')).not.toBeNull();
     expect(page.container.querySelector('[data-testid="nav-count"]')?.textContent).toBe('4');
     expect(page.container.querySelector('[data-testid="nav-kind"]')?.getAttribute('data-changed')).toBe('true');
+    // The frame is not rebuilt, and the page reads again with the product's facts: the kinds a notice names are a hint for
+    // the frame's highlight, never a promise that no other kind moved in the same window.
     expect(bootstraps).toBe(1);
-    expect(pages).toBe(1);
+    expect(pages).toBe(2);
   } finally {
     await page.close();
   }
@@ -641,19 +643,21 @@ test('a fact notice reads the page whatever kinds it names', async () => {
     requests.push({ query: body.query, variables: body.variables ?? {} });
     return new Response(JSON.stringify(answerFor(body.query, body.variables ?? {})), { status: 200, headers: { 'content-type': 'application/json' } });
   }) as unknown as typeof fetch;
+  /** The page's own operation: the frame's navigation read is not the page, and neither is its bootstrap. */
+  const pageOperations = (): number => requests.filter((one) => one.query.includes('s_header')).length;
   window.history.pushState({}, '', `/e/a.b/${ID}`);
   const page = await render();
   try {
-    expect(pageReads()).toHaveLength(1);
+    expect(pageOperations()).toBe(1);
     // The opening notice names the revisions the page reads on its own mount: it is not a change.
     await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '1', catalogue: 'c1', fact: 'f1', run: 'r1' })); });
     await settle();
-    expect(pageReads()).toHaveLength(1);
+    expect(pageOperations()).toBe(1);
     // The kinds are what the frame highlights, never what the whole scope stands for (the review of ALX-2200, finding 5):
     // commits coalesced into one notice may have written kinds nobody named, so the page reads again.
     await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f2', run: 'r1', kinds: ['other.kind'], facts: 1 })); });
     await settle();
-    expect(pageReads()).toHaveLength(2);
+    expect(pageOperations()).toBe(2);
   } finally {
     await page.close();
   }
@@ -663,6 +667,10 @@ test('a run notice on a page whose sections ask the graph nothing sends no empty
   CaseSource.all.length = 0;
   (globalThis as { EventSource?: unknown }).EventSource = CaseSource as unknown as typeof EventSource;
   const RUN_TEMPLATE = `template: run
+variables:
+  run:
+    type: String
+    required: true
 sections:
   - id: run
     component: run
