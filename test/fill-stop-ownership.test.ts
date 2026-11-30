@@ -30,7 +30,7 @@ function productOver(name: string, folder = join(work, name), fields: Record<str
   const options = { productFolder: folder, storeRoot: join(work, 'knowledge'), fillQueued: true };
   const product = Object.create(KnowledgeProduct.prototype) as KnowledgeProduct;
   Object.assign(product, {
-    options, listeners: new Set(), revision: 0, publicationWait: new AbortController(),
+    options, listeners: new Set(), revision: 0, scopeRevisions: { catalogue: '', fact: '', run: '' }, publicationWait: new AbortController(),
     open: async () => owner, fillDatabase: async () => owner,
     product: () => ({ name, folder }), repositories: () => [], chosenAgent: () => null,
     fill: { state: 'idle' }, writer: { state: 'idle', units: [] }, ...fields,

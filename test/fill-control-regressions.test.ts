@@ -24,7 +24,7 @@ test('paused Stop after worker exit uses canonical cancellation without loading 
   await advanceRun(owner, { runId: 'paused-run', event: { type: 'drain', at: 7005, evidence: { runnable: 1, inFlight: 0, waiting: 0, coverageMet: true } } });
   expect((await readRun(owner, 'paused-run'))?.state).toBe('paused');
   const product = Object.create(KnowledgeProduct.prototype) as KnowledgeProduct;
-  Object.assign(product, { listeners: new Set(), revision: 0, open: async () => owner, product: () => ({ name: 'shop' }) });
+  Object.assign(product, { listeners: new Set(), revision: 0, scopeRevisions: { catalogue: '', fact: '', run: '' }, open: async () => owner, product: () => ({ name: 'shop' }) });
   let domainReads = 0;
   Object.assign(product, {
     fillDatabase: async () => { domainReads += 1; return owner; },
