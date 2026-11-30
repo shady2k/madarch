@@ -300,13 +300,22 @@ describe('the agent writes the graph', () => {
   });
   test('one product session serves the schema, the query and the writes', async () => {
     expect(productTools(contract).map((tool) => tool.name)).toEqual(['graph_schema', 'graph_query', 'render_diagram', 'put_entity', 'put_edge', 'retract', 'graph_resolve_dispute']);
+    const { graphqlSchemaOf } = await import('../src/graphql/schema.js');
+    const { publishedManifestOf } = await import('../src/graphql/manifest.js');
     const stub = {
-      graphqlSchema: async () => 'scalar BigInt\ntype Query { bootstrap: String }',
+      requestContract: async () => contract,
+      graphqlSchema: async () => graphqlSchemaOf(publishedManifestOf(manifest)),
       graphql: async (operation: { query: string }) => ({ status: 200, body: { data: { echoed: operation.query } } }),
     } as unknown as import('../src/knowledge/product.js').KnowledgeProduct;
     const schema = await callProductTool(stub, agentSource('codex', 's1'), 'graph_schema', {});
     expect(schema.isError).toBe(false);
-    expect((schema.answer as Record<string, unknown>)['schema']).toContain('scalar BigInt');
+    // The answer is the compact index, never the SDL: kinds, entry points and edge kinds, with the full SDL on HTTP.
+    const summary = (schema.answer as { schema: { items: Record<string, unknown>[]; instructions: string[] } }).schema;
+    expect(JSON.stringify(summary)).not.toContain('scalar BigInt');
+    expect(summary.instructions.length).toBeGreaterThan(0);
+    const details = await callProductTool(stub, agentSource('codex', 's1'), 'graph_schema', { kinds: ['demo.note'] });
+    expect(details.isError).toBe(false);
+    expect((details.answer as { schema: { items: Record<string, unknown>[] } }).schema.items.some((item) => item['t'] === 'field' && item['kind'] === 'demo.note')).toBe(true);
     const query = await callProductTool(stub, agentSource('codex', 's1'), 'graph_query', { query: '{ bootstrap }' });
     expect(query.isError).toBe(false);
     expect(query.answer).toEqual({ data: { echoed: '{ bootstrap }' } });

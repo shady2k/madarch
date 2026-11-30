@@ -49,3 +49,84 @@ test('the agent cannot read template bodies or this machine\'s paths through gra
     rmSync(root, { recursive: true, force: true });
   }
 }, 60_000);
+
+test('graph_schema answers a compact, paged index and paged details, never the full SDL', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-agent-schema-'));
+  let owner: Awaited<ReturnType<typeof createTestDatabaseOwner>> | undefined;
+  try {
+    const draft = createDraft({ home: root, name: 'agent-schema', template: 'everything', gitEnv: gitEnv(SAMPLE_IDENTITY) });
+    if (draft.outcome !== 'created') throw new Error(JSON.stringify(draft));
+    const validation = validateProductManifests(draft.folder);
+    if (!validation.ok || validation.value === undefined) throw new Error('the draft product did not validate');
+    const manifest = validation.value.manifest;
+    const contract = withManifestContract(graphContractOf(manifest));
+    owner = await createTestDatabaseOwner({ graphContract: contract });
+    await publishValidatedManifests(owner, validation.value);
+    const source = { owner, manifest, contract, folder: draft.folder };
+
+    /** Every item of one request, following the cursor it names: a page is never the whole answer. */
+    const all = async (request: Record<string, unknown>): Promise<{ items: Record<string, unknown>[]; pages: number }> => {
+      const items: Record<string, unknown>[] = [];
+      let cursor: string | undefined;
+      let pages = 0;
+      do {
+        const answer = await callAgentGraphTool(source, 'graph_schema', { ...request, ...(cursor === undefined ? {} : { cursor }) });
+        expect(answer.isError).toBe(false);
+        const schema = (answer.answer as { schema: { items: Record<string, unknown>[]; next?: string; windowBytes: number } }).schema;
+        expect(Buffer.byteLength(JSON.stringify(schema.items), 'utf8')).toBeLessThanOrEqual(schema.windowBytes + 4096);
+        items.push(...schema.items);
+        cursor = schema.next;
+        pages += 1;
+        expect(pages).toBeLessThan(100);
+      } while (cursor !== undefined);
+      return { items, pages };
+    };
+
+    const index = await callAgentGraphTool(source, 'graph_schema', {});
+    expect(index.isError).toBe(false);
+    const schema = (index.answer as { schema: Record<string, unknown> }).schema;
+    // The answer is the index, not the SDL the incident could not finish reading.
+    expect(typeof schema).toBe('object');
+    expect(JSON.stringify(schema)).not.toContain('scalar BigInt');
+    expect(Array.isArray(schema['instructions'])).toBe(true);
+    const firstItems = schema['items'] as Record<string, unknown>[];
+    const firstKinds = firstItems.filter((item) => item['t'] === 'kind').map((item) => String(item['name']));
+    expect(firstKinds).toEqual([...firstKinds].sort());
+    const file = firstItems.find((item) => item['t'] === 'kind' && item['name'] === 'code.file');
+    expect(file).toMatchObject({ type: 'KindCodeFile', list: 'allCodeFile' });
+    // The example is a real operation of the served schema: the executor answers it without one error.
+    const example = schema['example'] as { query: string; variables: Record<string, unknown> };
+    const run = await callAgentGraphTool(source, 'graph_query', { query: example.query, variables: example.variables });
+    expect(run.isError).toBe(false);
+
+    // The whole index, page after page: the same kinds, no repeat and nothing lost between pages.
+    const indexItems = await all({});
+    const kindNames = indexItems.items.filter((item) => item['t'] === 'kind').map((item) => String(item['name']));
+    expect(kindNames).toEqual([...new Set(kindNames)]);
+    expect(kindNames).toContain('code.file');
+    expect(kindNames).toContain('code.repository');
+    expect(indexItems.items.some((item) => item['t'] === 'root' && item['name'] === 'source')).toBe(true);
+    expect(indexItems.items.some((item) => item['t'] === 'edge' && item['name'] === 'code.file-repository')).toBe(true);
+
+    // Details of one kind: its header, then its fields and its key edges, paged by a cursor.
+    const details = await all({ kinds: ['code.file'] });
+    const fields = details.items.filter((item) => item['t'] === 'field' && item['kind'] === 'code.file').map((item) => String(item['name']));
+    expect(fields).toContain('path');
+    expect(fields).toContain('blob');
+    expect(details.items.some((item) => item['t'] === 'kind' && item['name'] === 'code.file')).toBe(true);
+
+    // A cursor belongs to the request that named it: another request is refused rather than answered wrongly.
+    const onePage = await callAgentGraphTool(source, 'graph_schema', { kinds: ['code.file'], limit: 1 });
+    const next = (onePage.answer as { schema: { next?: string } }).schema.next;
+    expect(typeof next).toBe('string');
+    const foreign = await callAgentGraphTool(source, 'graph_schema', { kinds: ['code.repository'], cursor: next! });
+    expect(foreign.isError).toBe(true);
+    // A name the catalogue does not hold is refused with the names it does hold.
+    const unknown = await callAgentGraphTool(source, 'graph_schema', { kinds: ['no.such'] });
+    expect(unknown.isError).toBe(true);
+    expect(JSON.stringify(unknown.answer)).toContain('code.file');
+  } finally {
+    if (owner !== undefined) await owner.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 60_000);

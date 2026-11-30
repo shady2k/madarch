@@ -82,6 +82,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   const task = JSON.parse(prompt.slice(prompt.lastIndexOf('Task: ') + 'Task: '.length));
   let answer;
   let tools;
+  let source;
   try {
     const initialized = await post({ jsonrpc: '2.0', id: ++sequence, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fixture-agent', version: '1.0.0' } } });
     if (initialized.error !== undefined) throw new Error('initialize refused: ' + JSON.stringify(initialized.error));
@@ -95,6 +96,8 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const fileNodes = files.data.allCodeFile.edges.map((edge) => ({ ...edge.node, digest: edge.node.codeBlobAboutOf.edges[0]?.node.node.digest, repository: repositoryOf(edge.node, 'codeFileRepository') })).filter(node => node.repository === 'app');
     const first = fileNodes.find((node) => node.path.endsWith('create-order.ts')) ?? fileNodes[0];
     const content = await tool('graph_text', { kind: 'code.blob', key: { digest: first.digest }, field: 'content', lineStart: 1, lineEnd: Math.min(3, first.lines) });
+    // One file's text through Query.source, answered by the blob the graph names at the pinned commit (ALX-2178).
+    source = await tool('graph_query', { query: '{ source(repository: "app", path: "' + first.path + '") { text lines blob } }' });
     // What the agent found: one folder per area of the code, its first file as the evidence of each entity.
     const areas = folders.data.allCodeDirectory.edges.map((edge) => ({ ...edge.node, repository: repositoryOf(edge.node, 'codeDirectoryRepository') })).filter((node) => node.repository === 'app' && /^src\\/[^/]+$/.test(node.path));
     const evidenceOf = (area) => {
@@ -137,7 +140,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   } catch (error) {
     answer = { vertices: [], edges: [], end: { state: 'partial', cause: String(error) } };
   }
-  appendFileSync(recordPath, JSON.stringify({ prompt, task, servers, tools, calls, answer }) + '\\n');
+  appendFileSync(recordPath, JSON.stringify({ prompt, task, servers, tools, calls, answer, source }) + '\\n');
   send({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify(answer) } } } });
   // What one turn spent, as an agent that re-sends its prompt from the cache reports it: the cache reads are huge,
   // and the tokens a cap counts — input, output and cache writes — are the 460 beside them (owner's decision,
@@ -218,6 +221,7 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
       const turns = readFileSync(f.record, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as {
         prompt: string; task: { kind: string; what: string; fields: { name: string; meaning: string }[]; relations: { kind: string }[] };
         tools: string[]; calls: { tool: string; arguments: unknown; isError: boolean; answer: string }[]; answer: { vertices: unknown[]; edges: unknown[]; end: { state: string } };
+        source: unknown;
       });
       const domainTurn = turns.find((turn) => turn.task.kind === 'domain');
       const moduleTurn = turns.find((turn) => turn.task.kind === 'code.module');
@@ -232,10 +236,14 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
         expect(Math.ceil(turn.prompt.length / 4)).toBeLessThan(2000);
         // The tools are madarch's graph server's own, and the agent read the graph with them.
         expect(turn.tools).toEqual(['graph_schema', 'graph_query', 'graph_text']);
-        expect(turn.calls.map((call) => call.tool)).toEqual(['graph_query', 'graph_query', 'graph_text']);
+        expect(turn.calls.map((call) => call.tool)).toEqual(['graph_query', 'graph_query', 'graph_text', 'graph_query']);
         expect(turn.calls.some((call) => call.answer.includes('src/orders'))).toBe(true);
         expect(turn.calls.some((call) => call.answer.includes('createOrder'))).toBe(true);
         expect(turn.calls.every((call) => call.isError === false)).toBe(true);
+        // Query.source answered the file's own bytes from the pinned commit, not from a working copy.
+        const read = turn.source as { data: { source: { text: string; lines: number; blob: string } } };
+        expect(read.data.source.text).toContain('export function');
+        expect(read.data.source.lines).toBeGreaterThan(0);
         expect(turn.answer.end.state).toBe('complete');
       }
       expect(domainTurn.task.what).toContain('area of the business');

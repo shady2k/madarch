@@ -483,17 +483,17 @@ function sliceFindings(product: string): { findings: string[]; manifest?: KindsM
 }
 
 /** The fields one type of the published schema declares, read from the SDL the graph answers with. */
-function fieldsOf(sdl: string, type: string): string[] {
-  const lines = sdl.split('\n');
-  const start = lines.findIndex((line) => line.startsWith(`type ${type} `));
-  if (start < 0) return [];
-  const fields: string[] = [];
-  for (const line of lines.slice(start + 1)) {
-    if (line.startsWith('}')) break;
-    const name = line.trim().split(/[\s(:]/u)[0];
-    if (name !== undefined && name !== '') fields.push(name);
-  }
-  return fields;
+/** The fields of one kind as `graph_schema` answers them, page after page: a detail answer is paged by a cursor. */
+async function fieldsOfKind(graph: { ask(tool: string, args?: unknown): Promise<Record<string, unknown>> }, kind: string): Promise<string[]> {
+  const names: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const answer = await graph.ask('graph_schema', { kinds: [kind], ...(cursor === undefined ? {} : { cursor }) });
+    const schema = answer['schema'] as { items: Record<string, unknown>[]; next?: string };
+    for (const item of schema.items) if (item['t'] === 'field' && item['kind'] === kind) names.push(String(item['name']));
+    cursor = schema.next;
+  } while (cursor !== undefined);
+  return names;
 }
 
 /** One turn the scripted agent answered, as it recorded it. */
@@ -699,22 +699,20 @@ run('the foundation slice on a product the test builds itself', () => {
     if (notPublished.length > 0) problems.push(`the run left units not published: ${JSON.stringify(notPublished.map((unit) => [unit.unitId, unit.state, unit.summary ?? '']))}`);
     const D = typeNameOf('code.directory');
     const F = typeNameOf('code.file');
+    const FT = kindTypeNameOf('code.file');
     const C = typeNameOf('c4.component');
     // A kind's entities answer as the schema type `Kind<Name>` (decision 0036, section 1: the `Kind` family keeps a
     // product's kind names apart from the engine's own types); the list root stays `all<Name>`.
-    const DT = kindTypeNameOf('code.directory');
-    const FT = kindTypeNameOf('code.file');
     const dirRepository = fieldNameOf('code.directory-repository');
     const fileRepository = fieldNameOf('code.file-repository');
     const fileDirectory = fieldNameOf('code.file-directory');
     const importsField = fieldNameOf('code.imports');
 
     // Items 1 and 2, read from the schema the server publishes: a relation is an edge, and a parent is not a scalar.
-    const sdl = String((await graph.ask('graph_schema'))['schema'] ?? '');
-    for (const type of [DT, FT]) {
-      const fields = fieldsOf(sdl, type);
-      if (fields.length === 0) problems.push(`the schema publishes no type ${type}, so the kind has no page and no rows`);
-      else if (fields.includes('repository')) problems.push(`the type ${type} carries a scalar field "repository", and its repository must be its parent key edge (decision 0039, items 1 and 2)`);
+    for (const kind of ['code.directory', 'code.file']) {
+      const fields = await fieldsOfKind(graph, kind);
+      if (fields.length === 0) problems.push(`the schema publishes no field of the kind ${kind}, so the kind has no page and no rows`);
+      else if (fields.includes('repository')) problems.push(`the kind ${kind} carries a scalar field "repository", and its repository must be its parent key edge (decision 0039, items 1 and 2)`);
     }
 
     // One product, and its repository reached through an edge.

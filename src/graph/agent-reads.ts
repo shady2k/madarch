@@ -12,6 +12,7 @@ import { executeGraphql } from './graphql-execute.js';
 import { publishedManifestOf } from '../graphql/manifest.js';
 import { graphqlSchemaOf } from '../graphql/schema.js';
 import { pluginGraphValue } from './plugin-turns.js';
+import { schemaSummary } from './schema-summary.js';
 import type { GraphContract } from './contract.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 import type { McpToolDefinition, UnitToolAnswer } from '../mcp/types.js';
@@ -25,6 +26,11 @@ export interface AgentGraphSource {
   readonly contract: GraphContract;
   /** The product's folder, which the executor reads the page templates from. */
   readonly folder: string;
+  /**
+   * The pinned blobs a file's text is read through (decision 0037): absent, `Query.source` answers null and the agent
+   * reads a file's text only through `graph_text`, which is graph content.
+   */
+  readonly reads?: import('../plugin/agent-source.js').AgentSourceReads;
 }
 
 const object = (properties: Record<string, unknown>, required: readonly string[]): Record<string, unknown> =>
@@ -34,8 +40,13 @@ const object = (properties: Record<string, unknown>, required: readonly string[]
 export const AGENT_GRAPH_TOOLS: readonly McpToolDefinition[] = [
   {
     name: 'graph_schema',
-    description: 'The GraphQL schema of the product catalogue the graph holds: every kind with its fields and keys, and every edge kind with its ends. A query is written against this schema.',
-    inputSchema: { type: 'object', additionalProperties: false, properties: {} },
+    description: 'The product catalogue the graph holds, as an index: the Query entry points, every kind with its GraphQL type and list root, and every edge kind with its ends. Call it with {"kinds": [...], "edges": [...]} for the fields and keys of chosen kinds and edges; a large answer names a "next" cursor to continue at. The full SDL is served over HTTP, not here.',
+    inputSchema: object({
+      kinds: { type: 'array', items: { type: 'string' }, description: 'The catalogue kinds whose fields and keys to describe.' },
+      edges: { type: 'array', items: { type: 'string' }, description: 'The catalogue edges whose fields to describe.' },
+      cursor: { type: 'string', description: 'The "next" cursor an earlier answer named, with the same kinds and edges.' },
+      limit: { type: 'integer', description: 'The most items one page may hold; the window of bytes still bounds the page.' },
+    }, []),
   },
   {
     name: 'graph_query',
@@ -95,10 +106,7 @@ export async function callAgentGraphTool(source: AgentGraphSource, name: string,
     if (!AGENT_GRAPH_TOOLS.some((tool) => tool.name === name)) return refused(`${WHERE}: ${JSON.stringify(name)} is no tool of this server: the tools are ${AGENT_GRAPH_TOOLS.map((tool) => tool.name).join(', ')}`);
     if (input !== null && (typeof input !== 'object' || Array.isArray(input))) return refused(`${WHERE}: the arguments are one object`);
     const args = (input ?? {}) as Record<string, unknown>;
-    if (name === 'graph_schema') {
-      const schema = graphqlSchemaOf(publishedManifestOf(source.manifest));
-      return { answer: { schema }, isError: false };
-    }
+    if (name === 'graph_schema') return schemaSummary(graphqlSchemaOf(publishedManifestOf(source.manifest)), source.contract, args);
     if (name === 'graph_query') {
       const query = args['query'];
       if (typeof query !== 'string' || query.trim() === '') return refused(`${WHERE}: "query" is the GraphQL operation text`);
@@ -113,7 +121,11 @@ export async function callAgentGraphTool(source: AgentGraphSource, name: string,
       if (operationName !== undefined && operationName !== null && typeof operationName !== 'string') return refused(`${WHERE}: "operationName" is the name of the operation to run`);
       const lang = args['lang'];
       if (lang !== undefined && typeof lang !== 'string') return refused(`${WHERE}: "lang" is the reader language`);
-      const answer = await executeGraphql(source.owner, { manifest: source.manifest, folder: source.folder }, {
+      const answer = await executeGraphql(source.owner, {
+        manifest: source.manifest,
+        folder: source.folder,
+        ...(source.reads === undefined ? {} : { readText: source.reads.readText, readPinnedText: source.reads.readPinnedText, sourceProduct: source.reads.identity }),
+      }, {
         query,
         ...(variables === undefined || variables === null ? {} : { variables: variables as Record<string, unknown> }),
         ...(operationName === undefined ? {} : { operationName }),

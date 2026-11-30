@@ -16,6 +16,7 @@ import type { GraphContract } from '../graph/contract.js';
 import { catalogueRequests, readRequests, inputSchema, parseRequest, resolveDisputeRequest } from '../graph/door-contract.js';
 import { GraphRefusal } from '../graph/validation.js';
 import { renderDiagram } from '../render/diagram-render.js';
+import { schemaSummary } from '../graph/schema-summary.js';
 import type { McpToolDefinition, UnitToolAnswer } from './types.js';
 
 /** Build host attribution; a client name alone grants no principal or write permission. */
@@ -35,7 +36,7 @@ export function agentSource(client: string, session: string, principal?: WriteSo
 }
 
 const TOOL_DESCRIPTIONS = {
-  graph_schema: 'Read the catalogue-generated GraphQL schema.',
+  graph_schema: 'Read the product catalogue as a compact index: entry points, kinds and edge kinds. Name kinds and edges for their fields, and continue at the "next" cursor. The full SDL is served over HTTP.',
   graph_query: 'Run one GraphQL read against the published catalogue schema.',
   render_diagram: 'Render one entity neighbourhood.',
   put_entity: 'State an evidenced assertion using the generated kind contract.',
@@ -59,7 +60,7 @@ export async function callProductTool(product: KnowledgeProduct, source: WriteSo
       const args = parseRequest(requests[name as keyof typeof requests], input) as Record<string, unknown>;
       const contractVersion = args['contractVersion'] as string | undefined;
       const checks = args.preconditions as { readonly uid: string; readonly recordedSequence: string }[] | undefined;
-      if (name === 'graph_schema') return { answer: { schema: await product.graphqlSchema() }, isError: false };
+      if (name === 'graph_schema') return schemaSummary(await product.graphqlSchema(), await product.requestContract(), args);
       if (name === 'graph_query') {
         const query = args['query'];
         if (typeof query !== 'string' || query.trim() === '') throw new WriteRefusal('"query" is the GraphQL operation text', 'query');
