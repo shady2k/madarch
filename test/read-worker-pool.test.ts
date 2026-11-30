@@ -78,7 +78,7 @@ test('an idle worker is reused only for the program it runs', async () => {
   expect((await ask({ echo: 'again-other' }, 10_000, otherUrl)).body?.program).toBe('other');
 }, 60_000);
 
-test('a slot handed on from the queue belongs to the request's own program, not to the worker that freed it', async () => {
+test('a slot freed by another program answers a waiting request with its own program', async () => {
   const holding = Array.from({ length: MAX_READ_WORKERS }, (_, index) => ask({ sleepMs: 400, echo: `held-${String(index)}` }, 20_000));
   // Every slot is busy with the first program when the second one waits for one.
   const waiting = ask({ echo: 'queued-other' }, 20_000, otherUrl);
