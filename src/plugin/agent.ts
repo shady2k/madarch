@@ -82,7 +82,7 @@ export interface PluginAgentOptions {
    * batch by batch, the places it could not take, and the final marker the agent stated. The bridge reads the agent's
    * answer from here and from nothing else; the chat text is no channel for facts.
    */
-  readonly readSubmission?: () => AgentSubmissionView;
+  readonly readSubmission?: () => AgentSubmissionView | undefined;
   /**
    * A sign of life for the unit whose agent works (owner's decision, 2026-11-15): the host calls its heartbeat deadline
    * into silence, and an agent that thinks for minutes between answers must not be read as a stopped plugin.

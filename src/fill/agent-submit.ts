@@ -207,7 +207,8 @@ export function createAgentSubmission(host: AgentSubmissionHost): { submit(input
         leftOut.push({ where, reason: `it is no ${name === 'vertices' ? 'vertex' : 'edge'} of the protocol` });
         continue;
       }
-      const checked = validateUnitResult(host.outputs, { unitId: host.unitId, vertices: name === 'vertices' ? [entry] : [], edges: name === 'edges' ? [entry] : [], end: { state: 'complete' } });
+      const single = { unitId: host.unitId, vertices: (name === 'vertices' ? [entry] : []) as VertexResult[], edges: (name === 'edges' ? [entry] : []) as EdgeResult[], end: { state: 'complete' as const } };
+      const checked = validateUnitResult(host.outputs, single);
       if (!checked.ok) {
         const prefix = `${name}[0]`;
         const head = checked.refusal.message.startsWith(prefix) ? checked.refusal.message.slice(prefix.length) : checked.refusal.message;
@@ -234,9 +235,15 @@ export function createAgentSubmission(host: AgentSubmissionHost): { submit(input
   const submit = async (input: unknown): Promise<UnitToolAnswer> => {
     if (host.isToolAuthorityRevoked?.() === true) return refused('this unit\'s authority was revoked, so it takes no new work', 'revoked');
     if (input === null || typeof input !== 'object' || Array.isArray(input)) return refused('the arguments are one object naming vertices, edges, removals, edgeRemovals, problems and end');
+    // A collection that is no list is a malformed call, never an empty complete one: it names nothing, so it states
+    // nothing, and the agent is told which field it wrote wrong.
+    for (const name of ['vertices', 'edges', 'removals', 'edgeRemovals', 'problems'] as const) {
+      const value = (input as Record<string, unknown>)[name];
+      if (value !== undefined && !Array.isArray(value)) return refused(`the submission's ${JSON.stringify(name)} is no list`);
+    }
     if (!Value.Check(SubmissionInput, input)) {
       const first = [...Value.Errors(SubmissionInput, input)][0];
-      return refused(`the arguments are not one submission: ${first === undefined ? 'they name a field this tool does not take' : `${first.path === '' ? 'the arguments' : first.path.slice(1)} ${first.message}`}`);
+      return refused(`the arguments are not one submission: ${first === undefined ? 'they name a field this tool does not take' : first.message}`);
     }
     const bytes = Buffer.byteLength(canonicalJson(input), 'utf8');
     if (bytes > SUBMISSION_MESSAGE_BYTES) return refused(`this call weighs ${String(bytes)} bytes, past the ${String(SUBMISSION_MESSAGE_BYTES)} byte message the unit's server reads: send the facts in another batch, and nothing is split or queued for you`);
@@ -269,7 +276,7 @@ export function createAgentSubmission(host: AgentSubmissionHost): { submit(input
       if (held.end === null || typeof held.end !== 'object' || Array.isArray(held.end)) return refused('"end" is one final marker: {"state":"complete"}, {"state":"partial","cause":"..."} or {"state":"inapplicable","searched":"...","evidence":[...]}');
       if (!Value.Check(PluginUnitEnd, held.end)) {
         const first = [...Value.Errors(PluginUnitEnd, held.end)][0];
-        return refused(`"end" is no final marker of the protocol: ${first === undefined ? 'its shape is not one of the three' : `${first.path.slice(1)} ${first.message}`}`);
+        return refused(`"end" is no final marker of the protocol: ${first === undefined ? 'its shape is not one of the three' : first.message}`);
       }
       marker = held.end as UnitEnd;
       if (marker.state === 'inapplicable' && stated + facts > 0) return refused('inapplicable requires a complete search with no instances');
