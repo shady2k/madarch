@@ -287,16 +287,16 @@ function publishTraceFile(file: string): number {
 }
 
 /** Opens one run's trace: its file starts empty and its lines are buffered. */
-export function openTrace(options: { readonly store: string; readonly runId: string; readonly console?: boolean; readonly retention?: Partial<RawRetention> }): TraceRun {
+export function openTrace(options: { readonly store: string; readonly runId: string; readonly console?: boolean; readonly retention?: Partial<RawRetention>; readonly append?: boolean }): TraceRun {
   enabled = process.env['MADARCH_TRACE'] !== 'off';
   const folder = join(options.store, 'traces');
   withSpanSync('fs.mkdir', { 'file.path': folder }, () => mkdirSync(folder, { recursive: true }));
   const file = join(folder, traceFileName(options.runId));
   const logFile = join(folder, `${traceStem(options.runId)}.log.jsonl`);
-  // A trace is this run's own record: a second start of one run id replaces the first, never appends to it.
-  const local = withSpanSync('fs.write', { 'file.path': file, 'file.bytes': 0 }, () => publishTraceFile(file));
+  // Queued retries retain the run's earlier evidence; other callers start a new generation.
+  const local = withSpanSync('fs.write', { 'file.path': file, 'file.bytes': 0 }, () => options.append ? openSync(file, 'a') : publishTraceFile(file));
   try {
-    withSpanSync('fs.write', { 'file.path': logFile, 'file.bytes': 0 }, () => writeFileSync(logFile, '', 'utf8'));
+    withSpanSync('fs.write', { 'file.path': logFile, 'file.bytes': 0 }, () => writeFileSync(logFile, '', { encoding: 'utf8', flag: options.append ? 'a' : 'w' }));
   } catch (error) {
     closeTraceFile(local);
     throw error;
@@ -304,7 +304,7 @@ export function openTrace(options: { readonly store: string; readonly runId: str
   // Retention (decision 0039, item 33): the machine's age, byte and run bounds, the oldest records first — the
   // raw streams are evidence of a run, not an archive, and the durable results are the graph's.
   try {
-    sweepRawTelemetry(options.store, { days: options.retention?.days ?? DEFAULT_RAW_DAYS, bytes: options.retention?.bytes ?? null, runs: options.retention?.runs ?? 20 });
+    sweepRawTelemetry(options.store, { days: options.retention?.days ?? DEFAULT_RAW_DAYS, bytes: options.retention?.bytes ?? null, runs: options.retention?.runs ?? 20 }, Date.now(), file);
   } catch { /* the raw record is evidence, not the work: a retention that cannot run fails no fill */ }
   const output = process.env['MADARCH_TRACE_OUTPUT'];
   let outputFile: string | undefined;
@@ -317,8 +317,8 @@ export function openTrace(options: { readonly store: string; readonly runId: str
       const targetLog = join(output, `${traceStem(options.runId)}.log.jsonl`);
       // Pointing at the store's own trace directory must not double every record.
       if (resolve(target) !== resolve(file)) {
-        mirror = publishTraceFile(target);
-        writeFileSync(targetLog, '', 'utf8');
+        mirror = options.append ? openSync(target, 'a') : publishTraceFile(target);
+        writeFileSync(targetLog, '', { encoding: 'utf8', flag: options.append ? 'a' : 'w' });
         outputFile = target;
         outputLogFile = targetLog;
       }

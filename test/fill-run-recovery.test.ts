@@ -11,7 +11,7 @@
 import { afterAll, expect, test } from 'bun:test';
 import { Type } from 'typebox';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDatabaseOwner, type DatabaseOwner } from '../src/adapters/database-owner.js';
@@ -22,14 +22,14 @@ import { knowledgeRootOf, productStoreFolder } from '../src/product/store.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { startKnowledgeFill } from '../src/knowledge/fill-run.js';
 import { runFill } from '../src/fill/run.js';
-import { writeOrchestration, writeFillEndIfAbsent, readSealedChildren, sealSplitIn } from '../src/graph/fill-orchestration.js';
-import { readFillEnd, readProgress } from '../src/graph/fill-orchestration.js';
+import { writeOrchestration, writeCancelledEndIfUnfinished, writeFillEndIfAbsent, readSealedChildren, sealSplitIn } from '../src/graph/fill-orchestration.js';
+import { askRunControl, peekRunControl, readFillEnd, readProgress } from '../src/graph/fill-orchestration.js';
 import { assertionValueTableName } from '../src/graph/contract.js';
 import { advanceChainIn, advanceRun, advanceUnitIn, createRun, createUnitIn, openChainIn, readChain, readRun, readRunUnits, readUnit, type UnitRecord } from '../src/graph/fill-state.js';
 import { listRepositories } from '../src/graph/records.js';
 import type { FillStateDatabase } from '../src/graph/fill-state.js';
 import { claimFillRun, enqueueFillRun, FILL_RUN_QUEUE, fillRunHeldElsewhere, openFillRunQueue, settleFillRun } from '../src/fill/run-jobs.js';
-import { admitUnits, createOrchestrator, DEFAULT_ORCHESTRATOR_LIMITS, failAndSettleRun, planRun, recoverOrphanedRun, schedulerPass, startRun, workOnce, type FillOrchestrator } from '../src/fill/orchestrator.js';
+import { admitUnits, cancelRun, createOrchestrator, DEFAULT_ORCHESTRATOR_LIMITS, failAndSettleRun, planRun, recoverOrphanedRun, schedulerPass, startRun, workOnce, type FillOrchestrator } from '../src/fill/orchestrator.js';
 import { DEFAULT_STAGE_DEFAULTS, type FillStage } from '../src/fill/stage.js';
 import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
 import { StageRegistry } from '../src/fill/registry.js';
@@ -527,6 +527,96 @@ test('a re-delivered attempt that cannot build its service ends the run instead 
   }
 }), 120_000);
 
+test.each(['saved-stop', 'paused-end', 'cancelled-without-end', 'claim-lapsed-during-stop'] as const)('stopped redelivery (%s) finishes and acknowledges without restarting', async (interruption) => await withStorePreparationOwner(async () => {
+  const place = fixture(interruption);
+  const { owner, database, storeFolder } = await preparedStore(place);
+  const queued = await openFillRunQueue(owner);
+  opened.push(queued);
+  const press = new KnowledgeProduct({ productFolder: place.folder, storeRoot: place.knowledgeRoot, fillQueued: true });
+  products.push(press);
+  const started = await press.startFill({ pluginsOnly: true });
+  if (!started.started) throw new Error(`the press was refused before the queue: ${started.message}`);
+  // The first attempt planned and started the run and wrote its trace, then ended without settling it; the person pressed
+  // Stop, which the api saved as the run's control. That is the shape the ALX-2025 rerun #9 met: a stopped run handed to
+  // its retry, and an attempt that restarted the fill and truncated the evidence it had written (330 MB into 2 lines).
+  await advanceRun(database, { runId: started.runId, event: { type: 'plan', at: Date.now(), configuration: 'fixture' } });
+  await advanceRun(database, { runId: started.runId, event: { type: 'start', at: Date.now(), stages: 1 } });
+  await writeOrchestration(database, async (tx) => {
+    await openChainIn(tx, { product: place.name, at: Date.now() });
+    await advanceChainIn(tx, { product: place.name, event: { type: 'start', at: Date.now(), runId: started.runId } });
+  });
+  const traces = join(storeFolder, 'traces');
+  mkdirSync(traces, { recursive: true });
+  const evidence = `${JSON.stringify({ traceId: 'run', spanId: 'kept', name: 'fill.run', startTimeUnixNano: '1000000', endTimeUnixNano: '2000000', attributes: [] })}\n`;
+  writeFileSync(join(traces, `${started.runId}.jsonl`), evidence);
+  writeFileSync(join(traces, `${started.runId}.log.jsonl`), 'kept log line\n');
+  expect(await askRunControl(database, { runId: started.runId, action: 'stop', at: Date.now() })).toBe(true);
+  const first = await claimFillRun(queued);
+  if (first === null) throw new Error('the fixture job was not claimed');
+  const runId = started.runId;
+  const empty = { runnable: 0, inFlight: 0, waiting: 0, coverageMet: true };
+  if (interruption === 'paused-end') {
+    expect(await advanceRun(database, { runId, event: { type: 'pause', at: Date.now() } })).toMatchObject({ ok: true });
+    expect(await advanceRun(database, { runId, event: { type: 'drain', at: Date.now(), evidence: empty } })).toMatchObject({ ok: true });
+    expect(await writeFillEndIfAbsent(database, { runId, state: 'paused' })).toBe(true);
+  } else if (interruption === 'cancelled-without-end') {
+    expect(await advanceRun(database, { runId, event: { type: 'cancel', at: Date.now(), cause: 'fixture stop' } })).toMatchObject({ ok: true });
+    expect(await advanceRun(database, { runId, event: { type: 'drained', at: Date.now(), evidence: empty } })).toMatchObject({ ok: true });
+    expect(await readFillEnd(owner, runId)).toBeNull();
+  }
+  if (interruption === 'claim-lapsed-during-stop') {
+    const unitId = 'test/unstarted';
+    await writeOrchestration(database, tx => createUnitIn(tx, { product: place.name, runId, unitId, stageId: 'test', scopeKey: 'unstarted', inputsDigest: 'fixture', retries: 0, at: Date.now() }));
+    const stale = await cancelRun({
+      database, product: place.name, clock: Date.now, authority: new Map(), operations: {},
+      // Hand the job back after the cancellation intent commits but before the next graph write.
+      sink: async event => {
+        if (event.kind !== 'run-cancelling') return;
+        await owner.transaction('write', async tx => { await tx.query(`UPDATE pgboss.job SET heartbeat_on = clock_timestamp() - interval '60 seconds' WHERE id = $1::uuid`, [first.id]); });
+        await queued.recover(FILL_RUN_QUEUE);
+      },
+    }, { runId, cause: 'fixture stop', eligible: claimFence(queued, first) });
+    expect(stale.lapsed).toBe(true);
+    expect((await readRun(database, runId))?.state).toBe('cancelling');
+    expect((await readUnit(database, unitId))?.state).toBe('planned');
+    expect(await writeCancelledEndIfUnfinished(database, { runId, state: 'cancelled' }, claimFence(queued, first))).toBe(false);
+    expect(await readFillEnd(owner, runId)).toBeNull();
+  } else {
+    expect(await queued.fail(FILL_RUN_QUEUE, first, 'the fixture attempt ended without settling')).toBe('retry');
+  }
+  await owner.transaction('write', async (tx) => { await tx.query(`UPDATE pgboss.job SET start_after = clock_timestamp() WHERE id = $1::uuid`, [first.id]); });
+  let roleDone = false;
+  const roleLog: string[] = [];
+  const role = driveRole(place, () => roleDone, (line) => { roleLog.push(line); if (roleLog.length > 40) roleLog.shift(); });
+  try {
+    const jobState = async () => (await owner.run(tx => tx.query<{ state: string }>(`SELECT state FROM pgboss.job WHERE id = $1::uuid`, [first.id]))).rows[0]?.state;
+    let state = await jobState();
+    for (let waited = 0; state !== 'completed' && waited < 80; waited += 1) {
+      await Bun.sleep(250);
+      state = await jobState();
+    }
+    const end = await readFillEnd(owner, runId);
+    if (state !== 'completed' || end === null) throw new Error(`the stopped run did not settle: job=${state}, end=${JSON.stringify(end)}; the fill role says: ${roleLog.slice(-4).join(' | ')}`);
+    // The run is ended by its own machine — not planned again — and its press reads the answer.
+    expect(end.state).toBe('cancelled');
+    expect((await readRun(database, started.runId))?.state).toBe('cancelled');
+    expect((await readChain(owner, place.name))?.state).toBe('quiescent');
+    await press.settled();
+    expect((await press.status()).fill.runPhase).toBe('stopped');
+    // The stop is taken and cleared by the run, never left for a reader that no longer comes.
+    expect(await peekRunControl(owner, started.runId)).toBeNull();
+    // The evidence the first attempt wrote is the run's own record: a retry adds to it and never truncates it.
+    expect(readFileSync(join(traces, `${started.runId}.jsonl`), 'utf8').startsWith(evidence)).toBe(true);
+    expect(readFileSync(join(traces, `${started.runId}.log.jsonl`), 'utf8').startsWith('kept log line\n')).toBe(true);
+    // No work was planned again; the sole seeded unit, if any, was cancelled by the new attempt.
+    expect((await readRunUnits(database, runId)).map(unit => unit.state)).toEqual(interruption === 'claim-lapsed-during-stop' ? ['cancelled'] : []);
+  } finally {
+    roleDone = true;
+    await Promise.race([press.settled().catch(() => undefined), Bun.sleep(3_000)]);
+    await role.catch(() => undefined);
+  }
+}), 120_000);
+
 /**
  * The stage of the generation-recovery cases (ALX-2023, madarch-47vw.8): one unit that splits into two children named by
  * the stage itself, and children that answer a draft. A child's id carries no run, so the same split names the same two
@@ -742,9 +832,9 @@ async function pressedRunWithUnits(label: string): Promise<{
   return { place, owner, database, storeFolder, queue, press, runId: started.runId, unfinished };
 }
 
-/** The attempt's own claim, as the fill asks it inside the run's write fence: `isActive` says whether it still holds. */
+/** Fences a write with the attempt's own queue claim, as the role does. */
 function claimFence(queue: Awaited<ReturnType<typeof openFillRunQueue>>, job: NonNullable<Awaited<ReturnType<typeof claimFillRun>>>) {
-  return async (tx: Parameters<NonNullable<Parameters<typeof failAndSettleRun>[1]['eligible']>>[0]): Promise<boolean> => await queue.isActive(job, tx as unknown as OuterTransaction);
+  return (tx: OuterTransaction): Promise<boolean> => queue.fence(job, tx);
 }
 
 test('a lapsed attempt writes none of the cleanup, and the same role carries the run on', async () => await withStorePreparationOwner(async () => {

@@ -3,7 +3,7 @@ import {assertionValueTableName} from '../src/graph/contract.js';
 import {createTestDatabaseOwner} from './test-database.js';
 import {createRun,readRunGraphUidIn,readUnitGraphUidIn,putFillVertexIn} from '../src/graph/fill-state.js';
 import { createUnit } from './fill-unit-fixture.js';
-import {writeOrchestration,recordInheritedUnitIn,recordRunConfigurationIn,readRunConfiguration,recordUnitPlanIn,readRunPlans,appendProgresses,readProgress,askRunControl,readRunControl,writeFillEnd,readFillEnd,recordUnitReads,readUnitReads} from '../src/graph/fill-orchestration.js';
+import {writeOrchestration,recordInheritedUnitIn,recordRunConfigurationIn,readRunConfiguration,recordUnitPlanIn,readRunPlans,appendProgresses,readProgress,askRunControl,clearRunControl,peekRunControl,writeFillEnd,writeCancelledEndIfUnfinished,readFillEnd,recordUnitReads,readUnitReads} from '../src/graph/fill-orchestration.js';
 
 test('orchestration records are typed graph facts with one run and unit identity',async()=>{
  const owner=await createTestDatabaseOwner();
@@ -28,12 +28,22 @@ test('orchestration records are typed graph facts with one run and unit identity
   await appendProgresses(owner,[{runId:'metadata-run',at:7,stage:'probe',unitId:'metadata-unit',generation:1,kind:'unit-planned',summary:'planned'},{runId:'metadata-run',at:8,stage:'',unitId:'',generation:null,kind:'run-started',summary:'started'}]);
   expect((await readProgress(owner,'metadata-run')).map(event=>event.seq)).toEqual([1,2]);
   await askRunControl(owner,{runId:'metadata-run',action:'pause',at:9});
-  expect(await readRunControl(owner,'metadata-run')).toBe('pause');
-  expect(await readRunControl(owner,'metadata-run')).toBeNull();
-  await askRunControl(owner,{runId:'metadata-run',action:'stop',at:10});
-  expect(await readRunControl(owner,'metadata-run')).toBe('stop');
-  expect(await readRunControl(owner,'metadata-run')).toBeNull();
+  // A control is read without being taken — a stop pressed before the run's service is ready waits for the next poll — and
+  // cleared by the reader that took it (ALX-2172).
+  expect(await peekRunControl(owner,'metadata-run')).toBe('pause');
+  expect(await peekRunControl(owner,'metadata-run')).toBe('pause');
+  await clearRunControl(owner,'metadata-run','pause');
+  expect(await peekRunControl(owner,'metadata-run')).toBeNull();
+  await askRunControl(owner,{runId:'metadata-run',action:'pause',at:10});
+  expect(await peekRunControl(owner,'metadata-run')).toBe('pause');
+  await askRunControl(owner,{runId:'metadata-run',action:'stop',at:11});
+  await clearRunControl(owner,'metadata-run','pause');
+  expect(await peekRunControl(owner,'metadata-run')).toBe('stop');
+  expect(await askRunControl(owner,{runId:'metadata-run',action:'pause',at:12})).toBe(false);
+  await clearRunControl(owner,'metadata-run','stop');
+  expect(await peekRunControl(owner,'metadata-run')).toBeNull();
   await writeFillEnd(owner,{runId:'metadata-run',state:'failed',message:'failure',unread:[{repository:'repository',path:'missing',reason:'gone'}]});
+  expect(await writeCancelledEndIfUnfinished(owner,{runId:'metadata-run',state:'cancelled',message:'late stop'})).toBe(false);
   expect(await readFillEnd(owner,'metadata-run')).toEqual({runId:'metadata-run',state:'failed',message:'failure',unread:[{repository:'repository',path:'missing',reason:'gone'}]});
   const tables=await owner.transaction('snapshot',tx=>tx.query<{name:string}>("SELECT relname AS name FROM pg_class WHERE relnamespace=current_schema()::regnamespace AND relname LIKE 'fill_%'"));
   expect(tables.rows).toEqual([]);

@@ -136,7 +136,7 @@ export async function runFill(options: RunFillOptions): Promise<FillRunAnswer> {
   if (options.tokenCap !== undefined && (!Number.isInteger(options.tokenCap) || options.tokenCap < 1)) throw new Error(`${resolve(product, 'madarch/catalog.yaml')}:1: token cap must be a positive integer`);
   const runId = options.runId ?? `fill-${String(Date.now())}`;
   const store = options.store ?? options.home ?? join(tmpdir(), 'madarch-fill-home');
-  const traced = openTrace({ store, runId, retention: rawRetentionOf(process.env as Record<string, string | undefined>) });
+  const traced = openTrace({ store, runId, append: options.claim !== undefined, retention: rawRetentionOf(process.env as Record<string, string | undefined>) });
   const steps = [...(options.steps ?? fillSteps())];
   try {
     return await runInTrace(traced, async () => await withSpan('fill.run', {

@@ -24,7 +24,7 @@ import { setProductOperationRunState } from '../graph/operation-host.js';
 import { failRequestedFill } from './fill-run.js';
 import { KindCountsCache } from './kind-counts-cache.js';
 import { logsAnswer, type LogPage, type LogQuery } from './logs.js';
-import { cancelRun, failAndSettleRun, type RunCleanupContext } from '../fill/orchestrator.js';
+import { cancelRun, failAndSettleRun, RUN_ORPHAN_AFTER_MS, type RunCleanupContext } from '../fill/orchestrator.js';
 import { createOneGraphSchema } from '../graph/one-graph.js';
 import { readPinnedGraphContract } from '../product/preparation-contract.js';
 import type { FillStateDatabase } from '../graph/fill-state.js';
@@ -50,12 +50,12 @@ import { catalogueFileTextRole, fileTextExclusions } from './file-text-kind.js';
 import { fileTextKind, KINDS_FILE, readKinds, readKindsFrom, setKindsLanguage, type KindsManifest } from '../product/manifest/kinds.js';
 import { applyReset, planReset, type ResetPlan } from './reset.js';
 import type { KnowledgeFillResult, KnowledgeFillRun } from './fill-run.js';
-import { enqueueFillRun, FILL_RUN_QUEUE, openFillRunQueue } from '../fill/run-jobs.js';
+import { enqueueFillRun, FILL_RUN_QUEUE, openFillRunQueue, openRunOwnership } from '../fill/run-jobs.js';
 import { declareFileTextQueue, readFileTextByBlob } from './file-texts.js';
 import { startKnowledgeFill } from './fill-run.js';
 import { readFillRunDetail } from './fill-runs.js';
 import { FINAL_RUN_STATES, runPhaseOf, type RunState } from '../fill/fsm.js';
-import { askRunControl, askRunStop, readFillEnd, readProgress, readRunConfiguration, readRunPublicationCount, writeFillEndIfAbsent } from '../graph/fill-orchestration.js';
+import { askRunControl, askRunStop, readFillEnd, readProgress, readRunConfiguration, readRunPublicationCount, writeCancelledEndIfUnfinished, writeFillEndIfAbsent } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
 import { createRun, readProductFillState, readRuns, hasSuccessfulFill, readRun, readLiveRun, readStoreFillRun, readStoreStamp, storeFillRunOf, type RunRecord } from '../graph/fill-state.js';
 import { fillWritesPages } from '../fill/steps.js';
@@ -139,7 +139,7 @@ export const DEFAULT_TOKEN_CAP = 200_000;
  * The run states a stop can end: a run that still holds work, in this process or another (ALX-2160). `controlFillRun`
  * validates a named stop against this list, and an unnamed stop resolves the run a restarted api did not press by it.
  */
-const STOPPABLE_RUN_STATES: readonly RunState[] = ['created', 'planning', 'running', 'pausing', 'paused'];
+const STOPPABLE_RUN_STATES: readonly RunState[] = ['created', 'planning', 'running', 'pausing', 'paused', 'cancelling'];
 
 /**
  * What a manifest declares for the graph reader: the graph kinds its contract names, and the tables its own field
@@ -1001,7 +1001,7 @@ export class KnowledgeProduct {
     // A run that is being stopped is on its way out: it stands at no page boundary to be taken up from.
     if (this.stopAsked) return { ok: false, status: 409, message: 'this run is being stopped: there is nothing to pause' };
     if (this.running === undefined) return { ok: false, status: 409, message: 'no fill of this product is running: there is nothing to pause' };
-    const paused = await this.controlRun('pause');
+    const paused = await this.controlPause();
     if (paused === undefined || !paused.ok) return { ok: false, status: 409, message: paused?.message ?? 'no fill of this product is running: there is nothing to pause' };
     this.fill = { ...this.fill, state: 'paused', runPhase: 'paused' };
     this.notify();
@@ -1014,53 +1014,43 @@ export class KnowledgeProduct {
    * running one is told to stop and is killed if it does not end within the grace a closing store is given.
    */
   async stopRun(options: { confirm?: boolean } = {}): Promise<{ ok: true; fill: FillState; writer: WriterState } | { ok: false; status: number; message: string }> {
-    // A run this process holds is ended here. A run it does not — a fill another process continues after a restart, or a
-    // pause this process only read back from the store — is the store's to end: its state, not this process's memory of
-    // it, says whether anything still holds the run (ALX-2160).
-    if (this.running === undefined) return await this.stopStoredRun(options.confirm === true);
-    const paused = this.fill.state === 'paused' || this.writer.state === 'paused';
-    const written = this.writer.units.filter((unit) => unit.state === 'written').length;
+    const run = this.fillRun;
+    if (run === undefined) return await this.stopStoredRun(options.confirm === true);
     if (options.confirm !== true) {
+      const written = this.writer.units.filter((unit) => unit.state === 'written').length;
       return {
         ok: false,
         status: 409,
         message: `stopping ends the run now: ${written} page${written === 1 ? '' : 's'} ${written === 1 ? 'has' : 'have'} already been rewritten by this run and ${written === 1 ? 'stays as it is' : 'stay as they are'}; the page being written now stays as it was before the run`,
       };
     }
-    const at = (this.options.now?.() ?? new Date()).toISOString();
-    if (paused) {
-      // No worker is writing for a paused run: the run ends here, and the pages it rewrote stand. The stop is marked
-      // before the state changes, so a pause message still in the pipe is read as the stop it was ended by.
-      this.stopAsked = true;
-      this.fill = { ...this.fill, state: 'stopped', runPhase: 'stopped', ...(this.fill.finishedAt === undefined ? { finishedAt: at } : {}) };
-      this.writer = { ...this.writer, state: 'stopped', current: undefined, ...(this.writer.finishedAt === undefined ? { finishedAt: at } : {}) };
-      this.pausedRun = undefined;
-      this.clearPause();
-      this.notify();
-      return { ok: true, fill: this.fill, writer: this.writer };
-    }
-    this.stopAsked = true;
-    this.pausedRun = undefined;
-    const stopped = await this.controlRun('stop');
-    if (stopped === undefined || !stopped.ok) return { ok: false, status: 409, message: stopped?.message ?? 'no fill of this product is running: there is nothing to stop' };
-    this.notify();
+    const stopped = await this.stopInlineRun(run);
+    if (!stopped.ok) return stopped;
     return { ok: true, fill: this.fill, writer: this.writer };
   }
 
+  private async stopInlineRun(run: KnowledgeFillRun) {
+    const stopped = await run.control('stop');
+    if (!stopped.ok) return { ok: false as const, status: 409, message: stopped.message ?? 'no fill of this product is running: there is nothing to stop' };
+    this.stopAsked = true;
+    this.pausedRun = undefined;
+    this.notify();
+    return { ok: true as const, runId: run.runId };
+  }
+
   /**
-   * The «Остановить» an api answers for a run it did not press: after a restart the fill continues in `--role fill`, so
-   * this process holds no promise of it and the store is the only truth. The run is the chain's active one — never
-   * simply the newest row, which a refused request may be — and the confirmed press writes the same `stop` the fill role
-   * reads on the run it holds, re-reading that run under the graph's write lock before it writes anything.
+   * The chain names the persisted run to stop. Before the chain takes a new request, only the API that pressed it knows
+   * its identity; never infer it from the newest history row, which can be an unrelated or refused request.
    */
   private async stopStoredRun(confirm: boolean): Promise<{ ok: true; fill: FillState; writer: WriterState } | { ok: false; status: number; message: string }> {
     const owner: DatabaseOwner = await this.open();
     const product = this.product();
     if ('message' in product) throw new WikiReadError(product.message);
     const { chain, runs } = (await this.productFillState(owner, product.name)).snapshot;
-    // The chain names the run the product follows, and only that run is the fill: a newer row is a request nothing holds.
-    const run = chain?.state === 'active' ? runs.find((held) => held.runId === chain.context.activeRunId) ?? null : null;
-    if (run === null || !STOPPABLE_RUN_STATES.includes(run.state)) return { ok: false, status: 409, message: 'no fill of this product is running: there is nothing to stop' };
+    const runId = chain?.state === 'active' ? chain.context.activeRunId
+      : this.running === undefined ? undefined : this.fillRunId;
+    const run = runs.find((candidate) => candidate.runId === runId);
+    if (run === undefined || !STOPPABLE_RUN_STATES.includes(run.state)) return { ok: false, status: 409, message: 'no fill of this product is running: there is nothing to stop' };
     if (!confirm) {
       // The first press counts what the run already published: its record says how many units it published, and those stay.
       const written = await readRunPublicationCount(owner, run.runId);
@@ -1086,22 +1076,11 @@ export class KnowledgeProduct {
     return { ok: true, fill: this.fill, writer: this.writer };
   }
 
-  /**
-   * A person's pause or stop, taken by the run's own state machine: in this process when the fill runs here (`madarch
-   * fill`), and by writing the run's state in the store when another process runs it (`--role fill`, madarch-8bdc.9) —
-   * the fill reads that state before every step it takes (decision 0039, item 12), so no control row and no poll exist.
-   */
-  private async controlRun(action: 'pause' | 'stop'): Promise<{ readonly ok: boolean; readonly message?: string }> {
-    const held = await this.fillRun?.control(action);
-    if (held !== undefined) return held;
+  /** The inline runner takes Pause itself; a queued runner reads it from the store. */
+  private async controlPause(): Promise<{ readonly ok: boolean; readonly message?: string }> {
+    if (this.fillRun !== undefined) return await this.fillRun.control('pause');
     if (this.fillRunId === undefined) return { ok: false, message: 'no fill of this product is running: there is nothing to do' };
-    try {
-      const owner: DatabaseOwner = await this.open();
-      await askRunControl(await this.fillDatabase(owner), { runId: this.fillRunId, action, at: Date.now() });
-      return { ok: true };
-    } catch (error) {
-      return { ok: false, message: `the run ${this.fillRunId} could not be told to ${action}: ${error instanceof Error ? error.message : String(error)}` };
-    }
+    return await this.controlFillRun(this.fillRunId, 'pause');
   }
 
   /** The declared repositories whose checkout holds no commit yet: what a fill says it could not read. */
@@ -1360,9 +1339,11 @@ export class KnowledgeProduct {
         ...(asked.targets === undefined ? {} : { targets: asked.targets }),
         onPublish: () => { void this.published(undefined).catch(() => undefined); },
       });
+      this.fillRun = run;
       try {
         result = await run.done;
       } finally {
+        this.fillRun = undefined;
         await run.close().catch(() => undefined);
       }
     } catch (error) {
@@ -1449,6 +1430,11 @@ export class KnowledgeProduct {
             if (end !== null) {
               state = end.state;
               break;
+            }
+            const interrupted = await readRun(owner, runId);
+            if (interrupted?.state === 'cancelling' || interrupted?.state === 'cancelled') {
+              await this.cancelStoredRun(owner, cleanup.database, product.name, runId, 'the person stopped the run');
+              continue;
             }
             const message = 'the process that ran it ended';
             // The run's own answer is its end: one whose transition another caller won — its own completion committing
@@ -2694,38 +2680,47 @@ export class KnowledgeProduct {
 
   /** A scoped control never targets mutable latest-run fields. */
   async controlFillRun(runId: string, action: 'pause' | 'stop') {
+    if (action === 'stop' && this.fillRun?.runId === runId) return await this.stopInlineRun(this.fillRun);
     const owner: DatabaseOwner = await this.open();
     const product = this.product();
     if ('message' in product) throw new WikiReadError(product.message);
     const run = await readRun(owner, runId);
     if (run === null || run.product !== product.name) return { ok: false as const, status: 404, message: `${here()}: this product holds no run ${JSON.stringify(runId)}` };
     if (!(action === 'pause' ? ['running'] : STOPPABLE_RUN_STATES).includes(run.state)) return { ok: false as const, status: 409, message: `${here()}: run ${runId} is ${run.state} and cannot ${action}` };
-    // A paused worker has ended and holds no live sessions: it reads no control, it is cancelled as its host would (ALX-2160).
-    if (run.state === 'paused') {
-      await this.cancelPausedRun(owner, product.name, runId);
-      return { ok: true as const, runId };
-    }
     if (action === 'pause') {
       // The run's own state is the control (decision 0039, item 12): the fill reads it before every step it takes, in
       // this process or another. The state is read again under the write lock, so a run that ended since the read above
       // takes no control and the press says so instead of writing to a run nobody holds any more.
       const asked = await askRunControl(await this.fillDatabase(owner), { runId, action, at: Date.now(), whileStates: ['running'] });
-      if (!asked) return { ok: false as const, status: 409, message: `${here()}: run ${runId} ended before the pause was recorded and cannot pause` };
+      if (!asked) return { ok: false as const, status: 409, message: `${here()}: run ${runId} is already stopping or no longer running and cannot pause` };
       return { ok: true as const, runId };
     }
-    // A stop is decided in the write-locked transaction itself: a run that moved to `paused` since the read above holds no
-    // reader of the control — the role's poll ended with the pause — so it is cancelled instead of told, and a run that
-    // ended takes no control at all (ALX-2160).
-    const decided = await askRunStop(await this.fillDatabase(owner), { runId, at: Date.now(), whileStates: STOPPABLE_RUN_STATES });
-    if (decided === null) return { ok: false as const, status: 409, message: `${here()}: run ${runId} ended before the stop was recorded and cannot stop` };
-    if (decided === 'paused') await this.cancelPausedRun(owner, product.name, runId);
-    return { ok: true as const, runId };
+    const ownership = await openRunOwnership(owner, product.folder);
+    const cause = 'stopped from the fill run page';
+    try {
+      // The store is opened once for both halves of the press: the question and the cancellation it decides read the same
+      // database, so a stop costs one domain read instead of two (ALX-2172).
+      const database = await this.fillDatabase(owner);
+      const decided = await askRunStop(database, {
+        runId, at: Date.now(), whileStates: STOPPABLE_RUN_STATES, cause, orphanAfterMs: RUN_ORPHAN_AFTER_MS,
+        ...(ownership === null ? {} : { queueState: (tx, unitIds) => ownership.stateIn(tx, runId, unitIds) }),
+      });
+      if (decided === null) return { ok: false as const, status: 409, message: `${here()}: run ${runId} ended before the stop was recorded and cannot stop` };
+      if (decided === 'cancel') await this.cancelStoredRun(owner, database, product.name, runId, cause);
+      return { ok: true as const, runId };
+    } finally {
+      await ownership?.close();
+    }
   }
 
-  /** Ends a paused run in the store: no worker writes for it, so it takes no control and is cancelled as its host cancels it. */
-  private async cancelPausedRun(owner: DatabaseOwner, product: string, runId: string): Promise<void> {
-    const database = await this.fillDatabase(owner);
-    await cancelRun({ database, product, clock: Date.now, authority: new Map(), sink: undefined, operations: { setRunState: async (id, state, tx) => await setProductOperationRunState(owner, database.graphContract, id, state, tx) } }, { runId, cause: 'stopped from the fill run page' });
+  /**
+   * Ends one run in the store that no worker will carry on, and writes the end its press waits on: the same cancellation a
+   * paused run takes (ALX-2172). Only a run the machine took to `cancelled` is given an end, and an end another caller
+   * already wrote is never replaced — the intermediate `paused` record of the pause it ends is the one that may be.
+   */
+  private async cancelStoredRun(owner: DatabaseOwner, database: FillStateDatabase, product: string, runId: string, cause: string): Promise<void> {
+    const outcome = await cancelRun({ database, product, clock: Date.now, authority: new Map(), sink: undefined, operations: { setRunState: async (id, state, tx) => await setProductOperationRunState(owner, database.graphContract, id, state, tx) } }, { runId, cause });
+    if (outcome.run.state === 'cancelled') await writeCancelledEndIfUnfinished(database, { runId, state: 'cancelled', message: 'the run was stopped' });
   }
 
   /** The newest run of the store's trace, or the named one. */

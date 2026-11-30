@@ -24,6 +24,8 @@
  */
 import type { OuterTransaction } from '../history-types.js';
 
+export type RunJobState = 'absent' | 'unfinished' | 'finished';
+
 /**
  * One job's identity and data, as the queue hands it out. Its `attempt` and
  * `id` together are what fencing reads: a settlement or a heartbeat names the
@@ -237,6 +239,13 @@ export interface QueueService {
    * that started the unit ended and nothing will finish it (madarch-vmx9).
    */
   holdsUnfinished(queue: string, singletonKey: string, transaction?: OuterTransaction): Promise<boolean>;
+  /** The state of a job whose data names this exact run, under the supplied transaction if given. */
+  runJobState(queue: string, singletonKey: string, runId: string, transaction?: OuterTransaction): Promise<RunJobState>;
+  /**
+   * Whether any of these singleton keys is still held by `queue`, asked as one set (ALX-2172): a run's units are read in
+   * one statement and never one key at a time, so a run of many units costs one read.
+   */
+  holdsAnyUnfinished(queue: string, singletonKeys: readonly string[], transaction?: OuterTransaction): Promise<boolean>;
   /**
    * Refreshes the claim of `job` so the queue does not treat it as dead before
    * its lease lapses: true when the claim is this attempt and is still held,

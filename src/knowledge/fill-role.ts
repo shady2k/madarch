@@ -11,6 +11,7 @@ import { readPublishedManifest } from '../graph/manifest-publication.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
 import { withManifestContract } from '../graph/manifest-contract.js';
 import type { FillStateDatabase } from '../graph/fill-state.js';
+import type { OuterTransaction } from '../history-types.js';
 import { readPinnedGraphContract, readPinnedPluginInstallations } from '../product/preparation-contract.js';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,8 +19,10 @@ import { readProduct } from '../product/manifest.js';
 import { startKnowledgeFill } from './fill-run.js';
 import { claimFillRun, FILL_RUN_QUEUE, openFillRunQueue, settleFillRun, startClaimHeartbeat } from '../fill/run-jobs.js';
 import { withSpan, withSpanSync } from '../obs/trace.js';
-import { failRequestedFill, readFillEnd, readRunControl, writeFillEnd } from '../graph/fill-orchestration.js';
-import { failAndSettleRun, type RunCleanupContext } from '../fill/orchestrator.js';
+import { clearRunControl, failRequestedFill, peekRunControl, readFillEnd, writeCancelledEndIfUnfinished, writeFillEndIfAbsent } from '../graph/fill-orchestration.js';
+import { readRun } from '../graph/fill-state.js';
+import { cancelRun, failAndSettleRun, type RunCleanupContext } from '../fill/orchestrator.js';
+import { setProductOperationRunState } from '../graph/operation-host.js';
 import { declareFileTextQueue, serveFileTexts } from './file-texts.js';
 import { closeFileTextSessions } from '../plugin/file-reads.js';
 import { refuseStarts, stopStoreForExit } from '../adapters/postgres-cluster.js';
@@ -28,10 +31,22 @@ import { refuseStarts, stopStoreForExit } from '../adapters/postgres-cluster.js'
  * One poll of a person's pause or stop, as `--role fill` takes it every quarter second: the control the api wrote is read
  * from the store and taken by the run's own state machine (madarch-8bdc.9). A poll that ends with the run reads nothing
  * after it, which is why the api cancels a paused run instead of writing a stop no poll would take (ALX-2160).
+ *
+ * The read does not take the control (ALX-2172): the press is cleared only once the run itself has taken it, so a stop
+ * written before the run's service was ready waits for the next poll instead of being read away and lost — measured on the
+ * ALX-2025 rerun #9, where a confirmed stop left the run `running` for forty polls.
  */
-export async function takeRunControl(run: { readonly control: (action: 'pause' | 'stop') => Promise<unknown> }, read: () => Promise<'pause' | 'stop' | null>): Promise<'pause' | 'stop' | null> {
+export async function takeRunControl(
+  run: { readonly control: (action: 'pause' | 'stop') => Promise<unknown> },
+  read: () => Promise<'pause' | 'stop' | null>,
+  clear: (action: 'pause' | 'stop') => Promise<void> = async () => undefined,
+): Promise<'pause' | 'stop' | null> {
   const action = await read();
-  if (action !== null) await run.control(action).catch(() => undefined);
+  if (action === null) return null;
+  const answer = await run.control(action).catch(() => undefined);
+  const refused = answer === undefined || (typeof answer === 'object' && answer !== null && (answer as { readonly ok?: unknown }).ok === false);
+  if (refused) return action;
+  await clear(action).catch(() => undefined);
   return action;
 }
 
@@ -323,12 +338,44 @@ async function runOne(options: FillRoleOptions, state: RoleState, held: Watched,
 /** One claimed fill's own work: a fresh owner of the store (the run closes it with itself) and the pins the run's own end writes. */
 async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: Watched, job: NonNullable<Awaited<ReturnType<typeof claimFillRun>>>, log: (line: string) => void): Promise<void> {
   const data = job.data;
-  /** Whether this job's attempt is still the one the queue hands out: another attempt's job writes nothing of this one. */
-  const claimHeld = async (): Promise<boolean> => await held.owner.run(async (tx) => await held.queue.isActive(job, tx)).catch(() => false);
-  const metadata=async(store:StoreOwner):Promise<FillStateDatabase>=>await fillDatabaseOf(store, data.product);
-  // A redelivery after the end was published acknowledges that same run, never replaces its result.
-  if (await readFillEnd(held.owner, data.runId) !== null) {
-    await settleFillRun(held.queue, job, { ok: true });
+  const eligible = (tx: OuterTransaction): Promise<boolean> => held.queue.fence(job, tx);
+  const metadata = async (store: StoreOwner): Promise<FillStateDatabase> => await fillDatabaseOf(store, data.product);
+  const lapsed = (): void => log(`madarch fill: ${data.product} run ${data.runId} is another attempt's now: nothing was settled`);
+  // A retry may arrive after the cancellation intent, after the cancelled state but before its end, or after a pause
+  // published its end while a newer stop was waiting. Resolve all three before opening the service or acknowledging.
+  const settleStopped = async (): Promise<boolean> => {
+    const stored = await readRun(held.owner, data.runId);
+    if (stored === null) return false;
+    const saved = await peekRunControl(held.owner, data.runId);
+    if (stored.state !== 'cancelling' && stored.state !== 'cancelled' &&
+      !(saved === 'stop' && ['created', 'planning', 'running', 'pausing', 'paused'].includes(stored.state))) return false;
+    const database = await metadata(held.owner);
+    const read = readProduct(data.product);
+    const cleanup: RunCleanupContext = { database, product: read.ok ? read.product.name : data.product, clock: Date.now };
+    const cancelled = await cancelRun({ ...cleanup, authority: new Map(), sink: undefined, operations: { setRunState: async (id, state, tx) => await setProductOperationRunState(held.owner, database.graphContract, id, state, tx) } }, { runId: data.runId, cause: 'the person stopped the run', eligible });
+    if (cancelled.lapsed) { lapsed(); return true; }
+    if (cancelled.run.state !== 'cancelled') {
+      const message = `the run ${data.runId} did not reach cancelled: it stands ${cancelled.run.state}`;
+      const settled = await settleFillRun(held.queue, job, { ok: false, message });
+      if (settled === 'lapsed') lapsed();
+      if (settled === 'failed') await endExhausted(held, job, message);
+      return true;
+    }
+    const written = await writeCancelledEndIfUnfinished(database, { runId: data.runId, state: 'cancelled', message: 'the run was stopped' }, eligible);
+    if (!written) {
+      const end = await readFillEnd(held.owner, data.runId);
+      if (end === null || end.state === 'paused') { lapsed(); return true; }
+    }
+    await clearRunControl(database, data.runId, 'stop', eligible);
+    if (await settleFillRun(held.queue, job, { ok: true }) === 'lapsed') lapsed();
+    else log(`madarch fill: ${data.product} run ${data.runId} ended cancelled: the person stopped it`);
+    return true;
+  };
+  const savedEnd = await readFillEnd(held.owner, data.runId);
+  // A terminal end that is not paused is already the answer, even if a stop arrived too late to take effect.
+  if ((savedEnd === null || savedEnd.state === 'paused') && await settleStopped()) return;
+  if (savedEnd !== null) {
+    if (await settleFillRun(held.queue, job, { ok: true }) === 'lapsed') lapsed();
     return;
   }
   const productFolder = data.product;
@@ -338,7 +385,7 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
     // `failed` with this message, where a missing end would leave it saying `running` for ever. An attempt that no longer
     // holds the job writes none of it: the end is the job's new holder's answer (ALX-2077).
     const message = `${read.file}:${read.line}: ${read.message}`;
-    if (await claimHeld()) await writeFillEnd(await metadata(held.owner), { runId: data.runId, state: 'failed', message }).catch(() => undefined);
+    await writeFillEndIfAbsent(await metadata(held.owner), { runId: data.runId, state: 'failed', message }, eligible);
     await settleFillRun(held.queue, job, { ok: false, message });
     return;
   }
@@ -381,7 +428,13 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
     while (!finished) {
       await Bun.sleep(250);
       if (finished) break;
-      await takeRunControl(run, async () => await readRunControl(await metadata(owner), data.runId).catch(() => null));
+      // The press is read without taking it and cleared only once the run has taken it: a stop written before this run's
+      // service was ready waits for the next poll instead of being lost (ALX-2172).
+      await takeRunControl(
+        run,
+        async () => await peekRunControl(held.owner, data.runId),
+        async (action) => await clearRunControl(await metadata(held.owner), data.runId, action, eligible),
+      );
     }
     const result = await done;
     await run.close();
@@ -397,7 +450,9 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
       log(`madarch fill: ${data.product} run ${data.runId} is another attempt's now: nothing was settled`);
       return;
     }
-    const ended = result.ok || (await readFillEnd(held.owner, data.runId).catch(() => null)) !== null;
+    const end = await readFillEnd(held.owner, data.runId);
+    if ((end === null || end.state === 'paused') && await settleStopped()) return;
+    const ended = end !== null;
     const outcome = result.retryable === true || !ended ? { ok: false, ...(result.message === undefined ? {} : { message: result.message }) } : { ok: true };
     const settled = await settleFillRun(held.queue, job, outcome);
     // A claim that lapsed settles nothing: the job, the run and its end are the attempt that holds it now (ALX-2077).

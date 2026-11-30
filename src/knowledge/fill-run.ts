@@ -36,12 +36,6 @@ import type { FillStateDatabase } from '../graph/fill-state.js';
 import type { OuterTransaction } from '../history-types.js';
 import { readProduct } from '../product/manifest.js';
 
-/**
- * The write transaction a run's own cleanup asks the queue through, taken from the orchestrator's own option rather than
- * importing the query interface: the fence that serialises the run's writes is where the attempt's claim is read (ALX-2077).
- */
-type RunWriteFence = Parameters<NonNullable<NonNullable<Parameters<typeof failAndSettleRun>[1]>['eligible']>>[0];
-
 /** A run that failed before its host began is ended where the run's end lives (`graph/fill-orchestration.ts`). */
 export { failRequestedFill };
 
@@ -281,9 +275,8 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
      * one writes no unit, no run, no chain and no end (ALX-2077). The `fill-runs` job is the run's lock, so the queue is
      * the authority asked here, and the fence that serialises the run's writes is where the question is answered.
      */
-    const stillClaimed = options.claim === undefined
-      ? undefined
-      : async (tx: RunWriteFence): Promise<boolean> => await options.claim!.queueService.isActive(options.claim!.job, tx as unknown as OuterTransaction);
+    const claim = options.claim;
+    const stillClaimed = claim === undefined ? undefined : (tx: OuterTransaction): Promise<boolean> => claim.queueService.fence(claim.job, tx);
     /** Ends the run this attempt leaves, under its claim: the answer says whether this attempt still owned it. */
     const endLostRun = async (detail: string): Promise<boolean> => (await failAndSettleRun(cleanup, { runId: options.runId, detail, ...(stillClaimed === undefined ? {} : { eligible: stillClaimed }) })).lapsed;
     const fillTheStore = async (): Promise<KnowledgeFillResult> => {
@@ -439,7 +432,7 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
           runId: options.runId, state: answer.state,
           ...(answer.message === undefined ? {} : { message: answer.message }),
           ...(answer.unread === undefined ? {} : { unread: answer.unread }),
-        });
+        }, stillClaimed);
         return answer;
       } finally {
         await close();
@@ -450,7 +443,7 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
       done,
       async control(action) {
         if (service === undefined) return { ok: false, message: `the run ${JSON.stringify(options.runId)} has not started yet: nothing was ${action === 'pause' ? 'paused' : 'stopped'}` };
-        const answer = await service.control({ productFolder: options.productFolder, runId: options.runId, action });
+        const answer = await service.control({ productFolder: options.productFolder, runId: options.runId, action, ...(stillClaimed === undefined ? {} : { eligible: stillClaimed }) });
         if (answer === null) return { ok: false, message: `the run ${JSON.stringify(options.runId)} is not one this store drives: nothing was ${action === 'pause' ? 'paused' : 'stopped'}` };
         if (!answer.ok) return { ok: false, message: answer.reason };
         return { ok: true, state: answer.state };

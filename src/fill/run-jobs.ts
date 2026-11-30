@@ -6,11 +6,14 @@
  * adapter), and the singleton key holds one unfinished job per product, so a second press while a run is under way
  * creates nothing.
  */
-import { createPgBossQueue, DEFAULT_QUEUE_SCHEMA, holdsUnfinishedIn, JobClaimLapsedError } from '../adapters/pg-boss-queue.js';
+import { createPgBossQueue, DEFAULT_QUEUE_SCHEMA, holdsAnyUnfinishedIn, holdsUnfinishedIn, JobClaimLapsedError } from '../adapters/pg-boss-queue.js';
 import type { OuterTransaction } from '../history-types.js';
 import { withSpan } from '../obs/trace.js';
-import { RUN_JOB_HEARTBEAT_SECONDS, RUN_JOB_LEASE_SECONDS } from './queue-limits.js';
-import type { ClaimedJob, EnqueueResult, FailOutcome, QueueService } from './queue.js';
+import { FILL_UNIT_QUEUE, RUN_JOB_HEARTBEAT_SECONDS, RUN_JOB_LEASE_SECONDS } from './queue-limits.js';
+import type { ClaimedJob, EnqueueResult, FailOutcome, QueueService, RunJobState } from './queue.js';
+
+/** One queue transaction, as the store's own owner hands it out: the run's write fence and the queue's table are one. */
+type QueueTransaction = OuterTransaction;
 
 /** The queue one product's fill requests wait in, at the product's store database: its claim is the run's lock. */
 export const FILL_RUN_QUEUE = 'fill-runs';
@@ -116,6 +119,42 @@ export async function fillRunHeldElsewhere(owner: QueueOwner, productFolder: str
   } finally {
     await queue.stop().catch(() => undefined);
   }
+}
+
+/**
+ * A stop's question about one run, answered inside the caller's write transaction (ALX-2172): a run held by a live or
+ * retry-waiting attempt keeps its control for that attempt's reader, and one no process owes work is ended where it stands.
+ * `null` from `openRunOwnership` is a queue this process could not open, declare or sweep — no answer about ownership.
+ */
+export interface RunOwnership {
+  /** A live unit job also holds the run. A read failure throws, which is not evidence of abandonment. */
+  stateIn(transaction: QueueTransaction, runId: string, unitIds: readonly string[]): Promise<RunJobState>;
+  close(): Promise<void>;
+}
+
+/**
+ * Opens the queue that answers whether one run of one product is still owed work, sweeping it first: a claim whose
+ * process died is handed back to its retry before the question is asked, and a live claim survives the sweep (ALX-2172).
+ * The product's unit queue is read through the same handle — its declaration belongs to the process that runs the fill,
+ * so only the queue's table is read, one statement for the whole set of unit keys.
+ */
+export async function openRunOwnership(owner: QueueOwner, productFolder: string): Promise<RunOwnership | null> {
+  const queue = await openFillRunQueue(owner).catch(() => undefined);
+  if (queue === undefined) return null;
+  try {
+    await queue.recover(FILL_RUN_QUEUE);
+  } catch {
+    await queue.stop().catch(() => undefined);
+    return null;
+  }
+  return {
+    async stateIn(transaction: QueueTransaction, runId: string, unitIds: readonly string[]): Promise<RunJobState> {
+      const state = await queue.runJobState(FILL_RUN_QUEUE, productFolder, runId, transaction);
+      if (state === 'unfinished' || await holdsAnyUnfinishedIn(transaction, { queue: FILL_UNIT_QUEUE, singletonKeys: unitIds })) return 'unfinished';
+      return state;
+    },
+    async close(): Promise<void> { await queue.stop().catch(() => undefined); },
+  };
 }
 
 /** How often the attempt that holds a `fill-runs` job touches its claim: a third of the 30 s an untouched claim lives. */
