@@ -156,7 +156,7 @@ function identityOf(name: 'vertices' | 'edges', entry: unknown): string {
 }
 
 /** The words the left-out entries are named in, as the answer and the run's record carry them. */
-export function leftOutText(dropped: readonly LeftOutEntry[]): string {
+function leftOutText(dropped: readonly LeftOutEntry[]): string {
   return `${String(dropped.length)} ${dropped.length === 1 ? 'entry' : 'entries'} could not be taken and were left out: ${dropped.map((one) => `${one.where}: ${one.reason}`).join('; ')}`;
 }
 
