@@ -271,8 +271,11 @@ test('a first turn that streams and stays open states its estimate over the API 
     expect(run.agentUsage.totalTokens).toBeGreaterThanOrEqual(THOUGHT_TOKENS);
   } finally {
     startedFill.release();
-    await running.catch(() => undefined);
-    await owner.close();
+    try {
+      await running;
+    } finally {
+      await owner.close();
+    }
   }
 }, 300_000);
 
@@ -327,8 +330,10 @@ test('a turn that reports its usage states that reported spend over the API whil
     expect(JSON.stringify(exchange)).not.toContain(THOUGHT);
   } finally {
     startedFill.release();
-    const result = await running.catch(() => undefined);
-    expect(result?.ok).toBe(true);
-    await owner.close();
+    try {
+      expect((await running).ok).toBe(true);
+    } finally {
+      await owner.close();
+    }
   }
 }, 300_000);
