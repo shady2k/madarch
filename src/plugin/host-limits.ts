@@ -33,6 +33,10 @@ export const DEFAULT_HOST_LIMITS: HostLimits = {
   agentUnitMs: 30 * 60_000,
   runMs: 30 * 60_000,
   heartbeatMs: 5_000,
+  // The SDK packs its requests against the same number (`PLUGIN_MESSAGE_BYTES` in `src/plugin-sdk.ts`), so one message
+  // the host reads is one message the SDK may write. The number is written twice on purpose: `src/plugin/sdk-asset.ts`
+  // hands that file to a plugin as text, and a compiled binary that also imported it as a module could not build
+  // (`bun build --compile`, test/queue-binary.test.ts). The case in test/plugin-result-chunks.test.ts holds the two equal.
   maxMessageBytes: 1_048_576,
   maxUnitOutputBytes: 8 * 1_048_576,
   stopGraceMs: 2_000,

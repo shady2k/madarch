@@ -2,8 +2,10 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DEFAULT_HOST_LIMITS } from '../src/plugin/host-limits.js';
 import { PluginHost, RequestLog } from '../src/plugin/host.js';
 import { PROTOCOL_VERSION } from '../src/plugin/protocol.js';
+import { PLUGIN_MESSAGE_BYTES } from '../src/plugin-sdk.js';
 
 /** Real wire requests with confinement disabled: these test transport, never sandbox isolation. */
 async function operationRun(options: {count?:number; textBytes?:number; maxUnitOutputBytes?:number; fail?:boolean; script?:string; trusted?:boolean; raw?:string; providerDelayMs?:number; planning?:boolean} = {}) {
@@ -42,6 +44,12 @@ send({jsonrpc:'2.0',id:'introduce',method:'introduce',params:{protocol:${JSON.st
   }finally{await session?.close();rmSync(root,{recursive:true,force:true});}
 }
 
+test('the host reads a message as long as the SDK writes one',()=>{
+  // The host and the SDK each write the number, because a compiled binary cannot import the SDK as a module and take it
+  // as text at once (test/queue-binary.test.ts); this case is what keeps the two written numbers one number.
+  expect(DEFAULT_HOST_LIMITS.maxMessageBytes).toBe(PLUGIN_MESSAGE_BYTES);
+});
+
 test('immediate atomic operations preserve complete payloads above one message in total',async()=>{
   const {outcome,operations}=await operationRun();
   expect(outcome.state).toBe('extracted');
@@ -50,11 +58,20 @@ test('immediate atomic operations preserve complete payloads above one message i
   if(outcome.state==='extracted')expect(outcome.result).toEqual({unitId:'transport',end:{state:'complete'}});
 },15_000);
 
-test('one operation above the message bound refuses instead of silently fragmenting it',async()=>{
+test('one operation above the message bound refuses in the SDK before anything is written',async()=>{
   const {outcome,operations}=await operationRun({count:1,textBytes:1_200_000});
   expect(outcome.state).toBe('not-extracted');
-  if(outcome.state==='not-extracted')expect(outcome.cause.code).toBe('message-too-large');
+  if(outcome.state==='not-extracted'){
+    expect(outcome.cause.code).toBe('extract-failed');
+    expect(outcome.cause.message).toContain(String(1_048_576));
+  }
   expect(operations).toEqual([]);
+},15_000);
+
+test('the host stops a plugin that writes a line above the message bound itself',async()=>{
+  const {outcome}=await operationRun({raw:`send({jsonrpc:'2.0',id:'write',method:'facts.apply',params:{unitId:message.params.unit.unitId,key:'one',operation:{vertices:[{kind:'item',key:{id:'one'},values:{text:'x'.repeat(1_200_000)}}]}}});`});
+  expect(outcome.state).toBe('not-extracted');
+  if(outcome.state==='not-extracted')expect(outcome.cause.code).toBe('message-too-large');
 },15_000);
 
 test('immediate writes cannot bypass the per-unit output cap',async()=>{

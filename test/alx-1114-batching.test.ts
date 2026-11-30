@@ -9,7 +9,7 @@ import { applyPluginFacts } from '../src/graph/graph-writes.js';
 import { producerFacts } from '../src/graph/producer-facts.js';
 import { createTestDatabaseOwner } from './test-database.js';
 import { bindTestWriteCapability, TEST_SOURCE_UID } from './write-capability-fixture.js';
-import { reconciliationBatches, type ContractDeclaration, type EntityRef, type ReconciliationWrite, type FactsOperation } from '../src/plugin-sdk.js';
+import { reconciliationBatches, PLUGIN_MESSAGE_BYTES, type ContractDeclaration, type EntityRef, type ReconciliationWrite, type FactsOperation } from '../src/plugin-sdk.js';
 
 const ref = (id: string): EntityRef => ({ kind: 'Fixture.node', key: { id } });
 const link = (from: string, to: string) => ({ kind: 'Fixture.link', from: ref(from), to: ref(to) });
@@ -105,8 +105,8 @@ test('ALX1114 a dependency cycle stays atomic and deterministic when it fits', (
   expect(batches([...writes].reverse(), ['a', 'b'])).toEqual(result);
 });
 
-for (const dimension of ['count', 'bytes'] as const) test(`ALX1114 oversized ${dimension} cycle is refused before the first operation`, () => {
-  const writes = [...Array.from({ length: 501 }, (_, i) => add(`0-${i}`)), ...cycle(dimension === 'count' ? 495 : 0, dimension === 'bytes' ? '界'.repeat(180_000) : '')];
+test('ALX1114 an oversized cycle is refused before the first operation', () => {
+  const writes = [...Array.from({ length: 501 }, (_, i) => add(`0-${i}`)), ...cycle(495)];
   const iterator = reconciliationBatches(writes, outputs, { ...unit, inputs: { keys: writes.filter(write => write.vertex !== undefined && !String(write.vertex.key['id']).startsWith('!')).map(write => write.vertex!.key) } });
   let message = '';
   try { iterator.next(); } catch (error) { message = String(error); }
@@ -115,7 +115,20 @@ for (const dimension of ['count', 'bytes'] as const) test(`ALX1114 oversized ${d
   expect(message).toContain('Fixture.node');
   expect(message).toContain('facts and');
   expect(message).toContain('serialized bytes');
-  expect(message).toContain(dimension === 'count' ? '501 facts' : '512 KB');
+  expect(message).toContain('501 facts');
+});
+
+test('ALX1114 a cycle whose body outweighs one message travels whole, for its request to refuse', () => {
+  // The packer refuses by fact count, never by bytes: a group past the message the host reads is handed as one operation,
+  // and the request formed from it is weighed — named by its id and its exact size — before anything is written
+  // (ALX-2170). A refusal here would have to carry a group name the host cannot read back on one line.
+  const payload = '界'.repeat(400_000);
+  const writes = [...Array.from({ length: 501 }, (_, i) => add(`0-${i}`)), ...cycle(0, payload)];
+  const result = [...reconciliationBatches(writes, outputs, { ...unit, inputs: { keys: writes.filter(write => write.vertex !== undefined && !String(write.vertex.key['id']).startsWith('!')).map(write => write.vertex!.key) } })];
+  const oversized = result.find(operation => Buffer.byteLength(JSON.stringify(operation)) > PLUGIN_MESSAGE_BYTES);
+  expect(oversized).toBeDefined();
+  expect(count(oversized!)).toBe(6);
+  expect(oversized!.vertices!.some(vertex => vertex.values?.['text'] === payload)).toBe(true);
 });
 
 test('ALX1114 ordering waits for both added endpoints at count and UTF-8 byte boundaries', () => {
