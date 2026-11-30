@@ -14,7 +14,6 @@ import type { PluginContractDeclaration } from '../src/plugin/protocol.js';
 import { agentMeaningOf } from '../src/product/manifest/kinds.js';
 
 const outputs: PluginContractDeclaration = { vertices: [{ kind: 'domain', key: ['id'], fields: [{ name: 'id', type: 'text' as const, required: true, meaning: 'The area’s stable identity.', example: 'billing' }] }], edges: [] };
-const result: Awaited<ReturnType<PluginAgentBridge['run']>> = { unitId: 'ignored', vertices: [], end: { state: 'complete' } };
 
 /** A kind as the manifest declares it: the same words in two languages, as an agent used to be sent them. */
 function domainKind(): Record<string, unknown> {
@@ -48,6 +47,7 @@ async function promptOf(task: Record<string, unknown>): Promise<string> {
   try {
     const bridge = new PluginAgentBridge({ prompt: 'Fill the kind from its documents.', roots: ['.'] }, {
       adapter: { id: 'fixture', command: 'fixture' },
+      readSubmission: () => ({ vertices: [], edges: [], removals: [], problems: [], end: { state: 'complete' }, dropped: [] }),
       connect: async () => {
         const session: AcpSession = {
           sessionId: 'session-1', model: 'fixture-model', configOptions: [], models: null, modes: null,
@@ -56,7 +56,7 @@ async function promptOf(task: Record<string, unknown>): Promise<string> {
           setModel: async () => { throw new Error('No fixture models'); },
           cancel: async () => undefined, running: () => false,
           usage: () => ({ reported: false, turns: 1, reports: 0 }),
-          prompt: async (text: string) => { seen = text; return { stopReason: 'end_turn', text: JSON.stringify(result), updates: [] }; },
+          prompt: async (text: string) => { seen = text; return { stopReason: 'end_turn', text: 'Done.', updates: [] }; },
         };
         return { spec: { id: 'fixture', command: 'fixture' }, executable: '/fixture', initialize: async () => ({ protocolVersion: 1, agentCapabilities: {}, authMethods: [] }), newSession: async () => session, stderr: () => '', close: async () => undefined, closed: new Promise<void>(() => undefined) };
       },

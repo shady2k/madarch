@@ -753,7 +753,16 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const exchange = wiring.traces === undefined || runId === undefined || attempt === undefined
     ? wiring.agent?.exchange : { run: runId, traces: wiring.traces, ...attempt };
   const host = new PluginHost({
-    ...(wiring.agent === undefined ? {} : { agent: { ...wiring.agent, ...(exchange === undefined ? {} : { exchange }), outputs, evidenceContracts: wiring.contract.vertex, ...(agentGraph === undefined ? {} : { mcpServers: [agentGraph.server] }), ...(submission === undefined ? {} : { readSubmission: () => submission.read() }), ...(meter === undefined ? {} : { meter }), onSession: (report: PluginAgentReport) => { agentReport = report; wiring.agent?.onSession?.(report); } } }),
+    ...(wiring.agent === undefined ? {} : { agent: {
+      ...wiring.agent,
+      outputs,
+      evidenceContracts: wiring.contract.vertex,
+      ...(agentGraph === undefined ? {} : { mcpServers: [agentGraph.server] }),
+      ...(submission === undefined ? {} : { readSubmission: () => submission.read() }),
+      ...(meter === undefined ? {} : { meter }),
+      ...(exchange === undefined ? {} : { exchange }),
+      onSession: (report: PluginAgentReport) => { agentReport = report; wiring.agent?.onSession?.(report); },
+    } }),
     pluginFolder,
     closure,
     // A read this turn's plugin makes through the core plugin (git) restores that plugin's packages here too
