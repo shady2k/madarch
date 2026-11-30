@@ -39,10 +39,10 @@ export interface RetentionSweep {
 /**
  * Removes the raw records a machine's retention says go, oldest first: by age, then by total size, then by the
  * number of runs. Whichever bound is reached first removes the oldest records first; a record inside every bound
- * stays, and a run's log goes with its trace. Answers what it removed, so a caller can say so, and the bytes and
- * runs it kept. The whole sweep is one span: what it read, what it removed and what it left.
+ * stays, and a run's log goes with its trace. The trace opening this sweep and its log count toward the limits
+ * but cannot be removed while the run starts writing them. Answers what it removed and the bytes and runs it kept.
  */
-export function sweepRawTelemetry(store: string, retention: RawRetention, now: number = Date.now()): RetentionSweep {
+export function sweepRawTelemetry(store: string, retention: RawRetention, now: number = Date.now(), activeTrace?: string): RetentionSweep {
   const span = otelTrace.getTracer('madarch', '1.0.0').startSpan('telemetry.retention', {
     attributes: { 'madarch.store': store, 'madarch.retention.days': retention.days, 'madarch.retention.bytes': retention.bytes ?? -1, 'madarch.retention.runs': retention.runs },
   });
@@ -64,13 +64,16 @@ export function sweepRawTelemetry(store: string, retention: RawRetention, now: n
       }
       records.sort((left, right) => left.at - right.at || (left.file < right.file ? -1 : left.file > right.file ? 1 : 0));
       const traces = records.filter((record) => record.trace);
-      // The count bound keeps the newest `runs` traces; a log goes with the trace it belongs to.
-      const keptTraces = new Set(traces.slice(Math.max(0, traces.length - retention.runs)).map((record) => record.file));
+      // Reserve a slot for the active trace even when a retry reopened an older file.
+      const inactiveTraces = traces.filter((record) => record.file !== activeTrace);
+      const availableRuns = retention.runs - (traces.length - inactiveTraces.length);
+      const keptTraces = new Set(inactiveTraces.slice(Math.max(0, inactiveTraces.length - availableRuns)).map((record) => record.file));
       const gone = new Set<string>();
       let bytes = records.reduce((sum, record) => sum + record.bytes, 0);
       for (const record of records) {
         if (gone.has(record.file)) continue;
         const traceOf = record.trace ? record.file : `${record.file.slice(0, -'.log.jsonl'.length)}.jsonl`;
+        if (traceOf === activeTrace) continue;
         const byAge = record.at < oldest;
         const byRuns = !keptTraces.has(traceOf);
         const byBytes = retention.bytes !== null && bytes > retention.bytes;

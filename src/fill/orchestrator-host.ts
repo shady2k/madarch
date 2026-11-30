@@ -19,7 +19,7 @@ import type { OuterTransaction } from '../history-types.js';
 import { byCodePoint } from '../model/order.js';
 import { withSpan } from '../obs/trace.js';
 import { readProduct } from '../product/manifest.js';
-import { unitJobAttemptSeconds } from './queue-limits.js';
+import { FILL_UNIT_QUEUE, unitJobAttemptSeconds } from './queue-limits.js';
 import { createPgBossQueue } from '../adapters/pg-boss-queue.js';
 import { consumeFillControl } from '../product/fill-runtime.js';
 import { fillRunHeldElsewhere } from './run-jobs.js';
@@ -43,11 +43,13 @@ import {
   type OrchestratorLimits,
   type ProgressSink,
   type RunControlReader,
+  type RunControlEligibility,
+  runControlClaimLapsed,
   type RunStatus,
   type UnitGraphReader,
   type UnitRef,
 } from './orchestrator.js';
-import { createOrchestratorSchema, readProgress, type RunSnapshot } from '../graph/fill-orchestration.js';
+import { createOrchestratorSchema, peekRunControl, readProgress, type RunSnapshot } from '../graph/fill-orchestration.js';
 import type { QueueService } from './queue.js';
 import { readChain, readLatestRun, readRun, readRunUnits, type FillStateSnapshotDatabase } from '../graph/fill-state.js';
 import type { StageRegistry } from './registry.js';
@@ -138,7 +140,7 @@ export interface FillOrchestratorService {
   status(request: { readonly product: FillProduct; readonly runId: string }): Promise<RunStatus | null>;
   progress(folder: string): Promise<FillProgressAnswer | null>;
   activity(request: { readonly product: FillProduct }): Promise<FillActivity>;
-  control(request: { readonly productFolder: string; readonly runId: string; readonly action: FillRunControl; readonly product?: string }): Promise<FillRunControlAnswer | null>;
+  control(request: { readonly productFolder: string; readonly runId: string; readonly action: FillRunControl; readonly product?: string; readonly eligible?: RunControlEligibility }): Promise<FillRunControlAnswer | null>;
   stop(): Promise<void>;
 }
 
@@ -158,9 +160,6 @@ export interface FillOrchestratorServiceOptions {
   readonly control?: (product: FillProduct) => RunControlReader;
 }
 
-/** The units' queue's name in the process's database. */
-const DEFAULT_FILL_QUEUE = 'fill-units';
-
 /** The unit states a run is finished with: nothing waits on them any longer. */
 const TERMINAL_UNIT_STATES: readonly (UnitState | 'superseded')[] = ['published', 'superseded', 'failed', 'cancelled', 'stale', 'skipped'];
 
@@ -176,7 +175,7 @@ const RETRY_POLL_MS = 50;
  * Drives a planned run to its end, waiting for the retry moments the run's own units name: the host's own
  * step, so a test drives a run the way a host does.
  */
-export async function driveFor(orchestrator: FillOrchestrator, request: { readonly runId: string; readonly workers?: number; readonly maxPasses?: number }): Promise<Awaited<ReturnType<typeof driveRun>> & { readonly retryWaitMs: number }> {
+export async function driveFor(orchestrator: FillOrchestrator, request: { readonly runId: string; readonly workers?: number; readonly maxPasses?: number; readonly eligible?: RunControlEligibility }): Promise<Awaited<ReturnType<typeof driveRun>> & { readonly retryWaitMs: number }> {
   let driven = await driveRun(orchestrator, request);
   const startedWaiting = Date.now();
   let waited = 0;
@@ -229,7 +228,7 @@ export async function fillProgressOf(database: FillStateSnapshotDatabase, produc
 
 export function createFillOrchestratorService(options: FillOrchestratorServiceOptions): FillOrchestratorService {
   const databasePath = options.databasePath;
-  const queueName = options.queueName ?? DEFAULT_FILL_QUEUE;
+  const queueName = options.queueName ?? FILL_UNIT_QUEUE;
   const limits = { ...DEFAULT_ORCHESTRATOR_LIMITS, ...options.limits };
   let opening: Promise<{ owner: DatabaseOwner; queue: QueueService; opened: boolean }> | undefined;
   let stopped = false;
@@ -288,7 +287,10 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
       operations:wiring.operations,
       ...(options.clock === undefined ? {} : { clock: options.clock }),
       ...(options.sink === undefined ? {} : { sink: options.sink }),
-      control: options.control !== undefined ? options.control(product) : async (runId: string) => await consumeFillControl(product.folder, runId),
+      control: options.control !== undefined ? options.control(product) : async (runId: string, driveHasClaim?: boolean) => {
+        if (!driveHasClaim && await peekRunControl(owner, runId) === 'stop') return 'stopped';
+        return await consumeFillControl(product.folder, runId);
+      },
       ...(wiring.guard === undefined ? {} : { guard: wiring.guard }),
       limits,
       ...(options.log === undefined ? {} : { log: options.log }),
@@ -319,7 +321,7 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
       const active = activeRunId === null ? null : await readRun(database, activeRunId);
       return { state: chain.state, activeRunId, activeRunState: active?.state ?? null };
     },
-    async control(request: { readonly productFolder: string; readonly runId: string; readonly action: FillRunControl; readonly product?: string }): Promise<FillRunControlAnswer | null> {
+    async control(request: { readonly productFolder: string; readonly runId: string; readonly action: FillRunControl; readonly product?: string; readonly eligible?: RunControlEligibility }): Promise<FillRunControlAnswer | null> {
       const product: FillProduct = { name: request.product ?? productNameOf(request.productFolder), folder: request.productFolder };
       const built = await orchestratorFor(product);
       if ('ok' in built) return { ok: false, code: built.code, reason: built.reason };
@@ -327,10 +329,11 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
       if (status === null) return null;
       if (request.action === 'pause' && status.run.state !== 'running') return { ok: false, code: 'fill-orchestrator/control-refused', reason: `fill-orchestrator: run "${request.runId}" stands ${status.run.state}, and only a running run takes a pause: nothing was paused` };
       try {
-        const settled = request.action === 'pause' ? await pauseRun(built, { runId: request.runId }) : await cancelRun(built, { runId: request.runId, cause: 'stopped from the fill progress panel' });
+        const settled = request.action === 'pause' ? await pauseRun(built, request) : await cancelRun(built, { ...request, cause: 'stopped from the fill progress panel' });
+        if ('lapsed' in settled && settled.lapsed) return { ok: false, code: 'fill-orchestrator/claim-lapsed', reason: settled.settlement.refusal!.reason };
         return { ok: true, runId: settled.run.runId, state: settled.run.state };
       } catch (error) {
-        return { ok: false, code: 'fill-orchestrator/control-refused', reason: (error as Error).message };
+        return { ok: false, code: runControlClaimLapsed(error) !== undefined ? 'fill-orchestrator/claim-lapsed' : 'fill-orchestrator/control-refused', reason: (error as Error).message };
       }
     },
     async progress(folder: string): Promise<FillProgressAnswer | null> {
@@ -370,6 +373,7 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
       const driven = await withSpan('fill.drive', { 'madarch.run': request.runId, 'madarch.workers': request.workers ?? options.workers ?? 1 }, async () => await driveFor(orchestrator, {
         runId: request.runId,
         workers: request.workers ?? options.workers ?? 1,
+        ...(request.claim === undefined ? {} : { eligible: (tx: OuterTransaction) => request.claim!.queueService.fence(request.claim!.job, tx) }),
         ...(request.maxPasses === undefined && options.maxPasses === undefined ? {} : { maxPasses: request.maxPasses ?? options.maxPasses }),
       }));
       const status = await runStatus(orchestrator, request.runId);
@@ -383,6 +387,9 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
         units: (status?.units ?? []).map((unit) => ({ unitId: unit.unitId, stageId: unit.stageId, state: unit.state, generation: unit.generation, attempts: unit.attempts })),
         reused, foundNothing,
       };
+      } catch (error) {
+        if (runControlClaimLapsed(error) === undefined) throw error;
+        return { ok: false, code: 'fill-orchestrator/claim-lapsed', reason: String(error) };
       } finally { stopHeartbeat(orchestrator); }
     },
     async status(request: { readonly product: FillProduct; readonly runId: string }): Promise<RunStatus | null> {

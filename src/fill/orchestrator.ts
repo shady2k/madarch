@@ -24,6 +24,7 @@ import {
   appendProgressIn, appendProgressBatchIn, recordUnitReadBatchIn, unitPlanIn, type FillProgressEvent,
   readConfirmedRoots, recordConfirmedRootsIn, readDeferredSettlement, readDeferredSettlementsIn, readPublishedSettlements, deferredSettlementKey, type DeferredSettlement, type ConfirmedRoot,
   appendProgresses,
+  clearRunControl,
   readRunConfiguration,
   readRunPlans,
   readRunPlansIn,
@@ -128,7 +129,7 @@ export interface ProgressSink {
 
 /** How the orchestrator asks whether the person paused or stopped the run (fill-runtime's control file, kept). */
 export interface RunControlReader {
-  (runId: string): Promise<FillControl | undefined>;
+  (runId: string, driveHasClaim?: boolean): Promise<FillControl | undefined>;
 }
 
 /** The most work one run may hold admitted, and what a retry, a lease, a split and a failed child may take. */
@@ -2633,7 +2634,7 @@ export async function failAndSettleRun(
      * lock — "nothing holds this run" — is re-proved under the fence that serialises the run's writes before anything is
      * skipped or failed. A `false` answer says the attempt that called this no longer owns the run (`lapsed`).
      */
-    readonly eligible?: (tx: SqlExecutor) => Promise<boolean>;
+    readonly eligible?: RunControlEligibility;
   },
 ): Promise<{ readonly run: RunRecord | null; readonly transitioned: boolean; readonly ended: boolean; readonly lapsed: boolean }> {
   const at = options.at ?? orchestrator.clock();
@@ -2679,16 +2680,15 @@ export async function lastRunActivityAt(orchestrator: Pick<FillOrchestrator, 'da
  */
 async function unitsHoldRunIn(tx: SqlExecutor, orchestrator: { readonly queue?: FillOrchestrator['queue']; readonly queueName?: string }, runId: string): Promise<boolean> {
   if (orchestrator.queue === undefined || orchestrator.queueName === undefined) return false;
-  for (const unit of (await readRunUnitsIn(tx, runId)).filter(unit => !isFinalUnitState(unit.state))) {
+  const keys = (await readRunUnitsIn(tx, runId)).filter(unit => !isFinalUnitState(unit.state)).map(unit => unit.unitId);
+  // The keys are asked as one set (ALX-2172): a run of many units costs one statement, not one per unit.
+  try {
+    return await orchestrator.queue.holdsAnyUnfinished(orchestrator.queueName, keys, tx as unknown as QueueTransaction);
+  } catch {
     // A read that fails is not an answer that nothing holds the unit: it is no proof of abandonment, and a run recovered
     // on it would race a worker the queue still has (ALX-2024).
-    try {
-      if (await orchestrator.queue.holdsUnfinished(orchestrator.queueName, unit.unitId, tx as unknown as QueueTransaction)) return true;
-    } catch {
-      return true;
-    }
+    return true;
   }
-  return false;
 }
 
 /** The queue's sweep of one product's unit claims: false when it could not be asked, which proves nothing either way. */
@@ -2712,15 +2712,14 @@ async function runIsAbandoned(orchestrator: { readonly database: Pick<FillOrches
   // ALX-2026 finding 5). A queue read that fails is no proof of abandonment.
   if (await heldByQueueIn(undefined, options.heldByQueue)) return false;
   // A run whose unit job the queue still holds is being worked, whatever its own rows last said: it is not recovered.
-  const units = await readRunUnits(orchestrator.database, run.runId);
-  for (const unit of units.filter(unit => !isFinalUnitState(unit.state))) {
-    try {
-      if (await orchestrator.queue?.holdsUnfinished(orchestrator.queueName ?? '', unit.unitId) === true) return false;
-    } catch {
-      return false;
-    }
+  // The units' keys are asked as one set, never one statement per unit (ALX-2172).
+  const keys = (await readRunUnits(orchestrator.database, run.runId)).filter(unit => !isFinalUnitState(unit.state)).map(unit => unit.unitId);
+  if (keys.length === 0 || orchestrator.queue === undefined) return true;
+  try {
+    return (await orchestrator.queue.holdsAnyUnfinished(orchestrator.queueName ?? '', keys)) !== true;
+  } catch {
+    return false;
   }
-  return true;
 }
 
 /**
@@ -2810,6 +2809,25 @@ export interface RunSettleOutcome {
  * finish becomes skipped, with the failed unit it waited on in its reason; the
  * publication of every unit that did finish stays done.
  */
+export type RunControlEligibility = (tx: OwnerTransaction) => Promise<boolean>;
+
+class RunControlClaimLapsed extends Error {
+  constructor(runId: string) { super(`the queue's claim on run "${runId}" lapsed or was handed to another attempt`); }
+}
+
+/** Graph writes attach their location and preserve the refusal as the cause. */
+export function runControlClaimLapsed(error: unknown): RunControlClaimLapsed | undefined {
+  while (error instanceof Error) {
+    if (error instanceof RunControlClaimLapsed) return error;
+    error = error.cause;
+  }
+  return undefined;
+}
+
+async function checkControlEligibility(tx: OwnerTransaction, runId: string, eligible?: RunControlEligibility): Promise<void> {
+  if (eligible !== undefined && !(await eligible(tx))) throw new RunControlClaimLapsed(runId);
+}
+
 async function controlWrite<T>(orchestrator: RunCleanupContext, runId: string, apply: (tx: OwnerTransaction, events: FillProgressEvent[]) => Promise<T>, afterCommit?: (result: T) => void): Promise<T> {
   const events: FillProgressEvent[] = [];
   const result = await writeOrchestration(orchestrator.database, async tx => {
@@ -2827,7 +2845,7 @@ async function controlEvidenceIn(tx: SqlExecutor, orchestrator: RunCleanupContex
   return await runEvidence(orchestrator, runId, async () => ({ units, producerOutcomes }));
 }
 
-async function skipOutstandingUnits(orchestrator: RunCleanupContext, run: RunRecord, reason: string, _state?: RunStateReader): Promise<readonly string[]> {
+async function skipOutstandingUnits(orchestrator: RunCleanupContext, run: RunRecord, reason: string, eligible?: RunControlEligibility): Promise<readonly string[]> {
   const units = await readRunUnits(orchestrator.database, run.runId);
   // The units the run did not finish are filtered before any lock is taken: a run of thousands of units would
   // otherwise read its whole unit set once per unit, under the fill's own lock, and the settlement of a run whose
@@ -2840,6 +2858,7 @@ async function skipOutstandingUnits(orchestrator: RunCleanupContext, run: RunRec
   await controlWrite(orchestrator, run.runId, async (tx, events) => {
     const currentRun = await readRunIn(tx, run.runId);
     if (!currentRun) return;
+    await checkControlEligibility(tx, run.runId, eligible);
     if (currentRun.state === 'running') {
       // The run's own evidence is read once, under the lock: it answers for the run and not for a candidate, so
       // reading it per candidate would say the same thing every time.
@@ -2861,7 +2880,7 @@ async function skipOutstandingUnits(orchestrator: RunCleanupContext, run: RunRec
   return skipped;
 }
 
-async function settleRun(orchestrator: RunControlContext, options: { readonly runId: string }, _state?: RunStateReader): Promise<RunSettleOutcome> {
+async function settleRun(orchestrator: RunControlContext, options: { readonly runId: string; readonly eligible?: RunControlEligibility }, _state?: RunStateReader): Promise<RunSettleOutcome> {
   const snapshot = _state === undefined ? await readRunStateSnapshot(orchestrator.database, options.runId, { waitingChildren: false }) : await _state();
   if (!snapshot.run) raise(`no run ${options.runId} is recorded`);
   const pending = { run: snapshot.run, evidence: await runEvidence(orchestrator, options.runId, async () => snapshot) };
@@ -2870,11 +2889,12 @@ async function settleRun(orchestrator: RunControlContext, options: { readonly ru
     if (current) return { ...pending, outcome: 'waiting' };
   }
   if (pending.run.state === 'running' && pending.evidence.runnable + pending.evidence.inFlight + pending.evidence.waiting === 0) {
-    await skipOutstandingUnits(orchestrator, pending.run, pending.evidence.coverageMet ? 'the run succeeded' : 'the run ended partially');
+    await skipOutstandingUnits(orchestrator, pending.run, pending.evidence.coverageMet ? 'the run succeeded' : 'the run ended partially', options.eligible);
   }
   const result = await controlWrite<RunSettleOutcome>(orchestrator, options.runId, async (tx, events) => {
     const run = await readRunIn(tx, options.runId);
     if (!run) raise(`no run ${options.runId} is recorded`);
+    await checkControlEligibility(tx, run.runId, options.eligible);
     const evidence = await controlEvidenceIn(tx, orchestrator, run.runId);
     if (isFinalRunState(run.state)) return { run, outcome: 'unchanged', evidence };
     const at = orchestrator.clock();
@@ -2903,18 +2923,19 @@ async function settleRun(orchestrator: RunControlContext, options: { readonly ru
   });
   if (isFinalRunState(result.run.state)) {
     stopHeartbeat(orchestrator);
-    await skipOutstandingUnits(orchestrator, result.run, `the run ended ${runPhaseOf(result.run.state)}`);
-    await settleChain(orchestrator, result.run.runId, result.evidence);
+    await skipOutstandingUnits(orchestrator, result.run, `the run ended ${runPhaseOf(result.run.state)}`, options.eligible);
+    await settleChain(orchestrator, result.run.runId, result.evidence, options.eligible);
   }
   return result;
 }
 
 /** Settles the product's chain to quiescent once its run finished and nothing is outstanding. */
-async function settleChain(orchestrator: RunCleanupContext, runId: string, _evidence: RunEvidence): Promise<void> {
+async function settleChain(orchestrator: RunCleanupContext, runId: string, _evidence: RunEvidence, eligible?: RunControlEligibility): Promise<void> {
   await controlWrite(orchestrator, runId, async tx => {
     const chain = await readChainRecordIn(tx, orchestrator.product);
     const run = await readRunIn(tx, runId);
     if (!chain || chain.state !== 'active' || chain.context.activeRunId !== runId || !run || !isFinalRunState(run.state)) return;
+    await checkControlEligibility(tx, runId, eligible);
     const evidence = await controlEvidenceIn(tx, orchestrator, runId);
     await advanceChainIn(tx, { product: orchestrator.product, event: { type: 'settle', at: orchestrator.clock(), evidence } });
   });
@@ -2937,6 +2958,7 @@ export interface CancelOutcome {
   /** The generations the machine refused to cancel, each with its own words. */
   readonly refused: readonly UnitRefusal[];
   readonly settlement: RunSettleOutcome;
+  readonly lapsed: boolean;
 }
 
 /**
@@ -2947,42 +2969,60 @@ export interface CancelOutcome {
  * cancelled generation is a record: only its own run's cancellation reaches it,
  * and a publication that raced it is refused by the publication's own check.
  */
-export async function cancelRun(orchestrator: RunControlContext, options: { readonly runId: string; readonly cause: string }): Promise<CancelOutcome> {
-  await controlWrite(orchestrator, options.runId, async (tx, events) => {
-    const run = await readRunIn(tx, options.runId);
-    if (!run) raise(`no run ${options.runId} is recorded`);
-    const at = orchestrator.clock();
-    const intent = await advanceRunIn(tx, { runId: run.runId, event: { type: 'cancel', at, cause: options.cause } });
-    if (!intent.ok) raise(`run "${run.runId}" cannot be cancelled from ${run.state}: ${intent.refusal.reason}`);
-    events.push(await appendProgressIn(tx, { runId: run.runId, at, stage: '', unitId: '', generation: null, kind: 'run-cancelling', summary: `the run is cancelling: ${options.cause}` }));
-  });
+export async function cancelRun(orchestrator: RunControlContext, options: { readonly runId: string; readonly cause: string; readonly eligible?: RunControlEligibility }): Promise<CancelOutcome> {
   const cancelledUnits: string[] = [];
   const refused: UnitRefusal[] = [];
-  for (const candidate of await readRunUnits(orchestrator.database, options.runId)) {
-    const result = await controlWrite(orchestrator, options.runId, async (tx, events) => {
-      const unit = (await readRunUnitsIn(tx, options.runId)).find(unit => unit.unitId === candidate.unitId && unit.generation === candidate.generation);
-      if (!unit || !LIVE_STATES.includes(unit.state)) return null;
+  try {
+    await controlWrite(orchestrator, options.runId, async (tx, events) => {
+      const run = await readRunIn(tx, options.runId);
+      if (!run) raise(`no run ${options.runId} is recorded`);
+      await checkControlEligibility(tx, run.runId, options.eligible);
+      // A caller that decided the cancellation under this same fence — the stop of a run no queue holds — has already walked
+      // the run into `cancelling`; this cancellation carries it to its end instead of refusing its own intent (ALX-2172).
+      if (run.state === 'cancelling' || run.state === 'cancelled') return;
       const at = orchestrator.clock();
-      const step = await advanceUnitIn(tx, { unitId: unit.unitId, event: { type: 'cancel', at, cause: options.cause } });
-      if (step.ok) events.push(await appendProgressIn(tx, { runId: options.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-cancelled', summary: `${unit.unitId} is cancelled: ${options.cause}` }));
-      return step;
-    }, step => {
-      if (step?.ok) orchestrator.authority.get(authorityKey(candidate.unitId, candidate.generation))?.abort();
+      const intent = await advanceRunIn(tx, { runId: run.runId, event: { type: 'cancel', at, cause: options.cause } });
+      if (!intent.ok) raise(`run "${run.runId}" cannot be cancelled from ${run.state}: ${intent.refusal.reason}`);
+      events.push(await appendProgressIn(tx, { runId: run.runId, at, stage: '', unitId: '', generation: null, kind: 'run-cancelling', summary: `the run is cancelling: ${options.cause}` }));
     });
-    if (!result) continue;
-    if (!result.ok) { refused.push({ unitId: candidate.unitId, code: result.refusal.code, reason: result.refusal.reason }); continue; }
-    cancelledUnits.push(candidate.unitId);
+    // The run's live generations are read once, and each is re-read by its own id under the write it takes: a run of many
+    // units costs one read of its units, not a whole read per unit under the fill's lock (ALX-2172).
+    const candidates = (await readRunUnits(orchestrator.database, options.runId)).filter(unit => LIVE_STATES.includes(unit.state));
+    for (const candidate of candidates) {
+      const result = await controlWrite(orchestrator, options.runId, async (tx, events) => {
+        const unit = await readUnitIn(tx, candidate.unitId);
+        if (unit === null || unit.generation !== candidate.generation || !LIVE_STATES.includes(unit.state)) return null;
+        await checkControlEligibility(tx, options.runId, options.eligible);
+        const at = orchestrator.clock();
+        const step = await advanceUnitIn(tx, { unitId: unit.unitId, event: { type: 'cancel', at, cause: options.cause } });
+        if (step.ok) events.push(await appendProgressIn(tx, { runId: options.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-cancelled', summary: `${unit.unitId} is cancelled: ${options.cause}` }));
+        return step;
+      }, step => {
+        if (step?.ok) orchestrator.authority.get(authorityKey(candidate.unitId, candidate.generation))?.abort();
+      });
+      if (!result) continue;
+      if (!result.ok) { refused.push({ unitId: candidate.unitId, code: result.refusal.code, reason: result.refusal.reason }); continue; }
+      cancelledUnits.push(candidate.unitId);
+    }
+    const settlement = await settleRun(orchestrator, options);
+    return { run: settlement.run, cancelledUnits, refused, settlement, lapsed: false };
+  } catch (error) {
+    const lapsed = runControlClaimLapsed(error);
+    if (lapsed === undefined) throw error;
+    const snapshot = await readRunStateSnapshot(orchestrator.database, options.runId, { waitingChildren: false });
+    if (!snapshot.run) raise(`no run ${options.runId} is recorded`);
+    const evidence = await runEvidence(orchestrator, options.runId, async () => snapshot);
+    return { run: snapshot.run, cancelledUnits, refused, lapsed: true, settlement: { run: snapshot.run, outcome: 'unchanged', evidence, refusal: { code: 'fill-orchestrator/claim-lapsed', reason: errorText(error) } } };
   }
-  const settlement = await settleRun(orchestrator, { runId: options.runId });
-  return { run: settlement.run, cancelledUnits, refused, settlement };
 }
 
 /** Asks one run to pause: it admits nothing new and is paused once its work drains. */
-export async function pauseRun(orchestrator: FillOrchestrator, options: { readonly runId: string }): Promise<RunSettleOutcome> {
+export async function pauseRun(orchestrator: FillOrchestrator, options: { readonly runId: string; readonly eligible?: RunControlEligibility }): Promise<RunSettleOutcome> {
   await controlWrite(orchestrator, options.runId, async (tx, events) => {
     const run = await readRunIn(tx, options.runId);
     if (!run) raise(`no run ${options.runId} is recorded`);
     if (run.state !== 'running') return;
+    await checkControlEligibility(tx, run.runId, options.eligible);
     const at = orchestrator.clock();
     const intent = await advanceRunIn(tx, { runId: run.runId, event: { type: 'pause', at } });
     if (!intent.ok) raise(`run "${run.runId}" cannot pause from ${run.state}: ${intent.refusal.reason}`);
@@ -3290,7 +3330,7 @@ function guardKey(stageId: string, units: readonly UnitRecord[]): string {
  * human-edit guard and settles the run. It never sleeps and never blocks on an
  * agent: a host runs it beside its workers, and a test runs it by hand.
  */
-export async function schedulerPass(orchestrator: FillOrchestrator, options: { readonly runId: string }): Promise<SchedulerOutcome> {
+export async function schedulerPass(orchestrator: FillOrchestrator, options: { readonly runId: string; readonly eligible?: RunControlEligibility }): Promise<SchedulerOutcome> {
   const database = orchestrator.database;
   const startedAt = performance.now();
   let marked = startedAt;
@@ -3309,18 +3349,20 @@ export async function schedulerPass(orchestrator: FillOrchestrator, options: { r
 
   if (['succeeded', 'completed_partial', 'blocked', 'failed', 'cancelled', 'paused'].includes(run.state)) {
     stopHeartbeat(orchestrator);
-    const settlement = await settleRun(orchestrator, { runId: run.runId }, state);
+    const settlement = await settleRun(orchestrator, options, state);
     tick('settle');
     return { run: settlement.run, admitted: 0, swept: 0, stale: 0, settlement, refused: [], moved: false, guarded: [], reused: [], foundNothing: [], units: 0, ms: elapsed(), phases: { ...phases } };
   }
-  const control = await orchestrator.control(run.runId);
+  const control = await orchestrator.control(run.runId, options.eligible !== undefined);
   if (control === 'stopped') {
-    const cancelled = await cancelRun(orchestrator, { runId: run.runId, cause: 'the person stopped the run' });
+    const cancelled = await cancelRun(orchestrator, { ...options, cause: 'the person stopped the run' });
+    if (cancelled.run.state === 'cancelled' && options.eligible === undefined) await clearRunControl(database, run.runId, 'stop');
     tick('read');
-    return { run: cancelled.run, admitted: 0, swept: cancelled.cancelledUnits.length, stale: 0, settlement: cancelled.settlement, refused: cancelled.refused, moved: true, guarded: [], reused: [], foundNothing: [], units: 0, ms: elapsed(), phases: { ...phases } };
+    const refusal = cancelled.settlement.refusal;
+    return { run: cancelled.run, admitted: 0, swept: cancelled.cancelledUnits.length, stale: 0, settlement: cancelled.settlement, refused: cancelled.lapsed && refusal ? [{ unitId: '', ...refusal }] : cancelled.refused, moved: !cancelled.lapsed, guarded: [], reused: [], foundNothing: [], units: 0, ms: elapsed(), phases: { ...phases } };
   }
   if (control === 'paused' && run.state === 'running') {
-    const settlement = await pauseRun(orchestrator, { runId: run.runId });
+    const settlement = await pauseRun(orchestrator, options);
     tick('read');
     return { run: settlement.run, admitted: 0, swept: 0, stale: 0, settlement, refused: [], moved: true, guarded: [], reused: [], foundNothing: [], units: 0, ms: elapsed(), phases: { ...phases } };
   }
@@ -3395,7 +3437,7 @@ export async function schedulerPass(orchestrator: FillOrchestrator, options: { r
     refused.push(...stale.refused);
   }
   tick('stale');
-  const settlement = await settleRun(orchestrator, { runId: run.runId }, state);
+  const settlement = await settleRun(orchestrator, options, state);
   tick('settle');
   return {
     run: settlement.run,
@@ -3428,7 +3470,7 @@ export interface DriveOutcome {
   readonly run: RunRecord;
   readonly passes: number;
   readonly work: number;
-  /** True when the run reached a terminal state; false when the loop ran out of passes or of progress. */
+  /** True when the run ended or drained to paused; false when the loop ran out of passes or of progress. */
   readonly settled: boolean;
   /** Why the loop stopped, when it stopped without settling the run. */
   readonly stoppedBecause?: string;
@@ -3448,7 +3490,7 @@ export interface DriveOutcome {
  */
 export async function driveRun(
   orchestrator: FillOrchestrator,
-  options: { readonly runId: string; readonly workers?: number; readonly maxPasses?: number },
+  options: { readonly runId: string; readonly workers?: number; readonly maxPasses?: number; readonly eligible?: RunControlEligibility },
 ): Promise<DriveOutcome> {
   const workers = options.workers ?? 1;
   const maxPasses = options.maxPasses ?? 1_000;
@@ -3463,7 +3505,7 @@ export async function driveRun(
     passes += 1;
     // One span per pass of the scheduler: what the pass held, what it admitted and swept, and what its claims cost.
     const pass = await withSpan('scheduler.pass', { 'madarch.pass': passes }, async (span) => {
-      const held = await schedulerPass(orchestrator, { runId: options.runId });
+      const held = await schedulerPass(orchestrator, options);
       span.setAttribute('madarch.units', held.units);
       span.setAttribute('madarch.admitted', held.admitted);
       span.setAttribute('madarch.swept', held.swept);
@@ -3480,6 +3522,8 @@ export async function driveRun(
     for (const refusal of pass.refused) {
       if (refusal.unitId === '' && !refused.some((held) => held.code === refusal.code && held.reason === refusal.reason)) refused.push({ code: refusal.code, reason: refusal.reason });
     }
+    if (pass.settlement.refusal?.code === 'fill-orchestrator/claim-lapsed') return { run, passes, work, settled: false, stoppedBecause: pass.settlement.refusal.reason, reused, foundNothing, refused };
+    if (run.state === 'paused') return { run, passes, work, settled: true, reused, foundNothing, refused };
     const workStarted = performance.now();
     let claimedThisPass = 0;
     for (let worker = 0; worker < workers; worker += 1) {

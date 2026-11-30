@@ -11,24 +11,93 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runFill } from '../src/fill/run.js';
+import { claimFillRun, enqueueFillRun, FILL_RUN_QUEUE, openFillRunQueue, settleFillRun } from '../src/fill/run-jobs.js';
 import { readFillProgress } from '../src/obs/progress.js';
 import { readTraceSpans, traceReportOf, TraceSpanReader } from '../src/obs/trace-report.js';
-import { traceFiles } from '../src/obs/trace.js';
+import { closeTrace, openTrace, traceFiles } from '../src/obs/trace.js';
+import { settingsPath } from '../src/knowledge/settings.js';
 import { writeProduct } from './fixtures/code-stages/repository.js';
 import { createTestDatabaseOwner } from './test-database.js';
 
 describe('a fill writes its trace beside the store', () => {
-  test('one OTLP span per line, the log beside it carrying the span ids, and the progress read from it', async () => {
+  test('reopening queued evidence preserves both streams and their mirror', () => {
+    const root = mkdtempSync(join(tmpdir(), 'madarch-trace-retry-'));
+    const store = join(root, 'store');
+    const mirror = join(root, 'mirror');
+    const previous = process.env['MADARCH_TRACE_OUTPUT'];
+    try {
+      process.env['MADARCH_TRACE_OUTPUT'] = mirror;
+      mkdirSync(join(store, 'traces'), { recursive: true });
+      mkdirSync(mirror);
+      for (const folder of [join(store, 'traces'), mirror]) {
+        writeFileSync(join(folder, 'retry.jsonl'), 'original trace\n');
+        writeFileSync(join(folder, 'retry.log.jsonl'), 'original log\n');
+      }
+      const run = openTrace({ store, runId: 'retry', append: true });
+      closeTrace(run);
+      for (const folder of [join(store, 'traces'), mirror]) {
+        expect(readFileSync(join(folder, 'retry.jsonl'), 'utf8').startsWith('original trace\n')).toBe(true);
+        expect(readFileSync(join(folder, 'retry.log.jsonl'), 'utf8').startsWith('original log\n')).toBe(true);
+      }
+    } finally {
+      if (previous === undefined) delete process.env['MADARCH_TRACE_OUTPUT'];
+      else process.env['MADARCH_TRACE_OUTPUT'] = previous;
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  test('a queued retry keeps both evidence streams under the byte budget, and its trace reports progress', async () => {
     const root = mkdtempSync(join(tmpdir(), 'madarch-fill-trace-'));
     const owner = await createTestDatabaseOwner({ btreeGist: true });
+    const settings = settingsPath(process.env);
+    const previousSettings = existsSync(settings) ? readFileSync(settings) : undefined;
+    const previousOutput = process.env['MADARCH_TRACE_OUTPUT'];
+    let queue: Awaited<ReturnType<typeof openFillRunQueue>> | undefined;
     try {
       const { product } = writeProduct(root);
       const store = join(root, 'store');
+      const mirror = join(root, 'mirror');
+      const runId = 'run-fill-trace';
       await prepareStore(owner, { contract: await readPinnedGraphContract(product) });
-      const result = await runFill({ product, database: owner, runId: 'run-fill-trace', store, workers: 2, maxPasses: 100_000, prepareContract: async (contract) => { await prepareStore(owner, { contract }); } });
+      process.env['MADARCH_TRACE_OUTPUT'] = mirror;
+      queue = await openFillRunQueue(owner);
+      expect((await enqueueFillRun(queue, { product, store, runId })).created).toBe(true);
+      const first = await claimFillRun(queue);
+      if (first === null) throw new Error(`${store}:1: the fixture's initial fill claim was not taken`);
+      expect(first.attempt).toBe(0);
+      const fill = { product, database: owner, runId, store, workers: 2, maxPasses: 100_000 };
+      const interrupted = new Error(`${product}:1: the fixture interrupted preparation before the run was planned`);
+      await expect(runFill({
+        ...fill, claim: { queueService: queue, queue: FILL_RUN_QUEUE, job: first },
+        prepareContract: async () => { throw interrupted; },
+      })).rejects.toThrow(interrupted.message);
+      expect(await settleFillRun(queue, first, { ok: false, message: interrupted.message })).toBe('retry');
+
+      const streams = [join(store, 'traces'), mirror].flatMap((folder) => [
+        join(folder, `${runId}.jsonl`), join(folder, `${runId}.log.jsonl`),
+      ]).map((file) => ({ file, bytes: readFileSync(file) }));
+      for (const stream of streams) expect(stream.bytes.length).toBeGreaterThan(1);
+      writeFileSync(settings, JSON.stringify({ traceRetentionBytes: 1 }));
+      // Make the real queue retry due without waiting through its delay.
+      await owner.transaction('write', async (tx) => {
+        await tx.query('UPDATE pgboss.job SET start_after = clock_timestamp() WHERE id = $1::uuid', [first.id]);
+      });
+      const second = await claimFillRun(queue);
+      if (second === null) throw new Error(`${store}:1: the fixture's fill retry was not claimed`);
+      expect(second.id).toBe(first.id);
+      expect(second.attempt).toBe(1);
+      const result = await runFill({
+        ...fill, claim: { queueService: queue, queue: FILL_RUN_QUEUE, job: second },
+        prepareContract: async (contract) => { await prepareStore(owner, { contract }); },
+      });
+      for (const stream of streams) {
+        const bytes = readFileSync(stream.file);
+        expect(bytes.length).toBeGreaterThan(stream.bytes.length);
+        expect(bytes.subarray(0, stream.bytes.length).equals(stream.bytes)).toBe(true);
+      }
       expect(result.ok).toBe(true);
       if (!result.ok) return;
       expect(result.state).toBe('succeeded');
+      expect(await settleFillRun(queue, second, { ok: true })).toBe('completed');
 
       const traces = traceFiles(store);
       expect(traces.map((one) => one.runId)).toEqual(['run-fill-trace']);
@@ -85,8 +154,16 @@ describe('a fill writes its trace beside the store', () => {
       expect(report.names.length).toBeGreaterThan(0);
       expect(report.names[0]!.percent).toBeLessThanOrEqual(100.0001);
     } finally {
-      await owner.close();
-      rmSync(root, { recursive: true, force: true });
+      try {
+        await queue?.stop();
+      } finally {
+        if (previousSettings === undefined) rmSync(settings, { force: true });
+        else writeFileSync(settings, previousSettings);
+        if (previousOutput === undefined) delete process.env['MADARCH_TRACE_OUTPUT'];
+        else process.env['MADARCH_TRACE_OUTPUT'] = previousOutput;
+        await owner.close();
+        rmSync(root, { recursive: true, force: true });
+      }
     }
   }, 900_000);
 });

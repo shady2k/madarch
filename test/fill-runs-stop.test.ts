@@ -10,14 +10,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test';
 import { createTestDatabaseOwner } from './test-database.js';
-import { advanceChainIn, advanceRun, createRun, fillEdge, openChainIn, putFillVertexIn, readProductFillState, readRun, readUnitGraphUidIn } from '../src/graph/fill-state.js';
-import { appendProgress, readRunControl, readRunPublicationFacts, recordUnitPlanIn, writeOrchestration } from '../src/graph/fill-orchestration.js';
+import { advanceChainIn, advanceRun, advanceRunIn, createRun, createRunIn, createUnitIn, fillEdge, openChainIn, putFillVertexIn, readProductFillState, readRun, readUnitGraphUidIn } from '../src/graph/fill-state.js';
+import { appendProgress, readRunPublicationFacts, recordUnitPlanIn, writeOrchestration } from '../src/graph/fill-orchestration.js';
 import { readKindAssertions } from '../src/graph/records.js';
 import { newUid } from '../src/graph/uid.js';
-import { createUnit } from './fill-unit-fixture.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
-import { takeRunControl } from '../src/knowledge/fill-role.js';
-import { cancelRun, startRun } from '../src/fill/orchestrator.js';
 import { productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import type { FillStateDatabase } from '../src/graph/fill-state.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
@@ -49,7 +46,7 @@ function productOver(work: string, name: string, fields: Record<string, unknown>
     open: async () => owner,
     openStore: async () => owner,
     fillDatabase: async () => owner as unknown as FillStateDatabase,
-    product: () => ({ name }),
+    product: () => ({ name, folder: productFolder }),
     fill: { state: 'idle' }, writer: { state: 'idle', units: [] },
     ...fields,
   });
@@ -61,14 +58,14 @@ function productOver(work: string, name: string, fields: Record<string, unknown>
  * stay whatever a press ends it by (ALX-2160).
  */
 async function startedFill(product: string, runId: string, at: number): Promise<void> {
-  await writeOrchestration(owner, (tx) => openChainIn(tx, { product, at }));
-  await createRun(owner, { runId, product, at });
-  await writeOrchestration(owner, (tx) => advanceChainIn(tx, { product, event: { type: 'start', runId, at: at + 1 } }));
-  await advanceRun(owner, { runId, event: { type: 'plan', at: at + 2, configuration: 'fixture' } });
-  await advanceRun(owner, { runId, event: { type: 'start', at: at + 3, stages: 1 } });
-  await createUnit(owner, { unitId: `${runId}-unit`, product, runId, stageId: 'fixture-stage', scopeKey: `${runId}-scope`, inputsDigest: 'fixture', retries: 0, at: at + 4 });
-  await writeOrchestration(owner, (tx) => recordUnitPlanIn(tx, { unitId: `${runId}-unit`, generation: 1, runId, stageId: 'fixture-stage', stageUnitId: 'fixture-stage', scope: `${runId}-scope`, stagePosition: 0, planPosition: 0, at: at + 4 }));
-  await owner.transaction('write', async (tx) => {
+  await writeOrchestration(owner, async (tx) => {
+    await openChainIn(tx, { product, at });
+    await createRunIn(tx, { runId, product, at });
+    await advanceChainIn(tx, { product, event: { type: 'start', runId, at: at + 1 } });
+    await advanceRunIn(tx, { runId, event: { type: 'plan', at: at + 2, configuration: 'fixture' } });
+    await advanceRunIn(tx, { runId, event: { type: 'start', at: at + 3, stages: 1 } });
+    await createUnitIn(tx, { unitId: `${runId}-unit`, product, runId, stageId: 'fixture-stage', scopeKey: `${runId}-scope`, inputsDigest: 'fixture', retries: 0, at: at + 4 });
+    await recordUnitPlanIn(tx, { unitId: `${runId}-unit`, generation: 1, runId, stageId: 'fixture-stage', stageUnitId: 'fixture-stage', scope: `${runId}-scope`, stagePosition: 0, planPosition: 0, at: at + 4 });
     const unitUid = await readUnitGraphUidIn(tx, `${runId}-unit`, 1);
     if (unitUid === undefined) throw new Error('the fixture unit is absent');
     await putFillVertexIn(tx, 'system.unit', unitUid, { state: 'published', published_at: at + 5, produced: 7 });
@@ -120,16 +117,16 @@ test('a listing names the history from the graph and reads no run\'s trace', asy
   try {
     const name = 'listing-shop';
     const { product, store } = productOver(work, name, { fill: { state: 'running' }, fillRunId: 'live' });
-    for (const [runId, at] of [['archive', 1000], ['unreadable', 2000], ['live', 3000]] as const) {
-      await createRun(owner, { runId, product: name, at });
-      await advanceRun(owner, { runId, event: { type: 'plan', at: at + 1, configuration: 'fixture' } });
-      await advanceRun(owner, { runId, event: { type: 'start', at: at + 2, stages: 1 } });
-      // A unit is identified by its product, stage and scope: each run's fixture unit keeps a scope of its own.
-      await createUnit(owner, { unitId: `${runId}-unit`, product: name, runId, stageId: 'fixture-stage', scopeKey: `${runId}-scope`, inputsDigest: 'fixture', retries: 0, at: at + 3 });
-      await writeOrchestration(owner, (tx) => recordUnitPlanIn(tx, { unitId: `${runId}-unit`, generation: 1, runId, stageId: 'fixture-stage', stageUnitId: 'fixture-stage', scope: `${runId}-scope`, stagePosition: 0, planPosition: 0, at: at + 3 }));
-    }
-    // The archive run published one unit with seven facts: the listing states the run's own numbers without its trace.
-    await owner.transaction('write', async (tx) => {
+    await writeOrchestration(owner, async (tx) => {
+      for (const [runId, at] of [['archive', 1000], ['unreadable', 2000], ['live', 3000]] as const) {
+        await createRunIn(tx, { runId, product: name, at });
+        await advanceRunIn(tx, { runId, event: { type: 'plan', at: at + 1, configuration: 'fixture' } });
+        await advanceRunIn(tx, { runId, event: { type: 'start', at: at + 2, stages: 1 } });
+        if (runId === 'live') continue;
+        await createUnitIn(tx, { unitId: `${runId}-unit`, product: name, runId, stageId: 'fixture-stage', scopeKey: `${runId}-scope`, inputsDigest: 'fixture', retries: 0, at: at + 3 });
+        await recordUnitPlanIn(tx, { unitId: `${runId}-unit`, generation: 1, runId, stageId: 'fixture-stage', stageUnitId: 'fixture-stage', scope: `${runId}-scope`, stagePosition: 0, planPosition: 0, at: at + 3 });
+      }
+      // The archive published seven facts; the blocked run keeps the reason its unit was blocked.
       const unitUid = await readUnitGraphUidIn(tx, 'archive-unit', 1);
       if (unitUid === undefined) throw new Error('the fixture unit is absent');
       await putFillVertexIn(tx, 'system.unit', unitUid, { state: 'published', published_at: 1010, produced: 7 });
@@ -137,12 +134,9 @@ test('a listing names the history from the graph and reads no run\'s trace', asy
       await putFillVertexIn(tx, 'system.operation', operationUid, { key: 'complete', digest: 'fixture' }, [
         fillEdge('system.operation-unit', 'system.operation', operationUid, 'system.unit', unitUid),
       ]);
-    });
-    // A blocked generation keeps the reason it was blocked for, and a history page still states it.
-    await owner.transaction('write', async (tx) => {
-      const unitUid = await readUnitGraphUidIn(tx, 'unreadable-unit', 1);
-      if (unitUid === undefined) throw new Error('the fixture unit is absent');
-      await putFillVertexIn(tx, 'system.unit', unitUid, { state: 'blocked' });
+      const blockedUid = await readUnitGraphUidIn(tx, 'unreadable-unit', 1);
+      if (blockedUid === undefined) throw new Error('the blocked fixture unit is absent');
+      await putFillVertexIn(tx, 'system.unit', blockedUid, { state: 'blocked' });
     });
     await appendProgress(owner, { runId: 'unreadable', at: 2010, stage: 'fixture-stage', unitId: 'unreadable-unit', generation: 1, kind: 'unit-blocked', summary: 'the unit is blocked: the fixture says so' });
     // The archive is readable; the live one grows as a fill runs; the third cannot be parsed at all, so a reader of it
@@ -169,71 +163,6 @@ test('a listing names the history from the graph and reads no run\'s trace', asy
     appendFileSync(join(store, 'traces', 'live.jsonl'), span('l3') + '\n');
     expect((await product.fillRuns('live'))[0]?.summary?.spans).toBe(3);
     await expect(product.fillRuns('unreadable')).rejects.toThrow(`${join(store, 'traces', 'unreadable.jsonl')}:1: the trace line is not JSON`);
-  } finally {
-    rmSync(work, { recursive: true, force: true });
-  }
-}, 30_000);
-
-test('a stop pressed on a restarted api ends the chain\'s run and frees the product', async () => {
-  const work = mkdtempSync(join(tmpdir(), 'madarch-fill-runs-stop-'));
-  try {
-    const name = 'resumed-shop';
-    // The fill another process continues: the chain follows it, and it published one unit whose facts stay.
-    await writeOrchestration(owner, (tx) => openChainIn(tx, { product: name, at: 100 }));
-    await createRun(owner, { runId: 'resumed', product: name, at: 100 });
-    await writeOrchestration(owner, (tx) => advanceChainIn(tx, { product: name, event: { type: 'start', runId: 'resumed', at: 101 } }));
-    await advanceRun(owner, { runId: 'resumed', event: { type: 'plan', at: 102, configuration: 'fixture' } });
-    await advanceRun(owner, { runId: 'resumed', event: { type: 'start', at: 103, stages: 1 } });
-    await createUnit(owner, { unitId: 'resumed-unit', product: name, runId: 'resumed', stageId: 'fixture-stage', scopeKey: 'resumed-scope', inputsDigest: 'fixture', retries: 0, at: 104 });
-    await writeOrchestration(owner, (tx) => recordUnitPlanIn(tx, { unitId: 'resumed-unit', generation: 1, runId: 'resumed', stageId: 'fixture-stage', stageUnitId: 'fixture-stage', scope: 'resumed-scope', stagePosition: 0, planPosition: 0, at: 104 }));
-    await owner.transaction('write', async (tx) => {
-      const unitUid = await readUnitGraphUidIn(tx, 'resumed-unit', 1);
-      if (unitUid === undefined) throw new Error('the fixture unit is absent');
-      await putFillVertexIn(tx, 'system.unit', unitUid, { state: 'published', published_at: 105, produced: 7 });
-      const operationUid = newUid();
-      await putFillVertexIn(tx, 'system.operation', operationUid, { key: 'complete', digest: 'fixture' }, [
-        fillEdge('system.operation-unit', 'system.operation', operationUid, 'system.unit', unitUid),
-      ]);
-    });
-    // A request pressed after it is the newest row of the history, and it must not be the run a stop ends.
-    await createRun(owner, { runId: 'queued-next', product: name, at: 200 });
-    const { product } = productOver(work, name);
-
-    // The api restarted: it holds no promise of the run, and the first press only says what the run keeps.
-    const asked = await product.stopRun();
-    expect(asked).toMatchObject({ ok: false, status: 409 });
-    if (asked.ok) throw new Error('the unconfirmed stop was accepted');
-    expect(asked.message).toContain('1 page has already been rewritten');
-    expect(await controls()).toEqual([]);
-    expect((await readRun(owner, 'resumed'))?.state).toBe('running');
-
-    // The confirmed press writes the stop for the chain's run, not for the newer request.
-    expect(await product.stopRun({ confirm: true })).toMatchObject({ ok: true });
-    expect(await controls()).toEqual([{ runId: 'resumed', action: 'stop' }]);
-
-    // The fill role's own poll — the step `--role fill` takes every quarter second — reads that control and takes it on
-    // the run it holds; the chain, the product and the published facts follow.
-    const taken = await takeRunControl(
-      { control: async (action) => await cancelRun({ database: owner, product: name, clock: Date.now, authority: new Map(), sink: undefined, operations: { setRunState: async () => undefined } }, { runId: 'resumed', cause: `the person ${action === 'stop' ? 'stopped' : 'paused'} the run` }) },
-      async () => await readRunControl(owner, 'resumed'),
-    );
-    expect(taken).toBe('stop');
-    expect((await readRun(owner, 'resumed'))?.state).toBe('cancelled');
-    expect(await readRunPublicationFacts(owner, 'resumed')).toBe(7);
-    expect((await readProductFillState(owner, name)).chain?.state).not.toBe('active');
-    // The role's read consumed the control: the run holds none that a later step would read again.
-    expect(await controls()).toEqual([{ runId: 'resumed', action: '' }]);
-    expect((await readRun(owner, 'queued-next'))?.state).toBe('created');
-    // The freed chain admits the next fill in the same process: no restart is needed to press again.
-    expect(await startRun({ database: owner, product: name, clock: () => 300 } as unknown as Parameters<typeof startRun>[0], { runId: 'next-fill' })).toMatchObject({ ok: true });
-    expect((await readProductFillState(owner, name)).chain).toMatchObject({ state: 'active', context: { activeRunId: 'next-fill' } });
-
-    // A product whose chain follows no run has nothing to stop, whatever rows its history keeps: the newest request is
-    // not taken for a fill nobody holds, and no control is written to it.
-    await createRun(owner, { runId: 'queued-only', product: 'idle-shop', at: 400 });
-    const idle = productOver(work, 'idle-shop').product;
-    expect(await idle.stopRun({ confirm: true })).toMatchObject({ ok: false, status: 409 });
-    expect(await controls()).toEqual([{ runId: 'resumed', action: '' }]);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -285,7 +214,7 @@ test('a confirmed stop ends the paused run a status poll read back', async () =>
     expect(fillOf(product)).toMatchObject({ state: 'paused', runId: 'paused-run' });
 
     // The first press keeps its two-step answer, and writes nothing.
-    expect(await product.stopRun()).toMatchObject({ ok: false, status: 409 });
+    expect(await product.stopRun()).toMatchObject({ ok: false, status: 409, message: expect.stringContaining('1 page has already been rewritten') });
     expect((await readRun(owner, 'paused-run'))?.state).toBe('paused');
 
     // The confirmed press ends it in the store — not in this process's memory of a pause — and the pause goes with it.
@@ -296,54 +225,6 @@ test('a confirmed stop ends the paused run a status poll read back', async () =>
     expect((await readProductFillState(owner, name)).chain?.state).not.toBe('active');
     expect(await readRunPublicationFacts(owner, 'paused-run')).toBe(7);
     expect((await readRun(owner, 'pressed-next'))?.state).toBe('created');
-    // The freed chain admits the next fill in the same process: no restart is needed to press again.
-    expect(await startRun({ database: owner, product: name, clock: () => 3000 } as unknown as Parameters<typeof startRun>[0], { runId: 'after-pause' })).toMatchObject({ ok: true });
-  } finally {
-    rmSync(work, { recursive: true, force: true });
-  }
-}, 30_000);
-
-test('a stop decides the run\'s state under the write lock, not the one it read', async () => {
-  const work = mkdtempSync(join(tmpdir(), 'madarch-fill-runs-race-'));
-  try {
-    // The run drains between the press's read and the graph's write lock: the pause ends the fill role's poll, so the stop
-    // is a cancellation there, never a control nobody reads.
-    await startedFill('raced-shop', 'raced', 1000);
-    await advanceRun(owner, { runId: 'raced', event: { type: 'pause', at: 1010 } });
-    let drained = false;
-    const racer = productOver(work, 'raced-shop', {
-      fillDatabase: async () => {
-        if (!drained) {
-          drained = true;
-          await advanceRun(owner, { runId: 'raced', event: { type: 'drain', at: 1011, evidence: NOTHING_LEFT } });
-        }
-        return owner as unknown as FillStateDatabase;
-      },
-    }).product;
-    expect(await racer.controlFillRun('raced', 'stop')).toMatchObject({ ok: true });
-    expect(drained).toBe(true);
-    expect((await readRun(owner, 'raced'))?.state).toBe('cancelled');
-    expect((await controls()).filter((held) => held.runId === 'raced')).toEqual([]);
-    expect((await readProductFillState(owner, 'raced-shop')).chain?.state).not.toBe('active');
-    expect(await readRunPublicationFacts(owner, 'raced')).toBe(7);
-
-    // A run that ends before the lock takes no control at all: the press says so instead of writing to nobody.
-    await startedFill('ended-shop', 'ended', 2000);
-    let ended = false;
-    const late = productOver(work, 'ended-shop', {
-      fillDatabase: async () => {
-        if (!ended) {
-          ended = true;
-          await advanceRun(owner, { runId: 'ended', event: { type: 'cancel', at: 2006, cause: 'the fixture ran it out' } });
-        }
-        return owner as unknown as FillStateDatabase;
-      },
-    }).product;
-    expect(await late.controlFillRun('ended', 'stop')).toMatchObject({ ok: false, status: 409 });
-    expect(ended).toBe(true);
-    // The fixture's own cancellation left the run cancelling: nothing reads a control for a run that is leaving.
-    expect((await readRun(owner, 'ended'))?.state).toBe('cancelling');
-    expect((await controls()).filter((held) => held.runId === 'ended')).toEqual([]);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

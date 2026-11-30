@@ -46,6 +46,7 @@ import type {
   FailOutcome,
   QueueDeclaration,
   QueueService,
+  RunJobState,
 } from '../fill/queue.js';
 
 /** The most dead letters one read answers: the bound the database itself takes for a list read. */
@@ -147,6 +148,41 @@ export async function holdsUnfinishedIn(
     const held = await executor.query<{ held: boolean }>(
       `SELECT EXISTS(SELECT 1 FROM ${options.schema ?? DEFAULT_QUEUE_SCHEMA}.job WHERE name = $1 AND COALESCE(singleton_key, '') = $2 AND state <= 'active') AS held`,
       [options.queue, options.singletonKey],
+    );
+    return held.rows[0]?.held === true;
+  });
+}
+
+/** Ownership by this exact run, including a retained job that already exhausted its attempts. */
+async function runJobStateIn(
+  executor: Pick<OuterTransaction, 'query'>,
+  options: { readonly queue: string; readonly singletonKey: string; readonly runId: string; readonly schema: string },
+): Promise<RunJobState> {
+  return await withSpan('queue.run-job-state', { 'madarch.queue': options.queue, 'madarch.run': options.runId }, async () => {
+    const found = await executor.query<{ unfinished: boolean }>(
+      `SELECT state <= 'active' AS unfinished FROM ${options.schema}.job
+       WHERE name = $1 AND singleton_key = $2 AND data->>'runId' = $3
+       ORDER BY unfinished DESC LIMIT 1`,
+      [options.queue, options.singletonKey, options.runId],
+    );
+    const job = found.rows[0];
+    return job === undefined ? 'absent' : job.unfinished ? 'unfinished' : 'finished';
+  });
+}
+
+/**
+ * Whether any of these singleton keys is still held, asked as one set: the units of one run are read in one statement, so
+ * a run of thousands of units costs one read and not one per unit (ALX-2172).
+ */
+export async function holdsAnyUnfinishedIn(
+  executor: Pick<OuterTransaction, 'query'>,
+  options: { readonly queue: string; readonly singletonKeys: readonly string[]; readonly schema?: string },
+): Promise<boolean> {
+  if (options.singletonKeys.length === 0) return false;
+  return await withSpan('queue.holds-any-unfinished', { 'madarch.queue': options.queue, 'madarch.keys': options.singletonKeys.length }, async () => {
+    const held = await executor.query<{ held: boolean }>(
+      `SELECT EXISTS(SELECT 1 FROM ${options.schema ?? DEFAULT_QUEUE_SCHEMA}.job WHERE name = $1 AND state <= 'active' AND singleton_key = ANY($2::text[])) AS held`,
+      [options.queue, [...options.singletonKeys]],
     );
     return held.rows[0]?.held === true;
   });
@@ -383,6 +419,25 @@ class PgBossQueue implements QueueService {
       raise(`the read of the unfinished jobs of the queue "${queue}" named an empty singleton key: the queue folds an empty key with no key at all, so the answer would be about every job of the queue`);
     }
     const read = async (executor: Pick<OuterTransaction, 'query'>): Promise<boolean> => await holdsUnfinishedIn(executor, { schema: this.schema, queue, singletonKey });
+    return transaction === undefined ? await this.owner.transaction('snapshot', read) : await read(transaction);
+  }
+
+  async runJobState(queue: string, singletonKey: string, runId: string, transaction?: OuterTransaction): Promise<RunJobState> {
+    const declaration = this.declarationOf(queue);
+    if (declaration.singletons !== true) {
+      raise(`the read of the unfinished jobs of the queue "${queue}" named the singleton key "${singletonKey}", and the queue holds no singletons: a key only holds a job back on a queue declared with singletons`);
+    }
+    if (singletonKey === '') {
+      raise(`the read of the unfinished jobs of the queue "${queue}" named an empty singleton key: the queue folds an empty key with no key at all, so the answer would be about every job of the queue`);
+    }
+    const read = async (executor: Pick<OuterTransaction, 'query'>): Promise<RunJobState> => await runJobStateIn(executor, { schema: this.schema, queue, singletonKey, runId });
+    return transaction === undefined ? await this.owner.transaction('snapshot', read) : await read(transaction);
+  }
+
+  async holdsAnyUnfinished(queue: string, singletonKeys: readonly string[], transaction?: OuterTransaction): Promise<boolean> {
+    this.declarationOf(queue);
+    const read = async (executor: Pick<OuterTransaction, 'query'>): Promise<boolean> => await holdsAnyUnfinishedIn(executor, { schema: this.schema, queue, singletonKeys });
+    if (singletonKeys.length === 0) return false;
     return transaction === undefined ? await this.owner.transaction('snapshot', read) : await read(transaction);
   }
 

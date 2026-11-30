@@ -1,0 +1,214 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { createTestDatabaseOwner } from './test-database.js';
+import { advanceChainIn, advanceRunIn, createRunIn, openChainIn, readProductFillState, readRun, type FillStateDatabase } from '../src/graph/fill-state.js';
+import { appendProgress, peekRunControl, readFillEnd, readProgress, writeOrchestration } from '../src/graph/fill-orchestration.js';
+import { claimFillRun, enqueueFillRun, FILL_RUN_QUEUE, openFillRunQueue } from '../src/fill/run-jobs.js';
+import { RUN_ORPHAN_AFTER_MS, startRun, type FillOrchestrator } from '../src/fill/orchestrator.js';
+import { KnowledgeProduct } from '../src/knowledge/product.js';
+import { createKnowledgePart } from '../src/server/knowledge.js';
+import { productStoreFolder } from '../src/product/store.js';
+import { gitEnv } from './git-env.js';
+import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
+import { writeFolderManifest } from './catalog-folder-fixture.js';
+
+let owner: Awaited<ReturnType<typeof createTestDatabaseOwner>>;
+let queue: Awaited<ReturnType<typeof openFillRunQueue>>;
+const work = mkdtempSync(join(tmpdir(), 'madarch-fill-stop-owner-'));
+beforeAll(async () => { owner = await createTestDatabaseOwner(); queue = await openFillRunQueue(owner); });
+afterAll(async () => {
+  await queue?.stop();
+  await owner?.close();
+  rmSync(work, { recursive: true, force: true });
+});
+
+function productOver(name: string, folder = join(work, name), fields: Record<string, unknown> = {}) {
+  mkdirSync(folder, { recursive: true });
+  const options = { productFolder: folder, storeRoot: join(work, 'knowledge'), fillQueued: true };
+  const product = Object.create(KnowledgeProduct.prototype) as KnowledgeProduct;
+  Object.assign(product, {
+    options, listeners: new Set(), revision: 0, publicationWait: new AbortController(),
+    open: async () => owner, fillDatabase: async () => owner,
+    product: () => ({ name, folder }), repositories: () => [], chosenAgent: () => null,
+    fill: { state: 'idle' }, writer: { state: 'idle', units: [] }, ...fields,
+  });
+  const api = createKnowledgePart({
+    json: (status, body) => Response.json(body, { status }),
+    refused: (status, error) => ({ response: Response.json({ error }, { status }) }),
+    errorLog: (message) => { throw new Error(message); },
+  }, product, () => []);
+  return { product, folder, store: productStoreFolder(folder, options.storeRoot), api };
+}
+
+function post(path: string, body: unknown): Request {
+  return new Request(`http://localhost${path}`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+}
+
+async function activeRun(name: string, runId: string, at: number, planning = false): Promise<void> {
+  await writeOrchestration(owner, async (tx) => {
+    await openChainIn(tx, { product: name, at });
+    await createRunIn(tx, { runId, product: name, at });
+    await advanceChainIn(tx, { product: name, event: { type: 'start', runId, at } });
+    await advanceRunIn(tx, { runId, event: { type: 'plan', at, configuration: 'fixture' } });
+    if (!planning) await advanceRunIn(tx, { runId, event: { type: 'start', at, stages: 1 } });
+  });
+}
+
+const orphanAt = () => Date.now() - RUN_ORPHAN_AFTER_MS - 1000;
+
+async function claim(runId: string) {
+  const job = await claimFillRun(queue);
+  if (job === null || job.data.runId !== runId) throw new Error(`test/fill-stop-ownership.test.ts: expected a claim on ${runId}, got ${job?.data.runId ?? 'none'}`);
+  return job;
+}
+
+// An old timestamp cannot turn a real, active claim into an orphan.
+test('both Stops leave control for the exact live claim', async () => {
+  const { api, folder, store } = productOver('held');
+  await activeRun('held', 'held-run', orphanAt());
+  await enqueueFillRun(queue, { product: folder, store, runId: 'held-run' });
+  const job = await claim('held-run');
+  try {
+    expect(await owner.run((tx) => queue.isActive(job, tx))).toBe(true);
+    for (const path of ['/api/stop', '/api/stop?run=held-run']) {
+      expect((await api.stop(post(path, { confirm: true }))).response.status).toBe(200);
+      expect(await peekRunControl(owner, 'held-run')).toBe('stop');
+      expect((await readRun(owner, 'held-run'))?.state).toBe('running');
+      expect(await readFillEnd(owner, 'held-run')).toBeNull();
+    }
+    expect(await owner.run((tx) => queue.isActive(job, tx))).toBe(true);
+  } finally {
+    await queue.complete(FILL_RUN_QUEUE, job);
+  }
+});
+
+test('the API stops its own exhausted request and presses the next Fill on the freed chain', async () => {
+  const { api, product, folder, store } = productOver('exhausted');
+  mkdirSync(join(folder, 'madarch'));
+  writeFolderManifest(folder, 'kinds:\n  probe.summary: {description: {en: A summary}, source: graph, derives-from: []}\n');
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: folder, env: gitEnv(SAMPLE_IDENTITY) });
+  git('init', '--quiet', '--initial-branch=main');
+  git('add', 'madarch');
+  git('-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Fixture catalogue');
+  const local = product as unknown as { running?: Promise<void>; fillRunId?: string; fill: { state: string } };
+  const press = () => api.fill(post('/api/fill', { agent: null }));
+  // Begin through the API so its local polling promise is real. Wait for the job, not for that poll's exhaustion check.
+  const first = await press();
+  expect(first.response.status, await first.response.clone().text()).toBe(202);
+  const { fill: { runId } } = await first.response.json() as { fill: { runId: string } };
+  const nextClaim = async (id: string) => {
+    let answer: Awaited<ReturnType<typeof claimFillRun>> = null;
+    for (let i = 0; i < 100 && answer === null; i++) {
+      answer = await claimFillRun(queue);
+      if (answer === null) await Bun.sleep(10);
+    }
+    if (answer === null || answer.data.runId !== id) throw new Error(`test/fill-stop-ownership.test.ts: expected the API to queue ${id}, got ${answer?.data.runId ?? 'none'}`);
+    return answer;
+  };
+  try {
+    const firstJob = await nextClaim(runId);
+    const at = Date.now();
+    await writeOrchestration(owner, async (tx) => {
+      await openChainIn(tx, { product: 'exhausted', at });
+      await advanceChainIn(tx, { product: 'exhausted', event: { type: 'start', runId, at } });
+      await advanceRunIn(tx, { runId, event: { type: 'plan', at, configuration: 'fixture' } });
+    });
+    expect(await queue.fail(FILL_RUN_QUEUE, firstJob, 'first attempt ended')).toBe('retry');
+    await owner.run((tx) => tx.query('UPDATE pgboss.job SET start_after=clock_timestamp() WHERE id=$1::uuid', [firstJob.id]));
+    const retry = await claim(runId);
+    expect(await queue.fail(FILL_RUN_QUEUE, retry, 'last attempt ended')).toBe('failed');
+    expect(local.running).toBeDefined();
+    expect(local.fillRunId).toBe(runId);
+    expect((await api.stop(post('/api/stop', { confirm: true }))).response.status).toBe(200);
+    expect((await readFillEnd(owner, runId))?.state).toBe('cancelled');
+    expect((await readProductFillState(owner, 'exhausted')).chain?.state).toBe('quiescent');
+    await local.running;
+    expect(local.fill.state).toBe('stopped');
+
+    const next = await press();
+    expect(next.response.status, await next.response.clone().text()).toBe(202);
+    const { fill: { runId: nextId } } = await next.response.json() as { fill: { runId: string } };
+    expect(nextId).not.toBe(runId);
+    const nextJob = await nextClaim(nextId);
+    expect(nextJob.data).toMatchObject({ product: folder, store, runId: nextId });
+    // Admit the job the API actually queued; no product plugins are needed to prove chain ownership.
+    const admitted = await startRun({ database: owner, product: 'exhausted', clock: Date.now } as unknown as FillOrchestrator,
+      { runId: nextId, claim: { queueService: queue, queue: FILL_RUN_QUEUE, job: nextJob } });
+    expect(admitted).toMatchObject({ ok: true, chain: { state: 'active', context: { activeRunId: nextId } } });
+    await queue.complete(FILL_RUN_QUEUE, nextJob);
+  } finally {
+    Object.assign(product, { closed: true });
+    await local.running;
+    const fillQueue = (product as unknown as { fillQueue?: typeof queue }).fillQueue;
+    await fillQueue?.stop();
+  }
+});
+
+test('a recent direct Fill progress event protects planning even without queue jobs', async () => {
+  await activeRun('direct', 'direct-run', orphanAt(), true);
+  await appendProgress(owner, { runId: 'direct-run', at: Date.now(), stage: '', unitId: '', generation: null, kind: 'run-planned', summary: 'planning the direct fill' });
+  const { api } = productOver('direct');
+  expect((await api.stop(post('/api/stop?run=direct-run', { confirm: true }))).response.status).toBe(200);
+  expect((await readRun(owner, 'direct-run'))?.state).toBe('planning');
+  expect(await peekRunControl(owner, 'direct-run')).toBe('stop');
+});
+
+test('a second Stop finishes cancellation after an API interruption, ignoring another job of the product', async () => {
+  const runId = 'interrupted-run';
+  await activeRun('interrupted', runId, orphanAt());
+  // The API dies once, in the transaction that would settle the cancellation: the intent it committed stands and the end
+  // it would write does not, so the next press carries the run to its end (ALX-2172). The store is opened once per press,
+  // so the interruption is asked for by the recorded state rather than by a count of opens.
+  let interrupted = false;
+  const { api, folder, store } = productOver('interrupted', undefined, {
+    fillDatabase: async () => ({
+      graphContract: owner.graphContract,
+      transaction: async (kind, apply) => {
+        if (!interrupted && (await readRun(owner, runId))?.state === 'cancelling') {
+          interrupted = true;
+          throw new Error('fixture: API stopped between committing cancellation intent and settling it');
+        }
+        return await owner.transaction(kind, apply);
+      },
+    } satisfies FillStateDatabase),
+  });
+  await enqueueFillRun(queue, { product: folder, store, runId: 'other-press' });
+  try {
+    await expect(api.stop(post('/api/stop', { confirm: true }))).rejects.toThrow('API stopped between committing cancellation intent and settling it');
+    expect((await readRun(owner, runId))?.state).toBe('cancelling');
+    expect(await readFillEnd(owner, runId)).toBeNull();
+    expect((await api.stop(post('/api/stop', { confirm: true }))).response.status).toBe(200);
+    expect((await readRun(owner, runId))?.state).toBe('cancelled');
+    expect((await readFillEnd(owner, runId))?.state).toBe('cancelled');
+    expect(await peekRunControl(owner, runId)).toBeNull();
+    expect((await readProgress(owner, runId)).filter((event) => event.kind === 'run-cancelling')).toHaveLength(1);
+  } finally {
+    await queue.complete(FILL_RUN_QUEUE, await claim('other-press'));
+  }
+});
+
+test('a real PostgreSQL error in the queue read still commits Stop', async () => {
+  const runId = 'unreadable-job';
+  await activeRun('queue-error', runId, orphanAt());
+  let failedRead = false;
+  const database: FillStateDatabase = {
+    graphContract: owner.graphContract,
+    transaction: (kind, apply) => owner.transaction(kind, (tx) => apply(new Proxy(tx, {
+      get: (target, key, receiver) => key !== 'query' ? Reflect.get(target, key, receiver) : (sql: string, parameters?: readonly unknown[]) => {
+        if (!sql.includes('FROM pgboss.job')) return tx.query(sql, parameters);
+        failedRead = true;
+        return tx.query('SELECT 1 / 0');
+      },
+    }))),
+  };
+  const { api } = productOver('queue-error', undefined, { fillDatabase: async () => database });
+  expect((await api.stop(post('/api/stop', { confirm: true }))).response.status).toBe(200);
+  expect(failedRead).toBe(true);
+  expect((await readRun(owner, runId))?.state).toBe('running');
+  expect(await peekRunControl(owner, runId)).toBe('stop');
+});

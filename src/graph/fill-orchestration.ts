@@ -7,7 +7,9 @@ import { byCodePoint } from '../model/order.js';
 import { raise, here, withLocation } from '../fill/fsm-core.js';
 import { withSpan } from '../obs/trace.js';
 import { FACT_RANK_FIELDS } from '../fill/facts.js';
-import { advanceRun, edgeRowsIn, readRecordsIn, readRun, readRunGraphUidIn, readRunIn, readUnitGraphUidIn, readUnitsNamedIn, type FillStateDatabase, type FillStateSnapshotDatabase } from './fill-state.js';
+import { advanceRun, advanceRunIn, edgeRowsIn, readRecordsIn, readRun, readRunGraphUidIn, readRunIn, readUnitGraphUidIn, readUnitsNamedIn, type FillStateDatabase, type FillStateSnapshotDatabase } from './fill-state.js';
+import { isFinalUnitState } from '../fill/fsm.js';
+import type { RunJobState } from '../fill/queue.js';
 import { readKindAssertions as readSelectedKindAssertions, type AssertionRecord } from './records.js';
 import { EMPTY_CONTRACT, type GraphContract } from './contract.js';
 import { startupBinding } from './manifest-publication.js';
@@ -856,8 +858,12 @@ export async function writeFillEnd(database:OrchestratorDatabase,end:FillEnd):Pr
  * after another did — recovery racing the run's own completion — never replaces it (ALX-2024, ALX-2026 finding 4). The
  * read of `end_recorded` and the write share one write-locked transaction, so of two callers exactly one wins.
  */
-export async function writeFillEndIfAbsent(database:OrchestratorDatabase,end:FillEnd):Promise<boolean>{return await transaction(database,'write',async tx=>{
- await locked(tx);const uid=await requiredRun(tx,end.runId);const held=await read(tx,'system.run',uid);if(held?.values.end_recorded)return false;
+export async function writeFillEndIfAbsent(database:OrchestratorDatabase,end:FillEnd,eligible?:(tx:OuterTransaction)=>Promise<boolean>):Promise<boolean>{return await writeFillEndWhere(database,end,held=>held?.values.end_recorded!==true,eligible);}
+/** A cancellation may replace the intermediate end of a paused run, but never another terminal result. */
+export async function writeCancelledEndIfUnfinished(database:OrchestratorDatabase,end:FillEnd,eligible?:(tx:OuterTransaction)=>Promise<boolean>):Promise<boolean>{return await writeFillEndWhere(database,end,held=>held?.values.end_recorded!==true||String(held.values.end_state)==='paused',eligible);}
+async function writeFillEndWhere(database:OrchestratorDatabase,end:FillEnd,mayWrite:(held:AssertionRecord|undefined)=>boolean,eligible?:(tx:OuterTransaction)=>Promise<boolean>):Promise<boolean>{return await transaction(database,'write',async tx=>{
+ await locked(tx);const uid=await requiredRun(tx,end.runId);const held=await read(tx,'system.run',uid);
+ if(!mayWrite(held)||(eligible!==undefined&&!(await eligible(tx))))return false;
  await write(tx,'system.run',uid,{end_recorded:true,end_state:end.state,end_message:end.message??''});
  const previous=await related(tx,'system.unread','system.unread-run',uid),{contract,binding}=await orchestrationBinding(tx);
  await publishGraphDrafts(tx,contract,{vertices:[],removals:previous.map(row=>({kind:'system.unread',uid:row.uid,key:{},producer:binding.sourceUid}))});
@@ -889,23 +895,67 @@ export async function readFillEnd(database:FillStateSnapshotDatabase,runId:strin
 export async function askRunControl(database:OrchestratorDatabase,request:{readonly runId:string;readonly action:'pause'|'stop';readonly at:number;readonly whileStates?:readonly string[]}):Promise<boolean>{return await transaction(database,'write',async tx=>{
  await locked(tx);const uid=await requiredRun(tx,request.runId);
  if(request.whileStates!==undefined){const held=await readRunIn(tx,request.runId);if(held===null||!request.whileStates.includes(held.state))return false;}
+ if(request.action==='pause'&&(await read(tx,'system.run',uid))?.values.control_action==='stop')return false;
  await write(tx,'system.run',uid,{control_action:request.action,control_at:request.at});return true;});}
-/**
- * Asks one run to stop, deciding the run's state in the same write-locked transaction as the write (ALX-2160). A paused
- * run has no holder reading its control — the fill role's poll ended with the pause — so the answer names it and the
- * caller cancels the run instead of writing a control nobody reads. `null` is a run that has ended, or one standing in a
- * state `whileStates` does not name.
- */
-export async function askRunStop(database:OrchestratorDatabase,request:{readonly runId:string;readonly at:number;readonly whileStates:readonly string[]}):Promise<'asked'|'paused'|null>{return await transaction(database,'write',async tx=>{
+
+/** Decide under the graph lock whether to save Stop for a worker or cancel here. */
+export async function askRunStop(database:OrchestratorDatabase,request:{
+ readonly runId:string;readonly at:number;readonly whileStates:readonly string[];readonly cause:string;readonly orphanAfterMs:number;
+ readonly queueState?:(tx:OuterTransaction,unitIds:readonly string[])=>Promise<RunJobState>;
+}):Promise<'asked'|'cancel'|null>{return await transaction(database,'write',async tx=>{
  await locked(tx);const uid=await readRunGraphUidIn(tx,request.runId);
  if(uid===undefined)return null;
- const held=await readRunIn(tx,request.runId);
- if(held?.state==='paused')return 'paused';
- if(held===null||!request.whileStates.includes(held.state))return null;
- await write(tx,'system.run',uid,{control_action:'stop',control_at:request.at});return 'asked';});}
-export async function readRunControl(database:OrchestratorDatabase,runId:string):Promise<'pause'|'stop'|null>{return transaction(database,'write',async tx=>{
- await locked(tx);const uid=await readRunGraphUidIn(tx,runId);if(!uid)return null;const row=await read(tx,'system.run',uid),action=row?.values.control_action;
- if(action!=='pause'&&action!=='stop')return null;await write(tx,'system.run',uid,{control_action:''});return action;
+ const run=await readRunIn(tx,request.runId);
+ if(run===null||!request.whileStates.includes(run.state))return null;
+ // A paused run no longer polls. Record its cancellation intent here, just as for an abandoned run.
+ if(run.state!=='paused'){
+  let queueState:RunJobState|undefined;
+  const readQueue=request.queueState;
+  if(readQueue!==undefined){
+   const units=await runUnits(tx,request.runId,uid);
+   const unitIds=units.filter(unit=>!isFinalUnitState(String(unit.values.state))).map(unit=>String(unit.values.unit_name));
+   // A PostgreSQL statement error aborts the subtransaction, not the write-locked transaction that saves Stop.
+   queueState=await withSpan('graph.stop.queue-read',{},async()=>{
+    await tx.query('SAVEPOINT stop_queue_read');
+    try{return await readQueue(tx,unitIds);}
+    catch{await tx.query('ROLLBACK TO SAVEPOINT stop_queue_read');return undefined;}
+    finally{await tx.query('RELEASE SAVEPOINT stop_queue_read');}
+   });
+   if(queueState==='absent'&&run.state!=='cancelling'){
+    // Without a recorded queue job the run may be a direct fill, still planning or between units.
+    let last=run.updatedAt;
+    for(const unit of units)last=Math.max(last,Number(unit.values.updated_at));
+    if(request.at-last>=request.orphanAfterMs){
+     for(const event of await related(tx,'system.progress','system.progress-run',uid,['at']))last=Math.max(last,Number(event.values.at));
+    }
+    if(request.at-last<request.orphanAfterMs)queueState=undefined;
+   }
+  }
+  if(queueState===undefined||queueState==='unfinished'){
+   await write(tx,'system.run',uid,{control_action:'stop',control_at:request.at});return 'asked';
+  }
+ }
+ if(run.state!=='cancelling'){
+  const cancelled=await advanceRunIn(tx,{runId:request.runId,event:{type:'cancel',at:request.at,cause:request.cause}});
+  if(!cancelled.ok)return null;
+  await appendProgressIn(tx,{runId:request.runId,at:request.at,stage:'',unitId:'',generation:null,kind:'run-cancelling',summary:`the run is cancelling: ${request.cause}`});
+ }
+ return 'cancel';
+});}
+/**
+ * One run's saved control, read without taking it (ALX-2172): the reader that holds the run takes the control on the run's
+ * own state machine and clears it only once that has happened, so a stop pressed before the run's service was ready is not
+ * lost between the read and the transition.
+ */
+export async function peekRunControl(database:FillStateSnapshotDatabase,runId:string):Promise<'pause'|'stop'|null>{return snapshotTransaction(database,async tx=>{
+ const uid=await readRunGraphUidIn(tx,runId);if(!uid)return null;const row=await read(tx,'system.run',uid),action=row?.values.control_action;
+ return action==='pause'||action==='stop'?action:null;
+});}
+/** Clears only the control the caller consumed, never a Stop that superseded a Pause. */
+export async function clearRunControl(database:OrchestratorDatabase,runId:string,action:'pause'|'stop',eligible?:(tx:OuterTransaction)=>Promise<boolean>):Promise<void>{await transaction(database,'write',async tx=>{
+ await locked(tx);const uid=await readRunGraphUidIn(tx,runId);
+ if(uid===undefined||(await read(tx,'system.run',uid))?.values.control_action!==action||(eligible!==undefined&&!(await eligible(tx))))return;
+ await write(tx,'system.run',uid,{control_action:''});
 });}
 
 async function configurationIn(tx:SqlExecutor,runId:string):Promise<RunConfigurationRecord|null>{

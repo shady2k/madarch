@@ -3,6 +3,12 @@ import { DEFAULT_HOST_LIMITS } from '../plugin/host-limits.js';
 /** How long the queue allows silence between run or unit claim heartbeats. */
 export const RUN_JOB_HEARTBEAT_SECONDS = 30;
 
+/**
+ * The queue one product's units wait in. A unit job of a run is a process still owing the run work, so a stop reads it
+ * beside the run's own `fill-runs` job before it decides that nobody holds the run any more (ALX-2172).
+ */
+export const FILL_UNIT_QUEUE = 'fill-units';
+
 /** pg-boss's maximum run attempt and liveness bounds; no engine-owned lease table. */
 export const RUN_JOB_LEASE_SECONDS = 24 * 60 * 60;
 
