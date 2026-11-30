@@ -10061,6 +10061,12 @@ type KindSystemRun implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   backlinks(first: Int, after: String): BacklinkConnection!
   outgoing(first: Int, after: String): OutgoingConnection!
+  pauseAfterTokens: BigInt
+  pauseAfterTokensAssertions: [Assertion!]!
+  pauseReason: String
+  pauseReasonAssertions: [Assertion!]!
+  pauseResumeRevision: BigInt
+  pauseResumeRevisionAssertions: [Assertion!]!
   targetPluginsOnly: Boolean
   targetPluginsOnlyAssertions: [Assertion!]!
   targetsPresent: Boolean
@@ -22569,6 +22575,44 @@ input KindSystemRunOrder {
   nulls: NullsOrder
 }
 
+input KindSystemRunPauseAfterTokensFilter {
+  _eq: BigInt
+  _neq: BigInt
+  _in: [BigInt!]
+  _nin: [BigInt!]
+  _lt: BigInt
+  _lte: BigInt
+  _gt: BigInt
+  _gte: BigInt
+  _is_null: Boolean
+}
+
+input KindSystemRunPauseReasonFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindSystemRunPauseResumeRevisionFilter {
+  _eq: BigInt
+  _neq: BigInt
+  _in: [BigInt!]
+  _nin: [BigInt!]
+  _lt: BigInt
+  _lte: BigInt
+  _gt: BigInt
+  _gte: BigInt
+  _is_null: Boolean
+}
+
 input KindSystemRunPlanningClosedFilter {
   _eq: Boolean
   _neq: Boolean
@@ -22908,6 +22952,9 @@ input KindSystemRunUpdatedAtFilter {
 }
 
 input KindSystemRunWhere {
+  pauseAfterTokens: KindSystemRunPauseAfterTokensFilter
+  pauseReason: KindSystemRunPauseReasonFilter
+  pauseResumeRevision: KindSystemRunPauseResumeRevisionFilter
   targetPluginsOnly: KindSystemRunTargetPluginsOnlyFilter
   targetsPresent: KindSystemRunTargetsPresentFilter
   endState: KindSystemRunEndStateFilter
@@ -25567,6 +25614,9 @@ enum KindSystemProgressOrderField {
 }
 
 enum KindSystemRunOrderField {
+  pauseAfterTokens
+  pauseReason
+  pauseResumeRevision
   targetPluginsOnly
   targetsPresent
   endState

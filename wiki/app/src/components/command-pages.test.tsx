@@ -122,7 +122,7 @@ let agentOffers: { id: string; label: string; installed: boolean; auth: string; 
 ];
 let savedAgent: { id: string; label: string } | null = null;
 /** What `/api/product-settings` answers, and a switch to hold it open while a test presses early (madarch-64o5.90). */
-let productSettings: Record<string, unknown> = { tokenCap: 200_000 };
+let productSettings: Record<string, unknown> = { pauseAfterTokens: 200_000 };
 /** What `/api/settings` answers: this machine, not the product. */
 let readerSettings: Record<string, unknown> = { role: 'everything', asked: true, roles: ['everything'], pluginsUnconfined: null, pluginIsolation: { capable: true, reason: 'plugins run isolated on this machine' } };
 let holdSettings: (() => void) | null = null;
@@ -544,7 +544,7 @@ beforeEach(async () => {
   runAnswer = RUN;
   planAnswer = null;
   savedAgent = null;
-  productSettings = { tokenCap: 200_000 };
+  productSettings = { pauseAfterTokens: 200_000 };
   readerSettings = { role: 'everything', asked: true, roles: ['everything'], pluginsUnconfined: null, pluginIsolation: { capable: true, reason: 'plugins run isolated on this machine' } };
   holdSettings = null;
   holdChoices = null;
@@ -975,22 +975,16 @@ test('the preparation panel shows every installed agent beside plugins-only, pic
     await settle();
     expect(requests.some((one) => one.path.endsWith('/api/agent') && one.method === 'POST' && (one.body as { agent?: string }).agent === 'claude-code')).toBe(true);
     expect(requests.some((one) => one.path.endsWith('/api/product-settings') && one.method === 'POST' && (one.body as { model?: string }).model === 'sonnet' && (one.body as { reasoning?: string }).reasoning === 'medium')).toBe(true);
-    // With an agent the estimate also names the most the run may spend.
-    expect(page.container.querySelector('[data-testid="prepare-estimate"]')?.textContent).toContain('до');
+    // With an agent the estimate also names the pause the product's setting takes (owner's decision, 2026-11-30).
+    expect(page.container.querySelector('[data-testid="prepare-estimate"]')?.textContent).toContain('пауза после');
     expect(page.container.querySelector('[data-testid="prepare-estimate"]')?.textContent).toContain('200');
-    // The cap offers the product's default (madarch-64o5.90), and an empty field runs under it rather than blocking.
-
-    const cap = page.container.querySelector('[data-testid="prepare-cap"]') as HTMLInputElement;
-    expect(cap.value).toBe('200000');
-    expect(page.container.querySelector('[data-testid="prepare-cap-default"]')).toBeNull();
-    await act(async () => { type(cap, ''); });
-    expect(page.container.querySelector('[data-testid="prepare-cap-default"]')?.textContent).toContain('200');
-    expect((page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).disabled).toBe(false);
-    await act(async () => { type(cap, '1000'); });
+    // The page takes no cap of its own: the pause is the product's setting, named here and changed in Settings.
+    expect(page.container.querySelector('[data-testid="prepare-cap"]')).toBeNull();
+    expect(page.container.querySelector('[data-testid="prepare-pause-note"]')?.textContent).toContain('на паузу после');
     await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
     await settle();
     const pressed = requests.find((one) => one.path.endsWith('/api/fill-selected'));
-    expect(pressed?.body).toEqual({ selected: ['demo.gamma'], agent: 'claude-code', model: 'sonnet', reasoning: 'medium', tokenCap: 1000, pluginsOnly: false });
+    expect(pressed?.body).toEqual({ selected: ['demo.gamma'], agent: 'claude-code', model: 'sonnet', reasoning: 'medium', tokenCap: null, pluginsOnly: false });
     expect(page.opened).toContain('/p/run?run=fill-run-2');
   } finally {
     await page.close();
@@ -999,7 +993,7 @@ test('the preparation panel shows every installed agent beside plugins-only, pic
 
 test('Run waits for the product\'s saved model, so a press never sends the adapter\'s defaults', async () => {
   savedAgent = { id: 'claude-code', label: 'Claude Code' };
-  productSettings = { tokenCap: 200_000, chosenAgent: { id: 'claude-code', label: 'Claude Code', model: 'sonnet', reasoning: 'high' } };
+  productSettings = { pauseAfterTokens: 200_000, chosenAgent: { id: 'claude-code', label: 'Claude Code', model: 'sonnet', reasoning: 'high' } };
   holdSettings = () => undefined;
   const page = await render([section('prepare', 'prepare', {})], { kinds: 'demo.gamma' });
   try {
@@ -1015,7 +1009,7 @@ test('Run waits for the product\'s saved model, so a press never sends the adapt
     await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
     await settle();
     const pressed = requests.find((one) => one.path.endsWith('/api/fill-selected'));
-    expect(pressed?.body).toEqual({ selected: ['demo.gamma'], agent: 'claude-code', model: 'sonnet', reasoning: 'high', tokenCap: 200_000, pluginsOnly: false });
+    expect(pressed?.body).toEqual({ selected: ['demo.gamma'], agent: 'claude-code', model: 'sonnet', reasoning: 'high', tokenCap: null, pluginsOnly: false });
   } finally {
     await page.close();
   }
@@ -1041,7 +1035,7 @@ test('the choices of another agent never stand in for the one just picked', asyn
     await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
     await settle();
     const pressed = requests.find((one) => one.path.endsWith('/api/fill-selected'));
-    expect(pressed?.body).toEqual({ selected: ['demo.gamma'], agent: 'codex', model: 'gpt-5-codex', reasoning: 'high', tokenCap: 200_000, pluginsOnly: false });
+    expect(pressed?.body).toEqual({ selected: ['demo.gamma'], agent: 'codex', model: 'gpt-5-codex', reasoning: 'high', tokenCap: null, pluginsOnly: false });
   } finally {
     await page.close();
   }
@@ -1099,12 +1093,14 @@ test('a server refusal is shown in the reader\'s language by its code', async ()
   try {
     await act(async () => { (page.container.querySelector('[data-testid="prepare-agent-claude-code"] [role="radio"]') as HTMLButtonElement).click(); });
     await settle();
-    fillSelectionFailure = { status: 409, body: { error: { message: 'this fill runs the agent claude-code, and a token cap is required', code: 'fill/token-cap' } } };
+    // A fill takes no cap any more (owner's decision, 2026-11-30): the refusal the page translates is the one an agent
+    // fill still gives when the selected kinds leave fields to an agent and none is chosen.
+    fillSelectionFailure = { status: 409, body: { error: { message: 'these kinds write their fields to an agent, and none is chosen', code: 'fill/agent-required' } } };
     await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
     await settle();
     const text = page.container.textContent ?? '';
-    expect(text).toContain('Укажите лимит токенов');
-    expect(text).not.toContain('a token cap is required');
+    expect(text).toContain('Выберите агента');
+    expect(text).not.toContain('none is chosen');
   } finally {
     await page.close();
   }

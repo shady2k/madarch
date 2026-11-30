@@ -64,6 +64,10 @@ export interface KnowledgePart {
   pause: (request: Request) => Promise<Handled>;
   /** A person's «Остановить»: the run ends now; the body's `confirm` is the second press that ends it. */
   stop: (request: Request) => Promise<Handled>;
+  /** A person's «Добавить бюджет и продолжить»: the same paused run continues under a bound above its observed spend. */
+  resume: (request: Request) => Promise<Handled>;
+  /** A person's «Завершить с тем, что собрано»: the same paused run ends as partial, its published facts kept. */
+  partial: (request: Request) => Promise<Handled>;
   agents: (request: Request) => Promise<Handled>;
   chooseAgent: (request: Request) => Promise<Handled>;
   products: (request: Request) => Promise<Handled>;
@@ -139,6 +143,8 @@ export function createKnowledgePart(
   own = false,
 ): KnowledgePart {
   const { json, refused, errorLog } = makers;
+  /** The commands whose selector is the query of a POST: the run a paused-run press names. */
+  const PAUSED_RUN_COMMANDS: readonly string[] = ['pause the fill', 'stop the fill', 'resume the paused fill', 'finish the paused fill with what it has'];
   const guarded = (what: string, work: (request: Request) => Promise<Handled>, needsPublication = true, allowPending = false) => async (request: Request): Promise<Handled> => {
     try {
       const publication = manifestPublicationState(product.folder);
@@ -156,7 +162,7 @@ export function createKnowledgePart(
         return { response, refusal: `${here()}: ${prefix}${detail}` };
       }
       const querySchema = queryRequests[what];
-      if (querySchema !== undefined && (request.method === 'GET' || what === 'pause the fill' || what === 'stop the fill')) {
+      if (querySchema !== undefined && (request.method === 'GET' || PAUSED_RUN_COMMANDS.includes(what))) {
         const query = new URL(request.url).searchParams;
         const values: Record<string, string> = {};
         for (const [key, value] of query) {
@@ -518,6 +524,34 @@ function fillRefusalCode(message: string): string | undefined {
       if (!stopped.ok) return refused(stopped.status, { message: stopped.message });
       return { response: json(200, { fill: stopped.fill, writer: stopped.writer }) };
     }),
+    resume: guarded('resume the paused fill', async (request) => {
+      const crossSite = foreign(request);
+      if (crossSite !== undefined) return refused(403, { message: `${here()}: ${crossSite}` });
+      if (own) return refused(409, { message: `${here()}: madarch's own wiki is documentation: there is no run to continue` });
+      const runId = new URL(request.url).searchParams.get('run');
+      if (runId === null || runId.trim() === '') return refused(400, { field: 'run', message: `${here()}: run must name one fill run` });
+      let asked: { addTokens: number; revision?: number } = { addTokens: 0 };
+      try {
+        const body = await request.json() as { addTokens?: unknown; revision?: unknown };
+        if (typeof body.addTokens !== 'number') return refused(400, { field: 'addTokens', message: `${here()}: "addTokens" is the number of tokens this press adds to the run's pause bound` });
+        asked = { addTokens: body.addTokens, ...(typeof body.revision === 'number' ? { revision: body.revision } : {}) };
+      } catch (error) {
+        return refused(400, { message: `${here()}: the request body is not JSON: ${(error as Error).message}` });
+      }
+      const resumed = await product.resumeFillRun(runId, asked);
+      if (!resumed.ok) return refused(resumed.status, { message: resumed.message });
+      return { response: json(202, resumed) };
+    }),
+    partial: guarded('finish the paused fill with what it has', async (request) => {
+      const crossSite = foreign(request);
+      if (crossSite !== undefined) return refused(403, { message: `${here()}: ${crossSite}` });
+      if (own) return refused(409, { message: `${here()}: madarch's own wiki is documentation: there is no run to finish` });
+      const runId = new URL(request.url).searchParams.get('run');
+      if (runId === null || runId.trim() === '') return refused(400, { field: 'run', message: `${here()}: run must name one fill run` });
+      const finished = await product.finishFillRunPartial(runId);
+      if (!finished.ok) return refused(finished.status, { message: finished.message });
+      return { response: json(200, finished) };
+    }),
     agents: guarded('list the agents', async () => ({ response: json(200, { agents: product.agentOffers(), chosen: product.chosenAgent() }) })),
     chooseAgent: guarded('choose the agent', async (request) => {
       const crossSite = foreign(request);
@@ -643,8 +677,8 @@ function fillRefusalCode(message: string): string | undefined {
       if (plain !== undefined) return refused(415, { message: plain });
       let body: unknown;
       try { body = await request.json(); } catch (error) { return refused(400, { message: `the request body is not JSON: ${(error as Error).message}` }); }
-      const asked = body as { language?: unknown; model?: unknown; reasoning?: unknown; editorialRequestsPerPage?: unknown; tokenCap?: unknown } | null;
-      if (asked === null || typeof asked !== 'object') return refused(400, { message: 'the body is { language?, model?, reasoning?, editorialRequestsPerPage?, tokenCap? }' });
+      const asked = body as { language?: unknown; model?: unknown; reasoning?: unknown; editorialRequestsPerPage?: unknown; pauseAfterTokens?: unknown } | null;
+      if (asked === null || typeof asked !== 'object') return refused(400, { message: 'the body is { language?, model?, reasoning?, editorialRequestsPerPage?, pauseAfterTokens? }' });
       for (const field of ['model', 'reasoning'] as const) {
         const value = asked[field];
         if (value !== undefined && value !== null && typeof value !== 'string') return refused(400, { field, message: `"${field}" is a value the agent reports, or null for the agent's own` });
@@ -654,10 +688,12 @@ function fillRefusalCode(message: string): string | undefined {
         const saved = await product.setEditorialRequestsPerPage(asked.editorialRequestsPerPage);
         if (!saved.ok) return refused(saved.status, { field: 'editorialRequestsPerPage', message: saved.message });
       }
-      if (asked.tokenCap !== undefined) {
-        if (typeof asked.tokenCap !== 'number') return refused(400, { field: 'tokenCap', message: '"tokenCap" is the most tokens one fill may spend: a positive whole number' });
-        const saved = await product.setDefaultTokenCap(asked.tokenCap);
-        if (!saved.ok) return refused(saved.status, { field: 'tokenCap', message: saved.message });
+      if (asked.pauseAfterTokens !== undefined) {
+        if (asked.pauseAfterTokens !== null && (typeof asked.pauseAfterTokens !== 'number' || !Number.isInteger(asked.pauseAfterTokens) || asked.pauseAfterTokens < 1)) {
+          return refused(400, { field: 'pauseAfterTokens', message: '"pauseAfterTokens" is the spend after which a fill pauses: a positive whole number, or null for no pause' });
+        }
+        const saved = await product.setPauseAfterTokens(asked.pauseAfterTokens as number | null);
+        if (!saved.ok) return refused(saved.status, { field: 'pauseAfterTokens', message: saved.message });
       }
       if (asked.language !== undefined) {
         if (typeof asked.language !== 'string') return refused(400, { field: 'language', message: '"language" is the language the pages are written in: en or ru' });

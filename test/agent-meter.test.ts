@@ -111,10 +111,14 @@ describe('the meter counts what the agent reports', () => {
     connections.push(connection);
     await connection.initialize();
     const session = await connection.newSession({ cwd });
-    const meter = meterOf({ bounds: { tokens: 0 } });
+    const budget = new AgentRunBudget({ tokens: 1 });
+    const charges: [number, boolean][] = [];
+    const meter = meterOf({ budget, onSpend: (tokens, reported) => { charges.push([tokens, reported]); } });
     const { result } = await meter.runTurn(session, 'Measure a cancelled turn.');
     expect(result.stopReason).toBe('cancelled');
     expect(meter.rows()).toMatchObject([{ inputTokens: 30, outputTokens: 12, totalTokens: 42, reported: true, final: true }]);
+    expect(charges).toEqual([[2, false], [-2, false], [42, true]]);
+    expect(budget.tokens).toBe(42);
   });
   test('a cumulative report is counted once: the second turn adds the difference, per field and model', async () => {
     const session = await sessionOf({

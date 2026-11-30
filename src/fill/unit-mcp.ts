@@ -63,6 +63,12 @@ export interface UnitMcpOptions {
   readonly tools?: readonly McpToolDefinition[];
   /** Where a tool call goes: the host that owns the database. */
   readonly call: UnitToolCallForwarder;
+  /**
+   * A `tools/call` that names no tool of this server, before the protocol error answers it: the turn's breaker counts it
+   * like any other call, because an agent asking for a tool that does not exist is a call the turn made and a refusal
+   * the breaker's series sees (review ALX-2214).
+   */
+  readonly onUnknownTool?: (tool: string, args: unknown) => void;
   /** What this server is called and which version it is; `madarch-unit` and this build's version by default. */
   readonly info?: McpServerInfo;
   /**
@@ -155,6 +161,8 @@ export async function answerUnitMcpMessage(message: unknown, options: UnitMcpOpt
         return error(held.id, INVALID_PARAMS, `tools/call names the tool ${JSON.stringify(name)}: a call names the tool it calls, one of ${tools.map((tool) => tool.name).join(', ')}`);
       }
       if (tools.some((tool) => tool.name === name) === false) {
+        // Counted before the error answers it: the call was made, and the refusal is the turn's own series (review ALX-2214).
+        options.onUnknownTool?.(name, params['arguments']);
         return error(held.id, INVALID_PARAMS, `${JSON.stringify(name)} is no tool of this server: the tools are ${tools.map((tool) => tool.name).join(', ')} (src/fill/unit-tools.ts)`);
       }
       let answered: UnitToolAnswer;

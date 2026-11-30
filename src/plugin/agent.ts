@@ -12,6 +12,7 @@ import type { AcpAgentSpec, AcpConnection, AcpMcpServer, ConnectAcpOptions } fro
 import { log } from '../obs/log.js';
 import type { AgentMeter } from '../fill/agent-meter.js';
 import type { AgentSubmissionView } from '../fill/agent-submit.js';
+import type { TurnBreaker } from '../fill/turn-breaker.js';
 import { startSpan, withSpan } from '../obs/trace.js';
 import type { PluginManifest } from './closure.js';
 import { UnitBoundStop } from '../fill/unit-bound.js';
@@ -83,6 +84,16 @@ export interface PluginAgentOptions {
    * answer from here and from nothing else; the chat text is no channel for facts.
    */
   readonly readSubmission?: () => AgentSubmissionView | undefined;
+  /**
+   * The turn's hard loop breaker (owner's decision, 2026-11-30): every tool call this bridge makes — a file read, a
+   * refused method, the graph server's own calls — is counted before it runs, and a tripped breaker cuts the turn.
+   */
+  readonly breaker?: TurnBreaker;
+  /**
+   * The words the run's own soft pause has to say, taken once (owner's decision, 2026-11-30): the notice stated at four
+   * fifths rides the next prompt when no tool answer carried it first, and never every later prompt (review ALX-2214).
+   */
+  readonly notice?: () => string | undefined;
   /**
    * A sign of life for the unit whose agent works (owner's decision, 2026-11-15): the host calls its heartbeat deadline
    * into silence, and an agent that thinks for minutes between answers must not be read as a stopped plugin.
@@ -171,16 +182,25 @@ export class PluginAgentBridge {
           files: {
             readTextFile: async (params) => {
               this.options.onActivity?.(unitId);
+              // The file read is a tool call of the turn, counted before it runs: a turn that reads without ever
+              // committing a batch is the loop the breaker exists for, and a denied read is a refusal it counts too.
+              this.countToolCall('read_file');
               checkSession(params.sessionId);
               if ((params.line != null && (!Number.isInteger(params.line) || params.line < 1)) || (params.limit != null && (!Number.isInteger(params.limit) || params.limit < 1))) throw new Error(`${WHERE}: line and limit must be positive integers`);
               const name = virtualPath(params.path);
               const file = byPath.get(name);
-              if (file === undefined) throw new Error(`${WHERE}: graph read denied for ${name}`);
+              if (file === undefined) {
+                this.refusedToolCall('read_file', params, `${WHERE}: graph read denied for ${name}`);
+                throw new Error(`${WHERE}: graph read denied for ${name}`);
+              }
               // The text is the blob the graph names, read by the host through the git plugin (decision 0037): the agent
               // and the page share one read path, and neither reads a working copy.
               const roles = this.options.fileText ?? catalogueFileTextRole();
               const blob = await this.graph.value(file.kind, file.key, roles.blob, file.keyEdges);
-              if (typeof blob !== 'string' || blob === '') throw new Error(`${WHERE}: graph file ${name} holds no blob id, and a file's text is read by its blob`);
+              if (typeof blob !== 'string' || blob === '') {
+                this.refusedToolCall('read_file', params, `${WHERE}: graph file ${name} holds no blob id, and a file's text is read by its blob`);
+                throw new Error(`${WHERE}: graph file ${name} holds no blob id, and a file's text is read by its blob`);
+              }
               if (this.options.readFile === undefined) throw new Error(`${WHERE}: this host answers no blob read, and a file's text is read through the host`);
               log.debug('plugin agent file read', { unitId, path: name, blob });
               const repository = file.keyEdges?.['code.file-repository']?.key['name'];
@@ -195,8 +215,29 @@ export class PluginAgentBridge {
               return { content };
             },
           },
-          onRefused: (refusal) => { this.options.onActivity?.(unitId); log.warn('plugin agent tool refused', { unitId, method: refusal.method }); },
-          onUpdate: (update) => { this.options.onActivity?.(unitId); log.debug('plugin agent update', { unitId, kind: update.kind }); exchange?.step(update); },
+          onRefused: (refusal) => {
+            this.options.onActivity?.(unitId);
+            // The bridge counted this read when it ran it, and counted its refusal too: the ACP layer's report of the same
+            // refusal is not a second failure (review ALX-2214).
+            if (refusal.method === 'fs/read_text_file') {
+              log.warn('plugin agent tool refused', { unitId, method: refusal.method });
+              return;
+            }
+            // A method this client does not serve is a tool call the turn made — it moves the whole and the idle series —
+            // and its refusal is a signature the breaker counts: an agent that keeps asking for a method madarch never
+            // answers is a loop of refusals, not progress (review ALX-2214: permission and terminal refusals count too).
+            this.countToolCall(refusal.method);
+            this.refusedToolCall(refusal.method, refusal.params, refusal.message);
+            log.warn('plugin agent tool refused', { unitId, method: refusal.method });
+          },
+          onUpdate: (update) => {
+            this.options.onActivity?.(unitId);
+            log.debug('plugin agent update', { unitId, kind: update.kind });
+            exchange?.step(update);
+            // The breaker may trip on a tool answer the agent has already seen: the turn ends now rather than after the
+            // agent's next answer, and its abort is the same bounded cancel an aborted turn takes.
+            if (this.options.breaker?.stop() !== undefined && !controller.signal.aborted) controller.abort();
+          },
         });
         this.connections.add(connection);
         if (this.paused) connection.freeze?.();
@@ -224,8 +265,13 @@ export class PluginAgentBridge {
         // the words of its prompt and in every tool answer it reads.
         const over = meter?.overBudget();
         if (over !== undefined) throw new UnitBoundStop('tokens', over.message);
-        const notice = meter?.wrapNotice();
-        const asked = notice === undefined ? prompt : `${prompt}\n\n${notice}`;
+        // A breaker that tripped before this turn's prompt asks nothing more: the unit ends with its reason.
+        const cut = this.options.breaker?.stop();
+        if (cut !== undefined) throw new UnitBoundStop(cut.bound === 'budget-pause' ? 'pause' : 'loop', cut.message);
+        // The cap's own notice stands until the bound ends the turn; the run's pause notice is delivered once, to this
+        // prompt or to a tool answer, whichever came first (review ALX-2214).
+        const notice = [meter?.wrapNotice(), this.options.notice?.()].filter((one): one is string => one !== undefined).join('\n\n');
+        const asked = notice === '' ? prompt : `${prompt}\n\n${notice}`;
         const pendingUsage = meter?.runTurn(session, asked, { model, signal: controller.signal, ...(this.options.adapter.usageAccounting === undefined ? {} : { accounting: this.options.adapter.usageAccounting }) });
         if (pendingUsage !== undefined) this.metering.add(pendingUsage);
         const turn = pendingUsage === undefined ? undefined : await pendingUsage.finally(() => this.metering.delete(pendingUsage));
@@ -234,8 +280,12 @@ export class PluginAgentBridge {
         const usage = session.usage();
         exchange?.answer(answer.text, answer.stopReason);
         exchange?.setUsage(usage);
+        // The breaker's stop is the turn's terminal reason: it is typed, it names the call that crossed, and the unit
+        // ends with it — an abort this bridge made for the breaker is not an anonymous cancellation.
+        const loopStop = this.options.breaker?.stop();
+        if (loopStop !== undefined) { exchange?.cancelled(); throw new UnitBoundStop(loopStop.bound === 'budget-pause' ? 'pause' : 'loop', loopStop.message); }
         if (controller.signal.aborted || this.closed) { exchange?.cancelled(); throw new Error(`${WHERE}: agent turn cancelled`); }
-        if (answer.stopReason !== 'end_turn' && stop === undefined) throw new Error(`${WHERE}: agent ended with ${answer.stopReason}`);
+        if (answer.stopReason !== 'end_turn' && stop === undefined) throw new UnitBoundStop('answer', `${WHERE}: agent ended with ${answer.stopReason}; the unit is not retried on an answer the engine cannot take`);
         span.setAttribute('madarch.agent.model', model.effective ?? 'not reported');
         span.setAttribute('madarch.agent.model.requested', model.requested ?? '');
         span.setAttribute('madarch.agent.model.confirmed', model.confirmed ?? '');
@@ -247,7 +297,9 @@ export class PluginAgentBridge {
         if (usage.outputTokens !== undefined) span.setAttribute('madarch.agent.outputTokens', usage.outputTokens);
         this.options.onSession?.({ unitId, agentId: this.options.adapter.id, sessionId: session.sessionId, model: model.effective, modelState: model, usage: session.usage() });
         /** A stop ends the unit where the answer cannot be used: it is the bound's reason, and the run does not retry it. */
-        const unusable = (reason: string): Error => stop === undefined ? new Error(`${WHERE}: ${reason}`) : new UnitBoundStop('tokens', `${stop.message}; ${reason}`);
+        const unusable = (reason: string): UnitBoundStop => stop === undefined
+          ? new UnitBoundStop('answer', `${WHERE}: ${reason}`)
+          : new UnitBoundStop('tokens', `${stop.message}; ${reason}`);
         // The facts and the final marker come from the unit's `submit_result` tool alone (ALX-2178, PR 1, section 4):
         // the chat text is no channel for either, so a remark the agent writes beside its work can no longer cost the
         // whole turn, and no batch and no `end_turn` is read as proof of coverage.
@@ -273,8 +325,12 @@ export class PluginAgentBridge {
         log.info('plugin agent result validated', { unitId, vertices: submitted.vertices.length, edges: submitted.edges.length, leftOut: submitted.dropped.length });
         return result;
       } catch (error) {
-        if (controller.signal.aborted) exchange?.cancelled();
+        const cut = this.options.breaker?.stop();
+        if (cut !== undefined || controller.signal.aborted) exchange?.cancelled();
         else exchange?.failed('The agent turn failed. See the run journal for the failure.');
+        if (cut !== undefined && !(error instanceof UnitBoundStop)) {
+          throw new UnitBoundStop(cut.bound === 'budget-pause' ? 'pause' : 'loop', cut.message);
+        }
         throw error;
       } finally {
         this.activeUnits.delete(unitId);
@@ -290,12 +346,29 @@ export class PluginAgentBridge {
     });
   }
 
+  /** Counts one tool call before it runs, and cuts the turn when the breaker says the call may not run. */
+  private countToolCall(tool: string): void {
+    const verdict = this.options.breaker?.beforeToolCall(tool);
+    if (verdict !== undefined && !verdict.allowed) throw new UnitBoundStop(verdict.stop!.bound === 'budget-pause' ? 'pause' : 'loop', verdict.stop!.message);
+  }
+
+  /** Counts one refused tool call's answer: two refusals of the same kind at unchanged inputs are a series the cut ends. */
+  private refusedToolCall(tool: string, args: unknown, message: string): void {
+    const verdict = this.options.breaker?.afterToolCall(tool, args, { isError: true, message });
+    if (verdict !== undefined && !verdict.allowed) throw new UnitBoundStop('loop', verdict.stop!.message);
+  }
+
   /** One file's text for the agent, read in a span of its own: the host answers it by the blob's id. */
   private async readAgentFile(repository: string, blob: string, from?: number, limit?: number): Promise<string> {
     const span = startSpan('plugin.agent.file', { 'madarch.plugin': 'agent' });
     try {
       return await this.options.readFile!({ repository, blob, ...(from === undefined ? {} : { from }), ...(limit === undefined ? {} : { limit }) });
     } finally { span.end(); }
+  }
+
+  /** Aborts every agent turn in flight: the run's spend bound cuts its turn with the session's bounded close. */
+  abortTurns(): void {
+    for (const turn of this.turns) turn.abort();
   }
 
   pause(): void {

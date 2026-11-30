@@ -42,7 +42,7 @@ const status = (answer: Record<string, unknown>): void => {
     if (url.includes('/api/status')) return json(answer);
     if (url.includes('/api/agents')) return json({ agents: [], chosen: null });
     if (url.includes('/api/fill-plan')) return json({ plan: PLAN });
-    if (url.includes('/api/product-settings')) return json({ product: { name: 'shop', id: 'p1' }, language: 'en', tokenCap: 200_000, bounds: {} });
+    if (url.includes('/api/product-settings')) return json({ product: { name: 'shop', id: 'p1' }, language: 'en', pauseAfterTokens: null, bounds: {} });
     return json({});
   }) as unknown as typeof fetch;
 };

@@ -16,12 +16,13 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { Disclosure, DisclosureSummary } from './ui/disclosure.js';
 import { Progress } from './ui/progress.js';
 import { Skeleton } from './ui/skeleton.js';
-import { ListItem, Metadata, Paragraph, PlainList, Stack, Text, TextLink } from './ui/typography.js';
+import { FieldLabel, ListItem, Metadata, Paragraph, PlainList, Stack, Text, TextLink } from './ui/typography.js';
 import { TechnicalText } from './ui/technical-text.js';
 import {
-  isOffline, pauseFillRun, planKindsOf, readFillPlan, readFillRun, stopFillRun, useChangeStream, useCommandRead,
+  finishFillRunPartial, isOffline, pauseFillRun, planKindsOf, readFillPlan, readFillRun, resumeFillRun, stopFillRun, useChangeStream, useCommandRead,
   type FillPlanView, type FillRunDetail, type FillRunGroup,
 } from './command.js';
+import { Input } from './ui/input.js';
 import { logsAddress, RUNS_PAGE } from '../address.js';
 import { InlineCode } from './ui/inline-content.js';
 import { OfflineAction } from './ui/offline-action.js';
@@ -339,6 +340,9 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [addTokens, setAddTokens] = useState('');
+  const [finishing, setFinishing] = useState(false);
   const live = run !== null && LIVE.includes(run.phase);
   useEffect(() => {
     if (!live) return;
@@ -374,6 +378,34 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
     const work = action === 'pause' ? pauseFillRun(context.base, run.runId) : stopFillRun(context.base, run.runId);
     work.then(
       () => { setBusy(false); setConfirming(false); read.reload(); },
+      (error: unknown) => { setBusy(false); setFailure(isOffline(error) ? null : error instanceof Error ? error.message : String(error)); },
+    );
+  };
+
+  /**
+   * «Добавить бюджет и продолжить»: the page names the amount it adds and the revision it was read at, so a duplicate press
+   * adds nothing (owner's decision, 2026-11-30). A refused amount — one that does not stand above what the run has spent —
+   * is the server's own words, shown where the press stood.
+   */
+  const addBudget = (): void => {
+    if (connection.offline || run === null) return;
+    const amount = Number(addTokens.trim());
+    if (!Number.isSafeInteger(amount) || amount < 1) { setFailure(t('knowledge.fillRun.addBudgetInvalid')); return; }
+    setBusy(true);
+    setFailure(null);
+    resumeFillRun(context.base, run.runId, { addTokens: amount, ...(run.revision === undefined ? {} : { revision: run.revision }) }).then(
+      () => { setBusy(false); setAdding(false); setAddTokens(''); read.reload(); },
+      (error: unknown) => { setBusy(false); setFailure(isOffline(error) ? null : error instanceof Error ? error.message : String(error)); },
+    );
+  };
+
+  /** «Завершить с тем, что собрано»: the same run ends as partial, and everything it published stays. */
+  const finishPartial = (): void => {
+    if (connection.offline || run === null) return;
+    setBusy(true);
+    setFailure(null);
+    finishFillRunPartial(context.base, run.runId).then(
+      () => { setBusy(false); setFinishing(false); read.reload(); },
       (error: unknown) => { setBusy(false); setFailure(isOffline(error) ? null : error instanceof Error ? error.message : String(error)); },
     );
   };
@@ -427,10 +459,27 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
           </Paragraph>
           <Paragraph className="m-0 text-small" data-testid="fill-run-tokens">{tokens}</Paragraph>
           <Paragraph className="m-0 text-small" data-testid="fill-run-records">{t('knowledge.fillRun.records', { count: run.records })}</Paragraph>
+          {run.phase !== 'paused' ? null : (
+            <Paragraph className="m-0 text-small" data-testid="fill-run-paused-reason">
+              {run.pauseReason === undefined
+                ? t('knowledge.fillRun.pausedByPerson')
+                : run.pauseAfterTokens === undefined ? run.pauseReason : t('knowledge.fillRun.pausedByBudget', { tokens: run.pauseAfterTokens })}
+            </Paragraph>
+          )}
           <Stack className="mt-4 flex flex-wrap gap-2">
             {run.phase === 'running' ? (
               <OfflineAction offline={connection.offline}>
                 <Button variant="default" size="default" disabled={connection.offline || busy} disabledReason={connection.offline ? t('connection.actionsDisabled') : t('common.actionInProgress')} onClick={() => act('pause')} data-testid="run-pause">{t('knowledge.fillPage.pause')}</Button>
+              </OfflineAction>
+            ) : null}
+            {run.phase === 'paused' ? (
+              <OfflineAction offline={connection.offline}>
+                <Button variant="default" size="default" disabled={connection.offline || busy} disabledReason={connection.offline ? t('connection.actionsDisabled') : t('common.actionInProgress')} onClick={() => setAdding(true)} data-testid="run-add-budget">{t('knowledge.fillRun.addBudget')}</Button>
+              </OfflineAction>
+            ) : null}
+            {run.phase === 'paused' ? (
+              <OfflineAction offline={connection.offline}>
+                <Button size="default" disabled={connection.offline || busy} disabledReason={connection.offline ? t('connection.actionsDisabled') : t('common.actionInProgress')} onClick={() => setFinishing(true)} data-testid="run-finish-partial">{t('knowledge.fillRun.finishPartial')}</Button>
               </OfflineAction>
             ) : null}
             {STOPPABLE.includes(run.phase) ? (
@@ -618,6 +667,33 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
       </Card>
 
       <Paragraph><TextLink href={context.base + RUNS_PAGE} onClick={(event) => { event.preventDefault(); context.open(RUNS_PAGE); }}>{t('runs.back')}</TextLink></Paragraph>
+
+      <Dialog open={adding} onOpenChange={(open) => { if (!busy) setAdding(open); }}>
+        <DialogContent data-testid="resume-dialog" closeLabel={t('knowledge.fillRun.addBudgetCancel')} closeDisabledReason={busy ? t('common.actionInProgress') : null}>
+          <DialogHeader><DialogTitle>{t('knowledge.fillRun.addBudgetTitle')}</DialogTitle></DialogHeader>
+          <DialogBody>
+            <DialogDescription>{t('knowledge.fillRun.addBudgetWords')}</DialogDescription>
+            <FieldLabel>{t('knowledge.fillRun.addBudgetAmount')}
+              <Input type="number" min={1} step={1} value={addTokens} disabled={busy} onInput={(event) => setAddTokens(event.currentTarget.value)} data-testid="resume-amount" />
+            </FieldLabel>
+          </DialogBody>
+          <DialogFooter>
+            <Button variant="default" size="default" disabled={connection.offline || busy} disabledReason={connection.offline ? t('connection.actionsDisabled') : t('common.actionInProgress')} onClick={addBudget} data-testid="resume-confirm">{t('knowledge.fillRun.addBudgetConfirm')}</Button>
+            <Button size="default" disabled={busy} disabledReason={t('common.actionInProgress')} onClick={() => setAdding(false)}>{t('knowledge.fillRun.addBudgetCancel')}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={finishing} onOpenChange={(open) => { if (!busy) setFinishing(open); }}>
+        <DialogContent data-testid="partial-dialog" closeLabel={t('knowledge.fillRun.finishPartialCancel')} closeDisabledReason={busy ? t('common.actionInProgress') : null}>
+          <DialogHeader><DialogTitle>{t('knowledge.fillRun.finishPartialTitle')}</DialogTitle></DialogHeader>
+          <DialogBody><DialogDescription>{t('knowledge.fillRun.finishPartialWords')}</DialogDescription></DialogBody>
+          <DialogFooter>
+            <Button variant="default" size="default" disabled={connection.offline || busy} disabledReason={connection.offline ? t('connection.actionsDisabled') : t('common.actionInProgress')} onClick={finishPartial} data-testid="partial-confirm">{t('knowledge.fillRun.finishPartialConfirm')}</Button>
+            <Button size="default" disabled={busy} disabledReason={t('common.actionInProgress')} onClick={() => setFinishing(false)}>{t('knowledge.fillRun.finishPartialCancel')}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={confirming} onOpenChange={(open) => { if (!busy) setConfirming(open); }}>
         <DialogContent data-testid="stop-dialog" closeLabel={t('knowledge.fillPage.stopCancel')} closeDisabledReason={busy ? t('common.actionInProgress') : null}>

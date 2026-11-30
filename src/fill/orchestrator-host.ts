@@ -90,7 +90,14 @@ export interface FillRunRequest {
   readonly claim?: RunClaim;
   readonly product: FillProduct;
   readonly runId: string;
+  /** Whether this attempt continues a paused run instead of starting one (owner's decision, 2026-11-30). */
   readonly resume?: boolean;
+  /** What the resume adds to the run's own pause bound, and the spend the store observes now. */
+  readonly resumeBudget?: {
+    readonly addTokens: number;
+    readonly revision?: number;
+    readonly observe: () => Promise<{ readonly tokens: number; readonly reported: boolean }>;
+  };
   readonly workers?: number;
   readonly maxPasses?: number;
 }
@@ -352,7 +359,18 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
       // The claim's heartbeat lasts as long as this attempt drives the run: an attempt that returned — settled,
       // refused or given up — leaves a claim that is no longer this process's to keep alive (ALX-2024).
       try {
-      if (request.resume === true) await resumeRun(orchestrator, { runId: request.runId });
+      if (request.resume === true) {
+        const budget = request.resumeBudget;
+        const observed = budget === undefined ? undefined : await budget.observe();
+        await resumeRun(orchestrator, {
+          runId: request.runId,
+          ...(budget?.revision === undefined ? {} : { revision: budget.revision }),
+          ...(budget === undefined || observed === undefined ? {} : { budget: { addTokens: budget.addTokens, observed } }),
+          // The claim this process drives the run with is the same fence `startRun` checks (review ALX-2214): a lease that
+          // lapsed between reading the spend and the resume's transaction adds no budget and lifts no pause.
+          ...(request.claim === undefined ? {} : { eligible: async (tx: OuterTransaction) => await request.claim!.queueService.fence(request.claim!.job, tx) }),
+        });
+      }
       const started = await withSpan('fill.start', { 'madarch.run': request.runId }, async () => await startRun(orchestrator, {
         runId: request.runId,
         ...(request.claim === undefined ? {} : { claim: request.claim }),

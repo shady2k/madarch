@@ -24,7 +24,7 @@ import { fillIsolation } from '../plugin/sandbox-probe.js';
 import type { PluginAgentOptions } from '../plugin/agent.js';
 import { configuredPluginAgent } from './agents.js';
 import type { DraftEnv } from '../product/home.js';
-import { failRequestedFill, readProgress, writeFillEndIfAbsent } from '../graph/fill-orchestration.js';
+import { failRequestedFill, readProgress, readRunPauseSetting, writeFillEndIfPausedOrAbsent } from '../graph/fill-orchestration.js';
 import type { FillOrchestratorService, RefusedFillRun } from '../fill/orchestrator-host.js';
 import { advanceRun, createRun, readChain, readRun } from '../graph/fill-state.js';
 import { failAndSettleRun, lastRunActivityAt, RUN_ORPHAN_AFTER_MS, TERMINAL_RUN_STATES, type RunCleanupContext, type RunClaim } from '../fill/orchestrator.js';
@@ -106,6 +106,13 @@ export interface KnowledgeFillOptions {
   readonly pluginAgent?: PluginAgentOptions | null;
   /** Maximum reported tokens shared by every plugin agent in this run. */
   readonly tokenCap?: number;
+  /** The optional soft pause of this run, when the run's own record names none (owner's decision, 2026-11-30). */
+  readonly pauseAfterTokens?: number;
+  /**
+   * A resume of this paused run with the budget a person added (owner's decision, 2026-11-30): the same run continues, its
+   * committed facts and receipts kept and only its unfinished scope planned. A duplicate or stale click adds nothing.
+   */
+  readonly resume?: { readonly addTokens: number; readonly revision?: number };
   /** This machine and its person chose to run plugins without isolation; read from the machine when left out. */
   readonly unconfined?: boolean;
   /** Adapter discovery and credential environment; the process environment when omitted. */
@@ -302,6 +309,9 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
         // One fill, through the one runner: the button, `madarch fill`, the daemon and `madarch mcp`
         // all start it here (madarch-8bdc.2.5, item 6).
         const pluginAgent = options.pluginAgent === undefined ? configuredPluginAgent(options.storeFolder, options.env ?? process.env) : options.pluginAgent ?? undefined;
+        // The run's own pause threshold is what a resumed run keeps (owner's decision, 2026-11-30): the record written
+        // when the person set it is read here, and a run a caller pressed with its own bound keeps that one.
+        const pauseSetting = await readRunPauseSetting(owner, options.runId).catch(() => ({ afterTokens: null, reason: null, resumeRevision: null }));
         const isolation = options.unconfined === undefined ? await fillIsolation(options.env ?? process.env) : { unconfined: options.unconfined };
         const result = await runFill({
           product: options.productFolder,
@@ -315,6 +325,8 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
           ...(options.targets === undefined ? {} : { targets: options.targets }),
           ...(pluginAgent === undefined ? {} : { pluginAgent }),
           ...(options.tokenCap === undefined ? {} : { tokenCap: options.tokenCap }),
+          ...(pauseSetting.afterTokens === null ? {} : { pauseAfterTokens: pauseSetting.afterTokens }),
+          ...(options.resume === undefined ? {} : { resume: options.resume }),
           ...(isolation.unconfined ? { unconfined: true } : {}),
           maxPasses: 100_000,
           onService: (started) => { service = started; },
@@ -428,7 +440,9 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
     const done = (async (): Promise<KnowledgeFillResult> => {
       try {
         const answer = await fillTheStore();
-        if (recordEnd) await writeFillEndIfAbsent(database, {
+        // The answer replaces the intermediate end a pause left: a resumed run ends once, with what its last attempt
+        // published, and no other terminal end is ever replaced (owner's decision, 2026-11-30).
+        if (recordEnd) await writeFillEndIfPausedOrAbsent(database, {
           runId: options.runId, state: answer.state,
           ...(answer.message === undefined ? {} : { message: answer.message }),
           ...(answer.unread === undefined ? {} : { unread: answer.unread }),

@@ -390,12 +390,13 @@ export function SettingsSection({ context }: { readonly context: SectionContext 
   const [round, setRound] = useState(0);
   const [working, setWorking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // The default token cap, as typed: `null` until the person edits the number the product holds.
-  const [cap, setCap] = useState<string | null>(null);
+  // The optional pause after a spend, as typed: `null` until the person edits the number the product holds; an empty
+  // field is the pause switched off (owner's decision, 2026-11-30).
+  const [pause, setPause] = useState<string | null>(null);
   const data = settings.data;
   const chosen = data?.chosenAgent ?? null;
   const choices = useCommandRead<AgentChoicesAnswer>(`settings-choices:${chosen?.id ?? ''}:${String(round)}`, (signal) => readAgentChoices(base, chosen!.id, signal, round > 0), chosen !== null);
-  const saveSettings = (change: { language?: string; model?: string | null; reasoning?: string | null; tokenCap?: number }): void => {
+  const saveSettings = (change: { language?: string; model?: string | null; reasoning?: string | null; pauseAfterTokens?: number | null }): void => {
     if (connection.offline) return;
     setWorking('settings');
     setError(null);
@@ -425,8 +426,10 @@ export function SettingsSection({ context }: { readonly context: SectionContext 
     setError(null);
     saveReaderIsolation(base, unconfined).then(() => { setWorking(null); reader.reload(); }, (failure: unknown) => { setWorking(null); setError(message(failure)); });
   };
-  const capValue = Number(cap ?? data?.tokenCap ?? 0);
-  const capValid = Number.isSafeInteger(capValue) && capValue > 0;
+  const pauseText = pause ?? (data?.pauseAfterTokens === null || data?.pauseAfterTokens === undefined ? '' : String(data.pauseAfterTokens));
+  const pauseValue = pauseText.trim() === '' ? null : Number(pauseText);
+  const pauseValid = pauseValue === null || (Number.isSafeInteger(pauseValue) && pauseValue > 0);
+  const pauseSaved = data?.pauseAfterTokens ?? null;
   const namedAgents = Object.entries(data?.agentNames ?? {});
   const roleOptions = [
     ...namedAgents.map(([id, name]) => {
@@ -525,12 +528,13 @@ export function SettingsSection({ context }: { readonly context: SectionContext 
 
       <Section id="fills" title={t('settings.fills.title')} intro={t('settings.fills.intro')}>
         <Stack className="flex flex-wrap items-end gap-3">
-          <FieldLabel className="grid gap-1 text-small">{t('settings.fills.tokenCap')}
-            <Input data-testid="settings-token-cap" type="number" min={1} step={1} value={cap ?? String(data.tokenCap)} aria-invalid={!capValid} onInput={(event) => setCap(event.currentTarget.value)} />
+          <FieldLabel className="grid gap-1 text-small">{t('settings.fills.pauseAfterTokens')}
+            <Input data-testid="settings-pause-tokens" type="number" min={1} step={1} value={pauseText} aria-invalid={!pauseValid} onInput={(event) => setPause(event.currentTarget.value)} />
           </FieldLabel>
-          <Button variant="default" size="default" disabled={workingReason !== null || !capValid || capValue === data.tokenCap} disabledReason={workingReason ?? t(capValid ? 'settings.noChanges' : 'settings.fills.tokenCapInvalid')} onClick={() => saveSettings({ tokenCap: capValue })} data-testid="settings-token-cap-save">{t('settings.fills.save')}</Button>
+          <Button variant="default" size="default" disabled={workingReason !== null || !pauseValid || pauseValue === pauseSaved} disabledReason={workingReason ?? t(pauseValid ? 'settings.noChanges' : 'settings.fills.pauseAfterTokensInvalid')} onClick={() => saveSettings({ pauseAfterTokens: pauseValue })} data-testid="settings-pause-tokens-save">{t('settings.fills.save')}</Button>
+          <Button variant="outline" size="default" disabled={workingReason !== null || pauseSaved === null} disabledReason={workingReason ?? t('settings.noChanges')} onClick={() => { setPause(''); saveSettings({ pauseAfterTokens: null }); }} data-testid="settings-pause-tokens-off">{t('settings.fills.pauseOff')}</Button>
         </Stack>
-        <Paragraph className="mb-0 mt-2 text-small text-muted" data-testid="settings-token-cap-note">{capValid ? t('settings.fills.tokenCapNote', { cap: capValue }) : t('settings.fills.tokenCapInvalid')}</Paragraph>
+        <Paragraph className="mb-0 mt-2 text-small text-muted" data-testid="settings-pause-tokens-note">{pauseValid ? t(pauseValue === null ? 'settings.fills.pauseAfterTokensNoteOff' : 'settings.fills.pauseAfterTokensNote', { tokens: pauseValue ?? 0 }) : t('settings.fills.pauseAfterTokensInvalid')}</Paragraph>
       </Section>
 
       <BoundsSection base={base} settings={data} disabledReason={workingReason} busy={data.busy} reload={settings.reload} />

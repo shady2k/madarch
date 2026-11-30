@@ -249,7 +249,8 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
   const retry = existsSync(log);
   const ack = await submit(${JSON.stringify({ vertices: [fact] })});
   appendFileSync(log, JSON.stringify(ack) + '\\n');
-  if (retry) await submit({ end: { state: 'complete' } });`));
+  if (!retry) process.exit(1);
+  await submit({ end: { state: 'complete' } });`));
 
     const contract = await readPinnedGraphContract(f.product);
     const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
@@ -457,7 +458,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       if (!second.ok) return;
       // One failed unit, the run partial, and the answer's malformed collection named in the run's own words.
       expect(second.state).toBe('completed_partial');
-      expect(second.units.find((unit) => unit.unitId === 'plugin-turns/probe-summary:probe.summary')?.state).toBe('failed');
+      expect(second.units.find((unit) => unit.unitId === 'plugin-turns/probe-summary:probe.summary')).toMatchObject({ state: 'failed', attempts: 1 });
       const events = await readProgress(owner, second.runId);
       expect(events.find((event) => event.kind === 'unit-failed' && event.unitId === 'plugin-turns/probe-summary:probe.summary')?.summary).toContain('submitted no facts and no final marker');
       // The producer's earlier entity stands: a malformed answer names nothing, so it retracts nothing.

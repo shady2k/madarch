@@ -158,7 +158,8 @@ export interface ProductSettingsAnswer {
     readonly editorialRequestsPerPage: number;
   };
   /** The cap a fill runs under when the person names none (madarch-64o5.90). */
-  readonly tokenCap: number;
+  /** The optional soft pause: the spend after which a fill pauses; null when the pause is off (owner's decision, 2026-11-30). */
+  readonly pauseAfterTokens: number | null;
   /** What the two dangerous actions would remove and keep: the plan the page shows before a press. */
   readonly danger?: { readonly rewrite: DangerPlanAnswer; readonly fresh: ResetPlanAnswer };
   readonly dangerError?: string;
@@ -490,6 +491,11 @@ export interface FillRunDetail {
   readonly final: boolean;
   readonly startedAt: string;
   readonly updatedAt: string;
+  /** The run's own last movement, in milliseconds: the revision a pause, resume or partial press is made against. */
+  readonly revision?: number;
+  /** The spend a paused run pauses after next, and why it paused (the soft budget's own words) — absent when neither stands. */
+  readonly pauseAfterTokens?: number;
+  readonly pauseReason?: string;
   readonly finishedAt: string | null;
   readonly elapsedMs: number;
   readonly remainingMs: number | null;
@@ -666,7 +672,7 @@ export const chooseModelRole = (base: string, role: string, agent: string | null
 export const readProductSettings = (base: string, signal?: AbortSignal): Promise<ProductSettingsAnswer> => command(base, '/api/product-settings', signal === undefined ? {} : { signal });
 
 /** Saves the settings the retained route takes: the pages' language, the agent's model and reasoning, the editorial bound. */
-export const saveProductSettings = (base: string, change: { readonly language?: string; readonly model?: string | null; readonly reasoning?: string | null; readonly editorialRequestsPerPage?: number; readonly tokenCap?: number }): Promise<ProductSettingsAnswer> =>
+export const saveProductSettings = (base: string, change: { readonly language?: string; readonly model?: string | null; readonly reasoning?: string | null; readonly editorialRequestsPerPage?: number; readonly pauseAfterTokens?: number | null }): Promise<ProductSettingsAnswer> =>
   command(base, '/api/product-settings', { method: 'POST', body: JSON.stringify(change) });
 
 /** `GET /api/settings`: the reader's own role on this machine. */
@@ -711,6 +717,14 @@ export const pauseFillRun = (base: string, runId: string): Promise<unknown> => c
 
 /** A person's «Остановить», after the second press that confirms it. */
 export const stopFillRun = (base: string, runId: string): Promise<unknown> => command(base, `/api/stop${searchString({ run: runId })}`, { method: 'POST', body: JSON.stringify({ confirm: true }) });
+
+/** A person's «Добавить бюджет и продолжить»: the same paused run continues under a bound above what it has spent. */
+export const resumeFillRun = (base: string, runId: string, asked: { readonly addTokens: number; readonly revision?: number }): Promise<{ readonly runId: string; readonly afterTokens: number | null; readonly applied: boolean }> =>
+  command(base, `/api/resume${searchString({ run: runId })}`, { method: 'POST', body: JSON.stringify(asked) });
+
+/** A person's «Завершить с тем, что собрано»: the same paused run ends as partial, keeping everything it published. */
+export const finishFillRunPartial = (base: string, runId: string): Promise<{ readonly runId: string; readonly state: string; readonly skipped: readonly string[] }> =>
+  command(base, `/api/partial${searchString({ run: runId })}`, { method: 'POST', body: '{}' });
 
 /** The product's one change stream, for a page that stays open while a fill runs. */
 export const eventsAddress = (base: string): string => `${base}/api/events`;

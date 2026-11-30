@@ -59,6 +59,11 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   { method: '*', path: '/api/sources' },
   { method: '*', path: '/api/pause' },
   { method: '*', path: '/api/stop' },
+  // The two commands a paused fill run takes (owner's decision, 2026-11-30): «Добавить бюджет и продолжить» and
+  // «Завершить с тем, что собрано». They are the same run's control as its pause and stop, not a read of graph data.
+  // The partial end's address is the one the decision's card names, `/api/partial` (review ALX-2214).
+  { method: '*', path: '/api/resume' },
+  { method: '*', path: '/api/partial' },
   { method: '*', path: '/api/agents' },
   { method: '*', path: '/api/agent' },
   { method: '*', path: '/api/agent-choices' },

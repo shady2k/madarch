@@ -279,7 +279,7 @@ const fields: Record<string, readonly string[]> = {
  'system.unread':['repository','path','reason'],
  'system.operation':['key','digest','result'],
 };
-const runFields=['run_name','configuration_digest','configuration_recorded_at','repository','default_branch','commit','registry_hash','target_vertex','target_plugins_only','targets_present','end_state','end_message','end_recorded','control_action','control_at'];
+const runFields=['run_name','configuration_digest','configuration_recorded_at','repository','default_branch','commit','registry_hash','target_vertex','target_plugins_only','targets_present','end_state','end_message','end_recorded','control_action','control_at','pause_after_tokens','pause_reason','pause_resume_revision'];
 const unitFields=['unit_name','generation','stage_name','plan_stage_name','plan_stage_unit_name','plan_scope','plan_stage_position','plan_position','planned_at','state','outcome','produced','updated_at','published_at'];
 async function read(tx:SqlExecutor,kind:string,uid:string):Promise<AssertionRecord|undefined>{
  return (await readKindAssertions(tx,'vertex',kind,kind==='system.run'?runFields:kind==='system.unit'?unitFields:fields[kind]??[],[uid]))[0];
@@ -848,7 +848,12 @@ function confirmedRootsOf(value:unknown):readonly ConfirmedRoot[]{
  return roots;
 }
 export async function writeFillEnd(database:OrchestratorDatabase,end:FillEnd):Promise<void>{await transaction(database,'write',async tx=>{
- await locked(tx);const uid=await requiredRun(tx,end.runId);await write(tx,'system.run',uid,{end_recorded:true,end_state:end.state,end_message:end.message??''});
+ await locked(tx);const uid=await requiredRun(tx,end.runId);
+ // A run that ended with what it had keeps that end (review ALX-2214): the executor that finishes after the partial press
+ // records its own `failed`, and a late terminal end must never replace the answer the person's command gave.
+ const standing=await read(tx,'system.run',uid);
+ if(standing?.values.end_recorded===true&&String(standing.values.end_state)==='completed_partial'&&end.state!=='completed_partial')return;
+ await write(tx,'system.run',uid,{end_recorded:true,end_state:end.state,end_message:end.message??''});
  const previous=await related(tx,'system.unread','system.unread-run',uid),{contract,binding}=await orchestrationBinding(tx);
  await publishGraphDrafts(tx,contract,{vertices:[],removals:previous.map(row=>({kind:'system.unread',uid:row.uid,key:{},producer:binding.sourceUid}))});
  for(const row of end.unread??[])await child(tx,'system.unread','system.unread-run','system.run',uid,{repository:row.repository,path:row.path,reason:row.reason});
@@ -860,7 +865,14 @@ export async function writeFillEnd(database:OrchestratorDatabase,end:FillEnd):Pr
  */
 export async function writeFillEndIfAbsent(database:OrchestratorDatabase,end:FillEnd,eligible?:(tx:OuterTransaction)=>Promise<boolean>):Promise<boolean>{return await writeFillEndWhere(database,end,held=>held?.values.end_recorded!==true,eligible);}
 /** A cancellation may replace the intermediate end of a paused run, but never another terminal result. */
-export async function writeCancelledEndIfUnfinished(database:OrchestratorDatabase,end:FillEnd,eligible?:(tx:OuterTransaction)=>Promise<boolean>):Promise<boolean>{return await writeFillEndWhere(database,end,held=>held?.values.end_recorded!==true||String(held.values.end_state)==='paused',eligible);}
+export async function writeCancelledEndIfUnfinished(database:OrchestratorDatabase,end:FillEnd,eligible?:(tx:OuterTransaction)=>Promise<boolean>):Promise<boolean>{return await writeFillEndIfPausedOrAbsent(database,end,eligible);}
+
+/**
+ * The end an attempt writes over the intermediate end a pause left: the run a pause left standing takes the answer of
+ * the attempt that carries it on — a resume's own end, a finish with what was published — and no other terminal end is
+ * ever replaced.
+ */
+export async function writeFillEndIfPausedOrAbsent(database:OrchestratorDatabase,end:FillEnd,eligible?:(tx:OuterTransaction)=>Promise<boolean>):Promise<boolean>{return await writeFillEndWhere(database,end,held=>held?.values.end_recorded!==true||String(held.values.end_state)==='paused',eligible);}
 async function writeFillEndWhere(database:OrchestratorDatabase,end:FillEnd,mayWrite:(held:AssertionRecord|undefined)=>boolean,eligible?:(tx:OuterTransaction)=>Promise<boolean>):Promise<boolean>{return await transaction(database,'write',async tx=>{
  await locked(tx);const uid=await requiredRun(tx,end.runId);const held=await read(tx,'system.run',uid);
  if(!mayWrite(held)||(eligible!==undefined&&!(await eligible(tx))))return false;
@@ -887,6 +899,54 @@ export async function readFillEnd(database:FillStateSnapshotDatabase,runId:strin
  const unread=(await related(tx,'system.unread','system.unread-run',uid)).map(row=>({repository:String(row.values.repository),path:String(row.values.path),reason:String(row.values.reason)}));
  return {runId,state:String(run.values.end_state),...(run.values.end_message?{message:String(run.values.end_message)}:{}),...(unread.length?{unread}:{})};
 });}
+/** The optional pause a run takes after a spend, as the run's own record states it (owner's decision, 2026-11-30). */
+export interface RunPauseSetting {
+  /** The spend the run pauses after, or null when it takes no pause. */
+  readonly afterTokens: number | null;
+  /** Why the run is paused, when it is: the soft budget's own words, never a person's Stop. */
+  readonly reason: string | null;
+  /**
+   * The revision of the run a resume was applied against, or null: a resume click that arrives twice — a duplicate press,
+   * a retried job — is answered by the record instead of adding the same budget twice (owner's decision, 2026-11-30).
+   */
+  readonly resumeRevision: number | null;
+}
+
+/** One run's pause setting: the threshold, the reason and the applied resume revision, read from the run's own record. */
+export async function readRunPauseSetting(database:FillStateSnapshotDatabase,runId:string):Promise<RunPauseSetting>{
+ return await snapshotTransaction(database,async tx=>await readRunPauseSettingIn(tx,runId));
+}
+
+/** One run's pause setting inside the caller's own transaction: the resume writes and reads it under one fence. */
+export async function readRunPauseSettingIn(tx:SqlExecutor,runId:string):Promise<RunPauseSetting>{
+ const uid=await readRunGraphUidIn(tx,runId);if(uid===undefined)return {afterTokens:null,reason:null,resumeRevision:null};
+ const row=await read(tx,'system.run',uid),after=row?.values.pause_after_tokens,reason=row?.values.pause_reason,resumed=row?.values.pause_resume_revision;
+ return {afterTokens:after==null?null:Number(after),reason:reason==null?null:String(reason),resumeRevision:resumed==null?null:Number(resumed)};
+}
+
+/**
+ * Writes the run's pause setting: the threshold at which a fill pauses, or null to switch it off, the reason the run
+ * paused and the revision a resume was applied against. The write shares the run's write lock with the graph, so a
+ * threshold never lands beside a run that ended.
+ */
+export async function recordRunPauseSetting(database:OrchestratorDatabase,request:RunPauseSettingWrite):Promise<void>{await transaction(database,'write',async tx=>await recordRunPauseSettingIn(tx,request));}
+
+/** The pause setting one write states. */
+export interface RunPauseSettingWrite {
+  readonly runId: string;
+  readonly afterTokens: number | null;
+  readonly reason?: string | null;
+  readonly resumeRevision?: number | null;
+}
+
+/** Writes one run's pause setting inside the caller's own transaction. */
+export async function recordRunPauseSettingIn(tx:SqlExecutor,request:RunPauseSettingWrite):Promise<void>{
+ await locked(tx);const uid=await requiredRun(tx,request.runId);
+ // The applied resume revision is written only when this write states one (review ALX-2214): the next pause's setting must
+ // not clear it, because the record of which click was applied is what refuses a delayed duplicate of an older click.
+ await write(tx,'system.run',uid,{pause_after_tokens:request.afterTokens,pause_reason:request.reason??null,...(request.resumeRevision===undefined?{}:{pause_resume_revision:request.resumeRevision})});
+}
+
 /**
  * Asks one run to pause or stop by writing the control the run's holder reads before its next step. `whileStates` makes
  * the write conditional on the run still standing in a state the action can end: that state and the write share one
@@ -952,23 +1012,33 @@ export async function peekRunControl(database:FillStateSnapshotDatabase,runId:st
  return action==='pause'||action==='stop'?action:null;
 });}
 /** Clears only the control the caller consumed, never a Stop that superseded a Pause. */
-export async function clearRunControl(database:OrchestratorDatabase,runId:string,action:'pause'|'stop',eligible?:(tx:OuterTransaction)=>Promise<boolean>):Promise<void>{await transaction(database,'write',async tx=>{
+export async function clearRunControl(database:OrchestratorDatabase,runId:string,action:'pause'|'stop',eligible?:(tx:OuterTransaction)=>Promise<boolean>):Promise<void>{await transaction(database,'write',async tx=>await clearRunControlIn(tx,runId,action,eligible));}
+
+/** Clears one run's consumed control inside the caller's own transaction (a resume takes the pause it answers). */
+export async function clearRunControlIn(tx:OuterTransaction,runId:string,action:'pause'|'stop',eligible?:(tx:OuterTransaction)=>Promise<boolean>):Promise<void>{
  await locked(tx);const uid=await readRunGraphUidIn(tx,runId);
  if(uid===undefined||(await read(tx,'system.run',uid))?.values.control_action!==action||(eligible!==undefined&&!(await eligible(tx))))return;
  await write(tx,'system.run',uid,{control_action:''});
-});}
+}
 
 async function configurationIn(tx:SqlExecutor,runId:string):Promise<RunConfigurationRecord|null>{
  const uid=await readRunGraphUidIn(tx,runId);if(!uid)return null;const run=await read(tx,'system.run',uid),v=run?.values;if(!v||v.configuration_digest===undefined)return null;
  const targets=await related(tx,'system.run-target','system.run-target-run',uid);
  const names=(role:string)=>targets.filter(row=>row.values.role===role).sort((a,b)=>Number(a.values.position)-Number(b.values.position)).map(row=>String(row.values.name));
- return {runId,digest:String(v.configuration_digest),recordedAt:Number(v.configuration_recorded_at),snapshot:{repository:String(v.repository),defaultBranch:String(v.default_branch),commit:String(v.commit),registryHash:String(v.registry_hash),...(v.targets_present?{targets:{kinds:names('kind'),...(v.target_vertex?{vertex:String(v.target_vertex)}:{}),...(targets.some(row=>row.values.role==='requested')?{requested:names('requested')}:{}),...(v.target_plugins_only===undefined?{}:{pluginsOnly:Boolean(v.target_plugins_only)})}}:{})}};
+ // The press the run was asked with (review ALX-2214): one row holds it as JSON, so a resume continues the same agent,
+ // model, language and cap instead of today's settings. A row that does not read is no press, never a refused run.
+ const pressRow=targets.find(row=>row.values.role==='press');
+ let press: RunSnapshot['press'];
+ if(pressRow!==undefined){try{const parsed=JSON.parse(String(pressRow.values.name)) as RunSnapshot['press'];if(parsed!==null&&typeof parsed==='object')press=parsed;}catch{press=undefined;}}
+ return {runId,digest:String(v.configuration_digest),recordedAt:Number(v.configuration_recorded_at),snapshot:{repository:String(v.repository),defaultBranch:String(v.default_branch),commit:String(v.commit),registryHash:String(v.registry_hash),...(v.targets_present?{targets:{kinds:names('kind'),...(v.target_vertex?{vertex:String(v.target_vertex)}:{}),...(targets.some(row=>row.values.role==='requested')?{requested:names('requested')}:{}),...(v.target_plugins_only===undefined?{}:{pluginsOnly:Boolean(v.target_plugins_only)})}}:{}),...(press===undefined?{}:{press})}};
 }
 export async function recordRunConfigurationIn(tx:SqlExecutor,options:{readonly runId:string;readonly digest:string;readonly snapshot:RunSnapshot;readonly at:number;readonly ownerToken?:string;readonly ownerAt?:number}):Promise<RunConfigurationRecord>{
  await locked(tx);const existing=await configurationIn(tx,options.runId);if(existing)return existing;
  const uid=await requiredRun(tx,options.runId),s=options.snapshot;
  await write(tx,'system.run',uid,{configuration_digest:options.digest,configuration_recorded_at:options.at,repository:s.repository,default_branch:s.defaultBranch,commit:s.commit,registry_hash:s.registryHash,targets_present:s.targets!==undefined,...(s.targets?{target_vertex:s.targets.vertex??'',...(s.targets.pluginsOnly===undefined?{}:{target_plugins_only:s.targets.pluginsOnly})}:{})});
  for(const [role,names] of [['kind',s.targets?.kinds??[]],['requested',s.targets?.requested??[]]] as const)for(const [position,name] of names.entries())await child(tx,'system.run-target','system.run-target-run','system.run',uid,{role,name,position});
+ // The press is one row of its own (review ALX-2214): what a resume must keep of the run it continues.
+ if(s.press!==undefined)await child(tx,'system.run-target','system.run-target-run','system.run',uid,{role:'press',name:JSON.stringify(s.press),position:0});
  return {runId:options.runId,digest:options.digest,snapshot:s,recordedAt:options.at};
 }
 export async function readRunConfiguration(database:FillStateSnapshotDatabase,runId:string):Promise<RunConfigurationRecord|null>{return snapshotTransaction(database,tx=>configurationIn(tx,runId));}

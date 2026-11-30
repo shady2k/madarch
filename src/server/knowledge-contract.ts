@@ -14,6 +14,9 @@ export const commandRequests: Readonly<Record<string, z.ZodType>> = {
   'fill the selected entities': selection,
   'pause the fill': z.strictObject({}),
   'stop the fill': z.strictObject({ confirm: z.boolean().optional() }),
+  // The two commands a paused run takes (owner's decision, 2026-11-30): add a budget and continue, or end with what it has.
+  'resume the paused fill': z.strictObject({ addTokens: z.int().min(1), revision: z.int().min(0).optional() }),
+  'finish the paused fill with what it has': z.strictObject({}),
   'choose the agent': z.strictObject({ agent: z.string().nullable(), install: z.boolean().optional() }),
   // The settings command is one answer of two: the reader's role, or this machine's isolation answer (madarch-64o5.86).
   'read the settings': z.strictObject({ role: text.optional(), pluginsUnconfined: z.boolean().optional() }).refine(value => (value.role === undefined) !== (value.pluginsUnconfined === undefined), 'role or pluginsUnconfined, and not both'),
@@ -22,7 +25,7 @@ export const commandRequests: Readonly<Record<string, z.ZodType>> = {
   'save the correction': z.strictObject({ statement: text, reason: z.string() }),
   'record that a problem is not one': z.strictObject({ id: text, reason: z.string() }),
   'create a task from a problem': id,
-  'read the product settings': z.strictObject({ language: language.optional(), model: choice, reasoning: choice, editorialRequestsPerPage: z.int().min(0).max(MAX_EDITORIAL_REQUESTS).optional(), tokenCap: z.int().min(1).optional() }),
+  'read the product settings': z.strictObject({ language: language.optional(), model: choice, reasoning: choice, editorialRequestsPerPage: z.int().min(0).max(MAX_EDITORIAL_REQUESTS).optional(), pauseAfterTokens: z.int().min(1).nullable().optional() }),
   'assign the model role': z.strictObject({ role: text, agent: z.string().nullable(), model: choice, reasoning: choice, install: z.boolean().optional() }),
   'read the graph verdicts': z.strictObject({ itemsPerRun: z.int().min(0), modelCallsPerRun: z.int().min(0) }),
   'rewrite the pages': z.strictObject({}),
@@ -44,6 +47,8 @@ export const queryRequests: Readonly<Record<string, z.ZodType>> = {
   'list the problems': z.strictObject({ count: flag.optional() }),
   'pause the fill': z.strictObject({ run: run.optional() }),
   'stop the fill': z.strictObject({ run: run.optional() }),
+  'resume the paused fill': z.strictObject({ run }),
+  'finish the paused fill with what it has': z.strictObject({ run }),
   'plan the refresh': z.strictObject({ language: language.optional() }),
   'ask the agent for its models': z.strictObject({ agent: text.optional(), fresh: flag.optional() }),
   'read the graph verdicts': z.strictObject({ peek: flag.optional(), force: flag.optional(), verdict: z.enum(['valid', 'invalid', 'unreviewed', 'non-valid']).optional(), role: z.enum(['node', 'edge']).optional(), kind: text.optional(), limit: unsigned.optional(), offset: unsigned.optional() }),

@@ -25,7 +25,8 @@ import { EMPTY_CONTRACT } from '../graph/contract.js';
 import type { StageRegistry } from './registry.js';
 import { createStagesFill, type StagesFillOptions, type UnreadRepository } from '../product/fill-stages.js';
 import type { PluginAgentOptions } from '../plugin/agent.js';
-import { AgentRunBudget } from './agent-meter.js';
+import { AgentRunBudget, cappedTokensOf } from './agent-meter.js';
+import { readRunObservedUsage } from '../adapters/agent-usage.js';
 
 /** What one fill is asked for. */
 export interface RunFillOptions {
@@ -48,8 +49,15 @@ export interface RunFillOptions {
   readonly releaseHashes?: readonly string[];
   /** The supervised ACP adapter available to agent plugin turns, only for this run. */
   readonly pluginAgent?: PluginAgentOptions;
-  /** Maximum reported tokens shared by every plugin agent in this run. */
+  /** Maximum reported tokens shared by every plugin agent in this run: the explicit smoke bound, never a normal fill's. */
   readonly tokenCap?: number;
+  /** The optional soft pause: the spend after which the run pauses and keeps what it committed (owner's decision, 2026-11-30). */
+  readonly pauseAfterTokens?: number;
+  /**
+   * A resume of a paused run, with the budget the person added (owner's decision, 2026-11-30): the same run continues under
+   * a bound that stands above its observed spend, and a duplicate or stale click adds nothing. Absent, the run starts.
+   */
+  readonly resume?: { readonly addTokens: number; readonly revision?: number };
   /** This machine and its person chose to run plugins without isolation. */
   readonly unconfined?: boolean;
   /** The run's id; a second press of one moment is one run. */
@@ -174,7 +182,16 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
     let fill: Awaited<ReturnType<typeof createStagesFill>>;
     let wiring: Awaited<ReturnType<typeof createStagesFill>>['wiring'];
     try {
-      fill = await createStagesFill({ product, prepareRepositoryInputs: repositoryInputs.prepare, ...(options.tokenCap === undefined ? {} : { budget: new AgentRunBudget({ tokens: options.tokenCap }), tokenCap: options.tokenCap }), database: options.database, store, ...(options.prepareContract === undefined ? {} : { prepareContract: options.prepareContract }), runId, ...(options.paths === undefined ? {} : { paths: options.paths }), ...(options.targets === undefined ? {} : { targets: options.targets }), ...(options.releaseHashes === undefined ? {} : { releaseHashes: options.releaseHashes }), ...(options.pluginAgent === undefined ? {} : { pluginAgent: options.pluginAgent }), ...(options.unconfined === true ? { unconfined: true } : {}) });
+      // What the press asked for, recorded with the run's configuration: a resume continues the same run, never today's
+      // agent or scope (review ALX-2214).
+      const press = {
+        ...(options.pluginAgent === undefined ? {} : { agent: options.pluginAgent === null ? null : options.pluginAgent.adapter.id }),
+        ...(options.pluginAgent?.preferences?.model === undefined ? {} : { model: options.pluginAgent.preferences.model }),
+        ...(options.pluginAgent?.preferences?.reasoning === undefined ? {} : { reasoning: options.pluginAgent.preferences.reasoning }),
+        ...(options.language === undefined ? {} : { language: options.language }),
+        ...(options.tokenCap === undefined ? {} : { tokenCap: options.tokenCap }),
+      };
+      fill = await createStagesFill({ product, prepareRepositoryInputs: repositoryInputs.prepare, ...(Object.keys(press).length === 0 ? {} : { press }), ...(options.pauseAfterTokens === undefined ? {} : { pauseAfterTokens: options.pauseAfterTokens }), ...(options.resume === undefined ? {} : { resume: true }), ...(options.tokenCap === undefined ? {} : { budget: new AgentRunBudget({ tokens: options.tokenCap }), tokenCap: options.tokenCap }), database: options.database, store, ...(options.prepareContract === undefined ? {} : { prepareContract: options.prepareContract }), runId, ...(options.paths === undefined ? {} : { paths: options.paths }), ...(options.targets === undefined ? {} : { targets: options.targets }), ...(options.releaseHashes === undefined ? {} : { releaseHashes: options.releaseHashes }), ...(options.pluginAgent === undefined ? {} : { pluginAgent: options.pluginAgent }), ...(options.unconfined === true ? { unconfined: true } : {}) });
       wiring = fill.registry.all().every((stage) => wanted.has(stage.id)) ? fill.wiring : narrowed(fill.wiring, wanted, fill.registry);
       // Reading the pins is what names a checkout with no commit: the answer says what the run did for
       // it once the run has settled, and a run of this product still reads every other repository.
@@ -199,7 +216,22 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
     });
     try {
       options.onService?.(service);
-      const result = await service.run({ product: fill.product, runId, ...(options.claim === undefined ? {} : { claim: options.claim }) });
+      const result = await service.run({
+        product: fill.product, runId, ...(options.claim === undefined ? {} : { claim: options.claim }),
+        // The resume is the run's own state machine's step, taken by the process that drives it: the store's observed
+        // spend is read here, where the store's owner stands, and the host applies the bound under the run's own fence.
+        ...(options.resume === undefined ? {} : {
+          resume: true,
+          resumeBudget: {
+            addTokens: options.resume.addTokens,
+            ...(options.resume.revision === undefined ? {} : { revision: options.resume.revision }),
+            observe: async () => {
+              const observed = await readRunObservedUsage(options.database, runId);
+              return { tokens: cappedTokensOf(observed), reported: observed.reported };
+            },
+          },
+        }),
+      });
       const unread = fill.unread();
       // The kinds this run's contract declared, so the store's finish reads only the tables the manifest made.
       const kinds = fill.kinds;

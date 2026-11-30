@@ -135,7 +135,15 @@ export class AgentRunBudget {
 /** The part of a session a metered turn needs: one prompt, its updates and the caller's signal. */
 interface MeterableSession {
   prompt(text: string, options?: { onUpdate?: (update: AcpUpdate) => void; signal?: AbortSignal }): Promise<AcpPromptResult>;
+  /**
+   * The session's latest cumulative report, when the session can state one: a cancelled turn's own report may land after
+   * the cancel, and the run's spend must keep it (review ALX-2214).
+   */
+  usage?(): AcpUsageReport;
 }
+
+const LATE_USAGE_WAIT_MS = 2_000;
+const LATE_USAGE_STEP_MS = 50;
 
 interface TokenCounts {
   inputTokens: number;
@@ -192,6 +200,13 @@ export interface AgentMeterOptions {
   readonly attempt?: number;
   /** Publishes the newest snapshot of each changed turn under the attempt's authority. */
   readonly save?: (rows: readonly AgentUsageRecord[]) => Promise<void> | void;
+  /**
+   * Every increment this meter charges, as a delta of counted tokens and whether it came from a report: the run's own
+   * soft pause adds it to the spend the store stated, so the bound is checked while the turn runs and no checkpoint
+   * reads the run's whole spend again (owner's decision, 2026-11-30; review ALX-2214). A correction — the turn's report
+   * replacing the stream's estimate — is a negative delta.
+   */
+  readonly onSpend?: (tokens: number, reported: boolean) => void;
   /** Spend already durable from earlier attempts, used for the plugin's own bounds. */
   readonly adopted?: readonly AgentUsageRecord[];
 }
@@ -303,6 +318,7 @@ export class AgentMeter {
       turn.spend.inputTokens -= turn.estimated;
       turn.spend.totalTokens -= turn.estimated;
       this.#options.budget?.adjust(-turn.estimated);
+      this.#options.onSpend?.(-turn.estimated, false);
       turn.estimated = 0;
       turn.reported = true;
       this.#add(turn, normalized);
@@ -399,6 +415,7 @@ export class AgentMeter {
       if (this.#update(turn, update) !== undefined && !controller.signal.aborted) controller.abort();
     };
     let result: AcpPromptResult;
+    const started = !signal.aborted;
     try {
       result = await session.prompt(prompt, { onUpdate, signal });
     } catch (error) {
@@ -411,22 +428,35 @@ export class AgentMeter {
       throw error;
     }
     const { usageAfterCancel, ...answer } = result;
-    if (usageAfterCancel !== undefined) {
-      // Give the adapter a bounded chance to report the completed turn before the
-      // bridge closes its connection and the attempt releases its lease.
+    if (started && answer.usage === undefined && answer.stopReason === 'cancelled') {
+      const usage = await this.#lateUsage(session, usageAfterCancel);
+      if (usage !== undefined) answer.usage = usage;
+    }
+    const stop = await this.#end(turn, answer.usage, options.accounting);
+    return { result: answer, stop };
+  }
+
+  /** Wait for a cancelled prompt's report before the bridge closes the connection. */
+  async #lateUsage(session: MeterableSession, pending: AcpPromptResult['usageAfterCancel']): Promise<AcpUsageReport | undefined> {
+    if (pending !== undefined) {
       let deadline: ReturnType<typeof setTimeout> | undefined;
       try {
-        const usage = await Promise.race([
-          usageAfterCancel,
+        return await Promise.race([
+          pending,
           new Promise<undefined>((resolve) => { deadline = setTimeout(() => resolve(undefined), 1_000); }),
         ]);
-        if (usage !== undefined) answer.usage = usage;
       } finally {
         clearTimeout(deadline);
       }
     }
-    const stop = await this.#end(turn, answer.usage, options.accounting);
-    return { result: answer, stop };
+    if (session.usage === undefined) return undefined;
+    const before = session.usage();
+    for (let waited = 0; waited < LATE_USAGE_WAIT_MS; waited += LATE_USAGE_STEP_MS) {
+      await Bun.sleep(LATE_USAGE_STEP_MS);
+      const now = session.usage();
+      if (tokenFields.some(field => now[field] !== before[field])) return now;
+    }
+    return undefined;
   }
 
   /** Keep one unpublished snapshot per turn, and at most one graph publication in flight per unit. */
@@ -470,7 +500,10 @@ export class AgentMeter {
       this.#tokens[field] += tokens[field];
       turn.spend[field] += tokens[field];
     }
-    this.#checkBounds(turn, this.#options.budget?.spend(cappedTokensOf(tokens)), estimated);
+    const increment = cappedTokensOf(tokens);
+    this.#options.onSpend?.(increment, !estimated);
+    // A late report still spends against the shared cap after the turn has been stopped.
+    this.#checkBounds(turn, this.#options.budget?.spend(increment), estimated);
   }
 
   #checkBounds(turn: Turn, shared?: { readonly bound: 'tokens'; readonly spent: number; readonly limit: number; readonly currency: null }, estimated = false): void {

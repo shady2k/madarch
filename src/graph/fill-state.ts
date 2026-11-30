@@ -158,7 +158,7 @@ export async function edgeRowsIn(tx: SqlExecutor, relation: string, end: 'from' 
 
 const fields = {
   chain: ['product_name', 'state', 'updated_at'],
-  run: ['run_name', 'product_name', 'state', 'planning_epoch', 'planning_closed', 'has_selection', 'created_at', 'updated_at'],
+  run: ['run_name', 'product_name', 'state', 'planning_epoch', 'planning_closed', 'has_selection', 'created_at', 'updated_at', 'pause_after_tokens', 'pause_reason'],
   unit: ['unit_name', 'product_name', 'stage_name', 'scope', 'generation', 'state', 'inputs_digest', 'fence', 'attempt', 'retries_left', 'retry_at', 'replacement_generation', 'skipped_because', 'published_at', 'stale_at', 'updated_at',
     'produced_kind', 'producer', 'outcome', 'produced', 'reason', 'producer_version', 'end_state', 'problems'],
 } as const;
