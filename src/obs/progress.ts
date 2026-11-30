@@ -1,22 +1,18 @@
 /**
- * What a fill has done so far, read from its trace (madarch-8bdc.2.5, item 1):
- * the units each step planned and each stage published, failed or blocked, the
- * last thing the run did, and the last pass of the scheduler.
+ * What a fill did, read from its trace when an engineer asks for the detailed record (madarch-8bdc.2.5, item 1;
+ * ALX-2182): the units each step planned and each stage published, failed or blocked, the last thing the run did, and
+ * the last pass of the scheduler.
  *
- * This is what the MCP server's "graph building" answer says: the trace is the
- * one record, and this reads it as it is written rather than keeping a second
- * count beside it.
- *
- * A status poll reads the fill's progress every few seconds. The fold is kept
- * per reader and advanced only by the lines the file grew: each poll folds the
- * appended lines into the same small state (a stage map, a plan map and a few
- * counters — O(stages), never a `TraceSpan[]`), and a trace that did not grow
- * answers the same `FillProgress` object it answered before. The file is read
- * in 1 MiB chunks like the trace report: a live file's incomplete trailing
- * line stays unread until its writer completes it.
+ * The status poll does not read this any more: a running fill's progress is its durable journal in the graph
+ * (`src/knowledge/fill-progress.ts`), so a poll reads no byte of a raw trace and a machine's retention may expire the
+ * traces of a finished run. This fold is the diagnostic answer — `madarch trace` and the run page's own request — and
+ * it is kept incremental for the same reason it always was: a live file grows while it is read. The fold is kept per
+ * reader and advanced only by the lines the file grew: each read folds the appended lines into the same small state
+ * (a stage map, a plan map and a few counters — O(stages), never a `TraceSpan[]`), and a trace that did not grow
+ * answers the same `FillProgress` object it answered before. The file is read in 1 MiB chunks like the trace report:
+ * a live file's incomplete trailing line stays unread until its writer completes it.
  */
 import { LiveTraceFile, readTraceFile, type RawTraceLine, type TraceSpanReader } from './trace-report.js';
-import { traceFileOf } from './trace.js';
 
 /** What one stage has done so far. */
 interface StageProgress {
@@ -165,23 +161,4 @@ export function readFillProgress(file: string, reader?: TraceSpanReader): FillPr
     heldProgress.set(reader, live);
   }
   return live.read(file);
-}
-
-/** No run has written a span yet: what a reader sees before the first one is written. */
-const NOTHING: FillProgress = { spans: 0, planned: 0, published: 0, failed: 0, blocked: 0, stages: {}, last: null, pass: null };
-
-/**
- * The progress of one run in a store, by its run id: a store that also holds
- * another run's trace (a server's own, a fill of another commit) answers the
- * run asked for and never the newest file that happens to be there.
- */
-export async function readFillProgressOf(store: string, runId: string, reader: TraceSpanReader): Promise<FillProgress> {
-  const file = traceFileOf(store, runId);
-  if (file === undefined) return NOTHING;
-  try {
-    return await readFillProgress(file, reader);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    return NOTHING;
-  }
 }

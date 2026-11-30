@@ -526,7 +526,31 @@ export async function readActiveRunId(database:FillStateSnapshotDatabase,product
   });
 }
 const LIVE_RUN_STATES: readonly RunState[] = ['created','planning','running','pausing','cancelling'];
-export async function readLiveRun(database:FillStateSnapshotDatabase,product:string):Promise<RunRecord|null>{return await snapshotRun(here(),database,'readLiveRun',async tx=>(await productRuns(tx,product)).filter(r=>LIVE_RUN_STATES.includes(r.state)).sort(newest)[0]??null);}
+/**
+ * The live run a fill snapshot already holds (ALX-2211): the newest run a machine is still carrying. A read that has the
+ * product's runs in hand answers it from them, never by walking the history a second time and reading every run's plan.
+ */
+export function liveRunOf(snapshot: {readonly runs: readonly RunRecord[]}): RunRecord | null {
+  return snapshot.runs.filter(run => LIVE_RUN_STATES.includes(run.state)).sort(newest)[0] ?? null;
+}
+/**
+ * The product's live run, read on its own: the chain's active run when it names one — one run's record, never the
+ * history — and otherwise the newest live run of the chain's runs, read without any run's plan. Its price is the number
+ * of runs the chain holds, never the number of selections a history read would fetch (ALX-2211).
+ */
+export async function readLiveRun(database:FillStateSnapshotDatabase,product:string):Promise<RunRecord|null>{
+  return await snapshotRun(here(),database,'readLiveRun',async tx=>{
+    const chain = await readChainIn(tx, product);
+    if (chain === null) return null;
+    const active = chain.record.state === 'active' ? chain.record.context.activeRunId : null;
+    if (active !== null) {
+      const node = await runNode(tx, active);
+      const run = node === undefined ? null : await runRecord(tx, node, false);
+      return run !== null && LIVE_RUN_STATES.includes(run.state) ? run : null;
+    }
+    return liveRunOf({runs: await productRuns(tx, product, chain.node, false)});
+  });
+}
 /** Whether a run of this product has ever succeeded: the chain's runs, never every run of the store. */
 export async function hasSuccessfulFill(database:FillStateSnapshotDatabase,product:string):Promise<boolean>{return await snapshotRun(here(),database,'hasSuccessfulFill',async tx=>(await productRuns(tx,product)).some(r=>r.state==='succeeded'));}
 async function storeStampIn(tx: SqlExecutor): Promise<string> {

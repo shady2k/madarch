@@ -844,13 +844,19 @@ export function readTraceRunSummary(options: TraceRunSummaryOptions, reader?: Tr
   }
 }
 
-/** The report of one store's trace: `--run` names it, and the newest one is read when it does not. */
-export function readTraceReport(options: { readonly store: string; readonly runId?: string }): TraceReport {
+/** The trace file a request names: `--run` names it, and the newest one is chosen when it does not. */
+export function traceFileOfRun(options: { readonly store: string; readonly runId?: string }): string {
   const files = traceFiles(options.store);
   if (files.length === 0) throw new Error(`${join(options.store, 'traces')}:1: the store holds no trace; its traces are one JSON lines file per run there, and one is written by a fill (src/obs/trace-report.ts)`);
   const chosen = options.runId === undefined ? files[0]! : files.find((one) => one.runId === options.runId || one.file.endsWith(`/${traceFileNameOf(options.runId!)}`));
   if (chosen === undefined) throw new Error(`${join(options.store, 'traces')}:1: the store holds no trace of run ${JSON.stringify(options.runId)}; its runs are ${files.map((one) => JSON.stringify(one.runId)).join(', ')} (src/obs/trace-report.ts)`);
-  return traceReportOf(readTraceSpans(chosen.file), chosen.file);
+  return chosen.file;
+}
+
+/** The report of one store's trace: `--run` names it, and the newest one is read when it does not. */
+export function readTraceReport(options: { readonly store: string; readonly runId?: string }): TraceReport {
+  const file = traceFileOfRun(options);
+  return traceReportOf(readTraceSpans(file), file);
 }
 
 function ms(value: number): string {

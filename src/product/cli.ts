@@ -41,6 +41,7 @@ import { productsHome, type DraftEnv } from './home.js';
 import type { FinishedKnowledgeStore } from '../knowledge/fill-run.js';
 import type { FillOrchestratorService, FillRunResult } from '../fill/orchestrator-host.js';
 import { readSlowRequests, readTraceReport, renderTraceReport } from '../obs/trace-report.js';
+import { readFillProgress, type FillProgress } from '../obs/progress.js';
 import { byCodePoint } from '../model/order.js';
 
 /** The compact command list shown after context-aware first-run guidance. */
@@ -981,27 +982,45 @@ async function traceCommand(parsed: Parsed, home: string | undefined): Promise<n
       }
       return 0;
     }
-    const report = readTraceReport({ store, ...(parsed.run === undefined ? {} : { runId: parsed.run }) });
+    const options = { store, ...(parsed.run === undefined ? {} : { runId: parsed.run }) };
+    const report = readTraceReport(options);
+    // The run's agent usage is its graph's (madarch-stm0.15 S3): the trace holds the time, the store holds the tokens.
     const database = storeDatabasePath(store);
     if (!existsSync(database)) {
       process.stdout.write(renderTraceReport(report));
-      return 0;
+    } else {
+      const { createDatabaseOwner } = await import('../adapters/database-owner.js');
+      const { readRunObservedUsage } = await import('../adapters/agent-usage.js');
+      const { usageReportOf } = await import('../knowledge/fill-runs.js');
+      const owner = await createDatabaseOwner({ store: database, connectOnly: true });
+      try {
+        const usage = usageReportOf(await readRunObservedUsage(owner, parsed.run ?? report.runId));
+        process.stdout.write(renderTraceReport(report, usage));
+      } finally {
+        await owner.close();
+      }
     }
-    const { createDatabaseOwner } = await import('../adapters/database-owner.js');
-    const { readRunObservedUsage } = await import('../adapters/agent-usage.js');
-    const { usageReportOf } = await import('../knowledge/fill-runs.js');
-    const owner = await createDatabaseOwner({ store: database, connectOnly: true });
-    try {
-      const usage = usageReportOf(await readRunObservedUsage(owner, parsed.run ?? report.runId));
-      process.stdout.write(renderTraceReport(report, usage));
-    } finally {
-      await owner.close();
-    }
+    // The fill's own stages, from the same file: a detailed diagnostic says where the run got to as well as where its
+    // time went (ALX-2182). The status poll no longer reads this file; this command is the explicit request for it. The
+    // file is the one the report named, not a second choice of the newest trace (ALX-2211): a run that starts writing
+    // between the two reads would otherwise print one run's time beside another's progress.
+    const progress = readFillProgress(report.file);
+    if (progress.planned > 0 || progress.published > 0 || progress.failed > 0 || progress.blocked > 0) process.stdout.write(renderFillProgress(progress));
     return 0;
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     return 1;
   }
+}
+
+/** Where the run got to, per stage, as the trace states it: the fill's own units, never a second count (ALX-2182). */
+function renderFillProgress(progress: FillProgress): string {
+  const held = (counts: { published: number; failed: number; blocked: number }, planned: number): string =>
+    `${String(counts.published)}/${String(planned)} published${counts.failed > 0 ? `, ${String(counts.failed)} failed` : ''}${counts.blocked > 0 ? `, ${String(counts.blocked)} blocked` : ''}`;
+  const lines = [`Progress: ${held(progress, progress.planned)}`];
+  for (const [stage, counts] of Object.entries(progress.stages)) lines.push(`  ${stage}: ${held(counts, counts.planned)}`);
+  if (progress.last !== null) lines.push(`  last: ${progress.last}`);
+  return `${lines.join('\n')}\n`;
 }
 
 /** One run's facts, one per line: the store it wrote, the run, its units, the stages that found nothing, and the facts by kind. */

@@ -4,7 +4,7 @@ import { withSpanSync } from './trace.js';
 import { createHash } from 'node:crypto';
 export function processStartTicks(pid: number): string | undefined {
  if (process.platform !== 'linux') return undefined;
- try { const stat = withSpanSync('fs.read', { 'file.path': `/proc/${pid}/stat` }, span => { const value = readFileSync(`/proc/${pid}/stat`, 'utf8'); span.setAttribute('file.bytes', Buffer.byteLength(value)); return value; }); return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]; } catch { return undefined; }
+ try { const stat = withSpanSync('startup.fs.read', { 'file.path': `/proc/${pid}/stat` }, span => { const value = readFileSync(`/proc/${pid}/stat`, 'utf8'); span.setAttribute('file.bytes', Buffer.byteLength(value)); return value; }); return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]; } catch { return undefined; }
 }
 interface SharedClock { sample: () => bigint; domain: string; ticksPerSecond: bigint }
 let shared: SharedClock | null | undefined;
@@ -18,7 +18,7 @@ function sharedClock(): SharedClock | null {
    clock_gettime: { args: [ffi.FFIType.i32, ffi.FFIType.ptr], returns: ffi.FFIType.i32 },
    sysconf: { args: [ffi.FFIType.i32], returns: ffi.FFIType.i64 },
   });
-  const { boot, namespace, offsets } = withSpanSync('fs.read', { 'file.path': '/proc/self' }, () => ({
+  const { boot, namespace, offsets } = withSpanSync('startup.fs.read', { 'file.path': '/proc/self' }, () => ({
    boot: readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim(),
    namespace: readlinkSync('/proc/self/ns/time'), offsets: readFileSync('/proc/self/timens_offsets', 'utf8'),
   }));
