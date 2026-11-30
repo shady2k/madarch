@@ -48,12 +48,6 @@ afterAll(async () => {
   if (database !== '') await dropDatabase(socket, database).catch(() => undefined);
 });
 
-/** An authored entity the cases delete: created through the same path a person's page uses. */
-async function made(title: string): Promise<string> {
-  const created = await owner.transaction('write', async tx => await authoredEntity(tx, manifest, 'fixture', person, 'create', 'note', { values: { title } }));
-  return created.entity!.uid;
-}
-
 /** Waits for a wake after the position this case read, under a bound of its own. */
 async function wokenAfter(position: number): Promise<readonly ChangeScope[] | undefined> {
   const started = performance.now();
@@ -62,6 +56,18 @@ async function wokenAfter(position: number): Promise<readonly ChangeScope[] | un
     await Bun.sleep(25);
   }
   return undefined;
+}
+
+/**
+ * An authored entity the cases delete, created through the same path a person's page uses. Its own wake is read here, so
+ * the position a case takes afterwards stands after every notice the creation raised: a wake arrives when the store
+ * delivers it, never when the transaction that raised it returns.
+ */
+async function made(title: string): Promise<string> {
+  const position = heard.length;
+  const created = await owner.transaction('write', async tx => await authoredEntity(tx, manifest, 'fixture', person, 'create', 'note', { values: { title } }));
+  expect(await wokenAfter(position)).toEqual(['fact']);
+  return created.entity!.uid;
 }
 
 test('a committed deletion wakes a listener in another process with the fact scope', async () => {
