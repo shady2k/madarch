@@ -64,7 +64,8 @@ describe('submit_result commits a batch before its ack', () => {
     const { submission, order, committed } = setup({ onFactBatchCommitted: () => seen.push('checkpoint') });
     const first = await submission.submit({ vertices: [vertex] });
     const second = await submission.submit({ vertices: [vertex] });
-    expect(order).toEqual(['commit', 'duplicate']);
+    // The second call never reaches the writer: the batch it states stands under the receipt the first one wrote.
+    expect(order).toEqual(['commit']);
     expect(committed).toHaveLength(1);
     expect(second.answer).toMatchObject({ duplicate: true });
     // One receipt, one checkpoint: a retry after a lost answer is no second write and no second progress.

@@ -195,6 +195,8 @@ export function createAgentSubmission(host: AgentSubmissionHost): { submit(input
   const problems: UnitProblem[] = [];
   const dropped: LeftOutEntry[] = [];
   const firstAt = new Map<string, string>();
+  /** The receipts of the batches this submission stated, by their canonical payload: an identical batch answers its own. */
+  const statedBatches = new Map<string, { readonly receipt: string; readonly written: number }>();
   let end: UnitEnd | undefined;
   let stated = 0;
 
@@ -249,6 +251,15 @@ export function createAgentSubmission(host: AgentSubmissionHost): { submit(input
     if (bytes > SUBMISSION_MESSAGE_BYTES) return refused(`this call weighs ${String(bytes)} bytes, past the ${String(SUBMISSION_MESSAGE_BYTES)} byte message the unit's server reads: send the facts in another batch, and nothing is split or queued for you`);
     const held = input as { vertices?: readonly unknown[]; edges?: readonly unknown[]; removals?: readonly unknown[]; edgeRemovals?: readonly unknown[]; problems?: readonly unknown[]; end?: unknown };
     const leftOut: LeftOutEntry[] = [];
+    // A batch stated before, word for word, answers the receipt it stands under: no second write, no second progress,
+    // and no second naming of its entries. A call that states the final marker is never short-circuited by this.
+    const payloadKey = held.end === undefined && (held.vertices !== undefined || held.edges !== undefined || held.removals !== undefined || held.edgeRemovals !== undefined)
+      ? canonicalJson({ vertices: held.vertices ?? [], edges: held.edges ?? [], removals: held.removals ?? [], edgeRemovals: held.edgeRemovals ?? [] })
+      : undefined;
+    if (payloadKey !== undefined) {
+      const standing = statedBatches.get(payloadKey);
+      if (standing !== undefined) return ack(standing.receipt, standing.written, true, [], end);
+    }
     // A final marker is stated once and closes the unit: a batch after it would state facts of an answer that already
     // ended, so none is taken.
     if (end !== undefined) return refused(`the unit already ended with ${JSON.stringify(end.state)}: a final marker is stated once, and no batch follows it`);
@@ -298,7 +309,10 @@ export function createAgentSubmission(host: AgentSubmissionHost): { submit(input
       receipt = result.receipt;
       written = result.written;
       duplicate = result.duplicate;
-      if (!result.duplicate) host.onFactBatchCommitted?.();
+      if (!result.duplicate) {
+        host.onFactBatchCommitted?.();
+        if (payloadKey !== undefined) statedBatches.set(payloadKey, { receipt: result.receipt, written: result.written });
+      }
       for (const vertex of keptVertices as VertexResult[]) vertices.push(vertex);
       for (const edge of keptEdges as EdgeResult[]) edges.push(edge);
       stated += facts;
