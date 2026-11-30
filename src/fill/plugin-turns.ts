@@ -46,6 +46,7 @@ import type { SnapshotSource } from '../plugin/repository-snapshot.js';
 import { DEFAULT_STAGE_DEFAULTS, type FillStage, type StageContext, type StageExecutionResult } from './stage.js';
 import type { PluginAgentOptions, PluginAgentReport } from '../plugin/agent.js';
 import { startAgentGraphMcp } from './agent-graph.js';
+import { SubmissionRefused, createAgentSubmission } from './agent-submit.js';
 import { agentSourceReads } from '../plugin/agent-source.js';
 import { UnitBoundStop } from './unit-bound.js';
 import type { PluginContractDeclaration } from '../plugin/protocol.js';
@@ -650,7 +651,6 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   // A file's text reaches the agent through the same pinned blobs the page reads (decision 0037, ALX-2178 section 1):
   // the repositories this run pinned, never a working copy, and never the product's own checkout (ALX-1937).
   const agentReads = wiring.agent === undefined || unit.plugin.contract?.agent === undefined ? undefined : agentSourceReads(codePins, wiring.manifest);
-  const agentGraph = wiring.agent === undefined || unit.plugin.contract?.agent === undefined ? undefined : startAgentGraphMcp({ owner: wiring.owner, manifest: wiring.manifest, contract: wiring.contract, folder: wiring.productFolder, ...(agentReads === undefined ? {} : { reads: agentReads }) }, { notice: () => meter?.wrapNotice() });
   // How long this plugin's agent unit may run: the product's own minutes, or the host's thirty (owner's decision,
   // 2026-11-15 — the run's token cap is the other bound, and the host's minute-a-unit would stop every agent).
   const agentMinutes = unit.plugin.bounds?.minutes;
@@ -707,11 +707,53 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     asserted += checked.unit.vertices.length + checked.unit.edges.length;
     retired += checked.unit.removals.length;
   };
+  // The agent's one way of stating facts and how its unit ended (ALX-2178, PR 1, sections 3 and 4): every batch is
+  // validated by the same interpreter every write goes through and committed by the one writer under this unit's run and
+  // lease, so the answer the agent reads is written only after the graph holds what it names. The S2 seams (`onFactBatchCommitted`
+  // and `isToolAuthorityRevoked`) are left out here: the loop breaker wires them in one line when PR 1 is assembled.
+  const submission = wiring.agent === undefined || unit.plugin.contract?.agent === undefined
+    ? undefined
+    : createAgentSubmission({
+        unitId: id,
+        outputs,
+        evidenceContracts: wiring.contract.vertex,
+        readValue: async (kind, key, field) => await pluginGraphValue(wiring.owner, wiring.contract, kind, key, field),
+        commit: async (operation) => {
+          // The unit's own interpreter refuses a batch in words the agent can act on: that refusal is the tool's own
+          // failure, never a lost lease, which propagates and stops the unit.
+          let checked: { unit: CheckedOperation };
+          try {
+            checked = checkOperation(id, undefined, operation);
+          } catch (error) {
+            throw error instanceof SubmissionRefused ? error : new SubmissionRefused(error instanceof Error ? error.message : String(error));
+          }
+          const execute = wiring.executeOperation;
+          if (execute === undefined) throw new Error(`${location}: immediate operation authority is unavailable`);
+          const receipt = `submit-${createHash('sha256').update(canonicalJson(operation)).digest('hex')}`;
+          let wrote = false;
+          const answer = await execute<{ written?: number }>(id, receipt, operation, async (tx) => {
+            const written = await applyFacts(tx, checked, operation);
+            countWrites(checked);
+            wrote = true;
+            return { written };
+          });
+          return { receipt, written: answer?.written ?? 0, duplicate: !wrote };
+        },
+      });
+  // The agent's session is given madarch's own graph server (owner's decision, 2026-11-15): the agent reads what it
+  // needs of the same graph the fill writes, and the task names only the kind it fills. `submit_result` stands beside
+  // the reads because the submission above is its writer.
+  const agentGraph = submission === undefined || wiring.agent === undefined
+    ? undefined
+    : startAgentGraphMcp({ owner: wiring.owner, manifest: wiring.manifest, contract: wiring.contract, folder: wiring.productFolder, ...(agentReads === undefined ? {} : { reads: agentReads }) }, {
+        notice: () => meter?.wrapNotice(),
+        submit: async (input) => await submission.submit(input),
+      });
   const attempt = wiring.agentUsage?.operationAttempt;
   const exchange = wiring.traces === undefined || runId === undefined || attempt === undefined
     ? wiring.agent?.exchange : { run: runId, traces: wiring.traces, ...attempt };
   const host = new PluginHost({
-    ...(wiring.agent === undefined ? {} : { agent: { ...wiring.agent, ...(exchange === undefined ? {} : { exchange }), outputs, evidenceContracts: wiring.contract.vertex, ...(agentGraph === undefined ? {} : { mcpServers: [agentGraph.server] }), ...(meter === undefined ? {} : { meter }), onSession: (report: PluginAgentReport) => { agentReport = report; wiring.agent?.onSession?.(report); } } }),
+    ...(wiring.agent === undefined ? {} : { agent: { ...wiring.agent, ...(exchange === undefined ? {} : { exchange }), outputs, evidenceContracts: wiring.contract.vertex, ...(agentGraph === undefined ? {} : { mcpServers: [agentGraph.server] }), ...(submission === undefined ? {} : { readSubmission: () => submission.read() }), ...(meter === undefined ? {} : { meter }), onSession: (report: PluginAgentReport) => { agentReport = report; wiring.agent?.onSession?.(report); } } }),
     pluginFolder,
     closure,
     // A read this turn's plugin makes through the core plugin (git) restores that plugin's packages here too

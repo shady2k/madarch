@@ -46,8 +46,8 @@ const DECISIONS = [
   { path: 'docs/decisions/0002-split-billing.md', id: 'ADR-0002', title: 'Split billing out', body: 'Billing becomes a service of its own.' },
 ];
 
-/** The answer one decision turn gives: a complete result that asserts nothing, so the fill goes on. */
-const ANSWER = '{"vertices":[],"end":{"state":"complete"}}';
+/** The answer one decision turn gives: a complete submission that states nothing, so the fill goes on. */
+const ANSWER = { vertices: [], end: { state: 'complete' } };
 /** The thought the peer streams before it stands at its barrier: 400 code points, four a token. */
 const THOUGHT = 'x'.repeat(400);
 /** What the meter charges for the thought: four code points a token (owner's decision, 2026-11-15). */
@@ -72,11 +72,22 @@ const FAKE = `import { createInterface } from 'node:readline';
 import { existsSync, writeFileSync } from 'node:fs';
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
 let held;
+let sequence = 0;
+let servers = [];
+/** The unit's typed submission (ALX-2178, PR 1): its facts and its final marker, never the chat text. */
+const submit = async (body) => {
+  const server = servers.find((one) => typeof one.url === 'string');
+  if (server === undefined) throw new Error('the session was given no MCP server: ' + JSON.stringify(servers));
+  const headers = Object.fromEntries((server.headers ?? []).map((each) => [each.name, each.value]));
+  const response = await fetch(server.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name: 'submit_result', arguments: body } }) });
+  if (!response.ok) throw new Error('the MCP server answered HTTP ' + response.status + ': ' + await response.text());
+  return await response.json();
+};
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
   if (!m.method) return;
   if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true, sse: true } } } });
-  if (m.method === 'session/new') send({ id: m.id, result: { sessionId: 'live-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
+  if (m.method === 'session/new') { servers = m.params.mcpServers ?? []; send({ id: m.id, result: { sessionId: 'live-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } }); return; }
   if (m.method === 'session/cancel' && held !== undefined) {
     send({ id: held, result: { stopReason: 'cancelled', usage: ${JSON.stringify(CANCELLED_REPORT)} } });
     held = undefined;
@@ -94,10 +105,10 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       writeFileSync(${JSON.stringify('PLACEHOLDER/ready.')} + kind, 'ready ' + String(process.pid) + ' ' + kind + '\\n');
       for (;;) { if (existsSync(${JSON.stringify('PLACEHOLDER/release.')} + kind)) break; await new Promise((rest) => setTimeout(rest, 25)); }
       if (held === undefined) return;
-      send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ${JSON.stringify(ANSWER)} } } } });
+      await submit(${JSON.stringify(ANSWER)});
       send({ id: m.id, result: { stopReason: 'end_turn' } });
     } else {
-      send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ${JSON.stringify(ANSWER)} } } } });
+      await submit(${JSON.stringify(ANSWER)});
       send({ id: m.id, result: { stopReason: 'end_turn', usage: ${JSON.stringify(REPORT)} } });
     }
   }

@@ -7,17 +7,31 @@ import { randomUUID } from 'node:crypto';
 import { answerUnitMcpMessage } from './unit-mcp.js';
 import { runningVersion } from '../product/version.js';
 import { AGENT_GRAPH_TOOLS, callAgentGraphTool, type AgentGraphSource } from '../graph/agent-reads.js';
+import { SUBMIT_RESULT_TOOL, SUBMISSION_MESSAGE_BYTES } from './agent-submit.js';
 import type { AcpMcpServer } from './acp.js';
+import type { UnitToolAnswer } from '../mcp/types.js';
 
-/** How long one body of the agent's MCP server may be: a GraphQL operation and a key, never a file. */
-const MAX_BODY_BYTES = 256 * 1024;
+/**
+ * How long one body of the agent's MCP server may be: the plugin protocol's own message bound, which is what one
+ * `submit_result` batch is measured against (`SUBMISSION_MESSAGE_BYTES` in `src/fill/agent-submit.ts`). A graph read is
+ * a GraphQL operation and a key and stays far below it; a batch of facts is what needs the room.
+ */
+const MAX_BODY_BYTES = SUBMISSION_MESSAGE_BYTES;
+
+/** What one turn's submission answers: the facts of its unit, committed batch by batch (see `src/fill/agent-submit.ts`). */
+export interface AgentGraphSubmit {
+  (input: unknown): Promise<UnitToolAnswer>;
+}
 
 /**
  * Starts the server the agent's session is given and answers `close` with it stopped. It speaks the protocol's
  * streamable HTTP transport with one JSON answer per POST, as the hand-written unit server speaks it: the client's
  * `initialize`, its `tools/list` and its `tools/call`, answered by the same code that answers them over stdio.
  */
-export function startAgentGraphMcp(source: AgentGraphSource, options: { readonly notice?: () => string | undefined } = {}): { readonly server: AcpMcpServer; close(): Promise<void> } {
+export function startAgentGraphMcp(source: AgentGraphSource, options: { readonly notice?: () => string | undefined; readonly submit?: AgentGraphSubmit } = {}): { readonly server: AcpMcpServer; close(): Promise<void> } {
+  // The tool list is the reads, and `submit_result` when the unit's own writer stands behind it: a server given no
+  // submission offers none, so an agent is never told of a tool this turn cannot answer.
+  const tools = options.submit === undefined ? AGENT_GRAPH_TOOLS : [...AGENT_GRAPH_TOOLS, SUBMIT_RESULT_TOOL];
   const token = randomUUID();
   const running = Bun.serve({
     hostname: '127.0.0.1',
@@ -34,10 +48,12 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: { readonly
       }
       if (Array.isArray(message)) return Response.json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'this server reads one JSON-RPC message per request, never a batch' } });
       const answered = await answerUnitMcpMessage(message, {
-        tools: AGENT_GRAPH_TOOLS,
+        tools,
         info: { name: 'madarch', version: runningVersion() },
         call: async (tool, args) => {
-          const held = await callAgentGraphTool(source, tool, args);
+          const held = tool === SUBMIT_RESULT_TOOL.name && options.submit !== undefined
+            ? await options.submit(args)
+            : await callAgentGraphTool(source, tool, args);
           // The fill's wrap notice rides every tool answer once a token bound is four fifths spent: the agent reads it
           // where it looks, and finishes with what it has (owner's decision, 2026-11-15).
           const note = options.notice?.();

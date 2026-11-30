@@ -41,11 +41,25 @@ const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }
 let sequence = 0;
 const pending = new Map();
 const ask = (method, params) => new Promise((resolve) => { const id = 'fake-' + ++sequence; pending.set(id, resolve); send({id, method, params}); });
+let servers = [];
+/** The unit's typed submission (ALX-2178, PR 1): its facts and its final marker, never the chat text. */
+const submit = async (body) => {
+  const server = servers.find((one) => typeof one.url === 'string');
+  if (server === undefined) throw new Error('the session was given no MCP server: ' + JSON.stringify(servers));
+  const headers = Object.fromEntries((server.headers ?? []).map((each) => [each.name, each.value]));
+  const response = await fetch(server.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name: 'submit_result', arguments: body } }) });
+  if (!response.ok) throw new Error('the MCP server answered HTTP ' + response.status + ': ' + await response.text());
+  const reply = await response.json();
+  return JSON.parse(((reply.result ?? {}).content ?? []).map((block) => block.text ?? '').join(''));
+};
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
   if (!m.method) { pending.get(m.id)?.(m); pending.delete(m.id); return; }
   if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true, sse: true } } } });
-  if (m.method === 'session/new') send({ id: m.id, result: { sessionId: 'fixture-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
+  if (m.method === 'session/new') {
+    servers = m.params.mcpServers ?? [];
+    send({ id: m.id, result: { sessionId: 'fixture-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
+  }
   if (m.method === 'session/prompt') {
     const sessionId = m.params.sessionId;
     if (process.env.PROMPT_FILE !== undefined) writeFileSync(process.env.PROMPT_FILE, m.params.prompt[0].text);
@@ -58,7 +72,8 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const ok = a.result?.content === 'Alpha\\n' && b.result?.content === 'Beta\\n' && outside.error && write.error && shell.error;
     const result = ok ? ${JSON.stringify(answer)} : { vertices: [{ kind: 'fixture-read-refusal', key: {}, values: { detail: JSON.stringify({ a, b, outside, write, shell }) } }], end: { state: 'complete' } };
     send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'usage_update', used: 31, size: 1000 } } });
-    send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify(result) } } } });
+    const submitted = await submit(result);
+    send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted the summary: ' + JSON.stringify(submitted).slice(0, 200) } } } });
     send({ id: m.id, result: { stopReason: 'end_turn' } });
   }
 });
@@ -141,16 +156,28 @@ plugins:
   return { root, home, product, repo, closure, fake, manifestText };
 }
 
-/** An agent that answers one malformed collection: `vertices` is no list, so the answer names nothing at all. */
+/**
+ * An agent that states nothing its unit can take: it submits a collection that is no list, the tool refuses the call,
+ * and it ends its turn with no final marker at all — so the unit fails instead of becoming an empty success.
+ */
 const MALFORMED = `import { createInterface } from 'node:readline';
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
-createInterface({ input: process.stdin }).on('line', (line) => {
+let sequence = 0;
+let servers = [];
+const submit = async (body) => {
+  const server = servers.find((one) => typeof one.url === 'string');
+  if (server === undefined) throw new Error('the session was given no MCP server');
+  const headers = Object.fromEntries((server.headers ?? []).map((each) => [each.name, each.value]));
+  const response = await fetch(server.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name: 'submit_result', arguments: body } }) });
+  return await response.json();
+};
+createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
   if (!m.method) return;
   if (m.method === 'initialize') { send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true, sse: true } } } }); return; }
-  if (m.method === 'session/new') { send({ id: m.id, result: { sessionId: 'malformed-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } }); return; }
+  if (m.method === 'session/new') { servers = m.params.mcpServers ?? []; send({ id: m.id, result: { sessionId: 'malformed-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } }); return; }
   if (m.method !== 'session/prompt') return;
-  send({ method: 'session/update', params: { sessionId: 'malformed-session', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify({ vertices: 'malformed', edges: [], end: { state: 'complete' } }) } } } });
+  await submit({ vertices: 'malformed' });
   send({ id: m.id, result: { stopReason: 'end_turn' } });
 });
 `;
@@ -198,7 +225,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       expect(unit?.given.prompt).toContain('Task:');
       expect(unit?.given.files).toEqual(['repo/docs/a.md', 'repo/docs/b.md']);
       expect(unit?.opened.map((open) => open.path)).toEqual(['docs/a.md', 'docs/b.md']);
-      expect(unit?.returned?.text).toBe(JSON.stringify(answer));
+      expect(unit?.returned?.text).toContain('Submitted the summary');
       expect(unit?.usage?.context).toEqual({ used: 31, size: 1000 });
       // Each plugin run's standard error is kept with the run too (madarch-64o5.88): the unit's scratch folder is
       // temporary, and the logs page reads the record after it is gone.
@@ -295,7 +322,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
     } finally { await owner.close(); }
   }, 120_000);
 
-  test('a malformed collection fails the unit, retracts nothing, and says it was malformed', async () => {
+  test('a unit whose agent submits nothing it can take fails, and retracts nothing', async () => {
     const f = fixture(true);
     const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: await readPinnedGraphContract(f.product) });
     try {
@@ -321,7 +348,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       expect(second.state).toBe('completed_partial');
       expect(second.units.find((unit) => unit.unitId === 'plugin-turns/probe-summary:probe.summary')?.state).toBe('failed');
       const events = await owner.transaction('snapshot', async (tx) => await tx.query<{ summary: string }>('SELECT summary FROM fill_event WHERE run_id = $1', [second.runId]));
-      expect(events.rows.map((row) => row.summary).join('\n')).toContain('is no list');
+      expect(events.rows.map((row) => row.summary).join('\n')).toContain('submitted no facts and no final marker');
       // The producer's earlier entity stands: a malformed answer names nothing, so it retracts nothing.
       const rows = await owner.transaction('snapshot', async (tx) => await tx.query<{ title: string }>(`SELECT title FROM ${generatedTableName('probe.summary', 'vertex')} WHERE state='open'`));
       expect(rows.rows).toEqual([{ title: 'Alpha and Beta' }]);

@@ -232,8 +232,8 @@ test('a product that links no repository has its catalogue and no code entity at
 /**
  * The adapter a real one is found by (`claude-agent-acp` on the PATH), standing behind a scripted agent: it speaks the
  * session's own graph server over HTTP and madarch's file callback, writes what it saw to the record beside it, and
- * answers an empty complete result for the kind it was asked. It never streams what it read into its answer, because
- * the unit's answer is the one JSON object it sends.
+ * answers an empty complete result for the kind it was asked, through the unit's `submit_result` tool (ALX-2178, PR 1,
+ * sections 3 and 4). It never streams what it read into its answer: the chat text is no channel for facts.
  */
 const BOUNDARY_AGENT = String.raw`import { createInterface } from 'node:readline';
 import { appendFileSync, readdirSync } from 'node:fs';
@@ -275,8 +275,9 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       seen.files.push(reply.error === undefined ? { path, content: String(reply.result.content).split('\n')[0] } : { path, refused: String(reply.error.message) });
     }
   } catch (error) { seen.failed = String(error); }
+  // The one way this unit states its facts and how it ended: a batch of none, and the final marker of an empty answer.
+  seen.submitted = await tool(graph, 'submit_result', { vertices: [], edges: [], end: { state: 'complete' } });
   appendFileSync(record, JSON.stringify(seen) + '\n');
-  send({ method: 'session/update', params: { sessionId: message.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify({ vertices: [], edges: [], end: { state: 'complete' } }) } } } });
   send({ id: message.id, result: { stopReason: 'end_turn', usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 } } });
 });
 `;
@@ -409,7 +410,7 @@ for (const linked of [true, false]) test(`the managed press gives its agent the 
   expect(turn.servers.map(server => server[0])).toEqual(['madarch']);
   expect(turn.cwd).toEqual([]);
   expect(turn.prompt).not.toContain(productFolder);
-  expect(turn.tools).toEqual(['graph_schema', 'graph_query', 'graph_text']);
+  expect(turn.tools).toEqual(['graph_schema', 'graph_query', 'graph_text', 'submit_result']);
   // The graph the agent reads holds the linked repository's code and no repository of the product's own checkout.
   expect(turn.graph.errors).toBeUndefined();
   const graph = turn.graph.data ?? {};

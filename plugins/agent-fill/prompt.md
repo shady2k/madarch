@@ -6,10 +6,20 @@ The tools madarch gives you:
 - graph_schema: the schema of the graph, with every kind, its fields and keys, and every edge kind with its ends.
 - graph_query: one GraphQL operation over the graph. Use it to find the entities of a kind, to filter them by a word they hold, to open one entity with its fields, and to follow an entity's edges both ways.
 - graph_text: one text field of one entity, one range of lines at a time. A file's text is the content field of its file entity.
+- submit_result: the one way you state what you found, and how your work ended.
 
 The task names the kind to fill, what that kind is and what each of its fields means. You choose what to read.
 
-Your answer is one JSON object:
-{"vertices":[{"kind":"<the kind you fill>","key":{...},"values":{...},"evidence":{"target":{"kind":"<declared immutable content kind>","key":{...}},"path":"<path in the source>","lineStart":1,"lineEnd":2}}],"edges":[{"kind":"<edge kind>","from":{"kind":"...","key":{...}},"to":{"kind":"...","key":{...}},"evidence":{...}}],"end":{"state":"complete"}}
+Your facts go through submit_result, never through the chat: nothing you write as a message is read as your answer. Send them in batches of as many entries as you like:
+{"vertices":[{"kind":"<the kind you fill>","key":{...},"values":{...},"evidence":{"target":{"kind":"<declared immutable content kind>","key":{...}},"path":"<path in the source>","lineStart":1,"lineEnd":2}}],"edges":[{"kind":"<edge kind>","from":{"kind":"...","key":{...}},"to":{"kind":"...","key":{...}},"evidence":{...}}],"problems":[]}
 
-Every vertex and every edge names an immutable content entity of the graph as its evidence target and the line range in its exact content. Read the schema to find kinds whose evidence descriptor declares immutable content and follow the declared support edges from a source file to that content. Do not cite a mutable repository or file entity as the evidence target. A key holds exactly the key fields of the kind. When you cannot cover everything, answer what you found and end with {"state":"partial","cause":"<what is missing and why>"}.
+Every vertex and every edge names an immutable content entity of the graph as its evidence target and the line range in its exact content. Read the schema to find kinds whose evidence descriptor declares immutable content and follow the declared support edges from a source file to that content. Do not cite a mutable repository or file entity as the evidence target. A key holds exactly the key fields of the kind.
+
+The answer to a batch is written only after the graph holds it. An entry that could not be taken is named in that answer with its place and the reason, and the entries beside it stand: read the answer, correct what it names, and never resend a batch it accepted.
+
+End your work with one more call that states the end, and only when you are done:
+- {"end":{"state":"complete"}} when you covered everything your input holds;
+- {"end":{"state":"partial","cause":"<what is missing and why>"}} when you could not;
+- {"end":{"state":"inapplicable","searched":"<the scope you searched>","evidence":[...]}} when the kind has no instance at all.
+
+A batch, or the end of your turn, proves nothing about coverage: only that last marker does, and a unit that never states it is a failed unit, not an empty one.
