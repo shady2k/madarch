@@ -37,6 +37,7 @@ function scripted(): (spec: AcpAgentSpec, options: ConnectAcpOptions) => Promise
   return async (spec, options) => {
     const session = {
       sessionId: 'session-1', model: 'fixture-model', configOptions: [], models: null,
+      modelState: () => ({ requested: null, confirmed: 'fixture-model', reported: 'fixture-model', effective: 'fixture-model' }),
       usage: () => ({ reported: true, turns: 1, reports: 1, inputTokens: 80, outputTokens: 20, totalTokens: 100, context: { used: 1200, size: 200_000 } }),
       prompt: async () => {
         const at = new Date().toISOString();

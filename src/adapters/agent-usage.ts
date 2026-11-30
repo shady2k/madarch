@@ -51,6 +51,8 @@ export interface AgentUsageRecord {
   readonly reported: boolean;
   /** The bound that ended this row's run, when one did. */
   readonly stopped: 'tokens' | 'cost' | null;
+  /** Whose declaration that bound was — the plugin's manifest or the fill run's settings — or null when none ended it. */
+  readonly stoppedScope: 'plugin' | 'run' | null;
 }
 
 /** Requires the store owner's prepared usage tables without changing the schema. */
@@ -78,8 +80,8 @@ export async function recordAgentUsage(owner: DatabaseOwner, rows: readonly Agen
   await owner.transaction('write', async (tx) => {
     for (const row of orderedRows) {
       await withSpan('db.agent-usage.recordAgentUsage', { 'db.system': 'postgres' }, async () => await tx.query(
-        `INSERT INTO agent_usage (run_id, unit, plugin, plugin_version, kind, field, model, input_tokens, output_tokens, cache_write_tokens, cache_read_tokens, total_tokens, cost_amount, cost_currency, turns, reported, stopped, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, now())
+        `INSERT INTO agent_usage (run_id, unit, plugin, plugin_version, kind, field, model, input_tokens, output_tokens, cache_write_tokens, cache_read_tokens, total_tokens, cost_amount, cost_currency, turns, reported, stopped, stopped_scope, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, now())
          ON CONFLICT (run_id, unit, kind, field, model) DO UPDATE SET
            plugin = EXCLUDED.plugin,
            plugin_version = EXCLUDED.plugin_version,
@@ -93,9 +95,10 @@ export async function recordAgentUsage(owner: DatabaseOwner, rows: readonly Agen
            turns = EXCLUDED.turns,
            reported = EXCLUDED.reported,
            stopped = EXCLUDED.stopped,
+           stopped_scope = EXCLUDED.stopped_scope,
            updated_at = now()`,
         [row.run, row.unit, row.plugin, row.pluginVersion, row.kind, row.field, row.model, row.inputTokens, row.outputTokens, row.cachedWriteTokens, row.cachedReadTokens, row.totalTokens,
-          row.cost === null ? null : row.cost.amount.toFixed(6), row.cost === null ? null : row.cost.currency, row.turns, row.reported, row.stopped],
+          row.cost === null ? null : row.cost.amount.toFixed(6), row.cost === null ? null : row.cost.currency, row.turns, row.reported, row.stopped, row.stoppedScope],
       ));
     }
   });
@@ -108,6 +111,7 @@ function heldRow(row: AgentUsageRow): AgentUsageRecord {
     model: row.model, inputTokens: Number(row.input_tokens), outputTokens: Number(row.output_tokens),
     cachedWriteTokens: Number(row.cache_write_tokens), cachedReadTokens: Number(row.cache_read_tokens), totalTokens: Number(row.total_tokens),
     cost: costOf(row.cost_amount, row.cost_currency), turns: row.turns, reported: row.reported, stopped: row.stopped,
+    stoppedScope: row.stopped_scope,
   };
 }
 
@@ -130,6 +134,7 @@ interface AgentUsageRow {
   readonly turns: number;
   readonly reported: boolean;
   readonly stopped: 'tokens' | 'cost' | null;
+  readonly stopped_scope: 'plugin' | 'run' | null;
 }
 
 /**
@@ -142,11 +147,82 @@ export async function readAgentUsageRows(owner: DatabaseOwner, run: string, unit
   const rows = await owner.transaction('snapshot', async (tx) => await withSpan('db.agent-usage.readAgentUsageRows', { 'db.system': 'postgres' }, async () => await tx.query<AgentUsageRow>(
     `SELECT run_id, unit, plugin, plugin_version, kind, field, model, input_tokens::text AS input_tokens, output_tokens::text AS output_tokens,
             cache_write_tokens::text AS cache_write_tokens, cache_read_tokens::text AS cache_read_tokens,
-            total_tokens::text AS total_tokens, cost_amount::text AS cost_amount, cost_currency, turns, reported, stopped
+            total_tokens::text AS total_tokens, cost_amount::text AS cost_amount, cost_currency, turns, reported, stopped, stopped_scope
      FROM agent_usage WHERE run_id = $1 AND unit = $2`,
     [run, unit],
   )));
   return ordered(rows.rows.map(heldRow));
+}
+
+/** One run's spend as the store holds it, summed over the rows its units wrote. */
+export interface RunObservedUsage {
+  readonly run: string;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cachedWriteTokens: number;
+  readonly cachedReadTokens: number;
+  readonly totalTokens: number;
+  /** The cost the run's rows reported, per currency: two currencies are never added. */
+  readonly cost: readonly AgentUsageAmount[];
+  readonly turns: number;
+  /** Whether any row of the run reported a number at all: a run whose agent reported none is not a zero spend. */
+  readonly reported: boolean;
+  /** The rows themselves, in code point order of their identity, as the run's page states them. */
+  readonly rows: readonly AgentUsageRecord[];
+}
+
+/** Every column the run reads, in one place: a batch and a single run answer the same rows. */
+const RUN_ROW_COLUMNS = `run_id, unit, plugin, plugin_version, kind, field, model, input_tokens::text AS input_tokens, output_tokens::text AS output_tokens,
+  cache_write_tokens::text AS cache_write_tokens, cache_read_tokens::text AS cache_read_tokens,
+  total_tokens::text AS total_tokens, cost_amount::text AS cost_amount, cost_currency, turns, reported, stopped, stopped_scope`;
+
+/** One run's spend from the rows the store holds, summed here so a reader adds nothing twice. */
+function runUsageOf(run: string, rows: readonly AgentUsageRecord[]): RunObservedUsage {
+  const orderedRows = ordered(rows);
+  return {
+    run,
+    inputTokens: orderedRows.reduce((sum, row) => sum + row.inputTokens, 0),
+    outputTokens: orderedRows.reduce((sum, row) => sum + row.outputTokens, 0),
+    cachedWriteTokens: orderedRows.reduce((sum, row) => sum + row.cachedWriteTokens, 0),
+    cachedReadTokens: orderedRows.reduce((sum, row) => sum + row.cachedReadTokens, 0),
+    totalTokens: orderedRows.reduce((sum, row) => sum + row.totalTokens, 0),
+    cost: amountsOf(orderedRows.flatMap((row) => (row.cost === null ? [] : [row.cost]))),
+    turns: orderedRows.reduce((sum, row) => sum + row.turns, 0),
+    reported: orderedRows.some((row) => row.reported),
+    rows: orderedRows,
+  };
+}
+
+/** A run the store holds no row for: no spend reported, never a zero it reported. */
+export function noRunUsage(run: string): RunObservedUsage {
+  return runUsageOf(run, []);
+}
+
+/**
+ * The spend of a page of runs in one statement (madarch-stm0.15): the runs list reads a whole history at once, and a
+ * statement per run would be one round trip per row of the page. A run the store holds no row for answers `noRunUsage`.
+ */
+export async function readRunObservedUsages(owner: DatabaseOwner, runs: readonly string[]): Promise<Map<string, RunObservedUsage>> {
+  const asked = [...new Set(runs.filter((run) => run !== ''))].sort(byCodePoint);
+  const answer = new Map<string, RunObservedUsage>(asked.map((run) => [run, noRunUsage(run)]));
+  if (asked.length === 0) return answer;
+  await createAgentUsageSchema(owner);
+  const rows = await owner.transaction('snapshot', async (tx) => await withSpan('db.agent-usage.readRunObservedUsages', { 'db.system': 'postgres' }, async () => await tx.query<AgentUsageRow>(
+    `SELECT ${RUN_ROW_COLUMNS} FROM agent_usage WHERE run_id = ANY($1::text[]) ORDER BY run_id, unit, kind, field, model NULLS FIRST`,
+    [asked],
+  )));
+  const byRun = new Map<string, AgentUsageRecord[]>(asked.map((run) => [run, []]));
+  for (const row of rows.rows) byRun.get(row.run_id)?.push(heldRow(row));
+  for (const [run, held] of byRun) answer.set(run, runUsageOf(run, held));
+  return answer;
+}
+
+/**
+ * The spend of one run as the store holds it: the aggregate a run's own page and the soft budget's reading state, and
+ * the rows they state it from. One statement, the same one the page of runs reads.
+ */
+export async function readRunObservedUsage(owner: DatabaseOwner, run: string): Promise<RunObservedUsage> {
+  return (await readRunObservedUsages(owner, [run])).get(run) ?? noRunUsage(run);
 }
 
 /** One row of a kind's usage as its page states it: the spend, and what the agent was. */
@@ -215,11 +291,11 @@ export async function readKindUsage(owner: DatabaseOwner, kind: string): Promise
       run_id: string; unit: string; plugin: string; plugin_version: string; kind: string; field: string; model: string | null;
       input_tokens: string; output_tokens: string; cache_write_tokens: string; cache_read_tokens: string; total_tokens: string;
       cost_amount: string | null; cost_currency: string | null;
-      turns: number; reported: boolean; stopped: 'tokens' | 'cost' | null; updated_at: string;
+      turns: number; reported: boolean; stopped: 'tokens' | 'cost' | null; stopped_scope: 'plugin' | 'run' | null; updated_at: string;
     }>(
       `SELECT run_id, unit, plugin, plugin_version, kind, field, model, input_tokens::text AS input_tokens, output_tokens::text AS output_tokens,
               cache_write_tokens::text AS cache_write_tokens, cache_read_tokens::text AS cache_read_tokens,
-              total_tokens::text AS total_tokens, cost_amount::text AS cost_amount, cost_currency, turns, reported, stopped, updated_at::text AS updated_at
+              total_tokens::text AS total_tokens, cost_amount::text AS cost_amount, cost_currency, turns, reported, stopped, stopped_scope, updated_at::text AS updated_at
        FROM agent_usage WHERE kind = $1 AND run_id = ANY($2::text[])
        ORDER BY run_id, plugin, field, model NULLS FIRST, unit`,
       [kind, runIds],
@@ -231,6 +307,7 @@ export async function readKindUsage(owner: DatabaseOwner, kind: string): Promise
         model: row.model, inputTokens: Number(row.input_tokens), outputTokens: Number(row.output_tokens),
         cachedWriteTokens: Number(row.cache_write_tokens), cachedReadTokens: Number(row.cache_read_tokens), totalTokens: Number(row.total_tokens),
         cost: costOf(row.cost_amount, row.cost_currency), turns: row.turns, reported: row.reported, stopped: row.stopped,
+        stoppedScope: row.stopped_scope,
       }));
       return {
         run: entry.run_id,

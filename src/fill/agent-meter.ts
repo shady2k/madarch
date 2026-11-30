@@ -184,6 +184,8 @@ interface MeterRow {
   turns: number;
   reported: boolean;
   stopped: 'tokens' | 'cost' | null;
+  /** Whose declaration the stopped bound was: the plugin's manifest, or the fill run's settings. */
+  stoppedScope: 'plugin' | 'run' | null;
 }
 
 /** What the meter knows of one ACP session: the last cumulative report of each number. */
@@ -402,6 +404,7 @@ export class AgentMeter {
       turns: row.turns,
       reported: row.reported,
       stopped: row.stopped,
+      stoppedScope: row.stoppedScope,
     }));
   }
 
@@ -506,7 +509,7 @@ export class AgentMeter {
     if (held !== undefined) return held;
     const made: MeterRow = {
       unit: this.#options.unit, kind: this.#turn.kind, field: this.#turn.field, model: this.#turn.model,
-      inputTokens: 0, outputTokens: 0, cachedWriteTokens: 0, cachedReadTokens: 0, totalTokens: 0, cost: new Map(), turns: 0, reported: false, stopped: null,
+      inputTokens: 0, outputTokens: 0, cachedWriteTokens: 0, cachedReadTokens: 0, totalTokens: 0, cost: new Map(), turns: 0, reported: false, stopped: null, stoppedScope: null,
     };
     this.#rows.set(key, made);
     return made;
@@ -530,6 +533,7 @@ export class AgentMeter {
     const shared = budget === undefined ? undefined : budget.spend(increment);
     if (shared !== undefined) {
       row.stopped = shared.bound;
+      row.stoppedScope = 'run';
       this.#stop = this.#stopOf('run', shared, estimated);
       return;
     }
@@ -538,6 +542,7 @@ export class AgentMeter {
     if (bounds === undefined) return;
     if (bounds.tokens !== undefined && spent.tokens > bounds.tokens) {
       row.stopped = 'tokens';
+      row.stoppedScope = 'plugin';
       this.#stop = this.#stopOf('plugin', { bound: 'tokens', spent: spent.tokens, limit: bounds.tokens, currency: null }, estimated);
       return;
     }
@@ -547,6 +552,7 @@ export class AgentMeter {
       const held = spent.cost.find((amount) => amount.currency === limit.currency);
       if (held !== undefined && held.amount > limit.amount) {
         row.stopped = 'cost';
+        row.stoppedScope = 'plugin';
         this.#stop = this.#stopOf('plugin', { bound: 'cost', spent: held.amount, limit: limit.amount, currency: limit.currency });
       }
     }
@@ -647,7 +653,7 @@ export class AgentMeter {
       inputTokens: earlier.inputTokens, outputTokens: earlier.outputTokens, cachedWriteTokens: earlier.cachedWriteTokens,
       cachedReadTokens: earlier.cachedReadTokens, totalTokens: earlier.totalTokens,
       cost: new Map(earlier.cost === null ? [] : [[earlier.cost.currency, earlier.cost.amount]]),
-      turns: earlier.turns, reported: earlier.reported, stopped: earlier.stopped,
+      turns: earlier.turns, reported: earlier.reported, stopped: earlier.stopped, stoppedScope: earlier.stoppedScope,
     };
     this.#rows.set(`${made.kind}\u0000${made.field}\u0000${made.model ?? '\u0001'}`, made);
     this.#lastCostByRow.set(made, new Map(made.cost));

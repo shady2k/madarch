@@ -19,7 +19,7 @@ test('agent natural-key references survive validation and real graph publication
     adapter: { id: 'fixture', command: 'unused' },
     readFile: async () => 'Source',
     evidenceContracts:[{name:'fixture.evidence',evidence:{immutable:true,digestField:'digest',contentField:'content',digestAlgorithm:'sha256'}}],
-    connect: async () => ({ initialize: async () => ({}), close: async () => {}, newSession: async () => ({ sessionId: 'fixture', model: null, models: null, configOptions: [], usage: () => ({ reported: false, turns: 1, reports: 0 }), prompt: async () => ({ text: JSON.stringify(answer), stopReason: 'end_turn', updates: [] }) } as unknown as AcpSession) } as unknown as AcpConnection),
+    connect: async () => ({ initialize: async () => ({}), close: async () => {}, newSession: async () => ({ sessionId: 'fixture', model: null, models: null, configOptions: [], modelState: () => ({ requested: null, confirmed: null, reported: null, effective: null }), usage: () => ({ reported: false, turns: 1, reports: 0 }), prompt: async () => ({ text: JSON.stringify(answer), stopReason: 'end_turn', updates: [] }) } as unknown as AcpSession) } as unknown as AcpConnection),
   }, { files: async () => [{ kind: 'file', key: { path: 'a.md' }, keyEdges:{'code.file-repository':{kind:'repository',key:{name:'repo'}}} }], value: async (kind: string, _key: PluginEntityRef['key'], field: string) => kind === 'fixture.evidence' ? 'Source' : field === 'blob' ? 'blob-a.md' : null }, outputs);
   const owner = await createTestDatabaseOwner({ graphContract: contract });
   try {

@@ -60,7 +60,7 @@ function row(overrides: Partial<AgentUsageRecord> = {}): AgentUsageRecord {
   return {
     run: 'fill-1', unit: 'glossary:doc.term', plugin: 'glossary', pluginVersion: '1.0.0', kind: 'doc.term', field: 'definition',
     model: 'sonnet', inputTokens: 800, outputTokens: 200, cachedWriteTokens: 50, cachedReadTokens: 4_000, totalTokens: 1000, cost: { amount: 0.02, currency: 'USD' },
-    turns: 1, reported: true, stopped: null, ...overrides,
+    turns: 1, reported: true, stopped: null, stoppedScope: null, ...overrides,
   };
 }
 

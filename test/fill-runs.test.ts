@@ -13,7 +13,7 @@ import { createUnit } from './fill-unit-fixture.js';
 import { createRecordOwner, recordGraph } from './assertion-record-fixture.js';
 import { newUid } from '../src/graph/uid.js';
 import { readKindAssertions } from '../src/graph/records.js';
-import { readFillRunDetail } from '../src/knowledge/fill-runs.js';
+import { readFillRunDetail, usageReportOf } from '../src/knowledge/fill-runs.js';
 import { failRequestedFill } from '../src/knowledge/fill-run.js';
 import { appendProgress, readProgress, writeOrchestration, readFillEnd, writeFillEnd } from '../src/graph/fill-orchestration.js';
 import { recordUnitPlanIn } from '../src/graph/fill-orchestration.js';
@@ -226,6 +226,25 @@ test('starting a new request does not expose the previous run id while opening t
     await product.close();
     rmSync(work, { recursive: true, force: true });
   }
+});
+
+test('a run\'s spend is stated from the store\'s rows, with the bound that ended a row and whose declaration it was', () => {
+  const record = {
+    run: 'fill-1', unit: 'glossary:doc.term', plugin: 'glossary', pluginVersion: '1.0.0', kind: 'doc.term', field: 'definition',
+    model: 'sonnet', inputTokens: 800, outputTokens: 200, cachedWriteTokens: 50, cachedReadTokens: 4_000, totalTokens: 1_000,
+    cost: { amount: 0.02, currency: 'USD' }, turns: 2, reported: true, stopped: 'tokens' as const, stoppedScope: 'plugin' as const,
+  };
+  const report = usageReportOf({
+    run: 'fill-1', inputTokens: 800, outputTokens: 200, cachedWriteTokens: 50, cachedReadTokens: 4_000, totalTokens: 1_000,
+    cost: [{ amount: 0.02, currency: 'USD' }], turns: 2, reported: true, rows: [record],
+  });
+  expect(report.lines).toEqual([{
+    kind: 'doc.term', field: 'definition', model: 'sonnet', plugin: 'glossary',
+    inputTokens: 800, outputTokens: 200, cachedWriteTokens: 50, cachedReadTokens: 4_000, totalTokens: 1_000,
+    cost: [{ amount: 0.02, currency: 'USD' }], turns: 2, stopped: { bound: 'tokens', scope: 'plugin' },
+  }]);
+  expect(report.stops).toEqual([{ kind: 'doc.term', field: 'definition', model: 'sonnet', bound: 'tokens', scope: 'plugin' }]);
+  expect([report.inputTokens, report.outputTokens, report.totalTokens, report.turns]).toEqual([800, 200, 1_000, 2]);
 });
 
 test('run selection discovers declared agent producers rather than catalogue capability', () => {

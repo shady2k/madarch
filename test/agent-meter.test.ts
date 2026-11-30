@@ -13,7 +13,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
-import { KIND_USAGE_RUNS, readAgentUsageRows, readKindUsage, recordAgentUsage, type AgentUsageRecord } from '../src/adapters/agent-usage.js';
+import { KIND_USAGE_RUNS, noRunUsage, readAgentUsageRows, readKindUsage, readRunObservedUsage, readRunObservedUsages, recordAgentUsage, type AgentUsageRecord } from '../src/adapters/agent-usage.js';
 import { connectAcpAgent, type AcpConnection, type AcpSession } from '../src/fill/acp.js';
 import { AgentMeter, AgentRunBudget } from '../src/fill/agent-meter.js';
 import { createOneGraphSchema } from '../src/graph/one-graph.js';
@@ -282,7 +282,7 @@ describe('the spend in the store\'s mechanism tables', () => {
     return {
       run: 'fill-1', unit: 'glossary:doc.term', plugin: 'glossary', pluginVersion: '1.0.0', kind: 'doc.term', field: 'definition',
       model: 'sonnet', inputTokens: 800, outputTokens: 200, cachedWriteTokens: 50, cachedReadTokens: 4_000, totalTokens: 1000, cost: { amount: 0.02, currency: 'USD' },
-      turns: 1, reported: true, stopped: null, ...overrides,
+      turns: 1, reported: true, stopped: null, stoppedScope: null, ...overrides,
     };
   }
 
@@ -331,6 +331,51 @@ describe('the spend in the store\'s mechanism tables', () => {
     expect(stamps.rows.filter((entry) => entry.name.startsWith('one-graph'))).toEqual(before.rows);
     const tables = await owner.run(async (tx) => await tx.query<{ table_name: string }>("SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'agent_usage'"));
     expect(tables.rows.length).toBe(1);
+  });
+
+  test('a page of runs is one statement, and each run sums only its own rows', async () => {
+    const counted = await createTestDatabaseOwner();
+    owners.push(counted);
+    await recordAgentUsage(counted, [
+      row({ run: 'fill-a', unit: 'glossary:doc.term', inputTokens: 100, outputTokens: 50, totalTokens: 150, cost: { amount: 0.01, currency: 'USD' } }),
+      row({ run: 'fill-a', unit: 'sections:doc.term', plugin: 'sections', model: null, inputTokens: 200, outputTokens: 100, totalTokens: 300, cost: null }),
+      row({ run: 'fill-b', inputTokens: 7, outputTokens: 3, totalTokens: 10, cost: { amount: 0.5, currency: 'EUR' } }),
+    ]);
+    let statements = 0;
+    const owner = new Proxy(counted, {
+      get(target, property, receiver) {
+        const held = Reflect.get(target, property, receiver) as unknown;
+        if (property === 'transaction' && typeof held === 'function') return (...args: unknown[]) => { statements += 1; return (held as (...call: unknown[]) => unknown).apply(target, args); };
+        return typeof held === 'function' ? (held as (...call: unknown[]) => unknown).bind(target) : held;
+      },
+    }) as DatabaseOwner;
+    // The schema's standing check is one statement of its own, and the page is the second: three runs cost the same two
+    // statements one run costs, where a statement per run would be one round trip per row of a history.
+    statements = 0;
+    await readRunObservedUsages(owner, ['fill-a']);
+    expect(statements).toBe(2);
+    statements = 0;
+    const usages = await readRunObservedUsages(owner, ['fill-b', 'fill-a', 'fill-missing']);
+    expect(statements).toBe(2);
+    expect(usages.get('fill-a')).toMatchObject({
+      run: 'fill-a', inputTokens: 300, outputTokens: 150, cachedWriteTokens: 100, cachedReadTokens: 8_000, totalTokens: 450,
+      cost: [{ amount: 0.01, currency: 'USD' }], turns: 2, reported: true,
+    });
+    expect(usages.get('fill-a')?.rows.map((held) => held.unit)).toEqual(['glossary:doc.term', 'sections:doc.term']);
+    expect(usages.get('fill-b')).toMatchObject({ inputTokens: 7, outputTokens: 3, totalTokens: 10, cost: [{ amount: 0.5, currency: 'EUR' }] });
+    // A run the store holds no row for reported nothing: an absent report is not a zero the agent reported.
+    expect(usages.get('fill-missing')).toEqual(noRunUsage('fill-missing'));
+    expect(usages.get('fill-missing')?.reported).toBe(false);
+    expect(usages.get('fill-missing')?.rows).toEqual([]);
+  });
+
+  test('one run reads the same rows the page does, and the bound that ended a row keeps whose declaration it was', async () => {
+    const owner = await createTestDatabaseOwner();
+    owners.push(owner);
+    await recordAgentUsage(owner, [row({ stopped: 'tokens', stoppedScope: 'run' }), row({ field: 'name', stopped: 'cost', stoppedScope: 'plugin' })]);
+    const usage = await readRunObservedUsage(owner, 'fill-1');
+    expect(usage.rows.map((held) => [held.field, held.stopped, held.stoppedScope])).toEqual([['definition', 'tokens', 'run'], ['name', 'cost', 'plugin']]);
+    expect(await readRunObservedUsage(owner, 'fill-none')).toEqual(noRunUsage('fill-none'));
   });
 
   test('the meter writes its rows through the save callback, one row per field and model', async () => {

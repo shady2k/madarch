@@ -53,7 +53,7 @@ import type { KnowledgeFillResult, KnowledgeFillRun } from './fill-run.js';
 import { enqueueFillRun, FILL_RUN_QUEUE, openFillRunQueue, openRunOwnership } from '../fill/run-jobs.js';
 import { declareFileTextQueue, readFileTextByBlob } from './file-texts.js';
 import { startKnowledgeFill } from './fill-run.js';
-import { readFillRunDetail } from './fill-runs.js';
+import { readFillRunDetail, usageReportOf } from './fill-runs.js';
 import { FINAL_RUN_STATES, runPhaseOf, type RunState } from '../fill/fsm.js';
 import { askRunControl, askRunStop, readFillEnd, readProgress, readRunConfiguration, readRunPublicationCount, writeCancelledEndIfUnfinished, writeFillEndIfAbsent } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
@@ -66,7 +66,7 @@ import { graphMarkdownEntities, pageOpinionKinds } from './markdown.js';
 import type { AgentOffer, ChangeNotice, ChangedPage, FillErrorView, FillRunView, FillState, RepositoryCounts, WikiStatus, WriterState, WriterBounds } from './model.js';
 import { kindOfUnit } from './unit-kind.js';
 import { readFillProgressOf } from '../obs/progress.js';
-import { agentUsageOf, readTraceRunSummary, TraceSpanReader, type TraceRunSummaryValue } from '../obs/trace-report.js';
+import { readTraceRunSummary, TraceSpanReader, type TraceRunSummaryValue } from '../obs/trace-report.js';
 import { withSpan } from '../obs/trace.js';
 import { assertPluginTurnsEnabled, fillStageConfigurationFrom } from '../product/manifest/fill-config.js';
 import { firstFillStagesOfFiles, engineFirstFillStages, WORKFLOWS_FILE } from '../product/manifest/workflows.js';
@@ -108,7 +108,7 @@ import { problemFingerprint, problemTaskLanguage, problemTaskRecord, problemTask
 import type { Author } from '../loop/entities.js';
 import type { ProblemLink } from '../problems/types.js';
 import { entityPageAddress } from './addresses.js';
-import { readKindUsage, type KindUsageView } from '../adapters/agent-usage.js';
+import { noRunUsage, readKindUsage, readRunObservedUsage, readRunObservedUsages, type KindUsageView } from '../adapters/agent-usage.js';
 import { personBinding, personOperationBinding, agentBinding } from '../graph/system-installation.js';
 import { authoredEntity } from '../graph/authored.js';
 import type { GraphContract } from '../graph/contract.js';
@@ -2801,7 +2801,7 @@ export class KnowledgeProduct {
    * page, and the one live index this process holds beside a running fill stays that run's. A caller that has read the
    * run's record, or the store's named run, hands both in: the projection then reads no run's record a second time.
    */
-  private async runViewOf(runId?: string, current?: KnowledgeProduct['fillStateMemo'], options: { readonly traces?: boolean; readonly record?: RunRecord | null; readonly storeRun?: RunRecord | null } = {}): Promise<FillRunView | null> {
+  private async runViewOf(runId?: string, current?: KnowledgeProduct['fillStateMemo'], options: { readonly traces?: boolean; readonly record?: RunRecord | null; readonly storeRun?: RunRecord | null; readonly usage?: import('../obs/trace-report.js').AgentUsageReport } = {}): Promise<FillRunView | null> {
     if (!existsSync(storeDatabasePath(this.storeFolder()))) return null;
     const product = this.product();
     if ('message' in product) throw new WikiReadError(product.message);
@@ -2837,7 +2837,11 @@ export class KnowledgeProduct {
         step: step.step, wallMs: step.wallMs, peakRssBytes: step.peakRssBytes, startRssBytes: step.startRssBytes,
         slowest: step.slowest,
       })) ?? [],
-      agentUsage: run?.report.agentUsage ?? agentUsageOf([]),
+      // A listing's spend is the store's answer (madarch-stm0.15): the page of runs hands in what it read in one
+      // statement, so a history costs no trace file and no statement per run. The run's own page keeps its trace, which
+      // states a turn's live estimate before that turn has answered — the row is written when the turn ends. A run whose
+      // trace is gone answers its spend from the store, which is where the meter wrote it.
+      agentUsage: options.usage ?? run?.report.agentUsage ?? usageReportOf(await readRunObservedUsage(owner, record.runId)),
     };
   }
 
@@ -2857,10 +2861,14 @@ export class KnowledgeProduct {
     // the index `/api/status` beside it reads, never a second full one (ALX-2160).
     const storeRun = named ? await this.storeRunOf(owner, product.name) : null;
     const runs = [];
+    const listed = records.filter((record) => record !== null && record.product === product.name);
+    // The page's spend is one statement for every run it lists (madarch-stm0.15): a statement per run would be one round
+    // trip for each row of the history, and the trace answers no spend at all any more.
+    const usages = await readRunObservedUsages(owner, listed.map((record) => record!.runId));
     // One run after another: a listing fires no burst of projections over a whole history at once, and each run's own
     // record — read once here — answers both projections.
-    for (const run of records.filter((record) => record !== null && record.product === product.name)) {
-      const summary = (await this.runViewOf(run!.runId, undefined, { traces: named, record: run, storeRun }))!;
+    for (const run of listed) {
+      const summary = (await this.runViewOf(run!.runId, undefined, { traces: named, record: run, storeRun, ...(named ? {} : { usage: usageReportOf(usages.get(run!.runId) ?? noRunUsage(run!.runId)) }) }))!;
       const detail = (await readFillRunDetail(owner, run!.runId, { now: (this.options.now?.() ?? new Date()).getTime(), summary, detail: named, record: run, product: this.options.productFolder }))!;
       const exchanges = named ? readRunAgentExchanges(join(this.storeFolder(), 'traces'), run!.runId).units : [];
       runs.push({ ...detail, agentExchanges: exchanges });

@@ -25,6 +25,7 @@ const SCHEMA = [
     turns integer NOT NULL CHECK (turns >= 0),
     reported boolean NOT NULL,
     stopped text CHECK (stopped IS NULL OR stopped IN ('tokens', 'cost')),
+    stopped_scope text CHECK (stopped_scope IS NULL OR stopped_scope IN ('plugin', 'run')),
     updated_at timestamptz NOT NULL DEFAULT now(),
     CHECK ((cost_amount IS NULL) = (cost_currency IS NULL)),
     CHECK (cost_currency IS NULL OR cost_currency <> '')
@@ -38,6 +39,14 @@ const SCHEMA = [
   // columns are added in place, so the store's own spend stays and the next write states them.
   `ALTER TABLE agent_usage ADD COLUMN IF NOT EXISTS cache_write_tokens bigint NOT NULL DEFAULT 0`,
   `ALTER TABLE agent_usage ADD COLUMN IF NOT EXISTS cache_read_tokens bigint NOT NULL DEFAULT 0`,
+  // A row written before the bound's scope was kept says which bound ended it and not whose declaration it was: the
+  // column is added in place, and the row answers null until a later write states the scope (madarch-stm0.15).
+  `ALTER TABLE agent_usage ADD COLUMN IF NOT EXISTS stopped_scope text`,
+  `DO $scope$ BEGIN
+     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'agent_usage_stopped_scope') THEN
+       ALTER TABLE agent_usage ADD CONSTRAINT agent_usage_stopped_scope CHECK (stopped_scope IS NULL OR stopped_scope IN ('plugin', 'run'));
+     END IF;
+   END $scope$`,
 ];
 
 /** Makes this module's table in a store that has none; a second call runs no DDL (`schema-stamp.ts`). */

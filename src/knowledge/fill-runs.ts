@@ -4,6 +4,7 @@ import { readProgress, readRunEntityCounts, readRunPlans, readRunPublicationCoun
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
 import type { ProducerRunOutcome } from '../fill/producer-outcomes.js';
 import type { AgentUsageReport } from '../obs/trace-report.js';
+import type { RunObservedUsage } from '../adapters/agent-usage.js';
 import type { FillRunView } from './model.js';
 import { SKIPPED_UNIT_PHASE, type UnitState, isFinalRunPhase, isFinalUnitPhase, runPhaseOf, unitPhaseOf } from '../fill/fsm.js';
 import { engineDisplay } from '../server/engine-location.js';
@@ -28,6 +29,30 @@ export interface FillRunDetailOptions {
    * the record it already holds, so a run's selection is read once and never a second time (ALX-2160).
    */
   readonly record?: RunRecord | null;
+}
+
+/**
+ * A run's spend as its page states it, from the rows the store holds (madarch-stm0.15): the trace is no longer the source
+ * of a run's spend, so a page and a listing answer one figure — the one the meter wrote and the run's cap counted.
+ */
+export function usageReportOf(usage: RunObservedUsage): AgentUsageReport {
+  const lines = usage.rows.map((row) => ({
+    kind: row.kind, field: row.field, model: row.model ?? '', plugin: row.plugin,
+    inputTokens: row.inputTokens, outputTokens: row.outputTokens,
+    cachedWriteTokens: row.cachedWriteTokens, cachedReadTokens: row.cachedReadTokens, totalTokens: row.totalTokens,
+    cost: row.cost === null ? [] : [row.cost],
+    turns: row.turns,
+    stopped: row.stopped === null || row.stoppedScope === null ? null : { bound: row.stopped, scope: row.stoppedScope },
+  }));
+  const stops = usage.rows.flatMap((row) => row.stopped === null || row.stoppedScope === null
+    ? []
+    : [{ kind: row.kind, field: row.field, model: row.model ?? '', bound: row.stopped, scope: row.stoppedScope }]);
+  return {
+    lines,
+    inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
+    cachedWriteTokens: usage.cachedWriteTokens, cachedReadTokens: usage.cachedReadTokens, totalTokens: usage.totalTokens,
+    cost: usage.cost, turns: usage.turns, stops,
+  };
 }
 
 export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId: string, options: FillRunDetailOptions) {

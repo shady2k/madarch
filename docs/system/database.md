@@ -113,7 +113,11 @@ never in the graph's: the graph's revision does not move for it, and the kind's 
 
 | Table | Rows here | What it holds |
 |---|---:|---|
-| `agent_usage` | 0 | one plugin run's spend in one kind, field and model: tokens in, out and total, the cost and its currency, the turns, `reported`, and the bound it stopped at (`tokens` or `cost`), with the run and its time |
+| `agent_usage` | 0 | one plugin run's spend in one kind, field and model: tokens in, out and total, the cost and its currency, the turns, `reported`, and the bound it stopped at (`tokens` or `cost`) with whose declaration that bound was (`stopped_scope`), with the run and its time |
+
+The run's own spend is read from these rows (`readRunObservedUsage`), and a page of runs is one statement for the whole
+page (`readRunObservedUsages`), so a listing names each run's spend without reading a trace and without a statement per
+run. The run's own page keeps its trace beside it, which states a turn's live estimate before that turn has answered.
 
 ## The job queue (`pgboss`)
 
