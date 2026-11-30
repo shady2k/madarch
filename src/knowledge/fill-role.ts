@@ -372,9 +372,11 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
     return true;
   };
   const savedEnd = await readFillEnd(held.owner, data.runId);
-  // A terminal end that is not paused is already the answer, even if a stop arrived too late to take effect.
+  // A terminal end that is not paused is already the answer, even if a stop arrived too late to take effect. A paused end
+  // is the answer of a run that is done for now, and the job that carries it on — a resume — is the one attempt that
+  // replaces it (owner's decision, 2026-11-30).
   if ((savedEnd === null || savedEnd.state === 'paused') && await settleStopped()) return;
-  if (savedEnd !== null) {
+  if (savedEnd !== null && !(savedEnd.state === 'paused' && data.resume !== undefined)) {
     if (await settleFillRun(held.queue, job, { ok: true }) === 'lapsed') lapsed();
     return;
   }
@@ -419,6 +421,9 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
       ...(data.language === undefined ? {} : { language: data.language }),
       // The entities the press asked for (madarch-stm0.6): the catalogue's selection, its dependencies added, in order.
       ...(data.targets === undefined ? {} : { targets: data.targets }),
+      // A paused run this job continues (owner's decision, 2026-11-30): the same run, the budget the person added, and the
+      // scope it did not finish planned again.
+      ...(data.resume === undefined ? {} : { resume: data.resume }),
     });
     state.running = run;
     // A person's pause or stop is written to the store by the api role and taken here, on the run's own state machine.

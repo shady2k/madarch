@@ -14,7 +14,16 @@ export interface FillRun {
   id: string;
   /** The one fill this run belongs to: a blocked run resumes under a new id but the same chain, and a completed fill ends its chain. */
   fillChainId?: string;
-  productSnapshot: { repository: string; defaultBranch: string; commit: string; registryHash: string; targets?: { readonly kinds: readonly string[]; readonly vertex?: string; readonly requested?: readonly string[]; readonly pluginsOnly?: boolean } };
+  productSnapshot: {
+    repository: string; defaultBranch: string; commit: string; registryHash: string;
+    targets?: { readonly kinds: readonly string[]; readonly vertex?: string; readonly requested?: readonly string[]; readonly pluginsOnly?: boolean };
+    /**
+     * The press this run was asked with (review ALX-2214): a resume continues the same scope, agent, model, reasoning,
+     * language and explicit cap, so none of them is read again from the product's current settings. Recorded with the
+     * run's configuration and read back when a person continues a paused run.
+     */
+    press?: { readonly agent?: string | null; readonly model?: string; readonly reasoning?: string; readonly language?: string; readonly tokenCap?: number };
+  };
   agentBranch: string;
   status: FillRunStatus;
   controlOpen?: boolean;

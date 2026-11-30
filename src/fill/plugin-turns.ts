@@ -50,6 +50,8 @@ import { startAgentGraphMcp } from './agent-graph.js';
 import { SubmissionRefused, createAgentSubmission } from './agent-submit.js';
 import { agentSourceReads } from '../plugin/agent-source.js';
 import { UnitBoundStop } from './unit-bound.js';
+import { TurnBreaker, breakerLimitsOf } from './turn-breaker.js';
+import type { RunBudgetPause } from './run-budget-pause.js';
 import type { PluginContractDeclaration } from '../plugin/protocol.js';
 import type { OperationPrecondition } from '../graph/operation-host.js';
 
@@ -119,6 +121,11 @@ export interface PluginTurnWiring {
    * meters share and where a unit's spend is written. A unit whose plugin has an agent part hands each of its ACP
    * session updates to the meter; a unit without one metered nothing and writes nothing.
    */
+  /**
+   * The run's optional soft pause (owner's decision, 2026-11-30): once the run's observed spend reaches four fifths of
+   * its threshold the agent reads the notice with its next tool answer, and at the threshold the run asks to pause.
+   */
+  readonly pause?: RunBudgetPause;
   readonly agentUsage?: {
     readonly run: string;
     /** The counter the whole fill run is held to, when the catalogue's cap declares one. */
@@ -448,21 +455,50 @@ export function trackedPluginAnswerer(graph: { query(text: string): Promise<read
   };
 }
 
+/**
+ * The hard loop breaker of one plugin turn (owner's decision, 2026-11-30): its bounds come from the unit's own plan —
+ * the output kinds it fills, the relations it may state and the fields of its named outputs — so an agent that reads
+ * without ever committing a batch, or repeats one refusal at unchanged inputs, is cut whatever the run's budget says.
+ * It is created for every attempt of an agent unit and no other: a deterministic turn makes no tool call to guard.
+ */
+function pluginUnitBreaker(unit: PluginTurnUnit, outputs: { readonly vertices: readonly { readonly fields: readonly unknown[] }[]; readonly edges: readonly unknown[] }, inputs: number): TurnBreaker | undefined {
+  if (unit.plugin.contract?.agent === undefined) return undefined;
+  const fields = outputs.vertices.reduce((sum, vertex) => sum + vertex.fields.length, 0);
+  return new TurnBreaker(breakerLimitsOf({ kinds: Math.max(1, outputs.vertices.length), relations: outputs.edges.length, fields, inputs }));
+}
+
 /** A metered attempt adopts earlier spend for bounds and publishes only its own turns. */
 async function pluginUnitMeter(wiring: PluginTurnWiring, unit: PluginTurnUnit): Promise<AgentMeter | undefined> {
   const usage = wiring.agentUsage;
   if (usage === undefined || wiring.agent === undefined || unit.plugin.contract?.agent === undefined) return undefined;
   const attempt = usage.operationAttempt;
-  if (usage.write === undefined || attempt === undefined) {
+  const write = usage.write;
+  if (write === undefined || attempt === undefined) {
     throw new Error(`${wiring.manifest.file}:1: usage publication authority unavailable for ${usage.run}/${unit.id} (${import.meta.path}:454)`);
   }
   const adopted = await readAgentUsageRows(wiring.owner, usage.run, unit.id);
+  // The run's own soft pause hears every increment this meter charges, so the bound cuts a long turn while it runs and not
+  // only after it answered (review ALX-2214). The check costs a threshold read, so it is made at most once a second; the
+  // turn's own end checks once more.
+  let checkedAt = 0;
+  const pause = wiring.pause;
+  const onSpend = pause === undefined ? undefined : (tokens: number, reported: boolean): void => {
+    pause.charge(tokens, reported);
+    const at = Date.now();
+    if (at - checkedAt < 1_000) return;
+    checkedAt = at;
+    void pause.checkpoint().catch(() => undefined);
+  };
   return new AgentMeter({
     run: usage.run, unit: unit.id, plugin: unit.plugin.id, pluginVersion: unit.lock.version, kind: unit.kind.name,
     ...attempt, adopted,
     ...(unit.plugin.bounds === undefined ? {} : { bounds: unit.plugin.bounds }),
     ...(usage.budget === undefined ? {} : { budget: usage.budget }),
-    save: usage.write,
+    save: pause === undefined ? write : async (rows) => {
+      await write(rows);
+      await pause.checkpoint();
+    },
+    ...(onSpend === undefined ? {} : { onSpend }),
   });
 }
 
@@ -636,6 +672,8 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     // Both ends must exist at publication: the later producer turn owns the edge, or the sole agent end does.
     edges: (unit.plugin.contract?.edges ?? []).filter((edge) => unitEdges.has(edge.kind)).map((edge) => ({ ...edge, from: typeof edge.from === 'string' ? edge.from : [...edge.from], to: typeof edge.to === 'string' ? edge.to : [...edge.to], fields: edge.fields.map((field) => ({ ...field })) })),
   };
+  // The turn's hard breaker stands before its tool boundary: the graph server and the bridge both count through it.
+  const breaker = pluginUnitBreaker(unit, outputs, reads.length);
   const workRoot = withSpanSync('plugin.workspace', {}, () => mkdtempSync(join(tmpdir(), 'madarch-plugin-turn-')));
   const repositoryInputs = await (async () => {
     try {
@@ -647,6 +685,14 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       throw error;
     }
   })();
+  /**
+   * The turn the breaker cuts the moment it trips: the graph server answers the agent's tool call, so the stop is known
+   * here before the adapter streams another event — waiting for that event or the turn's own timeout would leave the
+   * agent running under a bound it already crossed (review ALX-2214). The session is opened after this wiring, so the
+   * cancel is taken from a holder the open fills in.
+   */
+  let cutTurn: (() => void) | undefined;
+  const onTrip = (): void => { host.cutAgentTurn(); cutTurn?.(); };
   // The agent's session is given madarch's own graph server (owner's decision, 2026-11-15): the agent reads what it
   // needs of the same graph the fill writes, and the task names only the kind it fills.
   // A file's text reaches the agent through the same pinned blobs the page reads (decision 0037, ALX-2178 section 1):
@@ -710,14 +756,15 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   };
   // The agent's one way of stating facts and how its unit ended (ALX-2178, PR 1, sections 3 and 4): every batch is
   // validated by the same interpreter every write goes through and committed by the one writer under this unit's run and
-  // lease, so the answer the agent reads is written only after the graph holds what it names. The S2 seams (`onFactBatchCommitted`
-  // and `isToolAuthorityRevoked`) are left out here: the loop breaker wires them in one line when PR 1 is assembled.
+  // lease, so the answer the agent reads is written only after the graph holds what it names.
   const submission = wiring.agent === undefined || unit.plugin.contract?.agent === undefined
     ? undefined
     : createAgentSubmission({
         unitId: id,
         outputs,
         evidenceContracts: wiring.contract.vertex,
+        onFactBatchCommitted: () => breaker?.recordProgressCheckpoint(),
+        isToolAuthorityRevoked: () => breaker?.stop() !== undefined,
         readValue: async (kind, key, field, keyEdges) => await pluginGraphValue(wiring.owner, wiring.contract, kind, key, field, keyEdges),
         commit: async (operation) => {
           // The unit's own interpreter refuses a batch in words the agent can act on: that refusal is the tool's own
@@ -733,6 +780,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           const receipt = `submit-${createHash('sha256').update(canonicalJson(operation)).digest('hex')}`;
           let wrote = false;
           const answer = await execute<{ written?: number }>(id, receipt, operation, async (tx) => {
+            if (breaker?.stop() !== undefined) throw new SubmissionRefused('this unit’s authority was revoked before the batch could be admitted');
             const written = await applyFacts(tx, checked, operation);
             wrote = true;
             return { written };
@@ -747,8 +795,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const agentGraph = submission === undefined || wiring.agent === undefined
     ? undefined
     : startAgentGraphMcp({ owner: wiring.owner, manifest: wiring.manifest, contract: wiring.contract, folder: wiring.productFolder, ...(agentReads === undefined ? {} : { reads: agentReads }) }, {
-        notice: () => meter?.wrapNotice(),
+        notice: () => [meter?.wrapNotice(), wiring.pause?.takeNotice()].filter((one) => one !== undefined).join('\n\n') || undefined,
         submit: async (input) => await submission.submit(input),
+        ...(breaker === undefined ? {} : { breaker, onTrip }),
       });
   const attempt = wiring.agentUsage?.operationAttempt;
   const exchange = wiring.traces === undefined || runId === undefined || attempt === undefined
@@ -762,6 +811,8 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       ...(submission === undefined ? {} : { readSubmission: () => submission.read() }),
       ...(meter === undefined ? {} : { meter }),
       ...(exchange === undefined ? {} : { exchange }),
+      ...(breaker === undefined ? {} : { breaker }),
+      ...(wiring.pause === undefined ? {} : { notice: () => wiring.pause?.takeNotice() }),
       onSession: (report: PluginAgentReport) => { agentReport = report; wiring.agent?.onSession?.(report); },
     } }),
     pluginFolder,
@@ -776,8 +827,19 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         const checked = checkOperation(unitId, contractVersion, operation);
         const execute = wiring.executeOperation;
         if (execute === undefined) throw new Error(`${location}: immediate operation authority is unavailable`);
-        const written = await execute(id, key, operation, async (tx) => await applyFacts(tx, checked, operation), preconditions);
+        // Whether the graph wrote a NEW batch: an identical resubmit answers the standing receipt without running the
+        // callback, and a duplicate receipt is no progress — moving the checkpoint on it would let a turn that only
+        // repeats itself look like one that committed (review ALX-2214).
+        let committed = false;
+        const written = await execute(id, key, operation, async (tx) => {
+          const answer = await applyFacts(tx, checked, operation);
+          committed = true;
+          return answer;
+        }, preconditions);
         countWrites(checked);
+        // The commit is the one thing that moves the breaker's checkpoint: the calls that produced it were answered by
+        // facts the graph now holds, and the turn's next stretch starts its idle and refusal series again.
+        if (committed) breaker?.recordProgressCheckpoint();
         return written;
       },
       // The FINAL reconciliation (decision 0027, the stage barrier): the atomic groups the SDK's last pass decided, each
@@ -828,6 +890,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         // committed an all-deferred batch and died before completing could never publish what the graph already holds
         // (ALX-2113). A group the standing answer applied is no deferred reference, and nothing enters the set twice.
         for (const checked of applied) countWrites(checked);
+        if (applied.length > 0) breaker?.recordProgressCheckpoint();
         for (const group of result.groups) if (group.status === 'deferred') deferredAnswers.add(`${key}\u0000${group.key}`);
         return result as { groups: readonly ({ key: string; status: 'applied'; written: number } | { key: string; status: 'deferred'; blockers: readonly import('../graph/write.js').RetirementBlocker[] })[] };
       },
@@ -841,12 +904,20 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     ...(wiring.unconfined === true ? { unconfined: true } : {}),
     ...(requests === undefined ? {} : { requests }),
   });
+  // The run's spend bound cuts this turn from outside the call path (owner's decision, 2026-11-30): the breaker loses its
+  // tool authority at once, so no tool call of this turn runs again, and the ACP turn in flight is cancelled with the
+  // session's own bounded close. Only then does the pause become the run's visible state.
+  const unbindPauseCut = wiring.pause?.bindCut((message: string): void => {
+    breaker?.cut('budget-pause', message);
+    host.cutAgentTurn();
+  });
   /** Whether the unit's own publication carries its requests: a unit that failed publishes nothing (see below). */
   /** What the unit's answer held, kept past the try so a bound that crossed after it still keeps the result. */
   let producedCount = 0;
   let pluginStderr: string | undefined;
   try {
     const session = await host.open();
+    cutTurn = (): void => { void session.cancel(); };
     const cancel = (): void => { void session.cancel(); };
     signal?.addEventListener('abort', cancel, { once: true });
     if (signal?.aborted === true) cancel();
@@ -879,8 +950,17 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         return;
       }
       const outcome = await session.runUnit(request);
+      // A bound the host recorded while this turn ran — the run's spend pause, the breaker's stop, an answer the engine
+      // cannot take — is the unit's own reason, and the plugin's cause carries no typed value (review ALX-2214): it is
+      // taken here, before the answer is read, so such a turn ends `unit-cancelled` and spends no retry.
+      const boundStop = host.takeUnitStop(id);
+      if (boundStop !== undefined) throw boundStop;
       access.assertAllowed();
       if (outcome.state !== 'extracted') {
+        // The breaker's stop is the turn's own reason and it crosses the plugin protocol flattened, so it is recovered
+        // here first: a turn it cut is not retried, whatever the plugin answered with.
+        const cut = breaker?.stop();
+        if (cut !== undefined) throw new UnitBoundStop(cut.bound === 'budget-pause' ? 'pause' : 'loop', cut.message);
         // The agent part's own bound is a value on the meter, and a typed error cannot cross the plugin protocol: a unit
         // that failed while its run's tokens are spent ends with that reason, and is not retried (owner's decision,
         // 2026-11-15).
@@ -983,6 +1063,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       }
     }
     await agentGraph?.close();
+    unbindPauseCut?.();
     withSpanSync('plugin.cleanup', { 'madarch.plugin.id': unit.plugin.id }, () => rmSync(workRoot, { recursive: true, force: true }));
   }
 }

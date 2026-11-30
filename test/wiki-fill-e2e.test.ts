@@ -305,12 +305,14 @@ run('the fill flow on a product filled with disk and git', () => {
         await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
         const radio = await usable.$('[role="radio"]');
         await radio?.click();
-        await page.waitForSelector('[data-testid="prepare-cap"]', { timeout: 60_000 });
-        expect(await textOf(page)).toContain('Лимит считает токены');
+        // The preparation page states the product's own pause instead of a per-run cap (owner's decision, 2026-11-30):
+        // either the pause is off or it names the spend the fill will pause after.
+        await page.waitForSelector('[data-testid="prepare-pause-note"]', { timeout: 60_000 });
+        expect(await textOf(page)).toContain('паузу');
         await page.evaluate(() => { document.querySelector('[data-testid="prepare-who"]')?.scrollIntoView({ block: 'center' }); });
         await shotAt('prepare-agent', 1440, 900);
         await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
-        await page.evaluate(() => { document.querySelector('[data-testid="prepare-cap"]')?.scrollIntoView({ block: 'center' }); });
+        await page.evaluate(() => { document.querySelector('[data-testid="prepare-pause-note"]')?.scrollIntoView({ block: 'center' }); });
         await new Promise((resolve) => setTimeout(resolve, 250));
         await page.screenshot({ path: join(SHOTS, 'prepare-agent-390.png') });
       }

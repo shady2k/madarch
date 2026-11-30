@@ -552,6 +552,10 @@ const runTransitions: MachineSpec<RunState, RunEvent, RunContext>['transitions']
   runTransition('planning', 'fail', 'failed', { label: 'budget-exhausted', guards: ['cause-budget-exhausted'], actions: ['record-failure', 'emit-progress'] }),
   runTransition('running', 'complete', 'succeeded', { guards: ['planning-closed', 'nothing-runnable-in-flight-or-waiting', 'required-coverage-met'], actions: ['record-completion', 'emit-progress'] }),
   runTransition('running', 'complete-partial', 'completed_partial', { guards: ['planning-closed', 'nothing-runnable-in-flight-or-waiting', 'required-coverage-unmet'], actions: ['record-partial-completion', 'emit-progress'] }),
+  // A paused run ended by a person with what it has published (owner's decision, 2026-11-30): the same run, the same
+  // facts, and no scope it did not cover — the rest of its plan is reported as uncovered instead of being swept by an
+  // absence check nothing confirmed.
+  runTransition('paused', 'complete-partial', 'completed_partial', { actions: ['record-partial-completion', 'emit-progress'] }),
   runTransition('running', 'block', 'blocked', { guards: ['starvation-path-named'], actions: ['record-starvation', 'emit-progress'] }),
   runTransition('running', 'fail', 'failed', { label: 'budget-exhausted', guards: ['cause-budget-exhausted'], actions: ['record-failure', 'emit-progress'] }),
   // A run whose process died is ended by the next start, never left standing `running` with no one to
@@ -615,6 +619,7 @@ const RUN_PHASE_TRANSITIONS: readonly { readonly from: RunPhase; readonly event:
   { from: 'queued', event: 'fail', to: 'failed', reason: 'initialization failed before any work ran' },
   { from: 'queued', event: 'stop', to: 'stopped', reason: 'a person stopped the run before it began' },
   { from: 'paused', event: 'fail', to: 'failed', reason: 'a paused run could not continue' },
+  { from: 'paused', event: 'partial', to: 'partial', reason: 'a person ended the paused run with what it had published' },
   { from: 'paused', event: 'stop', to: 'stopped', reason: 'a person stopped the paused run' },
 ];
 

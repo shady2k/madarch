@@ -22,7 +22,7 @@ import { planManifestFill } from '../plugin/fill-declarations.js';
 import type { PluginAgentOptions } from '../plugin/agent.js';
 import type { FillProduct, ProductFillWiring } from '../fill/orchestrator-host.js';
 import type { UnitRef } from '../fill/orchestrator.js';
-import {readConfirmedRoots,readOpenDeferred,readSplitParents} from '../graph/fill-orchestration.js';
+import {readConfirmedRoots,readOpenDeferred,readRunPauseSetting,readSplitParents} from '../graph/fill-orchestration.js';
 import type { RunSnapshot } from '../graph/fill-orchestration.js';
 import type { StageRegistry } from '../fill/registry.js';
 import { createGitSnapshotSource, type RepositoryPin, type SnapshotSource } from '../plugin/repository-snapshot.js';
@@ -31,6 +31,8 @@ import { sameFolder } from './git.js';
 import { hashFillInput } from './fill-runtime.js';
 import { answerPluginGraphQuery, pluginGraphAnswerer,pluginTurnAuthority,FINALIZE_RETIREMENTS_UNIT,finalizeRetirementsScheduling } from '../fill/plugin-turns.js';
 import type { OuterTransaction } from '../history-types.js';
+import { readRunObservedUsage } from '../adapters/agent-usage.js';
+import { RunBudgetPause } from '../fill/run-budget-pause.js';
 import type { AgentRunBudget } from '../fill/agent-meter.js';
 import type { ProductIdentity } from './manifest.js';
 import { fillFolderIdentity, productRepositoryId } from './identity.js';
@@ -87,8 +89,25 @@ export interface StagesFillOptions {
    * (madarch-64o5.88). Left out, the agent still runs and madarch keeps no exchange of its own.
    */
   readonly store?: string;
-  /** The person's token cap for this run; a plan that runs an agent unit needs one, and the engine sets none itself. */
+  /** The explicit hard token bound a smoke run takes; a normal fill takes none (owner's decision, 2026-11-30). */
   readonly tokenCap?: number;
+  /**
+   * The optional soft pause of this run (owner's decision, 2026-11-30): the spend after which the run pauses and keeps
+   * what it committed. Read from the run's own record by the caller that started it, so a resumed run keeps its bound.
+   */
+  readonly pauseAfterTokens?: number;
+  /**
+   * Whether this process continues a paused run (owner's decision, 2026-11-30): a resumed run's bound is written by the
+   * resume itself, after this wiring is built, so the gate stands from the start and reads the record's threshold at each
+   * checkpoint. Without it a run paused by hand at a bound of its own, then given a budget, would never pause again
+   * until its process restarted (review ALX-2214).
+   */
+  readonly resume?: boolean;
+  /**
+   * What the press asked this run for (review ALX-2214): its agent, model, reasoning, language and explicit cap, recorded
+   * with the run's configuration so a resume continues the same run rather than today's settings.
+   */
+  readonly press?: { readonly agent?: string | null; readonly model?: string; readonly reasoning?: string; readonly language?: string; readonly tokenCap?: number };
   /** This machine and its person chose to run plugins without isolation. */
   readonly unconfined?: boolean;
 }
@@ -183,11 +202,8 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
   });
   if (kindsRead.present) {
     const plan = planManifestFill(kindsRead.manifest, folder, options.targets?.kinds, options.pluginAgent !== undefined, options.targets?.requested, options.targets?.pluginsOnly === true);
-    // A plan that runs an agent unit runs under a cap the person chose: the engine sets no cap of its own. A plugins-only
-    // press plans no agent unit, so it needs no cap.
-    if (options.pluginAgent !== undefined && plan.requiresAgent && options.tokenCap === undefined) {
-      throw new Error(`${folder}/madarch/catalog.yaml:1: this fill runs an agent, and a token cap is required: pass --token-cap <n>, a positive whole number of tokens`);
-    }
+    // An agent fill needs no cap (owner's decision, 2026-11-30): the run works until it has an answer, and the one
+    // hard bound it can be pressed with is the CLI's explicit smoke `--token-cap`.
     assertPluginTurnsEnabled(plan.order, files.has(WORKFLOWS_FILE) ? firstFillStagesOfFiles(files, folder) : engineFirstFillStages(), fillStageConfigurationFrom(files, folder));
   }
   const locks = new Map(lockRead.ok ? lockRead.entries.map((entry) => [entry.id, entry] as const) : []);
@@ -203,11 +219,29 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
       ])),
     }, async () => undefined);
   }
+  const contract = withAssertionContract(withManifestContract(kindsRead.present ? graphContractOf(kindsRead.manifest) : EMPTY_CONTRACT));
+  // The optional soft pause (owner's decision, 2026-11-30): the run's own store is where the spend it decides on lives,
+  // so a restarted run reads the same figure, and a run that sets no threshold takes no pause at all. The pause writes
+  // the run's control and its own record, which are graph writes, so it stands over the store's declared contract.
+  const pauseDatabase = { transaction: options.database.transaction.bind(options.database), graphContract: contract };
+  // The gate stands whenever this run could take a pause: a press that named a bound, or a resume that may add one to a run
+  // paused by hand. A run that never had a threshold and is not resumed takes none (review ALX-2214).
+  const pause = options.runId === undefined || (options.pauseAfterTokens === undefined && options.resume !== true) ? undefined : new RunBudgetPause({
+    run: options.runId,
+    ...(options.pauseAfterTokens === undefined ? {} : { afterTokens: options.pauseAfterTokens }),
+    // The run's own record is where a resume raises the bound: this gate is built before the resume lands, so it reads the
+    // threshold again at every checkpoint instead of holding the one the press was made with.
+    afterTokensOf: async () => (await readRunPauseSetting(pauseDatabase, options.runId!)).afterTokens,
+    owner: pauseDatabase,
+    observe: async () => await readRunObservedUsage(options.database, options.runId!),
+  });
+  // The one full read of the run's spend this process makes (review ALX-2214, item 11): every later turn's spend is a
+  // delta the meters hand to the gate, so no checkpoint sums the run's rows again.
+  if (pause !== undefined) await pause.initialize();
   const agentUsage = options.runId === undefined ? undefined : {
     run: options.runId,
     ...(budget === undefined ? {} : { budget }),
   };
-  const contract = withAssertionContract(withManifestContract(kindsRead.present ? graphContractOf(kindsRead.manifest) : EMPTY_CONTRACT));
   // Only the product's declarations introduce graph kinds.
   const kinds = contract.vertex.length === 0 && contract.edge.length === 0 ? false : { vertex: contract.vertex.map((kind) => kind.name), edge: contract.edge.map((kind) => kind.name) };
   const metadata = read.product ? validateProductManifests(folder, files, pins().find((one) => one.id === productRepositoryId(identity))?.commit) : undefined;
@@ -222,7 +256,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
       // The product's plugins and the graph their turns read (decision 0035, items 15 and 20): the lock names the exact
       // version and closure, the manifest names the kinds and documents, and the store is where the file units stand.
       ...(kindsRead.present
-        ? { plugins: (pluginWiring={ ...(options.pluginAgent === undefined ? {} : { agent: options.pluginAgent }), productFolder: folder, expectedCodeRepositories: read.product ? identity.repos.length : 1, manifest: kindsRead.manifest, locks, owner: options.database, snapshots, ...(options.store === undefined ? {} : { traces: resolve(options.store, 'traces'), store: resolve(options.store) }), ...(options.prepareRepositoryInputs === undefined ? {} : { prepareRepositoryInputs: options.prepareRepositoryInputs }), contract, ...(options.paths === undefined ? {} : { paths: options.paths }), ...(options.releaseHashes === undefined ? {} : { releaseHashes: options.releaseHashes }), ...(options.targets === undefined ? {} : { targets: options.targets }), ...(kindsRead.manifest.journal?.debug === true ? { debug: true } : {}), ...(process.env['MADARCH_PLUGIN_CGROUP'] === undefined ? {} : { cgroupParent: process.env['MADARCH_PLUGIN_CGROUP'] }), ...(options.unconfined === true ? { unconfined: true } : {}), ...(agentUsage === undefined ? {} : { agentUsage }) }) }
+        ? { plugins: (pluginWiring={ ...(options.pluginAgent === undefined ? {} : { agent: options.pluginAgent }), productFolder: folder, expectedCodeRepositories: read.product ? identity.repos.length : 1, manifest: kindsRead.manifest, locks, owner: options.database, snapshots, ...(options.store === undefined ? {} : { traces: resolve(options.store, 'traces'), store: resolve(options.store) }), ...(options.prepareRepositoryInputs === undefined ? {} : { prepareRepositoryInputs: options.prepareRepositoryInputs }), contract, ...(options.paths === undefined ? {} : { paths: options.paths }), ...(options.releaseHashes === undefined ? {} : { releaseHashes: options.releaseHashes }), ...(options.targets === undefined ? {} : { targets: options.targets }), ...(kindsRead.manifest.journal?.debug === true ? { debug: true } : {}), ...(process.env['MADARCH_PLUGIN_CGROUP'] === undefined ? {} : { cgroupParent: process.env['MADARCH_PLUGIN_CGROUP'] }), ...(options.unconfined === true ? { unconfined: true } : {}), ...(agentUsage === undefined ? {} : { agentUsage }), ...(pause === undefined ? {} : { pause }) }) }
         : {}),
     });
     span.setAttribute('madarch.stages', held.all().length);
@@ -275,7 +309,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
       const roots=await readConfirmedRoots(options.database,request.unit.unitId,request.unit.generation);
       return await readOpenDeferred(options.database,{runId:request.unit.runId,unitId:request.unit.unitId,generation:request.unit.generation,roots});
     }},
-    snapshot: () => ({ ...snapshotOf(identity, registry, repin()), ...(options.targets === undefined ? {} : { targets: options.targets }) }),
+    snapshot: () => ({ ...snapshotOf(identity, registry, repin()), ...(options.targets === undefined ? {} : { targets: options.targets }), ...(options.press === undefined ? {} : { press: options.press }) }),
     configuration: (): FillStageConfigurationRead => configurationOfWorkflow(workflow, fillStageConfigurationFrom(files, folder), registry),
     // Plugin reads use the orchestrator's recorder and replay inside the publication's transaction.
     graph: (_ref, transaction) => {

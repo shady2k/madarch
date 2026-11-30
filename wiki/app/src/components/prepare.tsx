@@ -1,8 +1,8 @@
 
 /**
  * The preparation panel (the design change of madarch-64o5.71): the product and its repositories, the final set the server
- * plans, which fields each plugin fills and which the agent fills, who fills the set and the token cap when the plan holds
- * the agent, and one final press. «Кто заполнит» shows every installed agent beside «Только плагины» as one choice
+ * plans, which fields each plugin fills and which the agent fills, who fills the set (the optional pause a fill takes is
+ * the product's setting, named here and changed in Settings), and one final press. «Кто заполнит» shows every installed agent beside «Только плагины» as one choice
  * (madarch-64o5.90): the product's saved agent stands until the person picks another, else plugins-only, which plans the
  * deterministic part only and says which fields stay unfilled. The page is separate and full width on a phone; a wide
  * screen keeps it in a reading column.
@@ -15,7 +15,6 @@ import { Button } from './ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card.js';
 import { ChoiceCard } from './ui/choice-card.js';
 import { Disclosure, DisclosureSummary } from './ui/disclosure.js';
-import { Input } from './ui/input.js';
 import { ChoiceMenu } from './ui/choice-menu.js';
 import { RadioGroup, RadioGroupItem } from './ui/radio-group.js';
 
@@ -49,8 +48,6 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
   // saved agent stands, else plugins-only: the agents are always visible, and no agent spend happens without a pick.
   const [picked, setPicked] = useState<string | null>(null);
   const lastVars = useRef(`${String(context.variables['kinds'] ?? '')}\u0000${String(context.variables['pluginsOnly'] ?? '')}`);
-  // The token cap as typed: `null` until the person changes the product's default, which the field offers.
-  const [cap, setCap] = useState<string | null>(null);
   // The model and reasoning level this run asks of its agent (madarch-64o5.90): `null` until the person picks one.
   const [model, setModel] = useState<string | null>(null);
   const [reasoning, setReasoning] = useState<string | null>(null);
@@ -74,18 +71,14 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
   const errors = plan?.errors ?? [];
   const skipped = plan?.skipped ?? [];
   const runnable = (plan?.order.length ?? 0) > 0;
-  // The product's default cap fills the field until the person types another (madarch-64o5.90): an empty field is the
-  // default, never a refusal, and a typed cap is this run's alone.
-  const defaultCap = settings.data?.tokenCap ?? null;
+  // A fill takes no cap (owner's decision, 2026-11-30): the optional pause after a spend is the product's setting, shown
+  // here as what it is, and the page sends no cap of its own.
+  const pauseAfter = settings.data?.pauseAfterTokens ?? null;
   // This machine's plugin isolation is the frame's one read of the settings (`context.machine`): the page never asks a
   // route of its own for it, and a saved choice asks the frame to read it again.
   const isolation = context.machine?.pluginIsolation ?? null;
   const unconfined = context.machine?.pluginsUnconfined ?? null;
   const isolationBlocked = context.machine === undefined || (isolation !== null && !isolation.capable && unconfined !== true);
-  const capText = cap ?? (defaultCap === null ? '' : String(defaultCap));
-  const capNumber = capText.trim() === '' ? null : Number(capText);
-  const capInvalid = capText.trim() !== '' && !(capNumber !== null && Number.isSafeInteger(capNumber) && capNumber > 0);
-  const validCap = !capInvalid;
   const pickedOffer = agents.data?.agents.find((offer) => offer.id === agent) ?? null;
   const usableAgent = pickedOffer !== null && agentUsable(pickedOffer);
   const choices = useCommandRead<AgentChoicesAnswer>(`prepare-choices:${agent ?? ''}`, (signal) => readAgentChoices(base, agent as string, signal), !pluginsOnly && requiresAgent && agent !== null && usableAgent);
@@ -116,7 +109,6 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
     ?? (errors.length > 0 ? t('prepare.fixPlanErrors') : null)
     ?? (isolationBlocked ? t('prepare.isolationRequired') : null)
     ?? (!runnable ? t('prepare.nothingToRun') : null)
-    ?? (!validCap ? t('prepare.invalidCap') : null)
     ?? agentReason
     ?? settingsReason;
 
@@ -168,14 +160,14 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
       agent: pluginsOnly || !requiresAgent ? null : agent,
       model: pluginsOnly || !requiresAgent || modelValue === '' ? null : modelValue,
       reasoning: pluginsOnly || !requiresAgent || reasoningValue === '' ? null : reasoningValue,
-      tokenCap: pluginsOnly || !requiresAgent ? null : capNumber,
+      tokenCap: null,
       pluginsOnly,
     }).then(
       (answer) => { setBusy(false); context.open(runAddress(answer.runId)); },
       (error: unknown) => {
         setBusy(false);
         const code = error instanceof CommandError ? error.code : undefined;
-        setFailure(isOffline(error) ? null : code === 'fill/agent-required' ? t('prepare.agentRequired') : code === 'fill/token-cap' ? t('prepare.capRequired') : error instanceof Error ? error.message : String(error));
+        setFailure(isOffline(error) ? null : code === 'fill/agent-required' ? t('prepare.agentRequired') : error instanceof Error ? error.message : String(error));
       },
     );
   };
@@ -193,11 +185,10 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
   const emptyFields = [...unfilled.values()].reduce((total, need) => total + need.fields.length, 0);
   const otherSkips = skipped.filter((entry) => !deferredKinds.includes(entry));
   const added = new Map(plan.added.map((entry) => [entry.kind, entry.neededBy]));
-  // The estimate beside the press: time, and the most the run may spend when it runs an agent.
+  // The estimate beside the press: time, and the pause the product's setting takes when it names one.
   const minutes = fillEstimate(plan.units.length, requiresAgent && !pluginsOnly ? needsAgent.length : 0);
-  const spendCap = capNumber ?? defaultCap;
-  const estimate = !pluginsOnly && requiresAgent && spendCap !== null
-    ? t('prepare.estimate', { minutes, tokens: new Intl.NumberFormat(language).format(spendCap) })
+  const estimate = !pluginsOnly && requiresAgent && pauseAfter !== null
+    ? t('prepare.estimatePause', { minutes, tokens: new Intl.NumberFormat(language).format(pauseAfter) })
     : t('prepare.estimateTime', { minutes });
   return (
     <Stack layout={STACK_LAYOUT.reading} className="grid gap-5" data-testid="prepare-panel">
@@ -369,9 +360,6 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
                   <ChoiceMenu label={t('prepare.reasoningChoice')} testId="prepare-reasoning" value={reasoningValue} onChange={(next) => { setReasoning(next); setSavedDefaults('idle'); }} options={reasoningChoice.values.map((entry) => ({ value: entry.value, label: entry.name }))} />
                 </FieldLabel>
               )}
-              <FieldLabel className="grid gap-1 text-small">{t('prepare.cap')}
-                <Input data-testid="prepare-cap" type="number" min={1} step={1} value={capText} aria-invalid={!validCap} onInput={(event) => setCap(event.currentTarget.value)} />
-              </FieldLabel>
               {modelChoice === null && reasoningChoice === null ? null : (
                 <InlineGroup className="mb-0 gap-2">
                   <Button variant="default" size="default" disabled={defaultsReason !== null} disabledReason={defaultsReason ?? ''} onClick={saveDefaults} data-testid="prepare-save-defaults">{t(savedDefaults === 'saved' ? 'prepare.savedDefaults' : 'prepare.saveDefaults')}</Button>
@@ -379,8 +367,12 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
               )}
             </Stack>
           ) : null}
-          {!pluginsOnly && requiresAgent ? <Paragraph className="mt-2 text-small text-muted" data-testid="prepare-cap-note">{t('prepare.capNote')}</Paragraph> : null}
-          {!pluginsOnly && requiresAgent && capNumber === null && defaultCap !== null ? <Paragraph className="mt-1 text-small text-muted" data-testid="prepare-cap-default">{t('prepare.capDefault', { cap: new Intl.NumberFormat(language).format(defaultCap) })}</Paragraph> : null}
+          {!pluginsOnly && requiresAgent ? (
+            <Paragraph className="mt-2 text-small text-muted" data-testid="prepare-pause-note">
+              {pauseAfter === null ? t('prepare.pauseOff') : t('prepare.pauseAfter', { tokens: new Intl.NumberFormat(language).format(pauseAfter) })}
+              {' '}<TextLink href={PAGE_ADDRESSES.settings} onClick={(event) => { event.preventDefault(); context.open(PAGE_ADDRESSES.settings); }} data-testid="prepare-pause-settings">{t('prepare.pauseSettings')}</TextLink>
+            </Paragraph>
+          ) : null}
           {errors.map((error) => <Alert key={error.kind} variant="problem" className="mt-3" data-testid="prepare-plan-error"><AlertDescription>{t('prepare.planError', { kind: labelOf(navigation, error.kind), message: error.plugin === undefined ? error.message : t('prepare.missingPlugin', { plugin: error.plugin }) })}</AlertDescription></Alert>)}
           {failure === null ? null : <Alert variant="problem" className="mt-3"><AlertDescription>{failure}</AlertDescription></Alert>}
           <Stack className="mt-4 flex flex-wrap items-center gap-3">

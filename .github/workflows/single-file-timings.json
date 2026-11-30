@@ -133,6 +133,9 @@
     "test/fill-role-service.test.ts": 146444,
     "test/fill-role-supervision.test.ts": 16919,
     "test/fill-role-unprepared.test.ts": 20002,
+    "test/fill-run-budget-bound.test.ts": 4500,
+    "test/fill-run-partial.test.ts": 5000,
+    "test/fill-run-resume.test.ts": 4000,
     "test/fill-run-recovery.test.ts": 705755,
     "test/fill-run.test.ts": 499000,
     "test/fill-runnable-selection.test.ts": 7400,
@@ -550,6 +553,8 @@
     "test/agent-submit-result.test.ts": 8731,
     "test/fill-poll-snapshot.test.ts": 11552,
     "test/fill-progress-graph.test.ts": 1169,
-    "test/trace-aggregation.test.ts": 7869
+    "test/trace-aggregation.test.ts": 7869,
+    "test/fill-loop-breaker.test.ts": 3603,
+    "test/run-budget-pause.test.ts": 5152
   }
 }

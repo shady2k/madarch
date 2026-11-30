@@ -1,6 +1,6 @@
 /** A named run's durable projection; trace usage never supplies lifecycle or identity. */
 import { type FillStateSnapshotDatabase, readRun, readRunUnitHistory, type RunRecord } from '../graph/fill-state.js';
-import { readProgress, readRunEntityCounts, readRunPlans, readRunPublicationCount, readRunPublicationFacts, type RunEntityCounts } from '../graph/fill-orchestration.js';
+import { readProgress, readRunEntityCounts, readRunPauseSetting, readRunPlans, readRunPublicationCount, readRunPublicationFacts, type RunEntityCounts } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
 import type { ProducerRunOutcome } from '../fill/producer-outcomes.js';
 import type { AgentUsageAccuracy, AgentUsageReport, AgentUsageRecord } from '../graph/agent-usage.js';
@@ -85,10 +85,14 @@ export function usageReportOf(usage: RunObservedUsage): AgentUsageReport {
 export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId: string, options: FillRunDetailOptions) {
   const run = options.record === undefined ? await readRun(owner, runId) : options.record;
   if (run === null) return null;
-  const [units, events, plans, publishedUnits, records, outcomes, counts] = await Promise.all([
+  const [units, events, plans, publishedUnits, records, outcomes, counts, pause] = await Promise.all([
     readRunUnitHistory(owner, runId), readProgress(owner, runId), readRunPlans(owner, runId, { history: true }), readRunPublicationCount(owner, runId), readRunPublicationFacts(owner, runId),
     options.detail === true ? readProducerOutcomes(owner, { runId }) : Promise.resolve([] as readonly ProducerRunOutcome[]),
     options.detail === true ? readRunEntityCounts(owner, runId) : Promise.resolve<RunEntityCounts>({ producers: [], totals: [] }),
+    // The run's own pause, as its page reads it: why it stands paused — the soft budget's own words or nothing — and the
+    // spend it pauses after next, so a reader is not left with a paused run and no bound to add to (owner's decision,
+    // 2026-11-30).
+    readRunPauseSetting(owner, runId),
   ]);
   // The journal is shown the way the Logs page shows the engine's texts: an event an older engine wrote keeps the place
   // it failed in and loses the file that engine was bundled into. The stored event itself is read, never rewritten.
@@ -127,6 +131,11 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
       ? Math.round(elapsedMs * (units.length - completed) / completed) : null;
   return {
     runId, state: run.state, phase, final: finished, startedAt: new Date(run.createdAt).toISOString(), updatedAt: new Date(run.updatedAt).toISOString(),
+    // The revision a page's pause, resume and partial presses are made against: the run's own last movement, so a duplicate
+    // or stale click is answered from the record instead of adding a budget twice (owner's decision, 2026-11-30).
+    revision: run.updatedAt,
+    ...(pause.afterTokens === null ? {} : { pauseAfterTokens: pause.afterTokens }),
+    ...(pause.reason === null ? {} : { pauseReason: pause.reason }),
     finishedAt: finished ? new Date(run.updatedAt).toISOString() : null,
     elapsedMs, remainingMs,
     selected: selected?.selected ?? null,

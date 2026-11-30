@@ -7,6 +7,7 @@ import { PluginAgentBridge, type PluginAgentOptions } from '../src/plugin/agent.
 import type { AgentSubmissionView } from '../src/fill/agent-submit.js';
 import { AgentMeter, AgentRunBudget } from '../src/fill/agent-meter.js';
 import type { PluginContractDeclaration, PluginEntityRef } from '../src/plugin/protocol.js';
+import { TurnBreaker } from '../src/fill/turn-breaker.js';
 
 const outputs: PluginContractDeclaration = { vertices: [{ kind: 'summary', key: ['id'], fields: [{ name: 'title', type: 'text' as const, required: false, meaning: 'title', example: 'A' }] }], edges: [] };
 const content = 'first\nsecond';
@@ -189,5 +190,32 @@ describe('plugin agent graph bridge', () => {
     await bridge.close();
     expect((await refused as Error).message).toContain('cancelled');
     await expect(bridge.run('again', {})).rejects.toThrow('closed');
+  });
+});
+
+describe('a bound keeps its typed reason across the plugin protocol (review ALX-2214)', () => {
+  /** The typed reason a run ends with, or a failure saying it did not refuse at all. */
+  const refusal = async (run: () => Promise<unknown>): Promise<{ readonly bound?: string; readonly message?: string }> => {
+    try {
+      await run();
+    } catch (error) {
+      return error as { readonly bound?: string; readonly message?: string };
+    }
+    throw new Error('the turn did not refuse');
+  };
+
+  test('a turn cut by the run\'s spend bound ends as a pause, not as a loop or a retryable failure', async () => {
+    const breaker = new TurnBreaker({ calls: 10, idleCalls: 10, repeatedFailures: 3 });
+    breaker.cut('budget-pause', 'the run spent its pause threshold');
+    const { bridge } = setup(async () => result, { breaker });
+    const stop = await refusal(async () => await bridge.run('unit', {}));
+    expect(stop.bound).toBe('pause');
+    expect(stop.message).toContain('the run spent its pause threshold');
+  });
+
+  test('an answer the engine cannot take ends as a typed answer, so the unit is never retried', async () => {
+    const { bridge } = setup(async () => 'not json');
+    const stop = await refusal(async () => await bridge.run('unit', {}));
+    expect(stop.bound).toBe('answer');
   });
 });

@@ -24,7 +24,7 @@ import { setProductOperationRunState } from '../graph/operation-host.js';
 import { failRequestedFill } from './fill-run.js';
 import { KindCountsCache } from './kind-counts-cache.js';
 import { logsAnswer, type LogPage, type LogQuery } from './logs.js';
-import { cancelRun, failAndSettleRun, RUN_ORPHAN_AFTER_MS, type RunCleanupContext } from '../fill/orchestrator.js';
+import { cancelRun, failAndSettleRun, finishRunPartial, RUN_ORPHAN_AFTER_MS, type RunCleanupContext } from '../fill/orchestrator.js';
 import { createOneGraphSchema } from '../graph/one-graph.js';
 import { readPinnedGraphContract } from '../product/preparation-contract.js';
 import type { FillStateDatabase } from '../graph/fill-state.js';
@@ -54,8 +54,9 @@ import { enqueueFillRun, FILL_RUN_QUEUE, openFillRunQueue, openRunOwnership } fr
 import { declareFileTextQueue, readFileTextByBlob } from './file-texts.js';
 import { startKnowledgeFill } from './fill-run.js';
 import { readFillRunDetail, usageReportOf } from './fill-runs.js';
+import { cappedTokensOf } from '../fill/agent-meter.js';
 import { FINAL_RUN_STATES, runPhaseOf, type RunState } from '../fill/fsm.js';
-import { askRunControl, askRunStop, readFillEnd, readProgress, readRunConfiguration, readRunPublicationCount, writeCancelledEndIfUnfinished, writeFillEndIfAbsent } from '../graph/fill-orchestration.js';
+import { askRunControl, askRunStop, readFillEnd, readProgress, readRunConfiguration, readRunPauseSetting, readRunPublicationCount, recordRunPauseSetting, writeCancelledEndIfUnfinished, writeFillEndIfAbsent, writeFillEndIfPausedOrAbsent } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
 import { createRun, readActiveRunId, readProductFillState, readRuns, hasSuccessfulFill, readRun, readLiveRun, liveRunOf, readRunUnitsIn, readStoreFillRun, readStoreStamp, storeFillRunOf, type RunRecord } from '../graph/fill-state.js';
 import { fillWritesPages } from '../fill/steps.js';
@@ -130,12 +131,6 @@ import { ReadContext, type DiagramNeighbourhood } from '../graph/graphql-read.js
 import { readPublishedTemplates } from '../graph/product-templates.js';
 import { structureRevisionOf } from '../graph/graphql-execute.js';
 import { WriteRefusal, writeContractOf, type WriteSource } from '../graph/graph-writes.js';
-
-/**
- * The token cap a fill runs under when nobody names one (madarch-64o5.90). The engine still sets no cap of its own;
- * this is the product's default, editable in the product settings, and the prepare page offers it for one run.
- */
-export const DEFAULT_TOKEN_CAP = 200_000;
 
 /**
  * The run states a stop can end: a run that still holds work, in this process or another (ALX-2160). `controlFillRun`
@@ -1404,12 +1399,17 @@ export class KnowledgeProduct {
     const pluginsOnly = options.pluginsOnly === true || options.targets?.pluginsOnly === true;
     // The cap this run spends under, when it runs an agent: the press's own, or the product's default (madarch-64o5.90).
     let tokenCap: number | undefined;
+    // The optional pause the pressed run takes: off unless the product's own setting names a spend (owner's decision,
+    // 2026-11-30). It is written on the run's record, so a resumed run keeps the same bound.
+    let pauseAfterTokens: number | null = null;
     try {
       if (options.tokenCap !== undefined && (!Number.isInteger(options.tokenCap) || options.tokenCap < 1)) throw new Error(`${read.manifest.file}:1: token cap must be a positive integer`);
       const wantedAgent = options.agent === undefined ? this.chosenAgent()?.id ?? null : options.agent;
-      // A press that names no cap runs under the product's default cap (madarch-64o5.90): 200 000 tokens at first, then
-      // whatever the product settings say. A cap named for this run is the run's own and is written nowhere.
-      tokenCap = pluginsOnly || wantedAgent === null || options.agent === null ? options.tokenCap : options.tokenCap ?? this.defaultTokenCap();
+      // A press names no cap by default (owner's decision, 2026-11-30): the run works until it has an answer, and the
+      // optional pause after a token count is a setting of its own. A cap named for this run — the CLI's smoke
+      // `--token-cap`, or an API caller's — is the run's own and is written nowhere else.
+      tokenCap = pluginsOnly || wantedAgent === null || options.agent === null ? options.tokenCap : options.tokenCap;
+      pauseAfterTokens = pluginsOnly ? null : this.pauseAfterTokens();
       const selectedAgent = pluginsOnly ? undefined : options.agent === undefined ? configuredPluginAgent(this.storeFolder(), this.env) : options.agent === null ? undefined : pluginAgentOptions(options.agent, this.env, join(this.storeFolder(), 'agent-runs'), preferences);
       const plan = planManifestFill(read.manifest, product.folder, options.targets?.kinds, selectedAgent !== undefined, options.targets?.requested, pluginsOnly);
       const files = workingTreeFiles(product.folder);
@@ -1515,6 +1515,7 @@ export class KnowledgeProduct {
       }),
     };
     if (publication?.status !== 'pending') await createRun(await this.fillDatabase(await this.open()), { runId, product: product.name, at: Date.parse(startedAt), ...(selection === undefined ? {} : { selection }) });
+    if (publication?.status !== 'pending' && pauseAfterTokens !== null) await recordRunPauseSetting(await this.fillDatabase(await this.open()), { runId, afterTokens: pauseAfterTokens });
     const press = { ...request, ...(selection === undefined ? {} : { selection }) };
     // The repository the run reads, as the product declares it: the card says what it is reading
     // before the run's own trace has a unit to count.
@@ -1841,27 +1842,30 @@ export class KnowledgeProduct {
   }
 
   /**
-   * The token cap a fill runs under when the person names none (madarch-64o5.90): the product's own setting, 200 000
-   * at first. A cap named for one run is that run's and is written nowhere; this one is what the page offers.
+   * The optional soft pause of a fill (owner's decision, 2026-11-30): a person may ask the run to pause once it has
+   * observed this many tokens, and no other cap exists — a run without the setting works until it has an answer. The
+   * setting is off by default; a value stored as `tokenCap` by an older build is not read here, because that number
+   * was a hard cap and reading it as a pause would keep a limit the owner removed.
    */
-  private defaultTokenCap(): number {
+  private pauseAfterTokens(): number | null {
     const file = this.choiceFile();
-    const value = this.settingsRecord()['tokenCap'];
-    if (value === undefined) return DEFAULT_TOKEN_CAP;
+    const value = this.settingsRecord()['pauseAfterTokens'];
+    if (value === undefined || value === null) return null;
     if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
-      throw new Error(`${file}:1: tokenCap is the most tokens one fill may spend, a positive whole number; got ${JSON.stringify(value)}`);
+      throw new Error(`${file}:1: pauseAfterTokens is the spend after which a fill pauses, a positive whole number, or null for no pause; got ${JSON.stringify(value)}`);
     }
     return value;
   }
 
-  /** Saves the default token cap: the cap the prepare page offers and a press without its own cap runs under. */
-  async setDefaultTokenCap(value: number): Promise<{ ok: true; value: number } | { ok: false; status: number; message: string }> {
+  /** Saves the optional pause: the spend after which a fill pauses, or null to switch the pause off. */
+  async setPauseAfterTokens(value: number | null): Promise<{ ok: true; value: number | null } | { ok: false; status: number; message: string }> {
     const file = this.choiceFile();
-    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
-      return { ok: false, status: 400, message: `${file}:1: tokenCap is the most tokens one fill may spend, a positive whole number; got ${JSON.stringify(value)}` };
+    if (value !== null && (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)) {
+      return { ok: false, status: 400, message: `${file}:1: pauseAfterTokens is the spend after which a fill pauses, a positive whole number, or null for no pause; got ${JSON.stringify(value)}` };
     }
     const body = this.settingsRecord();
-    body.tokenCap = value;
+    if (value === null) delete body['pauseAfterTokens'];
+    else body['pauseAfterTokens'] = value;
     await this.writeSettings(body);
     return { ok: true, value };
   }
@@ -2394,8 +2398,8 @@ export class KnowledgeProduct {
     /** The name every agent madarch offers is known by, so a page names an agent before it has read the agents (madarch-j6ho.2). */
     agentNames: Record<string, string>;
     bounds: WriterBounds;
-    /** The cap the prepare page offers and a press without its own cap runs under (madarch-64o5.90). */
-    tokenCap: number;
+    /** The optional soft pause a fill takes once it observed this many tokens; null when the pause is off. */
+    pauseAfterTokens: number | null;
     danger: Awaited<ReturnType<KnowledgeProduct['dangerPlan']>>;
     /** Why the two resets cannot say what they would do (a `docs` folder that is a link out of the product, say); both are then refused. */
     dangerError?: string;
@@ -2421,8 +2425,8 @@ export class KnowledgeProduct {
       roles: this.modelRoles(),
       agentNames: Object.fromEntries(WRITER_AGENTS.map((id) => [id, adapterOf(id)?.label ?? id])),
       bounds: { ...WRITER_BOUNDS, editorialRequestsPerPage: this.editorialRequestsPerPage() },
-      /** The cap a fill runs under when the person names none (madarch-64o5.90). */
-      tokenCap: this.defaultTokenCap(),
+      /** The optional pause a fill takes after this many tokens; null when it is off (owner's decision, 2026-11-30). */
+      pauseAfterTokens: this.pauseAfterTokens(),
       danger,
       ...(dangerError === undefined ? {} : { dangerError }),
       busy: this.running !== undefined,
@@ -2960,12 +2964,111 @@ export class KnowledgeProduct {
   }
 
   /**
+   * A person's «Add budget and continue» (owner's decision, 2026-11-30): the same paused run continues under a spend bound
+   * that stands strictly above what the store observes, and a fill process carries it on — the store's own queue is the
+   * only channel between this page and the process that fills (decision 0027). A duplicate click, and a click whose
+   * revision the record already applied, adds nothing and answers with the bound the run holds.
+   */
+  async resumeFillRun(runId: string, options: { readonly addTokens: number; readonly revision?: number }) {
+    if (!Number.isInteger(options.addTokens) || options.addTokens < 1) return { ok: false as const, status: 400, message: `${here()}: "addTokens" is a whole number of tokens of 1 or more` };
+    const owner: DatabaseOwner = await this.open();
+    const product = this.product();
+    if ('message' in product) throw new WikiReadError(product.message);
+    const run = await readRun(owner, runId);
+    if (run === null || run.product !== product.name) return { ok: false as const, status: 404, message: `${here()}: this product holds no run ${JSON.stringify(runId)}` };
+    const database = await this.fillDatabase(owner);
+    const setting = await readRunPauseSetting(database, runId);
+    if (run.state !== 'paused') {
+      const alreadyApplied = setting.resumeRevision !== null && (options.revision === undefined || setting.resumeRevision >= options.revision);
+      if (alreadyApplied) return { ok: true as const, runId, applied: false, afterTokens: setting.afterTokens };
+      return { ok: false as const, status: 409, message: `${here()}: run ${runId} stands ${run.state} and cannot resume${setting.resumeRevision === null ? '' : `: the resume at revision ${String(setting.resumeRevision)} already applies`}` };
+    }
+    // A click made against an earlier pause is stale: the record already applied a resume for that revision or a later
+    // one, and a delayed duplicate of it must never raise this pause's bound and continue the run by itself (review
+    // ALX-2214). The same check stands again under the run's own write lock when the job is applied.
+    if (options.revision !== undefined && setting.resumeRevision !== null && options.revision <= setting.resumeRevision) {
+      return { ok: false as const, status: 409, message: `${here()}: the click at revision ${String(options.revision)} is stale — the run's resume at revision ${String(setting.resumeRevision)} already applies, and this pause is not the one it was made against` };
+    }
+    const observed = await readRunObservedUsage(owner, runId);
+    // A spend the agent never reported is unknown, never a zero one: no added budget can be shown to stand above it.
+    if (!observed.reported) return { ok: false as const, status: 409, message: `${here()}: the run's observed spend is unknown — its agent reported no usage — so no new bound can stand above it` };
+    const next = (setting.afterTokens ?? 0) + options.addTokens;
+    const spent = cappedTokensOf(observed);
+    if (next <= spent) return { ok: false as const, status: 409, message: `${here()}: the new pause bound ${String(next)} does not stand above the run's observed spend ${String(spent)}: add more than ${String(spent - (setting.afterTokens ?? 0))} tokens` };
+    try {
+      this.fillQueue ??= await openFillRunQueue(owner);
+    } catch (error) {
+      return { ok: false as const, status: 409, message: `${here()}: the product's fill queue could not be opened: ${error instanceof Error ? error.message : String(error)}` };
+    }
+    // The resume continues the run it continues (review ALX-2214): the scope the run was planned with and the press it
+    // was asked with — agent, model, reasoning, language and explicit cap — are read from the run's own recorded
+    // configuration, never from the product's current settings. A run whose configuration was never recorded keeps the
+    // product's settings, as it did before.
+    const configuration = await readRunConfiguration(owner, runId).catch(() => null);
+    const press = configuration?.snapshot.press;
+    const job = {
+      product: product.folder, store: this.storeFolder(), runId,
+      ...(configuration?.snapshot.targets === undefined ? {} : { targets: configuration.snapshot.targets }),
+      ...(press?.agent === undefined ? {} : { agent: press.agent }),
+      ...(press?.model === undefined ? {} : { model: press.model }),
+      ...(press?.reasoning === undefined ? {} : { reasoning: press.reasoning }),
+      ...(press?.language === undefined ? {} : { language: press.language }),
+      ...(press?.tokenCap === undefined ? {} : { tokenCap: press.tokenCap }),
+      resume: { addTokens: options.addTokens, ...(options.revision === undefined ? {} : { revision: options.revision }) },
+    };
+    let asked = await enqueueFillRun(this.fillQueue, job);
+    if (!asked.created) {
+      // A job the queue still holds is the attempt that paused the run, settling: the sweep hands it on, and this press
+      // waits behind it rather than opening a second one (ALX-2024).
+      await this.fillQueue.recover(FILL_RUN_QUEUE).catch(() => undefined);
+      asked = await enqueueFillRun(this.fillQueue, job);
+    }
+    if (!asked.created) return { ok: false as const, status: 409, message: `${here()}: the product's fill still holds its job of the pause; press again when it has settled` };
+    return { ok: true as const, runId, applied: true, afterTokens: next };
+  }
+
+  /**
+   * A person's «Finish with what I have» (owner's decision, 2026-11-30): the same paused run ends as partial, its published
+   * facts kept and never swept, no prompt asked on its behalf, and the scope it did not cover reported instead of claimed.
+   */
+  async finishFillRunPartial(runId: string) {
+    const owner: DatabaseOwner = await this.open();
+    const product = this.product();
+    if ('message' in product) throw new WikiReadError(product.message);
+    const run = await readRun(owner, runId);
+    if (run === null || run.product !== product.name) return { ok: false as const, status: 404, message: `${here()}: this product holds no run ${JSON.stringify(runId)}` };
+    if (run.state === 'completed_partial') {
+      // A press that ends a run already ended with what it had still finishes what the first press may have been cut
+      // before: the units it never skipped and the end it never wrote (review ALX-2214). Nothing it published moves.
+      const database = await this.fillDatabase(owner);
+      const again = await finishRunPartial(this.controlContext(owner, database, product.name), { runId });
+      await writeFillEndIfAbsent(database, { runId, state: 'completed_partial', message: 'the run ended with what it had published: the rest of its plan is left uncovered' });
+      return { ok: true as const, runId, state: 'completed_partial' as const, skipped: again.skipped };
+    }
+    if (run.state !== 'paused') return { ok: false as const, status: 409, message: `${here()}: run ${runId} stands ${run.state}, and only a paused run ends with what it has` };
+    const database = await this.fillDatabase(owner);
+    const outcome = await finishRunPartial(this.controlContext(owner, database, product.name), { runId });
+    if (outcome.outcome !== 'completed-partial') return { ok: false as const, status: 409, message: `${here()}: ${outcome.refusal?.reason ?? 'the run could not end with what it had'}` };
+    const written = await writeFillEndIfPausedOrAbsent(database, { runId, state: 'completed_partial', message: 'the run ended with what it had published: the rest of its plan is left uncovered' });
+    if (!written) {
+      const end = await readFillEnd(owner, runId);
+      if (end === null || end.state === 'paused') return { ok: false as const, status: 409, message: `${here()}: the run's end was written by another attempt first` };
+    }
+    return { ok: true as const, runId, state: 'completed_partial' as const, skipped: outcome.skipped };
+  }
+
+  /** The store-only control a page's own press takes, with no orchestrator of its own (a run no process drives). */
+  private controlContext(owner: DatabaseOwner, database: FillStateDatabase, product: string): import('../fill/orchestrator.js').RunControlContext {
+    return { database, product, clock: Date.now, authority: new Map(), sink: undefined, operations: { setRunState: async (id, state, tx) => await setProductOperationRunState(owner, database.graphContract, id, state, tx) } };
+  }
+
+  /**
    * Ends one run in the store that no worker will carry on, and writes the end its press waits on: the same cancellation a
    * paused run takes (ALX-2172). Only a run the machine took to `cancelled` is given an end, and an end another caller
    * already wrote is never replaced — the intermediate `paused` record of the pause it ends is the one that may be.
    */
   private async cancelStoredRun(owner: DatabaseOwner, database: FillStateDatabase, product: string, runId: string, cause: string): Promise<void> {
-    const outcome = await cancelRun({ database, product, clock: Date.now, authority: new Map(), sink: undefined, operations: { setRunState: async (id, state, tx) => await setProductOperationRunState(owner, database.graphContract, id, state, tx) } }, { runId, cause });
+    const outcome = await cancelRun(this.controlContext(owner, database, product), { runId, cause });
     if (outcome.run.state === 'cancelled') await writeCancelledEndIfUnfinished(database, { runId, state: 'cancelled', message: 'the run was stopped' });
   }
 

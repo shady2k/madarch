@@ -5,6 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { answerUnitMcpMessage } from './unit-mcp.js';
+import type { TurnBreaker, TurnBreakerStop } from './turn-breaker.js';
 import { runningVersion } from '../product/version.js';
 import { AGENT_GRAPH_TOOLS, callAgentGraphTool, type AgentGraphSource } from '../graph/agent-reads.js';
 import { SUBMIT_RESULT_TOOL, SUBMISSION_MESSAGE_BYTES } from './agent-submit.js';
@@ -27,8 +28,18 @@ export interface AgentGraphSubmit {
  * Starts the server the agent's session is given and answers `close` with it stopped. It speaks the protocol's
  * streamable HTTP transport with one JSON answer per POST, as the hand-written unit server speaks it: the client's
  * `initialize`, its `tools/list` and its `tools/call`, answered by the same code that answers them over stdio.
+ *
+ * Every `tools/call` is counted by the turn's breaker **before** it is dispatched, its refusal included
+ * (`src/fill/turn-breaker.ts`): once the breaker trips, this server has no tool authority — the call is answered as a
+ * refusal that names the stop, and no read runs behind it. `onTrip` is told the stop at the same moment, so the caller
+ * aborts the ACP turn instead of waiting for the agent to stop asking.
  */
-export function startAgentGraphMcp(source: AgentGraphSource, options: { readonly notice?: () => string | undefined; readonly submit?: AgentGraphSubmit } = {}): { readonly server: AcpMcpServer; close(): Promise<void> } {
+export function startAgentGraphMcp(source: AgentGraphSource, options: {
+  readonly notice?: () => string | undefined;
+  readonly submit?: AgentGraphSubmit;
+  readonly breaker?: TurnBreaker;
+  readonly onTrip?: (stop: TurnBreakerStop) => void;
+} = {}): { readonly server: Extract<AcpMcpServer, { url: string }>; close(): Promise<void> } {
   // The tool list is the reads, and `submit_result` when the unit's own writer stands behind it: a server given no
   // submission offers none, so an agent is never told of a tool this turn cannot answer.
   const tools = options.submit === undefined ? AGENT_GRAPH_TOOLS : [...AGENT_GRAPH_TOOLS, SUBMIT_RESULT_TOOL];
@@ -50,10 +61,41 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: { readonly
       const answered = await answerUnitMcpMessage(message, {
         tools,
         info: { name: 'madarch', version: runningVersion() },
+        // A call that names no tool of this server is counted like any other: the turn made it, and its refusal is part
+        // of the series the breaker ends (review ALX-2214).
+        onUnknownTool: (tool, args) => {
+          const breaker = options.breaker;
+          const verdict = breaker?.beforeToolCall(tool);
+          if (verdict !== undefined && !verdict.allowed) { options.onTrip?.(verdict.stop!); return; }
+          const answer = breaker?.afterToolCall(tool, args, { isError: true, message: `${tool} is no tool of this server` });
+          if (answer !== undefined && !answer.allowed) options.onTrip?.(answer.stop!);
+        },
         call: async (tool, args) => {
-          const held = tool === SUBMIT_RESULT_TOOL.name && options.submit !== undefined
-            ? await options.submit(args)
-            : await callAgentGraphTool(source, tool, args);
+          const breaker = options.breaker;
+          const verdict = breaker?.beforeToolCall(tool);
+          if (verdict !== undefined && !verdict.allowed) {
+            // The breaker crossed before this call could run: the tool has no authority, and the answer says why in the
+            // words of the stop. The read does not run, so a tripped turn cannot keep reading while it is being closed.
+            options.onTrip?.(verdict.stop!);
+            return { answer: { error: { code: 'turn-cut', message: verdict.stop!.message } }, isError: true };
+          }
+          let held: { readonly answer: unknown; readonly isError: boolean };
+          try {
+            held = tool === SUBMIT_RESULT_TOOL.name && options.submit !== undefined
+              ? await options.submit(args)
+              : await callAgentGraphTool(source, tool, args);
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            const answer = breaker?.afterToolCall(tool, args, { isError: true, message });
+            if (answer !== undefined && !answer.allowed) options.onTrip?.(answer.stop!);
+            throw error;
+          }
+          const message = refusalWordsOf(held.answer);
+          const answer = breaker?.afterToolCall(tool, args, { isError: held.isError, ...(message === undefined ? {} : { message }) });
+          if (answer !== undefined && !answer.allowed) {
+            options.onTrip?.(answer.stop!);
+            return { answer: { error: { code: 'turn-cut', message: answer.stop!.message } }, isError: true };
+          }
           // The fill's wrap notice rides every tool answer once a token bound is four fifths spent: the agent reads it
           // where it looks, and finishes with what it has (owner's decision, 2026-11-15).
           const note = options.notice?.();
@@ -68,4 +110,13 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: { readonly
     server: { name: 'madarch', url: `http://127.0.0.1:${String(running.port)}/mcp`, type: 'http', headers: { authorization: `Bearer ${token}` } },
     async close() { await running.stop(true); },
   };
+}
+
+/** The words of a tool's own refusal, as its answer carries them; undefined when the answer is no refusal. */
+function refusalWordsOf(answer: unknown): string | undefined {
+  if (answer === null || typeof answer !== 'object') return undefined;
+  const error = (answer as { error?: unknown }).error;
+  if (error === null || typeof error !== 'object') return undefined;
+  const message = (error as { message?: unknown }).message;
+  return typeof message === 'string' ? message : undefined;
 }

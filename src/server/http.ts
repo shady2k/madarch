@@ -868,6 +868,8 @@ export function createHandler(dependencies: {
         { method: 'GET', path: API.fillRuns, handle: (request: Request) => dependencies.knowledge!.fillRuns(request) },
         { method: 'GET', path: API.logs, handle: (request: Request) => dependencies.knowledge!.logs(request) },
         { method: 'POST', path: API.pause, handle: (request: Request) => dependencies.knowledge!.pause(request) },
+        { method: 'POST', path: API.resume, handle: (request: Request) => dependencies.knowledge!.resume(request) },
+        { method: 'POST', path: API.partial, handle: (request: Request) => dependencies.knowledge!.partial(request) },
         { method: 'POST', path: API.stop, handle: (request: Request) => dependencies.knowledge!.stop(request) },
         { method: 'GET', path: API.agents, handle: (request: Request) => dependencies.knowledge!.agents(request) },
         { method: 'POST', path: API.agent, handle: (request: Request) => dependencies.knowledge!.chooseAgent(request) },

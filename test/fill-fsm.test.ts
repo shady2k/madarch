@@ -474,6 +474,9 @@ const RUN_EXPECTED: readonly RunExpectation[] = [
   { from: 'running', event: 'pause', to: 'pausing', guards: [], actions: ['record-pause-intent', 'emit-progress'] },
   { from: 'pausing', event: 'drain', to: 'paused', guards: ['nothing-in-flight-or-waiting'], actions: ['record-paused', 'emit-progress'] },
   { from: 'paused', event: 'resume', to: 'planning', guards: [], actions: ['reopen-planning-epoch', 'emit-progress'] },
+  // A paused run ended by a person with what it has published (owner's decision, 2026-11-30, S2): nothing is in
+  // flight to wait for, so the press names no guard, and the rest of its plan is reported uncovered.
+  { from: 'paused', event: 'complete-partial', to: 'completed_partial', guards: [], actions: ['record-partial-completion', 'emit-progress'] },
   { from: 'running', event: 'replan', to: 'planning', guards: ['replan-stages-named'], actions: ['reopen-planning-epoch', 'emit-progress'] },
   ...(['created', 'planning', 'running', 'pausing', 'paused'] as const).map((from): RunExpectation => ({
     from, event: 'cancel', to: 'cancelling', guards: [], actions: ['revoke-run-authority', 'record-cancel-intent', 'emit-progress'],

@@ -157,7 +157,10 @@ export async function resolveOperationScope(tx:OuterTransaction,contract:GraphCo
   });
 }
 /** State changes serialize with writes on the run row; accepted facts stay visible. */
-export async function changeOperationRunState(tx:OuterTransaction,contract:GraphContract,binding:WriteCapability,runUid:string,state:'running'|'paused'|'cancelled',context=1):Promise<void> {
+/** The run states the graph's read model records beside the fill's own rows: a run that ended with what it had is no cancellation. */
+export type OperationRunState = 'running' | 'paused' | 'completed_partial' | 'cancelled';
+
+export async function changeOperationRunState(tx:OuterTransaction,contract:GraphContract,binding:WriteCapability,runUid:string,state:OperationRunState,context=1):Promise<void> {
   await withSpan('fill.operation.run-state',{},async()=>{
     await acquireGraphWriteLock(tx);
     await tx.query('SELECT id FROM node WHERE uid=$1::uuid FOR UPDATE',[runUid]);
@@ -166,7 +169,7 @@ export async function changeOperationRunState(tx:OuterTransaction,contract:Graph
     },context);
   });
 }
-export async function setProductOperationRunState(owner:DatabaseOwner,contract:GraphContract,runId:string,state:'running'|'paused'|'cancelled',transaction?:OuterTransaction):Promise<void>{
+export async function setProductOperationRunState(owner:DatabaseOwner,contract:GraphContract,runId:string,state:OperationRunState,transaction?:OuterTransaction):Promise<void>{
   return await withSpan('graph.operation.run-state.product', {}, async () => {
    const apply=async(tx:OuterTransaction)=>{
     await acquireGraphWriteLock(tx);

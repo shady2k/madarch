@@ -37,6 +37,7 @@ import {
   recordUnitReads,
   recordRunConfigurationIn, recordRunStagePlannedIn,
   recordUnitPlanIn,
+  readRunPauseSettingIn, recordRunPauseSettingIn, clearRunControlIn,
   sealSplitIn,
   writeFillEndIfAbsent,
   type ProgressKind,
@@ -82,6 +83,9 @@ import type { FillStage, StagePlan } from './stage.js';
 // ---------------------------------------------------------------------------------------------
 // The seams a caller passes
 // ---------------------------------------------------------------------------------------------
+
+/** The site this module's refusals name. */
+const WHERE = 'src/fill/orchestrator.ts';
 
 /** One unit, as everything outside the database names it. */
 export interface UnitRef {
@@ -176,7 +180,7 @@ export const DEFAULT_ORCHESTRATOR_LIMITS: OrchestratorLimits = {
 
 /** Everything the orchestrator is given once, when it is created. */
 export interface UnitOperationOpening { readonly unit:UnitRecord; readonly plan:UnitPlanRecord; readonly job:ClaimedJob; readonly queue:QueueService; }
-export interface UnitOperations { setRunState?(runId:string,state:'running'|'paused'|'cancelled',transaction?:OwnerTransaction):Promise<void>; open(request:UnitOperationOpening):Promise<{host:import('../graph/operation-host.js').OperationHost;sourceUid:string;unitUid:string}>;
+export interface UnitOperations { setRunState?(runId:string,state:'running'|'paused'|'completed_partial'|'cancelled',transaction?:OwnerTransaction):Promise<void>; open(request:UnitOperationOpening):Promise<{host:import('../graph/operation-host.js').OperationHost;sourceUid:string;unitUid:string}>;
   /**
    * Replays one atomic group an earlier unit's receipt recorded deferred, on the strength of the active
    * attempt of `request`'s unit — the run's finalizing barrier. The caller hands over only the reference:
@@ -2101,6 +2105,34 @@ async function attemptUnitPhases(
     }
     // A unit a bound of its own run stopped fails here, with that reason: another attempt meets the same bound, and a retry
     // loop that only waits out the wall is no work at all (owner's decision, 2026-11-15).
+    if (failure?.kind === 'bound' && failure.bound === 'pause') {
+      // The run's soft budget reached the bound and cut this turn (owner's decision, 2026-11-30): the generation is
+      // released as cancelled by the pause, its claim settles rather than failing, and nothing is retried — the run is
+      // paused, and the attempt that carries it on plans what this generation did not publish.
+      const bound = failure;
+      const at = orchestrator.clock();
+      let cancelledEvent: FillProgressEvent | undefined;
+      let cancelled: boolean;
+      try {
+        cancelled = await writeOrchestration(orchestrator.database, async tx => {
+          await lockFillScope(tx, unit.runId);
+          // The claim is the run's own lock: an attempt whose job the queue handed on writes nothing of this generation.
+          if (!await orchestrator.queue.fence(request.job, tx)) return false;
+          const current = await readUnitIn(tx, unit.unitId);
+          if (current === null || current.generation !== unit.generation || isFinalUnitState(current.state)) return false;
+          const step = await advanceUnitIn(tx, { unitId: unit.unitId, event: { type: 'cancel', at, cause: bound.message } });
+          if (!step.ok) return false;
+          cancelledEvent = await appendProgressIn(tx, { runId: unit.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-cancelled', summary: `${unit.unitId} is cancelled by the run's spend bound and is not retried: ${bound.message}` });
+          return true;
+        });
+      } catch (error) {
+        if (error instanceof AttemptStaleError) return await claimLapsed(orchestrator, unit, request.job, bound.message);
+        throw error;
+      }
+      if (!cancelled) return await claimLapsed(orchestrator, unit, request.job, bound.message);
+      if (cancelledEvent !== undefined) await orchestrator.sink?.(cancelledEvent);
+      return { claimed: true, unitId: unit.unitId, generation: unit.generation, result: 'cancelled', summary: bound.message, job: 'completed' };
+    }
     if (failure?.kind === 'bound') {
       const bound = failure;
       const at=orchestrator.clock();
@@ -3044,17 +3076,114 @@ export async function pauseRun(orchestrator: FillOrchestrator, options: { readon
 }
 
 /** Resumes a paused run: it opens the next planning epoch, and the caller plans it again. */
-export async function resumeRun(orchestrator: FillOrchestrator, options: { readonly runId: string }): Promise<RunRecord> {
+export async function resumeRun(orchestrator: RunControlContext, options: ResumeRunOptions): Promise<RunRecord> {
   return await controlWrite(orchestrator, options.runId, async (tx, events) => {
     const run = await readRunIn(tx, options.runId);
     if (!run) raise(`no run ${options.runId} is recorded`);
+    const setting = await readRunPauseSettingIn(tx, run.runId);
+    // A duplicate click, or a job the queue retried after the run was already resumed, is answered by the record: the
+    // added budget and the reopened planning epoch are applied once (owner's decision, 2026-11-30).
+    if (run.state !== 'paused') {
+      const alreadyApplied = setting.resumeRevision !== null && (options.revision === undefined || setting.resumeRevision >= options.revision);
+      if (run.state === 'planning' || run.state === 'running') {
+        if (alreadyApplied || options.revision === undefined) return run;
+        raise(`${WHERE}: run "${run.runId}" stands ${run.state} and its resume was applied for revision ${String(setting.resumeRevision)}: the click at revision ${String(options.revision)} is stale and adds nothing`);
+      }
+      raise(`run "${run.runId}" cannot resume from ${run.state}: only a paused run continues`);
+    }
+    // A click made against an earlier pause is stale (review ALX-2214): the record still names the revision the last
+    // resume was applied for, because a later pause does not clear it. A delayed duplicate of the first pause's click
+    // therefore never raises this pause's bound and continues the run by itself. The comparison stands under the same
+    // write lock as the new threshold, so nothing between the read and the write can change it.
+    if (options.revision !== undefined && setting.resumeRevision !== null && options.revision <= setting.resumeRevision) {
+      raise(`${WHERE}: the click at revision ${String(options.revision)} is stale: the run's resume at revision ${String(setting.resumeRevision)} already applies, and this pause is not the one it was made against`);
+    }
+    // The claim on the run is checked before the run's state moves: a lease that lapsed between reading the spend and this
+    // transaction leaves an attempt that may no longer change the budget or lift the pause (review ALX-2214).
+    await checkControlEligibility(tx, run.runId, options.eligible);
     const at = orchestrator.clock();
+    let afterTokens = setting.afterTokens;
+    if (options.budget !== undefined) {
+      const observed = options.budget.observed;
+      // A spend the agent never reported is unknown, never a zero one: no bound can be shown to stand above it.
+      if (!observed.reported) raise(`${WHERE}: the run's observed spend is unknown — no agent usage was reported — so no new bound can stand above it: the run is not resumed and nothing was added`);
+      if (!Number.isInteger(options.budget.addTokens) || options.budget.addTokens < 1) raise(`${WHERE}: a resume adds a whole number of tokens of 1 or more, not ${JSON.stringify(options.budget.addTokens)}`);
+      const next = (setting.afterTokens ?? 0) + options.budget.addTokens;
+      if (next <= observed.tokens) raise(`${WHERE}: the new pause bound ${String(next)} does not stand above the run's observed spend ${String(observed.tokens)}: add more than ${String(observed.tokens - (setting.afterTokens ?? 0))} tokens`);
+      afterTokens = next;
+    }
+    await recordRunPauseSettingIn(tx, { runId: run.runId, afterTokens, reason: null, ...(options.revision === undefined ? {} : { resumeRevision: options.revision }) });
     const resumed = await advanceRunIn(tx, { runId: run.runId, event: { type: 'resume', at } });
     if (!resumed.ok) raise(`run "${run.runId}" cannot resume from ${run.state}: ${resumed.refusal.reason}`);
     await orchestrator.operations?.setRunState?.(run.runId, 'running', tx);
-    events.push(await appendProgressIn(tx, { runId: run.runId, at, stage: '', unitId: '', generation: null, kind: 'run-resumed', summary: 'the run resumes and replans' }));
+    // The pause control the budget — or a person — wrote is taken by this resume: a run that kept it would pause again on
+    // its first step and never spend the budget it was given.
+    await clearRunControlIn(tx, run.runId, 'pause');
+    events.push(await appendProgressIn(tx, { runId: run.runId, at, stage: '', unitId: '', generation: null, kind: 'run-resumed', summary: afterTokens === null ? 'the run resumes and replans' : `the run resumes with a spend bound of ${String(afterTokens)} tokens and replans the scope it did not finish` }));
     return resumed.record;
   });
+}
+
+/** What one resume is asked with (owner's decision, 2026-11-30: a paused run continues with an explicit command). */
+export interface ResumeRunOptions {
+  readonly runId: string;
+  /** The revision of the run the click was made against: a duplicate or a stale click adds nothing. */
+  readonly revision?: number;
+  /** The spend bound this resume raises; absent, the run continues under the bound it already had. */
+  readonly budget?: ResumeBudget;
+  /**
+   * Whether this process still holds the run (review ALX-2214): the queue's claim is checked in the transaction that moves
+   * the run, so an attempt whose lease lapsed changes no budget and lifts no pause.
+   */
+  readonly eligible?: RunControlEligibility;
+}
+
+/** The budget a resume adds: what the click adds, and the spend the store observes at that moment. */
+export interface ResumeBudget {
+  /** Tokens the click adds to the run's own pause threshold. */
+  readonly addTokens: number;
+  /** The run's observed spend, read from the store: the new bound must stand strictly above it. */
+  readonly observed: { readonly tokens: number; readonly reported: boolean };
+}
+
+/** What ending a paused run with what it published did. */
+export interface FinishPartialOutcome {
+  readonly run: RunRecord;
+  readonly outcome: 'completed-partial' | 'unchanged';
+  /** The units the end left as records rather than work: they were never published. */
+  readonly skipped: readonly string[];
+  readonly refusal?: { readonly code: string; readonly reason: string };
+}
+
+/**
+ * Ends one paused run with what it has (owner's decision, 2026-11-30): the same run, no new prompt to the agent, no
+ * absence sweep and no withdrawn fact. Everything it published stays published, every generation it never published is
+ * skipped with the reason, and the rest of its plan is reported as uncovered rather than claimed as looked for.
+ */
+export async function finishRunPartial(orchestrator: RunControlContext, options: { readonly runId: string; readonly revision?: number; readonly eligible?: RunControlEligibility }): Promise<FinishPartialOutcome> {
+  const result = await controlWrite<FinishPartialOutcome>(orchestrator, options.runId, async (tx, events) => {
+    const run = await readRunIn(tx, options.runId);
+    if (!run) raise(`no run ${options.runId} is recorded`);
+    // A duplicate click, and a run that already ended with what it had, are answered by the record: no second end is
+    // written and no generation it left is touched again.
+    if (run.state === 'completed_partial') return { run, outcome: 'completed-partial', skipped: [] };
+    if (run.state !== 'paused') return { run, outcome: 'unchanged', skipped: [], refusal: { code: 'fill-orchestrator/control-refused', reason: `run "${run.runId}" stands ${run.state}, and only a paused run ends with what it has` } };
+    await checkControlEligibility(tx, run.runId, options.eligible);
+    const at = orchestrator.clock();
+    const evidence = await controlEvidenceIn(tx, orchestrator, run.runId);
+    const step = await advanceRunIn(tx, { runId: run.runId, event: { type: 'complete-partial', at, evidence } });
+    if (!step.ok) return { run, outcome: 'unchanged', skipped: [], refusal: { code: step.refusal.code, reason: step.refusal.reason } };
+    await orchestrator.operations?.setRunState?.(run.runId, 'completed_partial', tx);
+    events.push(await appendProgressIn(tx, { runId: run.runId, at, stage: '', unitId: '', generation: null, kind: 'run-completed-partial', summary: 'the run ends with what it has published: the rest of its plan is left uncovered' }));
+    return { run: step.record, outcome: 'completed-partial' as const, skipped: [] as readonly string[] };
+  });
+  if (result.outcome !== 'completed-partial') return result;
+  // The skipped units and the chain's settlement are done on every press that answers `completed_partial`, the duplicate
+  // included: an attempt cut between the run's transition and these steps leaves work a later press finishes, and a
+  // repeat never touches a generation the first press already skipped (review ALX-2214).
+  const skipped = await skipOutstandingUnits(orchestrator, result.run, 'the run ended with what it had published', options.eligible);
+  await settleChain(orchestrator, result.run.runId, { runnable: 0, inFlight: 0, waiting: 0, coverageMet: false }, options.eligible);
+  return { ...result, skipped };
 }
 
 

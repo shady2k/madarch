@@ -33,6 +33,7 @@ import { startPluginProcess, type SandboxProcess, type SandboxSpec, type StderrL
 import { errorReportOf, failureText, heartbeatOf, isNotification, isRequest, isResponse, lineReader, notificationText, progressOf, protocolMessageProblem, requestText, RPC_INVALID_PARAMS, RPC_INVALID_REQUEST, RPC_METHOD_NOT_FOUND, RPC_PARSE_ERROR, successText } from './wire.js';
 
 import { DEFAULT_HOST_LIMITS, type HostLimits } from './host-limits.js';
+import { UnitBoundStop } from '../fill/unit-bound.js';
 
 /** Where a refusal stands. */
 const WHERE = 'src/plugin/host.ts';
@@ -247,7 +248,8 @@ export interface PluginSession {
 /** One unit in flight: the deadline that bounds it, the silence allowed and the bytes it answered with. */
 interface InFlight {
   readonly unitId: string;
-  readonly acceptsOperations: boolean;
+  /** Whether a `facts.apply` is admitted now: a cut turn takes this away before its pause is published. */
+  acceptsOperations: boolean;
   readonly startedAt: number;
   lastSign: number;
   pendingOperations: number;
@@ -288,6 +290,13 @@ export class PluginHost {
   private failure: SessionFailure | undefined;
   private handshake: { startedAt: number; resolve: () => void; reject: (cause: UnitCause) => void } | undefined;
   private readonly inFlight = new Map<string, InFlight>();
+  /**
+   * The typed stop a bound gave a unit while its turn ran (review ALX-2214): the run's pause, the loop breaker and an
+   * answer the engine cannot take cross the plugin protocol as a cause — a value that names no bound — so the host keeps
+   * the stop it caught here, and the turn that ran the unit takes it as the reason the unit ends. Without it a paused or
+   * unusable turn came back as an ordinary `agent-failed` and was retried.
+   */
+  private readonly unitStops = new Map<string, UnitBoundStop>();
   private timer: ReturnType<typeof setInterval> | undefined;
   private paused = false;
   private nextId = 1;
@@ -778,6 +787,9 @@ ${text === '' ? '(empty)' : text}` };
       this.write(successText(id, result));
       return { outcome: 'answered', size };
     } catch (error) {
+      // A typed bound — the run's pause, the breaker's stop, an answer the engine cannot take — is kept for the turn
+      // that ran this unit: the protocol carries a cause, and the cause is no place for a typed reason (review ALX-2214).
+      if (error instanceof UnitBoundStop) this.unitStops.set(params.unitId, error);
       this.write(failureText(id, RPC_INVALID_PARAMS, `${WHERE}:1: agent.run failed: ${(error as Error).message}`, { cause: 'agent-failed' }));
       return { outcome: 'failed', size: 0, cause: 'agent-failed' };
     }
@@ -1117,6 +1129,28 @@ ${text === '' ? '(empty)' : text}` };
   }
 
   /** Thaws the tree and gives every unit its whole heartbeat deadline again. */
+  /**
+   * Cuts the agent turn in flight for a reason the run owns (the run's spend bound, owner's decision 2026-11-30): the
+   * ACP turn is cancelled with the session's own bounded close, and the turn's typed stop is what the attempt records.
+   * Nothing else of the host is touched: the plugin's own process keeps its own bounds.
+   */
+  /**
+   * The typed stop a bound gave this unit, once: the turn that ran it ends with this reason instead of an ordinary
+   * failure another attempt would meet again (review ALX-2214). Reading it clears it, so a later unit is not given it.
+   */
+  takeUnitStop(unitId: string): UnitBoundStop | undefined {
+    const held = this.unitStops.get(unitId);
+    this.unitStops.delete(unitId);
+    return held;
+  }
+
+  cutAgentTurn(): void {
+    // The admission goes first (review ALX-2214): a batch a plugin already prepared must not be written after the bound
+    // was reached, even while the cancel below is still travelling to the agent. Every unit in flight is closed, not one.
+    for (const held of this.inFlight.values()) held.acceptsOperations = false;
+    this.agentBridge?.abortTurns();
+  }
+
   async resume(): Promise<void> {
     if (this.failure !== undefined) return;
     await withSpan('plugin.resume', {}, async () => {

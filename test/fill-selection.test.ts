@@ -136,13 +136,13 @@ describe.skipIf(sandboxProblem !== undefined)('the fill page request', () => {
     expect(pressed.body.error.code).toBe('fill/agent-required');
   });
 
-  test('a press that chooses an agent and no token cap runs under the product\'s default cap', async () => {
-    // The product holds a default cap (madarch-64o5.90), so a press that names none is not refused for the cap: it goes
-    // on to resolve the agent and stops only there. The agent is one no machine installs, so the answer is the engine's
-    // own words and never this box's (a real agent's message names whatever its adapter says here).
+  test('a press that chooses an agent and no token cap is not refused for the cap', async () => {
+    // A fill takes no cap (owner's decision, 2026-11-30): the pause after a spend is the product's optional setting and
+    // is off by default. The press goes on to resolve the agent and stops only there. The agent is one no machine
+    // installs, so the answer is the engine's own words and never this box's.
     const settings = await call('/api/product-settings');
     expect(settings.status).toBe(200);
-    expect(settings.body.tokenCap).toBe(200_000);
+    expect(settings.body.pauseAfterTokens).toBeNull();
     const pressed = await call('/api/fill-selected', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['doc.term'], agent: 'no-such-agent', tokenCap: null }) });
     expect(pressed.status).toBe(409);
     expect(pressed.body.error.code).not.toBe('fill/token-cap');
@@ -161,15 +161,16 @@ describe.skipIf(sandboxProblem !== undefined)('the fill page request', () => {
     expect(named.body.error.message).toContain('prime');
   });
 
-  test('the default token cap is a product setting, saved and refused by name', async () => {
-    const saved = await call('/api/product-settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tokenCap: 250_000 }) });
+  test('the optional pause after a spend is a product setting, saved and refused by name', async () => {
+    const saved = await call('/api/product-settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pauseAfterTokens: 250_000 }) });
     expect(saved.status, JSON.stringify(saved.body)).toBe(200);
-    expect(saved.body.tokenCap).toBe(250_000);
-    const refused = await call('/api/product-settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tokenCap: 0 }) });
+    expect(saved.body.pauseAfterTokens).toBe(250_000);
+    const refused = await call('/api/product-settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pauseAfterTokens: 0 }) });
     expect(refused.status).toBe(400);
-    expect(refused.body.error.field).toBe('tokenCap');
-    const back = await call('/api/product-settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tokenCap: 200_000 }) });
+    expect(refused.body.error.field).toBe('pauseAfterTokens');
+    const back = await call('/api/product-settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pauseAfterTokens: null }) });
     expect(back.status).toBe(200);
+    expect(back.body.pauseAfterTokens).toBeNull();
   });
 
   test('the fill plan answers which plugin fills which field, and which fields the agent fills', async () => {
