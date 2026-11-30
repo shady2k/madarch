@@ -188,3 +188,116 @@ test('a commit another process makes wakes the product without any read of its o
     expect((await reader.status()).fill.run?.runId).toBe('woken');
   } finally { unsubscribe(); }
 }, 60_000);
+
+/** Waits for a condition under a bound of this case's own: a wake arrives when the store's notification does. */
+async function until(condition: () => boolean, boundMs = 8_000): Promise<boolean> {
+  const started = performance.now();
+  while (performance.now() - started < boundMs) {
+    if (condition()) return true;
+    await Bun.sleep(25);
+  }
+  return condition();
+}
+
+test('a wake reads the store\u2019s revision and none of the run\u2019s history or the repositories', async () => {
+  const held = reader as unknown as { loadPins: (owner: unknown) => Promise<void>; productFillState: (owner: unknown, product: string) => Promise<unknown> };
+  // The first open reads the pins; the wake after it must not (the review of ALX-2200, finding 1).
+  await reader.status();
+  const loadPins = held.loadPins.bind(reader);
+  let pins = 0;
+  held.loadPins = async (owner) => { pins += 1; return await loadPins(owner); };
+  const snapshot = held.productFillState.bind(reader);
+  let snapshots = 0;
+  held.productFillState = async (owner, product) => { snapshots += 1; return await snapshot(owner, product); };
+  const notices: ChangeNotice[] = [];
+  const unsubscribe = reader.changes.subscribe(notice => notices.push(notice));
+  try {
+    await reader.changes.watch();
+    await createRun(database, { runId: 'cheap-wake', product: 'poll', at: 1_100 });
+    expect(await until(() => notices.some(notice => notice.run !== undefined))).toBe(true);
+    // The wake's whole work is the stamp, the cache invalidation and the notice: the pins and the run's history are the
+    // request's to read, and the request that follows the notice reads them.
+    expect({ pins, snapshots }).toEqual({ pins: 0, snapshots: 0 });
+  } finally {
+    held.loadPins = loadPins;
+    held.productFillState = snapshot;
+    unsubscribe();
+  }
+}, 60_000);
+
+test('the unit publications of one wake are one notice, naming every kind it moved', async () => {
+  const notices: ChangeNotice[] = [];
+  const unsubscribe = reader.changes.subscribe(notice => notices.push(notice));
+  try {
+    await createRun(database, { runId: 'merged-kinds', product: 'poll', at: 3_000 });
+    await advanceRun(database, { runId: 'merged-kinds', event: { type: 'plan', at: 3_001, configuration: 'fixture' } });
+    await advanceRun(database, { runId: 'merged-kinds', event: { type: 'start', at: 3_002, stages: 1 } });
+    await reader.status();
+    notices.length = 0;
+    await appendProgress(database, { runId: 'merged-kinds', at: 3_003, stage: '', unitId: 'kind:alpha', generation: null, kind: 'unit-published', summary: 'published 2 facts' });
+    await appendProgress(database, { runId: 'merged-kinds', at: 3_004, stage: '', unitId: 'kind:beta', generation: null, kind: 'unit-published', summary: 'published 1 fact' });
+    await reader.status();
+    const facts = notices.filter(notice => notice.kinds !== undefined);
+    expect(facts).toHaveLength(1);
+    expect(facts[0]).toMatchObject({ kinds: ['alpha', 'beta'], facts: 3 });
+  } finally { unsubscribe(); }
+}, 60_000);
+
+test('a commit that landed while no page listened is named when the stream opens again', async () => {
+  const held = reader as unknown as { changeListener?: unknown };
+  const first: ChangeNotice[] = [];
+  const opening = reader.changes.subscribe(notice => first.push(notice));
+  await reader.changes.watch();
+  expect(held.changeListener).toBeDefined();
+  opening();
+  // The observation ends with its last listener, so the commit below raises a wake into nothing.
+  expect(await until(() => held.changeListener === undefined, 2_000)).toBe(true);
+  await createRun(database, { runId: 'unheard', product: 'poll', at: 4_000 });
+  const again: ChangeNotice[] = [];
+  const reconnected = reader.changes.subscribe(notice => again.push(notice));
+  try {
+    await reader.changes.watch();
+    // What the missed commit moved is not recorded anywhere: the store's revision is compared on opening the `LISTEN`,
+    // and every scope is named rather than a page left showing the run before it.
+    expect(again.some(notice => notice.run !== undefined && notice.catalogue !== undefined && notice.fact !== undefined)).toBe(true);
+    expect(reader.changes.revisions().run).not.toBe('');
+  } finally { reconnected(); }
+}, 60_000);
+
+test('a page that listens keeps the reader, and the reader and its observation end together', async () => {
+  const held = reader as unknown as { lastUse: number; closeIfIdle(): Promise<void>; changeListener?: unknown; reader?: unknown };
+  const listening = reader.changes.subscribe(() => undefined);
+  await reader.changes.watch();
+  try {
+    expect(held.changeListener).toBeDefined();
+    held.lastUse = 0;
+    await held.closeIfIdle();
+    // A page that reads nothing for ten minutes still shows the store: its reader stands while its stream is open.
+    expect(held.reader).toBeDefined();
+  } finally { listening(); }
+  expect(await until(() => held.changeListener === undefined, 2_000)).toBe(true);
+  held.lastUse = 0;
+  await held.closeIfIdle();
+  // The observation never outlives the reader it reads through: a wake with no reader would hand its pages a stale stamp.
+  expect(held.reader).toBeUndefined();
+  expect(held.changeListener).toBeUndefined();
+  expect((await reader.status()).product.name).toBe('poll');
+}, 60_000);
+
+test('a page that opens while the catalogue is publishing hears the store once it can be read', async () => {
+  const { setManifestPublicationState } = await import('../src/product/manifest-publication-state.js');
+  const notices: ChangeNotice[] = [];
+  setManifestPublicationState(reader.folder, { status: 'pending' });
+  const unsubscribe = reader.changes.subscribe(notice => notices.push(notice));
+  try {
+    // The store refuses to open while the catalogue publishes; the stream is already open, and the wake is asked for again
+    // rather than left standing with nothing behind it (the review of ALX-2200, finding 2).
+    await reader.changes.watch();
+    setManifestPublicationState(reader.folder, { status: 'published' });
+    await createRun(database, { runId: 'after-publishing', product: 'poll', at: 5_000 });
+    expect(await until(() => notices.some(notice => notice.run !== undefined))).toBe(true);
+  } finally {
+    unsubscribe();
+    setManifestPublicationState(reader.folder, { status: 'published' });
+  }
+}, 60_000);

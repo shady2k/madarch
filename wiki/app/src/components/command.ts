@@ -941,7 +941,9 @@ function wire(stream: SharedStream): void {
     for (const listener of stream.listeners) listener(counted);
   });
   source.addEventListener('error', () => { reportOffline(); });
-  source.addEventListener('open', () => { reportOnline(); });
+  // The transport is back; what moved meanwhile is the opening notice's to say (ALX-2181, the review of ALX-2200 finding
+  // 9): a stream that reconnected on its own invalidates no read, and only the scopes the notice names are read again.
+  source.addEventListener('open', () => { reportOnline({ revalidate: false }); });
 }
 
 function streamFor(base: string): SharedStream {

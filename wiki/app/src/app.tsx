@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { EVERY_ROLE, CATALOGUE_KIND, composePage, splitResponse, type Bootstrap, type PageComposition } from '../../../src/page-contract/index.js';
+import { EVERY_ROLE, composePage, splitResponse, type Bootstrap, type PageComposition } from '../../../src/page-contract/index.js';
 import { basePathOf, codesOf, fetchProducts, postQuery, readBootstrap, readNavigation, type Navigation, type ProductsAnswer, type PublicationState } from './client.js';
 import { reportOffline, reportOnline, setConnectionProbe, useConnection } from './connection.js';
 import { ConnectionBanner } from './components/connection-banner.js';
@@ -345,6 +345,10 @@ export function App(): ReactElement {
 
   const reload = useCallback((variables: Record<string, unknown>): void => {
     if (loaded === null) return;
+    // A page whose sections ask the graph nothing (`fill`, `run`) is drawn from its own components' command reads: a
+    // reload would send an empty operation, which the server refuses and the frame would show over the page (the review
+    // of ALX-2200, finding 4). The page's sections read again through their own stream listener.
+    if (loaded.composition.operation === '') return;
     const merged = { ...loaded.variables, ...variables };
     // A key set to null drops the variable, as the connection's own default asks.
     for (const [key, value] of Object.entries(variables)) if (value === null) delete merged[key];
@@ -376,17 +380,18 @@ export function App(): ReactElement {
         setChangedKinds(new Set());
       }, 2000);
     }
-    void refreshNavigation();
+    // The navigation's counts move with the product's facts, never with a run: a run notice reads the page that shows
+    // runs and leaves the frame's own numbers alone (the review of ALX-2200, finding 4).
+    if (moved.includes('fact')) void refreshNavigation();
     // The home shows the fill's last run and its counts, so a run notice reads it; a run's own page reads itself.
-    if (moved.includes('run') && (address.home === true || address.page.template === 'run')) reload({});
+    if (moved.includes('run') && address.home === true) reload({});
     if (!moved.includes('fact')) return;
     // A catalogue entry page lists the kind its entry names, so that kind's change reads the entry page; an entity
-    // page reads again only when its own kind changed.
-    const kind = address.page.kind === CATALOGUE_KIND && address.page.id !== undefined
-      ? navigation?.kinds.find((one) => one.entryId === address.page.id)?.kind
-      : address.page.kind;
-    if (address.home === true || (kind !== undefined && (kinds === undefined || kinds.includes(kind)))) reload({});
-  }, [address.home, address.page.id, address.page.kind, address.page.template, loadBootstrap, navigation, problems.reload, refreshNavigation, reload]);
+    // page reads again when the product's facts moved. The kinds a notice names are what the frame highlights: a wake
+    // that names one kind never stands for the whole scope, because the commits coalesced into it may have written kinds
+    // nobody named (the review of ALX-2200, finding 5), so a fact notice reads the page whatever kinds it names.
+    if (address.home === true || address.page.kind !== undefined) reload({});
+  }, [address.home, address.page.kind, loadBootstrap, problems.reload, refreshNavigation, reload]);
 
   // The product's one event stream: a unit publication changes counts, a structure notice changes the frame.
   useChangeStream(base, replyToNotice);

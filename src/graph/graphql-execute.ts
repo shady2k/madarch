@@ -15,7 +15,7 @@ import { publishedManifestOf } from '../graphql/manifest.js';
 import { SchemaRefusal } from '../graphql/names.js';
 import { ReadContext, entityOf } from './graphql-read.js';
 import { graphqlSchemaOf, SCHEMA_GENERATOR_VERSION } from '../graphql/schema.js';
-import { readPublishedTemplates } from './product-templates.js';
+import { readPublishedTemplates, templateAssertionsRevision } from './product-templates.js';
 
 /**
  * The depth a query may reach, counting the root field as one (decision 0036, section 5; seven since the portal frame's
@@ -317,14 +317,14 @@ function prepare(source: CatalogueSource, document: DocumentNode, operation: Gra
 }
 
 /**
- * The product's templates for one operation (ALX-2181): read in this page's snapshot the first time, and answered from
- * the published catalogue's own cache after that, because a publication fingerprint covers the templates it published.
- * A store that carries no fingerprint reads them each time: its revision is the declaration's digest, which says nothing
- * about a template edited on its own.
+ * The product's templates for one operation (ALX-2181): read in this page's snapshot the first time, and answered from the
+ * cache after that. The key names the catalogue's own revision **and** the revision of the template entities read in the
+ * same snapshot: a template's body is the graph's fact, so editing it moves no publication fingerprint, and a key that
+ * named only the publication answered the old body even after a reload (the review of ALX-2200, finding 6).
  */
 async function templatesFor(tx: import('../sql-driver.js').SqlExecutor, prepared: Prepared): Promise<Awaited<ReturnType<typeof readPublishedTemplates>>> {
-  if (!prepared.fingerprint || prepared.revision === undefined) return await readPublishedTemplates(tx, prepared.manifest);
-  const key = `${prepared.revision}\u0000${SCHEMA_GENERATOR_VERSION}`;
+  const templates = await templateAssertionsRevision(tx, prepared.manifest);
+  const key = `${prepared.manifest.file}\u0000${prepared.revision ?? ''}\u0000${templates}\u0000${SCHEMA_GENERATOR_VERSION}`;
   const held = templateCache.get(key);
   if (held !== undefined) return held;
   const read = await readPublishedTemplates(tx, prepared.manifest);

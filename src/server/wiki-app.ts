@@ -68,7 +68,9 @@ function streamingEvents(changes: OutsideChanges, request: Request): Handled {
         write(`event: change\ndata: ${JSON.stringify(data)}\n\n`);
       };
       // The pages that are open ask the store to wake them (ALX-2181); the stream itself opens no database connection.
-      void changes.watch?.();
+      // The opening notice waits for that ask: a `LISTEN` set now compares the store with the revisions the server holds
+      // first, so a stream that opens on a store which moved unannounced speaks after that comparison, never before it.
+      const watching = Promise.resolve(changes.watch?.()).catch(() => undefined);
       const off = changes.subscribe(ask);
       const keepAlive = setInterval(() => write(': ping\n\n'), 30_000);
       close = (): void => {
@@ -80,7 +82,7 @@ function streamingEvents(changes: OutsideChanges, request: Request): Handled {
         if (!cancelled) into.close();
       };
       write('retry: 3000\n\n');
-      ask();
+      void watching.then(() => { if (!ended) ask(); });
       request.signal.addEventListener('abort', close);
       if (request.signal.aborted) close();
     },

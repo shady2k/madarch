@@ -490,7 +490,9 @@ export async function readProductFillState(database: FillStateSnapshotDatabase, 
   return await snapshotRun(here(), database, `readProductFillState(${product})`, async tx => {
     const stamp = await storeStampIn(tx);
     const chain = await readChainIn(tx, product);
-    const runs = (await productRuns(tx, product, chain?.node ?? null)).sort(newest);
+    // No run's selection is read here (ALX-2181): a poll follows the run's state, and the plan a page shows is read from
+    // the run it shows, not from every run of the history.
+    const runs = (await productRuns(tx, product, chain?.node ?? null, false)).sort(newest);
     return { stamp, chain: chain?.record ?? null, runs };
   });
 }
@@ -513,6 +515,16 @@ export async function readStoreFillRun(database:FillStateSnapshotDatabase,produc
   });
 }
 export async function readLatestRun(database:FillStateSnapshotDatabase,product:string):Promise<RunRecord|null>{return (await readRuns(database,product))[0]??null;}
+/**
+ * The run the product's chain follows while it is active, read without any run's record (ALX-2181): a wake names a scope
+ * and the page that reads it asks for the run itself, so the wake pays for the chain's one edge and nothing more.
+ */
+export async function readActiveRunId(database:FillStateSnapshotDatabase,product:string):Promise<string|null>{
+  return await snapshotRun(here(),database,`readActiveRunId(${product})`,async tx=>{
+    const chain=await readChainIn(tx,product);
+    return chain?.record.state==='active'?chain.record.context.activeRunId:null;
+  });
+}
 const LIVE_RUN_STATES: readonly RunState[] = ['created','planning','running','pausing','cancelling'];
 export async function readLiveRun(database:FillStateSnapshotDatabase,product:string):Promise<RunRecord|null>{return await snapshotRun(here(),database,'readLiveRun',async tx=>(await productRuns(tx,product)).filter(r=>LIVE_RUN_STATES.includes(r.state)).sort(newest)[0]??null);}
 /** Whether a run of this product has ever succeeded: the chain's runs, never every run of the store. */

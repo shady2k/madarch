@@ -613,3 +613,96 @@ test('a page names its tab, the document names the page, and a control press ope
     await page.close();
   }
 }, 10_000);
+
+/** The stream a case opens: its listeners, and the notices it hands them. */
+class CaseSource {
+  static readonly all: CaseSource[] = [];
+  private readonly listeners: ((event: MessageEvent<string>) => void)[] = [];
+  constructor() { CaseSource.all.push(this); }
+  addEventListener(type: string, listener: (event: MessageEvent<string>) => void): void { if (type === 'change') this.listeners.push(listener); }
+  close(): void { /* closed by the app */ }
+  emit(data: string): void { for (const listener of this.listeners) listener({ data } as MessageEvent<string>); }
+}
+
+test('a fact notice reads the page whatever kinds it names', async () => {
+  CaseSource.all.length = 0;
+  (globalThis as { EventSource?: unknown }).EventSource = CaseSource as unknown as typeof EventSource;
+  let pages = 0;
+  (globalThis as { fetch: typeof fetch }).fetch = (async (url: string, init?: { body?: string }) => {
+    const path = String(url);
+    if (!path.endsWith('/graphql')) {
+      const command = path.includes('/api/settings')
+        ? { role: 'everything', asked: true, roles: ['everything'] }
+        : path.includes('/api/problems') ? { open: 0, closed: 0, dismissed: 0, sections: {} }
+          : path.includes('/api/status') ? { fill: { state: 'idle' } }
+            : path.includes('/api/fill-plan') ? { order: [], kinds: [], catalogue: [], requiresAgent: false, unproduced: [] } : {};
+      return new Response(JSON.stringify(command), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    const body = JSON.parse(init?.body ?? '{}') as { query: string; variables?: Record<string, unknown> };
+    requests.push({ query: body.query, variables: body.variables ?? {} });
+    return new Response(JSON.stringify(answerFor(body.query, body.variables ?? {})), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as unknown as typeof fetch;
+  window.history.pushState({}, '', `/e/a.b/${ID}`);
+  const page = await render();
+  try {
+    expect(pageReads()).toHaveLength(1);
+    // The opening notice names the revisions the page reads on its own mount: it is not a change.
+    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '1', catalogue: 'c1', fact: 'f1', run: 'r1' })); });
+    await settle();
+    expect(pageReads()).toHaveLength(1);
+    // The kinds are what the frame highlights, never what the whole scope stands for (the review of ALX-2200, finding 5):
+    // commits coalesced into one notice may have written kinds nobody named, so the page reads again.
+    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f2', run: 'r1', kinds: ['other.kind'], facts: 1 })); });
+    await settle();
+    expect(pageReads()).toHaveLength(2);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a run notice on a page whose sections ask the graph nothing sends no empty operation', async () => {
+  CaseSource.all.length = 0;
+  (globalThis as { EventSource?: unknown }).EventSource = CaseSource as unknown as typeof EventSource;
+  const RUN_TEMPLATE = `template: run
+sections:
+  - id: run
+    component: run
+    params:
+      runVariable: run
+`;
+  const runBootstrap = { ...bootstrap, templates: [{ name: 'probe', body: TEMPLATE }, { name: 'run', body: RUN_TEMPLATE }] };
+  let runs = 0;
+  (globalThis as { fetch: typeof fetch }).fetch = (async (url: string, init?: { body?: string }) => {
+    const path = String(url);
+    if (!path.endsWith('/graphql')) {
+      const command = path.includes('/api/settings')
+        ? { role: 'everything', asked: true, roles: ['everything'] }
+        : path.includes('/api/problems') ? { open: 0, closed: 0, dismissed: 0, sections: {} }
+          : path.includes('/api/status') ? { fill: { state: 'idle' } }
+            : path.includes('/api/fill-runs') ? (runs += 1, { run: null })
+              : path.includes('/api/fill-plan') ? { order: [], kinds: [], catalogue: [], requiresAgent: false, unproduced: [] } : {};
+      return new Response(JSON.stringify(command), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    const body = JSON.parse(init?.body ?? '{}') as { query: string; variables?: Record<string, unknown> };
+    requests.push({ query: body.query, variables: body.variables ?? {} });
+    if (body.query.includes('bootstrap')) return new Response(JSON.stringify({ data: { bootstrap: runBootstrap, navigation } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (body.query.includes('products')) return new Response(JSON.stringify({ data: { products: { current: 'shop', products: [] } } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify(answerFor(body.query, body.variables ?? {})), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as unknown as typeof fetch;
+  window.history.pushState({}, '', '/p/run?run=fixture-run');
+  const page = await render();
+  try {
+    // The run's page is drawn from its own command reads: the frame sends no operation for it.
+    expect(pageReads()).toHaveLength(0);
+    expect(runs).toBeGreaterThan(0);
+    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '1', catalogue: 'c1', fact: 'f1', run: 'r1' })); });
+    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f1', run: 'r2' })); });
+    await settle();
+    // A run notice does not ask the graph an empty operation (the review of ALX-2200, finding 4): the page's own section
+    // reads the run again, and no request stands beside it.
+    expect(requests.filter((one) => one.query.trim() === '')).toHaveLength(0);
+    expect(pageReads()).toHaveLength(0);
+  } finally {
+    await page.close();
+  }
+});

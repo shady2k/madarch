@@ -10,7 +10,7 @@ GlobalRegistrator.register({ url: 'http://localhost/' });
 const { act, createElement, useEffect } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { useChangeStream, useCommandRead } = await import('./command.js');
-const { reportOffline, reportOnline } = await import('../connection.js');
+const { connectionGeneration, reportOffline, reportOnline } = await import('../connection.js');
 
 afterAll(() => { GlobalRegistrator.unregister(); });
 
@@ -172,6 +172,32 @@ test('a read asked to read again while one stands makes one repeat, never a seco
     expect(calls).toBe(2);
     expect(peak).toBe(1);
     expect(state.held).toBe(2);
+  } finally {
+    await act(async () => { root.unmount(); });
+    host.remove();
+  }
+});
+
+test('a stream that reconnects on its own invalidates no read, and only the scopes its notice names are read', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const seen: { moved?: readonly string[] }[] = [];
+  await act(async () => { root.render(createElement(Reader, { onNotice: (notice) => { seen.push(notice as { moved?: readonly string[] }); } })); });
+  try {
+    const source = FakeSource.all[0]!;
+    // The stream's own error is the link's loss; its return is the transport coming back, not the product returning
+    // (the review of ALX-2200, finding 9): no read is invalidated, and nothing is read before the opening notice.
+    source.emit(JSON.stringify({ revision: '1', catalogue: 'c1', fact: 'f1', run: 'r1' }));
+    await act(async () => { reportOffline(); });
+    const before = connectionGeneration();
+    await act(async () => { source.emitOpen(); });
+    expect(connectionGeneration()).toBe(before);
+    expect(seen).toHaveLength(0);
+    // The opening notice compares the revisions this tab read: only the scope that moved while the stream was away is read.
+    source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f1', run: 'r2' }));
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.moved).toEqual(['run']);
   } finally {
     await act(async () => { root.unmount(); });
     host.remove();

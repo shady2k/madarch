@@ -1264,6 +1264,10 @@ export async function removeEntity(executor:SqlExecutor,declared:GraphContract,d
   checkBindingRevision(binding,version,context);
   await acquireGraphWriteLock(executor);
   await removeSingleEntity(executor,contract,binding,draft,context);
+  // A deletion is a committed change like any other (ALX-2181, the review of ALX-2200 finding 7): it raises the same
+  // transaction's wake as `publishGraphDrafts`, so a page open in the serving process is told — a local `notify()` in
+  // the CLI that pressed it reaches no other process. PostgreSQL delivers it on commit and discards it on rollback.
+  await announceGraphChange(executor,[draft.kind]);
   return true;
  });
 }

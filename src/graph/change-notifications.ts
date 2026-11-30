@@ -99,6 +99,12 @@ export interface ChangeWatchOptions {
   readonly coalesceMs?: number;
   /** A connection failure the listener recovered from, or one it could not: a store that is gone is said here. */
   readonly onError?: (error: Error) => void;
+  /**
+   * Called once the `LISTEN` stands, on the first connection and on every one re-opened after a failure (ALX-2181): a
+   * commit that landed while nothing listened raised its wake into the void, so the caller compares the revisions it
+   * holds with the store's and tells its readers what moved. It is awaited, so a wake raised after this call is heard.
+   */
+  readonly onListening?: () => void | Promise<void>;
 }
 
 /** The listener a caller closes when its pages are gone. */
@@ -163,6 +169,13 @@ export async function listenForGraphChanges(connection: PoolConfig, onChange: (s
     // The identifier is the module's own constant, checked above; LISTEN takes no parameter.
     await held.query(`LISTEN ${CHANGE_CHANNEL}`);
     attempts = 0;
+    // The commits this listener could not hear are read from the store now, never left to the next write: a wake that
+    // names nothing new is silent for as long as nothing is written, so the comparison happens on every (re)connection.
+    try {
+      await options.onListening?.();
+    } catch (error) {
+      options.onError?.(error instanceof Error ? error : new Error(String(error)));
+    }
   };
 
   const schedule = (): void => {

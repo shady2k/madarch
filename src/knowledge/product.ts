@@ -57,7 +57,7 @@ import { readFillRunDetail } from './fill-runs.js';
 import { FINAL_RUN_STATES, runPhaseOf, type RunState } from '../fill/fsm.js';
 import { askRunControl, askRunStop, readFillEnd, readProgress, readRunConfiguration, readRunPublicationCount, writeCancelledEndIfUnfinished, writeFillEndIfAbsent } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
-import { createRun, readProductFillState, readRuns, hasSuccessfulFill, readRun, readLiveRun, readStoreFillRun, readStoreStamp, storeFillRunOf, type RunRecord } from '../graph/fill-state.js';
+import { createRun, readActiveRunId, readProductFillState, readRuns, hasSuccessfulFill, readRun, readLiveRun, readStoreFillRun, readStoreStamp, storeFillRunOf, type RunRecord } from '../graph/fill-state.js';
 import { fillWritesPages } from '../fill/steps.js';
 import { headCommitOf } from '../product/fill-updates.js';
 import { pluginsFillingKind, pluginTurnUnitId } from '../fill/plugin-turns.js';
@@ -177,6 +177,12 @@ export { WikiReadError } from './read-error.js';
 
 /** A reader nobody has asked for this long is closed, and its memory given back; the next page opens it again. */
 const READER_IDLE_MS = 10 * 60_000;
+
+/**
+ * How long the store's wake waits before asking again for a store that was not ready (ALX-2181): a page that opens while
+ * the catalogue is being published is told what landed as soon as the store answers, without reopening itself.
+ */
+const WATCH_RETRY_MS = 2_000;
 
 /**
  * The store's connections the Problems listing may hold at once (ALX-2081). The pool holds eight; a listing that took
@@ -366,8 +372,8 @@ export class KnowledgeProduct {
   /** A wake that arrived while one was applied: at most one repeat waits behind it. */
   private changeDirty: readonly ChangeScope[] | undefined;
   private changeApplying = false;
-  /** The scopes the wake in flight has already told its readers, so one commit is one notice per scope. */
-  private wakeAnnounced: Set<ChangeScope> | undefined;
+  /** The store's wake is asked for again after a store that was not ready (ALX-2181): a page stays open meanwhile. */
+  private changeRetry: ReturnType<typeof setTimeout> | undefined;
   private writer: WriterState = { state: 'idle', agent: null, units: [] };
   private writerAgent: { close(): Promise<void> } | undefined;
   private installing: Promise<unknown> | undefined;
@@ -864,15 +870,20 @@ export class KnowledgeProduct {
 
   }
 
-  /** Gives back the reader of a product nobody is reading, unless a fill is under way. */
+  /** Gives back the reader of a product nobody is reading, unless a fill is under way or a page still listens. */
   private async closeIfIdle(): Promise<void> {
-    if (this.closed || this.running !== undefined || this.storeOpening === undefined || Date.now() - this.lastUse < READER_IDLE_MS) return;
+    // A page that is open holds the reader: its stream asks nothing, so its last request may be hours old, and the store's
+    // wake and the reader that answers it live exactly as long as the pages that listen (ALX-2181).
+    if (this.closed || this.running !== undefined || this.listeners.size > 0 || this.storeOpening === undefined || Date.now() - this.lastUse < READER_IDLE_MS) return;
     const held = this.storeOpening;
     await this.swapping.catch(() => undefined);
     if (this.storeOpening !== held) return;
     this.reader = undefined;
     this.fillStateMemo = undefined;
     this.opening = undefined;
+    // The observation and the reader it reads through are one lifetime: a listener left behind a closed reader would
+    // wake nobody and hand its pages the revision of a store this process no longer reads.
+    await this.stopChangeWatch();
     // The store's fill-run queue is opened on this reader's owner and asks it for statements on pg-boss's own
     // timer: it stops before the owner it borrows closes (madarch-8bdc.12), or the timer throws into the process.
     const queue = this.fillQueue;
@@ -977,15 +988,25 @@ export class KnowledgeProduct {
     /** The scope revisions the store stands at, for a stream's opening notice. */
     revisions(): Readonly<Record<ChangeScope, string>>;
     /** Starts the store's wake for the pages that are open; one listener per product, and no connection until asked. */
-    watch(): void;
+    watch(): Promise<void>;
   } = {
     revision: () => (this.revision === 0 ? '' : String(this.revision)),
     subscribe: (listener) => {
       this.listeners.add(listener);
-      return () => this.listeners.delete(listener);
+      return () => {
+        this.listeners.delete(listener);
+        // The observation lasts exactly as long as a page listens (ALX-2181): the last page leaving stops the store's
+        // wake, so a product nobody reads holds neither a connection nor a timer, and the next page's stream opens it.
+        if (this.listeners.size === 0) void this.stopChangeWatch();
+      };
     },
     revisions: () => ({ ...this.scopeRevisions }),
-    watch: (): Promise<void> => this.startChangeWatch(),
+    watch: async (): Promise<void> => {
+      await this.startChangeWatch();
+      // A stream that opens on a listener that already stood compares the store with what this process last told: a
+      // commit that landed while no page listened is named by the store, never by a wake that nothing heard.
+      await this.resyncStoreRevisions();
+    },
   };
 
   private notify(notice: Omit<ChangeNotice, 'revision'> = { structure: true }): void {
@@ -1011,9 +1032,9 @@ export class KnowledgeProduct {
 
   /**
    * Starts the store's wake for the pages that are open (ALX-2181). One `LISTEN` connection per product, opened with the
-   * first page's stream and closed with the product; a commit the writer makes in any process — the fill child, a CLI, a
-   * second server — wakes it, and the notice names the scopes that moved. No timer stands anywhere: a page that shows
-   * nothing new reads nothing.
+   * first page's stream and stopped with the last page's; a commit the writer makes in any process — the fill child, a
+   * CLI, a second server — wakes it, and the notice names the scopes that moved. No timer stands anywhere: a page that
+   * shows nothing new reads nothing.
    */
   private startChangeWatch(): Promise<void> {
     if (this.changeListener !== undefined) return Promise.resolve();
@@ -1026,25 +1047,56 @@ export class KnowledgeProduct {
   private async openChangeWatch(): Promise<void> {
     try {
       await this.open();
-    } catch {
-      // A store that cannot be opened answers no page either; the next `watch()` tries again.
+    } catch (error) {
+      // A store that cannot be opened answers no page either, and a page that is already open must not be left on a
+      // stream that hears nothing: the wake is asked for again until the store answers, and never for no listener.
+      this.options.errorLog?.(`the knowledge wiki could not open the store of ${this.options.productFolder} to hear its commits: ${error instanceof Error ? error.message : String(error)}`);
+      this.scheduleWatchRetry();
       return;
     }
     if (this.closed) return;
-    const store = this.storeFolder();
-    const endpoint = clusterEndpoint(clusterPaths(storeDatabasePath(store)).socketDir);
-    const listener = await listenForGraphChanges({ ...endpoint, user: CLUSTER_USER, database: 'madarch' }, (scopes) => { this.applyStoreChange(scopes); });
-    if (this.closed) {
+    let listener: ChangeListener;
+    try {
+      const store = this.storeFolder();
+      const endpoint = clusterEndpoint(clusterPaths(storeDatabasePath(store)).socketDir);
+      listener = await listenForGraphChanges({ ...endpoint, user: CLUSTER_USER, database: 'madarch', application_name: 'madarch-wiki-watch' }, (scopes) => { this.applyStoreChange(scopes); }, {
+        onListening: async () => { await this.resyncStoreRevisions(); },
+      });
+    } catch (error) {
+      this.options.errorLog?.(`the knowledge wiki could not hear the commits of ${this.options.productFolder}: ${error instanceof Error ? error.message : String(error)}`);
+      this.scheduleWatchRetry();
+      return;
+    }
+    if (this.closed || this.listeners.size === 0) {
       await listener.close().catch(() => undefined);
       return;
     }
     this.changeListener = listener;
   }
 
+  /** The store was not ready when the wake was asked for: it is asked for again while a page is open. */
+  private scheduleWatchRetry(): void {
+    if (this.closed || this.changeRetry !== undefined || this.listeners.size === 0) return;
+    this.changeRetry = setTimeout(() => {
+      this.changeRetry = undefined;
+      void this.startChangeWatch();
+    }, WATCH_RETRY_MS);
+    this.changeRetry.unref?.();
+  }
+
+  /** Stops the store's wake: the last page that listened left, and the observation lives exactly as long as they do. */
+  private async stopChangeWatch(): Promise<void> {
+    if (this.changeRetry !== undefined) { clearTimeout(this.changeRetry); this.changeRetry = undefined; }
+    const held = this.changeListener;
+    if (held === undefined) return;
+    this.changeListener = undefined;
+    await held.close().catch(() => undefined);
+  }
+
   /**
-   * One wake, applied once: the fill state is followed, and the scopes `followStoreFill` did not already tell its
-   * readers about are told with the revision the store now stands at. A wake that arrives while one is applied waits
-   * behind it as one repeat, so a burst of commits costs at most two reads of the store's state.
+   * One wake, applied once (ALX-2181): the notification names the scopes a committed publication moved, and the revision
+   * the store now stands at is read once. A wake that arrives while one is applied waits behind it as one repeat, so a
+   * burst of commits costs at most two reads of the store's one stamp.
    */
   private applyStoreChange(scopes: readonly ChangeScope[]): void {
     if (this.closed) return;
@@ -1052,17 +1104,9 @@ export class KnowledgeProduct {
     if (this.changeApplying) { this.changeDirty = [...merged]; return; }
     this.changeDirty = undefined;
     this.changeApplying = true;
-    const announced = new Set<ChangeScope>();
-    this.wakeAnnounced = announced;
-    void this.followStoreFill()
+    void this.wakeStore(merged)
       .catch(() => undefined)
-      .then(() => {
-        if (this.closed) return;
-        const rest = [...merged].filter((scope) => !announced.has(scope));
-        if (rest.length > 0) this.notifyScopes(rest);
-      })
       .finally(() => {
-        if (this.wakeAnnounced === announced) this.wakeAnnounced = undefined;
         this.changeApplying = false;
         const again = this.changeDirty;
         this.changeDirty = undefined;
@@ -1070,17 +1114,62 @@ export class KnowledgeProduct {
       });
   }
 
-  /** One notice naming these scopes at the revision the store stands at; a scope the store has not moved yet is unnamed. */
+  /**
+   * The wake's own work, and nothing beside it: one read of the store's stamp, the invalidation a movement causes, and —
+   * only for a fact movement — the unit publications committed after the cursor this process already told. The run's
+   * history, the repositories' pins and the templates are read by the requests that show them, never here; a product
+   * with no page open reads nothing at all, and its next request catches up in `followStoreFill`.
+   */
+  private async wakeStore(scopes: ReadonlySet<ChangeScope>): Promise<void> {
+    const owner = this.reader?.owner;
+    if (this.closed || this.listeners.size === 0 || owner === undefined) return;
+    const stamp = await readStoreStamp(owner).catch(() => undefined);
+    if (stamp === undefined || stamp === this.storeStamp) return;
+    this.adoptStoreStamp(owner, stamp);
+    let factTold = false;
+    if (scopes.has('fact')) {
+      const product = this.product();
+      const runId = 'message' in product ? null : await readActiveRunId(owner, product.name).catch(() => null);
+      factTold = runId === null ? false : await this.announceUnitPublications(runId).catch(() => false);
+    }
+    this.notifyScopes([...scopes].filter((scope) => !(factTold && scope === 'fact')));
+  }
+
+  /**
+   * The store's own revision, adopted once: every answer derived from an older one is dropped, and the reads that follow
+   * are made under the revision they name. It is the store's global stamp, so a request that comes later reads no state
+   * twice — the notice is the signal, the request reads the graph.
+   */
+  private adoptStoreStamp(owner: DatabaseOwner, stamp: string): void {
+    this.storeStamp = stamp;
+    this.generation += 1;
+    this.kindCountsCache.clear();
+    this.countsMemo = undefined;
+    this.reader = { owner, seq: this.generation };
+  }
+
+  /**
+   * The store against what this process last told its pages (ALX-2181): a commit that landed while nothing listened — or
+   * before the first `LISTEN` stood — raised its wake into the void, and the store never repeats it, so the revision is
+   * compared on every (re)connection. Which scope moved is not recorded anywhere the wake did not name it, so an
+   * unexplained movement widens every scope: a page reads again, which is what not knowing costs, never staleness.
+   */
+  private async resyncStoreRevisions(): Promise<void> {
+    const owner = this.reader?.owner;
+    if (this.closed || owner === undefined || this.listeners.size === 0) return;
+    const stamp = await readStoreStamp(owner).catch(() => undefined);
+    if (stamp === undefined || stamp === this.storeStamp) return;
+    this.adoptStoreStamp(owner, stamp);
+    this.notifyScopes(CHANGE_SCOPES);
+  }
+
+  /** One notice naming these scopes at the revision the store stands at; a store this process has not read names nothing. */
   private notifyScopes(scopes: Iterable<ChangeScope>, extra: Omit<ChangeNotice, 'revision'> = {}): void {
     const stamp = this.storeStamp ?? '';
-    const named: ChangeScope[] = [];
-    for (const scope of scopes) {
-      this.wakeAnnounced?.add(scope);
-      if (stamp !== '') named.push(scope);
-    }
-    if (named.length === 0) return;
+    if (stamp === '' || this.reader === undefined) return;
     const revisions: Partial<Record<ChangeScope, string>> = {};
-    for (const scope of named) revisions[scope] = stamp;
+    for (const scope of scopes) revisions[scope] = stamp;
+    if (Object.keys(revisions).length === 0) return;
     this.notify({ ...extra, ...revisions });
   }
 
@@ -2575,26 +2664,33 @@ export class KnowledgeProduct {
   }
 
   /**
-   * One notice for each unit publication the store's run has written since the last look (madarch-64o5.91): the kind
-   * the unit published and the facts it wrote, read from the run's durable progress. The stream carries them to a page
-   * that is open while a fill runs in another process.
+   * One notice for the unit publications the store's run has committed since this process last told its readers
+   * (madarch-64o5.91): the kinds the units published and the facts they wrote, read from the run's own progress after
+   * the cursor this process already answered (ALX-2181 — a run's hundredth publication costs the events since the
+   * ninety-ninth, never the ninety-nine before it). Answers whether a notice was sent.
    */
-  private async announceUnitPublications(runId: string): Promise<void> {
+  private async announceUnitPublications(runId: string): Promise<boolean> {
     const owner = this.reader?.owner;
-    if (owner === undefined) return;
-    const events = await readProgress(owner, runId);
+    if (owner === undefined) return false;
     const seen = this.progressNotice?.runId === runId ? this.progressNotice.seq : 0;
+    const events = await readProgress(owner, runId, { sinceSeq: seen });
     let last = seen;
+    const kinds: string[] = [];
+    let facts = 0;
     for (const event of events) {
       if (event.seq <= seen) continue;
       last = event.seq;
       if (event.kind !== 'unit-published') continue;
       const kind = kindOfUnit(event.unitId);
       if (kind === undefined) continue;
-      const facts = event.summary.match(/published\s+(\d+)\s+facts?/u)?.[1];
-      this.notifyScopes(['fact'], { kinds: [kind], ...(facts === undefined ? {} : { facts: Number(facts) }) });
+      if (!kinds.includes(kind)) kinds.push(kind);
+      const published = event.summary.match(/published\s+(\d+)\s+facts?/u)?.[1];
+      if (published !== undefined) facts += Number(published);
     }
     this.progressNotice = { runId, seq: last };
+    if (kinds.length === 0) return false;
+    this.notifyScopes(['fact'], { kinds: kinds.sort(byCodePoint), ...(facts === 0 ? {} : { facts }) });
+    return true;
   }
 
   /**
@@ -2617,11 +2713,9 @@ export class KnowledgeProduct {
     const moved = this.storeStamp !== memo.snapshot.stamp;
     if (moved) {
       try {
-        this.storeStamp = memo.snapshot.stamp;
-        this.generation += 1;
-        this.kindCountsCache.clear();
-        this.countsMemo = undefined;
-        this.reader = { owner: this.reader.owner, seq: this.generation };
+        this.adoptStoreStamp(this.reader.owner, memo.snapshot.stamp);
+        // A request is what reads the repositories' pins and warms the page templates: the wake path above reads neither,
+        // and a request that shows them pays for them once per publication (ALX-2181).
         await this.loadPins(this.reader.owner).catch(() => undefined);
         void this.warmReader().catch(() => undefined);
       } catch {
