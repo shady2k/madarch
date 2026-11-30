@@ -91,6 +91,70 @@ describe('madarch trace', () => {
     }
   }, 60_000);
 
+  test('also states where the fill got to, from the same file', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'madarch-trace-progress-'));
+    try {
+      const store = join(root, 'store');
+      const traced = openTrace({ store, runId: 'progress' });
+      await runInTrace(traced, async () => await withSpan('fill.run', {}, async () => {
+        await withSpan('fill.step', { 'madarch.step': 'code-points', 'madarch.units': 1 }, async () => undefined);
+        await withSpan('fill.unit', { 'madarch.stage': 'code-points', 'madarch.outcome': 'published', 'madarch.unit': 'file:a.ts' }, async () => undefined);
+      }));
+      closeTrace(traced);
+      const { code, text } = await commandOutput(['trace', '--store', store]);
+      expect(code).toBe(0);
+      // The detailed diagnostic says where the run got to as well as where its time went.
+      expect(text).toContain('Progress: 1/1 published');
+      expect(text).toContain('code-points: 1/1 published');
+      expect(text).toContain('last: fill.unit file:a.ts (published)');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test('reads the run\'s progress from the file the report named, not from a newer trace', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'madarch-trace-progress-file-'));
+    try {
+      const store = join(root, 'store');
+      const traced = openTrace({ store, runId: 'a-progress' });
+      await runInTrace(traced, async () => await withSpan('fill.run', {}, async () => {
+        await withSpan('fill.step', { 'madarch.step': 'code-points', 'madarch.units': 1 }, async () => undefined);
+        await withSpan('fill.unit', { 'madarch.stage': 'code-points', 'madarch.outcome': 'published', 'madarch.unit': 'file:a.ts' }, async () => undefined);
+      }));
+      closeTrace(traced);
+      // The command runs in its own process, where the report module is wrapped so that a run starts writing the moment
+      // the report is built — the race a repeated choice of the newest trace loses (ALX-2211).
+      const script = `
+        import { mock } from 'bun:test';
+        import { writeFileSync } from 'node:fs';
+        import { join } from 'node:path';
+        const actual = await import('./src/obs/trace-report.ts');
+        // The real reader is held by value: the mocked module answers the same namespace the command imports.
+        const realReadTraceReport = actual.readTraceReport;
+        mock.module('./src/obs/trace-report.ts', () => ({
+          ...actual,
+          readTraceReport: (options) => {
+            const report = realReadTraceReport(options);
+            writeFileSync(join(${JSON.stringify(store)}, 'traces', 'newer.jsonl'), JSON.stringify({
+              traceId: 'trace', spanId: 'newer-run', name: 'fill.run', startTimeUnixNano: 1_000_000, endTimeUnixNano: 2_000_000, attributes: [],
+            }) + String.fromCharCode(10));
+            return report;
+          },
+        }));
+        const { main } = await import('./src/product/cli.ts');
+        process.exitCode = await main(['trace', '--store', ${JSON.stringify(store)}]);
+      `;
+      const child = Bun.spawn([process.execPath, '-e', script], { cwd: process.cwd(), stdout: 'pipe', stderr: 'pipe' });
+      const [code, text, errors] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+      expect(code, errors).toBe(0);
+      // The progress printed is the progress of the run whose time was printed: one file, chosen once.
+      expect(text).toContain('Progress: 1/1 published');
+      expect(text).toContain('last: fill.unit file:a.ts (published)');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   test('names each step of a fill with its wall clock, its peak memory and its slowest names', async () => {
     const root = mkdtempSync(join(tmpdir(), 'madarch-trace-steps-'));
     const owner = await createTestDatabaseOwner({ btreeGist: true });

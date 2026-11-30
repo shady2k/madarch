@@ -64,12 +64,15 @@ test('pending and failed publication read persisted runs without opening the cat
     const span = (id: string) => JSON.stringify({ traceId: 'trace', spanId: id, name: 'fill.unit', startTimeUnixNano: 1_000_000, endTimeUnixNano: 2_000_000 });
     const trace = join(store, 'traces', 'saved-run.jsonl');
     writeFileSync(trace, `${span('first')}\n`);
-    expect((await reader.status()).fill.run?.spans).toBe(1);
+    // The poll states the run and reads no byte of its trace (ALX-2211): the spans are the run page's own answer.
+    expect((await reader.status()).fill.run).toMatchObject({ runId: 'saved-run', spans: 0 });
+    expect((await reader.runView('saved-run'))?.spans).toBe(1);
     appendFileSync(trace, `${span('second')}\n`);
-    expect((await reader.status()).fill.run?.spans).toBe(2);
+    expect((await reader.runView('saved-run'))?.spans).toBe(2);
     writeFileSync(`${trace}.replacement`, `${span('replacement')}\n`);
     renameSync(`${trace}.replacement`, trace);
-    expect((await reader.status()).fill.run?.spans).toBe(1);
+    expect((await reader.runView('saved-run'))?.spans).toBe(1);
+    expect((await reader.status()).fill.run).toMatchObject({ runId: 'saved-run', spans: 0 });
     setManifestPublicationState(draft.folder, { status: 'failed', message: 'kinds.yaml:7: rejected' });
     expect(await reader.status()).toMatchObject({ publication: 'failed', publicationMessage: 'kinds.yaml:7: rejected', fill: { run: { runId: 'saved-run' } } });
     await createRun(database, { runId: 'new-run', product: 'status-run', at: 200 });

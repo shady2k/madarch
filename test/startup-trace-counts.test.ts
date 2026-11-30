@@ -71,7 +71,7 @@ test('startup timing counts actual synchronous writes separately from logs and O
   // Startup clock/domain discovery reads /proc/self once, then each edge reads its process identity.
   expect(platformReads).toHaveLength(5);
   const paths = platformReads.map(span => {
-   expect(span.name).toBe('fs.read');
+   expect(span.name).toBe('startup.fs.read');
    return span.attributes.find(attribute => attribute.key === 'file.path')?.value.stringValue;
   });
   expect(paths.filter(path => path === '/proc/self')).toHaveLength(1);

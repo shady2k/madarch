@@ -150,7 +150,7 @@ describe('a status answer reads the manifest once per key', () => {
   });
 });
 
-test('status and named run metrics follow only the persisted run and newly completed trace lines', async () => {
+test('a status poll follows only the persisted run, and the run page counts newly completed trace lines', async () => {
   const store = productStoreFolder(folder, join(work, 'store'));
   const traces = join(store, 'traces');
   const runId = 'status-trace-fixture';
@@ -165,21 +165,28 @@ test('status and named run metrics follow only the persisted run and newly compl
     traceId: 'status-trace', spanId: id, name: 'fill.unit', startTimeUnixNano: 1_000_000, endTimeUnixNano: 2_000_000,
     attributes: [{ key: 'madarch.stage', value: { stringValue: 'fixture' } }, { key: 'madarch.outcome', value: { stringValue: 'published' } }],
   });
-  // The store has other traces, but before this run writes anything it owns no progress or metrics.
+  // The store has other traces, but before this run writes anything it owns no progress or metrics. The poll states the
+  // graph's own count of the run's units, and reads no byte of a trace (ALX-2211): the run's own page is where its trace
+  // is asked for, so the poll's run view never carries a span count.
   const before = await get('/api/status');
   expect(before.status).toBe(200);
-  expect(before.body.fill).toMatchObject({ runId, progress: { spans: 0, published: 0 }, run: { runId, spans: 0 } });
+  expect(before.body.fill).toMatchObject({ runId, progress: { units: 0, published: 0 }, run: { runId, spans: 0 } });
 
   const second = span('second');
   writeFileSync(file, `${span('first')}\n${second.slice(0, 15)}`);
-  const started = await get('/api/status');
+  // A line the run has not finished writing is no span yet: the run's page counts the one line that stands whole.
+  const [started, startedRun] = await Promise.all([get('/api/status'), get(`/api/run?run=${runId}`)]);
   expect(started.status).toBe(200);
-  expect(started.body.fill).toMatchObject({ runId, progress: { spans: 1, published: 1 }, run: { runId, spans: 1 } });
+  expect(started.body.fill).toMatchObject({ runId, progress: { units: 0, published: 0 }, run: { runId, spans: 0 } });
+  expect(startedRun.status).toBe(200);
+  expect(startedRun.body.run).toMatchObject({ runId, spans: 1 });
 
   appendFileSync(file, `${second.slice(15)}\n`);
   const [grown, named] = await Promise.all([get('/api/status'), get(`/api/run?run=${runId}`)]);
   expect(grown.status).toBe(200);
-  expect(grown.body.fill).toMatchObject({ runId, progress: { spans: 2, published: 2 }, run: { runId, spans: 2 } });
+  // The poll's answer does not move with the trace: it names the run the store holds and the graph's progress, and the
+  // trace is the run page's to count.
+  expect(grown.body.fill).toMatchObject({ runId, progress: { units: 0, published: 0 }, run: { runId, spans: 0 } });
   expect(named.status).toBe(200);
-  expect(named.body.run).toEqual(grown.body.fill.run);
+  expect(named.body.run).toMatchObject({ runId, spans: 2 });
 });
