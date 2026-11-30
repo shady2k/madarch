@@ -124,6 +124,7 @@ import { graphqlSchemaOf } from '../graphql/schema.js';
 import type { MessageBody } from '../graph/graphql-execute.js';
 import { readWorker, type ReadDescriptor } from '../render/read-worker.js';
 import { clusterEndpoint, clusterPaths, CLUSTER_USER } from '../adapters/postgres-cluster.js';
+import { CHANGE_SCOPES, listenForGraphChanges, type ChangeListener, type ChangeScope } from '../graph/change-notifications.js';
 import { ReadContext, type DiagramNeighbourhood } from '../graph/graphql-read.js';
 import { readPublishedTemplates } from '../graph/product-templates.js';
 import { structureRevisionOf } from '../graph/graphql-execute.js';
@@ -357,6 +358,16 @@ export class KnowledgeProduct {
   private lastRunState: { runId: string; state: string } | undefined;
   private readonly pins = new Map<string, RepositoryPin>();
   private revision = 0;
+  /** The revision each scope stands at (ALX-2181): what a stream's opening notice answers a reader that reconnected. */
+  private readonly scopeRevisions: Record<ChangeScope, string> = { catalogue: '', fact: '', run: '' };
+  /** The store's wake for the pages that are open (ALX-2181): one listener per product, closed with it. */
+  private changeListener: ChangeListener | undefined;
+  private changeWatch: Promise<void> | undefined;
+  /** A wake that arrived while one was applied: at most one repeat waits behind it. */
+  private changeDirty: readonly ChangeScope[] | undefined;
+  private changeApplying = false;
+  /** The scopes the wake in flight has already told its readers, so one commit is one notice per scope. */
+  private wakeAnnounced: Set<ChangeScope> | undefined;
   private writer: WriterState = { state: 'idle', agent: null, units: [] };
   private writerAgent: { close(): Promise<void> } | undefined;
   private installing: Promise<unknown> | undefined;
@@ -954,17 +965,36 @@ export class KnowledgeProduct {
    * What the wiki's change stream (`/api/events`) is told: a revision that moves
    * after each commit the fill reads and with each change of the fill's state, and
    * a notice for the stream to ask at once.
+   *
+   * Since ALX-2181 the revisions are split by scope and the wake comes from the store's own commit path: `watch()`
+   * opens one `LISTEN` connection for the pages that are open (`src/graph/change-notifications.ts`), a commit the
+   * writer makes in any process wakes it, and the notice names which of `catalogue`, `fact` and `run` moved. A
+   * notice is a signal: the page reads the graph's own revisions and the bounded deltas it holds after its cursor.
    */
-  readonly changes: { revision(): string; subscribe(listener: (notice: ChangeNotice) => void): () => void } = {
+  readonly changes: {
+    revision(): string;
+    subscribe(listener: (notice: ChangeNotice) => void): () => void;
+    /** The scope revisions the store stands at, for a stream's opening notice. */
+    revisions(): Readonly<Record<ChangeScope, string>>;
+    /** Starts the store's wake for the pages that are open; one listener per product, and no connection until asked. */
+    watch(): void;
+  } = {
     revision: () => (this.revision === 0 ? '' : String(this.revision)),
     subscribe: (listener) => {
       this.listeners.add(listener);
       return () => this.listeners.delete(listener);
     },
+    revisions: () => ({ ...this.scopeRevisions }),
+    watch: () => { this.startChangeWatch(); },
   };
 
   private notify(notice: Omit<ChangeNotice, 'revision'> = { structure: true }): void {
     this.revision += 1;
+    // A notice that names a scope's revision records it as the scope's own: the next opening notice answers it.
+    for (const scope of CHANGE_SCOPES) {
+      const moved = notice[scope];
+      if (moved !== undefined) this.scopeRevisions[scope] = moved;
+    }
     const full: ChangeNotice = { revision: String(this.revision), ...notice };
     for (const listener of this.listeners) {
       try {
@@ -977,6 +1007,78 @@ export class KnowledgeProduct {
 
   fillState(): FillState {
     return this.fill;
+  }
+
+  /**
+   * Starts the store's wake for the pages that are open (ALX-2181). One `LISTEN` connection per product, opened with the
+   * first page's stream and closed with the product; a commit the writer makes in any process — the fill child, a CLI, a
+   * second server — wakes it, and the notice names the scopes that moved. No timer stands anywhere: a page that shows
+   * nothing new reads nothing.
+   */
+  private startChangeWatch(): void {
+    if (this.changeListener !== undefined || this.changeWatch !== undefined || this.closed) return;
+    this.changeWatch = this.openChangeWatch().catch(() => undefined).finally(() => { this.changeWatch = undefined; });
+  }
+
+  private async openChangeWatch(): Promise<void> {
+    try {
+      await this.open();
+    } catch {
+      // A store that cannot be opened answers no page either; the next `watch()` tries again.
+      return;
+    }
+    if (this.closed) return;
+    const store = this.storeFolder();
+    const endpoint = clusterEndpoint(clusterPaths(storeDatabasePath(store)).socketDir);
+    const listener = await listenForGraphChanges({ ...endpoint, user: CLUSTER_USER, database: 'madarch' }, (scopes) => { this.applyStoreChange(scopes); });
+    if (this.closed) {
+      await listener.close().catch(() => undefined);
+      return;
+    }
+    this.changeListener = listener;
+  }
+
+  /**
+   * One wake, applied once: the fill state is followed, and the scopes `followStoreFill` did not already tell its
+   * readers about are told with the revision the store now stands at. A wake that arrives while one is applied waits
+   * behind it as one repeat, so a burst of commits costs at most two reads of the store's state.
+   */
+  private applyStoreChange(scopes: readonly ChangeScope[]): void {
+    if (this.closed) return;
+    const merged = new Set<ChangeScope>([...(this.changeDirty ?? []), ...scopes]);
+    if (this.changeApplying) { this.changeDirty = [...merged]; return; }
+    this.changeDirty = undefined;
+    this.changeApplying = true;
+    const announced = new Set<ChangeScope>();
+    this.wakeAnnounced = announced;
+    void this.followStoreFill()
+      .catch(() => undefined)
+      .then(() => {
+        if (this.closed) return;
+        const rest = [...merged].filter((scope) => !announced.has(scope));
+        if (rest.length > 0) this.notifyScopes(rest);
+      })
+      .finally(() => {
+        if (this.wakeAnnounced === announced) this.wakeAnnounced = undefined;
+        this.changeApplying = false;
+        const again = this.changeDirty;
+        this.changeDirty = undefined;
+        if (again !== undefined && again.length > 0 && !this.closed) this.applyStoreChange(again);
+      });
+  }
+
+  /** One notice naming these scopes at the revision the store stands at; a scope the store has not moved yet is unnamed. */
+  private notifyScopes(scopes: Iterable<ChangeScope>, extra: Omit<ChangeNotice, 'revision'> = {}): void {
+    const stamp = this.storeStamp ?? '';
+    const named: ChangeScope[] = [];
+    for (const scope of scopes) {
+      this.wakeAnnounced?.add(scope);
+      if (stamp !== '') named.push(scope);
+    }
+    if (named.length === 0) return;
+    const revisions: Partial<Record<ChangeScope, string>> = {};
+    for (const scope of named) revisions[scope] = stamp;
+    this.notify({ ...extra, ...revisions });
   }
 
   /** The names and checkouts of the repositories the manifest declares. */
@@ -2487,7 +2589,7 @@ export class KnowledgeProduct {
       const kind = kindOfUnit(event.unitId);
       if (kind === undefined) continue;
       const facts = event.summary.match(/published\s+(\d+)\s+facts?/u)?.[1];
-      this.notify({ kinds: [kind], ...(facts === undefined ? {} : { facts: Number(facts) }) });
+      this.notifyScopes(['fact'], { kinds: [kind], ...(facts === undefined ? {} : { facts: Number(facts) }) });
     }
     this.progressNotice = { runId, seq: last };
   }
@@ -2531,11 +2633,11 @@ export class KnowledgeProduct {
     if (named !== null && (moved || this.progressNotice?.runId !== named.runId)) {
       await this.announceUnitPublications(named.runId).catch(() => undefined);
     }
-    // A run that starts, pauses or ends may also move the product's files and templates: a structure notice lets the
-    // frame read its bootstrap again, once per transition and never on every poll.
+    // A run that starts, pauses or ends moves the run's own revision: the run page, the frame's indicator and the
+    // sidebar's pending counts read again, once per transition, and the catalogue is not re-read (ALX-2181).
     if (named !== null && (this.lastRunState?.runId !== named.runId || this.lastRunState?.state !== named.state)) {
       this.lastRunState = { runId: named.runId, state: named.state };
-      this.notify({ structure: true });
+      this.notifyScopes(['run']);
     }
     // A queued request belongs to this process until its runner settles it. The chain may still name the previous
     // run before the worker claims this request; adopting that run would report its old end as this press's result.
@@ -3093,6 +3195,10 @@ export class KnowledgeProduct {
     this.closed = true;
     this.publicationWait.abort(new Error('the wiki is shutting down'));
     if (this.idleTimer !== undefined) clearInterval(this.idleTimer);
+    // The store's wake is the pages' own: it ends before the store it listens to.
+    await this.changeWatch?.catch(() => undefined);
+    await this.changeListener?.close().catch(() => undefined);
+    this.changeListener = undefined;
     await this.writerAgent?.close().catch(() => undefined);
     await this.fillRun?.control('stop').catch(() => undefined);
     await this.running?.catch(() => undefined);

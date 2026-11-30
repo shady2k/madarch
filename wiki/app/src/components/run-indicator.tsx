@@ -4,7 +4,7 @@
  * run once — its indicator and the sidebar's «+N still being written» counts are one answer — so this module holds the
  * read and the drawing apart.
  */
-import { useEffect, type ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from './ui/button.js';
 import { readFillRun, readFillStatus, useChangeStream, useCommandRead, type FillRunDetail, type FillStatusAnswer } from './command.js';
@@ -29,12 +29,11 @@ export function useLiveRun(base: string): LiveRun {
   const runPhase = detail.data?.run.phase;
   const runLive = runPhase === undefined || runPhase === 'queued' || runPhase === 'running' || runPhase === 'paused';
   const live = requested && runLive && status.data?.own !== true;
-  useChangeStream(base, () => { status.reload(); detail.reload(); });
-  useEffect(() => {
-    if (!live) return;
-    const timer = setInterval(() => { status.reload(); detail.reload(); }, 1000);
-    return () => { clearInterval(timer); };
-  }, [live, status.reload, detail.reload]);
+  // The store's committed run publications wake the frame (ALX-2181): the indicator and the sidebar's counts read the
+  // run again then, and nothing reads it on a timer while the fill writes.
+  useChangeStream(base, (notice) => {
+    if (notice.moved === undefined || notice.moved.includes('run') || notice.structure === true) { status.reload(); detail.reload(); }
+  });
   return { live, run: live ? detail.data?.run ?? null : null, own: status.data?.own === true };
 }
 

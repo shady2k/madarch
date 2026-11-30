@@ -10,11 +10,11 @@ import { buildSchema, execute, getNamedType, getVariableValues, isInterfaceType,
 import type { DatabaseOwner } from '../adapters/database-owner.js';
 import { sha256Hex } from './digest.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
-import { readPublishedManifest } from './manifest-publication.js';
+import { readPublishedManifestWithRevision } from './manifest-publication.js';
 import { publishedManifestOf } from '../graphql/manifest.js';
 import { SchemaRefusal } from '../graphql/names.js';
 import { ReadContext, entityOf } from './graphql-read.js';
-import { graphqlSchemaOf } from '../graphql/schema.js';
+import { graphqlSchemaOf, SCHEMA_GENERATOR_VERSION } from '../graphql/schema.js';
 import { readPublishedTemplates } from './product-templates.js';
 
 /**
@@ -77,6 +77,55 @@ export interface MessageBody {
 
 /** The schemas derived so far, by their SDL: one build per manifest revision. */
 const schemas = new Map<string, GraphQLSchema>();
+
+/** What one published catalogue derives once (ALX-2181): its schema and the SDL it was built from. */
+interface PublishedModel {
+  readonly published: ReturnType<typeof publishedManifestOf>;
+  readonly sdl: string;
+  readonly schema: GraphQLSchema;
+}
+
+/**
+ * The models keyed by the catalogue's own revision and the generator's (ALX-2181): the 181k-token SDL of a product's
+ * catalogue is derived once for one publication, never on a fact write and never before this cache is asked. The
+ * revision is the store's publication fingerprint, read in the page's own snapshot, so a hit is the same catalogue byte
+ * for byte; a key is dropped only when a newer publication takes its place.
+ */
+const models = new Map<string, PublishedModel>();
+const MODELS_HELD = 4;
+/** How many published models this process derived: a cache that never rebuilds an unchanged catalogue keeps this flat. */
+let modelBuilds = 0;
+
+/** The published models this process derived so far (ALX-2181): the regression that a fact revision rebuilds nothing. */
+export function publishedModelBuilds(): number {
+  return modelBuilds;
+}
+
+/** The templates of one published catalogue, read and parsed once per revision (ALX-2181). */
+const templateCache = new Map<string, Awaited<ReturnType<typeof readPublishedTemplates>>>();
+
+function modelOf(manifest: KindsManifest, revision: string | undefined): PublishedModel {
+  // A caller that brought its own manifest names no publication: its schema is derived, never cached under a key that
+  // would answer a different catalogue.
+  if (revision === undefined) {
+    const published = publishedManifestOf(manifest);
+    const sdl = graphqlSchemaOf(published);
+    modelBuilds += 1;
+    return { published, sdl, schema: schemaOf(sdl) };
+  }
+  const key = `${revision}\u0000${SCHEMA_GENERATOR_VERSION}`;
+  const held = models.get(key);
+  if (held !== undefined) return held;
+  const published = publishedManifestOf(manifest);
+  const sdl = graphqlSchemaOf(published);
+  const schema = schemaOf(sdl);
+  modelBuilds += 1;
+  // A key that stands is the one this page reads now: an older publication is dropped before the new one is held.
+  models.delete(key);
+  models.set(key, { published, sdl, schema });
+  while (models.size > MODELS_HELD) models.delete(models.keys().next().value!);
+  return { published, sdl, schema };
+}
 
 /** The schema of one SDL, with the scalars' own serialisation and the interface's concrete types. */
 function schemaOf(sdl: string): GraphQLSchema {
@@ -240,11 +289,27 @@ function missingManifest(folder: string): never {
   throw new GraphqlRefusal('NO_MANIFEST', `${folder}/madarch/catalog.yaml:1: the graph holds no published manifest`, 409);
 }
 
-/** The schema one manifest makes, with the query checked against it and its cost admitted (sections 1, 4 and 5). */
-function prepare(manifest: KindsManifest, document: DocumentNode, operation: GraphqlOperation): { manifest: KindsManifest; published: ReturnType<typeof publishedManifestOf>; sdl: string; schema: GraphQLSchema } {
-  const published = publishedManifestOf(manifest);
-  const sdl = graphqlSchemaOf(published);
-  const schema = schemaOf(sdl);
+/** The schema one catalogue makes, with the query checked against it and its cost admitted (sections 1, 4 and 5). */
+interface CatalogueSource {
+  readonly manifest: KindsManifest;
+  /** The publication the manifest was read at, when the caller knows it; no revision derives the schema uncached. */
+  readonly revision?: string;
+  /** Whether the revision covers the whole published catalogue, templates included. */
+  readonly fingerprint?: boolean;
+}
+
+interface Prepared {
+  readonly manifest: KindsManifest;
+  readonly revision: string | undefined;
+  readonly fingerprint: boolean;
+  readonly published: ReturnType<typeof publishedManifestOf>;
+  readonly sdl: string;
+  readonly schema: GraphQLSchema;
+}
+
+function prepare(source: CatalogueSource, document: DocumentNode, operation: GraphqlOperation): Prepared {
+  const model = modelOf(source.manifest, source.revision);
+  const { published, sdl, schema } = model;
   const invalid = validate(schema, document);
   if (invalid.length > 0) throw new GraphRefusal('/query', 'operation using declared fields and typed arguments', operation.query);
   const selected = selectedOperation(document, operation.operationName);
@@ -253,7 +318,24 @@ function prepare(manifest: KindsManifest, document: DocumentNode, operation: Gra
   if (variables.errors !== undefined) throw new GraphRefusal('/variables', 'values matching the operation variable definitions', operation.variables ?? {});
   const cost = queryCost(document, schema, operation.variables, operation.operationName);
   if (cost > MAX_NODES) throw new GraphqlRefusal('LIMIT_NODES', `the query costs ${String(cost)} nodes; the limit is ${String(MAX_NODES)}`);
-  return { manifest, published, sdl, schema };
+  return { manifest: source.manifest, revision: source.revision, fingerprint: source.fingerprint === true, published, sdl, schema };
+}
+
+/**
+ * The product's templates for one operation (ALX-2181): read in this page's snapshot the first time, and answered from
+ * the published catalogue's own cache after that, because a publication fingerprint covers the templates it published.
+ * A store that carries no fingerprint reads them each time: its revision is the declaration's digest, which says nothing
+ * about a template edited on its own.
+ */
+async function templatesFor(tx: import('../sql-driver.js').SqlExecutor, prepared: Prepared): Promise<Awaited<ReturnType<typeof readPublishedTemplates>>> {
+  if (!prepared.fingerprint || prepared.revision === undefined) return await readPublishedTemplates(tx, prepared.manifest);
+  const key = `${prepared.revision}\u0000${SCHEMA_GENERATOR_VERSION}`;
+  const held = templateCache.get(key);
+  if (held !== undefined) return held;
+  const read = await readPublishedTemplates(tx, prepared.manifest);
+  templateCache.set(key, read);
+  while (templateCache.size > MODELS_HELD) templateCache.delete(templateCache.keys().next().value!);
+  return read;
 }
 
 /** Runs one operation against the product's graph: the schema, the admission, one snapshot, the resolvers. */
@@ -276,10 +358,10 @@ export async function executeGraphql(owner: DatabaseOwner, product: GraphqlProdu
   }
   let backend: number | undefined;
   // A caller that holds the manifest is admitted before the snapshot: a refusal costs no connection.
-  let prepared: { manifest: KindsManifest; published: ReturnType<typeof publishedManifestOf>; sdl: string; schema: GraphQLSchema } | undefined;
+  let prepared: Prepared | undefined;
   if (product.manifest !== undefined) {
     try {
-      prepared = prepare(product.manifest, document, operation);
+      prepared = prepare({ manifest: product.manifest }, document, operation);
     } catch (error) {
       if (error instanceof GraphRefusal) return { status: 400, body: { errors: [{ message: error.message, extensions: error.toJSON() }] } };
       if (error instanceof GraphqlRefusal) return { status: error.status, body: { errors: [{ message: error.message, extensions: { code: error.code } }] } };
@@ -303,15 +385,20 @@ export async function executeGraphql(owner: DatabaseOwner, product: GraphqlProdu
       return result;
     });
     backend = Number(pid.rows[0]?.pid);
-    // The manifest is read inside the operation's snapshot: a publication between the schema and the data would
-    // otherwise answer a query whose fields the rows no longer match.
+    // The manifest is read inside the operation's snapshot, with the catalogue's own revision: a publication between
+    // the schema and the data would otherwise answer a query whose fields the rows no longer match (ALX-2181).
     let see: NonNullable<typeof prepared>;
     let templates: Awaited<ReturnType<typeof readPublishedTemplates>>;
     try {
-      see = prepared ?? prepare(await readPublishedManifest(tx) ?? missingManifest(product.folder), document, operation);
+      if (prepared !== undefined) {
+        see = prepared;
+      } else {
+        const published = await readPublishedManifestWithRevision(tx);
+        see = prepare(published ?? missingManifest(product.folder), document, operation);
+      }
       // The product's page templates are the graph's entities (the owner's decision of 2026-11-15): read in this page's
-      // own snapshot, never from the checkout.
-      templates = await readPublishedTemplates(tx, see.manifest);
+      // own snapshot the first time, and answered by the published catalogue's revision after that (ALX-2181).
+      templates = await templatesFor(tx, see);
     } catch (error) {
       // A statement timeout is the operation's wherever it is raised: a read the page makes before its fields answers
       // TIMEOUT as they do, never a server error.

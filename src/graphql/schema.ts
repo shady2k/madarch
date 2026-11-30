@@ -632,6 +632,14 @@ function renderEnum(enumeration: EnumDef): string {
   return `enum ${enumeration.name} {\n${enumeration.values.map((value) => `  ${value}`).join('\n')}\n}`;
 }
 
+/**
+ * The revision of the schema generator itself (ALX-2181): what this module makes of one published catalogue. A reader
+ * that caches a built schema by the catalogue's publication revision must also key it by this, so a change of the
+ * generator never answers with a schema the running code no longer derives. Raise it whenever the SDL this module
+ * derives from one catalogue changes.
+ */
+export const SCHEMA_GENERATOR_VERSION = 1;
+
 /** The SDL of one published manifest; a name it cannot derive throws `SchemaRefusal` naming both declarations. */
 export function graphqlSchemaOf(manifest: PublishedManifest): string {
   return new Builder(manifest).render();

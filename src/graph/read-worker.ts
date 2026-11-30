@@ -130,23 +130,39 @@ function logsReaderOf(descriptor: ReadDescriptor): ((asked: Readonly<Record<stri
   };
 }
 
+/**
+ * The worker's own owner, reused across messages (ALX-2181): a read worker answers many reads with one warm connection
+ * pool instead of opening and closing a pool per message. The bound is the worker's share of the server's sessions: two
+ * connections answer every read the API makes through one worker (a snapshot at a time, and the diagram's read beside
+ * it), so four workers hold at most eight warm sessions where a pool default would hold forty.
+ */
+const OWNER_CONNECTIONS = 2;
+let warmOwner: { readonly key: string; readonly owner: DatabaseOwner } | undefined;
+
+async function ownerFor(connection: Parameters<typeof createPostgresDatabaseOwner>[0]): Promise<DatabaseOwner> {
+  const key = JSON.stringify([connection.host, connection.port, connection.database, connection.user]);
+  if (warmOwner?.key === key) return warmOwner.owner;
+  await warmOwner?.owner.close().catch(() => undefined);
+  warmOwner = undefined;
+  const owner = await createPostgresDatabaseOwner({ ...connection, max: OWNER_CONNECTIONS });
+  warmOwner = { key, owner };
+  return owner;
+}
+
 self.onmessage = async (event: MessageEvent<ReadWork>) => {
-  let owner: DatabaseOwner | undefined;
   let texts: ReturnType<typeof fileTextOf> | undefined;
   try {
     const asked = event.data;
-    if (asked.descriptor !== undefined) owner = await createPostgresDatabaseOwner(asked.descriptor.connection);
+    const owner = asked.descriptor === undefined ? undefined : await ownerFor(asked.descriptor.connection);
     let answer: unknown;
     if (asked.kind === 'graphql') {
       texts = fileTextOf(asked.descriptor);
       answer = await executeGraphql(owner!, { folder: asked.descriptor.folder, deadlineMs: asked.deadlineMs ?? 30_000, readText: texts.read, readPinnedText: texts.pinned, ...(texts.identity === undefined ? {} : { sourceProduct: texts.identity }), logs: logsReaderOf(asked.descriptor) }, asked.operation);
     } else answer = await diagram(asked, owner);
     await texts?.close();
-    await owner?.close();
     self.postMessage({ kind: 'read-complete', answer });
   } catch (error) {
     await texts?.close().catch(() => undefined);
-    await owner?.close().catch(() => undefined);
     self.postMessage({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
   }
 };
