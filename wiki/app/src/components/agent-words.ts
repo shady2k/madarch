@@ -1,7 +1,7 @@
 /**
  * An agent offer's state in a person's words (the prepare page and the settings page): whether its adapter is installed
- * where, and whether it is signed in on this machine. One sentence names what is missing, so an agent that cannot run is
- * still shown, with the reason beside it.
+ * where, and whether its authorization is configured on this machine. One sentence names what is missing, so an agent that
+ * cannot run is still shown, with the reason beside it.
  */
 import type { TFunction } from 'i18next';
 import type { AgentOffer } from './command.js';
@@ -17,8 +17,8 @@ export function agentNote(t: TFunction, agent: AgentOffer): string {
   return t('knowledge.writer.installedAt', { where: agent.where ?? '—', version: agent.version });
 }
 
-/** Whether choosing this agent can start a run: its adapter is installed and its sign-in is known to be there. */
+/** Whether choosing this agent can start a run: its adapter is installed and its authorization is not known to be missing. */
 export function agentUsable(agent: AgentOffer): boolean {
-  return agent.installed && agent.login !== 'not-signed-in';
+  return agent.installed && agent.auth !== 'missing';
 }
 

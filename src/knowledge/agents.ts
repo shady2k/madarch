@@ -14,7 +14,7 @@
 import { withSpanSync, withSpan } from '../obs/trace.js';
 import path from 'node:path';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { ACP_ADAPTERS, acpAdapterBinFolder, acpAgentFolder, acpInstallOffer, acpLaunchOf, acpLoginState, type AcpAdapterCatalogueEntry } from '../fill/acp-probe.js';
+import { ACP_ADAPTERS, acpAdapterBinFolder, acpAgentFolder, acpAuthState, acpInstallOffer, acpLaunchOf, type AcpAdapterCatalogueEntry } from '../fill/acp-probe.js';
 import { installAcpAdapter } from '../fill/acp-install.js';
 import { resolveExecutable } from '../fill/acp.js';
 import { DEFAULT_STAGE_LIMITS } from '../fill/stage.js';
@@ -73,7 +73,7 @@ function installedVersionOf(entry: AcpAdapterCatalogueEntry, env: DraftEnv, home
   }
 }
 
-/** What the reader sees of each agent: whether its adapter is here, where and at what version, its sign-in, and what an install fetches. */
+/** What the reader sees of each agent: whether its adapter is here, where and at what version, whether its authorization is configured, and what an install fetches. */
 export function offers(env: DraftEnv): AgentOffer[] {
   const home = homeFromEnv(env);
   return WRITER_AGENTS.map((id) => {
@@ -83,14 +83,17 @@ export function offers(env: DraftEnv): AgentOffer[] {
     if (installed && entry.machineLaunch !== undefined) {
       try { acpLaunchOf(entry, env, process.cwd(), { PATH: searchPathOf(entry, env) }); } catch { installed = false; }
     }
-    const login = acpLoginState(entry, home);
+    // The same check the probe asks, of the same host home and the same environment the adapter is started with: an
+    // adapter that is here but whose authorization is missing is shown, with what is missing beside it.
+    const auth = acpAuthState(entry, { home, env });
     const offer = acpInstallOffer(entry, env, home);
     return {
       id: entry.id,
       label: entry.label,
       installed,
-      login: login.state,
-      loginDetail: login.detail,
+      auth: auth.state,
+      authSource: auth.source,
+      authDetail: auth.detail,
       where: installed && launch !== undefined ? resolveExecutable(launch.binary, searchPathOf(entry, env)) ?? null : null,
       version: installed ? installedVersionOf(entry, env, home) : null,
       install: installed || offer === undefined ? null : entry.install.kind === 'npm'

@@ -463,7 +463,7 @@ export function SettingsSection({ context }: { readonly context: SectionContext 
                 <Text className="block font-medium">{agent.label}</Text>
                 <Text className="block min-w-0 break-words text-small text-muted">
                   {agentNote(t, agent)}
-                  {agent.login === 'signed-in' ? ` ${t('knowledge.writer.signedIn')}` : agent.login === 'not-signed-in' ? ` ${t('knowledge.writer.notSignedIn', { agent: agent.label })}` : ''}
+                  {agent.auth === 'configured' ? ` ${t('knowledge.writer.authorized')}` : agent.auth === 'missing' ? ` ${t('knowledge.writer.notAuthorized', { agent: agent.label })}` : ''}
                 </Text>
               </Text>
               {chosen?.id === agent.id ? <Badge variant="solid" data-testid="settings-agent-chosen">{t('settings.agent.chosen')}</Badge> : (

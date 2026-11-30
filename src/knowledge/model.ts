@@ -211,9 +211,11 @@ export interface AgentOffer {
   id: string;
   label: string;
   installed: boolean;
-  /** `signed-in`, `not-signed-in` or `unknown`: the agent's own sign-in on this machine. */
-  login: 'signed-in' | 'not-signed-in' | 'unknown';
-  loginDetail: string;
+  /** `configured`, `missing` or `unknown`: whether the agent's own authorization is configured on this machine. */
+  auth: 'configured' | 'missing' | 'unknown';
+  /** The signal that answered, as a person can check it: a file's path or an environment variable's name. Never a value. */
+  authSource: string;
+  authDetail: string;
   /** Where the adapter's program was found when it is installed; null when it is not installed or cannot be resolved. */
   where: string | null;
   /** The version madarch can read from the installed adapter; null when it cannot read one. */

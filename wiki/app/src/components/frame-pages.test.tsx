@@ -122,7 +122,7 @@ beforeEach(async () => {
     if (url.pathname.endsWith('/api/product-settings')) return answer(SETTINGS);
     if (url.pathname.endsWith('/api/graph-verdicts')) return answer(VERDICTS);
     if (url.pathname.endsWith('/api/rewrite-pages') || url.pathname.endsWith('/api/start-fresh')) return answer({ plan: SETTINGS.danger.fresh, fill: {} });
-    if (url.pathname.endsWith('/api/agents')) return answer({ agents: [{ id: 'claude-code', label: 'Claude Code', installed: true, login: 'signed-in', loginDetail: '', where: '/opt/claude', version: null, install: null }], chosen: null });
+    if (url.pathname.endsWith('/api/agents')) return answer({ agents: [{ id: 'claude-code', label: 'Claude Code', installed: true, auth: 'configured', authSource: '/home/person/.claude/.credentials.json', authDetail: '', where: '/opt/claude', version: null, install: null }], chosen: null });
     if (url.pathname.endsWith('/api/settings')) {
       if (method === 'POST') {
         const asked = body as { pluginsUnconfined?: boolean } | null;

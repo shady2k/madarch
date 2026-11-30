@@ -24,7 +24,7 @@
  * the install really costs with its dependencies, measured on a real machine
  * (madarch-tzte.22.4's walk, 2026-10-19) and about 160× to 264× larger.
  */
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { withSpanSync } from '../obs/trace.js';
 import { delimiter, join } from 'node:path';
 import { madarchHome, homeFromEnv, type DraftEnv } from '../product/home.js';
@@ -40,6 +40,24 @@ import { primeRuntime } from './prime-runtime.js';
 type AcpAdapterLoginStore =
   | { kind: 'files'; paths: readonly string[]; detail: string }
   | { kind: 'none'; detail: string };
+
+/**
+ * Whether an agent's authorization is configured on this machine, as far as
+ * madarch may tell without reading a secret: `configured` when one signal
+ * madarch knows is there, `missing` when every signal it knows was looked for
+ * and none is, `unknown` when a signal could not be evaluated (an unreadable
+ * settings file, or an agent whose store madarch does not know).
+ */
+export type AcpAuthState = 'configured' | 'missing' | 'unknown';
+
+/** One answer about an agent's authorization, with a safe label of the signal that gave it. */
+export interface AcpAuthFinding {
+  state: AcpAuthState;
+  /** The signal that answered, as a person can check it: a file's path or an environment variable's name. Never a value. */
+  source: string;
+  /** One sentence a reader acts on, naming where madarch looked. It never holds a secret or a fragment of one. */
+  detail: string;
+}
 
 /** How an agent is installed: an npm package, or a program that carries ACP itself. */
 type AcpAdapterInstall =
@@ -74,8 +92,13 @@ export interface AcpAdapterCatalogueEntry {
   install: AcpAdapterInstall;
   /** Where the agent keeps its own sign-in, or that it keeps none madarch knows. */
   login: AcpAdapterLoginStore;
-  /** The environment variable the agent's client reads an API key from, when it reads one. */
-  apiKeyEnv?: string;
+  /**
+   * The check of the authorization the agent's own client reads beyond its sign-in file, when madarch knows one. The
+   * catalogue names it, so both surfaces (the probe and the wiki's offers) ask the same question of the same places.
+   */
+  auth?: 'claude-host';
+  /** The environment variables the agent's client reads an API key from, when it reads one. Names only, never values. */
+  apiKeyEnvs?: readonly string[];
   /** Where the claim that this agent speaks ACP, and how it is installed, comes from. */
   evidence: string;
 }
@@ -100,7 +123,8 @@ export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
       paths: ['.claude/.credentials.json'],
       detail: 'Claude Code signs itself in, and keeps that sign-in in .claude/.credentials.json under the person\'s home; madarch checks only that the file is there, never what it holds.',
     },
-    apiKeyEnv: AGENT_API_KEY_ENV.claude,
+    auth: 'claude-host',
+    apiKeyEnvs: [AGENT_API_KEY_ENV.claude!, 'ANTHROPIC_AUTH_TOKEN'],
     evidence: 'The ACP registry lists Claude Agent as @agentclientprotocol/claude-agent-acp (read 2026-10-18); the binary it installs is claude-agent-acp. The earlier Zed package @zed-industries/claude-code-acp 0.16.2 installs claude-code-acp, which the probe tries second. Claude Code and its Agent SDK read an API key from ANTHROPIC_API_KEY, which is how a person spends a key instead of a subscription.',
   },
   {
@@ -123,7 +147,7 @@ export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
       paths: ['.codex/auth.json'],
       detail: 'Codex signs itself in through codex login, and keeps that sign-in in .codex/auth.json under the person\'s home; madarch checks only that the file is there, never what it holds.',
     },
-    apiKeyEnv: AGENT_API_KEY_ENV.codex,
+    apiKeyEnvs: [AGENT_API_KEY_ENV.codex!],
     evidence: 'The ACP registry lists Codex as @agentclientprotocol/codex-acp 2.2.2, whose binary is codex-acp (read 2026-10-18); its initialize answer advertises the api-key and chat-gpt sign-in methods (madarch-tzte.22.4 walk). The Codex CLI reads an API key from OPENAI_API_KEY.',
   },
   {
@@ -198,9 +222,6 @@ export function acpLaunchOf(entry: AcpAdapterCatalogueEntry, env: DraftEnv, cwd:
   return entry.machineLaunch?.({ env, cwd }) ?? { args: ordinaryArgs, env: ordinaryEnv };
 }
 
-/** Whether the agent is signed in, as far as a file's presence can tell. */
-export type AcpLoginState = 'signed-in' | 'not-signed-in' | 'unknown';
-
 /** What the probe found for one agent. */
 export interface AcpProbeFinding {
   id: string;
@@ -220,8 +241,8 @@ export interface AcpProbeFinding {
   protocolVersion?: number;
   agentInfo?: { name?: string; title?: string; version?: string };
   authMethods?: readonly string[];
-  /** Whether the agent's own sign-in is there, and where that was looked for. */
-  login: { state: AcpLoginState; detail: string };
+  /** Whether the agent's own authorization is configured, and where that was looked for. */
+  auth: AcpAuthFinding;
   /** How a machine without it would get it; absent for an agent that is here. */
   install?: {
     /** The command that installs it by hand, pinned to the version madarch expects. */
@@ -244,8 +265,8 @@ export interface AcpProbeFinding {
     /** Why madarch will not run it, when it will not. */
     reason?: string;
   };
-  /** The environment variable the agent's client reads an API key from. */
-  apiKeyEnv?: string;
+  /** The environment variables the agent's client reads an API key from. */
+  apiKeyEnvs?: readonly string[];
   /** Where the claim that this agent speaks ACP comes from. */
   evidence: string;
 }
@@ -311,23 +332,133 @@ export function adapterInstallCommand(entry: AcpAdapterCatalogueEntry, folder: s
 }
 
 /**
- * Whether the agent's own sign-in is on this machine. Only presence is
- * checked — madarch never opens an agent's credential file: an agent whose
- * store madarch does not know answers `unknown` rather than a guess.
+ * The environment variables Claude Code's own client reads an authorization from, besides its sign-in file: an API key,
+ * or a token minted elsewhere. madarch keeps the names and never a value.
  */
-export function acpLoginState(entry: AcpAdapterCatalogueEntry, home = homeFromEnv()): { state: AcpLoginState; detail: string } {
-  if (entry.login.kind === 'none') return { state: 'unknown', detail: entry.login.detail };
-  const login = entry.login;
-  const found = withSpanSync('agent.login-stat', { 'file.entries': entry.login.paths.length, 'file.path': home }, () => login.paths.map((path) => join(home, path)).filter((path) => {
+const CLAUDE_AUTH_ENV_NAMES: readonly string[] = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];
+
+/** The settings files Claude Code's own client reads under its config folder, in the order it reads them. */
+const CLAUDE_SETTINGS_FILES: readonly string[] = ['settings.json', 'settings.local.json'];
+
+/** Whether a path is there as a file. The file is never opened: its content is the person's own. */
+function fileIsThere(path: string): boolean {
+  return withSpanSync('fs.stat', { 'file.path': path }, () => {
     try {
       return statSync(path).isFile();
     } catch {
       return false;
     }
-  }));
-  const wanted = entry.login.paths.map((path) => join(home, path));
-  if (found.length > 0) return { state: 'signed-in', detail: `${found.join(', ')} is there, so ${entry.label} has a sign-in on this machine. ${entry.login.detail}` };
-  return { state: 'not-signed-in', detail: `nothing named ${wanted.join(' or ')} is there, so ${entry.label} has no sign-in madarch can see. ${entry.login.detail} Signing in is the agent's own step: madarch never asks for the person's agent credentials.` };
+  });
+}
+
+/** Whether an environment value names a configured authorization: set and not empty. The value is never read out. */
+function envIsSet(env: DraftEnv, name: string): boolean {
+  const value = env[name];
+  return typeof value === 'string' && value.trim() !== '';
+}
+
+/** What reading one host settings file told: absent, unreadable as a JSON object, or the object it holds. */
+type HostSettings = { kind: 'absent' } | { kind: 'unreadable' } | { kind: 'held'; body: Record<string, unknown> };
+
+/**
+ * Reads one host settings file as JSON, and only as JSON: the body is never logged, and a file that is not a JSON object is
+ * reported as unreadable without a fragment of its text. This is the person's own settings on this machine; a repository's
+ * `.claude/settings.json` is never read, because the path is built from the host home or `CLAUDE_CONFIG_DIR` alone.
+ */
+function hostSettings(path: string): HostSettings {
+  let text: string;
+  try {
+    text = withSpanSync('fs.read', { 'file.path': path }, (span) => {
+      const held = readFileSync(path, 'utf8');
+      span.setAttribute('file.bytes', Buffer.byteLength(held));
+      return held;
+    });
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { kind: 'absent' } : { kind: 'unreadable' };
+  }
+  let body: unknown;
+  try { body = JSON.parse(text); } catch { return { kind: 'unreadable' }; }
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) return { kind: 'unreadable' };
+  return { kind: 'held', body: body as Record<string, unknown> };
+}
+
+/** The name of the environment variable that names Claude Code's own config folder, and the folder under the home. */
+const CLAUDE_CONFIG_DIR_ENV = 'CLAUDE_CONFIG_DIR';
+const CLAUDE_CONFIG_FOLDER = '.claude';
+
+/** Where Claude Code keeps its own configuration: the folder `CLAUDE_CONFIG_DIR` names, or `.claude` under the home. */
+export function claudeConfigFolder(options: { home?: string; env?: DraftEnv } = {}): string {
+  const env = options.env ?? process.env;
+  const home = options.home ?? homeFromEnv(env);
+  const named = env[CLAUDE_CONFIG_DIR_ENV];
+  return typeof named === 'string' && named.trim() !== '' ? named : join(home, CLAUDE_CONFIG_FOLDER);
+}
+
+/**
+ * Whether Claude Code's authorization is configured on this machine, as far as madarch may tell. Every signal is looked
+ * for, so a broken or unreadable file never hides another one that is valid; nothing is executed and no secret is read:
+ * the sign-in file is only stat'ed, `apiKeyHelper` is only recognised as a non-empty name (never run), and the values of
+ * `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and of a settings file's `env` are never copied out.
+ */
+export function claudeAuthState(options: { home?: string; env?: DraftEnv } = {}): AcpAuthFinding {
+  const env = options.env ?? process.env;
+  const configFolder = claudeConfigFolder({ ...(options.home === undefined ? {} : { home: options.home }), env });
+  const configured: { source: string; detail: string }[] = [];
+  const unreadable: string[] = [];
+  const credentials = join(configFolder, '.credentials.json');
+  const credentialsThere = fileIsThere(credentials);
+  const settings = CLAUDE_SETTINGS_FILES.map((file) => ({ path: join(configFolder, file), read: hostSettings(join(configFolder, file)) }));
+  if (credentialsThere) {
+    configured.push({ source: credentials, detail: `${credentials} is there, so Claude Code has a sign-in on this machine. madarch checks only that the file is there, never what it holds.` });
+  }
+  for (const name of CLAUDE_AUTH_ENV_NAMES) {
+    if (envIsSet(env, name)) configured.push({ source: `env ${name}`, detail: `${name} is set in the agent's environment, so Claude Code's client reads its authorization from there. madarch keeps the name and never the key.` });
+  }
+  for (const { path, read } of settings) {
+    if (read.kind === 'absent') continue;
+    if (read.kind === 'unreadable') { unreadable.push(path); continue; }
+    // A settings file is a person's own: a helper is recognised by its name and never run, and `env` values are never read out.
+    if (typeof read.body['apiKeyHelper'] === 'string' && read.body['apiKeyHelper'].trim() !== '') {
+      configured.push({ source: `${path} apiKeyHelper`, detail: `${path} names apiKeyHelper, so Claude Code takes its authorization from that helper. madarch recognises the name and never runs it.` });
+    }
+    const settingsEnv = read.body['env'];
+    if (settingsEnv !== null && typeof settingsEnv === 'object' && !Array.isArray(settingsEnv)) {
+      for (const name of CLAUDE_AUTH_ENV_NAMES) {
+        const value = (settingsEnv as Record<string, unknown>)[name];
+        if (typeof value === 'string' && value.trim() !== '') configured.push({ source: `${path} env.${name}`, detail: `${path} sets env.${name}, so Claude Code's client reads its authorization from there. madarch recognises the name and never reads the value.` });
+      }
+    }
+  }
+  if (configured.length > 0) return { state: 'configured', source: configured[0]!.source, detail: configured.map((one) => one.detail).join(' ') };
+  if (unreadable.length > 0) {
+    return {
+      state: 'unknown',
+      source: unreadable[0]!,
+      detail: `${unreadable.join(' and ')} cannot be read as a JSON object, so madarch cannot tell whether it configures Claude Code's authorization; nothing else it looked for does. madarch reports no fragment of a settings file it could not read.`,
+    };
+  }
+  const settingsPaths = CLAUDE_SETTINGS_FILES.map((file) => join(configFolder, file));
+  return {
+    state: 'missing',
+    source: configFolder,
+    detail: `nothing configures Claude Code's authorization here: ${credentials} is not there, ${CLAUDE_AUTH_ENV_NAMES.join(' and ')} are not set, and ${settingsPaths.join(' and ')} name neither apiKeyHelper nor env.${CLAUDE_AUTH_ENV_NAMES.join(' or env.')}. Claude Code signs itself in, and keeps that sign-in in ${credentials} under the person's home; madarch checks only that the file is there, never what it holds. Signing in is the agent's own step: madarch never asks for the person's agent credentials.`,
+  };
+}
+
+/**
+ * Whether one agent's authorization is configured on this machine: the one check both surfaces ask. An agent whose store
+ * madarch does not know answers `unknown` rather than a guess; an agent with a host check the catalogue names asks it.
+ */
+export function acpAuthState(entry: Pick<AcpAdapterCatalogueEntry, 'login' | 'auth'>, options: { home?: string; env?: DraftEnv } = {}): AcpAuthFinding {
+  if (entry.auth === 'claude-host') return claudeAuthState(options);
+  if (entry.login.kind === 'none') return { state: 'unknown', source: 'none', detail: entry.login.detail };
+  const env = options.env ?? process.env;
+  const home = options.home ?? homeFromEnv(env);
+  const login = entry.login;
+  const wanted = login.paths.map((path) => join(home, path));
+  const there = wanted.filter(fileIsThere);
+  if (there.length > 0) return { state: 'configured', source: there[0]!, detail: `${there.join(', ')} is there, so ${login.detail}` };
+  return { state: 'missing', source: wanted[0]!, detail: `nothing named ${wanted.join(' or ')} is there, so madarch sees no sign-in. ${login.detail} Signing in is the agent's own step: madarch never asks for the person's agent credentials.` };
 }
 
 /** The install offer of one entry, with the folder madarch would use on this machine. */
@@ -370,11 +501,11 @@ export async function probeAcpAgents(options: { cwd?: string; path?: string; tim
   const findings: AcpProbeFinding[] = [];
   for (const entry of options.adapters ?? ACP_ADAPTERS) {
     try { acpLaunchOf(entry, env, cwd, { PATH: pathValue }); } catch (error) {
-      findings.push({ id: entry.id, label: entry.label, status: 'failed', detail: error instanceof Error ? error.message : String(error), login: { state: 'unknown', detail: entry.login.detail }, install: acpInstallOffer(entry, env, home), evidence: entry.evidence });
+      findings.push({ id: entry.id, label: entry.label, status: 'failed', detail: error instanceof Error ? error.message : String(error), auth: { state: 'unknown', source: 'none', detail: entry.login.detail }, install: acpInstallOffer(entry, env, home), evidence: entry.evidence });
       continue;
     }
     const install = acpInstallOffer(entry, env, home);
-    const login = entry.machineLaunch === undefined ? acpLoginState(entry, home) : { state: 'unknown' as const, detail: entry.login.detail };
+    const auth = acpAuthState(entry, { home, env });
     // madarch's own install of an adapter comes first: it is the version
     // pinned here, while whatever a person put on PATH may be another one.
     const ownBin = acpAdapterBinFolder(acpAgentFolder(entry, env, home));
@@ -392,9 +523,9 @@ export async function probeAcpAgents(options: { cwd?: string; path?: string; tim
         ...(entry.fillAgent === undefined ? {} : { fillAgent: entry.fillAgent }),
         status: 'not-installed',
         detail: `no ACP adapter for ${entry.label} is here: nothing named ${names} is executable on PATH (${JSON.stringify(pathValue)}) or in madarch's own folder ${ownBin}. ${entry.install.kind === 'npm' ? `To install it: ${install?.command} (${entry.install.package} ${entry.install.version}: ${formatBytes(entry.install.unpackedBytes)} unpacked, ${entry.install.installedBytes === undefined ? 'its install with dependencies not measured' : `about ${formatBytes(entry.install.installedBytes)} installed with its dependencies`})` : `To get it: ${install?.command}`}`,
-        login,
+        auth,
         install,
-        ...(entry.apiKeyEnv === undefined ? {} : { apiKeyEnv: entry.apiKeyEnv }),
+        ...(entry.apiKeyEnvs === undefined ? {} : { apiKeyEnvs: entry.apiKeyEnvs }),
         evidence: entry.evidence,
       });
       continue;
@@ -419,8 +550,8 @@ export async function probeAcpAgents(options: { cwd?: string; path?: string; tim
         protocolVersion: initialized.protocolVersion,
         agentInfo: initialized.agentInfo,
         authMethods: initialized.authMethods.map((method) => method.id),
-        login,
-        ...(entry.apiKeyEnv === undefined ? {} : { apiKeyEnv: entry.apiKeyEnv }),
+        auth,
+        ...(entry.apiKeyEnvs === undefined ? {} : { apiKeyEnvs: entry.apiKeyEnvs }),
         evidence: entry.evidence,
       });
     } catch (error) {
@@ -436,8 +567,8 @@ export async function probeAcpAgents(options: { cwd?: string; path?: string; tim
         // An adapter that is there and does not connect is one madarch offers
         // to install again: one install of the pinned version is what fixes it.
         install,
-        login,
-        ...(entry.apiKeyEnv === undefined ? {} : { apiKeyEnv: entry.apiKeyEnv }),
+        auth,
+        ...(entry.apiKeyEnvs === undefined ? {} : { apiKeyEnvs: entry.apiKeyEnvs }),
         evidence: entry.evidence,
       });
     } finally {
@@ -447,10 +578,10 @@ export async function probeAcpAgents(options: { cwd?: string; path?: string; tim
   return { at: new Date().toISOString(), path: pathValue, agentsFolder, findings };
 }
 
-const LOGIN_WORDS: Record<AcpLoginState, string> = {
-  'signed-in': 'signed in',
-  'not-signed-in': 'not signed in',
-  unknown: 'sign-in not known',
+const AUTH_WORDS: Record<AcpAuthState, string> = {
+  configured: 'configured',
+  missing: 'missing',
+  unknown: 'not known',
 };
 
 /** The report as a reader reads it: one block per agent, then what was not sent. */
@@ -462,7 +593,7 @@ export function formatAcpProbe(report: AcpProbeReport): string {
     lines.push('');
     lines.push(`${finding.status === 'connected' ? '✓' : finding.status === 'failed' ? '✗' : '–'} ${finding.label}${finding.status === 'connected' ? ' — connected' : finding.status === 'failed' ? ' — failed' : ' — not installed'}`);
     lines.push(`  ${finding.detail}`);
-    lines.push(`  Sign-in: ${LOGIN_WORDS[finding.login.state]} — ${finding.login.detail}`);
+    lines.push(`  Authorization: ${AUTH_WORDS[finding.auth.state]} — ${finding.auth.detail}`);
     if (finding.install !== undefined) lines.push(`  Install: ${finding.install.command}`);
     // The evidence for the claim, so a reader can check it rather than trust it.
     lines.push(`  Evidence: ${finding.evidence}`);

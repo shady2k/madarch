@@ -320,7 +320,7 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
                     <Text className="block text-muted" id={`${descriptionId}-${offer.id}`} data-testid={`prepare-agent-state-${offer.id}`}>
                     {!offer.installed ? (
                       <>{t('prepare.agentNotInstalled')} <TextLink href={PAGE_ADDRESSES.settings} onClick={(event) => { event.preventDefault(); context.open(PAGE_ADDRESSES.settings); }} data-testid={`prepare-agent-install-${offer.id}`}>{t('prepare.agentInstall')}</TextLink></>
-                    ) : offer.login === 'signed-in' ? t('prepare.agentSignedIn') : offer.login === 'not-signed-in' ? t('prepare.agentNotSignedIn', { agent: offer.label }) : null}
+                    ) : offer.auth === 'configured' ? t('prepare.agentAuthorized') : offer.auth === 'missing' ? t('prepare.agentNotAuthorized', { agent: offer.label }) : null}
                   </Text>
                   </Text>
                 </ChoiceCard>
