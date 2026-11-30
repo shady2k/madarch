@@ -141,6 +141,10 @@ test('a starter product publishes its catalogue and distinguishes starter eviden
 
 test('the Problems API reads a cold listing and count on the populated starter catalogue', async () => {
   const root = mkdtempSync(join(tmpdir(), 'madarch-problems-api-'));
+  // The case follows one batch to the assertion read it made and to that read's own string dimensions: the two families
+  // fold into their boundary in the usual mode (ALX-2211), so the record it reads is the detailed one.
+  const previousDetail = process.env['MADARCH_TRACE_DETAIL'];
+  process.env['MADARCH_TRACE_DETAIL'] = '1';
   try {
     const draft = createDraft({ home: root, name: 'problem-fixture', template: 'everything', gitEnv: gitEnv(SAMPLE_IDENTITY) });
     if (draft.outcome !== 'created') throw new Error(JSON.stringify(draft));
@@ -197,5 +201,9 @@ test('the Problems API reads a cold listing and count on the populated starter c
       expect(readings[1]!.open).toBe(readings[0]!.open);
       console.info(JSON.stringify(readings));
     } finally { await owner.close(); }
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  } finally {
+    if (previousDetail === undefined) delete process.env['MADARCH_TRACE_DETAIL'];
+    else process.env['MADARCH_TRACE_DETAIL'] = previousDetail;
+    rmSync(root, { recursive: true, force: true });
+  }
 }, 60_000);

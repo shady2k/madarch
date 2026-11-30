@@ -24,6 +24,7 @@ import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 
 import { join } from 'node:path';
 import { byCodePoint } from '../model/order.js';
 import { withSpanSync } from '../obs/trace.js';
+import { noteSideBytes } from '../obs/retention.js';
 import type { AcpUpdate } from './acp.js';
 import { agentExchangeFolder, recordFileName } from './run-records.js';
 
@@ -324,6 +325,8 @@ function writeExchange(folder: string, unit: string, text: string): string | und
       const temporary = `${file}.${process.pid}.tmp`;
       writeFileSync(temporary, text, 'utf8');
       renameSync(temporary, file);
+      // The record stands beside the run's trace, and the machine's byte bound weighs it there (ALX-2211).
+      noteSideBytes(folder, Buffer.byteLength(text, 'utf8'));
       return file;
     } catch {
       return undefined;

@@ -57,15 +57,15 @@ import { readFillRunDetail, usageReportOf } from './fill-runs.js';
 import { FINAL_RUN_STATES, runPhaseOf, type RunState } from '../fill/fsm.js';
 import { askRunControl, askRunStop, readFillEnd, readProgress, readRunConfiguration, readRunPublicationCount, writeCancelledEndIfUnfinished, writeFillEndIfAbsent } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
-import { createRun, readActiveRunId, readProductFillState, readRuns, hasSuccessfulFill, readRun, readLiveRun, readStoreFillRun, readStoreStamp, storeFillRunOf, type RunRecord } from '../graph/fill-state.js';
+import { createRun, readActiveRunId, readProductFillState, readRuns, hasSuccessfulFill, readRun, readLiveRun, liveRunOf, readRunUnitsIn, readStoreFillRun, readStoreStamp, storeFillRunOf, type RunRecord } from '../graph/fill-state.js';
 import { fillWritesPages } from '../fill/steps.js';
 import { headCommitOf } from '../product/fill-updates.js';
 import { pluginsFillingKind, pluginTurnUnitId } from '../fill/plugin-turns.js';
 import { GraphReader, type GeneratedEdgeRead, type GeneratedKindRead } from './graph-read.js';
 import { graphMarkdownEntities, pageOpinionKinds } from './markdown.js';
-import type { AgentOffer, ChangeNotice, ChangedPage, FillErrorView, FillRunView, FillState, RepositoryCounts, WikiStatus, WriterState, WriterBounds } from './model.js';
+import type { AgentOffer, ChangeNotice, ChangedPage, FillErrorView, FillProgressView, FillRunView, FillState, RepositoryCounts, WikiStatus, WriterState, WriterBounds } from './model.js';
 import { kindOfUnit } from './unit-kind.js';
-import { readFillProgressOf } from '../obs/progress.js';
+import { fillProgressOfUnits } from './fill-progress.js';
 import { readTraceRunSummary, TraceSpanReader, type TraceRunSummaryValue } from '../obs/trace-report.js';
 import { withSpan } from '../obs/trace.js';
 import { assertPluginTurnsEnabled, fillStageConfigurationFrom } from '../product/manifest/fill-config.js';
@@ -295,6 +295,8 @@ export class KnowledgeProduct {
     usage: AgentUsageReport | null | undefined;
     outcomes: Map<string, Awaited<ReturnType<typeof readProducerOutcomes>>>;
     ends: Map<string, Awaited<ReturnType<typeof readFillEnd>>>;
+    /** The live run's progress, read in the same snapshot: the status poll reads no byte of the run's raw trace. */
+    progress?: { readonly runId: string; readonly view: FillProgressView };
   } | undefined;
 
   /** All fill reads share the stamp of the transaction that read them, not a preflight stamp. */
@@ -308,6 +310,14 @@ export class KnowledgeProduct {
       };
       const snapshot = await readProductFillState(database, product);
       const latest = snapshot.runs[0];
+      // The live run's units are the poll's progress (ALX-2182): read with the run record, so an unchanged poll reads
+      // nothing at all and a poll costs one bounded read of the units the run holds, never its raw trace. The run is the
+      // snapshot's own (ALX-2211): a second walk of the history charged every revision shift for the runs this read
+      // already holds, and its price grew with the product's history beside one live run.
+      const live = liveRunOf(snapshot);
+      const progress = live === null ? undefined : await readRunUnitsIn(tx, live.runId)
+        .then(units => ({ runId: live.runId, view: fillProgressOfUnits(units) }))
+        .catch(() => undefined);
       const configuration = latest === undefined ? null : await readRunConfiguration(database, latest.runId).catch(() => null);
       const ends = new Map<string, Awaited<ReturnType<typeof readFillEnd>>>();
       for (const run of snapshot.runs.filter(run => FINAL_RUN_STATES.includes(run.state) && (run.runId === latest?.runId || run.runId === this.fillRunId || run.runId === snapshot.chain?.context.activeRunId))) {
@@ -343,7 +353,7 @@ export class KnowledgeProduct {
           await tx.query('RELEASE SAVEPOINT agent_usage');
         }
       }
-      return { owner, snapshot, configuration, usage, outcomes, ends };
+      return { owner, snapshot, configuration, usage, outcomes, ends, ...(progress === undefined ? {} : { progress }) };
     });
     const previous = this.fillStateMemo;
     if (previous?.owner === owner) {
@@ -2495,7 +2505,8 @@ export class KnowledgeProduct {
     const publication = manifestPublicationState(this.folder);
     if (publication !== undefined && publication.status !== 'published') {
       const body = this.unpublishedStatus(product);
-      const run = await this.runViewOf();
+      // A poll reads no byte of a run's trace (ALX-2211): the run's own page is where its trace is asked for.
+      const run = await this.runViewOf(undefined, undefined, { traces: false });
       return { ...body, fill: { ...body.fill, ...(run === null ? {} : { run }) }, publication: publication.status === 'failed' ? 'failed' : 'pending', ...(publication.status === 'failed' ? { publicationMessage: publication.message } : {}) };
     }
     // An unfilled product opens no store merely to answer a poll: without one, the manifest is the checkout's own file.
@@ -2510,12 +2521,14 @@ export class KnowledgeProduct {
     const activeRunId = this.fillRunId;
     const runSnapshot = this.fillStateMemo;
     const read = await this.manifestRead(product.folder);
-    const run = await this.runViewOf(undefined, runSnapshot).catch(() => null);
+    // The one snapshot this answer states, taken once: a concurrent poll may publish a newer one mid-answer, and the
+    // progress and the run must not come from two different revisions (ALX-2211).
+    const run = await this.runViewOf(undefined, runSnapshot, { traces: false }).catch(() => null);
     // What the last run's trace and the store's producer results say: the fill's end state, read for the poll.
     const runId = activeRunId ?? run?.runId;
     const outcomes = runId === undefined ? undefined : await this.producerOutcomes(owner, runId);
     const counts = await this.repositoryCounts();
-    const fill = await this.statusFill(activeRunId, { counts, run, outcomes });
+    const fill = await this.statusFill(activeRunId, { counts, run, outcomes }, runSnapshot);
     const manifestFile = join(product.folder, KINDS_FILE);
     const base: WikiStatus = {
       product: { name: product.name, id: product.id },
@@ -2586,10 +2599,14 @@ export class KnowledgeProduct {
   /**
    * The fill the poll shows: live while it runs, and the store's last finish once it is idle and every repository is
    * filled. The counts are the run's own, never a second count kept here.
+   *
+   * The live progress is the run's durable journal in the graph (ALX-2182): a poll reads no byte of the run's raw
+   * trace, so a machine's retention may expire it while the poll keeps answering, and the trace stays the detailed
+   * record an engineer asks for by name (`src/obs/progress.ts`).
    */
-  private async statusFill(activeRunId: string | undefined, fields: { counts: FillState['counts']; run: FillRunView | null; outcomes: FillState['outcomes'] }): Promise<WikiStatus['fill']> {
+  private async statusFill(activeRunId: string | undefined, fields: { counts: FillState['counts']; run: FillRunView | null; outcomes: FillState['outcomes'] }, memo: KnowledgeProduct['fillStateMemo']): Promise<WikiStatus['fill']> {
     const progress = this.fill.state === 'running' && activeRunId !== undefined && activeRunId === this.fillRunId
-      ? await readFillProgressOf(this.storeFolder(), activeRunId, KnowledgeProduct.traceReader) : undefined;
+      && memo?.progress?.runId === activeRunId ? memo.progress.view : undefined;
     const sameRun = activeRunId === this.fillRunId;
     const run = sameRun && fields.run !== null ? { run: fields.run } : {};
     if (this.fill.state === 'running') {

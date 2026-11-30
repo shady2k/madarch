@@ -102,13 +102,13 @@ describe('the fill states', () => {
       expect(typeof fill['finishedAt']).toBe('string');
       expect(ended['filled']).toBe(true);
       expect(ended['incomplete']).toBe(false);
-      // A running answer carried the run's trace: its spans, or the units it planned.
+      // A running answer carries the run's units from the graph, never a byte of its raw trace.
       const running = seen.filter((one) => (one['fill'] as Record<string, unknown>)['state'] === 'running');
       expect(running.length).toBeGreaterThan(0);
       const progress = running.map((one) => (one['fill'] as Record<string, unknown>)['progress'] as FillProgressView | undefined).filter((one): one is FillProgressView => one !== undefined);
       expect(progress.length).toBeGreaterThan(0);
-      expect(progress.every((one) => typeof one.spans === 'number' && typeof one.planned === 'number')).toBe(true);
-      expect(Math.max(...progress.map((one) => one.spans))).toBeGreaterThan(0);
+      expect(progress.every((one) => typeof one.units === 'number' && typeof one.planned === 'number')).toBe(true);
+      expect(Math.max(...progress.map((one) => one.units))).toBeGreaterThan(0);
     } finally {
       await server.stop();
     }

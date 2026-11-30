@@ -7,7 +7,7 @@ import { prepareStore } from '../src/adapters/prepare-store.js';
  * The fixture is a product the test makes itself.
  */
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runFill } from '../src/fill/run.js';
@@ -33,12 +33,18 @@ describe('a fill writes its trace beside the store', () => {
         writeFileSync(join(folder, 'retry.jsonl'), 'original trace\n');
         writeFileSync(join(folder, 'retry.log.jsonl'), 'original log\n');
       }
-      const run = openTrace({ store, runId: 'retry', append: true });
+      // An older record of another run stands beside this one's: the sweep the retry runs at its open wants every byte
+      // of the store gone, and the record it runs under — this run's trace and its log — is the one it must leave.
+      writeFileSync(join(store, 'traces', 'older.jsonl'), 'older trace\n');
+      writeFileSync(join(store, 'traces', 'older.log.jsonl'), 'older log\n');
+      const run = openTrace({ store, runId: 'retry', append: true, retention: { bytes: 1 } });
       closeTrace(run);
       for (const folder of [join(store, 'traces'), mirror]) {
         expect(readFileSync(join(folder, 'retry.jsonl'), 'utf8').startsWith('original trace\n')).toBe(true);
         expect(readFileSync(join(folder, 'retry.log.jsonl'), 'utf8').startsWith('original log\n')).toBe(true);
       }
+      expect(readdirSync(join(store, 'traces'))).not.toContain('older.jsonl');
+      expect(readdirSync(join(store, 'traces'))).not.toContain('older.log.jsonl');
     } finally {
       if (previous === undefined) delete process.env['MADARCH_TRACE_OUTPUT'];
       else process.env['MADARCH_TRACE_OUTPUT'] = previous;
@@ -76,7 +82,12 @@ describe('a fill writes its trace beside the store', () => {
         join(folder, `${runId}.jsonl`), join(folder, `${runId}.log.jsonl`),
       ]).map((file) => ({ file, bytes: readFileSync(file) }));
       for (const stream of streams) expect(stream.bytes.length).toBeGreaterThan(1);
-      writeFileSync(settings, JSON.stringify({ traceRetentionBytes: 1 }));
+      // The bound the retry is held to is one its whole record fits under: the machine's byte bound now applies while
+      // the run writes (ALX-2211), the generation a retry reopened counts toward it, and a line that does not fit is
+      // dropped. This fixture's retry writes about eight megabytes of spans, so a one-byte bound would leave the run's
+      // own steps out of the trace it reopens.
+      const budget = 24 * 1024 * 1024;
+      writeFileSync(settings, JSON.stringify({ traceRetentionBytes: budget }));
       // Make the real queue retry due without waiting through its delay.
       await owner.transaction('write', async (tx) => {
         await tx.query('UPDATE pgboss.job SET start_after = clock_timestamp() WHERE id = $1::uuid', [first.id]);
@@ -97,6 +108,10 @@ describe('a fill writes its trace beside the store', () => {
       expect(result.ok).toBe(true);
       if (!result.ok) return;
       expect(result.state).toBe('succeeded');
+      // The bound is the store's, and this retry stands under it: no line of the run's own was refused.
+      const held = readdirSync(join(store, 'traces')).filter((name) => name.endsWith('.jsonl'))
+        .reduce((sum, name) => sum + readFileSync(join(store, 'traces', name)).length, 0);
+      expect(held).toBeLessThanOrEqual(budget);
       expect(await settleFillRun(queue, second, { ok: true })).toBe('completed');
 
       const traces = traceFiles(store);
@@ -126,6 +141,10 @@ describe('a fill writes its trace beside the store', () => {
       expect(names.has('fill.run')).toBe(true);
       expect(names.has('fill.step')).toBe(true);
       expect(names.has('fill.unit')).toBe(true);
+      // The summary states the bound's own accounting: nothing of the record was dropped under it.
+      const summary = spans.find((span) => span.name === 'trace.summary');
+      expect(summary).toBeDefined();
+      expect(summary!.attributes['trace.bytes.dropped']).toBe(0);
       for (const unit of spans.filter(span => span.name === 'fill.unit')) {
         expect(typeof unit.attributes['madarch.retriesLeft']).toBe('number');
       }

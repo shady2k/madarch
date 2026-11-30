@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDraft } from '../src/product/draft.js';
@@ -28,6 +28,7 @@ const spend: AgentUsageRecord = {
 };
 
 let root: string;
+let storeFolder: string;
 let reader: KnowledgeProduct;
 let owner: DatabaseOwner;
 let release: () => Promise<void>;
@@ -39,7 +40,8 @@ beforeAll(async () => {
   if (draft.outcome !== 'created') throw new Error(JSON.stringify(draft));
   release = await prepareTestProduct(draft.folder, home, storeRoot);
   reader = new KnowledgeProduct({ productFolder: draft.folder, storeRoot });
-  owner = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(draft.folder, storeRoot)), connectOnly: true });
+  storeFolder = productStoreFolder(draft.folder, storeRoot);
+  owner = await createDatabaseOwner({ store: storeDatabasePath(storeFolder), connectOnly: true });
   const validated = validateProductManifests(draft.folder);
   if (!validated.ok || validated.value === undefined) throw new Error('fixture manifest validation failed');
   await publishValidatedManifests(owner, validated.value);
@@ -210,6 +212,25 @@ test('producer outcomes stay with the fill snapshot when a publication moves its
       { runId: 'outcomes', unitId: 'outcome-unit', generation: 1, plugin: 'fixture', kind: 'note', outcome: 'completed', produced: 3 },
     ]);
   } finally { cached.followStoreFill = follow; cached.fillStateMemo = undefined; }
+}, 60_000);
+
+test('a running fill reports its units from the graph, with no trace file to read', async () => {
+  await createRun(database, { runId: 'units-run', product: 'poll', at: 500 });
+  await advanceRun(database, { runId: 'units-run', event: { type: 'plan', at: 501, configuration: 'fixture' } });
+  await advanceRun(database, { runId: 'units-run', event: { type: 'start', at: 502, stages: 1 } });
+  await createUnit(database, { unitId: 'unit:one', product: 'poll', runId: 'units-run', stageId: 'code-points', scopeKey: 'one', inputsDigest: 'fixture', retries: 0, at: 503 });
+  await createUnit(database, { unitId: 'unit:two', product: 'poll', runId: 'units-run', stageId: 'code-points', scopeKey: 'two', inputsDigest: 'fixture', retries: 0, at: 504 });
+  // The store holds no trace folder at all: the poll's progress comes from the run's units, never a raw trace.
+  expect(existsSync(join(storeFolder, 'traces'))).toBe(false);
+  const status = await reader.status();
+  expect(status.fill.state).toBe('running');
+  expect(status.fill.progress).toMatchObject({
+    units: 2,
+    planned: 2,
+    published: 0,
+    stages: { 'code-points': { planned: 2, published: 0, failed: 0, blocked: 0 } },
+    last: 'unit unit:two (planned)',
+  });
 }, 60_000);
 
 test('a commit another process makes wakes the product without any read of its own', async () => {

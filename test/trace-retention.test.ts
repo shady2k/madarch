@@ -3,11 +3,11 @@
  * with statement counts as attributes, and keeps only the newest N runs.
  */
 import { expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { closeTrace, openTrace, runInTrace } from '../src/obs/trace.js';
-import { sweepRawTelemetry } from '../src/obs/retention.js';
+import { closeTrace, openTrace, runInTrace, withSpan, withSpanSync } from '../src/obs/trace.js';
+import { noteSideBytes, sweepRawTelemetry } from '../src/obs/retention.js';
 import { rawRetentionOf } from '../src/knowledge/settings.js';
 import { createTestDatabaseOwner } from './test-database.js';
 
@@ -138,6 +138,308 @@ test('the machine settings name the bounds, and the detailed logs default to thr
     expect(rawRetentionOf(env)).toEqual({ days: 7, bytes: 5_000_000, runs: 5 });
     writeFileSync(join(home, 'settings.json'), JSON.stringify({ traceRetentionDays: -1, traceRetentionBytes: 0 }));
     expect(rawRetentionOf(env)).toEqual({ days: 3, bytes: null, runs: 20 });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a run\'s side files weigh in the byte bound, so the bound weighs the whole record', () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-trace-side-bytes-'));
+  const store = join(root, 'store');
+  const folder = join(store, 'traces');
+  mkdirSync(join(folder, 'old.agents'), { recursive: true });
+  try {
+    // The trace alone is under the budget; its exchanges push the record over it, so the record goes.
+    writeFileSync(join(folder, 'old.jsonl'), 'x'.repeat(5_000));
+    writeFileSync(join(folder, 'old.log.jsonl'), 'x'.repeat(100));
+    writeFileSync(join(folder, 'old.agents', 'unit.json'), 'x'.repeat(2_000));
+    const trace = openTrace({ store, runId: 'side-bytes', retention: { bytes: 6_000 } });
+    closeTrace(trace);
+    expect(readdirSync(folder)).not.toContain('old.jsonl');
+    expect(readdirSync(folder)).not.toContain('old.agents');
+    expect(readdirSync(folder)).toContain('side-bytes.jsonl');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the byte bound applies while the run writes, sweeps the older records and counts what it dropped', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-trace-live-budget-'));
+  const store = join(root, 'store');
+  const folder = join(store, 'traces');
+  const day = 24 * 60 * 60 * 1000;
+  const now = Date.now();
+  mkdirSync(join(folder, 'older.agents'), { recursive: true });
+  try {
+    // Two older records stand under the budget at open; the run's own writing takes the store past it.
+    writeFileSync(join(folder, 'older.jsonl'), 'x'.repeat(60_000));
+    writeFileSync(join(folder, 'older.log.jsonl'), 'x'.repeat(100));
+    writeFileSync(join(folder, 'older.agents', 'unit.json'), 'x'.repeat(20_000));
+    writeFileSync(join(folder, 'newer.jsonl'), 'x'.repeat(15_000));
+    utimesSync(join(folder, 'older.jsonl'), new Date(now - 2 * day), new Date(now - 2 * day));
+    utimesSync(join(folder, 'older.log.jsonl'), new Date(now - 2 * day), new Date(now - 2 * day));
+    utimesSync(join(folder, 'newer.jsonl'), new Date(now - 1 * day), new Date(now - 1 * day));
+    const budget = 100_000;
+    const trace = openTrace({ store, runId: 'live-budget', retention: { bytes: budget } });
+    await runInTrace(trace, async () => {
+      await withSpan('fill.unit', {}, async () => {
+        // The reads are folded, so the run writes the order of its boundaries; enough of them to cross the sweep
+        // interval, which takes the store past the bound while the run writes — not at the next start.
+        for (let at = 0; at < 900; at += 1) {
+          withSpanSync('fs.read', { 'file.path': `/work/file-${String(at)}.ts` }, (span) => { span.setAttribute('file.bytes', 64); });
+        }
+        for (let at = 0; at < 100; at += 1) await withSpan('fill.step', {}, async () => undefined);
+      });
+      closeTrace(trace);
+      const lines = readFileSync(trace.file, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as {
+        name: string; attributes: { key: string; value: { intValue?: string; stringValue?: string; doubleValue?: number } }[];
+      });
+      const summary = lines.find((line) => line.name === 'trace.summary')!;
+      const attribute = (key: string): number => {
+        const held = summary.attributes.find((one) => one.key === key)?.value;
+        return Number(held?.intValue ?? held?.doubleValue ?? held?.stringValue ?? 0);
+      };
+      // The sweep freed the room the older record took, and the run kept writing: nothing of it was dropped.
+      expect(readdirSync(folder)).not.toContain('older.jsonl');
+      expect(readdirSync(folder)).not.toContain('older.agents');
+      expect(attribute('trace.retention.sweeps')).toBeGreaterThanOrEqual(1);
+      expect(attribute('trace.bytes.written')).toBeGreaterThan(16_384);
+      expect(attribute('trace.bytes.dropped')).toBe(0);
+      // The aggregate is on the boundary, not one line per read: the trace stays of the order of the boundaries.
+      const unit = lines.find((line) => line.name === 'fill.unit')!;
+      const counted = unit.attributes.find((one) => one.key === 'agg.fs.read.count')?.value;
+      expect(Number(counted?.intValue)).toBe(900);
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a budget the run itself cannot fit drops its lines and reports the dropped bytes, keeping its summary', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-trace-drop-'));
+  const store = join(root, 'store');
+  const folder = join(store, 'traces');
+  mkdirSync(folder, { recursive: true });
+  try {
+    writeFileSync(join(folder, 'older.jsonl'), 'x'.repeat(3_000));
+    writeFileSync(join(folder, 'older.log.jsonl'), 'x'.repeat(100));
+    const trace = openTrace({ store, runId: 'drop', retention: { bytes: 4_000 } });
+    await runInTrace(trace, async () => {
+      await withSpan('fill.unit', {}, async () => {
+        // More than one batch: the run writes while it works, and the bound applies to that write.
+        for (let at = 0; at < 400; at += 1) {
+          await withSpan('fill.step', { 'madarch.step': `step-${String(at)}` }, async () => undefined);
+        }
+      });
+      closeTrace(trace);
+      const lines = readFileSync(trace.file, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as {
+        name: string; attributes: { key: string; value: { intValue?: string; doubleValue?: number; stringValue?: string } }[];
+      });
+      const summary = lines.find((line) => line.name === 'trace.summary');
+      expect(summary).toBeDefined();
+      const attribute = (key: string): number => {
+        const held = summary!.attributes.find((one) => one.key === key)?.value;
+        return Number(held?.intValue ?? held?.doubleValue ?? held?.stringValue ?? 0);
+      };
+      // The lines past the bound are refused and counted, and the summary that says so is the last line of the file.
+      expect(attribute('trace.bytes.dropped')).toBeGreaterThan(0);
+      expect(attribute('trace.bytes.dropped')).toBeGreaterThan(attribute('trace.bytes.written'));
+      expect(lines[lines.length - 1]!.name).toBe('trace.summary');
+      // Only the accounting line itself passes the bound at the close: no span of the run's stands beside it.
+      expect(bytesBeforeSummary(lines)).toBeLessThanOrEqual(4_000);
+      // The store stands under the machine's bound, the summary line that states the accounting aside.
+      const summaryBytes = Buffer.byteLength(`${JSON.stringify(JSON.parse(readFileSync(trace.file, 'utf8').trim().split('\n').pop()!))}\n`);
+      const traces = readdirSync(folder).filter((name) => name.endsWith('.jsonl'));
+      const bytes = traces.reduce((sum, name) => sum + readFileSync(join(folder, name)).length, 0);
+      expect(bytes).toBeLessThanOrEqual(4_000 + summaryBytes);
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+/** The lines of one trace, as the record states them. */
+function linesOf(file: string): { name: string; attributes: { key: string; value: { intValue?: string; doubleValue?: number; stringValue?: string } }[] }[] {
+  return readFileSync(file, 'utf8').split('\n').filter((line) => line.trim() !== '').map((line) => JSON.parse(line) as {
+    name: string; attributes: { key: string; value: { intValue?: string; doubleValue?: number; stringValue?: string } }[];
+  });
+}
+
+/** The number one summary line states under a key. */
+function summaryNumber(lines: ReturnType<typeof linesOf>, key: string): number {
+  const summary = lines.find((line) => line.name === 'trace.summary');
+  expect(summary).toBeDefined();
+  const held = summary!.attributes.find((one) => one.key === key)?.value;
+  return Number(held?.intValue ?? held?.doubleValue ?? held?.stringValue ?? 0);
+}
+
+/** The bytes a trace holds before its summary line: what the bound was asked to allow. */
+function bytesBeforeSummary(lines: ReturnType<typeof linesOf>): number {
+  return lines.slice(0, -1).reduce((sum, line) => sum + Buffer.byteLength(`${JSON.stringify(line)}\n`), 0);
+}
+
+/** One span line of a stated size: a padded attribute puts the line over the byte a bound names. */
+function spanLine(name: string, bytes: number): string {
+  return `${JSON.stringify({
+    traceId: 'trace', spanId: name, name, startTimeUnixNano: 1_000_000, endTimeUnixNano: 2_000_000,
+    attributes: [{ key: 'madarch.pad', value: { stringValue: 'x'.repeat(Math.max(0, bytes - 220)) } }],
+  })}\n`;
+}
+
+test('a retry that appends to an earlier generation weighs the bytes it opened with', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-trace-append-'));
+  const store = join(root, 'store');
+  const folder = join(store, 'traces');
+  mkdirSync(folder, { recursive: true });
+  try {
+    // The generation before the retry took 9 600 bytes of the 12 000 the machine allows.
+    const earlier = Array.from({ length: 4 }, (_, at) => spanLine(`earlier-${String(at)}`, 2_400)).join('');
+    writeFileSync(join(folder, 'retry.jsonl'), earlier);
+    const trace = openTrace({ store, runId: 'retry', retention: { bytes: 12_000 }, append: true });
+    await runInTrace(trace, async () => {
+      for (let at = 0; at < 20; at += 1) withSpanSync('fill.boundary', { 'madarch.step': `step-${String(at)}`, 'madarch.pad': 'x'.repeat(200) }, () => undefined);
+      closeTrace(trace);
+      const lines = linesOf(trace.file);
+      // The generation it opened counts: the buffer is refused once the record as a whole passes the bound, and what
+      // was dropped is stated rather than silently written past it.
+      expect(summaryNumber(lines, 'trace.bytes.dropped')).toBeGreaterThan(0);
+      expect(bytesBeforeSummary(lines)).toBeLessThanOrEqual(12_000);
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a side record that grows after the open is weighed in the bound', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-trace-side-growth-'));
+  const store = join(root, 'store');
+  const folder = join(store, 'traces');
+  mkdirSync(folder, { recursive: true });
+  try {
+    const trace = openTrace({ store, runId: 'side-growth', retention: { bytes: 20_000 } });
+    await runInTrace(trace, async () => {
+      await withSpan('fill.unit', {}, async () => undefined);
+      // The plugin's own words land beside the trace while the run writes (src/fill/plugin-turns.ts notes them there).
+      const plugins = join(folder, 'side-growth.plugins');
+      mkdirSync(plugins, { recursive: true });
+      writeFileSync(join(plugins, 'unit.log'), 'x'.repeat(20_000));
+      noteSideBytes(plugins, 20_000);
+      for (let at = 0; at < 20; at += 1) withSpanSync('fill.after-side', { 'madarch.step': `step-${String(at)}` }, () => undefined);
+      closeTrace(trace);
+      const lines = linesOf(trace.file);
+      // The record is its trace and what stands beside it: with the folder's 20 000 bytes counted, no line of the trace
+      // after that growth fits, and the drop is stated.
+      expect(summaryNumber(lines, 'trace.bytes.dropped')).toBeGreaterThan(0);
+      expect(lines.filter((line) => line.name === 'fill.after-side')).toHaveLength(0);
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the traces and the journal stand under one budget, so the oldest record of either frees the room a write needs', () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-trace-one-budget-'));
+  const store = join(root, 'store');
+  const folder = join(store, 'traces');
+  const journal = join(store, 'journal');
+  mkdirSync(folder, { recursive: true });
+  mkdirSync(journal, { recursive: true });
+  const hour = 60 * 60 * 1000;
+  const now = Date.UTC(2026, 10, 15, 12);
+  try {
+    writeFileSync(join(folder, 'recent.jsonl'), 'x'.repeat(5_000));
+    utimesSync(join(folder, 'recent.jsonl'), new Date(now - hour), new Date(now - hour));
+    writeFileSync(join(journal, 'run-older.jsonl'), 'x'.repeat(5_000));
+    utimesSync(join(journal, 'run-older.jsonl'), new Date(now - 2 * hour), new Date(now - 2 * hour));
+    // Each folder is under the 10 000 the machine allows; the pair with the 4 000 a write needs is over it, and the
+    // journal is the oldest record — so it is the one that goes, and the write has its room (ALX-2211).
+    const swept = sweepRawTelemetry(store, { days: 30, bytes: 10_000, runs: 20 }, now, undefined, 4_000);
+    expect(swept.removed.map((file) => file.slice(store.length + 1))).toEqual(['journal/run-older.jsonl']);
+    expect(swept.keptBytes).toBe(5_000);
+    expect(readdirSync(folder)).toEqual(['recent.jsonl']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a batch of spans keeps the lines that fit and counts the ones that do not', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-trace-line-by-line-'));
+  const store = join(root, 'store');
+  mkdirSync(join(store, 'traces'), { recursive: true });
+  try {
+    // The bound fits one of the two spans and no sweep can free room for the other: nothing else stands in the store.
+    const trace = openTrace({ store, runId: 'line-by-line', retention: { bytes: 2_000 } });
+    await runInTrace(trace, async () => {
+      withSpanSync('fill.first', { 'madarch.pad': 'x'.repeat(900) }, () => undefined);
+      withSpanSync('fill.second', { 'madarch.pad': 'x'.repeat(900) }, () => undefined);
+      closeTrace(trace);
+      const lines = linesOf(trace.file);
+      // One span stands under the bound and the other does not: the buffer is taken line by line, never as a whole.
+      expect(lines.filter((line) => line.name === 'fill.first')).toHaveLength(1);
+      expect(lines.filter((line) => line.name === 'fill.second')).toHaveLength(0);
+      expect(summaryNumber(lines, 'trace.bytes.dropped')).toBeGreaterThan(0);
+      expect(summaryNumber(lines, 'trace.bytes.written')).toBeLessThanOrEqual(2_000);
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a sweep leaves every trace a writer holds open alone, not only the one that asked for it', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-trace-two-writers-'));
+  const store = join(root, 'store');
+  const folder = join(store, 'traces');
+  mkdirSync(folder, { recursive: true });
+  try {
+    writeFileSync(join(folder, 'older.jsonl'), 'x'.repeat(3_000));
+    // The first writer fills its record under its own, generous bound.
+    const first = openTrace({ store, runId: 'first', retention: { bytes: 20_000 } });
+    const written = await runInTrace(first, async () => {
+      for (let at = 0; at < 6; at += 1) withSpanSync('fill.first-run', { 'madarch.pad': 'x'.repeat(700) }, () => undefined);
+      // The batch the first writer holds is written before the second opens: a store weighs the lines on its disk.
+      await Bun.sleep(30);
+      // The second writer opens on a bound this store already exceeds: the sweep it runs frees the record that may go,
+      // and the first writer's open trace stays, though it is the older of the two (ALX-2211).
+      const second = openTrace({ store, runId: 'second', retention: { bytes: 3_000 } });
+      expect(existsSync(first.file)).toBe(true);
+      expect(existsSync(join(folder, 'older.jsonl'))).toBe(false);
+      expect(existsSync(join(folder, 'second.jsonl'))).toBe(true);
+      closeTrace(second);
+      // The first writer goes on writing into the file it holds, and its record is still there to read.
+      withSpanSync('fill.after-second', {}, () => undefined);
+      return first.file;
+    });
+    closeTrace(first);
+    const lines = linesOf(written);
+    expect(lines.filter((line) => line.name === 'fill.first-run')).toHaveLength(6);
+    expect(lines.filter((line) => line.name === 'fill.after-second')).toHaveLength(1);
+    expect(existsSync(written)).toBe(true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a sweep writes no span of its own into the run that asked for it', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-trace-no-self-sweep-'));
+  const store = join(root, 'store');
+  const folder = join(store, 'traces');
+  mkdirSync(folder, { recursive: true });
+  try {
+    writeFileSync(join(folder, 'older.jsonl'), 'x'.repeat(11_000));
+    const trace = openTrace({ store, runId: 'quiet', retention: { bytes: 12_000 } });
+    await runInTrace(trace, async () => {
+      // One boundary over what the freed room allows: the write asks for a sweep, and the sweep is the last word.
+      await withSpan('fill.unit', { 'madarch.pad': 'x'.repeat(1_500) }, async () => undefined);
+      await Bun.sleep(200);
+      closeTrace(trace);
+    });
+    const lines = linesOf(trace.file);
+    // The sweep's own spans are no part of the run's record: written into the buffer that asked for the sweep they grew
+    // it, and each flush asked for another one.
+    expect(lines.filter((line) => ['telemetry.retention', 'trace.sideBytes'].includes(line.name))).toHaveLength(0);
+    expect(summaryNumber(lines, 'trace.retention.sweeps')).toBe(1);
+    // Only the accounting line may pass the bound while the run closes.
+    expect(bytesBeforeSummary(lines)).toBeLessThanOrEqual(12_000);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

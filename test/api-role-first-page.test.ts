@@ -8,13 +8,15 @@ import { withManifestContract } from '../src/graph/manifest-contract.js';
  * is bounded, and the later answers are the cached reading.
  */
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDraft } from '../src/product/draft.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { advanceRun, createRun } from '../src/graph/fill-state.js';
+import { KnowledgeProduct } from '../src/knowledge/product.js';
+import { TraceSpanReader } from '../src/obs/trace-report.js';
 import { writeFillEnd } from '../src/graph/fill-orchestration.js';
 import type { StartedServer } from '../src/server/http.js';
 import { prepareTestProduct, startPreparedServer as startServer } from './prepared-server.js';
@@ -26,6 +28,8 @@ let root = '';
 let product = '';
 let server: StartedServer | undefined;
 let releasePreparation: (() => Promise<void>) | undefined;
+/** The bytes the server's trace reads took, counted at the reader every trace read goes through. */
+let traceBytes = 0;
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'madarch-api-role-'));
@@ -74,6 +78,15 @@ beforeAll(async () => {
   }
   finally { await owner.close(); }
   writeFileSync(join(store, 'traces', `${runId}.jsonl`), `${lines.join('\n')}\n`);
+  // Every byte a trace read takes is counted at the one place a trace is read: what this file answers is the bytes the
+  // status poll read of it, never the milliseconds the poll took (ALX-2211).
+  const held = KnowledgeProduct as unknown as { traceReader: TraceSpanReader };
+  traceBytes = 0;
+  held.traceReader = new TraceSpanReader((fd, buffer, offset, length, position) => {
+    const read = readSync(fd, buffer, offset, length, position);
+    traceBytes += read;
+    return read;
+  });
   server = await startServer({ productFolder: product, knowledgeRoot: knowledgeRootOf(home), appFolder: app, port: 0, log: () => undefined, errorLog: () => undefined });
 }, 120_000);
 
@@ -83,7 +96,7 @@ afterAll(async () => {
   if (root !== '') rmSync(root, { recursive: true, force: true });
 });
 
-test('the first status answer on a 150 000-span store answers within 5 seconds', async () => {
+test('the first status answer on a 150 000-span store reads no byte of the trace', async () => {
   const at = Date.now();
   const answer = await fetch(`${server!.url}/api/status`, { headers: { accept: 'application/json' } });
   const elapsed = Date.now() - at;
@@ -92,8 +105,10 @@ test('the first status answer on a 150 000-span store answers within 5 seconds',
   expect(body.manifest).toBe('ok');
   expect(body.fill.run.runId).toBe('fill-20261109T000000000Z');
   expect(body.fill.run.state).toBe('created');
-  expect(body.fill.run.spans).toBe(150_000);
-  expect(body.fill.run.steps.map((step: { step: string }) => step.step)).toEqual(['repository-tree']);
+  // The poll states the run, and the trace is the run page's own answer: this poll read not one byte of the 150 000
+  // spans (ALX-2211), where it used to parse 6.7 kB of them per request.
+  expect(body.fill.run.spans).toBe(0);
+  expect(body.fill.run.steps).toEqual([]);
   // A fill now writes about 300 spans; 150 000 is a store left by a fill before the trace was bounded. The
   // quadratic reading this guards against took 303 s here; measured after the fix: 1.0 s on the worker VM,
   // 2.1 s on the CI runner (run 42722618397), so 5 s keeps the guard without timing the runner. The bounds are the
@@ -101,9 +116,22 @@ test('the first status answer on a 150 000-span store answers within 5 seconds',
   // within 5 seconds and the unchanged second answer within 50 milliseconds"), on the GitHub ubuntu-24.04, 4 vCPU
   // runner; MADARCH_SKIP_PERF drops them where that shape is not the machine under test.
   if (process.env['MADARCH_SKIP_PERF'] === undefined) expect(elapsed).toBeLessThan(5_000);
+  expect(traceBytes, 'the status poll read bytes of the run\'s trace').toBe(0);
   const secondAt = Date.now();
   const second = await fetch(`${server!.url}/api/status`, { headers: { accept: 'application/json' } });
   const secondElapsed = Date.now() - secondAt;
   expect(second.status).toBe(200);
   if (process.env['MADARCH_SKIP_PERF'] === undefined) expect(secondElapsed).toBeLessThan(50);
+  expect(traceBytes, 'the second status poll read bytes of the run\'s trace').toBe(0);
+  // The run's own page is where the trace is read, and there it is the whole record of the run.
+  const runAt = Date.now();
+  const runAnswer = await fetch(`${server!.url}/api/fill-runs?run=fill-20261109T000000000Z`, { headers: { accept: 'application/json' } });
+  const runElapsed = Date.now() - runAt;
+  expect(runAnswer.status).toBe(200);
+  const run = (await runAnswer.json()) as { run: { summary: { spans: number; steps: { step: string }[] } } };
+  expect(run.run.summary.spans).toBe(150_000);
+  expect(run.run.summary.steps.map((step) => step.step)).toEqual(['repository-tree']);
+  expect(traceBytes).toBeGreaterThan(0);
+  // The run page parses the whole record, and it is read once per page, not per poll.
+  if (process.env['MADARCH_SKIP_PERF'] === undefined) expect(runElapsed).toBeLessThan(5_000);
 }, 30_000);

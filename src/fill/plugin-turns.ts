@@ -15,7 +15,7 @@ import { fillProductProfile } from '../graph/product-profile.js';
 import { storedApplicability, assertApplicability, assertProducedApplicability, cascadeApplicability } from '../graph/applicability.js';
 import { readAgentUsageRows } from '../adapters/agent-usage.js';
 import { AgentMeter, type AgentRunBudget, type AgentUsageStop } from './agent-meter.js';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { DEFAULT_ORCHESTRATOR_LIMITS } from './orchestrator.js';
 import { tmpdir } from 'node:os';
@@ -35,6 +35,7 @@ import { pluginManifestLine, pluginRightsOf } from '../plugin/closure.js';
 import { lockedClosureOf } from '../plugin/dependency-store.js';
 import { prepareRepositoryInputs } from '../plugin/repository-input.js';
 import { withSpan, withSpanSync } from '../obs/trace.js';
+import { noteSideBytes } from '../obs/retention.js';
 import { pluginLogFolder, recordFileName } from './run-records.js';
 import { planManifestFill } from '../plugin/fill-declarations.js';
 import { pluginInvocationAccess } from '../plugin/fill-access.js';
@@ -973,7 +974,10 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       try {
         const folder = pluginLogFolder(wiring.traces, runId);
         mkdirSync(folder, { recursive: true });
-        copyFileSync(pluginStderr, join(folder, recordFileName(unit.id, 'log')));
+        const kept = join(folder, recordFileName(unit.id, 'log'));
+        copyFileSync(pluginStderr, kept);
+        // The plugin's own words stand beside the run's trace, and the machine's byte bound weighs them there (ALX-2211).
+        noteSideBytes(folder, statSync(kept).size);
       } catch {
         // The log is evidence, not the work: a folder that cannot be written must not fail the unit.
       }

@@ -63,9 +63,13 @@ export interface FillRunView {
   readonly agentUsage: AgentUsageReport;
 }
 
-/** What a running fill has done so far, read from its trace (`src/obs/progress.ts`). */
+/**
+ * What a running fill has done so far, read from its units in the graph (`src/knowledge/fill-progress.ts`): the status
+ * poll reads no byte of the run's raw trace, which stays the detailed record an engineer asks for by name.
+ */
 export interface FillProgressView {
-  readonly spans: number;
+  /** How many units the run holds so far: the denominator a reader's progress bar stands on. */
+  readonly units: number;
   readonly planned: number;
   readonly published: number;
   readonly failed: number;
@@ -119,7 +123,7 @@ export interface FillState {
    * (madarch-u3vw2).
    */
   changed?: ChangedPage[];
-  /** What a running fill has done so far, read from its run's trace (madarch-8bdc.2.5, item 2). */
+  /** What a running fill has done so far, read from its units in the graph (ALX-2182): no byte of its raw trace. */
   progress?: FillProgressView;
   /** The counts the run published: the end state's numbers. */
   counts?: RepositoryCounts;
