@@ -106,6 +106,18 @@ describe('submit_result commits a batch before its ack', () => {
     expect(calls).toBe(1);
   });
 
+  test('a refused write can be retried without losing its entries', async () => {
+    let calls = 0;
+    const { submission } = setup({ commit: async () => {
+      calls += 1;
+      if (calls === 1) throw new SubmissionRefused('try again');
+      return { receipt: 'ok', written: 1, duplicate: false };
+    } });
+    expect((await submission.submit({ vertices: [vertex] })).isError).toBe(true);
+    expect((await submission.submit({ vertices: [vertex] })).answer).toMatchObject({ receipt: 'ok' });
+    expect(calls).toBe(2);
+  });
+
   test('a lost lease propagates instead of being answered', async () => {
     const stale = new Error('the attempt lost its fence');
     const { submission } = setup({ commit: async () => { throw stale; } });
@@ -193,6 +205,15 @@ describe('the final marker is the only proof of coverage', () => {
     const answered = await clean.submission.submit({ end: { state: 'inapplicable', searched: 'the repository', evidence: [{ target: evidenceTarget, path: 'docs/a.md' }] } });
     expect(answered.isError).toBe(false);
     expect(clean.submission.read().end).toMatchObject({ state: 'inapplicable' });
+  });
+
+  test('a complete marker with rejected entries does not commit retractions', async () => {
+    const { submission, committed } = setup();
+    await submission.submit({ removals: [{ kind: 'summary', key: { id: 'a' } }] });
+    const result = await submission.submit({ vertices: [{ ...vertex, kind: 'other' }], end: { state: 'complete' } });
+    expect(result.answer).toMatchObject({ end: 'partial', retractionsDropped: 1 });
+    expect(submission.read().end).toMatchObject({ state: 'partial' });
+    expect(committed).toHaveLength(0);
   });
 
   test('a retraction is held until a complete end, and dropped by a partial one', async () => {

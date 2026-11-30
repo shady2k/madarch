@@ -201,7 +201,7 @@ export function createAgentSubmission(host: AgentSubmissionHost): { submit(input
   let stated = 0;
 
   /** The entries of one list this submission can take, the rest named by their place and reason. */
-  const take = async (name: 'vertices' | 'edges', list: readonly unknown[], leftOut: LeftOutEntry[]): Promise<unknown[]> => {
+  const take = async (name: 'vertices' | 'edges', list: readonly unknown[], leftOut: LeftOutEntry[], pending: Map<string, string>): Promise<unknown[]> => {
     const kept: unknown[] = [];
     for (const [index, entry] of list.entries()) {
       const where = `${name}[${String(index)}]`;
@@ -223,12 +223,12 @@ export function createAgentSubmission(host: AgentSubmissionHost): { submit(input
         continue;
       }
       const identity = identityOf(name, entry);
-      const first = firstAt.get(identity);
+      const first = pending.get(identity) ?? firstAt.get(identity);
       if (first !== undefined) {
         leftOut.push({ where, reason: `it is a duplicate of ${first}: the same ${name === 'vertices' ? 'kind and key' : 'ends and discriminator'}` });
         continue;
       }
-      firstAt.set(identity, where);
+      pending.set(identity, where);
       kept.push(entry);
     }
     return kept;
@@ -264,8 +264,9 @@ export function createAgentSubmission(host: AgentSubmissionHost): { submit(input
     // ended, so none is taken.
     if (end !== undefined) return refused(`the unit already ended with ${JSON.stringify(end.state)}: a final marker is stated once, and no batch follows it`);
 
-    const keptVertices = await take('vertices', held.vertices ?? [], leftOut);
-    const keptEdges = await take('edges', held.edges ?? [], leftOut);
+    const pending = new Map<string, string>();
+    const keptVertices = await take('vertices', held.vertices ?? [], leftOut, pending);
+    const keptEdges = await take('edges', held.edges ?? [], leftOut, pending);
     const keptRemovals: PluginRemoval[] = [];
     for (const [index, entry] of (held.removals ?? []).entries()) {
       if (!Value.Check(PluginRemoval, entry)) { leftOut.push({ where: `removals[${String(index)}]`, reason: 'it is no removal of the protocol' }); continue; }
@@ -306,6 +307,7 @@ export function createAgentSubmission(host: AgentSubmissionHost): { submit(input
         if (error instanceof SubmissionRefused) return refused(error.message, 'not-committed');
         throw error;
       }
+      for (const [identity, where] of pending) firstAt.set(identity, where);
       receipt = result.receipt;
       written = result.written;
       duplicate = result.duplicate;
@@ -326,6 +328,7 @@ export function createAgentSubmission(host: AgentSubmissionHost): { submit(input
     // The final marker settles the retractions this submission holds: a complete answer commits them under their own
     // receipt, and a partial one drops them, so an interrupted unit never deletes what it did not see (0039 item 24).
     const heldCount = heldRemovals.length + heldEdgeRemovals.length;
+    if (marker.state === 'complete' && dropped.length > 0) marker = { state: 'partial', cause: 'Some entries could not be taken' };
     if (marker.state !== 'complete') {
       heldRemovals.length = 0;
       heldEdgeRemovals.length = 0;
