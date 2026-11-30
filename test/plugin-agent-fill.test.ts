@@ -4,18 +4,26 @@ import { RELEASE_CLOSURE_HASHES } from '../src/plugin/release-closures.js';
 /** Real sandboxed plugin turns and a fake ACP peer: no model, adapter install or credentials. */
 import { afterAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connectAcpAgent } from '../src/fill/acp.js';
 import { readRunAgentExchanges } from '../src/fill/agent-exchange.js';
+import { pluginLogFolder } from '../src/fill/run-records.js';
 import type { PluginAgentReport } from '../src/plugin/agent.js';
 import { parseDocument } from 'yaml';
 import { readKinds } from '../src/product/manifest/kinds.js';
 import { runFill } from '../src/fill/run.js';
 import { readPinnedGraphContract } from '../src/product/fill-stages.js';
 import { prepareStore } from '../src/adapters/prepare-store.js';
-import { generatedTableName } from '../src/graph/contract.js';
+import type { DatabaseOwner } from '../src/adapters/database-owner.js';
+import type { GraphContract } from '../src/graph/contract.js';
+import { readProgress } from '../src/graph/fill-orchestration.js';
+import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
+import { readKindAssertions } from '../src/graph/records.js';
+import { publishGraphDrafts } from '../src/graph/write.js';
+import { byCodePoint } from '../src/model/order.js';
 import { closureOf } from '../src/plugin/closure.js';
 import { checkCgroupDelegation, cgroupParent } from '../src/plugin/cgroup.js';
 import { sandboxSetupProblem } from '../src/plugin/sandbox.js';
@@ -32,7 +40,9 @@ const fields = [
   { name: 'title', type: 'text', meaning: 'The statement read from the documents.', example: 'Alpha and Beta', required: true, evidence: true },
 ];
 const outputs = { vertices: [{ kind: 'probe.summary', key: ['id'], fields }], edges: [] };
-const answer = { vertices: [{ kind: 'probe.summary', key: { id: 'joined' }, values: { title: 'Alpha and Beta' }, evidence: { repository: 'repo', path: 'docs/a.md', lineStart: 1, lineEnd: 1 } }], end: { state: 'complete' } };
+const alpha = 'Alpha\n';
+const digest = createHash('sha256').update(alpha).digest('hex');
+const answer = { vertices: [{ kind: 'probe.summary', key: { id: 'joined' }, values: { title: 'Alpha and Beta' }, evidence: { target: { kind: 'code.blob', key: { digest } }, path: 'docs/a.md', lineStart: 1, lineEnd: 1 } }], end: { state: 'complete' } };
 
 /** Independent ACP framing; each assertion is conditional on actual host file answers. */
 const FAKE = `import { createInterface } from 'node:readline';
@@ -41,11 +51,25 @@ const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }
 let sequence = 0;
 const pending = new Map();
 const ask = (method, params) => new Promise((resolve) => { const id = 'fake-' + ++sequence; pending.set(id, resolve); send({id, method, params}); });
+let servers = [];
+/** The unit's typed submission (ALX-2178, PR 1): its facts and its final marker, never the chat text. */
+const submit = async (body) => {
+  const server = servers.find((one) => typeof one.url === 'string');
+  if (server === undefined) throw new Error('the session was given no MCP server: ' + JSON.stringify(servers));
+  const headers = Object.fromEntries((server.headers ?? []).map((each) => [each.name, each.value]));
+  const response = await fetch(server.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name: 'submit_result', arguments: body } }) });
+  if (!response.ok) throw new Error('the MCP server answered HTTP ' + response.status + ': ' + await response.text());
+  const reply = await response.json();
+  return JSON.parse(((reply.result ?? {}).content ?? []).map((block) => block.text ?? '').join(''));
+};
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
   if (!m.method) { pending.get(m.id)?.(m); pending.delete(m.id); return; }
   if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true, sse: true } } } });
-  if (m.method === 'session/new') send({ id: m.id, result: { sessionId: 'fixture-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
+  if (m.method === 'session/new') {
+    servers = m.params.mcpServers ?? [];
+    send({ id: m.id, result: { sessionId: 'fixture-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
+  }
   if (m.method === 'session/prompt') {
     const sessionId = m.params.sessionId;
     if (process.env.PROMPT_FILE !== undefined) writeFileSync(process.env.PROMPT_FILE, m.params.prompt[0].text);
@@ -58,7 +82,8 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const ok = a.result?.content === 'Alpha\\n' && b.result?.content === 'Beta\\n' && outside.error && write.error && shell.error;
     const result = ok ? ${JSON.stringify(answer)} : { vertices: [{ kind: 'fixture-read-refusal', key: {}, values: { detail: JSON.stringify({ a, b, outside, write, shell }) } }], end: { state: 'complete' } };
     send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'usage_update', used: 31, size: 1000 } } });
-    send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify(result) } } } });
+    const submitted = await submit(result);
+    send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted the summary: ' + JSON.stringify(submitted).slice(0, 200) } } } });
     send({ id: m.id, result: { stopReason: 'end_turn' } });
   }
 });
@@ -69,7 +94,7 @@ function fixture(agent: boolean) {
   roots.push(root);
   const repo = join(root, 'repo');
   mkdirSync(join(repo, 'docs'), { recursive: true });
-  writeFileSync(join(repo, 'docs/a.md'), 'Alpha\n');
+  writeFileSync(join(repo, 'docs/a.md'), alpha);
   writeFileSync(join(repo, 'docs/b.md'), 'Beta\n');
   writeFileSync(join(repo, 'private.md'), 'Not an allowed graph file\n');
   const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -81,9 +106,9 @@ function fixture(agent: boolean) {
   const product = makeProduct(home, 'agent-fixture', repo, 'repo');
   const folder = join(product, 'plugins/probe-summary');
   mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ name: 'probe-summary', version: '1.0.0', tier: 'ordinary', capabilities: ['agents'], entry: 'main.ts', runtime: { name: 'bun', version: Bun.version }, produces: [{ kind: 'probe.summary', fields: '*', reads: ['code.file'] }], ...(agent ? { agent: { prompt: 'prompt.md', roots: ['repo/docs'] } } : {}) }));
+  writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ name: 'probe-summary', version: '1.0.0', tier: 'ordinary', capabilities: ['agents'], entry: 'main.ts', runtime: { name: 'bun', version: Bun.version }, produces: [{ kind: 'probe.summary', fields: '*', reads: ['code.file', 'code.blob'] }], ...(agent ? { agent: { prompt: 'prompt.md', roots: ['repo/docs'] } } : {}) }));
   writeFileSync(join(folder, 'prompt.md'), 'Read both allowed documents and state one evidenced summary.');
-  writeFileSync(join(folder, 'contract.json'), JSON.stringify({ id: 'probe-summary', version: '1.0.0', outputs, rights: { network: 'none', graph: true } }));
+  writeFileSync(join(folder, 'contract.json'), JSON.stringify({ id: 'probe-summary', version: '1.0.0', outputs, rights: { network: 'none', graph: true, graphReads: ['files', 'value', 'ownFacts'] } }));
   writeFileSync(join(folder, 'main.ts'), `import { definePlugin } from 'madarch-plugin-sdk';\nawait definePlugin({name:'probe-summary',version:'1.0.0',graph:true,contract:${JSON.stringify(outputs)},extract:async(unit,context)=>${agent ? 'await context.agent(unit.inputs)' : `(${JSON.stringify(answer)})`}});\n`);
   const manifestText = `language: en
 kinds:
@@ -122,18 +147,16 @@ plugins:
   writeFolderManifest(product, manifestText);
   const manifest = parseDocument(readFolderManifestText(product));
   const starter = parseDocument(starterManifestText()).toJS();
-  for (const key of ['catalog', 'groups', 'properties', 'purposes', 'roles']) manifest.set(key, starter[key]);
-  for (const name of ['code.repository', 'product-profile', 'code.directory', 'code.file', 'code.gitlink', 'code.commit', 'code.author']) {
+  for (const key of ['catalog', 'value-types', 'groups', 'properties', 'purposes', 'roles']) manifest.set(key, starter[key]);
+  const semanticRoles = ['repository', 'directory', 'file', 'source', 'author', 'commit', 'evidence-support'];
+  manifest.set('semantic-bindings', Object.fromEntries(semanticRoles.map((role) => [role, starter['semantic-bindings'][role]])));
+  for (const name of ['code.repository', 'product-profile', 'code.directory', 'code.file', 'code.gitlink', 'code.commit', 'code.author', 'code.blob']) {
     manifest.setIn(['kinds', name], starter.kinds[name]);
   }
   writeFolderManifest(product, manifest.toString());
   const closure = closureOf(folder).hash;
   writeFileSync(join(product, 'madarch/plugins.lock'), `plugins:\n  - { id: probe-summary, version: 1.0.0, closure: ${closure}, path: plugins/probe-summary }\n`);
   useRepositoryPlugins(product);
-  const agentManifestFile = join(product, 'plugins/agent-fill/plugin.json');
-  const agentManifest = JSON.parse(readFileSync(agentManifestFile, 'utf8'));
-  agentManifest.produces[0].reads = ['code.file'];
-  writeFileSync(agentManifestFile, JSON.stringify(agentManifest));
   git(product, 'add', '-A');
   git(product, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'plugin');
   const fake = join(root, 'fake-acp.ts');
@@ -141,24 +164,132 @@ plugins:
   return { root, home, product, repo, closure, fake, manifestText };
 }
 
-/** An agent that answers one malformed collection: `vertices` is no list, so the answer names nothing at all. */
-const MALFORMED = `import { createInterface } from 'node:readline';
+/** A scripted peer that submits through the real MCP transport without reading the fixture files. */
+const submissionPeer = (prompt: string) => `import { createInterface } from 'node:readline';
+import { appendFileSync, existsSync } from 'node:fs';
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
-createInterface({ input: process.stdin }).on('line', (line) => {
+let sequence = 0;
+let servers = [];
+const submit = async (body) => {
+  const server = servers.find((one) => typeof one.url === 'string');
+  if (server === undefined) throw new Error('the session was given no MCP server');
+  const headers = Object.fromEntries((server.headers ?? []).map((each) => [each.name, each.value]));
+  const response = await fetch(server.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name: 'submit_result', arguments: body } }) });
+  return await response.json();
+};
+createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
   if (!m.method) return;
   if (m.method === 'initialize') { send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true, sse: true } } } }); return; }
-  if (m.method === 'session/new') { send({ id: m.id, result: { sessionId: 'malformed-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } }); return; }
+  if (m.method === 'session/new') { servers = m.params.mcpServers ?? []; send({ id: m.id, result: { sessionId: 'malformed-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } }); return; }
   if (m.method !== 'session/prompt') return;
-  send({ method: 'session/update', params: { sessionId: 'malformed-session', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify({ vertices: 'malformed', edges: [], end: { state: 'complete' } }) } } } });
+  ${prompt}
   send({ id: m.id, result: { stopReason: 'end_turn' } });
 });
 `;
 
+const MALFORMED = submissionPeer("await submit({ vertices: 'malformed' });");
+
+async function readSummaries(owner: DatabaseOwner, contract: GraphContract) {
+  return await owner.transaction('snapshot', (tx) => readKindAssertions(tx, 'vertex', 'probe.summary', ['title'], { contract }));
+}
+
+async function readSummaryOpinions(owner: DatabaseOwner, contract: GraphContract) {
+  return await owner.transaction('snapshot', async (tx) => {
+    const rows = await readKindAssertions(tx, 'vertex', 'probe.summary', ['title'], { contract });
+    const sources = await readKindAssertions(tx, 'vertex', 'plugin', ['label']);
+    return rows.flatMap((row) => row.assertions
+      .filter((assertion) => assertion.property === 'title' && assertion.active)
+      .map((assertion) => ({ title: assertion.value, producer: sources.find((source) => source.uid === assertion.source)?.values.label })))
+      .sort((left, right) => byCodePoint(String(left.producer), String(right.producer)));
+  });
+}
+
 describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fill', () => {
+  test('an agent retry counts the standing receipt for a fact citing immutable evidence with a key edge', async () => {
+    const f = fixture(true);
+    const parent = { kind: 'probe.document', key: { name: 'source' } };
+    const target = { kind: 'probe.snapshot', key: { digest }, keyEdges: { document: parent } };
+    const manifest = parseDocument(readFolderManifestText(f.product));
+    const sourceKind = {
+      source: 'graph', group: 'code.structure', purpose: 'structure', audience: ['developer'],
+      sources: ['https://example.test/probe-summary'], acquisition: ['agent-from-graph'],
+      'relation-constraints': { out: [], in: [] }, 'template-policy': 'page',
+    };
+    manifest.setIn(['kinds', parent.kind], {
+      ...sourceKind, id: parent.kind, definition: 'A document with immutable snapshots.',
+      description: { en: 'A document with immutable snapshots.', ru: 'Документ с неизменяемыми снимками.' },
+      labels: { en: { one: 'Document', many: 'Documents' }, ru: { one: 'Документ', many: 'Документы' } },
+      key: ['name'], fields: [{ name: 'name', type: 'text', producers: ['person'] }],
+    });
+    manifest.setIn(['kinds', target.kind], {
+      ...sourceKind, id: target.kind, definition: 'Immutable document content keyed by document and digest.',
+      description: { en: 'Immutable document content keyed by document and digest.', ru: 'Неизменяемое содержимое документа с ключом из документа и хеша.' },
+      labels: { en: { one: 'Snapshot', many: 'Snapshots' }, ru: { one: 'Снимок', many: 'Снимки' } },
+      key: ['digest'],
+      'key-edges': [{ role: 'document', edge: 'probe.snapshot-document', side: 'from' }],
+      fields: [{ name: 'digest', type: 'text', producers: ['person'] }, { name: 'content', type: 'text', producers: ['person'] }],
+      evidence: { immutable: true, digestField: 'digest', contentField: 'content', digestAlgorithm: 'sha256' },
+    });
+    manifest.addIn(['edges'], {
+      name: 'probe.snapshot-document', from: [target.kind], to: [parent.kind], 'on-parent-delete': 'restrict',
+      cardinality: { from: { min: 1, max: 1 }, to: { min: 0, max: null } },
+      labels: { en: { out: 'snapshot of', in: 'snapshots' }, ru: { out: 'снимок', in: 'снимки' } },
+    });
+    writeFolderManifest(f.product, manifest.toString());
+    const declarations = readKinds(f.product);
+    if (!declarations.present) throw new Error('the fixture manifest is absent');
+    expect(declarations.manifest.findings).toEqual([]);
+    execFileSync('git', ['-C', f.product, 'add', '-A']);
+    execFileSync('git', ['-C', f.product, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'declare keyed evidence']);
+
+    const fact = { ...answer.vertices[0]!, evidence: { ...answer.vertices[0]!.evidence, target } };
+    const acknowledgements = join(f.root, 'acknowledgements');
+    writeFileSync(f.fake, submissionPeer(`const log = ${JSON.stringify(acknowledgements)};
+  const retry = existsSync(log);
+  const ack = await submit(${JSON.stringify({ vertices: [fact] })});
+  appendFileSync(log, JSON.stringify(ack) + '\\n');
+  if (retry) await submit({ end: { state: 'complete' } });`));
+
+    const contract = await readPinnedGraphContract(f.product);
+    const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
+    try {
+      await owner.transaction('write', (tx) => publishGraphDrafts(tx, contract, {
+        vertices: [
+          { ...parent, producer: 'fixture', producerVersion: '1' },
+          { ...target, producer: 'fixture', producerVersion: '1', values: { content: alpha } },
+        ],
+        removals: [],
+      }));
+      const run = await runFill({
+        product: f.product, targets: { kinds: ['probe.summary'] }, tokenCap: 10_000, database: owner, home: f.home,
+        prepareContract: async (contract) => { await prepareStore(owner, { contract }); },
+        releaseHashes: [...RELEASE_CLOSURE_HASHES, f.closure], steps: ['plugin-turns'], limits: { retryDelayMs: 0 },
+        pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake] }, connect: connectAcpAgent },
+      });
+      if (!run.ok) throw new Error(JSON.stringify(run));
+      const unitId = 'plugin-turns/probe-summary:probe.summary';
+      expect(run.state).toBe('succeeded');
+      expect(run.units.find((unit) => unit.unitId === unitId)).toMatchObject({ state: 'published', attempts: 2 });
+      const acks = readFileSync(acknowledgements, 'utf8').trim().split('\n').map((line) => JSON.parse(JSON.parse(line).result.content[0].text));
+      expect(acks).toEqual([
+        expect.objectContaining({ receipt: expect.any(String), duplicate: false }),
+        expect.objectContaining({ receipt: acks[0]?.receipt, duplicate: true }),
+      ]);
+      const outcomes = await readProducerOutcomes(owner, { runId: run.runId, unitId });
+      expect(outcomes.at(-1)).toMatchObject({ outcome: 'completed', produced: 1, end: 'complete' });
+      const [summary] = await readSummaries(owner, contract);
+      const [snapshot] = await owner.transaction('snapshot', (tx) => readKindAssertions(tx, 'vertex', target.kind, ['content'], { contract }));
+      expect(snapshot?.values.content).toBe(alpha);
+      expect(summary?.selectedAssertions.find((assertion) => assertion.property === 'title')?.evidenceAttachments[0])
+        .toMatchObject({ targetUid: snapshot?.uid, key: target.key });
+    } finally { await owner.close(); }
+  }, 120_000);
+
   test('a pressed fill runs ACP over two graph files, denies outside reads and writes, and publishes evidence', async () => {
     const f = fixture(true);
-    const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: await readPinnedGraphContract(f.product) });
+    const contract = await readPinnedGraphContract(f.product);
+    const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
     const sessions: PluginAgentReport[] = [];
     // The fake peer hands back the prompt it was sent, so the test reads what madarch put in it.
     process.env['PROMPT_FILE'] = join(f.root, 'prompt.txt');
@@ -171,10 +302,13 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       expect(run.ok).toBe(true);
       if (!run.ok) return;
       expect(run.state).toBe('succeeded');
-      const rows = await owner.transaction('snapshot', async (tx) => await tx.query<{ title: string; evidence: Record<string, unknown>[] }>(`SELECT title,evidence FROM ${generatedTableName('probe.summary', 'vertex')} WHERE state='open'`));
-      expect(rows.rows).toHaveLength(1);
-      expect(rows.rows[0]?.title).toBe('Alpha and Beta');
-      expect(rows.rows[0]?.evidence).toEqual([expect.objectContaining({ repository: 'repo', path: 'docs/a.md', line_start: 1, line_end: 1 })]);
+      const rows = await readSummaries(owner, contract);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.values.title).toBe('Alpha and Beta');
+      const title = rows[0]?.selectedAssertions.find((assertion) => assertion.property === 'title');
+      expect(title?.evidenceAttachments.map((attachment) => ({ key: attachment.key, locator: JSON.parse(attachment.locator).locator }))).toEqual([
+        { key: { digest }, locator: { path: 'docs/a.md', lineStart: 1, lineEnd: 1 } },
+      ]);
       expect(readFileSync(join(f.repo, 'docs/a.md'), 'utf8')).toBe('Alpha\n');
       expect(sessions.length).toBeGreaterThanOrEqual(1);
       expect(sessions.every((session) => session.agentId === 'fixture-acp')).toBe(true);
@@ -197,12 +331,15 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       expect(unit?.given.prompt).toContain('Read both allowed documents and state one evidenced summary.');
       expect(unit?.given.prompt).toContain('Task:');
       expect(unit?.given.files).toEqual(['repo/docs/a.md', 'repo/docs/b.md']);
-      expect(unit?.opened.map((open) => open.path)).toEqual(['docs/a.md', 'docs/b.md']);
-      expect(unit?.returned?.text).toBe(JSON.stringify(answer));
+      expect(unit?.opened.map(({ repository, path }) => ({ repository, path }))).toEqual([
+        { repository: 'repo', path: 'docs/a.md' },
+        { repository: 'repo', path: 'docs/b.md' },
+      ]);
+      expect(unit?.returned?.text).toContain('Submitted the summary');
       expect(unit?.usage?.context).toEqual({ used: 31, size: 1000 });
       // Each plugin run's standard error is kept with the run too (madarch-64o5.88): the unit's scratch folder is
       // temporary, and the logs page reads the record after it is gone.
-      const pluginLogs = readdirSync(join(f.home, 'traces', `${run.runId}.plugins`));
+      const pluginLogs = readdirSync(pluginLogFolder(join(f.home, 'traces'), run.runId));
       expect(pluginLogs.length).toBeGreaterThanOrEqual(1);
     } finally { delete process.env['PROMPT_FILE']; await owner.close(); }
 
@@ -232,7 +369,8 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
     expect(declarations.manifest.findings).toEqual([]);
     execFileSync('git', ['-C', f.product, 'add', '-A']);
     execFileSync('git', ['-C', f.product, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'agent-bound kind']);
-    const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: await readPinnedGraphContract(f.product) });
+    const contract = await readPinnedGraphContract(f.product);
+    const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
     try {
       const run = await runFill({ sink: (event) => { if (event.kind === 'unit-failed' || event.kind === 'unit-blocked') console.error(event.summary); }, product: f.product, targets: { kinds: ['probe.summary'] }, tokenCap: 1000, database: owner, prepareContract: async (contract) => { await prepareStore(owner, { contract }); }, home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, closure, probeClosure], steps: ['plugin-turns'], pluginAgent: {
         adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake] },
@@ -242,8 +380,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       if (!run.ok) return;
       expect(run.state).toBe('succeeded');
       expect(run.units.some((unit) => unit.unitId === 'plugin-turns/agent-fill:probe.summary')).toBe(true);
-      const rows = await owner.transaction('snapshot', async (tx) => await tx.query<{ title: string; producer: string }>(`SELECT title,split_part(said_by, '@', 1) AS producer FROM ${generatedTableName('probe.summary', 'vertex')} WHERE state='open' ORDER BY producer`));
-      expect(rows.rows).toEqual([{ title: 'Alpha and Beta', producer: 'agent-fill' }, { title: 'Alpha and Beta', producer: 'probe-summary' }]);
+      expect(await readSummaryOpinions(owner, contract)).toEqual([{ title: 'Alpha and Beta', producer: 'agent-fill' }, { title: 'Alpha and Beta', producer: 'probe-summary' }]);
     } finally { await owner.close(); }
   }, 120_000);
 
@@ -266,7 +403,8 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
     expect(declarations.manifest.findings).toEqual([]);
     execFileSync('git', ['-C', f.product, 'add', '-A']);
     execFileSync('git', ['-C', f.product, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'agent-bound kind']);
-    const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: await readPinnedGraphContract(f.product) });
+    const contract = await readPinnedGraphContract(f.product);
+    const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
     try {
       const run = await runFill({ sink: (event) => { if (event.kind === 'unit-failed' || event.kind === 'unit-blocked') console.error(event.summary); }, product: f.product, targets: { kinds: ['probe.summary'] }, tokenCap: 1000, database: owner, prepareContract: async (contract) => { await prepareStore(owner, { contract }); }, home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, closure], steps: ['plugin-turns'], pluginAgent: {
         adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake] },
@@ -276,28 +414,28 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       if (!run.ok) return;
       expect(run.state).toBe('succeeded');
       expect(run.units.some((unit) => unit.unitId === 'plugin-turns/agent-fill:probe.summary')).toBe(true);
-      const rows = await owner.transaction('snapshot', async (tx) => await tx.query<{ title: string; producer: string }>(`SELECT title,split_part(said_by, '@', 1) AS producer FROM ${generatedTableName('probe.summary', 'vertex')} WHERE state='open' ORDER BY producer`));
-      expect(rows.rows).toEqual([{ title: 'Alpha and Beta', producer: 'agent-fill' }]);
+      expect(await readSummaryOpinions(owner, contract)).toEqual([{ title: 'Alpha and Beta', producer: 'agent-fill' }]);
     } finally { await owner.close(); }
   }, 120_000);
 
   test('a deterministic-only plugin still fills without configuring or starting any agent', async () => {
     const f = fixture(false);
-    const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: await readPinnedGraphContract(f.product) });
+    const contract = await readPinnedGraphContract(f.product);
+    const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
     try {
       const run = await runFill({ sink: (event) => { if (event.kind === 'unit-failed' || event.kind === 'unit-blocked') console.error(event.summary); }, product: f.product, targets: { kinds: ['probe.summary'] }, tokenCap: 1000, database: owner, prepareContract: async (contract) => { await prepareStore(owner, { contract }); }, home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, f.closure], steps: ['plugin-turns'] });
       expect(run.ok).toBe(true);
       if (!run.ok) return;
       expect(run.state).toBe('succeeded');
       expect(run.units.some((unit) => unit.unitId === 'plugin-turns/probe-summary:probe.summary')).toBe(true);
-      const rows = await owner.transaction('snapshot', async (tx) => await tx.query<{ title: string }>(`SELECT title FROM ${generatedTableName('probe.summary', 'vertex')} WHERE state='open'`));
-      expect(rows.rows).toEqual([{ title: 'Alpha and Beta' }]);
+      expect((await readSummaries(owner, contract)).map((row) => row.values.title)).toEqual(['Alpha and Beta']);
     } finally { await owner.close(); }
   }, 120_000);
 
-  test('a malformed collection fails the unit, retracts nothing, and says it was malformed', async () => {
+  test('a unit whose agent submits nothing it can take fails, and retracts nothing', async () => {
     const f = fixture(true);
-    const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: await readPinnedGraphContract(f.product) });
+    const contract = await readPinnedGraphContract(f.product);
+    const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
     try {
       const first = await runFill({ sink: () => undefined, product: f.product, targets: { kinds: ['probe.summary'] }, tokenCap: 1000, database: owner, prepareContract: async (contract) => { await prepareStore(owner, { contract }); }, home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, f.closure], steps: ['plugin-turns'], pluginAgent: {
         adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake] },
@@ -311,7 +449,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       writeFileSync(join(f.repo, 'docs/a.md'), 'Alpha, changed\n');
       execFileSync('git', ['-C', f.repo, 'add', '-A']);
       execFileSync('git', ['-C', f.repo, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'the documents moved']);
-      const second = await runFill({ sink: () => undefined, product: f.product, targets: { kinds: ['probe.summary'] }, tokenCap: 1000, database: owner, prepareContract: async (contract) => { await prepareStore(owner, { contract }); }, home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, f.closure], steps: ['plugin-turns'], pluginAgent: {
+      const second = await runFill({ sink: () => undefined, product: f.product, targets: { kinds: ['probe.summary'] }, tokenCap: 1000, database: owner, prepareContract: async (contract) => { await prepareStore(owner, { contract }); }, home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, f.closure], steps: ['plugin-turns'], limits: { retryDelayMs: 0 }, pluginAgent: {
         adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake] },
         connect: connectAcpAgent,
       } });
@@ -320,11 +458,10 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       // One failed unit, the run partial, and the answer's malformed collection named in the run's own words.
       expect(second.state).toBe('completed_partial');
       expect(second.units.find((unit) => unit.unitId === 'plugin-turns/probe-summary:probe.summary')?.state).toBe('failed');
-      const events = await owner.transaction('snapshot', async (tx) => await tx.query<{ summary: string }>('SELECT summary FROM fill_event WHERE run_id = $1', [second.runId]));
-      expect(events.rows.map((row) => row.summary).join('\n')).toContain('is no list');
+      const events = await readProgress(owner, second.runId);
+      expect(events.find((event) => event.kind === 'unit-failed' && event.unitId === 'plugin-turns/probe-summary:probe.summary')?.summary).toContain('submitted no facts and no final marker');
       // The producer's earlier entity stands: a malformed answer names nothing, so it retracts nothing.
-      const rows = await owner.transaction('snapshot', async (tx) => await tx.query<{ title: string }>(`SELECT title FROM ${generatedTableName('probe.summary', 'vertex')} WHERE state='open'`));
-      expect(rows.rows).toEqual([{ title: 'Alpha and Beta' }]);
+      expect((await readSummaries(owner, contract)).map((row) => row.values.title)).toEqual(['Alpha and Beta']);
     } finally { await owner.close(); }
   }, 120_000);
 });

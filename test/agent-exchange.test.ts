@@ -31,6 +31,7 @@ const graph = {
   value: async (kind: string) => kind === snapshot.kind ? content : 'blob-1',
 };
 const result = { vertices: [{ kind: 'summary', key: { id: 'a' }, values: { title: 'A' }, evidence: { target: snapshot, path: 'docs/a.md', lineStart: 1, lineEnd: 2 } }], end: { state: 'complete' as const } };
+const message = 'Submitted the summary.';
 
 /** A connection whose one session streams a thought, a tool call and a message, and reads one graph file. */
 function scripted(): (spec: AcpAgentSpec, options: ConnectAcpOptions) => Promise<AcpConnection> {
@@ -44,8 +45,8 @@ function scripted(): (spec: AcpAgentSpec, options: ConnectAcpOptions) => Promise
         options.onUpdate?.({ at, kind: 'thought', sessionUpdate: 'agent_thought_chunk', text: 'reading the document', raw: {} });
         options.onUpdate?.({ at, kind: 'tool-call', sessionUpdate: 'tool_call', toolCallId: 'call-1', title: 'Read docs/a.md', status: 'completed', toolKind: 'read', raw: { locations: [{ path: '/repo/docs/a.md' }], rawInput: { private: 'raw-tool-input' }, rawOutput: { private: 'raw-tool-output' } } });
         await options.files!.readTextFile!({ sessionId: 'session-1', path: '/repo/docs/a.md' });
-        options.onUpdate?.({ at, kind: 'message', sessionUpdate: 'agent_message_chunk', text: JSON.stringify(result), raw: {} });
-        return { stopReason: 'end_turn', text: JSON.stringify(result), updates: [] };
+        options.onUpdate?.({ at, kind: 'message', sessionUpdate: 'agent_message_chunk', text: message, raw: {} });
+        return { stopReason: 'end_turn', text: message, updates: [] };
       },
     } as unknown as AcpSession;
     return {
@@ -69,6 +70,7 @@ describe('the agent unit exchange', () => {
       readFile: async () => content,
       evidenceContracts: [{ name: snapshot.kind, evidence: { immutable: true, contentField: 'content', digestField: 'digest', digestAlgorithm: 'sha256' } }],
       exchange: { run: 'fill-1', traces },
+      readSubmission: () => ({ ...result, edges: [], removals: [], problems: [], dropped: [] }),
       connect: scripted(),
     } as PluginAgentOptions, graph, outputs);
     const answer = await bridge.run('agent-fill:summary', { kind: 'summary', fields: ['title'] });
@@ -82,7 +84,7 @@ describe('the agent unit exchange', () => {
       schema: 'madarch.agent-exchange@1', run: 'fill-1', unit: 'agent-fill:summary', agent: 'fixture-agent',
       model: 'fixture-model', session: 'session-1', state: 'turned', stop: 'end_turn', failure: null,
       usage: { inputTokens: 80, outputTokens: 20, totalTokens: 100, turns: 1, reported: true, context: { used: 1200, size: 200000 } },
-      returned: { text: JSON.stringify(result) },
+      returned: { text: message },
       opened: [{ repository: 'repo', path: 'docs/a.md', bytes: 12 }],
     });
     expect(unit.durationMs).toBeGreaterThanOrEqual(0);
@@ -95,7 +97,7 @@ describe('the agent unit exchange', () => {
     expect(unit.given.filesTotal).toBe(1);
     expect(unit.steps.map((step) => step.kind)).toEqual(['tool-call', 'message']);
     expect(unit.steps[0]).toMatchObject({ title: 'Read docs/a.md', tool: 'read', status: 'completed', path: '/repo/docs/a.md' });
-    expect(unit.steps[1]?.text).toBe(JSON.stringify(result));
+    expect(unit.steps[1]?.text).toBe(message);
     // The file madarch wrote says the same, and no value the adapter was started with is in it.
     const file = readFileSync(agentExchangeFile(agentExchangeFolder(traces, 'fill-1'), 'agent-fill:summary'), 'utf8');
     expect(JSON.parse(file)).toEqual(unit as unknown as Record<string, unknown>);

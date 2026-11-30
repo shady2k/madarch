@@ -140,8 +140,11 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   } catch (error) {
     answer = { vertices: [], edges: [], end: { state: 'partial', cause: String(error) } };
   }
-  appendFileSync(recordPath, JSON.stringify({ prompt, task, servers, tools, calls, answer, source }) + '\\n');
-  send({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify(answer) } } } });
+  // The facts and the final marker go through the typed tool (ALX-2178, PR 1, sections 3 and 4): the chat text is no
+  // channel for either, so a remark beside the work is read by nobody and the facts are acknowledged one batch at a time.
+  const submitted = await tool('submit_result', answer);
+  appendFileSync(recordPath, JSON.stringify({ prompt, task, servers, tools, calls, answer, submitted, source }) + '\\n');
+  send({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted ' + String(answer.vertices?.length ?? 0) + ' vertices and ' + String(answer.edges?.length ?? 0) + ' edges: ' + JSON.stringify(submitted).slice(0, 200) } } } });
   // What one turn spent, as an agent that re-sends its prompt from the cache reports it: the cache reads are huge,
   // and the tokens a cap counts — input, output and cache writes — are the 460 beside them (owner's decision,
   // 2026-11-15).
@@ -235,8 +238,8 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
         expect(turn.prompt).not.toMatch(/[\u0400-\u04FF]/u);
         expect(Math.ceil(turn.prompt.length / 4)).toBeLessThan(2000);
         // The tools are madarch's graph server's own, and the agent read the graph with them.
-        expect(turn.tools).toEqual(['graph_schema', 'graph_query', 'graph_text']);
-        expect(turn.calls.map((call) => call.tool)).toEqual(['graph_query', 'graph_query', 'graph_text', 'graph_query']);
+        expect(turn.tools).toEqual(['graph_schema', 'graph_query', 'graph_text', 'submit_result']);
+        expect(turn.calls.map((call) => call.tool)).toEqual(['graph_query', 'graph_query', 'graph_text', 'graph_query', 'submit_result']);
         expect(turn.calls.some((call) => call.answer.includes('src/orders'))).toBe(true);
         expect(turn.calls.some((call) => call.answer.includes('createOrder'))).toBe(true);
         expect(turn.calls.every((call) => call.isError === false)).toBe(true);

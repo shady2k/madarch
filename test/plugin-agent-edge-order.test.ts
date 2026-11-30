@@ -44,11 +44,25 @@ const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }
 let sequence = 0;
 const pending = new Map();
 const ask = (method, params) => new Promise((resolve) => { const id = 'fake-' + ++sequence; pending.set(id, resolve); send({id, method, params}); });
+let servers = [];
+/** The unit's typed submission (ALX-2178, PR 1): its facts and its final marker, never the chat text. */
+const submit = async (answer) => {
+  const server = servers.find((one) => typeof one.url === 'string');
+  if (server === undefined) throw new Error('the session was given no MCP server: ' + JSON.stringify(servers));
+  const headers = Object.fromEntries((server.headers ?? []).map((each) => [each.name, each.value]));
+  const response = await fetch(server.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name: 'submit_result', arguments: answer } }) });
+  if (!response.ok) throw new Error('the MCP server answered HTTP ' + response.status + ': ' + await response.text());
+  const reply = await response.json();
+  return JSON.parse(((reply.result ?? {}).content ?? []).map((block) => block.text ?? '').join(''));
+};
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
   if (!m.method) { pending.get(m.id)?.(m); pending.delete(m.id); return; }
   if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true, sse: true } } } });
-  if (m.method === 'session/new') send({ id: m.id, result: { sessionId: 'fixture-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
+  if (m.method === 'session/new') {
+    servers = m.params.mcpServers ?? [];
+    send({ id: m.id, result: { sessionId: 'fixture-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
+  }
   if (m.method === 'session/prompt') {
     const sessionId = m.params.sessionId;
     const a = await ask('fs/read_text_file', { sessionId, path: '/repo/docs/a.md' });
@@ -78,7 +92,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const edges = contract.edges.filter((edge) => edge.kind.startsWith('probe.')).map((edge) => ({ kind: edge.kind, from: { kind: edge.from, key: keyOf(edge.from) }, to: { kind: edge.to, key: keyOf(edge.to) }, evidence: vertex.evidence }));
     const result = ok ? { vertices: [vertex], edges, end: { state: 'complete' } } : { end: { state: 'partial', cause: JSON.stringify({ kind, a, b, outside, write }) } };
     send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'usage_update', used: 31, size: 1000 } } });
-    send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify(result) } } } });
+    await submit(result);
     send({ id: m.id, result: { stopReason: 'end_turn' } });
   }
 });

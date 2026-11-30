@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import type { AcpSession, ConnectAcpOptions } from '../src/fill/acp.js';
 import { PluginAgentBridge, type PluginAgentOptions } from '../src/plugin/agent.js';
+import type { AgentSubmissionView } from '../src/fill/agent-submit.js';
 import { AgentMeter, AgentRunBudget } from '../src/fill/agent-meter.js';
 import type { PluginContractDeclaration, PluginEntityRef } from '../src/plugin/protocol.js';
 
@@ -22,11 +23,20 @@ const readFile = async (request: { readonly repository: string; readonly blob: s
   return lines.slice(from, request.limit === undefined ? undefined : from + request.limit).join('\n');
 };
 const result: Awaited<ReturnType<PluginAgentBridge['run']>> = { unitId: 'ignored', vertices: [{ kind: 'summary', key: { id: 'a' }, values: { title: 'A' }, evidence: { target: evidenceTarget, path: 'docs/a.md', lineStart: 1, lineEnd: 2 } }], end: { state: 'complete' } };
-function setup(turn: (options: ConnectAcpOptions, signal?: AbortSignal) => Promise<unknown>, extra: Partial<PluginAgentOptions> = {}, writeRoots: string[] = [], roots: string[] = ['repo/docs'], answerText: (answer: unknown) => string = (answer) => JSON.stringify(answer)) {
+/** What the unit's `submit_result` tool holds, from the answer a scripted turn produced: the bridge reads no chat text. */
+function viewOf(answer: unknown): AgentSubmissionView {
+  const held = (answer ?? {}) as { vertices?: AgentSubmissionView['vertices']; edges?: AgentSubmissionView['edges']; removals?: AgentSubmissionView['removals']; problems?: AgentSubmissionView['problems']; end?: AgentSubmissionView['end'] };
+  return { vertices: held.vertices ?? [], edges: held.edges ?? [], removals: held.removals ?? [], problems: held.problems ?? [], end: held.end, dropped: [] };
+}
+
+function setup(turn: (options: ConnectAcpOptions, signal?: AbortSignal) => Promise<unknown>, extra: Partial<PluginAgentOptions> = {}, writeRoots: string[] = [], roots: string[] = ['repo/docs']) {
   const state = { closed: 0, frozen: 0, thawed: 0 };
+  let produced: unknown;
+  const submission = (): AgentSubmissionView => viewOf(produced);
   const bridge = new PluginAgentBridge({ prompt: 'extract', roots, writeRoots }, {
     adapter: { id: 'fake', command: 'fake', env: { SECRET: 'must not pass' } }, readFile,
-    evidenceContracts: [{ name: 'fixture.evidence', evidence: { immutable: true, digestField: 'digest', contentField: 'content', digestAlgorithm: 'sha256' } }], ...extra,
+    evidenceContracts: [{ name: 'fixture.evidence', evidence: { immutable: true, digestField: 'digest', contentField: 'content', digestAlgorithm: 'sha256' } }],
+    readSubmission: () => submission(), ...extra,
     connect: async (spec, options) => {
       expect(spec.env).toEqual({ SECRET: 'must not pass' });
       expect(options.env).toEqual(extra.environment);
@@ -38,7 +48,11 @@ function setup(turn: (options: ConnectAcpOptions, signal?: AbortSignal) => Promi
         setModel: async () => { throw new Error('No fixture models'); },
         cancel: async () => undefined, running: () => false,
         usage: () => ({ reported: false, turns: 1, reports: 0 }),
-        prompt: async (_text: string, opts?: { signal?: AbortSignal }) => ({ usage: { inputTokens: 80, outputTokens: 20, totalTokens: 100 }, stopReason: 'end_turn', text: answerText(await turn(options, opts?.signal)), updates: [] }),
+        prompt: async (_text: string, opts?: { signal?: AbortSignal }) => {
+          produced = await turn(options, opts?.signal);
+          // The chat text says nothing the host reads: the facts came through `submit_result` while the turn ran.
+          return { usage: { inputTokens: 80, outputTokens: 20, totalTokens: 100 }, stopReason: 'end_turn', text: 'the facts of this turn were submitted', updates: [] };
+        },
       };
       return { spec, executable: '/fixture', stderr: () => '', closed: new Promise<void>(() => undefined), initialize: async () => ({ protocolVersion: 1, agentCapabilities: {}, authMethods: [] }), newSession: async () => session, close: async () => { state.closed++; }, freeze: () => { state.frozen++; }, thaw: () => { state.thawed++; } };
     },
@@ -72,14 +86,13 @@ describe('plugin agent graph bridge', () => {
     expect(state.closed).toBe(2);
   });
 
-  test('meters an answer it cannot take before leaving its entries out, and does not replace its error', async () => {
+  test('meters a submission the contract cannot take before refusing it, and does not replace its error', async () => {
     const meter = new AgentMeter({ run: 'fill', unit: 'unit', plugin: 'extract', pluginVersion: '1', kind: 'summary' });
     const { bridge } = setup(async () => ({ ...result, vertices: [{ ...result.vertices![0], kind: 'other' }] }), { meter });
-    // The entry is left out and named; the answer beside it holds nothing, so the unit's end says it was partial.
-    const kept = await bridge.run('unit', {});
-    expect(kept.vertices).toEqual([]);
-    expect(kept.end).toMatchObject({ state: 'partial' });
-    expect(String((kept.end as { cause?: string }).cause)).toContain('declares');
+    // The contract's words are the unit's failure, and its spend is still counted: a refusal of the answer is no
+    // reason to forget what the turn cost.
+    const failure = await bridge.run('unit', {}).then(() => null, (error: Error) => error);
+    expect(failure?.message).toContain('declares');
     expect(meter.rows()[0]).toMatchObject({ totalTokens: 100, turns: 1, stopped: null });
   });
 
@@ -94,13 +107,19 @@ describe('plugin agent graph bridge', () => {
     ]);
   });
 
-  test('an unusable answer names its source file and line, never the bundle the engine is shipped in', async () => {
+  test('an answer with no final marker fails the unit in words that name its source file, never the bundle', async () => {
     // A packaged binary's `import.meta.url` is `/$bunfs/root/madarch-linux-x64` (madarch-64o5.200), and this failure is
-    // what the run's journal and the Logs page show the owner: the source the failure stands at, then its words.
-    const { bridge } = setup(async () => ({ nothing: true }), {}, [], ['repo/docs'], () => 'not json');
+    // what the run's journal and the Logs page show the owner: the source the failure stands at, then its words. The
+    // chat text is no channel (ALX-2178, PR 1, section 4), so a turn that submits no final marker is no answer at all.
+    const { bridge } = setup(async () => ({ nothing: true }), { readSubmission: () => undefined });
     const failure = await bridge.run('unit', {}).then(() => null, (error: Error) => error);
-    expect(failure?.message).toBe('src/plugin/agent.ts:1: the agent answer is no JSON');
+    expect(failure?.message).toBe('src/plugin/agent.ts:1: this host gives the unit no submission, so no answer of its agent can be taken');
     expect(failure?.message).not.toContain('bunfs');
+    // A host whose submission tool exists but whose agent never stated its end fails the same way, and names the tool.
+    const stated = setup(async () => ({ vertices: [result.vertices![0]], end: undefined }));
+    const ended = await stated.bridge.run('unit', {}).then(() => null, (error: Error) => error);
+    expect(ended?.message).toContain('no final marker');
+    expect(ended?.message).toContain('submit_result');
   });
 
   test('retains failed prompt errors and counts the attempted turn', async () => {
@@ -136,61 +155,6 @@ describe('plugin agent graph bridge', () => {
       return { end: { state: 'complete' } };
     }, {}, [], []);
     await bridge.run('empty', {});
-  });
-
-  test('leaves out an entry whose evidence the graph cannot take, names the place, and shortens nothing else', async () => {
-    // The owner's rule (2026-11-15): a produced result is kept entry by entry. An entry whose evidence is missing, outside
-    // the graph or outside its lines is left out and named; the answers beside it stand.
-    for (const evidence of [undefined, { target: result.vertices![0]!.evidence!.target, path: 'docs/a.md' }, { target: result.vertices![0]!.evidence!.target, path: 'docs/a.md', lineStart: 1 }, { target: { kind: 'code.file', key: { path: 'private/b.md' }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'repo' } } } }, path: 'private/b.md' }, { target: result.vertices![0]!.evidence!.target, path: 'docs/a.md', lineStart: 2, lineEnd: 3 }]) {
-      const { bridge, state } = setup(async () => ({ ...result, vertices: [{ ...result.vertices![0], evidence }] }));
-      const kept = await bridge.run('unit', {});
-      expect(kept.vertices).toEqual([]);
-      expect(kept.end).toMatchObject({ state: 'partial' });
-      expect(String((kept.end as { cause?: string }).cause)).toMatch(/evidence/);
-      expect(state.closed).toBe(1);
-    }
-  });
-
-  test('leaves out an entry whose kind the plugin does not declare, and keeps the entries beside it', async () => {
-    const { bridge } = setup(async () => ({ ...result, vertices: [{ ...result.vertices![0], kind: 'other' }, result.vertices![0]] }));
-    const kept = await bridge.run('unit', {});
-    expect(kept.vertices).toHaveLength(1);
-    expect(kept.end).toMatchObject({ state: 'partial' });
-    expect(String((kept.end as { cause?: string }).cause)).toContain('declares');
-  });
-
-  test('keeps the valid entries when another entry\'s immutable evidence is unavailable', async () => {
-    // Unavailable immutable evidence refuses only its entry; the independently cited entry still stands.
-    const { bridge } = setup(async () => ({
-      unitId: 'ignored',
-      vertices: [
-        result.vertices![0]!,
-        { ...result.vertices![0], key: { id: 'b' }, evidence: { target: { kind: 'fixture.evidence', key: { digest: 'missing' } }, path: 'docs/../a.md', lineStart: 1, lineEnd: 1 } },
-      ],
-      end: { state: 'complete' },
-    }));
-    const kept = await bridge.run('unit', {});
-    expect(kept.vertices?.map((vertex) => vertex.key)).toEqual([{ id: 'a' }]);
-    expect(kept.end).toMatchObject({ state: 'partial' });
-    expect(String((kept.end as { cause?: string }).cause)).toContain('vertices[1]');
-  });
-
-  test('keeps one entry of a duplicate pair and names the other', async () => {
-    const { bridge } = setup(async () => ({
-      unitId: 'ignored',
-      vertices: [result.vertices![0]!, { ...result.vertices![0], values: { title: 'B' } }],
-      end: { state: 'complete' },
-    }));
-    const kept = await bridge.run('unit', {});
-    expect(kept.vertices).toHaveLength(1);
-    expect(kept.vertices![0]!.values).toMatchObject({ title: 'A' });
-    expect(kept.end).toMatchObject({ state: 'partial' });
-    expect(String((kept.end as { cause?: string }).cause)).toMatch(/duplicate/i);
-  });
-
-  test('a malformed collection is a malformed answer, never an empty complete one', async () => {
-    const { bridge } = setup(async () => ({ unitId: 'ignored', vertices: 'malformed', edges: [], end: { state: 'complete' } }));
-    await expect(bridge.run('unit', {})).rejects.toThrow('vertices');
   });
 
   test('the agent gets no workspace and no write handler: an empty folder, its file read and nothing else', async () => {

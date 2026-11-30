@@ -1,5 +1,4 @@
 /** Host-side ACP agent bridge: graph-only reads, explicit writes and validated extraction results. */
-import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -12,13 +11,14 @@ import { choicesOf, type AgentPreferences } from '../fill/acp-choices.js';
 import type { AcpAgentSpec, AcpConnection, AcpMcpServer, ConnectAcpOptions } from '../fill/acp.js';
 import { log } from '../obs/log.js';
 import type { AgentMeter } from '../fill/agent-meter.js';
+import type { AgentSubmissionView } from '../fill/agent-submit.js';
 import { startSpan, withSpan } from '../obs/trace.js';
 import type { PluginManifest } from './closure.js';
 import { UnitBoundStop } from '../fill/unit-bound.js';
 import type { GraphAnswerer } from './host.js';
 import { PluginUnitResult, PluginFactsOperation, type PluginContractDeclaration } from './protocol.js';
 
-import { canonicalEntity, validateUnitResult } from './results.js';
+import { validateUnitResult } from './results.js';
 
 const AgentExtraction = Type.Object({ ...PluginUnitResult.properties, ...PluginFactsOperation.properties }, { additionalProperties: false });
 type AgentExtraction = Static<typeof AgentExtraction>;
@@ -77,6 +77,12 @@ export interface PluginAgentOptions {
   readonly evidenceContracts?: readonly Pick<import('../graph/contract.js').VertexContract, 'name' | 'evidence'>[];
   /** Host-owned meter for this plugin unit; task text cannot choose its kind or field. */
   readonly meter?: AgentMeter;
+  /**
+   * What the unit's `submit_result` tool holds (ALX-2178, PR 1, sections 3 and 4): the facts the one writer committed
+   * batch by batch, the places it could not take, and the final marker the agent stated. The bridge reads the agent's
+   * answer from here and from nothing else; the chat text is no channel for facts.
+   */
+  readonly readSubmission?: () => AgentSubmissionView | undefined;
   /**
    * A sign of life for the unit whose agent works (owner's decision, 2026-11-15): the host calls its heartbeat deadline
    * into silence, and an agent that thinks for minutes between answers must not be read as a stopped plugin.
@@ -242,101 +248,29 @@ export class PluginAgentBridge {
         this.options.onSession?.({ unitId, agentId: this.options.adapter.id, sessionId: session.sessionId, model: model.effective, modelState: model, usage: session.usage() });
         /** A stop ends the unit where the answer cannot be used: it is the bound's reason, and the run does not retry it. */
         const unusable = (reason: string): Error => stop === undefined ? new Error(`${WHERE}: ${reason}`) : new UnitBoundStop('tokens', `${stop.message}; ${reason}`);
-        let raw: unknown;
-        try {
-          raw = JSON.parse(answer.text);
-        } catch {
-          throw unusable('the agent answer is no JSON');
+        // The facts and the final marker come from the unit's `submit_result` tool alone (ALX-2178, PR 1, section 4):
+        // the chat text is no channel for either, so a remark the agent writes beside its work can no longer cost the
+        // whole turn, and no batch and no `end_turn` is read as proof of coverage.
+        const submitted = this.options.readSubmission?.();
+        if (submitted === undefined) throw unusable('this host gives the unit no submission, so no answer of its agent can be taken');
+        if (submitted.end === undefined) {
+          throw unusable(submitted.vertices.length + submitted.edges.length === 0
+            ? 'the agent submitted no facts and no final marker: a unit states them through submit_result, and the chat text is not read'
+            : 'the agent submitted facts and no final marker: a batch and an end of the turn prove no coverage, so the unit states its end through submit_result');
         }
-        if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw unusable('the agent answer is not a JSON object');
-        // Whatever the agent produced is kept, entry by entry (owner's rule, 2026-11-15): an entry the contract or the
-        // graph cannot take is left out and named, and never costs the entries beside it what the agent got right.
-        const envelope = raw as Record<string, unknown>;
-        if ((envelope['end'] as { state?: unknown } | undefined)?.state === 'inapplicable' &&
-          ['vertices', 'edges', 'removals', 'problems'].some(name => envelope[name] !== undefined && (!Array.isArray(envelope[name]) || (envelope[name] as unknown[]).length > 0))) throw unusable('inapplicable requires a complete search with no instances, removals or unread places');
-        // A malformed collection is a malformed answer, never an empty complete one: an answer whose `vertices` or
-        // `edges` is no list names nothing, so it retracts nothing and the unit fails with that reason.
-        for (const name of ['vertices', 'edges'] as const) {
-          const held = envelope[name];
-          if (held !== undefined && !Array.isArray(held)) throw unusable(`the agent answer's ${JSON.stringify(name)} is no list`);
-        }
-        const dropped: { where: string; reason: string }[] = [];
-        const keeps = async (name: 'vertices' | 'edges', entry: unknown, index: number): Promise<boolean> => {
-          const single: unknown = { unitId, vertices: name === 'vertices' ? [entry] : [], edges: name === 'edges' ? [entry] : [], end: { state: 'complete' as const } };
-          if (!Value.Check(AgentExtraction, single)) {
-            dropped.push({ where: `${name}[${String(index)}]`, reason: `it is no ${name === 'vertices' ? 'vertex' : 'edge'} of the protocol` });
-            return false;
-          }
-          const checked = validateUnitResult(this.outputs, single);
-          if (!checked.ok) {
-            // The single-entry check names its place from the entry's own zero: the answer's place is the one a person
-            // reads. The name is cut by plain comparison, never by a pattern (the architecture gate's no-regex rule).
-            const prefix = `${name}[0]`;
-            const head = checked.refusal.message.startsWith(prefix) ? checked.refusal.message.slice(prefix.length) : checked.refusal.message;
-            const reason = head.startsWith('.') ? head.slice(1) : head;
-            dropped.push({ where: `${name}[${String(index)}]`, reason });
-            return false;
-          }
-          const evidence = (entry as { evidence?: import('./protocol.js').PluginEvidence }).evidence;
-          const declaration = evidence === undefined ? undefined : this.options.evidenceContracts?.find(kind => kind.name === evidence.target.kind && kind.evidence?.immutable === true);
-          const descriptor = declaration?.evidence;
-          let content: unknown;
-          if (evidence !== undefined && descriptor?.contentField !== undefined) content = await this.graph.value(evidence.target.kind, evidence.target.key, descriptor.contentField, evidence.target.keyEdges);
-          const reason = evidence === undefined || descriptor === undefined || typeof content !== 'string' || evidence.lineStart === undefined || evidence.lineEnd === undefined
-            ? 'it names no declared immutable graph content and line range as its evidence'
-            : descriptor.digestField !== undefined && evidence.target.key[descriptor.digestField] !== createHash('sha256').update(content).digest('hex')
-              ? 'its immutable evidence digest does not match the graph content'
-              : undefined;
-          if (reason !== undefined) {
-            dropped.push({ where: `${name}[${String(index)}]`, reason });
-            return false;
-          }
-          const start = evidence!.lineStart as number;
-          const end = evidence!.lineEnd as number;
-          if (typeof content !== 'string' || !Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end > content.split('\n').length) {
-            dropped.push({ where: `${name}[${String(index)}]`, reason: 'its evidence line range is outside the graph file' });
-            return false;
-          }
-          return true;
+        const result: unknown = {
+          unitId,
+          vertices: [...submitted.vertices],
+          edges: [...submitted.edges],
+          removals: [...submitted.removals],
+          problems: [...submitted.problems],
+          end: submitted.end,
         };
-        // Two entries of one identity are one answer: the first stands, the later is left out and named (the store's
-        // whole-result validation refuses a repeat, and the owner's rule keeps what the agent got right).
-        const firstAt = new Map<string, string>();
-        const identityOf = (name: 'vertices' | 'edges', entry: unknown): string => {
-          if (name === 'vertices') return `v:${canonicalEntity(entry as import('./protocol.js').PluginEntityRef)}`;
-          const held = entry as import('./protocol.js').PluginEdgeResult;
-          return `e:${held.kind}:${canonicalEntity(held.from)}:${canonicalEntity(held.to)}:${held.discriminator ?? ''}`;
-        };
-        const collect = async (name: 'vertices' | 'edges'): Promise<unknown[]> => {
-          const kept: unknown[] = [];
-          const list = Array.isArray(envelope[name]) ? envelope[name] as unknown[] : [];
-          for (const [index, entry] of list.entries()) {
-            const where = `${name}[${String(index)}]`;
-            if (!(await keeps(name, entry, index))) continue;
-            const identity = identityOf(name, entry);
-            const first = firstAt.get(identity);
-            if (first !== undefined) { dropped.push({ where, reason: `it is a duplicate of ${first}: the same ${name === 'vertices' ? 'kind and key' : 'ends and discriminator'}` }); continue; }
-            firstAt.set(identity, where);
-            kept.push(entry);
-          }
-          return kept;
-        };
-        const vertices = await collect('vertices');
-        const edges = await collect('edges');
-        const agentEnd = envelope['end'] as { readonly state?: unknown; readonly cause?: unknown } | undefined;
-        const droppedText = dropped.length === 0
-          ? undefined
-          : `${String(dropped.length)} ${dropped.length === 1 ? 'entry' : 'entries'} could not be taken and were left out: ${dropped.map((one) => `${one.where}: ${one.reason}`).join('; ')}`;
-        const end = droppedText === undefined
-          ? agentEnd ?? { state: 'complete' }
-          : { state: 'partial', cause: agentEnd?.state === 'partial' && typeof agentEnd.cause === 'string' ? `${agentEnd.cause}; ${droppedText}` : droppedText };
-        const candidate = { ...envelope, unitId, vertices, edges, end };
-        const result: unknown = Value.Check(AgentExtraction, candidate) ? candidate : { unitId, vertices, edges, end };
         if (!Value.Check(AgentExtraction, result)) throw unusable(`invalid agent result: ${[...Value.Errors(AgentExtraction, result)][0]?.message}`);
         const whole = validateUnitResult(this.outputs, result);
         if (!whole.ok) throw unusable(whole.refusal.message);
-        if (dropped.length > 0) log.warn('plugin agent entries left out', { unitId, leftOut: dropped.length, of: `${String(vertices.length + dropped.length)} vertices and edges` });
-        log.info('plugin agent result validated', { unitId, vertices: vertices.length, edges: edges.length, leftOut: dropped.length });
+        if (submitted.dropped.length > 0) log.warn('plugin agent entries left out', { unitId, leftOut: submitted.dropped.length, of: `${String(submitted.vertices.length + submitted.edges.length + submitted.dropped.length)} entries` });
+        log.info('plugin agent result validated', { unitId, vertices: submitted.vertices.length, edges: submitted.edges.length, leftOut: submitted.dropped.length });
         return result;
       } catch (error) {
         if (controller.signal.aborted) exchange?.cancelled();

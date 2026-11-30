@@ -289,8 +289,11 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   } catch (error) {
     answer = { vertices: [], edges: [], end: { state: 'partial', cause: String(error) } };
   }
-  appendFileSync(recordPath, JSON.stringify({ prompt, task, servers, tools, calls, answer }) + '\n');
-  send({ method: 'session/update', params: { sessionId: message.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify(answer) } } } });
+  // The facts and the final marker go through the unit's typed tool (ALX-2178, PR 1, sections 3 and 4): the chat text
+  // is no channel for either, so nothing the agent narrates can change what its unit answered.
+  const submitted = await tool('submit_result', answer);
+  appendFileSync(recordPath, JSON.stringify({ prompt, task, servers, tools, calls, answer, submitted }) + '\n');
+  send({ method: 'session/update', params: { sessionId: message.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted ' + String(answer.vertices?.length ?? 0) + ' vertices and ' + String(answer.edges?.length ?? 0) + ' edges; the tool answered ' + JSON.stringify(submitted).slice(0, 300) } } } });
   send({ id: message.id, result: { stopReason: 'end_turn', usage: { inputTokens: 200, outputTokens: 100, cachedWriteTokens: 0, cachedReadTokens: 0, totalTokens: 300 } } });
 });
 `;
@@ -889,7 +892,7 @@ run('the foundation slice on a product the test builds itself', () => {
       // path of this machine.
       if (turn.prompt.includes(root)) problems.push(`the prompt of ${turn.task.kind} names a path of this machine`);
       for (const leaked of ['Files available', 'Output contract', '**/*']) if (turn.prompt.includes(leaked)) problems.push(`the prompt of ${turn.task.kind} carries ${JSON.stringify(leaked)}`);
-      if (JSON.stringify([...(turn.tools ?? [])]) !== JSON.stringify(['graph_schema', 'graph_query', 'graph_text'])) problems.push(`the session of ${turn.task.kind} offers ${JSON.stringify(turn.tools)}, and madarch's graph server offers graph_schema, graph_query and graph_text`);
+      if (JSON.stringify([...(turn.tools ?? [])]) !== JSON.stringify(['graph_schema', 'graph_query', 'graph_text', 'submit_result'])) problems.push(`the session of ${turn.task.kind} offers ${JSON.stringify(turn.tools)}, and madarch's unit server offers graph_schema, graph_query, graph_text and submit_result`);
       if (!turn.calls.some((call) => call.tool === 'graph_query' && call.answer.includes('src/orders'))) problems.push(`the turn of ${turn.task.kind} read no folder of the repository from the graph`);
       if (turn.calls.some((call) => call.isError)) problems.push(`a read of ${turn.task.kind} was refused: ${JSON.stringify(turn.calls.filter((call) => call.isError).map((call) => call.answer).slice(0, 2))}`);
     }
