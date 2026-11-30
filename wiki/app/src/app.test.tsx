@@ -627,7 +627,6 @@ class CaseSource {
 test('a fact notice reads the page whatever kinds it names', async () => {
   CaseSource.all.length = 0;
   (globalThis as { EventSource?: unknown }).EventSource = CaseSource as unknown as typeof EventSource;
-  let pages = 0;
   (globalThis as { fetch: typeof fetch }).fetch = (async (url: string, init?: { body?: string }) => {
     const path = String(url);
     if (!path.endsWith('/graphql')) {
