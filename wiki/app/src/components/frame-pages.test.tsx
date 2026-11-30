@@ -101,6 +101,8 @@ const VERDICTS = {
 
 const requests: { path: string; method: string; body: unknown }[] = [];
 let readerAnswer: Record<string, unknown> = { role: 'all', asked: true, roles: ['architect', 'all'], pluginsUnconfined: null, pluginIsolation: { capable: true, reason: 'plugins run isolated on this machine' } };
+/** What `/api/agents` offers: one installed, authorized agent unless a test says otherwise. */
+let agentOffers: Record<string, unknown>[] = [{ id: 'claude-code', label: 'Claude Code', installed: true, auth: 'configured', authSource: '/home/person/.claude/.credentials.json', authDetail: '', where: '/opt/claude', version: null, install: null }];
 
 function answer(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -109,6 +111,7 @@ function answer(body: unknown): Response {
 beforeEach(async () => {
   requests.length = 0;
   readerAnswer = { role: 'all', asked: true, roles: ['architect', 'all'], pluginsUnconfined: null, pluginIsolation: { capable: true, reason: 'plugins run isolated on this machine' } };
+  agentOffers = [{ id: 'claude-code', label: 'Claude Code', installed: true, auth: 'configured', authSource: '/home/person/.claude/.credentials.json', authDetail: '', where: '/opt/claude', version: null, install: null }];
   await setWikiLanguage('ru');
   (globalThis as { fetch: typeof fetch }).fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost');
@@ -122,7 +125,7 @@ beforeEach(async () => {
     if (url.pathname.endsWith('/api/product-settings')) return answer(SETTINGS);
     if (url.pathname.endsWith('/api/graph-verdicts')) return answer(VERDICTS);
     if (url.pathname.endsWith('/api/rewrite-pages') || url.pathname.endsWith('/api/start-fresh')) return answer({ plan: SETTINGS.danger.fresh, fill: {} });
-    if (url.pathname.endsWith('/api/agents')) return answer({ agents: [{ id: 'claude-code', label: 'Claude Code', installed: true, auth: 'configured', authSource: '/home/person/.claude/.credentials.json', authDetail: '', where: '/opt/claude', version: null, install: null }], chosen: null });
+    if (url.pathname.endsWith('/api/agents')) return answer({ agents: agentOffers, chosen: null });
     if (url.pathname.endsWith('/api/settings')) {
       if (method === 'POST') {
         const asked = body as { pluginsUnconfined?: boolean } | null;
@@ -318,6 +321,29 @@ test('the settings page shows the graph verdicts, the bounds, where the product 
     await settle();
     expect(requests.some((one) => one.path.endsWith('/api/start-fresh') && one.method === 'POST' && (one.body as { preview?: { store?: string[] } }).preview?.store?.[0] === 'graph')).toBe(true);
     expect(page.opened).toContain('/');
+  } finally {
+    await page.close();
+  }
+});
+
+test('the settings page names where the agent authorization was found, and says when it cannot be determined', async () => {
+  agentOffers = [
+    { id: 'claude-code', label: 'Claude Code', installed: true, auth: 'missing', authSource: '/home/person/.claude', authDetail: '', where: '/opt/claude', version: null, install: null },
+    { id: 'omp', label: 'omp', installed: true, auth: 'unknown', authSource: 'none', authDetail: 'omp keeps no sign-in madarch knows.', where: '/opt/omp', version: null, install: null },
+  ];
+  const page = await render('settings-form', { group: 'all' });
+  try {
+    // Missing: where madarch looked, in the same one sentence, and the old advice to set an apiKeyHelper for every agent
+    // (which Codex and OpenCode do not have) is gone.
+    const missing = page.container.querySelector('[data-testid="settings-agent-claude-code"]')?.textContent ?? '';
+    expect(missing).toContain('У Claude Code здесь не настроена авторизация');
+    expect(missing).not.toContain('apiKeyHelper');
+    expect(page.container.querySelector('[data-testid="settings-agent-auth-signal-claude-code"]')?.textContent).toBe('/home/person/.claude');
+    expect(page.container.querySelector('[data-testid="settings-agent-auth-signal-claude-code"]')?.getAttribute('data-auth-signal')).toBe('missing');
+    // Unknown: the safe sentence the check itself gives, never a silent empty line.
+    expect(page.container.querySelector('[data-testid="settings-agent-omp"]')?.textContent).toContain('авторизован ли omp');
+    expect(page.container.querySelector('[data-testid="settings-agent-auth-signal-omp"]')?.textContent).toBe('omp keeps no sign-in madarch knows.');
+    expect(page.container.querySelector('[data-testid="settings-agent-auth-signal-omp"]')?.getAttribute('data-auth-signal')).toBe('unknown');
   } finally {
     await page.close();
   }

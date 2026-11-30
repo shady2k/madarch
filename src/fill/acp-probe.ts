@@ -386,12 +386,16 @@ function hostSettings(path: string): HostSettings {
 const CLAUDE_CONFIG_DIR_ENV = 'CLAUDE_CONFIG_DIR';
 const CLAUDE_CONFIG_FOLDER = '.claude';
 
-/** Where Claude Code keeps its own configuration: the folder `CLAUDE_CONFIG_DIR` names, or `.claude` under the home. */
+/**
+ * Where Claude Code keeps its own configuration: the folder `CLAUDE_CONFIG_DIR` names, or `.claude` under the home. The
+ * named folder is trimmed like `homeFromEnv` and `madarchHome` trim theirs: a shell may pass `'/srv/claude '`, and the
+ * credentials and settings files under it are looked for without that space.
+ */
 export function claudeConfigFolder(options: { home?: string; env?: DraftEnv } = {}): string {
   const env = options.env ?? process.env;
   const home = options.home ?? homeFromEnv(env);
   const named = env[CLAUDE_CONFIG_DIR_ENV];
-  return typeof named === 'string' && named.trim() !== '' ? named : join(home, CLAUDE_CONFIG_FOLDER);
+  return typeof named === 'string' && named.trim() !== '' ? named.trim() : join(home, CLAUDE_CONFIG_FOLDER);
 }
 
 /**

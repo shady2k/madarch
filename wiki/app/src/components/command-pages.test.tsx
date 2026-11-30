@@ -117,7 +117,7 @@ let planAnswer: unknown = null;
 /** The agents `/api/agents` offers and the one this product saved; both installed and signed in unless a test says otherwise. */
 let agentOffers: { id: string; label: string; installed: boolean; auth: string; authSource: string; authDetail: string; where: string | null; version: string | null; install: null }[] = [
   { id: 'claude-code', label: 'Claude Code', installed: true, auth: 'configured', authSource: '/home/person/.claude/.credentials.json', authDetail: '', where: '/opt/claude', version: '1.0', install: null },
-  { id: 'codex', label: 'Codex', installed: true, auth: 'configured', authSource: '/home/person/.claude/.credentials.json', authDetail: '', where: '/opt/codex', version: '2.0', install: null },
+  { id: 'codex', label: 'Codex', installed: true, auth: 'configured', authSource: '/home/person/.codex/auth.json', authDetail: '', where: '/opt/codex', version: '2.0', install: null },
   { id: 'omp', label: 'omp', installed: false, auth: 'unknown', authSource: 'none', authDetail: '', where: null, version: null, install: null },
 ];
 let savedAgent: { id: string; label: string } | null = null;
@@ -550,7 +550,7 @@ beforeEach(async () => {
   holdChoices = null;
   agentOffers = [
     { id: 'claude-code', label: 'Claude Code', installed: true, auth: 'configured', authSource: '/home/person/.claude/.credentials.json', authDetail: '', where: '/opt/claude', version: '1.0', install: null },
-    { id: 'codex', label: 'Codex', installed: true, auth: 'configured', authSource: '/home/person/.claude/.credentials.json', authDetail: '', where: '/opt/codex', version: '2.0', install: null },
+    { id: 'codex', label: 'Codex', installed: true, auth: 'configured', authSource: '/home/person/.codex/auth.json', authDetail: '', where: '/opt/codex', version: '2.0', install: null },
     { id: 'omp', label: 'omp', installed: false, auth: 'unknown', authSource: 'none', authDetail: '', where: null, version: null, install: null },
   ];
   await setWikiLanguage('ru');
@@ -1062,6 +1062,33 @@ test('the product\'s saved agent is the default, and an agent that cannot run is
     expect(page.container.querySelector('[data-testid="prepare-agent-state-claude-code"]')?.textContent).not.toContain('/opt');
     expect(page.container.querySelector('[data-testid="prepare-agent-state-claude-code"]')?.textContent).not.toContain('адаптер');
     expect(requests.some((one) => one.path.endsWith('/api/agents'))).toBe(true);
+  } finally {
+    await page.close();
+  }
+});
+
+test('the prepare page names where the authorization was found, and says plainly when it cannot be determined', async () => {
+  agentOffers = [
+    { id: 'claude-code', label: 'Claude Code', installed: true, auth: 'configured', authSource: '/home/person/.claude/settings.json apiKeyHelper', authDetail: 'The helper is recognised by its name and never run.', where: '/opt/claude', version: '1.0', install: null },
+    { id: 'codex', label: 'Codex', installed: true, auth: 'missing', authSource: '/home/person/.codex', authDetail: '', where: '/opt/codex', version: '2.0', install: null },
+    { id: 'omp', label: 'omp', installed: true, auth: 'unknown', authSource: 'none', authDetail: '/home/person/.claude/settings.json cannot be read as a JSON object, so madarch cannot tell whether it configures Claude Code\'s authorization.', where: '/opt/omp', version: '3.0', install: null },
+  ];
+  const page = await render([section('prepare', 'prepare', {})], { kinds: 'demo.gamma' });
+  try {
+    // Configured: the sentence, then the signal that answered (the mockup's source line).
+    expect(page.container.querySelector('[data-testid="prepare-agent-state-claude-code"]')?.textContent).toBe('Авторизация настроена.');
+    expect(page.container.querySelector('[data-testid="prepare-agent-auth-signal-claude-code"]')?.textContent).toBe('/home/person/.claude/settings.json apiKeyHelper');
+    expect(page.container.querySelector('[data-testid="prepare-agent-auth-signal-claude-code"]')?.getAttribute('data-auth-signal')).toBe('configured');
+    // Missing: where madarch looked, not a generic advice.
+    expect(page.container.querySelector('[data-testid="prepare-agent-state-codex"]')?.textContent).toContain('Нет авторизации — войдите в Codex');
+    expect(page.container.querySelector('[data-testid="prepare-agent-auth-signal-codex"]')?.textContent).toBe('/home/person/.codex');
+    // Unknown: the safe sentence of the check itself, never a silent empty line.
+    expect(page.container.querySelector('[data-testid="prepare-agent-state-omp"]')?.textContent).toBe('Авторизация не определена.');
+    expect(page.container.querySelector('[data-testid="prepare-agent-auth-signal-omp"]')?.textContent).toContain('cannot be read as a JSON object');
+    expect(page.container.querySelector('[data-testid="prepare-agent-auth-signal-omp"]')?.getAttribute('data-auth-signal')).toBe('unknown');
+    // An undetermined state is not a missing one: the agent stays selectable, and no key or file content appears.
+    expect((page.container.querySelector('[data-testid="prepare-agent-omp"] [role="radio"]') as HTMLButtonElement).disabled).toBe(false);
+    expect(page.container.textContent).not.toContain('sk-ant');
   } finally {
     await page.close();
   }

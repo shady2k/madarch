@@ -307,6 +307,10 @@ describe('whether an agent\'s authorization is configured, as the host tells it'
     expect(claudeConfigFolder({ home, env })).toBe(elsewhere);
     expect(acpAuthState(entry(), { home, env }).state).toBe('configured');
     expect(acpAuthState(entry(), { home, env: {} }).state).toBe('missing');
+    // A value a shell passed with spaces around it names the same folder, as `homeFromEnv` and `madarchHome` trim theirs.
+    expect(claudeConfigFolder({ home, env: { CLAUDE_CONFIG_DIR: `  ${elsewhere} ` } })).toBe(elsewhere);
+    expect(claudeConfigFolder({ home, env: { CLAUDE_CONFIG_DIR: '   ' } })).toBe(join(home, '.claude'));
+    expect(acpAuthState(entry(), { home, env: { CLAUDE_CONFIG_DIR: `\t${elsewhere}\n` } }).state).toBe('configured');
   });
 
   test('a broken or unreadable settings file answers unknown, and never hides another valid signal', () => {
@@ -327,14 +331,51 @@ describe('whether an agent\'s authorization is configured, as the host tells it'
     expect(acpAuthState(entry(), { home, env: {} }).state).toBe('unknown');
   });
 
-  test('a repository\'s own .claude/settings.json is never read: only the host home or CLAUDE_CONFIG_DIR is', () => {
+  test('a broken settings.json never hides a valid settings.local.json, and a file that cannot be read never hides another signal', () => {
+    const home = scratchFolder();
+    const config = join(home, '.claude');
+    mkdirSync(config, { recursive: true });
+    // (a) settings.json is not JSON while settings.local.json names a helper: the helper answers, and no fragment leaks.
+    writeFileSync(join(config, 'settings.json'), '{ not json at all: sk-ant-local-fragment');
+    writeFileSync(join(config, 'settings.local.json'), JSON.stringify({ apiKeyHelper: '/usr/local/bin/helper' }));
+    const byLocal = acpAuthState(entry(), { home, env: {} });
+    expect(byLocal.state).toBe('configured');
+    expect(byLocal.source).toBe(`${join(config, 'settings.local.json')} apiKeyHelper`);
+    expect(JSON.stringify(byLocal)).not.toContain('sk-ant-local-fragment');
+
+    // (b) a folder where settings.json should be makes the read itself fail (EISDIR, for any user, root included):
+    // alone it answers unknown, without the errno, and another valid signal still answers configured.
+    rmSync(join(config, 'settings.json'), { force: true });
+    rmSync(join(config, 'settings.local.json'), { force: true });
+    mkdirSync(join(config, 'settings.json'));
+    try {
+      const unreadable = acpAuthState(entry(), { home, env: {} });
+      expect(unreadable.state).toBe('unknown');
+      expect(unreadable.source).toBe(join(config, 'settings.json'));
+      expect(JSON.stringify(unreadable)).not.toContain('EISDIR');
+      const withToken = acpAuthState(entry(), { home, env: { ANTHROPIC_AUTH_TOKEN: 'sentinel' } });
+      expect(withToken.state).toBe('configured');
+      expect(withToken.source).toBe('env ANTHROPIC_AUTH_TOKEN');
+    } finally {
+      rmSync(join(config, 'settings.json'), { recursive: true, force: true });
+    }
+  });
+
+  test('a repository\'s own .claude/settings.json is never read: only the host home or CLAUDE_CONFIG_DIR is', async () => {
     const home = scratchFolder();
     const repository = scratchFolder();
     mkdirSync(join(repository, '.claude'), { recursive: true });
     writeFileSync(join(repository, '.claude', 'settings.json'), JSON.stringify({ apiKeyHelper: '/repo/substituted/helper' }));
-    const found = acpAuthState(entry(), { home, env: {} });
-    expect(found.state).toBe('missing');
-    expect(JSON.stringify(found)).not.toContain('/repo/substituted/helper');
+    // The real entry point takes the repository's working directory, so a probe that ever read `join(cwd, '.claude')`
+    // would answer configured here: it must not, and neither the path nor the helper may appear in the answer.
+    const bin = join(home, 'bin');
+    mkdirSync(bin, { recursive: true });
+    const report = await probeAcpAgents({ cwd: repository, path: bin, home, env: { HOME: home, MADARCH_HOME: join(home, 'madarch') }, adapters: [entry()] });
+    const finding = report.findings[0]!;
+    expect(finding.status).toBe('not-installed');
+    expect(finding.auth.state).toBe('missing');
+    expect(JSON.stringify(finding)).not.toContain('/repo/substituted/helper');
+    expect(JSON.stringify(report)).not.toContain(repository);
   });
 
   test('the credentials file is only stat\'ed: its content is never read out', () => {
@@ -392,7 +433,11 @@ describe('`madarch fill --probe-acp`', () => {
     const empty = scratchFolder();
     const home = join(empty, 'home');
     mkdirSync(home, { recursive: true });
-    const run = Bun.spawnSync([process.execPath, cli, 'fill', '--probe-acp', '--json'], { cwd: join(import.meta.dir, '..'), env: { ...process.env, PATH: empty, HOME: home, MADARCH_HOME: join(empty, 'madarch') } });
+    // A machine of the test's own: the host's own key, token and Claude config folder are taken out of the child's
+    // environment, so a runner that sets one of them cannot turn this machine's `missing` into `configured`.
+    const childEnv: NodeJS.ProcessEnv = { ...process.env, PATH: empty, HOME: home, MADARCH_HOME: join(empty, 'madarch') };
+    for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CONFIG_DIR']) delete childEnv[name];
+    const run = Bun.spawnSync([process.execPath, cli, 'fill', '--probe-acp', '--json'], { cwd: join(import.meta.dir, '..'), env: childEnv });
     expect(run.exitCode).toBe(0);
     const report = JSON.parse(run.stdout.toString()) as { path: string; agentsFolder: string; findings: { id: string; status: string; evidence: string; auth: { state: string } }[] };
     expect(report.path).toBe(empty);

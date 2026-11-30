@@ -22,7 +22,7 @@ import { RadioGroup, RadioGroupItem } from './ui/radio-group.js';
 import { Skeleton } from './ui/skeleton.js';
 import { FieldLabel, InlineGroup, ListItem, Paragraph, PlainList, Stack, STACK_LAYOUT, Text, TextLink } from './ui/typography.js';
 import { useConnection } from '../connection.js';
-import { agentUsable } from './agent-words.js';
+import { agentAuthSignal, agentUsable } from './agent-words.js';
 import {
   chooseAgent, CommandError, isOffline, readAgentChoices, readAgents, readFillPlan, readFillStatus, readProduct, readProductSettings, saveReaderIsolation, saveProductSettings, startFillSelection, useCommandRead,
   type AgentChoicesAnswer, type AgentsAnswer, type FillPlanView, type FillStatusAnswer, type ProductSettingsAnswer,
@@ -320,8 +320,11 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
                     <Text className="block text-muted" id={`${descriptionId}-${offer.id}`} data-testid={`prepare-agent-state-${offer.id}`}>
                     {!offer.installed ? (
                       <>{t('prepare.agentNotInstalled')} <TextLink href={PAGE_ADDRESSES.settings} onClick={(event) => { event.preventDefault(); context.open(PAGE_ADDRESSES.settings); }} data-testid={`prepare-agent-install-${offer.id}`}>{t('prepare.agentInstall')}</TextLink></>
-                    ) : offer.auth === 'configured' ? t('prepare.agentAuthorized') : offer.auth === 'missing' ? t('prepare.agentNotAuthorized', { agent: offer.label }) : null}
+                    ) : offer.auth === 'configured' ? t('prepare.agentAuthorized') : offer.auth === 'missing' ? t('prepare.agentNotAuthorized', { agent: offer.label }) : t('prepare.agentAuthorizationUnknown', { agent: offer.label })}
                   </Text>
+                  {agentAuthSignal(offer) === null ? null : (
+                    <Text className="block break-all font-mono text-small text-muted" data-testid={`prepare-agent-auth-signal-${offer.id}`} data-auth-signal={offer.auth}>{agentAuthSignal(offer)}</Text>
+                  )}
                   </Text>
                 </ChoiceCard>
               ))}
