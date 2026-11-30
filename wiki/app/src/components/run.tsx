@@ -389,6 +389,13 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
   // The run's own headline is what it wrote in entities, never the engine's work units (madarch-64o5.106).
   const resultWords = run.units.length === 0 ? emptyWords : terminal ? runResultWords(run, agentOf, labelOf, t) : t('knowledge.fillRun.active');
   const agentUsage = run.agentUsage;
+  const tokens = agentUsage === null || agentUsage.accuracy === 'unknown'
+    ? t('knowledge.fillRun.tokensUnknown')
+    : [
+      t('knowledge.fillRun.tokens', { input: agentUsage.inputTokens, output: agentUsage.outputTokens, cacheWrite: agentUsage.cachedWriteTokens, cacheRead: agentUsage.cachedReadTokens, total: agentUsage.totalTokens }),
+      ...(agentUsage.accuracy === 'estimated' ? [t('knowledge.fillRun.tokensEstimated')] : []),
+      ...(agentUsage.incomplete ? [t('knowledge.fillRun.tokensIncomplete')] : []),
+    ].join(' · ');
   const finished = run.finishedAt === null ? null : shortMoment(run.finishedAt, language);
   const liveRun = run;
 
@@ -418,7 +425,7 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
           <Paragraph className="mt-3 text-small" data-testid="fill-run-time">
             {t('knowledge.fillRun.elapsed', { seconds: seconds(elapsed) })}{terminal ? null : <>{t('common.separator')}{run.remainingMs === null ? t('knowledge.fillRun.remainingUnknown') : t('knowledge.fillRun.remaining', { seconds: seconds(run.remainingMs) })}</>}
           </Paragraph>
-          <Paragraph className="m-0 text-small" data-testid="fill-run-tokens">{agentUsage === null ? t('knowledge.fillRun.tokensUnknown') : t('knowledge.fillRun.tokens', { input: agentUsage.inputTokens, output: agentUsage.outputTokens, cacheWrite: agentUsage.cachedWriteTokens, cacheRead: agentUsage.cachedReadTokens, total: agentUsage.totalTokens })}</Paragraph>
+          <Paragraph className="m-0 text-small" data-testid="fill-run-tokens">{tokens}</Paragraph>
           <Paragraph className="m-0 text-small" data-testid="fill-run-records">{t('knowledge.fillRun.records', { count: run.records })}</Paragraph>
           <Stack className="mt-4 flex flex-wrap gap-2">
             {run.phase === 'running' ? (
@@ -506,7 +513,7 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
                   const usage = exchange.usage;
                   const answered = exchange.returned === null ? null : exchange.returned.text;
                   return (
-                    <ListItem key={exchange.unit} className="mb-3" data-testid="agent-unit">
+                    <ListItem key={JSON.stringify([exchange.unit, exchange.generation, exchange.attempt])} className="mb-3" data-testid="agent-unit">
                       <Disclosure data-testid="agent-details">
                         <DisclosureSummary data-testid="agent-summary">
                           {kind} · {pluginName(plugin) ?? plugin} · {t(`knowledge.fillRun.agents.state.${exchange.state}`, { defaultValue: exchange.state })} · {t('knowledge.fillRun.agents.details')}

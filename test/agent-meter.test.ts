@@ -1,9 +1,8 @@
-
 /**
  * The meter of a plugin's agent part (madarch-stm0.4, decision 0035, item 22): every model call is counted from the
  * agent's own reports — the model, the tokens in and out and the cost — per plugin run, kind and field; the run stops
  * with the reason when a bound its product declared or the fill's settings declared is crossed; what it spent is in the
- * store's mechanism tables the kind's page reads; and each turn's increment is one span of the run's trace.
+ * graph the kind's page reads; and each turn's increment is one span of the run's trace.
  *
  * Nothing here runs a real model or a real agent: the agent is the fake ACP agent of `test/fixtures/acp-fake-agent`, a
  * program of the test's own that speaks ACP over stdio and reports the usage the script tells it to.
@@ -12,15 +11,25 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { prepareStore } from '../src/adapters/prepare-store.js';
+import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
+import { prepareQueueSchema } from '../src/adapters/schemas/queue.js';
+import { agentUsageUid } from '../src/graph/agent-usage.js';
+import { assertionValueTableName, EMPTY_CONTRACT } from '../src/graph/contract.js';
+import { fillEdge, putFillVertexIn } from '../src/graph/fill-state.js';
+import { startupBinding } from '../src/graph/manifest-publication.js';
+import { changeOperationRunState, createOperationHost, initializeOperationScope } from '../src/graph/operation-host.js';
+import { readKindAssertions } from '../src/graph/records.js';
+import { newUid } from '../src/graph/uid.js';
+import { AGENT_USAGE, AGENT_USAGE_RUN, AGENT_USAGE_UNIT } from '../src/graph/system-contract.js';
+import { writeUsageFixture, createLegacyUsage } from './agent-usage-fixture.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
-import { KIND_USAGE_RUNS, readAgentUsageRows, readKindUsage, recordAgentUsage, type AgentUsageRecord } from '../src/adapters/agent-usage.js';
+import { KIND_USAGE_RUNS, noRunUsage, readAgentUsageRows, readKindUsage, readRunObservedUsage, readRunObservedUsages, type AgentUsageRecord } from '../src/adapters/agent-usage.js';
 import { connectAcpAgent, type AcpConnection, type AcpSession } from '../src/fill/acp.js';
 import { AgentMeter, AgentRunBudget } from '../src/fill/agent-meter.js';
-import { createOneGraphSchema } from '../src/graph/one-graph.js';
-import { SCHEMA_REVISION } from '../src/adapters/schemas/graph-definition.js';
 import { parseKinds } from '../src/product/manifest/kinds.js';
-import { closeTrace, openTrace } from '../src/obs/trace.js';
-import { readTraceSpans, renderTraceReport, traceReportOf, TraceSpanReader, agentUsageOf, type AgentUsageReport } from '../src/obs/trace-report.js';
+import { closeTrace, openTrace, runInTrace } from '../src/obs/trace.js';
+import { readTraceSpans } from '../src/obs/trace-report.js';
 import { createTestDatabaseOwner } from './test-database.js';
 
 const FAKE_AGENT = join(import.meta.dir, 'fixtures', 'acp-fake-agent', 'acp-fake-agent.ts');
@@ -39,6 +48,25 @@ function folder(): string {
   const made = mkdtempSync(join(tmpdir(), 'madarch-agent-meter-'));
   scratch.push(made);
   return made;
+}
+
+function observeQueries(owner: DatabaseOwner, observe: (sql: string, params: readonly unknown[]) => void): DatabaseOwner {
+  return new Proxy(owner, {
+    get(target, property, receiver) {
+      if (property === 'transaction') return (mode: 'snapshot' | 'write', work: Parameters<DatabaseOwner['transaction']>[1]) =>
+        target.transaction(mode, tx => work(new Proxy(tx, {
+          get(executor, key, executorReceiver) {
+            if (key === 'query') return (sql: string, params: readonly unknown[] = []) => {
+              observe(sql, params);
+              return executor.query(sql, params);
+            };
+            return Reflect.get(executor, key, executorReceiver);
+          },
+        })));
+      const held = Reflect.get(target, property, receiver);
+      return typeof held === 'function' ? held.bind(target) : held;
+    },
+  });
 }
 
 /** One scripted step, as the fake agent's `script` scenario reads it. */
@@ -69,20 +97,6 @@ function meterOf(options: Partial<ConstructorParameters<typeof AgentMeter>[0]> =
   return new AgentMeter({ run: 'fill-test', unit: 'glossary:doc.term', plugin: 'glossary', pluginVersion: '1.0.0', kind: 'doc.term', ...options });
 }
 
-/** The tokens a turn's streamed text estimates, at four code points a token (owner's decision, 2026-11-15). */
-const estimatedTokens = (text: string): number => Math.ceil([...text].length / 4);
-
-/** Poll the growing trace through the same live summary reader as the run page. */
-async function untilUsage(reader: TraceSpanReader, file: string, done: (usage: AgentUsageReport) => boolean): Promise<AgentUsageReport> {
-  const deadline = Date.now() + 10_000;
-  let usage = (await reader.readTraceRunSummary(file)).report.agentUsage;
-  while (!done(usage) && Date.now() < deadline) {
-    await Bun.sleep(25);
-    usage = (await reader.readTraceRunSummary(file)).report.agentUsage;
-  }
-  return usage;
-}
-
 /** One `session/update` as the meter reads it from the connection: a text chunk of the turn. */
 function chunk(kind: 'message' | 'thought', text: string): import('../src/fill/acp.js').AcpUpdate {
   return { kind, text, sessionUpdate: kind === 'message' ? 'agent_message_chunk' : 'agent_thought_chunk', at: new Date().toISOString(), raw: { text } };
@@ -90,30 +104,18 @@ function chunk(kind: 'message' | 'thought', text: string): import('../src/fill/a
 
 const USAGE = { totalTokens: 1000, inputTokens: 800, outputTokens: 200 };
 
-test('usage reconciles currencies per turn and keeps the first plugin and stops in trace order', () => {
-  const span = (attributes: Readonly<Record<string, unknown>>, spanId = 'same-turn') => ({ name: 'agent.usage', spanId, attributes });
-  const firstStop = { 'agent.bound.stop': 'cost', 'agent.bound.scope': 'plugin' };
-  const lastStop = { 'agent.bound.stop': 'tokens', 'agent.bound.scope': 'run' };
-  const spans = [
-    span({ 'agent.plugin': 'first', 'agent.estimate': true, 'agent.tokens.input': 7, 'agent.cost.EUR': 0.2, 'agent.cost.USD': 0.07, ...firstStop }),
-    span({ 'agent.estimate': true, 'agent.tokens.output': 3, 'agent.cost.USD': 0.01 }),
-    span({ 'agent.turn': 'other', 'agent.cost.USD': 0.7 }),
-    span({ 'agent.plugin': 'later', 'agent.tokens.input': 20, 'agent.tokens.total': 19, 'agent.cost.JPY': 0.12345678, 'agent.cost.USD': 0.01 }),
-    span({ 'agent.tokens.output': 2, 'agent.tokens.cache_write': 6, 'agent.tokens.cache_read': 40, 'agent.tokens.total': 10, ...lastStop }),
-    span({ 'agent.estimate': true, 'agent.tokens.input': 500, 'agent.cost.EUR': 2, ...firstStop }),
-  ];
-  const stop = { bound: 'tokens', scope: 'run' } as const;
-  const cost = [{ currency: 'JPY', amount: 0.123457 }, { currency: 'USD', amount: 0.71 }];
-  const spend = { inputTokens: 20, outputTokens: 2, cachedWriteTokens: 6, cachedReadTokens: 40, totalTokens: 30, cost, turns: 2 };
-  const line = { kind: '', field: '', model: '' };
-  expect(agentUsageOf(spans)).toEqual({
-    ...spend,
-    lines: [{ ...line, ...spend, plugin: 'first', stopped: stop }],
-    stops: [{ ...line, bound: 'cost', scope: 'plugin' }, { ...line, ...stop }],
-  });
-});
-
 describe('the meter counts what the agent reports', () => {
+  test('the final report returned in response to cancellation replaces the stream estimate', async () => {
+    const cwd = folder();
+    const connection = await connectAcpAgent({ id: 'fake', command: process.execPath, args: [FAKE_AGENT, '--scenario', 'cancel-usage'] }, { cwd });
+    connections.push(connection);
+    await connection.initialize();
+    const session = await connection.newSession({ cwd });
+    const meter = meterOf({ bounds: { tokens: 0 } });
+    const { result } = await meter.runTurn(session, 'Measure a cancelled turn.');
+    expect(result.stopReason).toBe('cancelled');
+    expect(meter.rows()).toMatchObject([{ inputTokens: 30, outputTokens: 12, totalTokens: 42, reported: true, final: true }]);
+  });
   test('a cumulative report is counted once: the second turn adds the difference, per field and model', async () => {
     const session = await sessionOf({
       byPrompt: [
@@ -134,15 +136,14 @@ describe('the meter counts what the agent reports', () => {
     expect(meter.context()).toEqual({ used: 150, size: 200_000 });
   });
 
-  test('a report that fell below the last restarted the total: the reading itself is the increment', async () => {
+  test('a second session starts from its own zero', async () => {
     const session = await sessionOf({ steps: [{ end: { stopReason: 'end_turn', usage: USAGE } }] });
     const meter = meterOf();
     await meter.runTurn(session, 'first', { field: 'name' });
-    // A second session's cumulative reading starts from its own zero.
-    meter.beginSession();
-    await meter.endTurn({ usage: { totalTokens: 400, inputTokens: 300, outputTokens: 100 } });
+    const other = await sessionOf({ steps: [{ end: { stopReason: 'end_turn', usage: { totalTokens: 400, inputTokens: 300, outputTokens: 100 } } }] });
+    await meter.runTurn(other, 'another session', { field: 'name' });
     expect(meter.spent().tokens).toBe(1400);
-    expect(meter.rows()[0]?.turns).toBe(2);
+    expect(meter.rows().map(row => row.turns)).toEqual([1, 1]);
   });
 
   test('cache reads are counted and shown, and a token cap counts input, output and cache writes only', async () => {
@@ -242,7 +243,7 @@ describe('a bound the product or the fill declared stops the run', () => {
     const turn = await meter.runTurn(session, 'a turn that spends past its bound', { field: 'definition' });
     expect(turn.result.stopReason).toBe('end_turn');
     expect(turn.stop).toMatchObject({ scope: 'plugin', bound: 'tokens', spent: 5000, limit: 4000 });
-    expect(turn.stop?.message).toContain('src/fill/agent-meter.ts:AgentMeter: the plugin run glossary:doc.term spent 5,000 tokens (input, output and cache writes; cache reads are not counted) in the kind doc.term');
+    expect(turn.stop?.message).toContain('AgentMeter: the plugin run glossary:doc.term spent 5,000 tokens (input, output and cache writes; cache reads are not counted) in the kind doc.term');
     expect(turn.stop?.message).toContain("past the 4,000-token bound the product's manifest declares for one run of the plugin");
     expect(meter.rows()[0]?.stopped).toBe('tokens');
   });
@@ -277,19 +278,19 @@ describe('a bound the product or the fill declared stops the run', () => {
   });
 });
 
-describe('the spend in the store\'s mechanism tables', () => {
+describe('the spend in the graph', () => {
   function row(overrides: Partial<AgentUsageRecord> = {}): AgentUsageRecord {
     return {
       run: 'fill-1', unit: 'glossary:doc.term', plugin: 'glossary', pluginVersion: '1.0.0', kind: 'doc.term', field: 'definition',
       model: 'sonnet', inputTokens: 800, outputTokens: 200, cachedWriteTokens: 50, cachedReadTokens: 4_000, totalTokens: 1000, cost: { amount: 0.02, currency: 'USD' },
-      turns: 1, reported: true, stopped: null, ...overrides,
+      turns: 1, reported: true, stopped: null, stoppedScope: null, ...overrides,
     };
   }
 
   test('a kind\'s page reads every run counted, the newest runs listed with their plugin runs, fields and models', async () => {
     const owner = await createTestDatabaseOwner();
     owners.push(owner);
-    await recordAgentUsage(owner, [
+    await writeUsageFixture(owner, [
       row({ run: 'fill-1', field: 'name', inputTokens: 100, outputTokens: 50, totalTokens: 150, cost: { amount: 0.01, currency: 'USD' } }),
       row(),
       row({ run: 'fill-2', unit: 'sections:doc.term', plugin: 'sections', pluginVersion: '2.0.0', model: null, inputTokens: 2000, outputTokens: 500, totalTokens: 2500, cost: null, reported: true, stopped: 'tokens' }),
@@ -305,39 +306,202 @@ describe('the spend in the store\'s mechanism tables', () => {
     expect(usage.runs[0]?.rows[0]).toMatchObject({ plugin: 'sections', model: null, stopped: 'tokens' });
     expect(usage.runs[1]?.rows.map((line) => [line.plugin, line.field, line.model])).toEqual([['glossary', 'definition', 'sonnet'], ['glossary', 'name', 'sonnet']]);
     // One row per identity: writing it again replaces its numbers rather than adding a second row.
-    await recordAgentUsage(owner, [row({ inputTokens: 900, totalTokens: 1100 })]);
+    await writeUsageFixture(owner, [row({ inputTokens: 900, totalTokens: 1100 })]);
     expect((await readKindUsage(owner, 'doc.term')).runs[0]?.rows[0]?.inputTokens).toBe(900);
   });
 
   test('the page lists the newest runs and says the total counts the older ones', async () => {
     const owner = await createTestDatabaseOwner();
     owners.push(owner);
-    for (let at = 1; at <= KIND_USAGE_RUNS + 2; at += 1) await recordAgentUsage(owner, [row({ run: `fill-${String(at).padStart(2, '0')}` })]);
-    const usage = await readKindUsage(owner, 'doc.term');
+    for (let at = 1; at <= KIND_USAGE_RUNS + 2; at += 1) await writeUsageFixture(owner, [row({ run: `fill-${String(at).padStart(2, '0')}` })]);
+    const recentReads: unknown[] = [];
+    let totalsReads = 0;
+    const usage = await readKindUsage(observeQueries(owner, (sql, params) => {
+      if (sql.includes('count(DISTINCT run)')) totalsReads += 1;
+      if (sql.includes('AS value_type')) recentReads.push(params.find(value =>
+        Array.isArray(value) && value.some(entry => typeof entry === 'string' && entry.startsWith('fill-'))));
+    }), 'doc.term');
     expect(usage.runs.length).toBe(KIND_USAGE_RUNS);
     expect(usage.moreRuns).toBe(true);
     expect(usage.total.runs).toBe(KIND_USAGE_RUNS + 2);
+    expect(totalsReads).toBe(1);
+    expect(recentReads).toEqual([usage.runs.map(run => run.run)]);
   });
 
-  test('the spend is a schema of its own: the graph\'s revision and its tables are untouched', async () => {
+  test('store preparation moves legacy spend into the graph atomically and preserves attribution', async () => {
     const owner = await createTestDatabaseOwner();
     owners.push(owner);
-    await createOneGraphSchema(owner);
-    const before = await owner.run(async (tx) => await tx.query<{ name: string; stamp: string }>("SELECT name, stamp FROM madarch_meta.schema_stamp WHERE name LIKE 'one-graph%' ORDER BY name"));
-    await recordAgentUsage(owner, [row()]);
-    const stamps = await owner.run(async (tx) => await tx.query<{ name: string; stamp: string }>('SELECT name, stamp FROM madarch_meta.schema_stamp ORDER BY name'));
-    expect(stamps.rows.map((entry) => entry.name)).toContain('agent-usage');
-    expect(stamps.rows.find((entry) => entry.name === 'one-graph-revision')?.stamp).toBe(String(SCHEMA_REVISION));
-    expect(stamps.rows.filter((entry) => entry.name.startsWith('one-graph'))).toEqual(before.rows);
-    const tables = await owner.run(async (tx) => await tx.query<{ table_name: string }>("SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'agent_usage'"));
-    expect(tables.rows.length).toBe(1);
+    await createLegacyUsage(owner);
+    const legacyRunUid = newUid(), legacyUnitUid = newUid();
+    await owner.transaction('write', tx => putFillVertexIn(tx, 'system.run', legacyRunUid, { run_name: 'legacy-run' }));
+    await owner.transaction('write', async tx => {
+      for (const [unitUid, name] of [[legacyUnitUid, 'legacy-unit'], [newUid(), 'unused-plan']] as const) {
+        await putFillVertexIn(tx, 'system.unit', unitUid, { plan_stage_unit_name: name, planned_at: 1001 }, [
+          fillEdge('system.unit-run', 'system.unit', unitUid, 'system.run', legacyRunUid),
+        ]);
+      }
+    });
+    await owner.transaction('write', tx => tx.query(`
+      INSERT INTO public.agent_usage
+      SELECT 'other-run', 'unit', 'fixture', '1', 'doc.term', '',
+        CASE WHEN n=0 THEN null WHEN n=1 THEN '' ELSE 'model-' || n END,
+        2, 1, 0, 0, 3, null, null, 1, true, null, null, '2026-11-16T12:00:00Z'
+      FROM generate_series(0, 101) AS n`));
+    const modelTable = assertionValueTableName(AGENT_USAGE, 'vertex', 'model_requested');
+    await owner.transaction('write', async tx => {
+      await tx.query(`DROP TABLE "${modelTable}" CASCADE`);
+      await tx.query("UPDATE madarch_meta.schema_stamp SET stamp = 'legacy-contract' WHERE name = 'one-graph'");
+    });
+    const legacyReads: string[] = [];
+    const targetBatches: string[] = [];
+    expect(await prepareStore(observeQueries(owner, (sql) => {
+      if (/FROM public\.agent_usage old|FETCH FORWARD/u.test(sql)) legacyReads.push(sql);
+      if (sql.includes('WITH requested AS MATERIALIZED')) targetBatches.push(sql);
+    }))).toEqual({ reset: false });
+    expect(legacyReads.filter(sql => sql.includes('FETCH FORWARD'))).toHaveLength(3);
+    expect(legacyReads.every(sql => !/\bOFFSET\b/u.test(sql))).toBe(true);
+    expect(targetBatches).toHaveLength(1);
+    expect(targetBatches[0]).toContain('requested.unit=units.unit');
+    expect(await prepareStore(owner)).toEqual({ reset: false });
+    const usage = await readRunObservedUsage(owner, 'legacy-run');
+    expect(usage).toMatchObject({
+      inputTokens: 1800, outputTokens: 500, cachedWriteTokens: 60, cachedReadTokens: 4700, totalTokens: 7060, turns: 5,
+      cost: [{ currency: 'EUR', amount: 0.123456 }, { currency: 'USD', amount: 1.765432 }],
+    });
+    expect(usage.rows).toMatchObject([
+      { model: 'sonnet', modelRequested: null, modelConfirmed: null, modelReported: null, attempt: null, turn: null, turns: 2, stoppedScope: 'run' },
+      { model: 'legacy-alt', modelRequested: null, modelConfirmed: null, modelReported: null, attempt: null, turn: null, turns: 3, stoppedScope: null },
+    ]);
+    const other = await readRunObservedUsage(owner, 'other-run');
+    expect(other).toMatchObject({ totalTokens: 306, turns: 102 });
+    expect(other.rows.filter(row => row.model === null || row.model === '')).toHaveLength(2);
+    await owner.transaction('snapshot', async tx => {
+      const [unit] = await readKindAssertions(tx, 'vertex', 'system.unit', [], { subjectUids: [legacyUnitUid] });
+      const edges = await readKindAssertions(tx, 'edge', AGENT_USAGE_UNIT, []);
+      expect(edges.map(edge => edge.to)).toEqual([unit!.id, unit!.id]);
+    });
+    const standing = await owner.run(tx => tx.query<{ legacy: boolean; stamp: boolean }>(`
+      SELECT to_regclass('public.agent_usage') IS NOT NULL AS legacy,
+        EXISTS(SELECT 1 FROM madarch_meta.schema_stamp WHERE name = 'agent-usage') AS stamp
+    `));
+    expect(standing.rows).toEqual([{ legacy: false, stamp: false }]);
+  });
+
+  test('usage keeps its edges and settles under a paused run without publishing product operations', async () => {
+    const owner = await createTestDatabaseOwner({ authenticated: false });
+    owners.push(owner);
+    const declaration = { name: 'usage-turn', leaseSeconds: 60, retries: 0, retryDelaySeconds: 0, retryBackoff: false };
+    await prepareQueueSchema(owner, { declarations: [declaration] });
+    const queue = await createPgBossQueue({ owner, supervise: false });
+    try {
+      await queue.declare(declaration);
+      await queue.enqueue({ queue: declaration.name, data: {} });
+      const [job] = await queue.claim({ queue: declaration.name });
+      const { contract, binding } = await owner.transaction('write', tx => startupBinding(tx, EMPTY_CONTRACT, 'usage-host-fixture'));
+      const runUid = newUid(), unitUid = newUid();
+      await owner.transaction('write', tx => initializeOperationScope(tx, contract, binding, runUid, unitUid));
+      const readScopes = () => owner.transaction('snapshot', async tx => ({
+        operations: (await readKindAssertions(tx, 'vertex', 'system.operation', [])).length,
+        unit: (await readKindAssertions(tx, 'vertex', 'system.unit', ['committed_operations', 'last_progress'], { subjectUids: [unitUid] }))[0]?.values,
+      }));
+      const before = await readScopes();
+      const host = createOperationHost({ owner, queue, job: job!, contract, capability: binding, runUid, unitUid });
+      const estimate = row({ generation: 1, attempt: 1, turn: 1, inputTokens: 90, turns: 0, estimate: true, final: false });
+      const final = { ...estimate, inputTokens: 32, turns: 1, estimate: false, final: true };
+      const traced = openTrace({ store: folder(), runId: 'accounting' });
+      try {
+        await runInTrace(traced, () => host.writeAgentUsage([estimate]));
+      } finally {
+        closeTrace(traced);
+      }
+      expect(readTraceSpans(traced.file).map(span => span.name)).not.toContain('graph.dispute.reconcile');
+      expect(await readScopes()).toEqual(before);
+      expect((await readRunObservedUsage(owner, estimate.run)).inputTokens).toBe(90);
+      await owner.transaction('write', tx => changeOperationRunState(tx, contract, binding, runUid, 'paused'));
+      await host.writeAgentUsage([{ ...estimate, inputTokens: 9_999 }]);
+      expect((await readRunObservedUsage(owner, estimate.run)).inputTokens).toBe(90);
+      await host.writeAgentUsage([final]);
+      await expect(host.execute({ key: 'product-facts', request: {} }, async () => {
+        throw new Error('product facts were writable');
+      })).rejects.toThrow('RUN_NOT_WRITABLE');
+      expect(await readScopes()).toEqual(before);
+      const usage = await readRunObservedUsage(owner, estimate.run);
+      expect(usage.rows).toMatchObject([{ inputTokens: 32, turns: 1, estimate: false, final: true }]);
+      await owner.transaction('snapshot', async tx => {
+        const [vertex] = await readKindAssertions(tx, 'vertex', AGENT_USAGE, [], { subjectUids: [agentUsageUid(estimate)] });
+        expect(vertex?.uid).toBe(agentUsageUid(final));
+        const run = await readKindAssertions(tx, 'vertex', 'system.run', [], { subjectUids: [runUid] });
+        const unit = await readKindAssertions(tx, 'vertex', 'system.unit', [], { subjectUids: [unitUid] });
+        const ran = await readKindAssertions(tx, 'edge', AGENT_USAGE_RUN, []);
+        const spent = await readKindAssertions(tx, 'edge', AGENT_USAGE_UNIT, []);
+        expect(ran.map(edge => [edge.from, edge.to])).toEqual([[vertex!.id, run[0]!.id]]);
+        expect(spent.map(edge => [edge.from, edge.to])).toEqual([[vertex!.id, unit[0]!.id]]);
+      });
+      await queue.complete(declaration.name, job!);
+      await expect(host.writeAgentUsage([{ ...final, inputTokens: 999 }])).rejects.toThrow('ATTEMPT_STALE');
+      expect((await readRunObservedUsage(owner, estimate.run)).inputTokens).toBe(32);
+    } finally {
+      await queue.stop();
+    }
+  });
+
+  test('a page of runs is one statement, and each run sums only its own rows', async () => {
+    const counted = await createTestDatabaseOwner();
+    owners.push(counted);
+    await writeUsageFixture(counted, [
+      row({ run: 'fill-a', unit: 'glossary:doc.term', inputTokens: 100, outputTokens: 50, totalTokens: 150, cost: { amount: 0.01, currency: 'USD' } }),
+      row({ run: 'fill-a', unit: 'sections:doc.term', plugin: 'sections', model: null, inputTokens: 200, outputTokens: 100, totalTokens: 300, cost: null }),
+      row({ run: 'fill-b', inputTokens: 7, outputTokens: 3, totalTokens: 10, cost: { amount: 0.5, currency: 'EUR' } }),
+    ]);
+    let statements = 0;
+    const owner = new Proxy(counted, {
+      get(target, property, receiver) {
+        const held = Reflect.get(target, property, receiver) as unknown;
+        if (property === 'transaction') return (mode: 'snapshot', work: Parameters<DatabaseOwner['transaction']>[1]) =>
+          target.transaction(mode, tx => work(new Proxy(tx, {
+            get(executor, key, executorReceiver) {
+              if (key === 'query') return (...args: Parameters<typeof executor.query>) => {
+                statements += 1;
+                return executor.query(...args);
+              };
+              return Reflect.get(executor, key, executorReceiver);
+            },
+          })));
+        return typeof held === 'function' ? (held as (...call: unknown[]) => unknown).bind(target) : held;
+      },
+    }) as DatabaseOwner;
+    statements = 0;
+    await readRunObservedUsages(owner, ['fill-a']);
+    expect(statements).toBe(1);
+    statements = 0;
+    const usages = await readRunObservedUsages(owner, ['fill-b', 'fill-a', 'fill-missing']);
+    expect(statements).toBe(1);
+    expect(usages.get('fill-a')).toMatchObject({
+      run: 'fill-a', inputTokens: 300, outputTokens: 150, cachedWriteTokens: 100, cachedReadTokens: 8_000, totalTokens: 450,
+      cost: [{ amount: 0.01, currency: 'USD' }], turns: 2, reported: true,
+    });
+    expect(usages.get('fill-a')?.rows.map((held) => held.unit)).toEqual(['glossary:doc.term', 'sections:doc.term']);
+    expect(usages.get('fill-b')).toMatchObject({ inputTokens: 7, outputTokens: 3, totalTokens: 10, cost: [{ amount: 0.5, currency: 'EUR' }] });
+    // A run the store holds no row for reported nothing: an absent report is not a zero the agent reported.
+    expect(usages.get('fill-missing')).toEqual(noRunUsage('fill-missing'));
+    expect(usages.get('fill-missing')?.reported).toBe(false);
+    expect(usages.get('fill-missing')?.rows).toEqual([]);
+  });
+
+  test('one run reads the same rows the page does, and the bound that ended a row keeps whose declaration it was', async () => {
+    const owner = await createTestDatabaseOwner();
+    owners.push(owner);
+    await writeUsageFixture(owner, [row({ stopped: 'tokens', stoppedScope: 'run' }), row({ field: 'name', stopped: 'cost', stoppedScope: 'plugin' })]);
+    const usage = await readRunObservedUsage(owner, 'fill-1');
+    expect(usage.rows.map((held) => [held.field, held.stopped, held.stoppedScope])).toEqual([['definition', 'tokens', 'run'], ['name', 'cost', 'plugin']]);
+    expect(await readRunObservedUsage(owner, 'fill-none')).toEqual(noRunUsage('fill-none'));
   });
 
   test('the meter writes its rows through the save callback, one row per field and model', async () => {
     const owner = await createTestDatabaseOwner();
     owners.push(owner);
     const session = await sessionOf({ steps: [{ end: { stopReason: 'end_turn', usage: USAGE } }] });
-    const meter = meterOf({ run: 'fill-trace', save: async (rows) => await recordAgentUsage(owner, rows) });
+    const meter = meterOf({ run: 'fill-trace', save: async (rows) => await writeUsageFixture(owner, rows) });
     await meter.runTurn(session, 'a turn', { field: 'definition', model: 'sonnet' });
     const usage = await readKindUsage(owner, 'doc.term');
     expect(usage.runs[0]?.run).toBe('fill-trace');
@@ -345,181 +509,95 @@ describe('the spend in the store\'s mechanism tables', () => {
   });
 });
 
-describe('the run\'s trace', () => {
-  test('each turn is one agent.usage span, and the report and its words state the spend and the stop', async () => {
-    const where = folder();
+describe('publishing prompt turns', () => {
+  test('the open estimate coalesces chunks and the final report replaces the same turn', async () => {
+    const owner = await createTestDatabaseOwner();
+    owners.push(owner);
+    const budget = new AgentRunBudget({ tokens: 100_000 });
+    let writes = 0;
+    const meter = meterOf({ run: 'fill-open', budget, save: async rows => {
+      writes += 1;
+      await writeUsageFixture(owner, rows);
+    } });
+    meter.beginTurn({ field: 'definition', model: { requested: 'requested', confirmed: 'sonnet', reported: 'legacy', effective: 'sonnet' } });
+    for (let at = 0; at < 400; at++) meter.meterSessionUpdate(chunk('thought', 'x'));
+    await meter.flush();
+    expect(writes).toBe(1);
+    expect(budget.tokens).toBe(100);
+    const live = await readRunObservedUsage(owner, 'fill-open');
+    expect(live).toMatchObject({ inputTokens: 100, totalTokens: 100, turns: 0, reported: false });
+    expect(live.rows).toMatchObject([{ generation: 1, attempt: 1, turn: 1, estimate: true, final: false }]);
+    await meter.endTurn({ usage: { inputTokens: 120, outputTokens: 20, cachedWriteTokens: 14, cachedReadTokens: 60, totalTokens: 214 } });
+    await meter.flush();
+    expect(writes).toBe(2);
+    const settled = await readRunObservedUsage(owner, 'fill-open');
+    expect(settled).toMatchObject({ inputTokens: 120, outputTokens: 20, cachedWriteTokens: 14, cachedReadTokens: 60, totalTokens: 214, turns: 1, reported: true });
+    expect(settled.rows).toMatchObject([{
+      generation: 1, attempt: 1, turn: 1, estimate: false, final: true,
+      model: 'sonnet', modelRequested: 'requested', modelConfirmed: 'sonnet', modelReported: 'legacy',
+    }]);
+    expect(budget.tokens).toBe(154);
+  });
+
+  test('delta reports keep cache buckets exclusive and context updates only contribute per-currency cost', async () => {
+    const session = await sessionOf({ steps: [
+      { usage: { used: 2000, size: 20_000, cost: { currency: 'USD', amount: 0.2 } } },
+      { usage: { used: 5000, size: 20_000, cost: { currency: 'EUR', amount: 0.3 } } },
+      { end: { stopReason: 'end_turn', usage: { inputTokens: 100, outputTokens: 10, cachedReadTokens: 40, cachedWriteTokens: 30, totalTokens: 110 } } },
+    ] });
+    const owner = await createTestDatabaseOwner();
+    owners.push(owner);
+    const budget = new AgentRunBudget({ tokens: 500 });
+    const meter = meterOf({ run: 'delta', budget, save: rows => writeUsageFixture(owner, rows) });
+    const accounting = { tokens: 'delta', cacheInInput: 'both' } as const;
+    await meter.runTurn(session, 'first', { accounting });
+    await meter.runTurn(session, 'second', { accounting });
+    const usage = await readRunObservedUsage(owner, 'delta');
+    expect(usage).toMatchObject({
+      inputTokens: 60, outputTokens: 20, cachedReadTokens: 80, cachedWriteTokens: 60, totalTokens: 220, turns: 2,
+      cost: [{ currency: 'EUR', amount: 0.3 }, { currency: 'USD', amount: 0.2 }],
+    });
+    expect(budget.tokens).toBe(140);
+    expect(meter.context()).toEqual({ used: 5000, size: 20_000 });
+  });
+
+  test('a retry adopts earlier spend for bounds and writes only its own turn', async () => {
+    const owner = await createTestDatabaseOwner();
+    owners.push(owner);
+    const budget = new AgentRunBudget({ tokens: 100_000 });
+    const save = async (rows: readonly AgentUsageRecord[]) => await writeUsageFixture(owner, rows);
+    const first = meterOf({ run: 'fill-retry', budget, save });
+    first.beginTurn({ field: 'definition', model: 'sonnet' });
+    first.meterSessionUpdate(chunk('thought', 'x'.repeat(400)));
+    await first.endTurn({});
+    expect(budget.tokens).toBe(100);
+    const adopted = await readAgentUsageRows(owner, 'fill-retry', 'glossary:doc.term');
+    expect(adopted).toMatchObject([{ inputTokens: 100, turns: 1, reported: false, attempt: 1 }]);
+    const second = meterOf({ run: 'fill-retry', attempt: 2, budget, save, adopted });
+    second.beginTurn({ field: 'definition', model: 'sonnet' });
+    await second.endTurn({ usage: { inputTokens: 120, outputTokens: 20, cachedWriteTokens: 14, cachedReadTokens: 60, totalTokens: 214 } });
+    const kind = await readKindUsage(owner, 'doc.term');
+    expect(kind.runs[0]?.rows).toMatchObject([{ attempt: 1, turn: 1, inputTokens: 100 }, { attempt: 2, turn: 1, inputTokens: 120 }]);
+    expect(kind.total).toMatchObject({ inputTokens: 220, outputTokens: 20, cachedWriteTokens: 14, cachedReadTokens: 60, totalTokens: 314, runs: 1 });
+    expect(budget.tokens).toBe(254);
+  });
+
+  test('the diagnostic span describes the turn and the bound that ended it', async () => {
     const session = await sessionOf({ steps: [{ usage: { used: 100, size: 200_000, cost: { amount: 0.5, currency: 'USD' } } }, { wait: true }] });
-    const trace = openTrace({ store: where, runId: 'fill-traced' });
+    const trace = openTrace({ store: folder(), runId: 'fill-traced' });
     const meter = meterOf({ run: 'fill-traced', bounds: { cost: { amount: 0.1, currency: 'USD' } } });
     try {
       await meter.runTurn(session, 'a turn that passes its cost bound', { field: 'definition', model: 'sonnet' });
     } finally {
       closeTrace(trace);
     }
-    const spans = readTraceSpans(trace.file);
-    const usage = spans.filter((span) => span.name === 'agent.usage');
-    expect(usage.length).toBe(1);
+    const usage = readTraceSpans(trace.file).filter(span => span.name === 'agent.usage');
+    expect(usage).toHaveLength(1);
     expect(usage[0]?.attributes).toMatchObject({
       'agent.run': 'fill-traced', 'agent.unit': 'glossary:doc.term', 'agent.plugin': 'glossary', 'agent.kind': 'doc.term',
       'agent.field': 'definition', 'agent.model': 'sonnet', 'agent.cost.USD': 0.5,
       'agent.bound.stop': 'cost', 'agent.bound.scope': 'plugin', 'agent.context.used': 100, 'agent.context.size': 200_000,
     });
-    const report = traceReportOf(spans, trace.file);
-    expect(report.agentUsage.turns).toBe(1);
-    expect(report.agentUsage.cost).toEqual([{ currency: 'USD', amount: 0.5 }]);
-    expect(report.agentUsage.lines[0]).toMatchObject({ kind: 'doc.term', field: 'definition', model: 'sonnet', plugin: 'glossary', stopped: { bound: 'cost', scope: 'plugin' } });
-    expect(renderTraceReport(report)).toContain('Agent usage: 1 prompt turns, 0 tokens in, 0 out, 0 written to cache, 0 read from cache, 0 total, cost 0.5 USD');
-  });
-
-  test('a turn that reports no usage states its estimate in the span: the page shows the row\'s spend, not zero', async () => {
-    const where = folder();
-    const connection = await connectAcpAgent({ id: 'fake', command: process.execPath, args: [FAKE_AGENT, '--scenario', 'no-usage'] }, { cwd: where });
-    connections.push(connection);
-    await connection.initialize();
-    const session = await connection.newSession({ cwd: where });
-    const trace = openTrace({ store: where, runId: 'fill-unreported' });
-    const meter = meterOf({ run: 'fill-unreported' });
-    try {
-      await meter.runTurn(session, 'a turn that reports nothing', { field: 'definition', model: 'sonnet' });
-    } finally {
-      closeTrace(trace);
-    }
-    const [row] = meter.rows();
-    // The row keeps the estimate the stream charged, and the span states that same increment: the run page reads the
-    // spans, so a span of zeros would show a fill spending nothing while its row and the run's cap say it spent
-    // (madarch-rcyu: the owner's walk read 0 tokens while the agent worked).
-    expect(row?.reported).toBe(false);
-    expect(row?.totalTokens).toBeGreaterThan(0);
-    const spans = readTraceSpans(trace.file).filter((span) => span.name === 'agent.usage');
-    // The stream's charges are provisional spans of the turn that states them, and the turn's own span answers it: the
-    // reader counts the turn once, at the row's figure (madarch-rcyu, review ALX-2032).
-    expect(spans.filter((span) => span.attributes['agent.estimate'] === true).length).toBeGreaterThan(0);
-    const answered = spans.filter((span) => span.attributes['agent.estimate'] !== true);
-    expect(answered).toHaveLength(1);
-    expect(answered[0]?.attributes).toMatchObject({ 'agent.tokens.input': row!.inputTokens, 'agent.tokens.total': row!.totalTokens, 'agent.reported': false, 'agent.turns': 1 });
-    expect(traceReportOf(readTraceSpans(trace.file), trace.file).agentUsage).toMatchObject({ inputTokens: row!.inputTokens, totalTokens: row!.totalTokens, turns: 1 });
-  });
-
-  test('a cost the adapter reports before the turn answers stays in the completed trace, stated once', async () => {
-    const where = folder();
-    const session = await sessionOf({
-      steps: [
-        // The order the owner's walk met: the adapter's cost arrives before the stream and the answer that settles the turn.
-        { usage: { used: 100, size: 200_000, cost: { amount: 0.5, currency: 'USD' } } },
-        { thought: 'x'.repeat(400) },
-        { end: { stopReason: 'end_turn', usage: { inputTokens: 120, outputTokens: 20, cachedWriteTokens: 14, cachedReadTokens: 60, totalTokens: 214 } } },
-      ],
-    });
-    const trace = openTrace({ store: where, runId: 'fill-cost-live' });
-    const meter = meterOf({ run: 'fill-cost-live' });
-    try {
-      await meter.runTurn(session, 'a turn that reports its cost before it answers', { field: 'definition', model: 'sonnet' });
-    } finally {
-      closeTrace(trace);
-    }
-    // The row keeps the charge the adapter reported, and the run's trace states that same charge once: the provisional
-    // span of the open turn describes its token charge only, and the span that answers it states the cost, so the report
-    // that replaces the provisional turn by its answer keeps the charge instead of dropping it (madarch-rcyu).
-    expect(meter.rows()[0]).toMatchObject({ cost: { amount: 0.5, currency: 'USD' }, turns: 1 });
-    const report = traceReportOf(readTraceSpans(trace.file), trace.file).agentUsage;
-    expect(report).toMatchObject({ inputTokens: 120, outputTokens: 20, cachedWriteTokens: 14, cachedReadTokens: 60, totalTokens: 214, turns: 1 });
-    expect(report.cost).toEqual([{ currency: 'USD', amount: 0.5 }]);
-  });
-
-  test('a turn that is still open states its estimate in a provisional span, and its answer reconciles it exactly once', async () => {
-    const where = folder();
-    const budget = new AgentRunBudget({ tokens: 100_000 });
-    const trace = openTrace({ store: where, runId: 'fill-open' });
-    const meter = meterOf({ run: 'fill-open', budget });
-    const reader = new TraceSpanReader();
-    try {
-      meter.beginTurn({ field: 'definition', model: 'sonnet' });
-      // 400 code points, four a token: the charge the stream makes before the turn answers.
-      meter.meterSessionUpdate(chunk('thought', 'x'.repeat(400)));
-      // The run page reads the trace: a turn that has not answered yet states what it already spent, and the run's cap
-      // holds exactly that figure — the review's finding was a page reading zero here.
-      const live = await untilUsage(reader, trace.file, (usage) => usage.totalTokens > 0);
-      expect(live).toMatchObject({ inputTokens: 100, outputTokens: 0, cachedWriteTokens: 0, cachedReadTokens: 0, totalTokens: 100, turns: 0 });
-      expect(budget.tokens).toBe(100);
-      const open = readTraceSpans(trace.file).filter((span) => span.name === 'agent.usage');
-      expect(open).toHaveLength(1);
-      expect(open[0]?.attributes).toMatchObject({ 'agent.estimate': true, 'agent.tokens.input': estimatedTokens('x'.repeat(400)), 'agent.tokens.total': 100, 'agent.turns': 0 });
-      // The turn answers with its own report: the estimate is taken back out of the row and the cap, and the report stands
-      // once — not the estimate plus the report.
-      await meter.endTurn({ usage: { inputTokens: 120, outputTokens: 20, cachedWriteTokens: 14, cachedReadTokens: 60, totalTokens: 214 } });
-      const settled = await untilUsage(reader, trace.file, (usage) => usage.turns === 1);
-      expect(settled).toMatchObject({ inputTokens: 120, outputTokens: 20, cachedWriteTokens: 14, cachedReadTokens: 60, totalTokens: 214, turns: 1 });
-      expect(live).toMatchObject({ inputTokens: 100, totalTokens: 100, turns: 0 });
-      // The cap counts input, output and cache writes, never the cache reads (owner's decision, 2026-11-15).
-      expect(budget.tokens).toBe(120 + 20 + 14);
-      expect(meter.spent()).toMatchObject({ inputTokens: 120, outputTokens: 20, cachedWriteTokens: 14, cachedReadTokens: 60, totalTokens: 214, tokens: 154 });
-    } finally {
-      closeTrace(trace);
-      await reader.readTraceRunSummary(trace.file);
-    }
-  });
-
-  test('a retried unit counts both attempts once in its row, the kind and the cap, and one trace per attempt', async () => {
-    const owner = await createTestDatabaseOwner();
-    owners.push(owner);
-    const budget = new AgentRunBudget({ tokens: 100_000 });
-    const save = async (rows: readonly AgentUsageRecord[]): Promise<void> => await recordAgentUsage(owner, rows);
-    const trace = openTrace({ store: folder(), runId: 'fill-retry' });
-    try {
-      // The first attempt streams its answer and is refused as invalid: it ends with the estimate the stream charged.
-      const first = meterOf({ run: 'fill-retry', budget, save });
-      first.beginTurn({ field: 'definition', model: 'sonnet' });
-      first.meterSessionUpdate(chunk('thought', 'x'.repeat(400)));
-      await first.endTurn({});
-      expect([...first.rows()].map((row) => [row.inputTokens, row.turns, row.reported])).toEqual([[100, 1, false]]);
-      expect(budget.tokens).toBe(100);
-      // The retry is a meter of its own, and it adopts what the unit's row already holds: one row is the unit's spend.
-      const adopted = await readAgentUsageRows(owner, 'fill-retry', 'glossary:doc.term');
-      expect(adopted).toMatchObject([{ inputTokens: 100, outputTokens: 0, totalTokens: 100, turns: 1, reported: false }]);
-      const second = meterOf({ run: 'fill-retry', budget, save, adopted });
-      second.beginTurn({ field: 'definition', model: 'sonnet' });
-      second.meterSessionUpdate(chunk('thought', 'x'.repeat(400)));
-      await second.endTurn({ usage: { inputTokens: 120, outputTokens: 20, cachedWriteTokens: 14, cachedReadTokens: 60, totalTokens: 214 } });
-      expect([...second.rows()].map((row) => [row.inputTokens, row.outputTokens, row.cachedWriteTokens, row.cachedReadTokens, row.totalTokens, row.turns])).toEqual([[220, 20, 14, 60, 314, 2]]);
-      // Published again — a retry republishing the same snapshot — the row stands at the unit's whole spend, never twice it.
-      await second.flush();
-      const kind = await readKindUsage(owner, 'doc.term');
-      expect(kind.runs).toHaveLength(1);
-      expect(kind.runs[0]?.rows).toHaveLength(1);
-      expect(kind.runs[0]?.rows[0]).toMatchObject({ inputTokens: 220, outputTokens: 20, cachedWriteTokens: 14, cachedReadTokens: 60, totalTokens: 314, turns: 2 });
-      expect(kind.total).toMatchObject({ inputTokens: 220, outputTokens: 20, cachedWriteTokens: 14, cachedReadTokens: 60, totalTokens: 314, runs: 1 });
-      // The run's cap counts both attempts' capped tokens once — input, output and cache writes, never the cache reads.
-      expect(budget.tokens).toBe(100 + 154);
-    } finally {
-      // The trace batches its appends (`src/obs/trace.ts`, `TRACE_FLUSH_MS`), so the completed trace is read after the
-      // run's own close has written what the buffer still holds: a read before the close sees only the batch whose timer
-      // already fired, which is how this case read the first attempt alone in CI (madarch-rcyu, run 46097904262).
-      closeTrace(trace);
-    }
-    // The trace states the same figure as the row, in the two attempts' own turns.
-    const usage = traceReportOf(readTraceSpans(trace.file), trace.file).agentUsage;
-    expect(usage).toMatchObject({ inputTokens: 220, outputTokens: 20, cachedWriteTokens: 14, cachedReadTokens: 60, totalTokens: 314, turns: 2 });
-  });
-
-  test('a turn\'s tokens are the increment the trace adds, never the run\'s cumulative report twice', async () => {
-    const where = folder();
-    const session = await sessionOf({
-      byPrompt: [
-        { matches: 'first', steps: [{ end: { stopReason: 'end_turn', usage: USAGE } }] },
-        { matches: 'second', steps: [{ end: { stopReason: 'end_turn', usage: { totalTokens: 2500, inputTokens: 2000, outputTokens: 500 } } }] },
-      ],
-    });
-    const trace = openTrace({ store: where, runId: 'fill-sum' });
-    const meter = meterOf({ run: 'fill-sum' });
-    try {
-      await meter.runTurn(session, 'first', { field: 'name', model: 'sonnet' });
-      await meter.runTurn(session, 'second', { field: 'name', model: 'sonnet' });
-    } finally {
-      closeTrace(trace);
-    }
-    const report = traceReportOf(readTraceSpans(trace.file), trace.file);
-    expect(report.agentUsage).toMatchObject({ inputTokens: 2000, outputTokens: 500, totalTokens: 2500, turns: 2 });
-    expect(report.agentUsage.lines.length).toBe(1);
   });
 });
 

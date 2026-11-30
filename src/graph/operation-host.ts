@@ -1,4 +1,6 @@
 /** Immediate checked writes and graph receipts, decision 0039 item 24. */
+import { AGENT_USAGE, AGENT_USAGE_RUN, AGENT_USAGE_UNIT } from './system-contract.js';
+import { publishAgentUsage, type AgentUsageRecord } from './agent-usage.js';
 import { assertOutcomeApplicability } from './applicability.js';
 import {withFillStateIn,readRunGraphUidIn,readUnitGraphUidIn,readUnitGenerationIn,edgeRowsIn,type GraphWriteContext} from './fill-state.js';
 import {readConfirmedDeferredIn} from './fill-orchestration.js';
@@ -61,7 +63,7 @@ export interface OperationHostOptions {
   readonly contract:GraphContract; readonly capability:WriteCapability;
   readonly runUid:string; readonly unitUid:string; readonly context?:number;
 }
-export interface OperationWriteContext extends GraphWriteContext { readonly binding:WriteCapability;
+export interface OperationWriteContext extends GraphWriteContext { readonly binding:WriteCapability; readonly runUid:string;
   /**
    * One group's terms, checked under this operation's own lock and before it writes a fact (ALX-2107). The immediate
    * variant's terms are checked before the callback runs; the final variant asks per group, so a group decided from a
@@ -72,8 +74,12 @@ export interface OperationWriteContext extends GraphWriteContext { readonly bind
 export interface OperationHost {
   fail(reason:string,apply?:(tx:OuterTransaction,context:OperationWriteContext)=>Promise<void>):Promise<boolean>;
   execute<Result>(request:OperationRequest,apply:(tx:OuterTransaction,context:OperationWriteContext)=>Promise<Result>):Promise<Result>;
+  writeAgentUsage(records: readonly AgentUsageRecord[]): Promise<void>;
 }
 
+const usagePermissions = [AGENT_USAGE, AGENT_USAGE_RUN, AGENT_USAGE_UNIT].map(kind => ({
+  kind, properties: ['*'], assert: true, retractOwn: true,
+}));
 const systemPermissions = [
   ...['system.run','system.unit'].map(kind=>({kind,properties:Object.keys({committed_operations:true,last_progress:true,reason:true,outcome:true,produced_kind:true,producer:true,produced:true,producer_version:true,end_state:true,problems:true,confirmed_deferred:true,plan_scope:true,$exists:true}),assert:true,retractOwn:true})),
   ...['system.operation','system.operation-unit','system.operation-author','system.kind-applicability','system.applicability-kind','system.applicability-product'].map(kind=>({kind,properties:['*'],assert:true,retractOwn:true})),
@@ -279,7 +285,7 @@ async function operationPreflight(tx:OuterTransaction,options:OperationHostOptio
  * the facts that follow a check write under this operation's bookkeeping grant exactly as they did before it.
  */
 function writeContext(tx:OuterTransaction,options:OperationHostOptions,operationUid:string,context:number):OperationWriteContext {
-  return {contract:options.contract,operationUid,unitUid:options.unitUid,binding:trusted(options.capability,operationUid,options.unitUid),
+  return {contract:options.contract,operationUid,runUid:options.runUid,unitUid:options.unitUid,binding:trusted(options.capability,operationUid,options.unitUid),
     checkPreconditions:async(preconditions)=>{
       await checkPreconditions(tx,options,preconditions,context);
       bindWriteCapability(tx,trusted(options.capability,operationUid,options.unitUid));
@@ -288,7 +294,34 @@ function writeContext(tx:OuterTransaction,options:OperationHostOptions,operation
 
 export function createOperationHost(options:OperationHostOptions):OperationHost {
   const context=options.context??1;
-  return {fail:async(reason,apply)=>await withSpan('fill.operation.failure',{'madarch.unit':options.unitUid},async()=>await options.owner.transaction('write',async tx=>{
+  return {
+  async writeAgentUsage(records) {
+    await withSpan('fill.agent-usage.publish', { 'madarch.unit': options.unitUid }, async () => {
+      await options.owner.transaction('write', async tx => {
+        await acquireGraphWriteLock(tx);
+        if (!await options.queue.isActive(options.job, tx)) throw new AttemptStaleError(`${WHERE}:301: ATTEMPT_STALE agent usage ${options.unitUid}`);
+        const scope = await operationPreflight(tx, options);
+        if (scope.runId === null || scope.unitId === null) throw new Error(`${WHERE}:303: TARGET_MISSING agent usage run ${options.runUid} unit ${options.unitUid}`);
+        const [run, unit] = await selectedFieldBatch(tx, [
+          { kind: 'system.run', id: scope.runId, properties: ['state'] },
+          { kind: 'system.unit', id: scope.unitId, properties: ['state'] },
+        ], context);
+        const live = run!.state === 'running' && unit!.state === 'running';
+        const finishing = ['running', 'pausing', 'paused', 'cancelling', 'cancelled'].includes(String(run!.state))
+          && ['running', 'cancelled'].includes(String(unit!.state));
+        const drafts = records.filter(record => live || (finishing && record.final === true));
+        if (drafts.length === 0) return;
+        const binding = { ...options.capability, unitUid: options.unitUid, permissions: usagePermissions };
+        bindWriteCapability(tx, binding);
+        await publishAgentUsage(tx, options.contract, binding, drafts.map(record => ({
+          record, runUid: options.runUid, unitUid: options.unitUid,
+        })));
+        await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
+        if (!await options.queue.fence(options.job, tx)) throw new AttemptStaleError(`${WHERE}:319: ATTEMPT_STALE agent usage ${options.unitUid}`);
+      });
+    });
+  },
+  fail:async(reason,apply)=>await withSpan('fill.operation.failure',{'madarch.unit':options.unitUid},async()=>await options.owner.transaction('write',async tx=>{
     await acquireGraphWriteLock(tx);
     if(!await options.queue.isActive(options.job,tx))return false;
     await tx.query('SELECT id FROM node WHERE uid=ANY($1::uuid[]) ORDER BY uid::text COLLATE "C" FOR UPDATE',[[options.runUid,options.unitUid].sort(byCodePoint)]);

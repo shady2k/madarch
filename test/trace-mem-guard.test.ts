@@ -141,7 +141,7 @@ describe('the summary fold matches the public span builders', () => {
       const spans = readTraceSpans(file);
       const { report, steps, startedAtMs, endedAtMs } = summarizeTraceFile(file);
       const summary = traceSummaryOf(spans);
-      expect(report).toEqual({ spanCount: summary.spanCount, wallMs: summary.wallMs, names: summary.names, agentUsage: summary.agentUsage });
+      expect(report).toEqual({ spanCount: summary.spanCount, wallMs: summary.wallMs, names: summary.names });
       expect(steps).toEqual(stepReportsOf(spans));
       expect(startedAtMs).toBe(0);
       expect(endedAtMs).toBe(30);

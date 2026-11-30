@@ -83,6 +83,12 @@ const chosen: Record<string, string> = { model: 'sonnet', effort: 'medium' };
 function modelFields(): Record<string, unknown> {
   if (!modelsGiven) return {};
   if (modelsMode === 'legacy') return { models: { currentModelId: chosen['model'], availableModels: [{ modelId: 'sonnet', name: 'Sonnet 4.6', description: 'Balanced' }, { modelId: 'opus', name: 'Opus 4.7' }] } };
+  // Both forms at once, naming different models: the current option is the agent's answer and the earlier form is legacy.
+  if (modelsMode === 'both') return { models: { currentModelId: 'legacy-model', availableModels: [] }, ...modelFieldsOfOptions() };
+  return modelFieldsOfOptions();
+}
+/** The current `configOptions` form alone, as a session states it. */
+function modelFieldsOfOptions(): Record<string, unknown> {
   return {
     configOptions: [
       { id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: 'ask', options: [{ value: 'ask', name: 'Ask' }] },
@@ -98,6 +104,8 @@ interface ScriptStep {
   say?: string;
   thought?: string;
   usage?: { used?: number; size?: number; cost?: { amount: number; currency: string } };
+  /** Announces new config options mid-turn, as an adapter does when it changes the session's own state. */
+  config?: unknown[];
   call?: {
     tool?: string; arguments?: unknown;
     /** Test-authored semantic decisions, keyed by fixture question prose, never production ids.
@@ -330,6 +338,10 @@ async function runScript(id: number | string, sessionId: string, text: string): 
     }
     if (step.sleep !== undefined) { await new Promise((resolve) => setTimeout(resolve, Number(step.sleep))); continue; }
     if (step.say !== undefined) { chunk(sessionId, step.say); continue; }
+    if (step.config !== undefined) {
+      notify('session/update', { sessionId, update: { sessionUpdate: 'config_option_update', configOptions: step.config } });
+      continue;
+    }
     if (step.usage !== undefined) {
       notify('session/update', { sessionId, update: { sessionUpdate: 'usage_update', ...(step.usage.used === undefined ? {} : { used: step.usage.used }), ...(step.usage.size === undefined ? {} : { size: step.usage.size }), ...(step.usage.cost === undefined ? {} : { cost: step.usage.cost }) } });
       continue;
@@ -461,7 +473,7 @@ async function runPrompt(id: number | string, sessionId: string, text: string): 
     chunk(sessionId, `helper ${helper.pid}`);
     return;
   }
-  if (scenario === 'cancellable' || scenario === 'cancel-error') {
+  if (scenario === 'cancellable' || scenario === 'cancel-error' || scenario === 'cancel-usage') {
     pendingPrompt = { id, sessionId, text, turn };
     chunk(sessionId, 'working');
     return;
@@ -608,6 +620,8 @@ lines.on('line', (line: string) => {
     case 'session/set_config_option': {
       const params = message.params ?? {};
       chosen[String(params['configId'])] = String(params['value']);
+      if (scenario === 'config-no-state') { respond(message.id, {}); return; }
+      if (scenario === 'config-other-model') chosen['model'] = 'sonnet';
       // As real adapters do, choosing the larger model resets the reasoning level, and the answer is the whole state after.
       if (params['configId'] === 'model' && params['value'] === 'opus') chosen['effort'] = 'low';
       respond(message.id, { configOptions: (modelFields() as { configOptions?: unknown }).configOptions ?? [] });
@@ -626,7 +640,7 @@ lines.on('line', (line: string) => {
         const stopped = pendingPrompt;
         pendingPrompt = undefined;
         if (scenario === 'cancel-error') send({ jsonrpc: '2.0', id: stopped.id, error: { code: -32800, message: 'Request cancelled' } });
-        else respond(stopped.id, { stopReason: 'cancelled' });
+        else respond(stopped.id, { stopReason: 'cancelled', ...(scenario === 'cancel-usage' ? { usage: { inputTokens: 30, outputTokens: 12, totalTokens: 42 } } : {}) });
       }
       return;
     }

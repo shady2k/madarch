@@ -10,7 +10,8 @@ import { createUnit } from './fill-unit-fixture.js';
 import { appendProgress, writeFillEnd } from '../src/graph/fill-orchestration.js';
 import { publishValidatedManifests, validateProductManifests, readPublishedManifest } from '../src/graph/manifest-publication.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
-import { withAssertionContract } from '../src/graph/system-contract.js';
+import { AGENT_USAGE, withAssertionContract } from '../src/graph/system-contract.js';
+import type { AgentUsageRecord } from '../src/graph/agent-usage.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { openTrace, runInTrace, closeTrace } from '../src/obs/trace.js';
@@ -18,6 +19,13 @@ import { prepareTestProduct } from './prepared-server.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
 import type { ChangeNotice } from '../src/knowledge/model.js';
+import { writeUsageFixture } from './agent-usage-fixture.js';
+
+const spend: AgentUsageRecord = {
+  run: 'first', unit: 'kind:note', plugin: 'fixture', pluginVersion: '1', kind: 'note', field: '',
+  model: 'fixture', inputTokens: 80, outputTokens: 20, cachedWriteTokens: 0, cachedReadTokens: 0,
+  totalTokens: 100, cost: null, turns: 1, reported: true, stopped: null, stoppedScope: null,
+};
 
 let root: string;
 let reader: KnowledgeProduct;
@@ -44,21 +52,25 @@ afterAll(async () => {
   if (root !== undefined) rmSync(root, { recursive: true, force: true });
 });
 
-test('unchanged active and settled status polls read no assertions, while run and progress writes invalidate them', async () => {
+test('unchanged active and settled status polls read no assertions, while run, usage and progress writes invalidate them', async () => {
   const notices: ChangeNotice[] = [];
   const unsubscribe = reader.changes.subscribe(notice => notices.push(notice));
   let traceIndex = 0;
   async function unchangedPoll() {
     const trace = openTrace({ store: join(root, 'poll-traces'), runId: `poll-${String(traceIndex++)}`, console: false });
-    try { await runInTrace(trace, () => reader.status()); } finally { closeTrace(trace); }
+    const status = await runInTrace(trace, () => reader.status()).finally(() => closeTrace(trace));
     const spans = readFileSync(trace.file, 'utf8').trim().split('\n').map(line => JSON.parse(line) as { name: string });
     expect(spans.filter(span => ['graph.records.batch', 'graph.assertions.read'].includes(span.name)).map(span => span.name)).toEqual([]);
+    return status;
   }
   try {
     await reader.status();
     await createRun(database, { runId: 'first', product: 'poll', at: 100 });
     expect((await reader.status()).fill.run).toMatchObject({ runId: 'first', state: 'created' });
     await unchangedPoll();
+    await writeUsageFixture(owner, [spend]);
+    expect((await reader.status()).fill.run?.agentUsage.totalTokens).toBe(100);
+    expect((await unchangedPoll()).fill.run?.agentUsage.totalTokens).toBe(100);
     await advanceRun(database, { runId: 'first', event: { type: 'plan', at: 101, configuration: 'fixture' } });
     expect((await reader.status()).fill.run?.state).toBe('planning');
     notices.length = 0;
@@ -97,6 +109,35 @@ test('optional producer outcome read failure does not fail status or poison its 
     expect((await reader.status()).fill.run?.runId).toBe('second');
   } finally { cached.reader = original; cached.fillStateMemo = undefined; }
   expect((await reader.status()).fill.run?.runId).toBe('second');
+}, 60_000);
+
+test('a failed usage query keeps the current run and retries at the same store stamp', async () => {
+  await reader.status();
+  const runId = 'usage-retry';
+  await createRun(database, { runId, product: 'poll', at: 250 });
+  await writeUsageFixture(owner, [{ ...spend, run: runId }]);
+  const cached = reader as unknown as { reader: { owner: DatabaseOwner; seq: number }; fillStateMemo: unknown };
+  const original = cached.reader;
+  const transaction = original.owner.transaction.bind(original.owner);
+  const queryFault: DatabaseOwner = Object.create(original.owner) as DatabaseOwner;
+  let failedReads = 0;
+  queryFault.transaction = (kind, work, options) => transaction(kind, tx => work({
+    ...tx,
+    query: (sql, values) => {
+      if (values?.[0] === AGENT_USAGE && failedReads === 0) {
+        failedReads += 1;
+        return tx.query('SELECT 1 / 0');
+      }
+      return tx.query(sql, values);
+    },
+  }), options);
+  cached.reader = { ...original, owner: queryFault };
+  cached.fillStateMemo = undefined;
+  try {
+    expect((await reader.status()).fill.run).toMatchObject({ runId, agentUsage: { accuracy: 'unknown' } });
+    expect(failedReads).toBe(1);
+    expect((await reader.status()).fill.run).toMatchObject({ runId, agentUsage: { accuracy: 'reported', totalTokens: 100 } });
+  } finally { cached.reader = original; cached.fillStateMemo = undefined; }
 }, 60_000);
 
 for (const terminal of ['completed_partial', 'blocked'] as const) {

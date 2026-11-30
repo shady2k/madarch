@@ -16,10 +16,10 @@ test('a live trace reader follows appends and resets on truncation or replacemen
     writeFileSync(file, span('first') + '\n');
     expect(reader.read(file)).toEqual(readTraceSpans(file));
     const spans = readTraceSpans(file);
-    const { spanCount, wallMs, names, agentUsage } = traceReportOf(spans, file);
+    const { spanCount, wallMs, names } = traceReportOf(spans, file);
     expect(await readTraceRunSummary({ store: folder, runId: 'run' }, reader)).toEqual({
       file, runId: 'run', startedAtMs: 1, endedAtMs: 2,
-      report: { spanCount, wallMs, names, agentUsage }, steps: [],
+      report: { spanCount, wallMs, names }, steps: [],
     });
     const next = span('second');
     appendFileSync(file, next.slice(0, 20));

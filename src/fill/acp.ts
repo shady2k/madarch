@@ -51,6 +51,8 @@ export interface AcpAgentSpec {
   /** The program to start: a name on PATH, or a full path. */
   command: string;
   args?: readonly string[];
+  /** Accounting of the adapter's optional prompt response usage. */
+  usageAccounting?: AcpUsageAccounting;
   /** Extra environment for the child, merged over this process's. */
   env?: Readonly<Record<string, string>>;
 }
@@ -82,6 +84,31 @@ export interface AcpUpdate {
   /** The agent's cumulative cost, from a `usage_update`. */
   cost?: { amount: number; currency: string };
   raw: unknown;
+}
+
+/**
+ * The model one session runs as, as three separate answers rather than one: what madarch asked for, what the agent's
+ * current options say, and what the agent named in the protocol's earlier form. A spend is attributed to the agent's own
+ * answer and never to the caller's request: a request the agent did not confirm is not the model that ran.
+ */
+export interface AcpModelState {
+  /** What madarch asked for: a preference, a `setConfigOption` or a `setModel`, as sent and before the agent's answer. */
+  readonly requested: string | null;
+  /** The model the agent's current options name now (`configOptions` or the earlier `models.current`), or null. */
+  readonly confirmed: string | null;
+  /** The model the protocol's earlier `models.currentModelId` form named, or null when the agent named none. */
+  readonly reported: string | null;
+  /**
+   * The model the session runs as, as the agent itself answers it: the current option first, and the earlier form only
+   * when the current options are unavailable. A caller's request never signs a spend, so it is never this value.
+   */
+  readonly effective: string | null;
+}
+
+export interface AcpUsageAccounting {
+  readonly tokens: 'delta' | 'cumulative';
+  /** Some adapters include cache buckets in inputTokens; the meter keeps mutually exclusive buckets. */
+  readonly cacheInInput?: 'read' | 'write' | 'both';
 }
 
 /** A usage report, as the agent gave it: the adapter's equivalent of the tokens a turn spent (see the meter). */
@@ -118,6 +145,8 @@ export interface AcpPromptResult {
   text: string;
   /** The turn's own usage report, when the agent gave one. */
   usage?: AcpUsageReport;
+  /** The prompt's protocol response can still arrive after local cancellation. */
+  usageAfterCancel?: Promise<AcpUsageReport | undefined>;
   /** Every update the turn streamed, in order. */
   updates: AcpUpdate[];
 }
@@ -131,8 +160,13 @@ export interface AcpSession {
   readonly configOptions: readonly AcpConfigOption[];
   /** The model list some agents report beside the options (`models` of `session/new`, the protocol's earlier form); null when it reports none. */
   readonly models: { readonly current: string | null; readonly available: readonly { id: string; name: string; description?: string }[] } | null;
-  /** The model reported by ACP's earlier `models.currentModelId` form. */
+  /**
+   * The model the session runs as, as the agent answers it — `modelState().effective`. Kept as the one word the meter,
+   * the exchange and the run's spans use, so all three sign a spend with the same answer.
+   */
   readonly model: string | null;
+  /** The same answer split into requested, confirmed and provider-reported, as of this moment. */
+  modelState(): AcpModelState;
   /** Sets one of the session's options to one of the values the agent offered (`session/set_config_option`); the agent's refusal is raised with its words. */
   setConfigOption(configId: string, value: string): Promise<void>;
   /** Sets the session's model by the earlier form (`session/set_model`). */
@@ -462,6 +496,13 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
     onUpdate?: (update: AcpUpdate) => void;
     /** The last context window the agent reported, whenever it reported it. */
     context?: { used: number; size: number };
+    /** The options the agent last stated (`configOptions`), moved by its answers and by `config_option_update`. */
+    options: AcpConfigOption[];
+    /** The model list of the protocol's earlier form, and the model it named, as last stated. */
+    models: AcpSession['models'];
+    reportedModel: string | null;
+    /** What madarch asked the session to run as; never a value a spend is signed with. */
+    requested: string | null;
   }
   const sessions = new Map<string, SessionState>();
   let settleClosed: () => void = () => undefined;
@@ -486,6 +527,12 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
         session.updates.push(update);
         if (update.kind === 'message' && update.text !== undefined) session.text.push(update.text);
         if (update.kind === 'usage' && update.contextUsed !== undefined && update.contextSize !== undefined) session.context = { used: update.contextUsed, size: update.contextSize };
+        // A config change the agent announces is the session's current state, exactly as `set_config_option`'s answer is:
+        // the model it names is the model the next turn runs as (madarch-stm0.15, the model snapshot).
+        if (update.kind === 'config') {
+          const announced = readConfigOptions((notification.update as { configOptions?: unknown } | null | undefined)?.configOptions);
+          if (announced.length > 0) session.options = announced;
+        }
         session.onUpdate?.(update);
       }
       options.onUpdate?.(update);
@@ -653,11 +700,15 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
       if (typeof sessionId !== 'string' || sessionId === '') {
         throw await wrapped(new Error('it answered session/new without a session id'), 'session/new');
       }
-      const state: SessionState = { updates: [], text: [] };
+      const state: SessionState = {
+        updates: [], text: [],
+        options: readConfigOptions(answer.configOptions),
+        models: readModels((answer as { models?: unknown }).models),
+        reportedModel: typeof (answer as { models?: { currentModelId?: unknown } }).models?.currentModelId === 'string'
+          ? (answer as { models?: { currentModelId?: string } }).models!.currentModelId! : null,
+        requested: null,
+      };
       sessions.set(sessionId, state);
-      let options = readConfigOptions(answer.configOptions);
-      let models = readModels((answer as { models?: unknown }).models);
-      let reportedModel = (answer as { models?: { currentModelId?: unknown } }).models?.currentModelId;
       let turns = 0;
       let reports = 0;
       let last: AcpUsageReport | undefined;
@@ -665,20 +716,32 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
       const session: AcpSession = {
         sessionId,
         modes: answer.modes,
-        get configOptions() { return options; },
-        get models() { return models; },
-        get model() { return typeof reportedModel === 'string' ? reportedModel : models?.current ?? options.find((option) => option.category === 'model' || option.id === 'model')?.current ?? null; },
+        get configOptions() { return state.options; },
+        get models() { return state.models; },
+        get model() { return session.modelState().effective; },
+        modelState() {
+          const option = state.options.find((held) => held.category === 'model' || held.id === 'model');
+          // The current option is the agent's own answer; the earlier form answers only when the current options name no
+          // model at all, and the caller's request never stands in for either.
+          const confirmed = option?.current ?? state.models?.current ?? null;
+          return { requested: state.requested, confirmed, reported: state.reportedModel, effective: confirmed ?? state.reportedModel };
+        },
         async setConfigOption(configId, value) {
+          // Whether this option is the model is read before the answer replaces the options: the answer is the whole state
+          // and may name the option differently.
+          const wasModel = configId === 'model' || state.options.some((option) => option.id === configId && option.category === 'model');
           let response: { configOptions?: unknown } | undefined;
           try {
             response = await withSpan('agent.request', { 'agent.method': acp.methods.agent.session.setConfigOption, 'process.command': spec.command }, async () => await request<{ configOptions?: unknown } | undefined>(acp.methods.agent.session.setConfigOption, { sessionId, configId, value }, sessionTimeoutMs));
           } catch (error) {
             throw await wrapped(error, 'session/set_config_option');
           }
-          // The answer is the whole state after the change (an option may move another: a model change can reset the level);
-          // an agent that answers none is taken at its word for the one option changed.
+          // A readable answer is the whole state after the change. Until the agent sends one,
+          // keep the last state it reported.
           const whole = readConfigOptions(response?.configOptions);
-          options = whole.length > 0 ? whole : options.map((option) => (option.id === configId ? { ...option, current: value } : option));
+          if (whole.length > 0) state.options = whole;
+          // A model option is the model madarch asked for; the request stands beside the agent's answer, never in it.
+          if (wasModel) state.requested = value;
         },
         async setModel(modelId) {
           try {
@@ -686,8 +749,8 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
           } catch (error) {
             throw await wrapped(error, 'session/set_model');
           }
-          if (models !== null) models = { ...models, current: modelId };
-          reportedModel = modelId;
+          state.requested = modelId;
+          if (state.models !== null) state.models = { ...state.models, current: modelId };
         },
         running: () => inFlight,
         usage() {
@@ -704,7 +767,6 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
           state.updates = [];
           state.text = [];
           state.onUpdate = (update) => promptOptions?.onUpdate?.(update);
-          const cancelled = (): AcpPromptResult => ({ stopReason: 'cancelled', text: state.text.join(''), updates: [...state.updates] });
           /** Whether the agent ended this turn itself: a bound that passes afterwards has nothing to cancel. */
           let settled = false;
           /**
@@ -736,6 +798,7 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
             }
           };
           /** The caller's own end of the turn: the protocol's cancel, and this client's answer without waiting. */
+          const turn = answered();
           let release: (() => void) | undefined;
           const ended = signal === undefined ? undefined : new Promise<AcpPromptResult>((settle) => {
             const onAbort = (): void => {
@@ -747,13 +810,15 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
               // that waited for a pipe would be no bound at all (madarch-tzte.38).
               void client.agent.notify(acp.methods.agent.session.cancel, { sessionId }).catch(() => undefined);
               countTurn();
-              settle(cancelled());
+              settle({
+                stopReason: 'cancelled', text: state.text.join(''), updates: [...state.updates],
+                usageAfterCancel: turn.then((answer) => answer.usage, () => undefined),
+              });
             };
             signal.addEventListener('abort', onAbort, { once: true });
             release = () => signal.removeEventListener('abort', onAbort);
           });
           try {
-            const turn = answered();
             return ended === undefined ? await turn : await Promise.race([turn, ended]);
           } finally {
             release?.();

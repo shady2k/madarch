@@ -2641,6 +2641,58 @@ type KindAgentUsage implements Entity {
   outgoing(first: Int, after: String): OutgoingConnection!
   labelField: String
   labelFieldAssertions: [Assertion!]!
+  runName: String
+  runNameAssertions: [Assertion!]!
+  unitName: String
+  unitNameAssertions: [Assertion!]!
+  kindField: String
+  kindFieldAssertions: [Assertion!]!
+  plugin: String
+  pluginAssertions: [Assertion!]!
+  pluginVersion: String
+  pluginVersionAssertions: [Assertion!]!
+  field: String
+  fieldAssertions: [Assertion!]!
+  modelRequested: String
+  modelRequestedAssertions: [Assertion!]!
+  modelConfirmed: String
+  modelConfirmedAssertions: [Assertion!]!
+  modelReported: String
+  modelReportedAssertions: [Assertion!]!
+  modelEffective: String
+  modelEffectiveAssertions: [Assertion!]!
+  stopped: String
+  stoppedAssertions: [Assertion!]!
+  stoppedScope: String
+  stoppedScopeAssertions: [Assertion!]!
+  generation: Int
+  generationAssertions: [Assertion!]!
+  attempt: Int
+  attemptAssertions: [Assertion!]!
+  turn: Int
+  turnAssertions: [Assertion!]!
+  inputTokens: BigInt
+  inputTokensAssertions: [Assertion!]!
+  outputTokens: BigInt
+  outputTokensAssertions: [Assertion!]!
+  cacheWriteTokens: BigInt
+  cacheWriteTokensAssertions: [Assertion!]!
+  cacheReadTokens: BigInt
+  cacheReadTokensAssertions: [Assertion!]!
+  totalTokens: BigInt
+  totalTokensAssertions: [Assertion!]!
+  cost: JSON
+  costAssertions: [Assertion!]!
+  turns: Int
+  turnsAssertions: [Assertion!]!
+  reported: Boolean
+  reportedAssertions: [Assertion!]!
+  estimate: Boolean
+  estimateAssertions: [Assertion!]!
+  isFinal: Boolean
+  isFinalAssertions: [Assertion!]!
+  updatedAt: DateTime
+  updatedAtAssertions: [Assertion!]!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -13159,7 +13211,169 @@ input KindAgentSessionWhere {
   scope: KindAgentSessionScopeFilter
 }
 
+input KindAgentUsageAttemptFilter {
+  _eq: Int
+  _neq: Int
+  _in: [Int!]
+  _nin: [Int!]
+  _lt: Int
+  _lte: Int
+  _gt: Int
+  _gte: Int
+  _is_null: Boolean
+}
+
+input KindAgentUsageCacheReadTokensFilter {
+  _eq: BigInt
+  _neq: BigInt
+  _in: [BigInt!]
+  _nin: [BigInt!]
+  _lt: BigInt
+  _lte: BigInt
+  _gt: BigInt
+  _gte: BigInt
+  _is_null: Boolean
+}
+
+input KindAgentUsageCacheWriteTokensFilter {
+  _eq: BigInt
+  _neq: BigInt
+  _in: [BigInt!]
+  _nin: [BigInt!]
+  _lt: BigInt
+  _lte: BigInt
+  _gt: BigInt
+  _gte: BigInt
+  _is_null: Boolean
+}
+
+input KindAgentUsageCostFilter {
+  _eq: JSON
+  _neq: JSON
+  _is_null: Boolean
+}
+
+input KindAgentUsageEstimateFilter {
+  _eq: Boolean
+  _neq: Boolean
+  _is_null: Boolean
+}
+
+input KindAgentUsageFieldFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindAgentUsageGenerationFilter {
+  _eq: Int
+  _neq: Int
+  _in: [Int!]
+  _nin: [Int!]
+  _lt: Int
+  _lte: Int
+  _gt: Int
+  _gte: Int
+  _is_null: Boolean
+}
+
+input KindAgentUsageInputTokensFilter {
+  _eq: BigInt
+  _neq: BigInt
+  _in: [BigInt!]
+  _nin: [BigInt!]
+  _lt: BigInt
+  _lte: BigInt
+  _gt: BigInt
+  _gte: BigInt
+  _is_null: Boolean
+}
+
+input KindAgentUsageIsFinalFilter {
+  _eq: Boolean
+  _neq: Boolean
+  _is_null: Boolean
+}
+
+input KindAgentUsageKindFieldFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
 input KindAgentUsageLabelFieldFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindAgentUsageModelConfirmedFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindAgentUsageModelEffectiveFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindAgentUsageModelReportedFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindAgentUsageModelRequestedFilter {
   _eq: String
   _neq: String
   _in: [String!]
@@ -13179,8 +13393,184 @@ input KindAgentUsageOrder {
   nulls: NullsOrder
 }
 
+input KindAgentUsageOutputTokensFilter {
+  _eq: BigInt
+  _neq: BigInt
+  _in: [BigInt!]
+  _nin: [BigInt!]
+  _lt: BigInt
+  _lte: BigInt
+  _gt: BigInt
+  _gte: BigInt
+  _is_null: Boolean
+}
+
+input KindAgentUsagePluginFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindAgentUsagePluginVersionFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindAgentUsageReportedFilter {
+  _eq: Boolean
+  _neq: Boolean
+  _is_null: Boolean
+}
+
+input KindAgentUsageRunNameFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindAgentUsageStoppedFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindAgentUsageStoppedScopeFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindAgentUsageTotalTokensFilter {
+  _eq: BigInt
+  _neq: BigInt
+  _in: [BigInt!]
+  _nin: [BigInt!]
+  _lt: BigInt
+  _lte: BigInt
+  _gt: BigInt
+  _gte: BigInt
+  _is_null: Boolean
+}
+
+input KindAgentUsageTurnFilter {
+  _eq: Int
+  _neq: Int
+  _in: [Int!]
+  _nin: [Int!]
+  _lt: Int
+  _lte: Int
+  _gt: Int
+  _gte: Int
+  _is_null: Boolean
+}
+
+input KindAgentUsageTurnsFilter {
+  _eq: Int
+  _neq: Int
+  _in: [Int!]
+  _nin: [Int!]
+  _lt: Int
+  _lte: Int
+  _gt: Int
+  _gte: Int
+  _is_null: Boolean
+}
+
+input KindAgentUsageUnitNameFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindAgentUsageUpdatedAtFilter {
+  _eq: DateTime
+  _neq: DateTime
+  _in: [DateTime!]
+  _nin: [DateTime!]
+  _lt: DateTime
+  _lte: DateTime
+  _gt: DateTime
+  _gte: DateTime
+  _is_null: Boolean
+}
+
 input KindAgentUsageWhere {
   labelField: KindAgentUsageLabelFieldFilter
+  runName: KindAgentUsageRunNameFilter
+  unitName: KindAgentUsageUnitNameFilter
+  kindField: KindAgentUsageKindFieldFilter
+  plugin: KindAgentUsagePluginFilter
+  pluginVersion: KindAgentUsagePluginVersionFilter
+  field: KindAgentUsageFieldFilter
+  modelRequested: KindAgentUsageModelRequestedFilter
+  modelConfirmed: KindAgentUsageModelConfirmedFilter
+  modelReported: KindAgentUsageModelReportedFilter
+  modelEffective: KindAgentUsageModelEffectiveFilter
+  stopped: KindAgentUsageStoppedFilter
+  stoppedScope: KindAgentUsageStoppedScopeFilter
+  generation: KindAgentUsageGenerationFilter
+  attempt: KindAgentUsageAttemptFilter
+  turn: KindAgentUsageTurnFilter
+  inputTokens: KindAgentUsageInputTokensFilter
+  outputTokens: KindAgentUsageOutputTokensFilter
+  cacheWriteTokens: KindAgentUsageCacheWriteTokensFilter
+  cacheReadTokens: KindAgentUsageCacheReadTokensFilter
+  totalTokens: KindAgentUsageTotalTokensFilter
+  cost: KindAgentUsageCostFilter
+  turns: KindAgentUsageTurnsFilter
+  reported: KindAgentUsageReportedFilter
+  estimate: KindAgentUsageEstimateFilter
+  isFinal: KindAgentUsageIsFinalFilter
+  updatedAt: KindAgentUsageUpdatedAtFilter
 }
 
 input KindAgentVersionFilter {
@@ -24173,6 +24563,32 @@ enum KindAgentSessionOrderField {
 
 enum KindAgentUsageOrderField {
   labelField
+  runName
+  unitName
+  kindField
+  plugin
+  pluginVersion
+  field
+  modelRequested
+  modelConfirmed
+  modelReported
+  modelEffective
+  stopped
+  stoppedScope
+  generation
+  attempt
+  turn
+  inputTokens
+  outputTokens
+  cacheWriteTokens
+  cacheReadTokens
+  totalTokens
+  cost
+  turns
+  reported
+  estimate
+  isFinal
+  updatedAt
 }
 
 enum KindBusinessProcessOrderField {

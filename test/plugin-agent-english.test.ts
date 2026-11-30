@@ -51,6 +51,7 @@ async function promptOf(task: Record<string, unknown>): Promise<string> {
       connect: async () => {
         const session: AcpSession = {
           sessionId: 'session-1', model: 'fixture-model', configOptions: [], models: null, modes: null,
+          modelState: () => ({ requested: null, confirmed: 'fixture-model', reported: 'fixture-model', effective: 'fixture-model' }),
           setConfigOption: async () => { throw new Error('No fixture config options'); },
           setModel: async () => { throw new Error('No fixture models'); },
           cancel: async () => undefined, running: () => false,

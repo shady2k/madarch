@@ -1,13 +1,13 @@
 /**
  * Where one run's own records stand beside its trace (madarch-64o5.88): a folder per run, named by the run id's stem,
- * holding one file per agent unit's exchange and one per plugin run's standard error. The trace's trimming takes the
+ * holding one file per agent unit attempt's exchange and one per plugin run's standard error. The trace's trimming takes the
  * folders with the trace, and the logs page reads them from the same place the trace stands under.
  */
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { traceStem } from '../obs/trace.js';
 
-/** One run's agent exchanges: one JSON file per agent unit. */
+/** One run's agent exchanges: one JSON file per agent unit attempt. */
 export function agentExchangeFolder(tracesFolder: string, run: string): string {
   return join(tracesFolder, `${traceStem(run)}.agents`);
 }

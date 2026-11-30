@@ -4,7 +4,7 @@
  * the page mechanism reads the graph through `/graphql` (sections 2 to 7), and this module holds no shape of a block.
  */
 import type { RefreshPlan } from '../loop/plan.js';
-import type { AgentUsageReport } from '../obs/trace-report.js';
+import type { AgentUsageReport } from '../graph/agent-usage.js';
 import type { ProducerRunOutcome } from '../fill/producer-outcomes.js';
 
 /** Where a piece of code is: the file in a repository and its lines. */

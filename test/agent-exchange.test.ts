@@ -37,11 +37,12 @@ function scripted(): (spec: AcpAgentSpec, options: ConnectAcpOptions) => Promise
   return async (spec, options) => {
     const session = {
       sessionId: 'session-1', model: 'fixture-model', configOptions: [], models: null,
+      modelState: () => ({ requested: null, confirmed: 'fixture-model', reported: 'fixture-model', effective: 'fixture-model' }),
       usage: () => ({ reported: true, turns: 1, reports: 1, inputTokens: 80, outputTokens: 20, totalTokens: 100, context: { used: 1200, size: 200_000 } }),
       prompt: async () => {
         const at = new Date().toISOString();
         options.onUpdate?.({ at, kind: 'thought', sessionUpdate: 'agent_thought_chunk', text: 'reading the document', raw: {} });
-        options.onUpdate?.({ at, kind: 'tool-call', sessionUpdate: 'tool_call', toolCallId: 'call-1', title: 'Read docs/a.md', status: 'completed', toolKind: 'read', raw: { locations: [{ path: '/repo/docs/a.md' }], rawInput: { path: 'repo/docs/a.md' } } });
+        options.onUpdate?.({ at, kind: 'tool-call', sessionUpdate: 'tool_call', toolCallId: 'call-1', title: 'Read docs/a.md', status: 'completed', toolKind: 'read', raw: { locations: [{ path: '/repo/docs/a.md' }], rawInput: { private: 'raw-tool-input' }, rawOutput: { private: 'raw-tool-output' } } });
         await options.files!.readTextFile!({ sessionId: 'session-1', path: '/repo/docs/a.md' });
         options.onUpdate?.({ at, kind: 'message', sessionUpdate: 'agent_message_chunk', text: JSON.stringify(result), raw: {} });
         return { stopReason: 'end_turn', text: JSON.stringify(result), updates: [] };
@@ -92,14 +93,15 @@ describe('the agent unit exchange', () => {
     expect(unit.given.task).toEqual({ kind: 'summary', fields: ['title'] });
     expect(unit.given.files).toEqual(['repo/docs/a.md']);
     expect(unit.given.filesTotal).toBe(1);
-    // What it did: the thought, the tool call with the path it named, and the message.
-    expect(unit.steps.map((step) => step.kind)).toEqual(['thought', 'tool-call', 'message']);
-    expect(unit.steps[1]).toMatchObject({ title: 'Read docs/a.md', tool: 'read', status: 'completed', path: '/repo/docs/a.md' });
-    expect(unit.steps[2]?.text).toBe(JSON.stringify(result));
+    expect(unit.steps.map((step) => step.kind)).toEqual(['tool-call', 'message']);
+    expect(unit.steps[0]).toMatchObject({ title: 'Read docs/a.md', tool: 'read', status: 'completed', path: '/repo/docs/a.md' });
+    expect(unit.steps[1]?.text).toBe(JSON.stringify(result));
     // The file madarch wrote says the same, and no value the adapter was started with is in it.
     const file = readFileSync(agentExchangeFile(agentExchangeFolder(traces, 'fill-1'), 'agent-fill:summary'), 'utf8');
     expect(JSON.parse(file)).toEqual(unit as unknown as Record<string, unknown>);
     expect(file).not.toContain('secret-token-123');
+    expect(file).not.toContain('raw-tool-');
+    expect(file).not.toContain('reading the document');
   });
 
   test('the prompt, the steps and the answer are cut at the record bounds and the cut is said', () => {

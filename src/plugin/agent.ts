@@ -37,7 +37,13 @@ export interface PluginAgentReport {
   readonly unitId: string;
   readonly agentId: string;
   readonly sessionId: string;
+  /** The model the turn ran as, as the agent answered it; null when it named none. */
   readonly model: string | null;
+  /**
+   * The same answer split into what madarch asked for, what the agent's options confirm and what the earlier form
+   * reported (madarch-stm0.15): the snapshot taken when the turn's prompt was sent, so the run's record keeps all three.
+   */
+  readonly modelState: import('../fill/acp.js').AcpModelState;
   readonly usage: ReturnType<import('../fill/acp.js').AcpSession['usage']>;
 }
 
@@ -82,7 +88,7 @@ export interface PluginAgentOptions {
    * Where the unit's whole ACP exchange is kept (madarch-64o5.88): the fill run it belongs to and the store's `traces`
    * folder. Left out, the unit runs as before and madarch keeps no exchange of its own.
    */
-  readonly exchange?: { readonly run: string; readonly traces: string };
+  readonly exchange?: { readonly run: string; readonly traces: string; readonly generation?: number; readonly attempt?: number };
 }
 
 type AgentPart = NonNullable<PluginManifest['agent']>;
@@ -104,6 +110,7 @@ function under(path: string, roots: readonly string[]): boolean {
 /** One bridge is retained for the plugin session and owns every agent connection it starts. */
 export class PluginAgentBridge {
   private readonly connections = new Set<PluginAgentConnection>();
+  private readonly metering = new Set<Promise<unknown>>();
   private paused = false;
   private readonly turns = new Set<AbortController>();
   private readonly activeUnits = new Set<string>();
@@ -136,6 +143,7 @@ export class PluginAgentBridge {
       const exchange = this.options.exchange === undefined ? undefined : new AgentExchangeRecorder({
         folder: agentExchangeFolder(this.options.exchange.traces, this.options.exchange.run),
         run: this.options.exchange.run, unit: unitId, agent: this.options.adapter.id,
+        generation: this.options.exchange.generation, attempt: this.options.exchange.attempt,
       });
       // The agent asks its MCP server for graph context, rather than receiving a second file inventory.
       const prompt = `${this.part.prompt}\nTask: ${JSON.stringify(englishOnly(task ?? null))}`;
@@ -190,7 +198,6 @@ export class PluginAgentBridge {
         await connection.initialize();
         const session = await connection.newSession({ cwd: workspace, ...(this.options.mcpServers === undefined ? {} : { mcpServers: this.options.mcpServers }) });
         sessionId = session.sessionId;
-        exchange?.setSession(session.sessionId, session.model);
         const choices = choicesOf(session);
         for (const kind of ['model', 'reasoning'] as const) {
           const wanted = this.options.preferences?.[kind];
@@ -200,8 +207,12 @@ export class PluginAgentBridge {
           if (choice.configId === null) await session.setModel(wanted);
           else await session.setConfigOption(choice.configId, wanted);
         }
+        // One snapshot of the model, taken when this turn's prompt is sent and used by everything that names the model
+        // afterwards — the meter's rows, the exchange record, the span and the run's report (madarch-stm0.15): a turn is
+        // never signed with one answer and recorded with another.
+        const model = session.modelState();
+        exchange?.setSession(session.sessionId, model.effective);
         const meter = this.options.meter;
-        meter?.beginSession();
         // No prompt is asked under a spent bound: the unit ends with its reason before the model spends anything
         // (owner's decision, 2026-11-15). Once four fifths are spent the agent is told to finish with what it has, in
         // the words of its prompt and in every tool answer it reads.
@@ -209,7 +220,9 @@ export class PluginAgentBridge {
         if (over !== undefined) throw new UnitBoundStop('tokens', over.message);
         const notice = meter?.wrapNotice();
         const asked = notice === undefined ? prompt : `${prompt}\n\n${notice}`;
-        const turn = meter === undefined ? undefined : await meter.runTurn(session, asked, { model: session.model, signal: controller.signal });
+        const pendingUsage = meter?.runTurn(session, asked, { model, signal: controller.signal, ...(this.options.adapter.usageAccounting === undefined ? {} : { accounting: this.options.adapter.usageAccounting }) });
+        if (pendingUsage !== undefined) this.metering.add(pendingUsage);
+        const turn = pendingUsage === undefined ? undefined : await pendingUsage.finally(() => this.metering.delete(pendingUsage));
         const answer = turn?.result ?? await session.prompt(asked, { signal: controller.signal });
         const stop = turn?.stop ?? meter?.stop();
         const usage = session.usage();
@@ -217,13 +230,16 @@ export class PluginAgentBridge {
         exchange?.setUsage(usage);
         if (controller.signal.aborted || this.closed) { exchange?.cancelled(); throw new Error(`${WHERE}: agent turn cancelled`); }
         if (answer.stopReason !== 'end_turn' && stop === undefined) throw new Error(`${WHERE}: agent ended with ${answer.stopReason}`);
-        span.setAttribute('madarch.agent.model', session.model ?? 'not reported');
+        span.setAttribute('madarch.agent.model', model.effective ?? 'not reported');
+        span.setAttribute('madarch.agent.model.requested', model.requested ?? '');
+        span.setAttribute('madarch.agent.model.confirmed', model.confirmed ?? '');
+        span.setAttribute('madarch.agent.model.reported', model.reported ?? '');
         span.setAttribute('madarch.agent.session', session.sessionId);
         span.setAttribute('madarch.agent.usage_reported', usage.reported);
         if (usage.totalTokens !== undefined) span.setAttribute('madarch.agent.tokens', usage.totalTokens);
         if (usage.inputTokens !== undefined) span.setAttribute('madarch.agent.inputTokens', usage.inputTokens);
         if (usage.outputTokens !== undefined) span.setAttribute('madarch.agent.outputTokens', usage.outputTokens);
-        this.options.onSession?.({ unitId, agentId: this.options.adapter.id, sessionId: session.sessionId, model: session.model, usage: session.usage() });
+        this.options.onSession?.({ unitId, agentId: this.options.adapter.id, sessionId: session.sessionId, model: model.effective, modelState: model, usage: session.usage() });
         /** A stop ends the unit where the answer cannot be used: it is the bound's reason, and the run does not retry it. */
         const unusable = (reason: string): Error => stop === undefined ? new Error(`${WHERE}: ${reason}`) : new UnitBoundStop('tokens', `${stop.message}; ${reason}`);
         let raw: unknown;
@@ -323,18 +339,19 @@ export class PluginAgentBridge {
         log.info('plugin agent result validated', { unitId, vertices: vertices.length, edges: edges.length, leftOut: dropped.length });
         return result;
       } catch (error) {
-        exchange?.failed(error);
+        if (controller.signal.aborted) exchange?.cancelled();
+        else exchange?.failed('The agent turn failed. See the run journal for the failure.');
         throw error;
       } finally {
         this.activeUnits.delete(unitId);
         this.turns.delete(controller);
+        exchange?.finish();
         if (connection !== undefined) { this.connections.delete(connection); await connection.close(); }
         if (workspace !== undefined) {
           const held = workspace;
           workspace = undefined;
           removeWorkspace(held);
         }
-        exchange?.finish();
       }
     });
   }
@@ -359,7 +376,9 @@ export class PluginAgentBridge {
 
   async close(): Promise<void> {
     this.closed = true;
+    for (const connection of this.connections) connection.thaw?.();
     for (const turn of this.turns) turn.abort();
+    await Promise.allSettled(this.metering);
     await Promise.all([...this.connections].map(async (connection) => await connection.close()));
     this.connections.clear();
   }

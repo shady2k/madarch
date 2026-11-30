@@ -13,7 +13,7 @@
 import { declareProducerScope } from '../graph/applicability.js';
 import { fillProductProfile } from '../graph/product-profile.js';
 import { storedApplicability, assertApplicability, assertProducedApplicability, cascadeApplicability } from '../graph/applicability.js';
-import { readAgentUsageRows, type AgentUsageRecord } from '../adapters/agent-usage.js';
+import { readAgentUsageRows } from '../adapters/agent-usage.js';
 import { AgentMeter, type AgentRunBudget, type AgentUsageStop } from './agent-meter.js';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -121,8 +121,8 @@ export interface PluginTurnWiring {
     readonly run: string;
     /** The counter the whole fill run is held to, when the catalogue's cap declares one. */
     readonly budget?: AgentRunBudget;
-    /** Where a unit's rows go: `recordAgentUsage` over the store's mechanism tables. */
-    readonly save: (rows: readonly AgentUsageRecord[]) => Promise<void>;
+    readonly operationAttempt?: { readonly generation: number; readonly attempt: number };
+    readonly write?: StageContext['writeAgentUsage'];
   };
 }
 
@@ -446,30 +446,21 @@ export function trackedPluginAnswerer(graph: { query(text: string): Promise<read
   };
 }
 
-/**
- * The meter of one plugin turn: the unit's own spend, in the kind it fills and one row per field and model. A unit a
- * retry attempts again starts from the rows its earlier attempts left in the store (madarch-rcyu, review ALX-2032): one
- * row states the unit's whole spend, so the attempt's save replaces what stands instead of dropping it.
- */
+/** A metered attempt adopts earlier spend for bounds and publishes only its own turns. */
 async function pluginUnitMeter(wiring: PluginTurnWiring, unit: PluginTurnUnit): Promise<AgentMeter | undefined> {
   const usage = wiring.agentUsage;
-  if (usage === undefined) return undefined;
-  // Only a turn that runs an agent has a session to meter, which is the same eligibility the turn's own agent wiring
-  // states (madarch-rcyu): a deterministic unit, and every unit of a fill without an agent, writes nothing, so reading
-  // the rows its earlier attempts left would be a read no row can answer — two transactions per unit of the fill's own
-  // budget (review ALX-2032; `test/source-follows-fill.test.ts` counted 24 of them over its 12 deterministic units).
-  if (wiring.agent === undefined || unit.plugin.contract?.agent === undefined) return undefined;
+  if (usage === undefined || wiring.agent === undefined || unit.plugin.contract?.agent === undefined) return undefined;
+  const attempt = usage.operationAttempt;
+  if (usage.write === undefined || attempt === undefined) {
+    throw new Error(`${wiring.manifest.file}:1: usage publication authority unavailable for ${usage.run}/${unit.id} (${import.meta.path}:454)`);
+  }
   const adopted = await readAgentUsageRows(wiring.owner, usage.run, unit.id);
   return new AgentMeter({
-    run: usage.run,
-    unit: unit.id,
-    plugin: unit.plugin.id,
-    pluginVersion: unit.lock.version,
-    kind: unit.kind.name,
+    run: usage.run, unit: unit.id, plugin: unit.plugin.id, pluginVersion: unit.lock.version, kind: unit.kind.name,
+    ...attempt, adopted,
     ...(unit.plugin.bounds === undefined ? {} : { bounds: unit.plugin.bounds }),
     ...(usage.budget === undefined ? {} : { budget: usage.budget }),
-    save: usage.save,
-    ...(adopted.length === 0 ? {} : { adopted }),
+    save: usage.write,
   });
 }
 
@@ -716,8 +707,11 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     asserted += checked.unit.vertices.length + checked.unit.edges.length;
     retired += checked.unit.removals.length;
   };
+  const attempt = wiring.agentUsage?.operationAttempt;
+  const exchange = wiring.traces === undefined || runId === undefined || attempt === undefined
+    ? wiring.agent?.exchange : { run: runId, traces: wiring.traces, ...attempt };
   const host = new PluginHost({
-    ...(wiring.agent === undefined ? {} : { agent: { ...wiring.agent, outputs, evidenceContracts: wiring.contract.vertex, ...(agentGraph === undefined ? {} : { mcpServers: [agentGraph.server] }), ...(meter === undefined ? {} : { meter }), onSession: (report: PluginAgentReport) => { agentReport = report; wiring.agent?.onSession?.(report); } } }),
+    ...(wiring.agent === undefined ? {} : { agent: { ...wiring.agent, ...(exchange === undefined ? {} : { exchange }), outputs, evidenceContracts: wiring.contract.vertex, ...(agentGraph === undefined ? {} : { mcpServers: [agentGraph.server] }), ...(meter === undefined ? {} : { meter }), onSession: (report: PluginAgentReport) => { agentReport = report; wiring.agent?.onSession?.(report); } } }),
     pluginFolder,
     closure,
     // A read this turn's plugin makes through the core plugin (git) restores that plugin's packages here too
@@ -914,8 +908,12 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       progress?.(`the plugin ${unit.plugin.id} went over its bound after producing ${String(producedCount)}: its result stands. ${stop.message}`);
     }
   } catch (error) {
-    // What the unit spent is evidence whatever it published: a unit that failed still writes its rows.
-    await meter?.flush().catch(() => undefined);
+    // Drain any usage already observed by the meter before the attempt relinquishes its fence.
+    try {
+      await meter?.flush();
+    } catch (usageError) {
+      if (error !== usageError) throw new AggregateError([error, usageError], `${location}: plugin turn and agent usage publication failed`);
+    }
     throw error;
   } finally {
     // The plugin's own output goes with the run (madarch-64o5.88): the unit's scratch folder is temporary, and its log is
@@ -1031,6 +1029,11 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
         ...wiring,
         // What the run's plan says decides: a plan without the finalizing barrier admits no final batch (ALX-2107).
         finalReconciliation: context.finalizerPlanned ?? wiring.finalReconciliation,
+        ...(wiring.agentUsage === undefined ? {} : { agentUsage: {
+          ...wiring.agentUsage, run: context.runId ?? wiring.agentUsage.run,
+          ...(context.operationAttempt === undefined ? {} : { operationAttempt: context.operationAttempt }),
+          ...(context.writeAgentUsage === undefined ? {} : { write: context.writeAgentUsage }),
+        } }),
         sourceUid: context.operationSourceUid,
         executeOperation: context.executeOperation === undefined ? undefined : (_unit, key, request, apply, preconditions) => context.executeOperation!(key, request, apply, preconditions),
       };

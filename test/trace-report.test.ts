@@ -10,12 +10,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runFill } from '../src/fill/run.js';
 import { prepareStore } from '../src/adapters/prepare-store.js';
+import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { readPinnedGraphContract } from '../src/product/fill-stages.js';
+import { storeDatabasePath } from '../src/product/store.js';
 import { readTraceReport, readTraceRunSummary, readTraceSpans, traceReportOf, type TraceSpan } from '../src/obs/trace-report.js';
 import { closeTrace, openTrace, runInTrace, withSpan } from '../src/obs/trace.js';
 import { main } from '../src/product/cli.js';
 import { writeProduct } from './fixtures/code-stages/repository.js';
 import { createTestDatabaseOwner } from './test-database.js';
+import { writeUsageFixture } from './agent-usage-fixture.js';
 
 /** Runs one command and answers what it wrote on standard output. */
 async function commandOutput(argv: readonly string[]): Promise<{ code: number; text: string }> {
@@ -31,6 +34,35 @@ async function commandOutput(argv: readonly string[]): Promise<{ code: number; t
 }
 
 describe('madarch trace', () => {
+  test('prints the graph usage by model and currency, including the bound that ended the turn', async () => {
+    const store = mkdtempSync(join(tmpdir(), 'madarch-trace-usage-'));
+    const owner = await createDatabaseOwner({ store: storeDatabasePath(store), btreeGist: true });
+    try {
+      await prepareStore(owner);
+      await writeUsageFixture(owner, [{
+        run: 'trace-usage', unit: 'agent-fill:doc.term', plugin: 'agent-fill', pluginVersion: '1', kind: 'doc.term', field: 'name',
+        model: 'fixture-model', inputTokens: 80, outputTokens: 20, cachedWriteTokens: 0, cachedReadTokens: 0, totalTokens: 100,
+        cost: null, costs: [{ amount: 0.02, currency: 'EUR' }, { amount: 0.03, currency: 'USD' }], turns: 1,
+        reported: true, stopped: 'tokens', stoppedScope: 'run',
+      }]);
+      const traced = openTrace({ store, runId: 'trace-usage' });
+      try {
+        // Contradict the graph's usage deliberately. There is no span the CLI can use for the actual amount.
+        await runInTrace(traced, () => withSpan('agent.usage', { 'agent.totalTokens': 99999 }, async () => undefined));
+      } finally {
+        closeTrace(traced);
+      }
+      const answer = await commandOutput(['trace', '--store', store, '--run', 'trace-usage']);
+      expect(answer.code).toBe(0);
+      expect(answer.text).toContain('Agent usage: 1 prompt turn');
+      expect(answer.text).toContain('100 total, cost 0.02 EUR, 0.03 USD');
+      expect(answer.text).toContain('the run tokens bound ended the doc.term/name turn of fixture-model');
+      expect(answer.text).not.toContain('99999');
+    } finally {
+      await owner.close();
+      rmSync(store, { recursive: true, force: true });
+    }
+  }, 60_000);
   test('names a planted slow child first, before every faster name', async () => {
     const root = mkdtempSync(join(tmpdir(), 'madarch-trace-planted-'));
     try {
@@ -184,8 +216,8 @@ test('one trace read gives the same report and steps as the public builders', ()
     ].map((one) => JSON.stringify(one)).join('\n'));
     const spans = readTraceSpans(file);
     const read = readTraceRunSummary({ store: root });
-    const { spanCount, wallMs, names, agentUsage } = traceReportOf(spans, file);
-    expect(read.report).toEqual({ spanCount, wallMs, names, agentUsage });
+    const { spanCount, wallMs, names } = traceReportOf(spans, file);
+    expect(read.report).toEqual({ spanCount, wallMs, names });
     expect(read.steps.map((step) => step.step)).toEqual(['tree', 'other']);
     expect(read.steps.find((step) => step.step === 'tree')?.slowest.find((name) => name.name === 'plan')?.selfMs).toBe(6);
   } finally {

@@ -1,3 +1,4 @@
+import { readRunObservedUsage } from '../src/adapters/agent-usage.js';
 import { readFolderManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
 /** End to end with a scripted ACP peer: one fill plans the agent for a kind's fields, runs it, and the graph carries it. */
 import { afterAll, describe, expect, test } from 'bun:test';
@@ -226,10 +227,8 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
         expect(decisionEvidence(selected[0], evidence)).toEqual(expectedEvidence(file));
       }
       // The run keeps what the agent spent, and the cap the press held it to.
-      const usage = await owner.transaction('snapshot', async (tx) => await tx.query<{ kind: string; field: string; total_tokens: number; reported: boolean }>(
-        'SELECT kind, field, total_tokens, reported FROM agent_usage WHERE run_id = $1 ORDER BY kind, field', [run.runId],
-      ));
-      expect(usage.rows).toEqual([{ kind: 'doc.decision', field: '', total_tokens: 120, reported: true }]);
+      const usage = await readRunObservedUsage(owner, run.runId);
+      expect(usage.rows).toMatchObject([{ kind: 'doc.decision', field: '', totalTokens: 120, reported: true, attempt: 1, turn: 1, final: true }]);
       const trace = traceFiles(store).find((file) => file.runId === run.runId);
       if (trace === undefined) throw new Error('the run left no trace');
       const root = readTraceSpans(trace.file).find((span) => span.name === 'fill.run');

@@ -110,6 +110,33 @@ export function assertionSelectionSql(raw: string, selector: AssertionSqlSelecto
     FROM flags`;
 }
 
+/** Current typed vertex values for SQL readers that aggregate in the database. */
+export function selectedVertexValuesSql(
+  kind: string, properties: readonly string[], subjects: string,
+  parameter: (value: unknown) => string, currentStatement = false,
+): string {
+  const fields = parameter(properties);
+  const selected = assertionSelectionSql(`
+    SELECT 0 AS request_index, subject.id AS subject_id, a.assertion_id, statement.uid::text AS id,
+      a.property, a.context_id, a.language, a.operation, a.valid_from, a.valid_to, a.recorded_at, a.recorded_sequence,
+      (SELECT lineage.to_node::text FROM edge lineage JOIN entity k ON k.id=lineage.entity_id
+       WHERE lineage.from_node=a.assertion_id AND k.name='system.assertion-source') AS source
+    FROM (${subjects}) subject
+    JOIN edge link ON link.to_node=subject.id AND link.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
+    JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=link.id
+    JOIN assertion a ON a.assertion_id=attachment.assertion_id
+    JOIN node statement ON statement.id=a.assertion_id
+    WHERE a.property=ANY(${fields}::text[])`, { currentValues: true, currentStatement }, parameter);
+  const values = properties.map(property => `
+    SELECT to_jsonb(value) AS value FROM "${assertionValueTableName(kind, 'vertex', property)}"
+    WHERE assertion_id=selected.assertion_id AND selected.property=${parameter(property)}`).join(' UNION ALL ');
+  return `SELECT selected.subject_id AS id, jsonb_object_agg(selected.property, typed.value) AS properties
+    FROM (${selected}) selected
+    JOIN LATERAL (${values}) typed ON TRUE
+    WHERE selected.selected
+    GROUP BY selected.subject_id`;
+}
+
 
 export interface StoredAssertion extends AssertionRow {
   readonly subjectId: number;
@@ -132,6 +159,8 @@ export interface AssertionReadRequest {
   readonly repositoryKinds?: readonly string[];
   readonly unprojectedProperties?: readonly string[];
   readonly subjectIds?: readonly number[];
+  /** Candidates found by an indexed vertex field in the same statement. */
+  readonly subjectLookups?: readonly { readonly field: string; readonly values: readonly string[] }[];
 }
 
 function assertionJSON(this: StoredAssertion): Omit<StoredAssertion, 'recordedSequence'> & { recordedSequence: string } {
@@ -163,8 +192,8 @@ export async function loadAssertionsBatch(executor: SqlExecutor, requests: reado
     /** One unit flag per narrowed row, counted by the statement that narrows it (0039 item 25). */
     const unitFlag = (): string => selector?.unitUids === undefined ? 'TRUE'
       : `EXISTS(SELECT 1 FROM edge unit_edge JOIN entity unit_kind ON unit_kind.id=unit_edge.entity_id AND unit_kind.name='system.assertion-unit' JOIN node unit_node ON unit_node.id=unit_edge.to_node WHERE unit_edge.from_node=a.assertion_id AND unit_node.uid=ANY(${unitParameter ??= `${param(selector.unitUids)}::uuid[]`}))`;
-    for (const [requestIndex, { sort, kind, properties, subjectIds, repositoryKinds = [], unprojectedProperties = [] }] of requests.entries()) {
-      if (properties.length === 0 || subjectIds?.length === 0) continue;
+    for (const [requestIndex, { sort, kind, properties, subjectIds, subjectLookups = [], repositoryKinds = [], unprojectedProperties = [] }] of requests.entries()) {
+      if (properties.length === 0 || subjectIds?.length === 0 || subjectLookups.some(lookup => lookup.values.length === 0)) continue;
       for (const property of properties) {
         const table = assertionValueTableName(kind, sort, property);
         valueBranches.push(`SELECT CASE WHEN pg_typeof(value)::text='bigint' THEN to_jsonb(value::text) ELSE to_jsonb(value) END AS value,pg_typeof(value)::text AS value_type FROM "${table}" WHERE assertion_id=batches.assertion_id AND batches.property=${quote(property)} AND batches.request_index=${requestIndex}`);
@@ -197,13 +226,19 @@ export async function loadAssertionsBatch(executor: SqlExecutor, requests: reado
       const kindParameter = param(kind);
       const propertiesParameter = param(properties);
       const subjectsParameter = subjectIds === undefined ? undefined : param(subjectIds);
+      const lookups = subjectLookups.map(({ field, values }) => `SELECT e.to_node AS id
+        FROM "${assertionValueTableName(kind, 'vertex', field)}" v
+        JOIN assertion_vertex_subject s USING(assertion_id)
+        JOIN edge e ON e.id=s.subject_edge_id
+        WHERE v.value=ANY(${param(values)}::text[])`);
+      const lookup = lookups.length === 0 ? undefined : `(SELECT DISTINCT id FROM (${lookups.join(' INTERSECT ')}) hits)`;
       const branches = projected ? [{ subject: 'subject.id', guard: `NOT ${mergeExists}` }, { subject: mapped, guard: mergeExists }] : [{ subject: mapped, guard: 'TRUE' }];
       for (const { subject, guard } of branches) {
-        const indexedSubjects = sort === 'vertex' && subject === 'subject.id' && subjectIds !== undefined;
+        const indexedSubjects = sort === 'vertex' && subject === 'subject.id' && (subjectIds !== undefined || lookup !== undefined);
         // Keep a subject lookup from becoming a scan of every assertion of the kind: the row is followed from
         // its subject's assertion attachment, never pulled up into a scan keyed by the kind (madarch-64o5.176).
         const assertionFrom = indexedSubjects
-          ? `node subject JOIN entity subject_kind ON subject_kind.id=subject.entity_id
+          ? `${lookup === undefined ? '' : `${lookup} candidates JOIN `}node subject ${lookup === undefined ? '' : 'ON subject.id=candidates.id '}JOIN entity subject_kind ON subject_kind.id=subject.entity_id
              CROSS JOIN LATERAL (SELECT e.id FROM edge e WHERE e.to_node=subject.id AND e.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject') OFFSET 0) subject_edge
              CROSS JOIN LATERAL (SELECT s.assertion_id FROM assertion_vertex_subject s WHERE s.subject_edge_id=subject_edge.id OFFSET 0) attachment
              CROSS JOIN LATERAL (SELECT * FROM assertion a WHERE a.assertion_id=attachment.assertion_id OFFSET 0) a`

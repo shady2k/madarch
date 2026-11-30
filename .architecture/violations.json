@@ -1881,11 +1881,6 @@
   },
   {
     "rule": "one-table-source",
-    "file": "src/adapters/schemas/agent-usage.ts",
-    "symbol": "agent_usage"
-  },
-  {
-    "rule": "one-table-source",
     "file": "src/adapters/schemas/history.ts",
     "symbol": "assertions"
   },

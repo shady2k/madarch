@@ -514,7 +514,7 @@ test('the run summary states the tokens a live fill spent: the reported and the 
         { kind: 'demo.beta', field: '', model: 'fixture-model', plugin: 'agent-fill', inputTokens: 120, outputTokens: 20, cachedWriteTokens: 14, cachedReadTokens: 60, totalTokens: 214, cost: [], turns: 1, stopped: null },
         { kind: 'demo.gamma', field: '', model: 'fixture-model', plugin: 'agent-fill', inputTokens: 100, outputTokens: 0, cachedWriteTokens: 0, cachedReadTokens: 0, totalTokens: 100, cost: [], turns: 0, stopped: null },
       ],
-      inputTokens: 220, outputTokens: 20, cachedWriteTokens: 14, cachedReadTokens: 60, totalTokens: 314, cost: [], turns: 1, stops: [],
+      inputTokens: 220, outputTokens: 20, cachedWriteTokens: 14, cachedReadTokens: 60, totalTokens: 314, cost: [], turns: 1, stops: [], accuracy: 'estimated', incomplete: true,
     },
   };
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
@@ -522,8 +522,19 @@ test('the run summary states the tokens a live fill spent: the reported and the 
     const tokens = page.container.querySelector('[data-testid="fill-run-tokens"]');
     // Every category is stated, the cache reads beside the tokens a cap counts — and the figure is the spend of a run
     // still under way, never the zero the owner read.
-    expect(tokens?.textContent).toBe('Токены: 220 вход · 20 выход · 14 запись кэша · 60 чтение кэша · 314 всего');
+    expect(tokens?.textContent).toBe('Токены: 220 вход · 20 выход · 14 запись кэша · 60 чтение кэша · 314 всего · оценка · часть ходов без данных');
     expect(page.container.querySelector('[data-testid="fill-run-page"]')?.getAttribute('data-state')).toBe('running');
+  } finally { await page.close(); }
+});
+
+test('the run summary says when no turn reported tokens', async () => {
+  runAnswer = {
+    ...RUN,
+    agentUsage: { inputTokens: 0, outputTokens: 0, cachedWriteTokens: 0, cachedReadTokens: 0, totalTokens: 0, accuracy: 'unknown', incomplete: false },
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    expect(page.container.querySelector('[data-testid="fill-run-tokens"]')?.textContent).toBe('Токены: не сообщены');
   } finally { await page.close(); }
 });
 

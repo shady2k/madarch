@@ -1,7 +1,7 @@
 
 /**
  * The kind's page and the agent's spend (madarch-stm0.4, decision 0035, item 22): what a model call of a plugin's agent
- * part cost is in the store's mechanism tables, and `/api/kind-usage` answers it per run, plugin run, field and model —
+ * part cost is in the graph, and `/api/kind-usage` answers it per run, plugin run, field and model —
  * every run counted, the newest listed. No model and no agent runs here: the rows are the store's own, written by the
  * same adapter a metered turn writes through.
  */
@@ -10,8 +10,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { writeUsageFixture } from './agent-usage-fixture.js';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
-import { recordAgentUsage, type AgentUsageRecord } from '../src/adapters/agent-usage.js';
+import type { AgentUsageRecord } from '../src/adapters/agent-usage.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import type { StartedServer } from '../src/server/http.js';
 import { startPreparedServer } from './prepared-server.js';
@@ -55,12 +56,12 @@ async function call(started: StartedServer, path: string): Promise<{ status: num
   return { status: answer.status, body: await answer.json() };
 }
 
-/** One metered row, as a fill's unit writes it through `recordAgentUsage`. */
+/** One metered row, as a fill's unit writes it through `writeUsageFixture`. */
 function row(overrides: Partial<AgentUsageRecord> = {}): AgentUsageRecord {
   return {
     run: 'fill-1', unit: 'glossary:doc.term', plugin: 'glossary', pluginVersion: '1.0.0', kind: 'doc.term', field: 'definition',
     model: 'sonnet', inputTokens: 800, outputTokens: 200, cachedWriteTokens: 50, cachedReadTokens: 4_000, totalTokens: 1000, cost: { amount: 0.02, currency: 'USD' },
-    turns: 1, reported: true, stopped: null, ...overrides,
+    turns: 1, reported: true, stopped: null, stoppedScope: null, ...overrides,
   };
 }
 
@@ -73,7 +74,7 @@ describe('what the agent spent on a kind, over the API the page reads', () => {
       expect(empty.body.usage).toEqual({ kind: 'doc.term', runs: [], moreRuns: false, total: { inputTokens: 0, outputTokens: 0, cachedWriteTokens: 0, cachedReadTokens: 0, totalTokens: 0, cost: [], runs: 0 } });
       const missing = await call(started, '/api/kind-usage');
       expect(missing.status).toBe(400);
-      expect(missing.body.error.field).toBe('kind');
+      expect(missing.body.error.path).toBe('/kind');
     } finally {
       await started.stop();
     }
@@ -81,9 +82,15 @@ describe('what the agent spent on a kind, over the API the page reads', () => {
 
   test('the store\'s rows answer per run, plugin run, field and model, newest run first', async () => {
     const store = storeDatabasePath(productStoreFolder(folder, knowledgeRootOf(home)));
+    const ready = await server();
+    try {
+      expect((await call(ready, '/api/kind-usage?kind=doc.term')).status).toBe(200);
+    } finally {
+      await ready.stop();
+    }
     const owner = await createDatabaseOwner({ store, btreeGist: true });
     try {
-      await recordAgentUsage(owner, [
+      await writeUsageFixture(owner, [
         row({ run: 'fill-1' }),
         row({ run: 'fill-2', unit: 'sections:doc.term', plugin: 'sections', pluginVersion: '2.0.0', model: null, inputTokens: 2000, outputTokens: 500, totalTokens: 2500, cost: null, turns: 2, stopped: 'tokens' }),
         row({ run: 'fill-2', kind: 'code.file', field: 'path', plugin: 'files' }),

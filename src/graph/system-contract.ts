@@ -1,6 +1,31 @@
 /** Protected system contracts, decision 0039 items 9, 24–26. */
+import { JSON_DIALECT } from './value-types.js';
 import { MANIFEST_CONTRACT } from './manifest-contract.js';
 import { generatedTableName, type FieldContract, type GraphContract, type VertexContract, type EdgeContract } from './contract.js';
+
+export const AGENT_USAGE = 'agent-usage';
+export const AGENT_USAGE_RUN = 'system.agent-usage-run';
+export const AGENT_USAGE_UNIT = 'system.agent-usage-unit';
+const usageText = (name: string, options: Pick<FieldContract, 'nullable' | 'lookup'> = {}): FieldContract =>
+  ({ name, type: 'text', mentions: false, ...options });
+
+export const AGENT_USAGE_FIELDS: readonly FieldContract[] = [
+  usageText('label', { nullable: true }),
+  usageText('run_name', { lookup: true }), usageText('unit_name', { lookup: true }), usageText('kind', { lookup: true }),
+  usageText('plugin'), usageText('plugin_version'), usageText('field'),
+  ...['model_requested', 'model_confirmed', 'model_reported', 'model_effective', 'stopped', 'stopped_scope']
+    .map(name => usageText(name, { nullable: true })),
+  ...['generation', 'attempt', 'turn'].map(name => ({ name, type: 'integer' as const, nullable: true })),
+  ...['input_tokens', 'output_tokens', 'cache_write_tokens', 'cache_read_tokens', 'total_tokens']
+    .map(name => ({ name, type: 'bigint' as const })),
+  { name: 'cost', type: 'json', schema: { $schema: JSON_DIALECT, type: 'array', items: {
+    type: 'object', required: ['amount', 'currency'], additionalProperties: false,
+    properties: { amount: { type: 'string' }, currency: { type: 'string', minLength: 1 } },
+  } } },
+  { name: 'turns', type: 'integer' }, { name: 'reported', type: 'boolean' },
+  { name: 'estimate', type: 'boolean', nullable: true }, { name: 'is_final', type: 'boolean' },
+  { name: 'updated_at', type: 'timestamp' },
+];
 
 export const SYSTEM_PROBLEM='system.problem';
 export const SYSTEM_PROBLEM_ABOUT='system.problem-about';
@@ -65,6 +90,8 @@ export function SYSTEM_EDGE_DEFINITIONS(targets: readonly string[]): readonly Ed
     edge('system.operation-unit',['system.operation'],['system.unit']),
     edge('system.operation-author',['system.operation'],['person','plugin','source','agent','agent-session']),
     {...edge('system.unit-parent',['system.unit'],['system.unit'],true),fields:[{name:'sealed_at',type:'bigint'}]},
+    edge(AGENT_USAGE_RUN,[AGENT_USAGE],['system.run'],false,true),
+    edge(AGENT_USAGE_UNIT,[AGENT_USAGE],['system.unit'],false,true),
     edge('system.unit-run',['system.unit'],['system.run']),
     edge('system.run-inherited-unit',['system.run'],['system.unit'],true),
     edge('system.authored-import-target',['system.authored-import'],targets),
@@ -105,7 +132,7 @@ function identityKind(name: string): VertexContract {
 }
 export const SYSTEM_CONTRACT: GraphContract = {
   vertex: [...OPERATIONAL_KINDS.map((name): VertexContract => ({ name, table: generatedTableName(name, 'vertex'),
-    capability: 'system', key: [], fields: [{ name: 'label', type: 'text', nullable: true }] })), ...IDENTITY_KINDS.map(identityKind)],
+    capability: 'system', key: [], fields: name === AGENT_USAGE ? AGENT_USAGE_FIELDS : [{ name: 'label', type: 'text', nullable: true }] })), ...IDENTITY_KINDS.map(identityKind)],
   edge: [
     { name: 'source-principal', table: generatedTableName('source-principal', 'edge'), from: ['source', 'plugin', 'agent'], to: ['person'], cardinality: { from: 'many', to: 'optional' }, labels: { en: { out: 'principal', in: 'source' }, ru: { out: 'автор', in: 'источник' } }, repeats: false, fields: [], capability: 'system' },
     { name: 'session-agent', table: generatedTableName('session-agent', 'edge'), from: ['agent-session'], to: ['agent'], cardinality: { from: 'many', to: 'one' }, labels: { en: { out: 'agent', in: 'session' }, ru: { out: 'агент', in: 'сеанс' } }, repeats: false, fields: [], capability: 'system' },

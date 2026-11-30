@@ -104,6 +104,7 @@ function catalogueAgent(): PluginAgentOptions {
         stderr: () => '', close: async () => { end(); },
         newSession: async () => ({
           sessionId: 'conformance', modes: null, configOptions: [], models: null, model: null,
+          modelState: () => ({ requested: null, confirmed: null, reported: null, effective: null }),
           setConfigOption: async () => { throw new Error('the conformance agent offers no configuration options'); },
           setModel: async () => { throw new Error('the conformance agent offers no models'); },
           prompt: async () => ({ text: JSON.stringify({ vertices: [], edges: [], end: { state: 'complete' } }), stopReason: 'end_turn', updates: [] }),

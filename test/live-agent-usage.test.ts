@@ -14,7 +14,7 @@
  *
  * No model is called: the peer is a repository-owned script that speaks the protocol on its own streams.
  */
-import { afterAll, expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -24,6 +24,7 @@ import { prepareStore } from '../src/adapters/prepare-store.js';
 import { createDatabaseOwner, type DatabaseOwner } from '../src/adapters/database-owner.js';
 import { connectAcpAgent } from '../src/fill/acp.js';
 import { runFill } from '../src/fill/run.js';
+import type { FillOrchestratorService } from '../src/fill/orchestrator-host.js';
 import { fillPlanView } from '../src/knowledge/fill-plan.js';
 import { kindClosure } from '../src/knowledge/starter-templates.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
@@ -35,7 +36,7 @@ import { startPreparedServer } from './prepared-server.js';
 
 const roots: string[] = [];
 const servers: StartedServer[] = [];
-afterAll(async () => {
+afterEach(async () => {
   for (const server of servers.splice(0)) await server.stop().catch(() => undefined);
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
@@ -60,6 +61,7 @@ const HELD = 'doc.term';
 const REPORTING = 'doc.decision';
 /** What the reporting adapter says its turn spent, in every category the protocol carries. */
 const REPORT = { inputTokens: 120, outputTokens: 20, cachedWriteTokens: 14, cachedReadTokens: 60, totalTokens: 214 };
+const CANCELLED_REPORT = { inputTokens: 36, outputTokens: 17, totalTokens: 53 };
 
 /**
  * A scripted ACP peer: it streams the same known thought for every turn, reports nothing for the held kind, reports
@@ -69,11 +71,16 @@ const REPORT = { inputTokens: 120, outputTokens: 20, cachedWriteTokens: 14, cach
 const FAKE = `import { createInterface } from 'node:readline';
 import { existsSync, writeFileSync } from 'node:fs';
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
+let held;
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
   if (!m.method) return;
   if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true, sse: true } } } });
   if (m.method === 'session/new') send({ id: m.id, result: { sessionId: 'live-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
+  if (m.method === 'session/cancel' && held !== undefined) {
+    send({ id: held, result: { stopReason: 'cancelled', usage: ${JSON.stringify(CANCELLED_REPORT)} } });
+    held = undefined;
+  }
   if (m.method === 'session/prompt') {
     const sessionId = m.params.sessionId;
     const said = String((m.params.prompt ?? [{ text: '' }])[0]?.text ?? '');
@@ -82,9 +89,11 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const kind = String(task.kind ?? 'none');
     send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: ${JSON.stringify(THOUGHT)} } } } });
     if (kind === ${JSON.stringify(HELD)}) {
+      held = m.id;
       // The barrier: the text is streamed and charged, and this unit answers nothing until the case releases it.
       writeFileSync(${JSON.stringify('PLACEHOLDER/ready.')} + kind, 'ready ' + String(process.pid) + ' ' + kind + '\\n');
       for (;;) { if (existsSync(${JSON.stringify('PLACEHOLDER/release.')} + kind)) break; await new Promise((rest) => setTimeout(rest, 25)); }
+      if (held === undefined) return;
       send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ${JSON.stringify(ANSWER)} } } } });
       send({ id: m.id, result: { stopReason: 'end_turn' } });
     } else {
@@ -170,10 +179,16 @@ const readyFile = (f: ReturnType<typeof fixture>, kind: string): string => `${f.
 const releaseFile = (f: ReturnType<typeof fixture>, kind: string): string => `${f.release}.${kind}`;
 
 /** Waits for a file a fixture process writes, up to a bound; a machine's speed changes only how long this takes. */
-async function waitForFile(file: string, ms: number): Promise<void> {
+async function waitForFile(file: string, running: ReturnType<typeof runFill>, ms: number): Promise<void> {
+  let ended: Error | undefined;
+  void running.then(
+    answer => { ended = new Error(`${import.meta.path}:184: Fill ended before writing ${file}: ${JSON.stringify(answer)}`); },
+    error => { ended = new Error(`${import.meta.path}:185: Fill failed before writing ${file}`, { cause: error }); },
+  );
   const start = Date.now();
   while (Date.now() - start < ms) {
     if (existsSync(file)) return;
+    if (ended !== undefined) throw ended;
     await Bun.sleep(50);
   }
   throw new Error(`${import.meta.path}:1: the fixture peer did not write ${file} within ${String(ms)} ms`);
@@ -183,6 +198,7 @@ async function waitForFile(file: string, ms: number): Promise<void> {
 async function runAnswer(server: StartedServer, product: string, runId: string): Promise<{
   run: {
     state: string; final: boolean;
+    agentExchanges: { unit: string; generation: number; attempt: number; given: { prompt: string }; returned: { text: string } }[];
     units: { unitId: string; status: string; phase: string }[];
     agentUsage: { lines: { kind: string; field: string; model: string; inputTokens: number; outputTokens: number; cachedWriteTokens: number; cachedReadTokens: number; totalTokens: number; turns: number }[]; inputTokens: number; outputTokens: number; cachedWriteTokens: number; cachedReadTokens: number; totalTokens: number; turns: number };
   };
@@ -198,6 +214,7 @@ async function started(): Promise<{
   server: StartedServer;
   owner: DatabaseOwner;
   running: ReturnType<typeof runFill>;
+  service: () => FillOrchestratorService;
   release: () => void;
 }> {
   const f = fixture();
@@ -214,13 +231,15 @@ async function started(): Promise<{
   const server = await startPreparedServer({ productHome: f.home, appFolder: f.serverApp, port: 0, log: () => undefined, errorLog: () => undefined, knowledgeRoot: storeRoot });
   servers.push(server);
   const runId = 'fill-live-usage';
+  let service: FillOrchestratorService;
   const running = runFill({
     product: f.product, targets: { kinds: ['doc.decision', 'doc.term'], requested: ['doc.decision', 'doc.term'] }, tokenCap: 100_000, runId,
     database: owner, prepareContract: async (contract) => { await prepareStore(owner, { contract }); },
     home: f.home, store, steps: ['plugin-turns'], workers: 2, unconfined: true,
+    onService: (held) => { service = held; },
     pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake] }, connect: connectAcpAgent },
   });
-  return { f, server, owner, running, release: () => { for (const kind of [HELD, REPORTING]) writeFileSync(releaseFile(f, kind), 'release\n'); } };
+  return { f, server, owner, running, service: () => service, release: () => { for (const kind of [HELD, REPORTING]) writeFileSync(releaseFile(f, kind), 'release\n'); } };
 }
 
 test('a first turn that streams and stays open states its estimate over the API before it answers', async () => {
@@ -228,10 +247,16 @@ test('a first turn that streams and stays open states its estimate over the API 
   const { f, server, owner, running } = startedFill;
   try {
     // The peer stands at the barrier only after it streamed its text: the case reads the answer of a turn with none.
-    await waitForFile(readyFile(f, HELD), 180_000);
+    await waitForFile(readyFile(f, HELD), running, 60_000);
     const ready = readFileSync(readyFile(f, HELD), 'utf8');
     expect(ready).toContain(` ${HELD}`);
-    const { run } = await runAnswer(server, 'live-shop', 'fill-live-usage');
+    // The unit remains held until the test releases it. Wait for its first coalesced graph publication.
+    const deadline = Date.now() + 60_000;
+    let { run } = await runAnswer(server, 'live-shop', 'fill-live-usage');
+    while (!run.agentUsage.lines.some(line => line.kind === HELD) && Date.now() < deadline) {
+      await Bun.sleep(100);
+      ({ run } = await runAnswer(server, 'live-shop', 'fill-live-usage'));
+    }
     expect({ state: run.state, final: run.final }).toEqual({ state: 'running', final: false });
     // The unit the peer holds is the one the answer states as running: the readiness file names its process, and that
     // process is the one this unit's turn is in.
@@ -246,8 +271,28 @@ test('a first turn that streams and stays open states its estimate over the API 
     expect(run.agentUsage.totalTokens).toBeGreaterThanOrEqual(THOUGHT_TOKENS);
   } finally {
     startedFill.release();
-    await running.catch(() => undefined);
-    await owner.close();
+    try {
+      await running;
+    } finally {
+      await owner.close();
+    }
+  }
+}, 300_000);
+
+test('Stop preserves usage returned by the active agent in response to cancellation', async () => {
+  const fill = await started();
+  try {
+    await waitForFile(readyFile(fill.f, HELD), fill.running, 60_000);
+    expect(await fill.service().control({ productFolder: fill.f.product, runId: 'fill-live-usage', action: 'stop' })).toMatchObject({ ok: true });
+    await fill.running;
+    const { run } = await runAnswer(fill.server, 'live-shop', 'fill-live-usage');
+    expect(run.state).toBe('cancelled');
+    expect(run.agentUsage.lines.find(line => line.kind === HELD)).toMatchObject({ ...CANCELLED_REPORT, turns: 1 });
+    expect(run.units.find(unit => unit.unitId.includes(HELD))?.status).toBe('cancelled');
+  } finally {
+    fill.release();
+    await fill.running.catch(() => undefined);
+    await fill.owner.close();
   }
 }, 300_000);
 
@@ -255,9 +300,9 @@ test('a turn that reports its usage states that reported spend over the API whil
   const startedFill = await started();
   const { f, server, owner, running } = startedFill;
   try {
-    await waitForFile(readyFile(f, HELD), 180_000);
+    await waitForFile(readyFile(f, HELD), running, 60_000);
     // Waits until the answer states both: the unit that answered with its report, published, and the held unit's
-    // streamed estimate — the trace is flushed as it grows, so the answer lags the stream by one flush, never more.
+    // streamed estimate, after the meter's next coalesced publication.
     const start = Date.now();
     let answer = await runAnswer(server, 'live-shop', 'fill-live-usage');
     while (Date.now() - start < 180_000) {
@@ -279,10 +324,16 @@ test('a turn that reports its usage states that reported spend over the API whil
     expect(run.agentUsage.cachedWriteTokens).toBe(REPORT.cachedWriteTokens);
     expect(run.agentUsage.cachedReadTokens).toBe(REPORT.cachedReadTokens);
     expect(run.agentUsage.totalTokens).toBe(REPORT.totalTokens + THOUGHT_TOKENS);
+    const exchange = run.agentExchanges.find((one) => one.unit.includes(REPORTING));
+    expect(exchange).toMatchObject({ generation: 1, attempt: 1, returned: { text: ANSWER } });
+    expect(exchange?.given.prompt).toContain('Task: ');
+    expect(JSON.stringify(exchange)).not.toContain(THOUGHT);
   } finally {
     startedFill.release();
-    const result = await running.catch(() => undefined);
-    expect(result?.ok).toBe(true);
-    await owner.close();
+    try {
+      expect((await running).ok).toBe(true);
+    } finally {
+      await owner.close();
+    }
   }
 }, 300_000);

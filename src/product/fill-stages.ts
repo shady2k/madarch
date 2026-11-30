@@ -31,7 +31,6 @@ import { sameFolder } from './git.js';
 import { hashFillInput } from './fill-runtime.js';
 import { answerPluginGraphQuery, pluginGraphAnswerer,pluginTurnAuthority,FINALIZE_RETIREMENTS_UNIT,finalizeRetirementsScheduling } from '../fill/plugin-turns.js';
 import type { OuterTransaction } from '../history-types.js';
-import { recordAgentUsage, type AgentUsageRecord } from '../adapters/agent-usage.js';
 import type { AgentRunBudget } from '../fill/agent-meter.js';
 import type { ProductIdentity } from './manifest.js';
 import { fillFolderIdentity, productRepositoryId } from './identity.js';
@@ -207,7 +206,6 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
   const agentUsage = options.runId === undefined ? undefined : {
     run: options.runId,
     ...(budget === undefined ? {} : { budget }),
-    save: async (rows: readonly AgentUsageRecord[]) => await recordAgentUsage(options.database, rows),
   };
   const contract = withAssertionContract(withManifestContract(kindsRead.present ? graphContractOf(kindsRead.manifest) : EMPTY_CONTRACT));
   // Only the product's declarations introduce graph kinds.
