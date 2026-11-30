@@ -1,28 +1,26 @@
 /**
  * The record of one agent unit's whole ACP exchange (madarch-64o5.88): what madarch
- * handed the agent, every tool call it made and what came back, the answer it returned,
+ * handed the agent, the metadata of its tool calls, the answer it returned,
  * the tokens it was charged and the time it took — kept by madarch itself, beside the
  * run's trace, so the exchange never lives only in the agent's own transcript.
  *
  * What a record holds and what it never holds: the prompt madarch built (the plugin's
  * instructions, the graph files the unit may open, the unit's task and the output
- * contract), the update kinds `message`, `thought`, `tool-call`, `tool-call-update`,
+ * contract), the update kinds `message`, `tool-call`, `tool-call-update`,
  * `plan` and any unknown one, every file the agent read through madarch's file
  * callbacks, the answer text, the agent's own usage report, and the stop reason. It
  * never holds an environment value, an authentication header, the adapter's standard
- * error or anything else the agent process was started with: those are the host's, not
- * the exchange's, and a secret in a record is a secret in a file a reader may open.
+ * error, tool input or output, or the agent's hidden reasoning.
  *
  * The bounds are the record's own: each text, the prompt, the answer and each list have
  * their own cut, and their sum keeps one unit's exchange under a few hundred kilobytes.
  * A cut is always said — `cut`, `stepsDropped`, `openedDropped` — so a reader is never
  * shown less than the record holds without being told.
  *
- * One file per unit, under `<store>/traces/<run>.agents/`: units of one run may run at
- * once, and a file each is a write no other unit's write can interleave. The folder goes
+ * One file per unit attempt, under `<store>/traces/<run>.agents/`. The folder goes
  * with the run's trace when the trace is trimmed.
  */
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { byCodePoint } from '../model/order.js';
 import { withSpanSync } from '../obs/trace.js';
@@ -50,7 +48,7 @@ const MAX_FILE_NAME_CHARACTERS = 300;
 
 /** The step kinds the record keeps: the protocol's own tag, as madarch names it. */
 const STEP_KINDS: Readonly<Record<string, AgentExchangeStep['kind']>> = {
-  message: 'message', thought: 'thought', 'tool-call': 'tool-call', 'tool-call-update': 'tool-call-update', plan: 'plan', other: 'other',
+  message: 'message', 'tool-call': 'tool-call', 'tool-call-update': 'tool-call-update', plan: 'plan', other: 'other',
 };
 
 /** One file read the agent made through madarch's file callbacks: which file, which lines, how many bytes. */
@@ -116,6 +114,8 @@ export interface AgentExchangeRecord {
   readonly run: string;
   /** The plugin turn's unit id, `<plugin>:<kind>` (with `@<vertex>` for a scoped unit). */
   readonly unit: string;
+  readonly generation?: number;
+  readonly attempt?: number;
   readonly agent: string;
   readonly model: string | null;
   readonly session: string | null;
@@ -197,7 +197,10 @@ export class AgentExchangeRecorder {
   private state: AgentExchangeRecord['state'] = 'turned';
   private failure: string | null = null;
   private written: string | undefined;
-  constructor(private readonly options: { readonly folder: string; readonly run: string; readonly unit: string; readonly agent: string }) {}
+  constructor(private readonly options: {
+    readonly folder: string; readonly run: string; readonly unit: string; readonly agent: string;
+    readonly generation?: number | undefined; readonly attempt?: number | undefined;
+  }) {}
 
   /** What madarch handed the agent: the prompt it sent, the task object and the files it may open. */
   setGiven(given: { readonly prompt: string; readonly task: unknown; readonly files: readonly string[] }): void {
@@ -226,10 +229,8 @@ export class AgentExchangeRecorder {
     if (kind === undefined) return;
     if (this.steps.length >= MAX_STEPS) { this.stepsDropped += 1; return; }
     const raw = update.raw as Record<string, unknown> | null | undefined;
-    const path = kind === 'message' || kind === 'thought' ? undefined : locationPath(raw);
-    const detail = kind === 'message' || kind === 'thought' ? undefined
-      : serialize(raw?.['rawOutput'] ?? raw?.['rawInput'] ?? (kind === 'plan' ? raw?.['entries'] : undefined), TEXT_CHARACTERS);
-    const text = kind === 'message' || kind === 'thought' ? (update.text === undefined ? undefined : cut(update.text, TEXT_CHARACTERS)) : undefined;
+    const path = kind === 'tool-call' || kind === 'tool-call-update' ? locationPath(raw) : undefined;
+    const text = kind === 'message' && update.text !== undefined ? cut(update.text, TEXT_CHARACTERS) : undefined;
     const held: AgentExchangeStep = {
       at: update.at, sessionUpdate: update.sessionUpdate, kind,
       ...(update.title === undefined ? {} : { title: cut(update.title, MAX_FILE_NAME_CHARACTERS).text }),
@@ -237,7 +238,6 @@ export class AgentExchangeRecorder {
       ...(update.status === undefined ? {} : { status: update.status }),
       ...(path === undefined ? {} : { path: cut(path, MAX_FILE_NAME_CHARACTERS).text }),
       ...(text === undefined ? {} : { text: text.text, cut: text.cut, bytes: Buffer.byteLength(update.text ?? '', 'utf8') }),
-      ...(detail === undefined ? {} : { detail: detail.text, bytes: detail.bytes, cut: detail.cut }),
     };
     // The bytes one step adds are what the bound counts: a turn that talks for a page still leaves a record a person
     // can open.
@@ -295,6 +295,8 @@ export class AgentExchangeRecorder {
     const record: AgentExchangeRecord = {
       schema: AGENT_EXCHANGE_SCHEMA,
       run: this.options.run, unit: this.options.unit, agent: this.options.agent,
+      ...(this.options.generation === undefined ? {} : { generation: this.options.generation }),
+      ...(this.options.attempt === undefined ? {} : { attempt: this.options.attempt }),
       model: this.model, session: this.session,
       startedAt: this.startedAt.toISOString(), endedAt: endedAt.toISOString(), durationMs: Math.max(0, endedAt.getTime() - this.startedAt.getTime()),
       state: this.state, given: this.given,
@@ -303,7 +305,9 @@ export class AgentExchangeRecorder {
       returned: this.returned, usage: this.usage, stop: this.stopReason, failure: this.failure,
     };
     const text = `${JSON.stringify(record, null, 1)}\n`;
-    this.written = writeExchange(this.options.folder, this.options.unit, text);
+    const identity = record.generation === undefined || record.attempt === undefined
+      ? record.unit : JSON.stringify([record.unit, record.generation, record.attempt]);
+    this.written = writeExchange(this.options.folder, identity, text);
     return this.written;
   }
 }
@@ -317,7 +321,9 @@ function writeExchange(folder: string, unit: string, text: string): string | und
     try {
       mkdirSync(folder, { recursive: true });
       const file = agentExchangeFile(folder, unit);
-      writeFileSync(file, text, 'utf8');
+      const temporary = `${file}.${process.pid}.tmp`;
+      writeFileSync(temporary, text, 'utf8');
+      renameSync(temporary, file);
       return file;
     } catch {
       return undefined;
@@ -362,6 +368,8 @@ function readExchanges(folder: string, run: string): AgentExchangesRead {
         problems.push(`${file}: ${(error as Error).message}`);
       }
     }
+    units.sort((left, right) => byCodePoint(left.unit, right.unit)
+      || (left.generation ?? 0) - (right.generation ?? 0) || (left.attempt ?? 0) - (right.attempt ?? 0));
     return { units, problems };
   };
   return withSpanSync('agent.exchange.read', { 'madarch.run': run }, read);

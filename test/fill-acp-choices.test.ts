@@ -64,6 +64,18 @@ describe('what the agent reports', () => {
   });
 });
 
+test.each(['config-no-state', 'config-other-model'])('model selection uses the agent state in %s', async (scenario) => {
+  const { session: opened } = await session('--models', '--scenario', scenario);
+  await opened.setConfigOption('model', 'opus');
+  expect(opened.modelState()).toEqual({ requested: 'opus', confirmed: 'sonnet', reported: null, effective: 'sonnet' });
+});
+
+test('legacy model selection preserves the independently reported model', async () => {
+  const { session: opened } = await session('--models', 'legacy');
+  await opened.setModel('opus');
+  expect(opened.modelState()).toEqual({ requested: 'opus', confirmed: 'opus', reported: 'sonnet', effective: 'opus' });
+});
+
 describe('asking an installed adapter', () => {
   function adapter(extra: string): { env: Record<string, string>; record: string } {
     const where = folder();

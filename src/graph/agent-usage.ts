@@ -10,8 +10,14 @@ export interface AgentUsageAmount {
   readonly currency: string;
 }
 
+export interface AgentUsageAccuracy {
+  readonly accuracy: 'reported' | 'estimated' | 'unknown';
+  /** Known tokens account for only part of the run when some turns have no token figures. */
+  readonly incomplete: boolean;
+}
+
 /** One kind, field and model as the run's usage vertices state it. */
-export interface AgentUsageLine {
+export interface AgentUsageLine extends AgentUsageAccuracy {
   readonly kind: string;
   readonly field: string;
   /** The model the adapter named; `''` when it named none. */
@@ -32,7 +38,7 @@ export interface AgentUsageLine {
 }
 
 /** What the run's model calls cost, as recorded in the graph (madarch-stm0.4, decision 0035, item 22). */
-export interface AgentUsageReport {
+export interface AgentUsageReport extends AgentUsageAccuracy {
   readonly lines: readonly AgentUsageLine[];
   readonly inputTokens: number;
   readonly outputTokens: number;

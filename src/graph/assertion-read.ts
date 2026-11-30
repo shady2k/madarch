@@ -110,6 +110,33 @@ export function assertionSelectionSql(raw: string, selector: AssertionSqlSelecto
     FROM flags`;
 }
 
+/** Current typed vertex values for SQL readers that aggregate in the database. */
+export function selectedVertexValuesSql(
+  kind: string, properties: readonly string[], subjects: string,
+  parameter: (value: unknown) => string, currentStatement = false,
+): string {
+  const fields = parameter(properties);
+  const selected = assertionSelectionSql(`
+    SELECT 0 AS request_index, subject.id AS subject_id, a.assertion_id, statement.uid::text AS id,
+      a.property, a.context_id, a.language, a.operation, a.valid_from, a.valid_to, a.recorded_at, a.recorded_sequence,
+      (SELECT lineage.to_node::text FROM edge lineage JOIN entity k ON k.id=lineage.entity_id
+       WHERE lineage.from_node=a.assertion_id AND k.name='system.assertion-source') AS source
+    FROM (${subjects}) subject
+    JOIN edge link ON link.to_node=subject.id AND link.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
+    JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=link.id
+    JOIN assertion a ON a.assertion_id=attachment.assertion_id
+    JOIN node statement ON statement.id=a.assertion_id
+    WHERE a.property=ANY(${fields}::text[])`, { currentValues: true, currentStatement }, parameter);
+  const values = properties.map(property => `
+    SELECT to_jsonb(value) AS value FROM "${assertionValueTableName(kind, 'vertex', property)}"
+    WHERE assertion_id=selected.assertion_id AND selected.property=${parameter(property)}`).join(' UNION ALL ');
+  return `SELECT selected.subject_id AS id, jsonb_object_agg(selected.property, typed.value) AS properties
+    FROM (${selected}) selected
+    JOIN LATERAL (${values}) typed ON TRUE
+    WHERE selected.selected
+    GROUP BY selected.subject_id`;
+}
+
 
 export interface StoredAssertion extends AssertionRow {
   readonly subjectId: number;

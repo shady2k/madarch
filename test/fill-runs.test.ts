@@ -246,6 +246,7 @@ test('a run\'s spend is stated from the store\'s rows, with the bound that ended
     kind: 'doc.term', field: 'definition', model: 'sonnet', plugin: 'glossary',
     inputTokens: 800, outputTokens: 200, cachedWriteTokens: 50, cachedReadTokens: 4_000, totalTokens: 1_000,
     cost: [{ amount: 0.02, currency: 'USD' }], turns: 2, stopped: { bound: 'tokens', scope: 'plugin' },
+    accuracy: 'reported', incomplete: false,
   }]);
   expect(report.stops).toEqual([{ kind: 'doc.term', field: 'definition', model: 'sonnet', bound: 'tokens', scope: 'plugin' }]);
   expect([report.inputTokens, report.outputTokens, report.totalTokens, report.turns]).toEqual([800, 200, 1_000, 2]);
@@ -264,7 +265,11 @@ test('the run history batches spend in one SQL statement and the named run reads
       model: 'sonnet', inputTokens: 80, outputTokens: 20, cachedWriteTokens: 5, cachedReadTokens: 50, totalTokens: 155,
       cost: null, turns: 1, reported: true, stopped: null, stoppedScope: null,
     };
-    await writeUsageFixture(graph, [{ ...spend, run: 'run-a' }, { ...spend, run: 'run-b', totalTokens: 200 }]);
+    await writeUsageFixture(graph, [
+      { ...spend, run: 'run-a' }, { ...spend, run: 'run-b', totalTokens: 200 },
+      { ...spend, run: 'run-b', generation: 1, attempt: 1, turn: 1, totalTokens: 155, reported: false, estimate: true },
+      { ...spend, run: 'run-b', generation: 1, attempt: 1, turn: 2, inputTokens: 0, outputTokens: 0, cachedWriteTokens: 0, cachedReadTokens: 0, totalTokens: 0, reported: false, estimate: false },
+    ]);
     const lookup = assertionValueTableName(AGENT_USAGE, 'vertex', 'run_name');
     let usageQueries = 0;
     const counted = new Proxy(graph, {
@@ -295,8 +300,14 @@ test('the run history batches spend in one SQL statement and the named run reads
     }, product, () => []);
     const list = (await part.fillRuns(new Request('http://wiki.test/api/fill-runs'))).response;
     expect(list.status).toBe(200);
-    expect((await list.json()).runs.map((run: { runId: string; agentUsage: { totalTokens: number } }) =>
-      [run.runId, run.agentUsage.totalTokens])).toEqual([['run-c', 0], ['run-b', 200], ['run-a', 155]]);
+    const listed = (await list.json()).runs;
+    expect(listed.map((run: { runId: string; agentUsage: { totalTokens: number } }) =>
+      [run.runId, run.agentUsage.totalTokens])).toEqual([['run-c', 0], ['run-b', 355], ['run-a', 155]]);
+    expect(listed[0].agentUsage).toMatchObject({ accuracy: 'unknown', incomplete: false });
+    expect(listed[1].agentUsage).toMatchObject({
+      accuracy: 'estimated', incomplete: true,
+      lines: [{ kind: 'doc.term', field: 'definition', model: 'sonnet', totalTokens: 355, turns: 3, accuracy: 'estimated', incomplete: true }],
+    });
     expect(usageQueries).toBe(1);
     usageQueries = 0;
     expect(existsSync(join(store, 'traces'))).toBe(false);

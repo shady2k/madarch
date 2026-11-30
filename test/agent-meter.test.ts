@@ -14,10 +14,12 @@ import { join } from 'node:path';
 import { prepareStore } from '../src/adapters/prepare-store.js';
 import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
 import { prepareQueueSchema } from '../src/adapters/schemas/queue.js';
-import { publishAgentUsage, agentUsageUid } from '../src/graph/agent-usage.js';
+import { agentUsageUid } from '../src/graph/agent-usage.js';
 import { assertionValueTableName, EMPTY_CONTRACT } from '../src/graph/contract.js';
+import { recordUnitPlanIn, writeOrchestration } from '../src/graph/fill-orchestration.js';
+import { createRun, readUnitGraphUidIn } from '../src/graph/fill-state.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
-import { createOperationHost, initializeOperationScope } from '../src/graph/operation-host.js';
+import { changeOperationRunState, createOperationHost, initializeOperationScope } from '../src/graph/operation-host.js';
 import { readKindAssertions } from '../src/graph/records.js';
 import { newUid } from '../src/graph/uid.js';
 import { AGENT_USAGE, AGENT_USAGE_RUN, AGENT_USAGE_UNIT } from '../src/graph/system-contract.js';
@@ -27,9 +29,10 @@ import { KIND_USAGE_RUNS, noRunUsage, readAgentUsageRows, readKindUsage, readRun
 import { connectAcpAgent, type AcpConnection, type AcpSession } from '../src/fill/acp.js';
 import { AgentMeter, AgentRunBudget } from '../src/fill/agent-meter.js';
 import { parseKinds } from '../src/product/manifest/kinds.js';
-import { closeTrace, openTrace } from '../src/obs/trace.js';
+import { closeTrace, openTrace, runInTrace } from '../src/obs/trace.js';
 import { readTraceSpans } from '../src/obs/trace-report.js';
 import { createTestDatabaseOwner } from './test-database.js';
+import { createUnit } from './fill-unit-fixture.js';
 
 const FAKE_AGENT = join(import.meta.dir, 'fixtures', 'acp-fake-agent', 'acp-fake-agent.ts');
 
@@ -47,6 +50,25 @@ function folder(): string {
   const made = mkdtempSync(join(tmpdir(), 'madarch-agent-meter-'));
   scratch.push(made);
   return made;
+}
+
+function observeQueries(owner: DatabaseOwner, observe: (sql: string, params: readonly unknown[]) => void): DatabaseOwner {
+  return new Proxy(owner, {
+    get(target, property, receiver) {
+      if (property === 'transaction') return (mode: 'snapshot' | 'write', work: Parameters<DatabaseOwner['transaction']>[1]) =>
+        target.transaction(mode, tx => work(new Proxy(tx, {
+          get(executor, key, executorReceiver) {
+            if (key === 'query') return (sql: string, params: readonly unknown[] = []) => {
+              observe(sql, params);
+              return executor.query(sql, params);
+            };
+            return Reflect.get(executor, key, executorReceiver);
+          },
+        })));
+      const held = Reflect.get(target, property, receiver);
+      return typeof held === 'function' ? held.bind(target) : held;
+    },
+  });
 }
 
 /** One scripted step, as the fake agent's `script` scenario reads it. */
@@ -85,6 +107,17 @@ function chunk(kind: 'message' | 'thought', text: string): import('../src/fill/a
 const USAGE = { totalTokens: 1000, inputTokens: 800, outputTokens: 200 };
 
 describe('the meter counts what the agent reports', () => {
+  test('the final report returned in response to cancellation replaces the stream estimate', async () => {
+    const cwd = folder();
+    const connection = await connectAcpAgent({ id: 'fake', command: process.execPath, args: [FAKE_AGENT, '--scenario', 'cancel-usage'] }, { cwd });
+    connections.push(connection);
+    await connection.initialize();
+    const session = await connection.newSession({ cwd });
+    const meter = meterOf({ bounds: { tokens: 0 } });
+    const { result } = await meter.runTurn(session, 'Measure a cancelled turn.');
+    expect(result.stopReason).toBe('cancelled');
+    expect(meter.rows()).toMatchObject([{ inputTokens: 30, outputTokens: 12, totalTokens: 42, reported: true, final: true }]);
+  });
   test('a cumulative report is counted once: the second turn adds the difference, per field and model', async () => {
     const session = await sessionOf({
       byPrompt: [
@@ -283,22 +316,53 @@ describe('the spend in the graph', () => {
     const owner = await createTestDatabaseOwner();
     owners.push(owner);
     for (let at = 1; at <= KIND_USAGE_RUNS + 2; at += 1) await writeUsageFixture(owner, [row({ run: `fill-${String(at).padStart(2, '0')}` })]);
-    const usage = await readKindUsage(owner, 'doc.term');
+    const recentReads: unknown[] = [];
+    let totalsReads = 0;
+    const usage = await readKindUsage(observeQueries(owner, (sql, params) => {
+      if (sql.includes('count(DISTINCT run)')) totalsReads += 1;
+      if (sql.includes('AS value_type')) recentReads.push(params.find(value =>
+        Array.isArray(value) && value.some(entry => typeof entry === 'string' && entry.startsWith('fill-'))));
+    }), 'doc.term');
     expect(usage.runs.length).toBe(KIND_USAGE_RUNS);
     expect(usage.moreRuns).toBe(true);
     expect(usage.total.runs).toBe(KIND_USAGE_RUNS + 2);
+    expect(totalsReads).toBe(1);
+    expect(recentReads).toEqual([usage.runs.map(run => run.run)]);
   });
 
   test('store preparation moves legacy spend into the graph atomically and preserves attribution', async () => {
     const owner = await createTestDatabaseOwner();
     owners.push(owner);
     await createLegacyUsage(owner);
+    await createRun(owner, { runId: 'legacy-run', product: 'fixture', at: 1000 });
+    for (const stageUnitId of ['legacy-unit', 'unused-plan']) {
+      const unitId = `planned:${stageUnitId}`;
+      await createUnit(owner, { unitId, product: 'fixture', runId: 'legacy-run', stageId: 'fixture', scopeKey: stageUnitId, inputsDigest: 'fixture', retries: 0, at: 1001 });
+      await writeOrchestration(owner, tx => recordUnitPlanIn(tx, {
+        unitId, generation: 1, runId: 'legacy-run', stageId: 'fixture', stageUnitId, scope: stageUnitId, stagePosition: 0, planPosition: 0, at: 1001,
+      }));
+    }
+    await owner.transaction('write', tx => tx.query(`
+      INSERT INTO public.agent_usage
+      SELECT 'other-run', 'unit', 'fixture', '1', 'doc.term', '',
+        CASE WHEN n=0 THEN null WHEN n=1 THEN '' ELSE 'model-' || n END,
+        2, 1, 0, 0, 3, null, null, 1, true, null, null, '2026-11-16T12:00:00Z'
+      FROM generate_series(0, 101) AS n`));
     const modelTable = assertionValueTableName(AGENT_USAGE, 'vertex', 'model_requested');
     await owner.transaction('write', async tx => {
       await tx.query(`DROP TABLE "${modelTable}" CASCADE`);
       await tx.query("UPDATE madarch_meta.schema_stamp SET stamp = 'legacy-contract' WHERE name = 'one-graph'");
     });
-    expect(await prepareStore(owner)).toEqual({ reset: false });
+    const legacyReads: string[] = [];
+    const targetBatches: string[] = [];
+    expect(await prepareStore(observeQueries(owner, (sql) => {
+      if (/FROM public\.agent_usage old|FETCH FORWARD/u.test(sql)) legacyReads.push(sql);
+      if (sql.includes('WITH requested AS MATERIALIZED')) targetBatches.push(sql);
+    }))).toEqual({ reset: false });
+    expect(legacyReads.filter(sql => sql.includes('FETCH FORWARD'))).toHaveLength(3);
+    expect(legacyReads.every(sql => !/\bOFFSET\b/u.test(sql))).toBe(true);
+    expect(targetBatches).toHaveLength(1);
+    expect(targetBatches[0]).toContain('requested.unit=units.unit');
     expect(await prepareStore(owner)).toEqual({ reset: false });
     const usage = await readRunObservedUsage(owner, 'legacy-run');
     expect(usage).toMatchObject({
@@ -309,6 +373,15 @@ describe('the spend in the graph', () => {
       { model: 'sonnet', modelRequested: null, modelConfirmed: null, modelReported: null, attempt: null, turn: null, turns: 2, stoppedScope: 'run' },
       { model: 'legacy-alt', modelRequested: null, modelConfirmed: null, modelReported: null, attempt: null, turn: null, turns: 3, stoppedScope: null },
     ]);
+    const other = await readRunObservedUsage(owner, 'other-run');
+    expect(other).toMatchObject({ totalTokens: 306, turns: 102 });
+    expect(other.rows.filter(row => row.model === null || row.model === '')).toHaveLength(2);
+    await owner.transaction('snapshot', async tx => {
+      const uid = await readUnitGraphUidIn(tx, 'planned:legacy-unit', 1);
+      const [unit] = await readKindAssertions(tx, 'vertex', 'system.unit', [], { subjectUids: [uid!] });
+      const edges = await readKindAssertions(tx, 'edge', AGENT_USAGE_UNIT, []);
+      expect(edges.map(edge => edge.to)).toEqual([unit!.id, unit!.id]);
+    });
     const standing = await owner.run(tx => tx.query<{ legacy: boolean; stamp: boolean }>(`
       SELECT to_regclass('public.agent_usage') IS NOT NULL AS legacy,
         EXISTS(SELECT 1 FROM madarch_meta.schema_stamp WHERE name = 'agent-usage') AS stamp
@@ -316,7 +389,7 @@ describe('the spend in the graph', () => {
     expect(standing.rows).toEqual([{ legacy: false, stamp: false }]);
   });
 
-  test('a publication replay and a final update share one vertex with the run and unit edges', async () => {
+  test('usage keeps its edges and settles under a paused run without publishing product operations', async () => {
     const owner = await createTestDatabaseOwner({ authenticated: false });
     owners.push(owner);
     const declaration = { name: 'usage-turn', leaseSeconds: 60, retries: 0, retryDelaySeconds: 0, retryBackoff: false };
@@ -329,15 +402,31 @@ describe('the spend in the graph', () => {
       const { contract, binding } = await owner.transaction('write', tx => startupBinding(tx, EMPTY_CONTRACT, 'usage-host-fixture'));
       const runUid = newUid(), unitUid = newUid();
       await owner.transaction('write', tx => initializeOperationScope(tx, contract, binding, runUid, unitUid));
+      const readScopes = () => owner.transaction('snapshot', async tx => ({
+        operations: (await readKindAssertions(tx, 'vertex', 'system.operation', [])).length,
+        unit: (await readKindAssertions(tx, 'vertex', 'system.unit', ['committed_operations', 'last_progress'], { subjectUids: [unitUid] }))[0]?.values,
+      }));
+      const before = await readScopes();
       const host = createOperationHost({ owner, queue, job: job!, contract, capability: binding, runUid, unitUid });
       const estimate = row({ generation: 1, attempt: 1, turn: 1, inputTokens: 90, turns: 0, estimate: true, final: false });
       const final = { ...estimate, inputTokens: 32, turns: 1, estimate: false, final: true };
-      const publish = async (key: string, record: AgentUsageRecord) => await host.execute({ key, request: record },
-        (tx, context) => publishAgentUsage(tx, context.contract, context.binding, [{ record, runUid: context.runUid, unitUid: context.unitUid }]));
-      await publish('live', estimate);
-      await publish('final', final);
-      await publish('final', final);
-      await publish('live', estimate);
+      const traced = openTrace({ store: folder(), runId: 'accounting' });
+      try {
+        await runInTrace(traced, () => host.writeAgentUsage([estimate]));
+      } finally {
+        closeTrace(traced);
+      }
+      expect(readTraceSpans(traced.file).map(span => span.name)).not.toContain('graph.dispute.reconcile');
+      expect(await readScopes()).toEqual(before);
+      expect((await readRunObservedUsage(owner, estimate.run)).inputTokens).toBe(90);
+      await owner.transaction('write', tx => changeOperationRunState(tx, contract, binding, runUid, 'paused'));
+      await host.writeAgentUsage([{ ...estimate, inputTokens: 9_999 }]);
+      expect((await readRunObservedUsage(owner, estimate.run)).inputTokens).toBe(90);
+      await host.writeAgentUsage([final]);
+      await expect(host.execute({ key: 'product-facts', request: {} }, async () => {
+        throw new Error('product facts were writable');
+      })).rejects.toThrow('RUN_NOT_WRITABLE');
+      expect(await readScopes()).toEqual(before);
       const usage = await readRunObservedUsage(owner, estimate.run);
       expect(usage.rows).toMatchObject([{ inputTokens: 32, turns: 1, estimate: false, final: true }]);
       await owner.transaction('snapshot', async tx => {
@@ -351,7 +440,7 @@ describe('the spend in the graph', () => {
         expect(spent.map(edge => [edge.from, edge.to])).toEqual([[vertex!.id, unit[0]!.id]]);
       });
       await queue.complete(declaration.name, job!);
-      await expect(publish('stale', { ...final, inputTokens: 999 })).rejects.toThrow('ATTEMPT_STALE');
+      await expect(host.writeAgentUsage([{ ...final, inputTokens: 999 }])).rejects.toThrow('ATTEMPT_STALE');
       expect((await readRunObservedUsage(owner, estimate.run)).inputTokens).toBe(32);
     } finally {
       await queue.stop();

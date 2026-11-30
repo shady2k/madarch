@@ -3,8 +3,9 @@ import { type FillStateSnapshotDatabase, readRun, readRunUnitHistory, type RunRe
 import { readProgress, readRunEntityCounts, readRunPlans, readRunPublicationCount, readRunPublicationFacts, type RunEntityCounts } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
 import type { ProducerRunOutcome } from '../fill/producer-outcomes.js';
-import type { AgentUsageReport } from '../graph/agent-usage.js';
-import type { RunObservedUsage } from '../adapters/agent-usage.js';
+import type { AgentUsageAccuracy, AgentUsageReport, AgentUsageRecord } from '../graph/agent-usage.js';
+import { runUsageOf, type RunObservedUsage } from '../adapters/agent-usage.js';
+import { byCodePoint } from '../model/order.js';
 import type { FillRunView } from './model.js';
 import { SKIPPED_UNIT_PHASE, type UnitState, isFinalRunPhase, isFinalUnitPhase, runPhaseOf, unitPhaseOf } from '../fill/fsm.js';
 import { engineDisplay } from '../server/engine-location.js';
@@ -31,27 +32,53 @@ export interface FillRunDetailOptions {
   readonly record?: RunRecord | null;
 }
 
-/**
- * A run's spend as its page states it, from the rows the store holds (madarch-stm0.15): the trace is no longer the source
- * of a run's spend, so a page and a listing answer one figure — the one the meter wrote and the run's cap counted.
- */
-export function usageReportOf(usage: RunObservedUsage): AgentUsageReport {
-  const lines = usage.rows.map((row) => ({
-    kind: row.kind, field: row.field, model: row.model ?? '', plugin: row.plugin,
-    inputTokens: row.inputTokens, outputTokens: row.outputTokens,
-    cachedWriteTokens: row.cachedWriteTokens, cachedReadTokens: row.cachedReadTokens, totalTokens: row.totalTokens,
-    cost: row.costs ?? (row.cost === null ? [] : [row.cost]),
-    turns: row.turns,
-    stopped: row.stopped === null || row.stoppedScope === null ? null : { bound: row.stopped, scope: row.stoppedScope },
-  }));
-  const stops = usage.rows.flatMap((row) => row.stopped === null || row.stoppedScope === null
-    ? []
-    : [{ kind: row.kind, field: row.field, model: row.model ?? '', bound: row.stopped, scope: row.stoppedScope }]);
+function accuracyOf(rows: readonly AgentUsageRecord[]): AgentUsageAccuracy {
+  let reported = false;
+  let estimated = false;
+  let unknown = false;
+  for (const row of rows) {
+    if (row.estimate === true || (!row.reported && row.estimate == null && row.totalTokens > 0)) estimated = true;
+    else if (row.reported) reported = true;
+    else unknown = true;
+  }
   return {
-    lines,
+    accuracy: estimated ? 'estimated' : reported ? 'reported' : 'unknown',
+    incomplete: (reported || estimated) && unknown,
+  };
+}
+
+/** One usage line per kind, field and model, with the accounting coverage of its graph records. */
+export function usageReportOf(usage: RunObservedUsage): AgentUsageReport {
+  const groups = new Map<string, AgentUsageRecord[]>();
+  for (const row of usage.rows) {
+    const key = JSON.stringify([row.kind, row.field, row.model ?? '']);
+    const held = groups.get(key);
+    if (held === undefined) groups.set(key, [row]);
+    else held.push(row);
+  }
+  const stops: AgentUsageReport['stops'][number][] = [];
+  const lines = [...groups.values()].map((rows) => {
+    const { kind, field, model: named } = rows[0]!;
+    const model = named ?? '';
+    const plugin = [...new Set(rows.map(row => row.plugin))].sort(byCodePoint).join(', ');
+    const { run: _run, rows: _rows, reported: _reported, ...counts } = runUsageOf(usage.run, rows);
+    const groupStops = new Map<string, NonNullable<AgentUsageReport['lines'][number]['stopped']>>();
+    for (const row of rows) {
+      if (row.stopped !== null && row.stoppedScope !== null) {
+        groupStops.set(`${row.stopped}:${row.stoppedScope}`, { bound: row.stopped, scope: row.stoppedScope });
+      }
+    }
+    const bounds = [...groupStops.entries()].sort(([left], [right]) => byCodePoint(left, right)).map(([, stop]) => stop);
+    stops.push(...bounds.map(stop => ({ kind, field, model, ...stop })));
+    return { kind, field, model, plugin, ...counts, stopped: bounds[0] ?? null, ...accuracyOf(rows) };
+  });
+  const order = (left: { kind: string; field: string; model: string }, right: { kind: string; field: string; model: string }) =>
+    byCodePoint(left.kind, right.kind) || byCodePoint(left.field, right.field) || byCodePoint(left.model, right.model);
+  return {
+    lines: lines.sort(order),
     inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
     cachedWriteTokens: usage.cachedWriteTokens, cachedReadTokens: usage.cachedReadTokens, totalTokens: usage.totalTokens,
-    cost: usage.cost, turns: usage.turns, stops,
+    cost: usage.cost, turns: usage.turns, stops: stops.sort(order), ...accuracyOf(usage.rows),
   };
 }
 

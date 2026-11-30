@@ -19,6 +19,7 @@ import { MANIFESTS_GUIDE } from './guides.js';
 import { commandLanguage, rememberedLanguage, type CommandLanguage } from './command-language.js';
 import { wikiWords } from './wiki-words.js';
 import { stopChildWithin } from './child-stop.js';
+import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { createInterface } from 'node:readline/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -949,12 +950,12 @@ async function fillStagesCommand(parsed: Parsed, home: string | undefined): Prom
 }
 
 /**
- * `madarch trace`: where one run's time went, read from its trace and nothing
- * else (madarch-8bdc.2.5, item 2). `--run` names the run, `--store` the store
+ * `madarch trace`: one run's timing from its trace and agent usage from its graph.
+ * `--run` names the run, `--store` the store
  * whose traces are read; without either the current folder's product store is
  * read, which is the one store its fill writes.
  */
-function traceCommand(parsed: Parsed, home: string | undefined): number {
+async function traceCommand(parsed: Parsed, home: string | undefined): Promise<number> {
   const resolvedHome = resolve(productsHome(process.env as DraftEnv, home));
   let store: string;
   if (parsed.store !== undefined) {
@@ -981,7 +982,21 @@ function traceCommand(parsed: Parsed, home: string | undefined): number {
       return 0;
     }
     const report = readTraceReport({ store, ...(parsed.run === undefined ? {} : { runId: parsed.run }) });
-    process.stdout.write(renderTraceReport(report));
+    const database = storeDatabasePath(store);
+    if (!existsSync(database)) {
+      process.stdout.write(renderTraceReport(report));
+      return 0;
+    }
+    const { createDatabaseOwner } = await import('../adapters/database-owner.js');
+    const { readRunObservedUsage } = await import('../adapters/agent-usage.js');
+    const { usageReportOf } = await import('../knowledge/fill-runs.js');
+    const owner = await createDatabaseOwner({ store: database, connectOnly: true });
+    try {
+      const usage = usageReportOf(await readRunObservedUsage(owner, parsed.run ?? report.runId));
+      process.stdout.write(renderTraceReport(report, usage));
+    } finally {
+      await owner.close();
+    }
     return 0;
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

@@ -473,7 +473,7 @@ async function runPrompt(id: number | string, sessionId: string, text: string): 
     chunk(sessionId, `helper ${helper.pid}`);
     return;
   }
-  if (scenario === 'cancellable' || scenario === 'cancel-error') {
+  if (scenario === 'cancellable' || scenario === 'cancel-error' || scenario === 'cancel-usage') {
     pendingPrompt = { id, sessionId, text, turn };
     chunk(sessionId, 'working');
     return;
@@ -620,6 +620,8 @@ lines.on('line', (line: string) => {
     case 'session/set_config_option': {
       const params = message.params ?? {};
       chosen[String(params['configId'])] = String(params['value']);
+      if (scenario === 'config-no-state') { respond(message.id, {}); return; }
+      if (scenario === 'config-other-model') chosen['model'] = 'sonnet';
       // As real adapters do, choosing the larger model resets the reasoning level, and the answer is the whole state after.
       if (params['configId'] === 'model' && params['value'] === 'opus') chosen['effort'] = 'low';
       respond(message.id, { configOptions: (modelFields() as { configOptions?: unknown }).configOptions ?? [] });
@@ -638,7 +640,7 @@ lines.on('line', (line: string) => {
         const stopped = pendingPrompt;
         pendingPrompt = undefined;
         if (scenario === 'cancel-error') send({ jsonrpc: '2.0', id: stopped.id, error: { code: -32800, message: 'Request cancelled' } });
-        else respond(stopped.id, { stopReason: 'cancelled' });
+        else respond(stopped.id, { stopReason: 'cancelled', ...(scenario === 'cancel-usage' ? { usage: { inputTokens: 30, outputTokens: 12, totalTokens: 42 } } : {}) });
       }
       return;
     }

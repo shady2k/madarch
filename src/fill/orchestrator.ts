@@ -2054,6 +2054,7 @@ async function attemptUnitPhases(
         ...(orchestrator.operations.replayDeferredOperation === undefined ? {} : {replayDeferredOperation:(ref:DeferredOperationRef)=>orchestrator.operations.replayDeferredOperation!({unit,plan,job:request.job,queue:orchestrator.queue},ref)}),
         ...(orchestrator.operations.openDeferred === undefined ? {} : {openDeferred:async()=>await orchestrator.operations.openDeferred!({unit,plan,job:request.job,queue:orchestrator.queue})}),
         operationAttempt: { generation: unit.generation, attempt: started.record.context.attempt },
+        writeAgentUsage: records => immediate.host.writeAgentUsage(records),
         completeOutcome:outcome=>{producerOutcome=outcome;},
         runId: unit.runId,
         unit: { id: plan.stageUnitId, scope: plan.scope },
@@ -2087,6 +2088,15 @@ async function attemptUnitPhases(
       // raised: a lost write is an error here, never a silence.
       for (const note of notes) {
         await emit(orchestrator, { runId: unit.runId, at: note.at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-progress', summary: note.fraction === null ? note.note : `${note.note} (${Math.round(note.fraction * 100)}%)` });
+      }
+    }
+    // Stop already settled the generation. The stage has now drained its agent
+    // accounting under the still-active lease, so release the job it held.
+    if (controller.signal.aborted) {
+      const current = await readUnit(database, unit.unitId);
+      if (current?.generation === unit.generation && current.state === 'cancelled') {
+        const completed = await orchestrator.queue.complete(orchestrator.queueName, request.job, { cancelled: true });
+        return { claimed: true, unitId: unit.unitId, generation: unit.generation, result: 'cancelled', job: completed ? 'completed' : 'none' };
       }
     }
     // A unit a bound of its own run stopped fails here, with that reason: another attempt meets the same bound, and a retry

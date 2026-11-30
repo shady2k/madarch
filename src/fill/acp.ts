@@ -145,6 +145,8 @@ export interface AcpPromptResult {
   text: string;
   /** The turn's own usage report, when the agent gave one. */
   usage?: AcpUsageReport;
+  /** The prompt's protocol response can still arrive after local cancellation. */
+  usageAfterCancel?: Promise<AcpUsageReport | undefined>;
   /** Every update the turn streamed, in order. */
   updates: AcpUpdate[];
 }
@@ -734,10 +736,10 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
           } catch (error) {
             throw await wrapped(error, 'session/set_config_option');
           }
-          // The answer is the whole state after the change (an option may move another: a model change can reset the level);
-          // an agent that answers none is taken at its word for the one option changed.
+          // A readable answer is the whole state after the change. Until the agent sends one,
+          // keep the last state it reported.
           const whole = readConfigOptions(response?.configOptions);
-          state.options = whole.length > 0 ? whole : state.options.map((option) => (option.id === configId ? { ...option, current: value } : option));
+          if (whole.length > 0) state.options = whole;
           // A model option is the model madarch asked for; the request stands beside the agent's answer, never in it.
           if (wasModel) state.requested = value;
         },
@@ -749,7 +751,6 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
           }
           state.requested = modelId;
           if (state.models !== null) state.models = { ...state.models, current: modelId };
-          state.reportedModel = modelId;
         },
         running: () => inFlight,
         usage() {
@@ -766,7 +767,6 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
           state.updates = [];
           state.text = [];
           state.onUpdate = (update) => promptOptions?.onUpdate?.(update);
-          const cancelled = (): AcpPromptResult => ({ stopReason: 'cancelled', text: state.text.join(''), updates: [...state.updates] });
           /** Whether the agent ended this turn itself: a bound that passes afterwards has nothing to cancel. */
           let settled = false;
           /**
@@ -798,6 +798,7 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
             }
           };
           /** The caller's own end of the turn: the protocol's cancel, and this client's answer without waiting. */
+          const turn = answered();
           let release: (() => void) | undefined;
           const ended = signal === undefined ? undefined : new Promise<AcpPromptResult>((settle) => {
             const onAbort = (): void => {
@@ -809,13 +810,15 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
               // that waited for a pipe would be no bound at all (madarch-tzte.38).
               void client.agent.notify(acp.methods.agent.session.cancel, { sessionId }).catch(() => undefined);
               countTurn();
-              settle(cancelled());
+              settle({
+                stopReason: 'cancelled', text: state.text.join(''), updates: [...state.updates],
+                usageAfterCancel: turn.then((answer) => answer.usage, () => undefined),
+              });
             };
             signal.addEventListener('abort', onAbort, { once: true });
             release = () => signal.removeEventListener('abort', onAbort);
           });
           try {
-            const turn = answered();
             return ended === undefined ? await turn : await Promise.race([turn, ended]);
           } finally {
             release?.();

@@ -19,6 +19,7 @@
  */
 import { closeSync, fstatSync, openSync, readSync, statSync, type Stats } from 'node:fs';
 import { join } from 'node:path';
+import type { AgentUsageAmount, AgentUsageLine, AgentUsageReport } from '../graph/agent-usage.js';
 import { raise } from '../model/raise.js';
 import { ChildIntervals, TraceIds, TraceSlots } from './trace-summary-index.js';
 import { traceFileOf, traceFiles, withSpanSync } from './trace.js';
@@ -861,7 +862,16 @@ function mb(bytes: number): string {
 }
 
 /** The report in plain words, as `madarch trace` prints it. */
-export function renderTraceReport(report: TraceReport): string {
+function usageFigures(usage: AgentUsageLine | AgentUsageReport): string {
+  const tokens = usage.accuracy === 'unknown' ? 'tokens not reported'
+    : `${usage.inputTokens} tokens in, ${usage.outputTokens} out, ${usage.cachedWriteTokens} written to cache, ${usage.cachedReadTokens} read from cache, ${usage.totalTokens} total`;
+  const cost = (amounts: readonly AgentUsageAmount[]) => amounts.map(({ amount, currency }) => `${amount} ${currency}`).join(', ');
+  return tokens + (usage.accuracy === 'estimated' ? ' (estimated)' : '')
+    + (usage.incomplete ? ' (some turns have no token data)' : '')
+    + (usage.cost.length === 0 ? '' : `, cost ${cost(usage.cost)}`);
+}
+
+export function renderTraceReport(report: TraceReport, usage?: AgentUsageReport): string {
   const lines: string[] = [];
   lines.push(`Trace: ${report.file}`);
   lines.push(`Run ${report.runId}: ${ms(report.wallMs)} wall clock over ${String(report.spanCount)} spans`);
@@ -877,5 +887,17 @@ export function renderTraceReport(report: TraceReport): string {
   lines.push('');
   lines.push('The slowest single spans:');
   for (const held of report.slowest) lines.push(`  ${ms(held.ms).padStart(11)}  ${held.name}  (${held.spanId})`);
+  if (usage !== undefined && usage.lines.length > 0) {
+    lines.push('', `Agent usage: ${usage.turns} prompt turns, ${usageFigures(usage)}`);
+    for (const line of usage.lines) {
+      const field = line.field === '' ? '' : `/${line.field}`;
+      lines.push(`  ${line.plugin} ${line.kind}${field} on ${line.model || 'an unreported model'}: ${usageFigures(line)}`);
+    }
+    for (const stop of usage.stops) {
+      const field = stop.field === '' ? '' : `/${stop.field}`;
+      const model = stop.model === '' ? '' : ` of ${stop.model}`;
+      lines.push(`  stopped: the ${stop.scope} ${stop.bound} bound ended the ${stop.kind}${field} turn${model}`);
+    }
+  }
   return `${lines.join('\n')}\n`;
 }

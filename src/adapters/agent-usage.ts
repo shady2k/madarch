@@ -1,10 +1,12 @@
 /** Current agent-usage vertices as the kind and run pages read them. */
 import { byCodePoint } from '../model/order.js';
 import { withSpan } from '../obs/trace.js';
-import { loadAssertionsBatch } from '../graph/assertion-read.js';
+import { loadAssertionsBatch, selectedVertexValuesSql } from '../graph/assertion-read.js';
+import { assertionValueTableName } from '../graph/contract.js';
 import { AGENT_USAGE, AGENT_USAGE_FIELDS } from '../graph/system-contract.js';
 import type { AgentUsageAmount, AgentUsageRecord } from '../graph/agent-usage.js';
 import type { DatabaseOwner } from './database-owner.js';
+import type { SqlExecutor } from '../sql-driver.js';
 
 export type { AgentUsageRecord } from '../graph/agent-usage.js';
 
@@ -51,34 +53,45 @@ function recordOf(values: Record<string, unknown>, uid: string): AgentUsageRecor
 }
 
 async function readUsage(owner: DatabaseOwner, field: 'kind' | 'run_name', values: readonly string[], unit?: string): Promise<AgentUsageRecord[]> {
-  return await owner.transaction('snapshot', async tx => {
-    const [assertions] = await loadAssertionsBatch(tx, [{
-      kind: AGENT_USAGE, sort: 'vertex', properties,
-      subjectLookups: [{ field, values }, ...(unit === undefined ? [] : [{ field: 'unit_name', values: [unit] }])],
-    }], { currentValues: true });
-    const current = new Map<string, Record<string, unknown>>();
-    for (const assertion of assertions!) {
-      if (!assertion.selected) continue;
-      if (assertion.subject.type !== 'vertex') {
-        throw new Error(`${import.meta.path}:62: expected a usage vertex in ${owner.location}, found edge ${assertion.subject.id}`);
-      }
-      let held = current.get(assertion.subject.uid);
-      if (held === undefined) {
-        held = {};
-        current.set(assertion.subject.uid, held);
-      }
-      held[assertion.property] = assertion.value;
+  return await owner.transaction('snapshot', tx => readUsageIn(tx, owner.location, field, values, { unit }));
+}
+
+async function readUsageIn(
+  tx: SqlExecutor, location: string, field: 'kind' | 'run_name', values: readonly string[],
+  { unit, runs }: { readonly unit?: string | undefined; readonly runs?: readonly string[] } = {},
+): Promise<AgentUsageRecord[]> {
+  const [assertions] = await loadAssertionsBatch(tx, [{
+    kind: AGENT_USAGE, sort: 'vertex', properties,
+    subjectLookups: [
+      { field, values },
+      ...(unit === undefined ? [] : [{ field: 'unit_name', values: [unit] }]),
+      ...(runs === undefined ? [] : [{ field: 'run_name', values: runs }]),
+    ],
+  }], { currentValues: true });
+  const current = new Map<string, Record<string, unknown>>();
+  for (const assertion of assertions!) {
+    if (!assertion.selected) continue;
+    if (assertion.subject.type !== 'vertex') {
+      throw new Error(`${import.meta.path}:72: expected a usage vertex in ${location}, found edge ${assertion.subject.id}`);
     }
-    const asked = new Set(values);
-    const records: AgentUsageRecord[] = [];
-    for (const [uid, held] of current) {
-      if (held.$exists !== true) continue;
-      const missing = properties.filter(property => !Object.hasOwn(held, property));
-      if (missing.length > 0) throw new Error(`${import.meta.path}:70: agent-usage ${uid} in ${owner.location} has no ${missing.join(', ')}`);
-      if (asked.has(held[field] as string) && (unit === undefined || held.unit_name === unit)) records.push(recordOf(held, uid));
+    let held = current.get(assertion.subject.uid);
+    if (held === undefined) {
+      held = {};
+      current.set(assertion.subject.uid, held);
     }
-    return records.sort(usageOrder);
-  });
+    held[assertion.property] = assertion.value;
+  }
+  const asked = new Set(values);
+  const recent = runs === undefined ? undefined : new Set(runs);
+  const records: AgentUsageRecord[] = [];
+  for (const [uid, held] of current) {
+    if (held.$exists !== true) continue;
+    const missing = properties.filter(property => !Object.hasOwn(held, property));
+    if (missing.length > 0) throw new Error(`${import.meta.path}:85: agent-usage ${uid} in ${location} has no ${missing.join(', ')}`);
+    if (asked.has(held[field] as string) && (unit === undefined || held.unit_name === unit)
+      && (recent === undefined || recent.has(held.run_name as string))) records.push(recordOf(held, uid));
+  }
+  return records.sort(usageOrder);
 }
 
 /** Spend left by previous attempts of the same run and unit. */
@@ -99,7 +112,7 @@ export interface RunObservedUsage {
   readonly rows: readonly AgentUsageRecord[];
 }
 
-function runUsageOf(run: string, rows: readonly AgentUsageRecord[]): RunObservedUsage {
+export function runUsageOf(run: string, rows: readonly AgentUsageRecord[]): RunObservedUsage {
   return {
     run,
     inputTokens: rows.reduce((sum, row) => sum + row.inputTokens, 0),
@@ -165,29 +178,68 @@ function amountsOf(rows: readonly AgentUsageAmount[]): AgentUsageAmount[] {
 }
 
 export async function readKindUsage(owner: DatabaseOwner, kind: string): Promise<KindUsageView> {
-  const rows = await readUsage(owner, 'kind', [kind]);
-  const byRun = new Map<string, { at: string; rows: AgentUsageRecord[] }>();
-  for (const row of rows) {
-    let held = byRun.get(row.run);
-    if (held === undefined) {
-      held = { at: row.updatedAt!, rows: [] };
-      byRun.set(row.run, held);
+  return await owner.transaction('snapshot', async tx => {
+    const parameters: unknown[] = [kind, KIND_USAGE_RUNS];
+    const parameter = (value: unknown): string => `$${parameters.push(value)}`;
+    const fields = ['cache_read_tokens', 'cache_write_tokens', 'input_tokens', 'output_tokens', 'total_tokens'] as const;
+    const selected = selectedVertexValuesSql(AGENT_USAGE, ['$exists', 'cost', 'kind', 'run_name', 'updated_at', ...fields], `
+      SELECT DISTINCT link.to_node AS id
+      FROM "${assertionValueTableName(AGENT_USAGE, 'vertex', 'kind')}" v
+      JOIN assertion_vertex_subject subject USING (assertion_id)
+      JOIN edge link ON link.id=subject.subject_edge_id
+      WHERE v.value=$1`, parameter);
+    const { rows: [summary] } = await withSpan('db.agent-usage.kind-summary', { 'db.system': 'postgres' }, () => tx.query<Record<typeof fields[number], string> & {
+      runs: string;
+      recent: { run: string; at: string }[];
+      cost: { amount: string; currency: string }[];
+      invalid: string | null;
+    }>(`
+      WITH usage AS MATERIALIZED (
+        SELECT id, properties, properties->>'run_name' AS run
+        FROM (${selected}) v
+        WHERE properties->>'$exists'='true' AND properties->>'kind'=$1
+      ), run_times AS (
+        SELECT run, max((properties->>'updated_at')::timestamptz) AS at FROM usage GROUP BY run
+      ), recent AS (
+        SELECT run, at FROM run_times ORDER BY at DESC, run COLLATE "C" DESC LIMIT $2
+      ), amounts AS (
+        SELECT amount.currency, sum(amount.amount)::text AS amount
+        FROM usage CROSS JOIN LATERAL jsonb_to_recordset(properties->'cost') AS amount(currency text, amount numeric)
+        GROUP BY amount.currency
+      )
+      SELECT ${fields.map(field => `coalesce(sum((properties->>'${field}')::numeric),0)::text AS ${field}`).join(', ')},
+        count(DISTINCT run)::text AS runs,
+        min(id) FILTER (WHERE NOT properties ?& ARRAY['cost', 'run_name', 'updated_at', ${fields.map(field => `'${field}'`).join(', ')}])::text AS invalid,
+        (SELECT coalesce(jsonb_agg(recent ORDER BY at DESC, run COLLATE "C" DESC),'[]') FROM recent) AS recent,
+        (SELECT coalesce(jsonb_agg(amounts ORDER BY currency COLLATE "C"),'[]') FROM amounts) AS cost
+      FROM usage`, parameters));
+    const location = `kind ${kind} in ${owner.location}`;
+    if (summary!.invalid !== null) throw new Error(`${import.meta.path}:225: usage vertex ${summary!.invalid} has missing values for ${location}`);
+    const recent = summary!.recent;
+    const grouped = new Map<string, AgentUsageRecord[]>(recent.map(({ run }) => [run, []]));
+    for (const row of await readUsageIn(tx, owner.location, 'kind', [kind], { runs: recent.map(({ run }) => run) })) {
+      grouped.get(row.run)!.push(row);
     }
-    if (row.updatedAt! > held.at) held.at = row.updatedAt!;
-    held.rows.push(row);
-  }
-  const { inputTokens, outputTokens, cachedWriteTokens, cachedReadTokens, totalTokens, cost } = runUsageOf('', rows);
-  const latest = [...byRun].sort(([left, a], [right, b]) => byCodePoint(b.at, a.at) || byCodePoint(right, left));
-  return {
-    kind,
-    runs: latest.slice(0, KIND_USAGE_RUNS).map(([run, held]) => {
-      const lines = held.rows.sort((left, right) => byCodePoint(left.plugin, right.plugin)
-        || byCodePoint(left.field, right.field) || byCodePoint(left.model ?? '', right.model ?? '') || usageOrder(left, right));
-      const { inputTokens, outputTokens, cachedWriteTokens, cachedReadTokens, totalTokens, cost } = runUsageOf(run, lines);
-      return { run, at: held.at, inputTokens, outputTokens, cachedWriteTokens, cachedReadTokens, totalTokens, cost,
-        stopped: lines.find(line => line.stopped !== null)?.stopped ?? null, rows: lines };
-    }),
-    moreRuns: latest.length > KIND_USAGE_RUNS,
-    total: { inputTokens, outputTokens, cachedWriteTokens, cachedReadTokens, totalTokens, cost, runs: byRun.size },
-  };
+    const runs = numberOf(summary!.runs, location, 'runs');
+    return {
+      kind,
+      runs: recent.map(({ run, at }) => {
+        const lines = grouped.get(run)!.sort((left, right) => byCodePoint(left.plugin, right.plugin)
+          || byCodePoint(left.field, right.field) || byCodePoint(left.model ?? '', right.model ?? '') || usageOrder(left, right));
+        const { inputTokens, outputTokens, cachedWriteTokens, cachedReadTokens, totalTokens, cost } = runUsageOf(run, lines);
+        return { run, at: new Date(at).toISOString(), inputTokens, outputTokens, cachedWriteTokens, cachedReadTokens, totalTokens, cost,
+          stopped: lines.find(line => line.stopped !== null)?.stopped ?? null, rows: lines };
+      }),
+      moreRuns: runs > recent.length,
+      total: {
+        inputTokens: numberOf(summary!.input_tokens, location, 'input_tokens'),
+        outputTokens: numberOf(summary!.output_tokens, location, 'output_tokens'),
+        cachedWriteTokens: numberOf(summary!.cache_write_tokens, location, 'cache_write_tokens'),
+        cachedReadTokens: numberOf(summary!.cache_read_tokens, location, 'cache_read_tokens'),
+        totalTokens: numberOf(summary!.total_tokens, location, 'total_tokens'),
+        cost: summary!.cost.map(({ currency, amount }) => ({ currency, amount: numberOf(amount, location, `cost (${currency})`, false) })),
+        runs,
+      },
+    };
+  });
 }

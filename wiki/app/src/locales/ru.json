@@ -176,6 +176,8 @@
       "remainingUnknown": "Осталось: пока неизвестно",
       "remaining": "Осталось примерно {{seconds}} с",
       "tokensUnknown": "Токены: не сообщены",
+      "tokensEstimated": "оценка",
+      "tokensIncomplete": "часть ходов без данных",
       "tokens": "Токены: {{input}} вход · {{output}} выход · {{cacheWrite}} запись кэша · {{cacheRead}} чтение кэша · {{total}} всего",
       "records": "Записано фактов: {{count}}",
       "records_one": "Записано {{count}} факт",

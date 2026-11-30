@@ -413,6 +413,8 @@ export interface AgentExchangeOpenView {
 export interface AgentExchangeView {
   readonly run: string;
   readonly unit: string;
+  readonly generation?: number;
+  readonly attempt?: number;
   readonly agent: string;
   readonly model: string | null;
   readonly session: string | null;
@@ -506,7 +508,15 @@ export interface FillRunDetail {
    * because a vertex two producers asserted stands in both of their rows.
    */
   readonly entityTotals?: readonly FillRunEntityKindTotal[];
-  readonly agentUsage: { readonly inputTokens: number; readonly outputTokens: number; readonly cachedWriteTokens: number; readonly cachedReadTokens: number; readonly totalTokens: number } | null;
+  readonly agentUsage: {
+    readonly inputTokens: number;
+    readonly outputTokens: number;
+    readonly cachedWriteTokens: number;
+    readonly cachedReadTokens: number;
+    readonly totalTokens: number;
+    readonly accuracy: 'reported' | 'estimated' | 'unknown';
+    readonly incomplete: boolean;
+  } | null;
   /** Each agent unit's exchange: filled for a run the page named, and empty in a listing. */
   readonly agentExchanges?: readonly AgentExchangeView[];
   /** The run's trace as its run view states it: its wall time and the time each step took (madarch-64o5.88). */

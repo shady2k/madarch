@@ -283,7 +283,6 @@ export class AgentMeter {
       const delta = { currency, amount: incrementOf(amount, last) };
       this.#addCost(delta, turn.cost);
       this.#addCost(delta, this.#cost);
-      turn.reported = true;
       this.#checkBounds(turn);
       if (last !== amount) this.#schedule(turn);
     }
@@ -411,8 +410,23 @@ export class AgentMeter {
       }
       throw error;
     }
-    const stop = await this.#end(turn, result.usage, options.accounting);
-    return { result, stop };
+    const { usageAfterCancel, ...answer } = result;
+    if (usageAfterCancel !== undefined) {
+      // Give the adapter a bounded chance to report the completed turn before the
+      // bridge closes its connection and the attempt releases its lease.
+      let deadline: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const usage = await Promise.race([
+          usageAfterCancel,
+          new Promise<undefined>((resolve) => { deadline = setTimeout(() => resolve(undefined), 1_000); }),
+        ]);
+        if (usage !== undefined) answer.usage = usage;
+      } finally {
+        clearTimeout(deadline);
+      }
+    }
+    const stop = await this.#end(turn, answer.usage, options.accounting);
+    return { result: answer, stop };
   }
 
   /** Keep one unpublished snapshot per turn, and at most one graph publication in flight per unit. */
@@ -427,7 +441,7 @@ export class AgentMeter {
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
       void this.#publishPending().then(() => this.#schedulePublication());
-    }, 250);
+    }, 1_000);
   }
 
   async #publishPending(): Promise<void> {

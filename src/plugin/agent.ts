@@ -88,7 +88,7 @@ export interface PluginAgentOptions {
    * Where the unit's whole ACP exchange is kept (madarch-64o5.88): the fill run it belongs to and the store's `traces`
    * folder. Left out, the unit runs as before and madarch keeps no exchange of its own.
    */
-  readonly exchange?: { readonly run: string; readonly traces: string };
+  readonly exchange?: { readonly run: string; readonly traces: string; readonly generation?: number; readonly attempt?: number };
 }
 
 type AgentPart = NonNullable<PluginManifest['agent']>;
@@ -110,6 +110,7 @@ function under(path: string, roots: readonly string[]): boolean {
 /** One bridge is retained for the plugin session and owns every agent connection it starts. */
 export class PluginAgentBridge {
   private readonly connections = new Set<PluginAgentConnection>();
+  private readonly metering = new Set<Promise<unknown>>();
   private paused = false;
   private readonly turns = new Set<AbortController>();
   private readonly activeUnits = new Set<string>();
@@ -142,6 +143,7 @@ export class PluginAgentBridge {
       const exchange = this.options.exchange === undefined ? undefined : new AgentExchangeRecorder({
         folder: agentExchangeFolder(this.options.exchange.traces, this.options.exchange.run),
         run: this.options.exchange.run, unit: unitId, agent: this.options.adapter.id,
+        generation: this.options.exchange.generation, attempt: this.options.exchange.attempt,
       });
       // The agent asks its MCP server for graph context, rather than receiving a second file inventory.
       const prompt = `${this.part.prompt}\nTask: ${JSON.stringify(englishOnly(task ?? null))}`;
@@ -218,7 +220,9 @@ export class PluginAgentBridge {
         if (over !== undefined) throw new UnitBoundStop('tokens', over.message);
         const notice = meter?.wrapNotice();
         const asked = notice === undefined ? prompt : `${prompt}\n\n${notice}`;
-        const turn = meter === undefined ? undefined : await meter.runTurn(session, asked, { model, signal: controller.signal, ...(this.options.adapter.usageAccounting === undefined ? {} : { accounting: this.options.adapter.usageAccounting }) });
+        const pendingUsage = meter?.runTurn(session, asked, { model, signal: controller.signal, ...(this.options.adapter.usageAccounting === undefined ? {} : { accounting: this.options.adapter.usageAccounting }) });
+        if (pendingUsage !== undefined) this.metering.add(pendingUsage);
+        const turn = pendingUsage === undefined ? undefined : await pendingUsage.finally(() => this.metering.delete(pendingUsage));
         const answer = turn?.result ?? await session.prompt(asked, { signal: controller.signal });
         const stop = turn?.stop ?? meter?.stop();
         const usage = session.usage();
@@ -335,18 +339,19 @@ export class PluginAgentBridge {
         log.info('plugin agent result validated', { unitId, vertices: vertices.length, edges: edges.length, leftOut: dropped.length });
         return result;
       } catch (error) {
-        exchange?.failed(error);
+        if (controller.signal.aborted) exchange?.cancelled();
+        else exchange?.failed('The agent turn failed. See the run journal for the failure.');
         throw error;
       } finally {
         this.activeUnits.delete(unitId);
         this.turns.delete(controller);
+        exchange?.finish();
         if (connection !== undefined) { this.connections.delete(connection); await connection.close(); }
         if (workspace !== undefined) {
           const held = workspace;
           workspace = undefined;
           removeWorkspace(held);
         }
-        exchange?.finish();
       }
     });
   }
@@ -371,7 +376,9 @@ export class PluginAgentBridge {
 
   async close(): Promise<void> {
     this.closed = true;
+    for (const connection of this.connections) connection.thaw?.();
     for (const turn of this.turns) turn.abort();
+    await Promise.allSettled(this.metering);
     await Promise.all([...this.connections].map(async (connection) => await connection.close()));
     this.connections.clear();
   }

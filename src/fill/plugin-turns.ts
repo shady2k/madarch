@@ -14,7 +14,6 @@ import { declareProducerScope } from '../graph/applicability.js';
 import { fillProductProfile } from '../graph/product-profile.js';
 import { storedApplicability, assertApplicability, assertProducedApplicability, cascadeApplicability } from '../graph/applicability.js';
 import { readAgentUsageRows } from '../adapters/agent-usage.js';
-import { publishAgentUsage } from '../graph/agent-usage.js';
 import { AgentMeter, type AgentRunBudget, type AgentUsageStop } from './agent-meter.js';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -123,6 +122,7 @@ export interface PluginTurnWiring {
     /** The counter the whole fill run is held to, when the catalogue's cap declares one. */
     readonly budget?: AgentRunBudget;
     readonly operationAttempt?: { readonly generation: number; readonly attempt: number };
+    readonly write?: StageContext['writeAgentUsage'];
   };
 }
 
@@ -450,25 +450,17 @@ export function trackedPluginAnswerer(graph: { query(text: string): Promise<read
 async function pluginUnitMeter(wiring: PluginTurnWiring, unit: PluginTurnUnit): Promise<AgentMeter | undefined> {
   const usage = wiring.agentUsage;
   if (usage === undefined || wiring.agent === undefined || unit.plugin.contract?.agent === undefined) return undefined;
-  const execute = wiring.executeOperation;
   const attempt = usage.operationAttempt;
-  if (execute === undefined || attempt === undefined) {
+  if (usage.write === undefined || attempt === undefined) {
     throw new Error(`${wiring.manifest.file}:1: usage publication authority unavailable for ${usage.run}/${unit.id} (${import.meta.path}:454)`);
   }
   const adopted = await readAgentUsageRows(wiring.owner, usage.run, unit.id);
-  let revision = 0;
   return new AgentMeter({
     run: usage.run, unit: unit.id, plugin: unit.plugin.id, pluginVersion: unit.lock.version, kind: unit.kind.name,
     ...attempt, adopted,
     ...(unit.plugin.bounds === undefined ? {} : { bounds: unit.plugin.bounds }),
     ...(usage.budget === undefined ? {} : { budget: usage.budget }),
-    save: async records => {
-      const key = `agent-usage:${attempt.generation}:${attempt.attempt}:${++revision}`;
-      await execute(unit.id, key, records, async (tx, context) => {
-        await publishAgentUsage(tx, context.contract, context.binding,
-          records.map(record => ({ record, runUid: context.runUid, unitUid: context.unitUid })));
-      });
-    },
+    save: usage.write,
   });
 }
 
@@ -715,8 +707,11 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     asserted += checked.unit.vertices.length + checked.unit.edges.length;
     retired += checked.unit.removals.length;
   };
+  const attempt = wiring.agentUsage?.operationAttempt;
+  const exchange = wiring.traces === undefined || runId === undefined || attempt === undefined
+    ? wiring.agent?.exchange : { run: runId, traces: wiring.traces, ...attempt };
   const host = new PluginHost({
-    ...(wiring.agent === undefined ? {} : { agent: { ...wiring.agent, outputs, evidenceContracts: wiring.contract.vertex, ...(agentGraph === undefined ? {} : { mcpServers: [agentGraph.server] }), ...(meter === undefined ? {} : { meter }), onSession: (report: PluginAgentReport) => { agentReport = report; wiring.agent?.onSession?.(report); } } }),
+    ...(wiring.agent === undefined ? {} : { agent: { ...wiring.agent, ...(exchange === undefined ? {} : { exchange }), outputs, evidenceContracts: wiring.contract.vertex, ...(agentGraph === undefined ? {} : { mcpServers: [agentGraph.server] }), ...(meter === undefined ? {} : { meter }), onSession: (report: PluginAgentReport) => { agentReport = report; wiring.agent?.onSession?.(report); } } }),
     pluginFolder,
     closure,
     // A read this turn's plugin makes through the core plugin (git) restores that plugin's packages here too
@@ -1037,6 +1032,7 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
         ...(wiring.agentUsage === undefined ? {} : { agentUsage: {
           ...wiring.agentUsage, run: context.runId ?? wiring.agentUsage.run,
           ...(context.operationAttempt === undefined ? {} : { operationAttempt: context.operationAttempt }),
+          ...(context.writeAgentUsage === undefined ? {} : { write: context.writeAgentUsage }),
         } }),
         sourceUid: context.operationSourceUid,
         executeOperation: context.executeOperation === undefined ? undefined : (_unit, key, request, apply, preconditions) => context.executeOperation!(key, request, apply, preconditions),
