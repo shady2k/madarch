@@ -623,14 +623,12 @@ const searchString = (params: Record<string, string | undefined>): string => {
   return search.size === 0 ? '' : `?${search.toString()}`;
 };
 
-/**
- * The kinds a run's plan is asked for: the press the run was made with (`selected`), never the resolved order the engine
- * keeps with it. The order adds the internal prerequisites a run needs (`system.product`), which the product's manifest
- * declares nowhere, so a plan asked for the order is refused — and the page is left without the plan's words
- * (madarch-blko). A run that recorded no press falls back to its order.
- */
-export const planKindsOf = (run: Pick<FillRunDetail, 'selected' | 'order'> | null | undefined): readonly string[] =>
-  run === null || run === undefined ? [] : run.selected !== null && run.selected.length > 0 ? run.selected : run.order ?? [];
+/** The original request, or the public kinds in the dependency order of an older run without it. */
+export function planKindsOf(run: Pick<FillRunDetail, 'selected' | 'order'> | null | undefined): readonly string[] {
+  const selected = run?.selected;
+  if (selected != null && selected.length > 0) return selected;
+  return run?.order?.filter((kind) => !kind.startsWith('system.')) ?? [];
+}
 
 /** The plan of one press of these kinds (`POST /api/fill-plan`): producers, agent fields and abnormal errors. */
 export function readFillPlan(base: string, selected: readonly string[], signal?: AbortSignal, pluginsOnly = false): Promise<FillPlanAnswer> {

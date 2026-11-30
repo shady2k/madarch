@@ -204,6 +204,16 @@ describe.skipIf(sandboxProblem !== undefined)('the fill page request', () => {
       expect(savedDetail.body.run).toMatchObject({ runId: 'newer-without-trace', state: 'created', selected: null, order: ['doc.term'], vertex: 'named-term', summary: newest.body.run });
       const named = await call('/api/run?run=older-without-trace');
       expect(named.body.run.runId).toBe('older-without-trace');
+      const cliTargets = { kinds: ['system.product', 'code.repository', 'code.blob'], requested: ['code.blob'] };
+      await writeOrchestration(newerOwner, tx => recordRunConfigurationIn(tx, { runId: 'older-without-trace', digest: 'cli-fixture', at: Date.now(), snapshot: { repository: folder, defaultBranch: 'main', commit: 'fixture', registryHash: 'fixture', targets: cliTargets } }));
+      const cliRun = await call('/api/fill-runs?run=older-without-trace');
+      expect(cliRun.status).toBe(200);
+      const plan = await call('/api/fill-plan', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ selected: cliRun.body.run.selected ?? cliRun.body.run.order }),
+      });
+      expect(plan.status, JSON.stringify(plan.body)).toBe(200);
+      expect(cliRun.body.run).toMatchObject({ selected: cliTargets.requested, order: cliTargets.kinds });
       const reopened = new (await import('../src/knowledge/product.js')).KnowledgeProduct({ productFolder: folder, storeRoot: join(home, '.madarch', 'knowledge') });
       try {
         expect(await reopened.runView()).toMatchObject({ runId: 'newer-without-trace', state: 'created', selection: newest.body.run.selection });

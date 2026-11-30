@@ -100,6 +100,8 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
   const phase = runPhaseOf(run.state);
   const finished = isFinalRunPhase(phase);
   const selected = run.context.selection;
+  // CLI fills record the original request in the configuration snapshot rather than in the run's selection rows.
+  const targets = options.summary?.selection;
   const statePriority: readonly (UnitState | 'superseded')[] = ['running', 'waiting_children', 'ready', 'planned', 'retry_wait', 'failed', 'blocked', 'cancelled', 'stale', 'superseded', 'skipped'];
   const groups = (selected?.groups ?? []).map((group) => {
     const ids = new Set(plans.filter((plan) => plan.stageUnitId === group.stageUnitId).map((plan) => `${plan.unitId}@${plan.generation}`));
@@ -138,9 +140,9 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
     ...(pause.reason === null ? {} : { pauseReason: pause.reason }),
     finishedAt: finished ? new Date(run.updatedAt).toISOString() : null,
     elapsedMs, remainingMs,
-    selected: selected?.selected ?? null,
-    order: selected === undefined ? options.summary?.selection?.kinds ?? null : selected.order,
-    vertex: selected === undefined ? options.summary?.selection?.vertex ?? null : selected.vertex ?? null,
+    selected: selected?.selected ?? targets?.requested ?? null,
+    order: selected === undefined ? targets?.kinds ?? null : selected.order,
+    vertex: selected === undefined ? targets?.vertex ?? null : selected.vertex ?? null,
     groups,
     ...(options.summary === undefined ? {} : { summary: options.summary }),
     units: units.map((unit) => ({ unitId: unit.unitId, stage: unit.stageId, scope: unit.scopeKey, status: unit.state, phase: unitPhaseOf(unit.state), final: isFinalUnitPhase(unitPhaseOf(unit.state)), ...(unit.context.skippedBecause === undefined || unit.context.skippedBecause === null ? {} : { skippedBecause: unit.context.skippedBecause }), ...(blockCause(unit) === undefined ? {} : { blockedBecause: blockCause(unit)! }), generation: unit.generation, attempts: unit.context.attempt })),
