@@ -658,7 +658,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   // needs of the same graph the fill writes, and the task names only the kind it fills.
   // A file's text reaches the agent through the same pinned blobs the page reads (decision 0037, ALX-2178 section 1):
   // the repositories this run pinned, never a working copy, and never the product's own checkout (ALX-1937).
-  const agentReads = wiring.agent === undefined || unit.plugin.contract?.agent === undefined ? undefined : agentSourceReads(codePins, currentPins.find((pin) => pin.form === 'product')?.id ?? '', wiring.manifest);
+  const agentReads = wiring.agent === undefined || unit.plugin.contract?.agent === undefined ? undefined : agentSourceReads(codePins, wiring.manifest);
   const agentGraph = wiring.agent === undefined || unit.plugin.contract?.agent === undefined ? undefined : startAgentGraphMcp({ owner: wiring.owner, manifest: wiring.manifest, contract: wiring.contract, folder: wiring.productFolder, ...(agentReads === undefined ? {} : { reads: agentReads }) }, { notice: () => meter?.wrapNotice() });
   // How long this plugin's agent unit may run: the product's own minutes, or the host's thirty (owner's decision,
   // 2026-11-15 — the run's token cap is the other bound, and the host's minute-a-unit would stop every agent).

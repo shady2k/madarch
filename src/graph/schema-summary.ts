@@ -5,11 +5,12 @@
  * handed it read 181,034 tokens of SDL before it could discover how to read a file, and the transport cut the answer
  * before the discovery it needed.
  *
- * The summary is read from the SDL the executor builds, never from a second derivation: `Query`'s fields are the entry
- * points, a kind's type is its entity type, and every field's type is the SDL's own. A detail page answers whole items
- * until the window is spent and names the cursor that continues it: nothing is silently cut.
+ * The summary is read from the schema the SDL builds, never from a second derivation: `Query`'s fields are the entry
+ * points, a kind's type is its entity type, and every field's type is the schema's own `GraphQLType`, so an agent reads
+ * `String!` or `KindCodeFileConnection!` rather than the parse tree the SDL was read from. A detail page answers whole
+ * items until the window is spent and names the cursor that continues it: nothing is silently cut.
  */
-import { buildSchema, parse, validate, type GraphQLSchema, Kind, type InputValueDefinitionNode } from 'graphql';
+import { buildSchema, isInterfaceType, isObjectType, parse, validate, type GraphQLSchema } from 'graphql';
 import { byCodePoint } from '../model/order.js';
 import { MANIFEST_KIND, entityTypeNameOf, typeNameOf } from '../graphql/names.js';
 import type { GraphContract } from './contract.js';
@@ -38,28 +39,32 @@ interface CursorState {
   readonly at: number;
 }
 
-/** The SDL parsed once per revision: the fields and roots of one schema do not change while it is served. */
+/** The SDL built once per revision: the fields and roots of one schema do not change while it is served. */
 const parsed = new Map<string, { readonly schema: GraphQLSchema; readonly query: readonly SummaryItem[]; readonly types: ReadonlyMap<string, readonly SummaryItem[]> }>();
 
-/** The fields of one SDL's types and the entry points of its `Query`, read once and kept by the SDL's own text. */
+/** One field or argument as it is printed in the SDL: `GraphQLType.toString()` is the type the agent has to write. */
+interface NamedType {
+  readonly name: string;
+  readonly type: { toString(): string };
+}
+
+/** The fields of one schema's types and the entry points of its `Query`, built once and kept by the SDL's own text. */
 function schemaOf(sdl: string): { readonly schema: GraphQLSchema; readonly query: readonly SummaryItem[]; readonly types: ReadonlyMap<string, readonly SummaryItem[]> } {
   const held = parsed.get(sdl);
   if (held !== undefined) return held;
-  const document = parse(sdl);
-  const types = new Map<string, SummaryItem[]>();
-  let query: SummaryItem[] = [];
-  const fieldOf = (field: import('graphql').FieldDefinitionNode): SummaryItem => ({
-    name: field.name.value,
-    type: String(field.type),
-    ...(field.arguments === undefined || field.arguments.length === 0 ? {} : { args: field.arguments.map((argument: InputValueDefinitionNode) => ({ name: argument.name.value, type: String(argument.type) })) }),
+  const schema = buildSchema(sdl);
+  const fieldOf = (field: NamedType & { readonly args: readonly NamedType[] }): SummaryItem => ({
+    name: field.name,
+    type: field.type.toString(),
+    ...(field.args.length === 0 ? {} : { args: field.args.map((argument) => ({ name: argument.name, type: argument.type.toString() })) }),
   });
-  for (const definition of document.definitions) {
-    if (definition.kind !== Kind.OBJECT_TYPE_DEFINITION && definition.kind !== Kind.INTERFACE_TYPE_DEFINITION) continue;
-    const fields = definition.fields === undefined ? [] : definition.fields.map((field) => fieldOf(field));
-    if (definition.name.value === 'Query' && definition.kind === Kind.OBJECT_TYPE_DEFINITION) query = fields;
-    else types.set(definition.name.value, fields);
+  const fieldsOf = (type: { getFields(): Readonly<Record<string, NamedType & { readonly args: readonly NamedType[] }>> }): SummaryItem[] => Object.values(type.getFields()).map((field) => fieldOf(field));
+  const types = new Map<string, SummaryItem[]>();
+  for (const named of Object.values(schema.getTypeMap())) {
+    if ((isObjectType(named) || isInterfaceType(named)) && named.name !== 'Query' && !named.name.startsWith('__')) types.set(named.name, fieldsOf(named));
   }
-  const read = { schema: buildSchema(sdl), query, types };
+  const queryType = schema.getQueryType();
+  const read = { schema, query: queryType === null || queryType === undefined ? [] : fieldsOf(queryType), types };
   parsed.set(sdl, read);
   while (parsed.size > 8) parsed.delete(parsed.keys().next().value!);
   return read;
@@ -115,9 +120,9 @@ function cursorAt(state: CursorState, at: number): string {
 
 /** The instruction an agent reads beside the index: what the parts are and how to ask for more. */
 const INSTRUCTIONS: readonly string[] = [
-  'The schema is the product catalogue the graph holds. Each kind names its GraphQL entity type; its list root is all<Type> with first, after, where, order and lang, and its aggregate is all<Type>Aggregate.',
+  'The schema is the product catalogue the graph holds. Each kind names its GraphQL entity type and the root that lists it ("list", for example allCodeFile); that root takes first, after, where, orderBy and lang, and "<list>Aggregate" counts the same rows.',
   'Call graph_schema with {"kinds": [...], "edges": [...]} for the fields, keys and edge ends of the kinds and edges you chose. A large answer names a "next" cursor: call again with the same kinds and edges and that cursor.',
-  'Read through graph_query: { all<Type>(first: 20) { totalCount nodes { id ...fields } } }, entityByKey(kind: ..., key: {...}), or one entity\'s edges both ways.',
+  'Read through graph_query: { <list>(first: 20) { totalCount edges { node { id kind ...fields } } } }, naming <list> by the kind\'s list root in this answer; or entityByKey(kind: ..., key: {...}); or one entity\'s edges both ways.',
   'A file\'s text is read through graph_text (one field, a line range) or Query.source (repository and path, answered by the pinned blob). The full SDL is served over HTTP only.',
 ];
 
@@ -131,8 +136,12 @@ function exampleOf(schema: GraphQLSchema, kinds: readonly { readonly name: strin
     const first = kinds[0]!;
     const held = schema.getType(first.type);
     if (held !== undefined && 'getFields' in held) {
-      const chosen = Object.values(held.getFields()).filter((field) => SCALAR_FIELD_TYPES.has(String(field.type))).slice(0, 4).map((field) => field.name);
-      candidates.push(`{ ${listRootOf(first.name)}(first: 2) { totalCount edges { node { id kind ${chosen.join(' ')} } } } }`);
+      // `id` and `kind` are on every entity and lead the example already: a field named again would repeat them.
+      const chosen = Object.values(held.getFields())
+        .filter((field) => field.name !== 'id' && field.name !== 'kind' && SCALAR_FIELD_TYPES.has(String(field.type)))
+        .slice(0, 4)
+        .map((field) => field.name);
+      candidates.push(`{ ${listRootOf(first.name)}(first: 2) { totalCount edges { node { ${['id', 'kind', ...chosen].join(' ')} } } } }`);
     }
   }
   candidates.push('{ home { id kind label } }');

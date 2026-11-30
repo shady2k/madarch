@@ -98,6 +98,10 @@ test('graph_schema answers a compact, paged index and paged details, never the f
     const example = schema['example'] as { query: string; variables: Record<string, unknown> };
     const run = await callAgentGraphTool(source, 'graph_query', { query: example.query, variables: example.variables });
     expect(run.isError).toBe(false);
+    // Its node selection names each field once: `id kind` lead it and are not written again after.
+    const selected = /node \{ ([^}]*) \}/u.exec(example.query)?.[1]?.split(/\s+/u) ?? [];
+    expect(selected.length).toBeGreaterThan(1);
+    expect(new Set(selected).size).toBe(selected.length);
 
     // The whole index, page after page: the same kinds, no repeat and nothing lost between pages.
     const indexItems = await all({});
@@ -107,6 +111,40 @@ test('graph_schema answers a compact, paged index and paged details, never the f
     expect(kindNames).toContain('code.repository');
     expect(indexItems.items.some((item) => item['t'] === 'root' && item['name'] === 'source')).toBe(true);
     expect(indexItems.items.some((item) => item['t'] === 'edge' && item['name'] === 'code.file-repository')).toBe(true);
+    // Every type is the served schema's own: a return type, an argument and its obligation, never a JS object.
+    const typeShaped = /^\[?[A-Z][A-Za-z0-9_]*!?\]?!?$/u;
+    for (const item of [...firstItems, ...indexItems.items]) {
+      if (typeof item['type'] === 'string') expect(item['type']).toMatch(typeShaped);
+      for (const argument of (item['args'] as { name: string; type: string }[] | undefined) ?? []) {
+        expect(argument.name.length).toBeGreaterThan(0);
+        expect(argument.type).toMatch(typeShaped);
+      }
+    }
+    const sourceRoot = indexItems.items.find((item) => item['t'] === 'root' && item['name'] === 'source');
+    expect(sourceRoot).toMatchObject({ type: 'SourceText', args: expect.arrayContaining([{ name: 'repository', type: 'String!' }, { name: 'blob', type: 'String' }]) });
+    expect(JSON.stringify([firstItems, indexItems.items])).not.toContain('[object Object]');
+
+    // The instruction leads to a query the schema accepts: the caller fills `<list>` and the fields it wants.
+    const instructions = schema['instructions'] as string[];
+    const line = instructions.find((one) => one.startsWith('Read through graph_query: '))!;
+    const braces = (text: string): string => {
+      let depth = 0;
+      for (const [index, character] of [...text].entries()) {
+        if (character === '{') depth += 1;
+        if (character === '}') depth -= 1;
+        if (depth === 0) return text.slice(0, index + 1);
+      }
+      return text;
+    };
+    const taught = braces(line.slice(line.indexOf('{ '))).replaceAll('<list>', 'allCodeFile').replace('...fields', 'path');
+    const followed = await callAgentGraphTool(source, 'graph_query', { query: taught });
+    expect(followed.isError).toBe(false);
+    expect(JSON.stringify(followed.answer)).toContain('totalCount');
+    // The names the schema does not take are not taught: a connection has `edges`, and order is `orderBy`.
+    const taughtText = instructions.join('\n');
+    expect(taughtText).toContain('orderBy');
+    expect(taughtText).not.toContain('nodes {');
+    expect(taughtText).not.toMatch(/where, order\b/u);
 
     // Details of one kind: its header, then its fields and its key edges, paged by a cursor.
     const details = await all({ kinds: ['code.file'] });
@@ -114,6 +152,12 @@ test('graph_schema answers a compact, paged index and paged details, never the f
     expect(fields).toContain('path');
     expect(fields).toContain('blob');
     expect(details.items.some((item) => item['t'] === 'kind' && item['name'] === 'code.file')).toBe(true);
+    // A field's type is the schema's own too: a kind's scalar field answers with its declared type, never a JS object.
+    for (const item of details.items) {
+      if (typeof item['type'] === 'string') expect(item['type']).toMatch(typeShaped);
+      expect(JSON.stringify(item)).not.toContain('[object Object]');
+    }
+    expect(details.items.find((item) => item['t'] === 'field' && item['name'] === 'path' && item['kind'] === 'code.file')).toMatchObject({ type: 'String' });
 
     // A cursor belongs to the request that named it: another request is refused rather than answered wrongly.
     const onePage = await callAgentGraphTool(source, 'graph_schema', { kinds: ['code.file'], limit: 1 });

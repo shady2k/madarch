@@ -4,12 +4,16 @@
  * this reader answers the bytes at that blob, or nothing when the pinned commit no longer holds it, so a moved revision
  * reads as no answer rather than as a file the commit never held.
  *
+ * A blob that is no UTF-8 text is answered as binary — no text, the size git holds, the blob's own id — by the same rule
+ * the page's blob reader holds, so a fill's agent never receives a replacement-character copy of an image.
+ *
  * The product's own checkout is not one of the agent's sources (ALX-1937): its documents are graph content and are read
  * through `graph_text`, and its source code is not handed to a fill at all.
  */
-import { sourceTextOf, visibleSourcePath, type SourceRange } from '../knowledge/product-pinned-source.js';
+import { sourceRange, sourceTextOf, visibleSourcePath, type SourceRange } from '../knowledge/product-pinned-source.js';
 import { byCodePoint } from '../model/order.js';
-import { createGitSnapshotSource, type RepositoryPin } from './repository-snapshot.js';
+import { CODE_REPOSITORY_FORM } from '../fill/facts.js';
+import { createGitSnapshotSource, type RepositoryPin, type SnapshotReader } from './repository-snapshot.js';
 import { fileTextExclusions } from '../knowledge/file-text-kind.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 
@@ -21,39 +25,64 @@ export interface AgentSourceReads {
   readonly readPinnedText: (repository: string, path: string, exclude: readonly string[], range: SourceRange) => Promise<Record<string, unknown> | undefined>;
 }
 
+/** A blob that is no UTF-8 text: no text, the bytes as git holds them, and the range the contract answers with. */
+function binaryOf(bytes: number, blob: string, range: SourceRange): Record<string, unknown> {
+  const { moved, ...rest } = sourceRange(blob, range);
+  return { ...rest, text: '', lines: 0, bytes, binary: true, complete: true, next: null, blob, ...(moved ? { moved: true } : {}) };
+}
+
 /**
- * The reads of one fill's agent: the repositories a code reader may see, at their pinned commits. `own` is the product's
- * own repository id, whose checkout is excluded from the agent's sources before this reader is made (ALX-1937); every
- * pin handed here is a repository the agent may read.
+ * One blob's answer: the asked range of its text, or — when its bytes are no UTF-8 text — the fact that it is binary.
+ * `blob` is the entry's own id; `range.blob` stays the caller's, because the difference between the two is what tells a
+ * caller its range moved.
  */
-export function agentSourceReads(pins: readonly RepositoryPin[], own: string, manifest: KindsManifest): AgentSourceReads {
-  const linked = pins;
+async function answerOf(reader: SnapshotReader, path: string, blob: string, range: SourceRange): Promise<Record<string, unknown>> {
+  const raw = await reader.read(path);
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(raw);
+  } catch {
+    return binaryOf(raw.byteLength, blob, range);
+  }
+  if (text.includes('\u0000')) return binaryOf(raw.byteLength, blob, range);
+  return sourceTextOf(text, range);
+}
+
+/**
+ * The reads of one fill's agent: the repositories a code reader may see, at their pinned commits. The product's own
+ * repository is not among them (ALX-1937): `own` is the empty name, and every pin handed here is a linked repository.
+ */
+export function agentSourceReads(pins: readonly RepositoryPin[], manifest: KindsManifest): AgentSourceReads {
+  const linked = pins.filter((pin) => pin.form === CODE_REPOSITORY_FORM);
   const byId = new Map(linked.map((pin) => [pin.id, pin]));
   const snapshots = createGitSnapshotSource(() => linked);
   const excluded = fileTextExclusions(manifest);
   const readOf = async (repository: string, path: string, blob: string, range: SourceRange): Promise<Record<string, unknown> | undefined> => {
-    const pin = byId.get(repository);
-    if (pin === undefined) return undefined;
+    if (byId.get(repository) === undefined) return undefined;
     if (!visibleSourcePath(path, excluded)) return undefined;
     const reader = await snapshots.open(repository);
     const entry = reader.entry(path);
     if (entry === undefined || entry.form !== 'blob') return undefined;
     if (entry.id !== blob) return undefined;
-    const text = await reader.readText(path);
-    return sourceTextOf(text, { ...range, blob });
+    return await answerOf(reader, path, entry.id, range);
   };
   return {
-    identity: { own, linked: linked.map((pin) => pin.id).sort(byCodePoint) },
-    readText: async (ask) => await readOf(ask.repository, ask.path, ask.blob, { blob: ask.blob, from: ask.from, ...(ask.to === undefined ? {} : { to: ask.to }), ...(ask.fromColumn === undefined ? {} : { fromColumn: ask.fromColumn }) }),
+    identity: { own: '', linked: linked.map((pin) => pin.id).sort(byCodePoint) },
+    readText: async (ask) => await readOf(ask.repository, ask.path, ask.blob, {
+      blob: ask.blob,
+      ...(ask.moved ? { moved: true } : {}),
+      from: ask.from,
+      ...(ask.to === undefined ? {} : { to: ask.to }),
+      ...(ask.fromColumn === undefined ? {} : { fromColumn: ask.fromColumn }),
+    }),
     readPinnedText: async (repository, path, exclude, range) => {
-      const pin = byId.get(repository);
-      if (pin === undefined) return undefined;
-      if (!visibleSourcePath(path, exclude)) return undefined;
+      if (byId.get(repository) === undefined) return undefined;
+      if (!visibleSourcePath(path, [...exclude, ...excluded])) return undefined;
       const reader = await snapshots.open(repository);
       const entry = reader.entry(path);
       if (entry === undefined || entry.form !== 'blob') return undefined;
-      const text = await reader.readText(path);
-      return sourceTextOf(text, { ...range, blob: entry.id });
+      // The caller's own blob stays in the range: the answer says `moved` when the tree no longer holds it.
+      return await answerOf(reader, path, entry.id, range);
     },
   };
 }

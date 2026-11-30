@@ -7,6 +7,7 @@
     "test/agent-fill-e2e.test.ts": 35760,
     "test/agent-fill-graph-mcp.test.ts": 163304,
     "test/agent-graph-reads.test.ts": 10940,
+    "test/agent-source.test.ts": 10564,
     "test/agent-meter.test.ts": 14800,
     "test/agent-unit-bound.test.ts": 2743,
     "test/agent-usage-page.test.ts": 59100,
