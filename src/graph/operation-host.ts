@@ -1,4 +1,5 @@
 /** Immediate checked writes and graph receipts, decision 0039 item 24. */
+import { AGENT_USAGE, AGENT_USAGE_RUN, AGENT_USAGE_UNIT } from './system-contract.js';
 import { assertOutcomeApplicability } from './applicability.js';
 import {withFillStateIn,readRunGraphUidIn,readUnitGraphUidIn,readUnitGenerationIn,edgeRowsIn,type GraphWriteContext} from './fill-state.js';
 import {readConfirmedDeferredIn} from './fill-orchestration.js';
@@ -61,7 +62,7 @@ export interface OperationHostOptions {
   readonly contract:GraphContract; readonly capability:WriteCapability;
   readonly runUid:string; readonly unitUid:string; readonly context?:number;
 }
-export interface OperationWriteContext extends GraphWriteContext { readonly binding:WriteCapability;
+export interface OperationWriteContext extends GraphWriteContext { readonly binding:WriteCapability; readonly runUid:string;
   /**
    * One group's terms, checked under this operation's own lock and before it writes a fact (ALX-2107). The immediate
    * variant's terms are checked before the callback runs; the final variant asks per group, so a group decided from a
@@ -76,7 +77,7 @@ export interface OperationHost {
 
 const systemPermissions = [
   ...['system.run','system.unit'].map(kind=>({kind,properties:Object.keys({committed_operations:true,last_progress:true,reason:true,outcome:true,produced_kind:true,producer:true,produced:true,producer_version:true,end_state:true,problems:true,confirmed_deferred:true,plan_scope:true,$exists:true}),assert:true,retractOwn:true})),
-  ...['system.operation','system.operation-unit','system.operation-author','system.kind-applicability','system.applicability-kind','system.applicability-product'].map(kind=>({kind,properties:['*'],assert:true,retractOwn:true})),
+  ...['system.operation','system.operation-unit','system.operation-author','system.kind-applicability','system.applicability-kind','system.applicability-product',AGENT_USAGE,AGENT_USAGE_RUN,AGENT_USAGE_UNIT].map(kind=>({kind,properties:['*'],assert:true,retractOwn:true})),
 ];
 function trusted(binding:WriteCapability,operationUid:string,unitUid:string):WriteCapability {
   return {...binding,operationUid,unitUid,permissions:[...binding.permissions,...systemPermissions]};
@@ -279,7 +280,7 @@ async function operationPreflight(tx:OuterTransaction,options:OperationHostOptio
  * the facts that follow a check write under this operation's bookkeeping grant exactly as they did before it.
  */
 function writeContext(tx:OuterTransaction,options:OperationHostOptions,operationUid:string,context:number):OperationWriteContext {
-  return {contract:options.contract,operationUid,unitUid:options.unitUid,binding:trusted(options.capability,operationUid,options.unitUid),
+  return {contract:options.contract,operationUid,runUid:options.runUid,unitUid:options.unitUid,binding:trusted(options.capability,operationUid,options.unitUid),
     checkPreconditions:async(preconditions)=>{
       await checkPreconditions(tx,options,preconditions,context);
       bindWriteCapability(tx,trusted(options.capability,operationUid,options.unitUid));

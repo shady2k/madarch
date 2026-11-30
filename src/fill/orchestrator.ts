@@ -2053,6 +2053,7 @@ async function attemptUnitPhases(
         // host reads the group's body and the producer's capability from the receipt under its lock.
         ...(orchestrator.operations.replayDeferredOperation === undefined ? {} : {replayDeferredOperation:(ref:DeferredOperationRef)=>orchestrator.operations.replayDeferredOperation!({unit,plan,job:request.job,queue:orchestrator.queue},ref)}),
         ...(orchestrator.operations.openDeferred === undefined ? {} : {openDeferred:async()=>await orchestrator.operations.openDeferred!({unit,plan,job:request.job,queue:orchestrator.queue})}),
+        operationAttempt: { generation: unit.generation, attempt: started.record.context.attempt },
         completeOutcome:outcome=>{producerOutcome=outcome;},
         runId: unit.runId,
         unit: { id: plan.stageUnitId, scope: plan.scope },

@@ -6,9 +6,11 @@ import { EMPTY_CONTRACT } from '../graph/contract.js';
 import { withAssertionContract } from '../graph/system-contract.js';
 import { validateValueContracts } from '../graph/value-validation.js';
 import { prepareGraphSchema } from './schemas/graph.js';
-import { agentUsageSchema } from './schemas/agent-usage.js';
 import { historySchema } from './schemas/history.js';
 import { prepareQueueSchema } from './schemas/queue.js';
+import { withManifestContract } from '../graph/manifest-contract.js';
+import { readPublishedManifest } from '../graph/manifest-publication.js';
+import { publicationContractOf } from '../graph/publication-contract.js';
 import { readKindAssertions } from '../graph/records.js';
 import { acquireGraphWriteLock } from '../graph/write.js';
 import { authoredHistoryIn } from './authored-import.js';
@@ -19,7 +21,6 @@ export interface StoreSchema {
   readonly name: string;
   prepare(owner: DatabaseOwner): Promise<void>;
 }
-const MODULE_SCHEMAS: readonly StoreSchema[] = [agentUsageSchema];
 export interface PrepareStoreOptions {
   readonly contract?: GraphContract;
   readonly reset?: boolean;
@@ -53,11 +54,20 @@ export async function prepareStore(owner: DatabaseOwner, options: PrepareStoreOp
   });
   await historySchema.prepare(owner);
   if (options.historyOnly === true) return { reset: false };
-  const held = await owner.transaction('snapshot', async (tx) => await withSpan('db.prepare-store.prepareStore', { 'db.system': 'postgres' }, async () => await tx.query("SELECT 1 FROM madarch_meta.schema_stamp WHERE name = 'one-graph'")));
-  const graph = options.contract !== undefined || held.rows.length === 0
-    ? await prepareGraphSchema(owner, options.contract ?? EMPTY_CONTRACT)
+  const graphState = await owner.transaction('snapshot', async (tx): Promise<{ installed: boolean; legacy: boolean; contract?: GraphContract }> => {
+    const { installed, legacy } = (await withSpan('db.prepare-store.prepareStore', { 'db.system': 'postgres' }, async () => await tx.query<{
+      installed: boolean; legacy: boolean;
+    }>(`SELECT EXISTS(SELECT 1 FROM madarch_meta.schema_stamp WHERE name = 'one-graph') AS installed,
+        to_regclass('public.agent_usage') IS NOT NULL
+        OR EXISTS(SELECT 1 FROM madarch_meta.schema_stamp WHERE name = 'agent-usage') AS legacy`))).rows[0]!;
+    if (options.contract !== undefined || !installed || !legacy) return { installed, legacy };
+    const manifest = await readPublishedManifest(tx, { contract: withAssertionContract(withManifestContract(EMPTY_CONTRACT)), currentValues: true });
+    return { installed, legacy, ...(manifest === undefined ? {} : { contract: publicationContractOf(manifest) }) };
+  });
+  const graph = options.contract !== undefined || !graphState.installed || graphState.legacy
+    ? await prepareGraphSchema(owner, options.contract ?? graphState.contract ?? EMPTY_CONTRACT)
     : { reset: false };
-  for (const schema of [...MODULE_SCHEMAS, ...(options.modules ?? [])]) await schema.prepare(owner);
+  for (const schema of options.modules ?? []) await schema.prepare(owner);
   await prepareQueueSchema(owner, options.queue);
   return graph;
 }

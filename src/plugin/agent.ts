@@ -211,7 +211,6 @@ export class PluginAgentBridge {
         const model = session.modelState();
         exchange?.setSession(session.sessionId, model.effective);
         const meter = this.options.meter;
-        meter?.beginSession();
         // No prompt is asked under a spent bound: the unit ends with its reason before the model spends anything
         // (owner's decision, 2026-11-15). Once four fifths are spent the agent is told to finish with what it has, in
         // the words of its prompt and in every tool answer it reads.
@@ -219,7 +218,7 @@ export class PluginAgentBridge {
         if (over !== undefined) throw new UnitBoundStop('tokens', over.message);
         const notice = meter?.wrapNotice();
         const asked = notice === undefined ? prompt : `${prompt}\n\n${notice}`;
-        const turn = meter === undefined ? undefined : await meter.runTurn(session, asked, { model: model.effective, signal: controller.signal });
+        const turn = meter === undefined ? undefined : await meter.runTurn(session, asked, { model, signal: controller.signal, ...(this.options.adapter.usageAccounting === undefined ? {} : { accounting: this.options.adapter.usageAccounting }) });
         const answer = turn?.result ?? await session.prompt(asked, { signal: controller.signal });
         const stop = turn?.stop ?? meter?.stop();
         const usage = session.usage();

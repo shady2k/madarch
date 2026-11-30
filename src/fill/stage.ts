@@ -236,6 +236,7 @@ export interface StageContext {
   readonly completeOutcome?: (outcome:import('./producer-outcomes.js').ProducerOutcomeDraft)=>void;
   readonly operationSourceUid?: string;
   readonly operationUnitUid?: string;
+  readonly operationAttempt?: { readonly generation: number; readonly attempt: number };
   readonly executeOperation?: <Result>(key:string,request:unknown,apply:(tx:import('../history-types.js').OuterTransaction,context:import('../graph/operation-host.js').OperationWriteContext)=>Promise<Result>,preconditions?:readonly import('../graph/operation-host.js').OperationPrecondition[])=>Promise<Result>;
   /**
    * Replays one atomic group an earlier unit's receipt recorded `deferred`, where the

@@ -51,6 +51,8 @@ export interface AcpAgentSpec {
   /** The program to start: a name on PATH, or a full path. */
   command: string;
   args?: readonly string[];
+  /** Accounting of the adapter's optional prompt response usage. */
+  usageAccounting?: AcpUsageAccounting;
   /** Extra environment for the child, merged over this process's. */
   env?: Readonly<Record<string, string>>;
 }
@@ -101,6 +103,12 @@ export interface AcpModelState {
    * when the current options are unavailable. A caller's request never signs a spend, so it is never this value.
    */
   readonly effective: string | null;
+}
+
+export interface AcpUsageAccounting {
+  readonly tokens: 'delta' | 'cumulative';
+  /** Some adapters include cache buckets in inputTokens; the meter keeps mutually exclusive buckets. */
+  readonly cacheInInput?: 'read' | 'write' | 'both';
 }
 
 /** A usage report, as the agent gave it: the adapter's equivalent of the tokens a turn spent (see the meter). */

@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createWikiPart } from '../src/server/wiki-app.js';
@@ -22,6 +22,10 @@ import { pluginsFillingKind } from '../src/fill/plugin-turns.js';
 import { parsePluginManifest } from '../src/plugin/closure.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { createKnowledgePart } from '../src/server/knowledge.js';
+import { assertionValueTableName } from '../src/graph/contract.js';
+import { AGENT_USAGE } from '../src/graph/system-contract.js';
+import type { DatabaseOwner } from '../src/adapters/database-owner.js';
+import { writeUsageFixture } from './agent-usage-fixture.js';
 let owner: Awaited<ReturnType<typeof createTestDatabaseOwner>>;
 beforeAll(async () => { owner = await createTestDatabaseOwner(); });
 afterAll(async () => { await owner?.close(); });
@@ -245,6 +249,66 @@ test('a run\'s spend is stated from the store\'s rows, with the bound that ended
   }]);
   expect(report.stops).toEqual([{ kind: 'doc.term', field: 'definition', model: 'sonnet', bound: 'tokens', scope: 'plugin' }]);
   expect([report.inputTokens, report.outputTokens, report.totalTokens, report.turns]).toEqual([800, 200, 1_000, 2]);
+});
+
+test('the run history batches spend in one SQL statement and the named run reads it without a trace directory', async () => {
+  const store = mkdtempSync(join(tmpdir(), 'madarch-run-graph-usage-'));
+  const graph = await createTestDatabaseOwner();
+  try {
+    mkdirSync(join(store, 'graph'));
+    for (const [runId, at] of [['run-a', 1000], ['run-b', 2000], ['run-c', 3000]] as const) {
+      await createRun(graph, { runId, product: 'usage-fixture', at });
+    }
+    const spend = {
+      unit: 'glossary:doc.term', plugin: 'glossary', pluginVersion: '1.0.0', kind: 'doc.term', field: 'definition',
+      model: 'sonnet', inputTokens: 80, outputTokens: 20, cachedWriteTokens: 5, cachedReadTokens: 50, totalTokens: 155,
+      cost: null, turns: 1, reported: true, stopped: null, stoppedScope: null,
+    };
+    await writeUsageFixture(graph, [{ ...spend, run: 'run-a' }, { ...spend, run: 'run-b', totalTokens: 200 }]);
+    const lookup = assertionValueTableName(AGENT_USAGE, 'vertex', 'run_name');
+    let usageQueries = 0;
+    const counted = new Proxy(graph, {
+      get(target, property, receiver) {
+        if (property === 'transaction') return (mode: 'snapshot', work: Parameters<DatabaseOwner['transaction']>[1]) =>
+          target.transaction(mode, tx => work(new Proxy(tx, {
+            get(executor, key, executorReceiver) {
+              if (key === 'query') return (sql: string, parameters?: readonly unknown[]) => {
+                if (sql.includes(lookup)) usageQueries += 1;
+                return executor.query(sql, parameters);
+              };
+              return Reflect.get(executor, key, executorReceiver);
+            },
+          })));
+        const held = Reflect.get(target, property, receiver);
+        return typeof held === 'function' ? held.bind(target) : held;
+      },
+    });
+    const product = Object.create(KnowledgeProduct.prototype) as KnowledgeProduct;
+    Object.assign(product, {
+      options: { productFolder: store }, open: async () => counted, openStore: async () => counted,
+      product: () => ({ name: 'usage-fixture' }), storeFolder: () => store, storeRunOf: async () => null,
+    });
+    const part = createKnowledgePart({
+      json: (status, body) => Response.json(body, { status }),
+      refused: (status, error) => ({ response: Response.json({ error }, { status }) }),
+      errorLog: () => undefined,
+    }, product, () => []);
+    const list = (await part.fillRuns(new Request('http://wiki.test/api/fill-runs'))).response;
+    expect(list.status).toBe(200);
+    expect((await list.json()).runs.map((run: { runId: string; agentUsage: { totalTokens: number } }) =>
+      [run.runId, run.agentUsage.totalTokens])).toEqual([['run-c', 0], ['run-b', 200], ['run-a', 155]]);
+    expect(usageQueries).toBe(1);
+    usageQueries = 0;
+    expect(existsSync(join(store, 'traces'))).toBe(false);
+    const named = (await part.fillRuns(new Request('http://wiki.test/api/fill-runs?run=run-a'))).response;
+    expect(named.status).toBe(200);
+    expect((await named.json()).run.agentUsage).toMatchObject({ totalTokens: 155, turns: 1 });
+    expect(usageQueries).toBe(1);
+    expect(existsSync(join(store, 'traces'))).toBe(false);
+  } finally {
+    await graph.close();
+    rmSync(store, { recursive: true, force: true });
+  }
 });
 
 test('run selection discovers declared agent producers rather than catalogue capability', () => {

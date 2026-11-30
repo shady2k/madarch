@@ -61,6 +61,7 @@ type AcpAdapterInstall =
 export interface AcpAdapterCatalogueEntry {
   /** A stable id, as the wizard and reports name the agent. */
   id: string;
+  usageAccounting?: import('./acp.js').AcpUsageAccounting;
   /** The name a reader knows the agent by. */
   label: string;
   /** The fill's own agent kind this adapter runs; absent when the fill cannot drive it yet. */
@@ -104,6 +105,8 @@ export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
   },
   {
     id: 'codex',
+    // TokenCount.ts in codex-acp v2.2.2 publishes per-prompt, mutually exclusive cache buckets.
+    usageAccounting: { tokens: 'delta' },
     label: 'Codex',
     fillAgent: 'codex',
     launches: [{ binary: 'codex-acp', args: [] }, { binary: 'codex-acp.js', args: [] }],
@@ -125,6 +128,8 @@ export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
   },
   {
     id: 'omp',
+    // OMP's ACP bridge computes the turn's delta before sending its prompt response.
+    usageAccounting: { tokens: 'delta' },
     label: 'omp',
     fillAgent: 'omp',
     launches: [{ binary: 'omp', args: ['acp'] }],

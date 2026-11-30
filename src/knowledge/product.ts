@@ -2657,7 +2657,7 @@ export class KnowledgeProduct {
 
   /**
    * What the agent spent on one kind (madarch-stm0.4, decision 0035, item 22): every run's model, tokens in and out and
-   * cost, per plugin run and field, from the store's mechanism tables. The kind's page and its Markdown list state it.
+   * cost, per plugin run and field, from graph usage vertices. The kind's page and its Markdown list state it.
    */
   async kindUsage(kind: string): Promise<KindUsageView> {
     return await readKindUsage(await this.open(), kind);
@@ -2801,7 +2801,7 @@ export class KnowledgeProduct {
    * page, and the one live index this process holds beside a running fill stays that run's. A caller that has read the
    * run's record, or the store's named run, hands both in: the projection then reads no run's record a second time.
    */
-  private async runViewOf(runId?: string, current?: KnowledgeProduct['fillStateMemo'], options: { readonly traces?: boolean; readonly record?: RunRecord | null; readonly storeRun?: RunRecord | null; readonly usage?: import('../obs/trace-report.js').AgentUsageReport } = {}): Promise<FillRunView | null> {
+  private async runViewOf(runId?: string, current?: KnowledgeProduct['fillStateMemo'], options: { readonly traces?: boolean; readonly record?: RunRecord | null; readonly storeRun?: RunRecord | null; readonly usage?: import('../graph/agent-usage.js').AgentUsageReport } = {}): Promise<FillRunView | null> {
     if (!existsSync(storeDatabasePath(this.storeFolder()))) return null;
     const product = this.product();
     if ('message' in product) throw new WikiReadError(product.message);
@@ -2837,11 +2837,7 @@ export class KnowledgeProduct {
         step: step.step, wallMs: step.wallMs, peakRssBytes: step.peakRssBytes, startRssBytes: step.startRssBytes,
         slowest: step.slowest,
       })) ?? [],
-      // A listing's spend is the store's answer (madarch-stm0.15): the page of runs hands in what it read in one
-      // statement, so a history costs no trace file and no statement per run. The run's own page keeps its trace, which
-      // states a turn's live estimate before that turn has answered — the row is written when the turn ends. A run whose
-      // trace is gone answers its spend from the store, which is where the meter wrote it.
-      agentUsage: options.usage ?? run?.report.agentUsage ?? usageReportOf(await readRunObservedUsage(owner, record.runId)),
+      agentUsage: options.usage ?? usageReportOf(await readRunObservedUsage(owner, record.runId)),
     };
   }
 
@@ -2868,7 +2864,7 @@ export class KnowledgeProduct {
     // One run after another: a listing fires no burst of projections over a whole history at once, and each run's own
     // record — read once here — answers both projections.
     for (const run of listed) {
-      const summary = (await this.runViewOf(run!.runId, undefined, { traces: named, record: run, storeRun, ...(named ? {} : { usage: usageReportOf(usages.get(run!.runId) ?? noRunUsage(run!.runId)) }) }))!;
+      const summary = (await this.runViewOf(run!.runId, undefined, { traces: named, record: run, storeRun, usage: usageReportOf(usages.get(run!.runId) ?? noRunUsage(run!.runId)) }))!;
       const detail = (await readFillRunDetail(owner, run!.runId, { now: (this.options.now?.() ?? new Date()).getTime(), summary, detail: named, record: run, product: this.options.productFolder }))!;
       const exchanges = named ? readRunAgentExchanges(join(this.storeFolder(), 'traces'), run!.runId).units : [];
       runs.push({ ...detail, agentExchanges: exchanges });

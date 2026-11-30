@@ -3,7 +3,7 @@ import { type FillStateSnapshotDatabase, readRun, readRunUnitHistory, type RunRe
 import { readProgress, readRunEntityCounts, readRunPlans, readRunPublicationCount, readRunPublicationFacts, type RunEntityCounts } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
 import type { ProducerRunOutcome } from '../fill/producer-outcomes.js';
-import type { AgentUsageReport } from '../obs/trace-report.js';
+import type { AgentUsageReport } from '../graph/agent-usage.js';
 import type { RunObservedUsage } from '../adapters/agent-usage.js';
 import type { FillRunView } from './model.js';
 import { SKIPPED_UNIT_PHASE, type UnitState, isFinalRunPhase, isFinalUnitPhase, runPhaseOf, unitPhaseOf } from '../fill/fsm.js';
@@ -40,7 +40,7 @@ export function usageReportOf(usage: RunObservedUsage): AgentUsageReport {
     kind: row.kind, field: row.field, model: row.model ?? '', plugin: row.plugin,
     inputTokens: row.inputTokens, outputTokens: row.outputTokens,
     cachedWriteTokens: row.cachedWriteTokens, cachedReadTokens: row.cachedReadTokens, totalTokens: row.totalTokens,
-    cost: row.cost === null ? [] : [row.cost],
+    cost: row.costs ?? (row.cost === null ? [] : [row.cost]),
     turns: row.turns,
     stopped: row.stopped === null || row.stoppedScope === null ? null : { bound: row.stopped, scope: row.stoppedScope },
   }));

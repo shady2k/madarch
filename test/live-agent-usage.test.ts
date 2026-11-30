@@ -231,7 +231,13 @@ test('a first turn that streams and stays open states its estimate over the API 
     await waitForFile(readyFile(f, HELD), 180_000);
     const ready = readFileSync(readyFile(f, HELD), 'utf8');
     expect(ready).toContain(` ${HELD}`);
-    const { run } = await runAnswer(server, 'live-shop', 'fill-live-usage');
+    // The unit remains held until the test releases it. Wait for its first coalesced graph publication.
+    const deadline = Date.now() + 60_000;
+    let { run } = await runAnswer(server, 'live-shop', 'fill-live-usage');
+    while (!run.agentUsage.lines.some(line => line.kind === HELD) && Date.now() < deadline) {
+      await Bun.sleep(100);
+      ({ run } = await runAnswer(server, 'live-shop', 'fill-live-usage'));
+    }
     expect({ state: run.state, final: run.final }).toEqual({ state: 'running', final: false });
     // The unit the peer holds is the one the answer states as running: the readiness file names its process, and that
     // process is the one this unit's turn is in.
@@ -257,7 +263,7 @@ test('a turn that reports its usage states that reported spend over the API whil
   try {
     await waitForFile(readyFile(f, HELD), 180_000);
     // Waits until the answer states both: the unit that answered with its report, published, and the held unit's
-    // streamed estimate — the trace is flushed as it grows, so the answer lags the stream by one flush, never more.
+    // streamed estimate, after the meter's next coalesced publication.
     const start = Date.now();
     let answer = await runAnswer(server, 'live-shop', 'fill-live-usage');
     while (Date.now() - start < 180_000) {

@@ -184,8 +184,8 @@ test('one trace read gives the same report and steps as the public builders', ()
     ].map((one) => JSON.stringify(one)).join('\n'));
     const spans = readTraceSpans(file);
     const read = readTraceRunSummary({ store: root });
-    const { spanCount, wallMs, names, agentUsage } = traceReportOf(spans, file);
-    expect(read.report).toEqual({ spanCount, wallMs, names, agentUsage });
+    const { spanCount, wallMs, names } = traceReportOf(spans, file);
+    expect(read.report).toEqual({ spanCount, wallMs, names });
     expect(read.steps.map((step) => step.step)).toEqual(['tree', 'other']);
     expect(read.steps.find((step) => step.step === 'tree')?.slowest.find((name) => name.name === 'plan')?.selfMs).toBe(6);
   } finally {

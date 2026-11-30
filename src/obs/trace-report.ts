@@ -58,41 +58,6 @@ interface UncoveredGap {
   readonly ms: number;
 }
 
-/** One kind, field and model as the run's `agent.usage` spans state it, summed over the turns that spent on it. */
-export interface AgentUsageLine {
-  readonly kind: string;
-  readonly field: string;
-  /** The model the adapter named; `''` when it named none. */
-  readonly model: string;
-  readonly plugin: string;
-  readonly inputTokens: number;
-  readonly outputTokens: number;
-  /** The tokens the agent wrote into its cache: counted by a token cap (owner's decision, 2026-11-15). */
-  readonly cachedWriteTokens: number;
-  /** The tokens the agent read back from its cache: shown, never counted by a token cap. */
-  readonly cachedReadTokens: number;
-  /** The tokens the agent reported for the line: the largest of its total and the sum of its parts. */
-  readonly totalTokens: number;
-  readonly cost: readonly { readonly currency: string; readonly amount: number }[];
-  readonly turns: number;
-  /** The bound that ended this line's run, and which declaration it was. */
-  readonly stopped: { readonly bound: 'tokens' | 'cost'; readonly scope: 'plugin' | 'run' } | null;
-}
-
-/** What the run's model calls cost, as its `agent.usage` spans state it (madarch-stm0.4, decision 0035, item 22). */
-export interface AgentUsageReport {
-  readonly lines: readonly AgentUsageLine[];
-  readonly inputTokens: number;
-  readonly outputTokens: number;
-  readonly cachedWriteTokens: number;
-  readonly cachedReadTokens: number;
-  readonly totalTokens: number;
-  readonly cost: readonly { readonly currency: string; readonly amount: number }[];
-  readonly turns: number;
-  /** The bounds the run crossed, in the order the spans were written. */
-  readonly stops: readonly { readonly kind: string; readonly field: string; readonly model: string; readonly bound: 'tokens' | 'cost'; readonly scope: 'plugin' | 'run' }[];
-}
-
 /** The whole answer. */
 export interface TraceReport {
   readonly file: string;
@@ -107,180 +72,6 @@ export interface TraceReport {
   readonly uncoveredPercent: number;
   readonly gaps: readonly UncoveredGap[];
   readonly slowest: readonly { readonly name: string; readonly spanId: string; readonly ms: number }[];
-  /** What the run's model calls cost, per kind, field and model; empty for a run that made none (madarch-stm0.4). */
-  readonly agentUsage: AgentUsageReport;
-}
-
-/** One number a span states, or 0 when it states none. */
-function spanNumber(attributes: Readonly<Record<string, unknown>>, name: string): number {
-  const held = attributes[name];
-  return typeof held === 'number' && Number.isFinite(held) ? held : 0;
-}
-
-interface UsageSpan {
-  readonly name: string;
-  readonly spanId?: string;
-  readonly attributes: Readonly<Record<string, unknown>>;
-}
-
-interface UsageTokens {
-  inputTokens: number;
-  outputTokens: number;
-  cachedWriteTokens: number;
-  cachedReadTokens: number;
-  totalTokens: number;
-}
-
-function usageTokens(): UsageTokens {
-  return { inputTokens: 0, outputTokens: 0, cachedWriteTokens: 0, cachedReadTokens: 0, totalTokens: 0 };
-}
-
-function changeUsageTokens(held: UsageTokens, change: UsageTokens, sign: 1 | -1 = 1): void {
-  held.inputTokens += sign * change.inputTokens;
-  held.outputTokens += sign * change.outputTokens;
-  held.cachedWriteTokens += sign * change.cachedWriteTokens;
-  held.cachedReadTokens += sign * change.cachedReadTokens;
-  held.totalTokens += sign * change.totalTokens;
-}
-
-interface UsageEstimate {
-  readonly tokens: UsageTokens;
-  readonly cost: Map<string, number>;
-}
-
-interface UsageLineState {
-  readonly kind: string;
-  readonly field: string;
-  readonly model: string;
-  readonly plugin: string;
-  readonly tokens: UsageTokens;
-  readonly cost: Map<string, { amount: number; contributors: number }>;
-  turns: number;
-  stopped: AgentUsageLine['stopped'];
-}
-
-function roundedUsageCost(cost: Iterable<readonly [string, number]>): { currency: string; amount: number }[] {
-  return Array.from(cost, ([currency, amount]) => ({ currency, amount: Number(amount.toFixed(6)) }))
-    .sort((left, right) => left.currency < right.currency ? -1 : left.currency > right.currency ? 1 : 0);
-}
-
-/**
- * Each `agent.usage` span carries one turn's increment, never a cumulative total. An answer replaces the provisional
- * charges for its turn, never adds to them. A turn still open spends according to its estimates but counts no turn yet.
- * Only open turns need their charges retained; answered turns keep only their key to reconcile late records.
- */
-class AgentUsageFold {
-  private readonly lines = new Map<string, UsageLineState>();
-  private readonly turns = new Map<string, UsageEstimate | 'answered'>();
-  private readonly stops: AgentUsageReport['stops'][number][] = [];
-  private value: AgentUsageReport | undefined;
-
-  add(span: UsageSpan): void {
-    if (span.name !== 'agent.usage') return;
-    const attributes = span.attributes;
-    const kind = typeof attributes['agent.kind'] === 'string' ? attributes['agent.kind'] : '';
-    const field = typeof attributes['agent.field'] === 'string' ? attributes['agent.field'] : '';
-    const model = typeof attributes['agent.model'] === 'string' ? attributes['agent.model'] : '';
-    const key = `${kind}\u0000${field}\u0000${model}`;
-    const named = typeof attributes['agent.turn'] === 'string' ? attributes['agent.turn'] : span.spanId;
-    const turnKey = `${key}\u0000${named}`;
-    const provisional = attributes['agent.estimate'] === true;
-    const turn = this.turns.get(turnKey);
-    if (provisional && turn === 'answered') return;
-
-    let held = this.lines.get(key);
-    if (held === undefined) {
-      const plugin = typeof attributes['agent.plugin'] === 'string' ? attributes['agent.plugin'] : '';
-      held = { kind, field, model, plugin, tokens: usageTokens(), cost: new Map(), turns: 0, stopped: null };
-      this.lines.set(key, held);
-    }
-    this.value = undefined;
-
-    let estimate: UsageEstimate | undefined;
-    if (turn !== 'answered') {
-      if (provisional) {
-        estimate = turn;
-        if (estimate === undefined) {
-          estimate = { tokens: usageTokens(), cost: new Map() };
-          this.turns.set(turnKey, estimate);
-        }
-      } else {
-        this.turns.set(turnKey, 'answered');
-        held.turns += 1;
-        if (turn !== undefined) {
-          changeUsageTokens(held.tokens, turn.tokens, -1);
-          for (const [currency, amount] of turn.cost) {
-            const tally = held.cost.get(currency)!;
-            tally.contributors -= 1;
-            if (tally.contributors === 0) held.cost.delete(currency);
-            else tally.amount -= amount;
-          }
-        }
-      }
-    }
-
-    const inputTokens = spanNumber(attributes, 'agent.tokens.input');
-    const outputTokens = spanNumber(attributes, 'agent.tokens.output');
-    const tokens = {
-      inputTokens, outputTokens,
-      cachedWriteTokens: spanNumber(attributes, 'agent.tokens.cache_write'),
-      cachedReadTokens: spanNumber(attributes, 'agent.tokens.cache_read'),
-      totalTokens: Math.max(spanNumber(attributes, 'agent.tokens.total'), inputTokens + outputTokens),
-    };
-    changeUsageTokens(held.tokens, tokens);
-    if (estimate !== undefined) changeUsageTokens(estimate.tokens, tokens);
-    for (const [name, value] of Object.entries(attributes)) {
-      if (!name.startsWith('agent.cost.') || typeof value !== 'number') continue;
-      const currency = name.slice('agent.cost.'.length);
-      let tally = held.cost.get(currency);
-      if (tally === undefined) {
-        tally = { amount: 0, contributors: 0 };
-        held.cost.set(currency, tally);
-      }
-      const previous = estimate?.cost.get(currency);
-      if (previous === undefined) tally.contributors += 1;
-      tally.amount += value;
-      estimate?.cost.set(currency, (previous ?? 0) + value);
-    }
-    const bound = attributes['agent.bound.stop'];
-    const scope = attributes['agent.bound.scope'];
-    if ((bound === 'tokens' || bound === 'cost') && (scope === 'plugin' || scope === 'run')) {
-      held.stopped = { bound, scope };
-      this.stops.push({ kind, field, model, bound, scope });
-    }
-  }
-
-  snapshot(): AgentUsageReport {
-    if (this.value !== undefined) return this.value;
-    const ordered = [...this.lines.values()].sort((left, right) => (left.kind < right.kind ? -1 : left.kind > right.kind ? 1 : 0)
-      || (left.field < right.field ? -1 : left.field > right.field ? 1 : 0)
-      || (left.model < right.model ? -1 : left.model > right.model ? 1 : 0));
-    const total = usageTokens();
-    const cost = new Map<string, number>();
-    let turns = 0;
-    const lines = ordered.map((line) => {
-      changeUsageTokens(total, line.tokens);
-      turns += line.turns;
-      const amounts: [string, number][] = [];
-      for (const [currency, { amount }] of line.cost) {
-        cost.set(currency, (cost.get(currency) ?? 0) + amount);
-        amounts.push([currency, amount]);
-      }
-      return {
-        kind: line.kind, field: line.field, model: line.model, plugin: line.plugin, ...line.tokens,
-        cost: roundedUsageCost(amounts), turns: line.turns, stopped: line.stopped,
-      };
-    });
-    this.value = { lines, ...total, cost: roundedUsageCost(cost), turns, stops: this.stops.slice() };
-    return this.value;
-  }
-}
-
-/** What the run's model calls cost, from the trace alone. */
-export function agentUsageOf(spans: readonly UsageSpan[]): AgentUsageReport {
-  const fold = new AgentUsageFold();
-  for (const span of spans) fold.add(span);
-  return fold.snapshot();
 }
 
 function valueOf(attribute: { readonly value?: Record<string, unknown> }): unknown {
@@ -489,7 +280,7 @@ function indexSpans(spans: readonly TraceSpan[]): SpanIndex {
   return { byId, childMs };
 }
 
-export type TraceSummary = Pick<TraceReport, 'spanCount' | 'wallMs' | 'names' | 'agentUsage'>;
+export type TraceSummary = Pick<TraceReport, 'spanCount' | 'wallMs' | 'names'>;
 
 /** The live run's projection shares the detailed report's self-time calculation without its diagnostics. */
 export function traceSummaryOf(spans: readonly TraceSpan[], index = indexSpans(spans)): TraceSummary {
@@ -510,7 +301,7 @@ export function traceSummaryOf(spans: readonly TraceSpan[], index = indexSpans(s
     .sort((left, right) => right.selfMs - left.selfMs || (left.name < right.name ? -1 : 1))
     .slice(0, 20);
 
-  return { spanCount: spans.length, wallMs, names, agentUsage: agentUsageOf(spans) };
+  return { spanCount: spans.length, wallMs, names };
 }
 
 /** What the spans say: the one function the command and the wiki's page both call. */
@@ -566,7 +357,6 @@ function traceReportFrom(spans: readonly TraceSpan[], file: string, index: SpanI
     uncoveredMs, uncoveredPercent: wallMs === 0 ? 0 : (uncoveredMs / wallMs) * 100,
     gaps: gaps.slice(0, 10),
     slowest,
-    agentUsage: summary.agentUsage,
   };
 }
 
@@ -601,7 +391,7 @@ function traceFileNameOf(runId: string): string {
   return `${runId.replace(/[^A-Za-z0-9._-]/gu, '-')}.jsonl`;
 }
 
-/** The default run summary: span count, wall clock, top names and agent usage, plus the steps of the run. */
+/** The default run summary: span count, wall clock and top names, plus the steps of the run. */
 export interface TraceRunSummaryValue {
   readonly file: string;
   readonly runId: string;
@@ -668,7 +458,6 @@ class TraceSummaryFold {
   private readonly names = new Map<string, number>();
   private readonly nameList: string[] = [''];
   private readonly totals = new Map<number, NameTotal>();
-  private readonly usage = new AgentUsageFold();
   private spanCount = 0;
   private start = Infinity;
   private end = -Infinity;
@@ -784,7 +573,6 @@ class TraceSummaryFold {
       group.include(start, end, line, rssStart, rssPeak, rssEnd);
       if (raw.name === 'fill.step') group.plan(line, raw.spanId);
     }
-    if (raw.name === 'agent.usage') this.usage.add({ name: raw.name, spanId: raw.spanId, attributes: attributesRecordOf(raw.attributes) });
   }
 
   private top(totals: ReadonlyMap<number, NameTotal>, limit: number): { name: string; count: number; selfMs: number }[] {
@@ -812,7 +600,6 @@ class TraceSummaryFold {
         spanCount: this.spanCount,
         wallMs,
         names: this.top(this.totals, 20).map((held) => ({ ...held, percent: wallMs === 0 ? 0 : (held.selfMs / wallMs) * 100 })),
-        agentUsage: this.usage.snapshot(),
       },
       steps,
       startedAtMs,
@@ -1090,15 +877,5 @@ export function renderTraceReport(report: TraceReport): string {
   lines.push('');
   lines.push('The slowest single spans:');
   for (const held of report.slowest) lines.push(`  ${ms(held.ms).padStart(11)}  ${held.name}  (${held.spanId})`);
-  if (report.agentUsage.lines.length > 0) {
-    const usage = report.agentUsage;
-    lines.push('');
-    lines.push(`Agent usage: ${String(usage.turns)} prompt turns, ${String(usage.inputTokens)} tokens in, ${String(usage.outputTokens)} out, ${String(usage.cachedWriteTokens)} written to cache, ${String(usage.cachedReadTokens)} read from cache, ${String(usage.totalTokens)} total${usage.cost.length === 0 ? '' : `, cost ${usage.cost.map((one) => `${String(one.amount)} ${one.currency}`).join(', ')}`}`);
-    for (const line of usage.lines) {
-      const where = `${line.plugin} ${line.kind}${line.field === '' ? '' : `/${line.field}`}${line.model === '' ? '' : ` on ${line.model}`}`;
-      lines.push(`  ${String(line.inputTokens).padStart(9)} in  ${String(line.outputTokens).padStart(9)} out  ${String(line.cachedWriteTokens).padStart(9)} cache-write  ${String(line.cachedReadTokens).padStart(12)} cache-read  ${String(line.totalTokens).padStart(9)} total${line.cost.length === 0 ? '' : `  ${line.cost.map((one) => `${String(one.amount)} ${one.currency}`).join(', ')}`}  ${where}${line.stopped === null ? '' : `  [stopped: ${line.stopped.bound}, ${line.stopped.scope} bound]`}`);
-    }
-    for (const stop of usage.stops) lines.push(`  stopped: the ${stop.scope} ${stop.bound} bound ended the ${stop.kind}${stop.field === '' ? '' : `/${stop.field}`} turn${stop.model === '' ? '' : ` of ${stop.model}`}`);
-  }
   return `${lines.join('\n')}\n`;
 }

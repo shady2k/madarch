@@ -61,7 +61,7 @@ async function runServerStatement(sql: string, values: readonly unknown[] = []):
 }
 
 /** The store schemas a case's owner reads through `requireSchema`; the template must carry all of them. */
-const CASE_SCHEMAS = ['one-graph', 'history', 'queue:pgboss', 'agent-usage'] as const;
+const CASE_SCHEMAS = ['one-graph', 'history', 'queue:pgboss'] as const;
 
 /** Every schema `prepareStore` installs that the owner lacks, sorted by code point. */
 async function missingSchemas(owner: TestDatabaseOwner): Promise<string[]> {

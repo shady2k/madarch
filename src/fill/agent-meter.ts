@@ -1,65 +1,12 @@
-
-/**
- * The meter of a plugin's agent part (madarch-stm0.4, decision 0035, item 22): every model call is counted from the
- * agent's own usage reports — the model, the tokens in and out and the cost — per plugin run, kind and field, and the
- * run stops with the reason when a declared bound is crossed.
- *
- * What the protocol reports, as this meter reads it:
- *
- * - A `usage_update` (ACP's `SessionUpdate.usage_update`, read on 2026-11-11 at
- *   `agentclientprotocol.com/protocol/v1/prompt-turn.md`, section "Session usage updates") states the session's context
- *   (`used`, `size`, both required) and, when the adapter reports it, `cost: { amount, currency }`, whose amount is the
- *   **cumulative** cost of the session. It carries no token counts of its own.
- * - The tokens in and out come from the adapter's equivalent: the `usage` of the `session/prompt` answer. The library's
- *   generated schema (`@agentclientprotocol/sdk` 1.9.0, `PromptResponse.usage`) marks it unstable and says its fields
- *   are the "Total … across all turns"; the adapter checked here, `@agentclientprotocol/claude-agent-acp` 0.106.0
- *   (`dist/v1/acp-agent.js`, `sessionUsage`), fills it from the session's accumulated usage, so it is cumulative too.
- *   The published v1 schema states no usage on the answer at all, so an agent that reports none is a row that says so,
- *   never a zero.
- *
- * Because both reports are cumulative, the meter never adds two reports: it keeps the last total of each session and
- * counts the difference, and a reading that fell below the one before it is taken as the whole increment, because the
- * running total restarted under it. A row is one plugin run's spend in one kind, one field and one model; `turns`
- * counts the prompt turns, reported or not.
- *
- * The bounds are declared, never picked here: a plugin's `bounds:` in the product's manifest (decision 0035, item 22:
- * "a token and cost bound per run") is the unit meter's own bound, and the catalogue's token cap for the whole fill run
- * (`fill_selection_settings`, the person's press) is the one counter its plugin runs share, an `AgentRunBudget`.
- *
- * What a token bound counts is the owner's decision (2026-11-15, «Только токены без кэша»): input, output and cache
- * writes, never cache reads — an agent that re-reads a large prompt from its cache every step reports a total far above
- * what it produced, and the run's cap is about the work, not about the re-reads. Cache reads are counted and shown
- * beside the other three, and money is shown and never capped by the fill's settings.
- *
- * The bounds are enforced live: at four fifths of a token bound the meter states a notice the agent reads with its next
- * tool answer (`wrapNotice`), so it finishes with what it has; at the bound the turn is cancelled. A crossed bound is a
- * value, `AgentUsageStop`, that names the unit, the scope and the numbers; the caller keeps whatever the agent
- * produced before it and ends the unit with the reason, and never retries it.
- *
- * The spend is written through `src/adapters/agent-usage.ts` after every turn (a crash costs the turn in flight, never
- * the run), and each turn's increment is one `agent.usage` span of the run's trace, so `madarch trace` and the run page
- * state what the model calls cost. The increment is what the turn added to the row: a turn that reports no usage adds the
- * estimate the stream charged, and its span states that estimate, so the page, the row and the run's cap keep one figure.
- *
- * A turn is also visible while it is open (madarch-rcyu, review ALX-2032): the stream's estimate is charged chunk by
- * chunk, and every charge is a provisional `agent.usage` span (`agent.estimate: true`, no turn counted) of the turn its
- * `agent.turn` names. The run page reads the trace, so the figure it states is the figure the run's cap already holds,
- * before the turn answers. The turn's own span — the answer's increment or the estimate that stands for a turn that
- * reported none — answers that turn, and the provisional spans of a answered turn stop being counted: the reader in
- * `src/obs/trace-report.ts` counts a turn once, so the estimate is reconciled by the report exactly once.
- *
- * A retried unit spends in more than one attempt, and each attempt is a meter of its own: the meter adopts the rows its
- * unit already has in the store (`readAgentUsageRows`), so one row states the unit's whole spend and the page, the row,
- * the run's cap and the kind's totals keep one figure across attempts.
- */
-import type { AcpPromptResult, AcpUpdate, AcpUsageReport } from './acp.js';
-import type { AgentUsageAmount, AgentUsageRecord } from '../adapters/agent-usage.js';
+/** Meters ACP reports and publishes coalesced, replaceable snapshots of each prompt turn. */
+import type { AcpModelState, AcpPromptResult, AcpUpdate, AcpUsageAccounting, AcpUsageReport } from './acp.js';
+import type { AgentUsageAmount, AgentUsageRecord } from '../graph/agent-usage.js';
 import type { PluginBounds } from '../product/manifest/kinds.js';
 import { byCodePoint } from '../model/order.js';
 import { withSpanSync } from '../obs/trace.js';
 
 /** The site every message and span of this module names. */
-const WHERE = 'src/fill/agent-meter.ts';
+const WHERE = import.meta.path;
 
 /** The meters this process made, so a turn's spans are told apart across attempts and units. */
 let meterSeq = 0;
@@ -98,15 +45,36 @@ export function cappedTokensOf(tokens: { readonly inputTokens: number; readonly 
 /** The most a token bound may be reached before the agent is told to finish: four fifths (owner's decision, 2026-11-15). */
 export const WRAP_AT = 0.8;
 
-/** One number as the report of a turn states it, when it is a number a meter can count. */
-function counted(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
-}
-
 /** The difference a cumulative reading adds, taking a reading that fell below the last as a restarted total. */
 function incrementOf(current: number, last: number | undefined): number {
   if (last === undefined || current < last) return current;
   return current - last;
+}
+
+/** Keep cache buckets exclusive and take the delta only for cumulative adapter totals. */
+function usageIncrement(baseline: Partial<TokenCounts>, usage: AcpUsageReport, accounting?: AcpUsageAccounting): TokenCounts | undefined {
+  const counts = emptyCounts();
+  let reported = false;
+  for (const field of tokenFields) {
+    const value = usage[field];
+    if (value === undefined) continue;
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new Error(`${WHERE}:60: invalid ACP ${field} count ${JSON.stringify(value)}`);
+    }
+    reported = true;
+    if (accounting?.tokens === 'delta') counts[field] = value;
+    else {
+      counts[field] = incrementOf(value, baseline[field]);
+      baseline[field] = value;
+    }
+  }
+  if (!reported) return undefined;
+  const cache = accounting?.cacheInInput;
+  const cached = (cache === 'both' || cache === 'read' ? counts.cachedReadTokens : 0)
+    + (cache === 'both' || cache === 'write' ? counts.cachedWriteTokens : 0);
+  counts.inputTokens = Math.max(0, counts.inputTokens - cached);
+  if (usage.totalTokens === undefined) counts.totalTokens = cappedTokensOf(counts) + counts.cachedReadTokens;
+  return counts;
 }
 
 /** A number with its thousands separated, for the words of a stop. */
@@ -132,7 +100,7 @@ export class AgentRunBudget {
 
   constructor(options: { readonly tokens?: number } = {}) {
     if (options.tokens !== undefined && (!Number.isInteger(options.tokens) || options.tokens < 1)) {
-      throw new Error(`${WHERE}:AgentRunBudget: a token bound is a whole number of 1 or more, not ${JSON.stringify(options.tokens)}`);
+      throw new Error(`${WHERE}:69: AgentRunBudget: a token bound is a whole number of 1 or more, not ${JSON.stringify(options.tokens)}`);
     }
     this.#limit = options.tokens;
   }
@@ -169,33 +137,42 @@ interface MeterableSession {
   prompt(text: string, options?: { onUpdate?: (update: AcpUpdate) => void; signal?: AbortSignal }): Promise<AcpPromptResult>;
 }
 
-/** One row the meter holds, before it becomes a stored record. */
-interface MeterRow {
-  readonly unit: string;
-  readonly kind: string;
-  readonly field: string;
-  readonly model: string | null;
+interface TokenCounts {
   inputTokens: number;
   outputTokens: number;
   cachedWriteTokens: number;
   cachedReadTokens: number;
   totalTokens: number;
-  readonly cost: Map<string, number>;
-  turns: number;
-  reported: boolean;
-  stopped: 'tokens' | 'cost' | null;
-  /** Whose declaration the stopped bound was: the plugin's manifest, or the fill run's settings. */
-  stoppedScope: 'plugin' | 'run' | null;
 }
 
-/** What the meter knows of one ACP session: the last cumulative report of each number. */
+const tokenFields = ['inputTokens', 'outputTokens', 'cachedWriteTokens', 'cachedReadTokens', 'totalTokens'] as const;
+function emptyCounts(): TokenCounts {
+  return { inputTokens: 0, outputTokens: 0, cachedWriteTokens: 0, cachedReadTokens: 0, totalTokens: 0 };
+}
+
 interface SessionBaseline {
-  inputTokens?: number;
-  outputTokens?: number;
-  cachedWriteTokens?: number;
-  cachedReadTokens?: number;
-  totalTokens?: number;
+  readonly tokens: Partial<TokenCounts>;
   readonly cost: Map<string, number>;
+}
+
+function newBaseline(): SessionBaseline {
+  return { tokens: {}, cost: new Map() };
+}
+
+interface Turn {
+  readonly id: number;
+  readonly kind: string;
+  readonly field: string;
+  readonly model: AcpModelState;
+  readonly baseline: SessionBaseline;
+  readonly spend: TokenCounts;
+  readonly cost: Map<string, number>;
+  context?: { readonly used: number; readonly size: number };
+  streamed: number;
+  estimated: number;
+  reported: boolean;
+  final: boolean;
+  stop?: AgentUsageStop;
 }
 
 export interface AgentMeterOptions {
@@ -211,12 +188,11 @@ export interface AgentMeterOptions {
   readonly bounds?: PluginBounds;
   /** The counter the whole fill run is held to, shared by the run's plugin meters. */
   readonly budget?: AgentRunBudget;
-  /** Where the rows go after every turn; `src/adapters/agent-usage.ts`'s `recordAgentUsage` is what a fill passes. */
+  readonly generation?: number;
+  readonly attempt?: number;
+  /** Publishes the newest snapshot of each changed turn under the attempt's authority. */
   readonly save?: (rows: readonly AgentUsageRecord[]) => Promise<void> | void;
-  /**
-   * What earlier attempts of this unit already spent, as the store holds them (`readAgentUsageRows`): a retried unit's
-   * meter starts from them, so its rows state the unit's whole spend and its save replaces, never adds.
-   */
+  /** Spend already durable from earlier attempts, used for the plugin's own bounds. */
   readonly adopted?: readonly AgentUsageRecord[];
 }
 
@@ -227,7 +203,8 @@ export interface MeterTurnOptions {
   /** The field the turn was asked to fill; `''` is the unit's work in the kind as a whole. */
   readonly field?: string;
   /** The model the session uses, as the adapter names it; null when it names none. */
-  readonly model?: string | null;
+  readonly model?: AcpModelState | string | null;
+  readonly accounting?: AcpUsageAccounting;
 }
 
 /**
@@ -237,201 +214,142 @@ export interface MeterTurnOptions {
  */
 export class AgentMeter {
   readonly #options: AgentMeterOptions;
-  readonly #rows = new Map<string, MeterRow>();
-  readonly #sessions = new Map<string, SessionBaseline>();
-  /** The session whose reports are cumulative now. */
-  #session = '';
-  #turn: Required<MeterTurnOptions>;
+  readonly #prior: readonly AgentUsageRecord[];
+  readonly #settled: AgentUsageRecord[] = [];
+  readonly #tokens = emptyCounts();
+  readonly #cost = new Map<string, number>();
+  readonly #sessions = new WeakMap<MeterableSession, SessionBaseline>();
+  readonly #manualBaseline = newBaseline();
+  #manualTurn: Turn | undefined;
   #context: { readonly used: number; readonly size: number } | undefined;
   #stop: AgentUsageStop | undefined;
-  /** The words the agent reads once a token bound is four fifths spent: stated once, and never after a stop. */
   #wrap: string | undefined;
-  /** The tokens this turn's streamed text estimates so far, and how much of that estimate the rows and the budget hold. */
-  #estimate = 0;
-  #estimated = 0;
-  /** Which meter this is, and which turn it is on: the trace's turns are told apart across attempts and units. */
   readonly #id = `${String(process.pid)}.${String(++meterSeq)}`;
   #turns = 0;
+  readonly #pending = new Map<number, Turn>();
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #publishing: Promise<void> | undefined;
+  #failure: { readonly error: unknown } | undefined;
 
   constructor(options: AgentMeterOptions) {
-    if (options.run.trim() === '' || options.unit.trim() === '' || options.plugin.trim() === '' || options.kind.trim() === '') {
-      throw new Error(`${WHERE}:AgentMeter: a meter is named by its run, its unit, its plugin and its kind, and one of them is empty (${JSON.stringify({ run: options.run, unit: options.unit, plugin: options.plugin, kind: options.kind })})`);
+    if ([options.run, options.unit, options.plugin, options.kind].some(value => value.trim() === '')) {
+      throw new Error(`${WHERE}:234: a meter requires a run, unit, plugin and kind (${JSON.stringify([options.run, options.unit, options.plugin, options.kind])})`);
     }
     this.#options = options;
-    this.#turn = { kind: options.kind, field: '', model: null };
-    for (const earlier of options.adopted ?? []) this.#adopt(earlier);
-  }
-
-  /** A new ACP session: its cumulative reports start from its own zero. */
-  beginSession(): void {
-    this.#session = String(Number(this.#session) + 1);
-  }
-
-  /** The turn about to be asked: what it fills and the model it runs on. */
-  beginTurn(options: MeterTurnOptions = {}): void {
-    this.#turns += 1;
-    this.#turn = {
-      kind: options.kind ?? this.#options.kind,
-      field: options.field ?? '',
-      model: options.model === undefined ? this.#turn.model : options.model,
-    };
-    this.#estimate = 0;
-    this.#estimated = 0;
-  }
-
-  /**
-   * One `session/update` of the session: a `usage_update`'s cost is counted here, and the context it states is kept
-   * beside it. Answers the bound this update crossed, if it crossed one, so the caller can cancel the turn; the first
-   * crossing stands, and a later one does not replace it.
-   */
-  meterSessionUpdate(update: AcpUpdate): AgentUsageStop | undefined {
-    if (update.kind === 'usage' && update.contextUsed !== undefined && update.contextSize !== undefined) {
-      this.#context = { used: update.contextUsed, size: update.contextSize };
+    this.#prior = options.adopted ?? [];
+    for (const record of this.#prior) {
+      for (const field of tokenFields) this.#tokens[field] += record[field];
+      for (const amount of record.costs ?? (record.cost === null ? [] : [record.cost])) this.#addCost(amount, this.#cost);
     }
-    // ACP reports no token counts until a turn ends, so the cap is held by the text the turn streams: each chunk's
-    // tokens are estimated from its text (four code points a token), charged as the chunk arrives, and corrected by the
-    // turn's own usage at its end (owner's decision, 2026-11-15: the cap is enforced live). An estimate that crosses a
-    // bound cancels the turn at once, and the stop says the bound was reached by estimate.
+  }
+
+  beginTurn(options: MeterTurnOptions = {}): void {
+    this.#manualTurn = this.#begin(options, this.#manualBaseline);
+  }
+
+  #begin(options: MeterTurnOptions, baseline: SessionBaseline): Turn {
+    const model = typeof options.model === 'object' && options.model !== null ? options.model
+      : { effective: options.model ?? null, confirmed: null, requested: null, reported: null };
+    return {
+      id: ++this.#turns, kind: options.kind ?? this.#options.kind, field: options.field ?? '',
+      model, baseline, spend: emptyCounts(), cost: new Map(), streamed: 0, estimated: 0, reported: false, final: false,
+    };
+  }
+
+  meterSessionUpdate(update: AcpUpdate): AgentUsageStop | undefined {
+    this.#manualTurn ??= this.#begin({}, this.#manualBaseline);
+    return this.#update(this.#manualTurn, update);
+  }
+
+  #update(turn: Turn, update: AcpUpdate): AgentUsageStop | undefined {
+    if (turn.final) return this.#stop;
+    if (update.kind === 'usage' && update.contextUsed !== undefined && update.contextSize !== undefined) {
+      this.#context = turn.context = { used: update.contextUsed, size: update.contextSize };
+    }
     if ((update.kind === 'message' || update.kind === 'thought') && typeof update.text === 'string' && update.text !== '') {
-      this.#estimate += Math.ceil([...update.text].length / 4);
-      const delta = this.#estimate - this.#estimated;
+      for (const _point of update.text) turn.streamed += 1;
+      const estimate = Math.ceil(turn.streamed / 4);
+      const delta = estimate - turn.estimated;
       if (delta > 0) {
-        this.#estimated += delta;
-        const charged = { input: delta, output: 0, cacheWrite: 0, cacheRead: 0, total: delta };
-        this.#add(charged, [], true);
-        // The charge is stated where the page reads it, as it is made: a provisional span of this turn, which its own
-        // span answers (madarch-rcyu). A run page then states the tokens the run's cap already holds, not zero.
-        this.#writeSpan(charged, true);
+        turn.estimated = estimate;
+        this.#add(turn, { ...emptyCounts(), inputTokens: delta, totalTokens: delta }, true);
+        this.#schedule(turn);
       }
     }
     if (update.kind === 'usage' && update.cost !== undefined) {
-      const baseline = this.#baseline();
-      const last = baseline.cost.get(update.cost.currency);
-      const delta = incrementOf(update.cost.amount, last);
-      baseline.cost.set(update.cost.currency, update.cost.amount);
-      if (delta > 0) this.#add({ input: 0, output: 0, cacheWrite: 0, cacheRead: 0, total: 0 }, [{ amount: delta, currency: update.cost.currency }]);
+      const { amount, currency } = update.cost;
+      const last = turn.baseline.cost.get(currency);
+      turn.baseline.cost.set(currency, amount);
+      const delta = { currency, amount: incrementOf(amount, last) };
+      this.#addCost(delta, turn.cost);
+      this.#addCost(delta, this.#cost);
+      turn.reported = true;
+      this.#checkBounds(turn);
+      if (last !== amount) this.#schedule(turn);
     }
     return this.#stop;
   }
 
-  /**
-   * The turn ended: its answer's usage is counted (a cumulative report less the session's last), the turn is one more
-   * of the row, and the spend is written. Answers the bound this turn crossed, if it crossed one.
-   */
-  async endTurn(result: { readonly usage?: AcpUsageReport }): Promise<AgentUsageStop | undefined> {
-    const usage = result.usage;
-    const row = this.#row();
-    row.turns += 1;
-    // A report corrects the live estimate the stream charged: the report's own numbers are the turn's spend, and the
-    // estimate stands only for a turn that reports none (owner's decision, 2026-11-15).
-    if (usage !== undefined) this.#correctEstimate();
-    let tokensIn = 0;
-    let tokensOut = 0;
-    let tokensWrite = 0;
-    let tokensRead = 0;
-    let tokensTotal = 0;
-    if (usage !== undefined) {
-      const baseline = this.#baseline();
-      const input = counted(usage.inputTokens);
-      const output = counted(usage.outputTokens);
-      const write = counted(usage.cachedWriteTokens);
-      const read = counted(usage.cachedReadTokens);
-      const total = counted(usage.totalTokens);
-      tokensIn = input === undefined ? 0 : incrementOf(input, baseline.inputTokens);
-      tokensOut = output === undefined ? 0 : incrementOf(output, baseline.outputTokens);
-      tokensWrite = write === undefined ? 0 : incrementOf(write, baseline.cachedWriteTokens);
-      tokensRead = read === undefined ? 0 : incrementOf(read, baseline.cachedReadTokens);
-      tokensTotal = total === undefined ? 0 : incrementOf(total, baseline.totalTokens);
-      if (input !== undefined) baseline.inputTokens = input;
-      if (output !== undefined) baseline.outputTokens = output;
-      if (write !== undefined) baseline.cachedWriteTokens = write;
-      if (read !== undefined) baseline.cachedReadTokens = read;
-      if (total !== undefined) baseline.totalTokens = total;
-      if (input !== undefined || output !== undefined || write !== undefined || read !== undefined || total !== undefined) {
-        row.reported = true;
-        this.#add({ input: tokensIn, output: tokensOut, cacheWrite: tokensWrite, cacheRead: tokensRead, total: tokensTotal }, []);
-      }
+  async endTurn(result: { readonly usage?: AcpUsageReport }, accounting?: AcpUsageAccounting): Promise<AgentUsageStop | undefined> {
+    const turn = this.#manualTurn ?? this.#begin({}, this.#manualBaseline);
+    this.#manualTurn = undefined;
+    return await this.#end(turn, result.usage, accounting);
+  }
+
+  async #end(turn: Turn, usage?: AcpUsageReport, accounting?: AcpUsageAccounting): Promise<AgentUsageStop | undefined> {
+    const normalized = usage === undefined ? undefined : usageIncrement(turn.baseline.tokens, usage, accounting);
+    if (normalized !== undefined) {
+      this.#tokens.inputTokens -= turn.estimated;
+      this.#tokens.totalTokens -= turn.estimated;
+      turn.spend.inputTokens -= turn.estimated;
+      turn.spend.totalTokens -= turn.estimated;
+      this.#options.budget?.adjust(-turn.estimated);
+      turn.estimated = 0;
+      turn.reported = true;
+      this.#add(turn, normalized);
     }
-    // The span states what this turn added to the row, and a turn that reported no usage added the estimate the stream
-    // charged: the estimate stays in the row, and a span that left it out would make the run page state a spend below
-    // the row's and the cap's — zero for an adapter that reports no usage at all, while the run spends (madarch-rcyu).
-    const estimateStands = usage === undefined && this.#estimated > 0;
-    this.#writeSpan(estimateStands
-      ? { input: this.#estimated, output: 0, cacheWrite: 0, cacheRead: 0, total: this.#estimated }
-      : { input: tokensIn, output: tokensOut, cacheWrite: tokensWrite, cacheRead: tokensRead, total: tokensTotal }, false);
-    this.#estimate = 0;
-    this.#estimated = 0;
-    await this.#save();
+    turn.final = true;
+    const record = this.#record(turn);
+    this.#settled.push(record);
+    this.#writeSpan(turn, record);
+    if (this.#options.save !== undefined) this.#pending.set(turn.id, turn);
+    await this.flush();
     return this.#stop;
   }
 
-  /** Takes the turn's live estimate back out of the rows and the shared budget: its report is the spend it states. */
-  #correctEstimate(): void {
-    if (this.#estimated === 0) return;
-    const row = this.#row();
-    row.inputTokens -= this.#estimated;
-    row.totalTokens -= this.#estimated;
-    this.#options.budget?.adjust(-this.#estimated);
-    this.#estimated = 0;
-  }
-
-  /** The bound that ended this run, when one did. */
   stop(): AgentUsageStop | undefined {
     return this.#stop;
   }
 
-  /** The session's context as its last `usage_update` stated it. */
   context(): { readonly used: number; readonly size: number } | undefined {
     return this.#context;
   }
 
-  /** Every row this meter holds, as the store and the page read them. */
   rows(): AgentUsageRecord[] {
-    return [...this.#rows.values()].map((row) => ({
-      run: this.#options.run,
-      unit: row.unit,
-      plugin: this.#options.plugin,
-      pluginVersion: this.#options.pluginVersion,
-      kind: row.kind,
-      field: row.field,
-      model: row.model,
-      inputTokens: row.inputTokens,
-      outputTokens: row.outputTokens,
-      cachedWriteTokens: row.cachedWriteTokens,
-      cachedReadTokens: row.cachedReadTokens,
-      totalTokens: row.totalTokens,
-      cost: sortedAmounts(row.cost)[0] ?? null,
-      turns: row.turns,
-      reported: row.reported,
-      stopped: row.stopped,
-      stoppedScope: row.stoppedScope,
-    }));
+    return [...this.#prior, ...this.#settled];
   }
 
-  /**
-   * The run's spend as it stands: the four token counts the agent reports, the tokens a cap counts (input, output and
-   * cache writes), and the cost per currency.
-   */
-  spent(): {
-    readonly tokens: number;
-    readonly inputTokens: number;
-    readonly outputTokens: number;
-    readonly cachedWriteTokens: number;
-    readonly cachedReadTokens: number;
-    readonly totalTokens: number;
-    readonly cost: readonly AgentUsageAmount[];
-  } {
-    const sum = { inputTokens: 0, outputTokens: 0, cachedWriteTokens: 0, cachedReadTokens: 0, totalTokens: 0 };
-    const cost = new Map<string, number>();
-    for (const row of this.#rows.values()) {
-      sum.inputTokens += row.inputTokens;
-      sum.outputTokens += row.outputTokens;
-      sum.cachedWriteTokens += row.cachedWriteTokens;
-      sum.cachedReadTokens += row.cachedReadTokens;
-      sum.totalTokens += row.totalTokens;
-      for (const [currency, amount] of row.cost) cost.set(currency, (cost.get(currency) ?? 0) + amount);
-    }
-    return { tokens: cappedTokensOf(sum), ...sum, cost: sortedAmounts(cost) };
+  #record(turn: Turn): AgentUsageRecord {
+    const costs = sortedAmounts(turn.cost);
+    return {
+      run: this.#options.run, unit: this.#options.unit, plugin: this.#options.plugin,
+      pluginVersion: this.#options.pluginVersion, kind: turn.kind, field: turn.field,
+      model: turn.model.effective, modelRequested: turn.model.requested,
+      modelConfirmed: turn.model.confirmed, modelReported: turn.model.reported,
+      generation: this.#options.generation ?? 1, attempt: this.#options.attempt ?? 1, turn: turn.id,
+      ...turn.spend, cost: costs.length === 1 ? costs[0]! : null, costs,
+      turns: turn.final ? 1 : 0, reported: turn.reported,
+      stopped: turn.stop?.bound ?? null, stoppedScope: turn.stop?.scope ?? null,
+      estimate: turn.estimated > 0, final: turn.final, updatedAt: new Date().toISOString(),
+    };
+  }
+
+  spent(): { readonly tokens: number; readonly cost: readonly AgentUsageAmount[] } & TokenCounts {
+    return { tokens: cappedTokensOf(this.#tokens), ...this.#tokens, cost: sortedAmounts(this.#cost) };
+  }
+
+  #addCost(amount: AgentUsageAmount, cost: Map<string, number>): void {
+    cost.set(amount.currency, (cost.get(amount.currency) ?? 0) + amount.amount);
   }
 
   /**
@@ -470,90 +388,95 @@ export class AgentMeter {
    * ended, and the stop is the caller's to end the unit with.
    */
   async runTurn(session: MeterableSession, prompt: string, options: MeterTurnOptions & { readonly signal?: AbortSignal } = {}): Promise<{ readonly result: AcpPromptResult; readonly stop: AgentUsageStop | undefined }> {
-    this.beginTurn({ ...(options.kind === undefined ? {} : { kind: options.kind }), ...(options.field === undefined ? {} : { field: options.field }), ...(options.model === undefined ? {} : { model: options.model }) });
+    let baseline = this.#sessions.get(session);
+    if (baseline === undefined) {
+      baseline = newBaseline();
+      this.#sessions.set(session, baseline);
+    }
+    const turn = this.#begin(options, baseline);
     const controller = new AbortController();
-    const outer = options.signal;
-    const signal = outer === undefined ? controller.signal : AbortSignal.any([controller.signal, outer]);
+    const signal = options.signal === undefined ? controller.signal : AbortSignal.any([controller.signal, options.signal]);
     const onUpdate = (update: AcpUpdate): void => {
-      const stop = this.meterSessionUpdate(update);
-      if (stop !== undefined && !controller.signal.aborted) controller.abort();
+      if (this.#update(turn, update) !== undefined && !controller.signal.aborted) controller.abort();
     };
     let result: AcpPromptResult;
     try {
       result = await session.prompt(prompt, { onUpdate, signal });
     } catch (error) {
-      // A failed prompt still spent its streamed usage; retain the prompt's original failure.
-      await this.endTurn({}).catch(() => undefined);
+      try {
+        await this.#end(turn, undefined, options.accounting);
+      } catch (publicationError) {
+        throw new AggregateError([error, publicationError],
+          `${WHERE}:394: prompt and usage publication failed for ${this.#options.run}/${this.#options.unit}/${turn.id}`);
+      }
       throw error;
     }
-    const stop = await this.endTurn(result);
+    const stop = await this.#end(turn, result.usage, options.accounting);
     return { result, stop };
   }
 
-  /** Writes the rows this meter holds now, if anything metered this run: what a unit writes once, before it ends. */
+  /** Keep one unpublished snapshot per turn, and at most one graph publication in flight per unit. */
+  #schedule(turn: Turn): void {
+    if (this.#options.save === undefined || this.#failure !== undefined) return;
+    this.#pending.set(turn.id, turn);
+    this.#schedulePublication();
+  }
+
+  #schedulePublication(): void {
+    if (this.#timer !== undefined || this.#publishing !== undefined || this.#pending.size === 0 || this.#failure !== undefined) return;
+    this.#timer = setTimeout(() => {
+      this.#timer = undefined;
+      void this.#publishPending().then(() => this.#schedulePublication());
+    }, 250);
+  }
+
+  async #publishPending(): Promise<void> {
+    if (this.#publishing === undefined && this.#pending.size > 0 && this.#failure === undefined) {
+      const save = this.#options.save!;
+      const batch = [...this.#pending.values()].map(turn => this.#record(turn));
+      this.#pending.clear();
+      this.#publishing = Promise.resolve().then(() => save(batch)).catch((error: unknown) => {
+        this.#failure = { error };
+      }).finally(() => { this.#publishing = undefined; });
+    }
+    await this.#publishing;
+  }
+
   async flush(): Promise<void> {
-    await this.#save();
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    while (this.#failure === undefined && (this.#pending.size > 0 || this.#publishing !== undefined)) {
+      await this.#publishPending();
+    }
+    if (this.#failure !== undefined) throw this.#failure.error;
   }
 
-  #baseline(): SessionBaseline {
-    const held = this.#sessions.get(this.#session);
-    if (held !== undefined) return held;
-    const made: SessionBaseline = { cost: new Map() };
-    this.#sessions.set(this.#session, made);
-    return made;
+  #add(turn: Turn, tokens: TokenCounts, estimated = false): void {
+    for (const field of tokenFields) {
+      this.#tokens[field] += tokens[field];
+      turn.spend[field] += tokens[field];
+    }
+    this.#checkBounds(turn, this.#options.budget?.spend(cappedTokensOf(tokens)), estimated);
   }
 
-  #row(): MeterRow {
-    const key = `${this.#turn.kind}\u0000${this.#turn.field}\u0000${this.#turn.model ?? '\u0001'}`;
-    const held = this.#rows.get(key);
-    if (held !== undefined) return held;
-    const made: MeterRow = {
-      unit: this.#options.unit, kind: this.#turn.kind, field: this.#turn.field, model: this.#turn.model,
-      inputTokens: 0, outputTokens: 0, cachedWriteTokens: 0, cachedReadTokens: 0, totalTokens: 0, cost: new Map(), turns: 0, reported: false, stopped: null, stoppedScope: null,
-    };
-    this.#rows.set(key, made);
-    return made;
-  }
-
-  /** Counts one increment into the turn's row, and checks the declared bounds against what is spent now. */
-  #add(tokens: { readonly input: number; readonly output: number; readonly cacheWrite: number; readonly cacheRead: number; readonly total: number }, cost: readonly AgentUsageAmount[], estimated = false): void {
-    const row = this.#row();
-    row.inputTokens += tokens.input;
-    row.outputTokens += tokens.output;
-    row.cachedWriteTokens += tokens.cacheWrite;
-    row.cachedReadTokens += tokens.cacheRead;
-    row.totalTokens += tokens.total;
-    for (const amount of cost) row.cost.set(amount.currency, (row.cost.get(amount.currency) ?? 0) + amount.amount);
+  #checkBounds(turn: Turn, shared?: { readonly bound: 'tokens'; readonly spent: number; readonly limit: number; readonly currency: null }, estimated = false): void {
     if (this.#stop !== undefined) return;
-    // The run's shared counter is spent here, with the same increment: it bounds the whole fill run, and the plugin's own
-    // bound is checked against the meter's rows. Either may cross first; the first crossing is the reason the run stops.
-    // The increment is what a cap counts — input, output and cache writes — never the cache reads the agent re-sent.
-    const increment = cappedTokensOf({ inputTokens: tokens.input, outputTokens: tokens.output, cachedWriteTokens: tokens.cacheWrite });
-    const budget = this.#options.budget;
-    const shared = budget === undefined ? undefined : budget.spend(increment);
     if (shared !== undefined) {
-      row.stopped = shared.bound;
-      row.stoppedScope = 'run';
-      this.#stop = this.#stopOf('run', shared, estimated);
+      turn.stop = this.#stop = this.#stopOf('run', shared, estimated, turn.kind);
       return;
     }
-    const spent = this.spent();
+    const spent = cappedTokensOf(this.#tokens);
     const bounds = this.#options.bounds;
-    if (bounds === undefined) return;
-    if (bounds.tokens !== undefined && spent.tokens > bounds.tokens) {
-      row.stopped = 'tokens';
-      row.stoppedScope = 'plugin';
-      this.#stop = this.#stopOf('plugin', { bound: 'tokens', spent: spent.tokens, limit: bounds.tokens, currency: null }, estimated);
+    if (bounds?.tokens !== undefined && spent > bounds.tokens) {
+      turn.stop = this.#stop = this.#stopOf('plugin', { bound: 'tokens', spent, limit: bounds.tokens, currency: null }, estimated, turn.kind);
       return;
     }
-    this.#maybeWrap(spent.tokens, bounds.tokens);
-    const limit = bounds.cost;
-    if (limit !== undefined) {
-      const held = spent.cost.find((amount) => amount.currency === limit.currency);
-      if (held !== undefined && held.amount > limit.amount) {
-        row.stopped = 'cost';
-        row.stoppedScope = 'plugin';
-        this.#stop = this.#stopOf('plugin', { bound: 'cost', spent: held.amount, limit: limit.amount, currency: limit.currency });
+    this.#maybeWrap(spent, bounds?.tokens);
+    if (bounds?.cost !== undefined) {
+      const limit = bounds.cost;
+      const amount = this.#cost.get(limit.currency);
+      if (amount !== undefined && amount > limit.amount) {
+        turn.stop = this.#stop = this.#stopOf('plugin', { bound: 'cost', spent: amount, limit: limit.amount, currency: limit.currency }, false, turn.kind);
       }
     }
   }
@@ -575,8 +498,7 @@ export class AgentMeter {
     this.#wrap = `You have spent ${tokensText(nearest.spent)} tokens of ${nearest.words} (${String(percent)}%). Finish with what you have: state every entity and relation you have already established, with its evidence, and end your answer now.`;
   }
 
-  #stopOf(scope: 'plugin' | 'run', crossed: { readonly bound: 'tokens' | 'cost'; readonly spent: number; readonly limit: number; readonly currency: string | null }, estimated = false): AgentUsageStop {
-    const kind = this.#turn.kind;
+  #stopOf(scope: 'plugin' | 'run', crossed: { readonly bound: 'tokens' | 'cost'; readonly spent: number; readonly limit: number; readonly currency: string | null }, estimated = false, kind = this.#options.kind): AgentUsageStop {
     const limitWords = crossed.bound === 'tokens' ? `${tokensText(crossed.limit)}-token` : `${String(crossed.limit)} ${String(crossed.currency)}`;
     const boundWords = scope === 'plugin'
       ? `${limitWords} bound the product's manifest declares for one run of the plugin`
@@ -591,93 +513,30 @@ export class AgentMeter {
       unit: this.#options.unit,
       plugin: this.#options.plugin,
       ...(estimated ? { estimated: true as const } : {}),
-      message: `${WHERE}:AgentMeter: the plugin run ${this.#options.unit} spent ${spentWords} in the kind ${kind}, past the ${boundWords}${estimated ? ' (reached by estimate from the streamed text, before the turn reported its usage)' : ''}: the run stops with that reason`,
+      message: `${WHERE}:373: AgentMeter: the plugin run ${this.#options.unit} spent ${spentWords} in the kind ${kind}, past the ${boundWords}${estimated ? ' (reached by estimate from the streamed text, before the turn reported its usage)' : ''}: the run stops with that reason`,
     };
   }
 
-  /**
-   * One span of the run's trace for the turn's increment: what this turn's model calls cost. A provisional span
-   * (`estimated`) states a charge of a turn that has not answered, and never the bounds the turn's end names.
-   */
-  #writeSpan(tokens: { readonly input: number; readonly output: number; readonly cacheWrite: number; readonly cacheRead: number; readonly total: number }, estimated: boolean): void {
-    const row = this.#row();
+  #writeSpan(turn: Turn, record: AgentUsageRecord): void {
     const attributes: Record<string, string | number | boolean> = {
-      'agent.run': this.#options.run,
-      'agent.turn': `${this.#id}.${String(this.#turns)}`,
-      ...(estimated ? { 'agent.estimate': true } : {}),
-      'agent.unit': this.#options.unit,
-      'agent.plugin': this.#options.plugin,
-      'agent.plugin.version': this.#options.pluginVersion,
-      'agent.kind': row.kind,
-      'agent.field': row.field,
-      'agent.model': row.model ?? '',
-      'agent.tokens.input': tokens.input,
-      'agent.tokens.output': tokens.output,
-      'agent.tokens.cache_write': tokens.cacheWrite,
-      'agent.tokens.cache_read': tokens.cacheRead,
-      'agent.tokens.total': tokens.total,
-      'agent.tokens.capped': cappedTokensOf({ inputTokens: tokens.input, outputTokens: tokens.output, cachedWriteTokens: tokens.cacheWrite }),
-      'agent.turns': estimated ? 0 : 1,
-      'agent.reported': row.reported,
-      'agent.row.tokens.input': row.inputTokens,
-      'agent.row.tokens.output': row.outputTokens,
-      'agent.row.tokens.cache_write': row.cachedWriteTokens,
-      'agent.row.tokens.cache_read': row.cachedReadTokens,
-      'agent.row.tokens': cappedTokensOf(row),
+      'agent.run': record.run, 'agent.unit': record.unit, 'agent.plugin': record.plugin,
+      'agent.plugin.version': record.pluginVersion, 'agent.turn': `${this.#id}.${turn.id}`,
+      'agent.kind': record.kind, 'agent.field': record.field, 'agent.model': record.model ?? '',
+      'agent.tokens.input': record.inputTokens, 'agent.tokens.output': record.outputTokens,
+      'agent.tokens.cache_write': record.cachedWriteTokens, 'agent.tokens.cache_read': record.cachedReadTokens,
+      'agent.tokens.total': record.totalTokens, 'agent.tokens.capped': cappedTokensOf(record),
+      'agent.reported': record.reported, 'agent.turns': record.turns,
     };
-    // A provisional span states the turn's token charge and nothing else: the cost this turn added is stated once, by the
-    // span that answers it. Advancing the cost baseline here would leave the settled span with no cost to state, and the
-    // report, which replaces a provisional turn by its answer, would drop the whole charge (madarch-rcyu: a turn whose
-    // `usage_update` reported USD 0.50 kept that charge in the row and in the provisional span, while the completed run's
-    // trace stated no cost at all).
-    if (!estimated) for (const amount of this.#incrementCosts(row)) attributes[`agent.cost.${amount.currency}`] = amount.amount;
-    if (this.#context !== undefined) {
-      attributes['agent.context.used'] = this.#context.used;
-      attributes['agent.context.size'] = this.#context.size;
+    for (const amount of record.costs ?? []) attributes[`agent.cost.${amount.currency}`] = amount.amount;
+    if (turn.context !== undefined) {
+      attributes['agent.context.used'] = turn.context.used;
+      attributes['agent.context.size'] = turn.context.size;
     }
-    if (this.#stop !== undefined && !estimated) {
-      attributes['agent.bound.stop'] = this.#stop.bound;
-      attributes['agent.bound.scope'] = this.#stop.scope;
-      attributes['agent.bound.limit'] = this.#stop.limit;
+    if (turn.stop !== undefined) {
+      attributes['agent.bound.stop'] = turn.stop.bound;
+      attributes['agent.bound.scope'] = turn.stop.scope;
+      attributes['agent.bound.limit'] = turn.stop.limit;
     }
     withSpanSync('agent.usage', attributes, () => undefined);
   }
-
-  /**
-   * Starts this meter from a row an earlier attempt of its unit already spent: the row is the unit's whole spend, so the
-   * attempt's own save replaces it, and its first span states only what this attempt added.
-   */
-  #adopt(earlier: AgentUsageRecord): void {
-    const made: MeterRow = {
-      unit: this.#options.unit, kind: earlier.kind, field: earlier.field, model: earlier.model,
-      inputTokens: earlier.inputTokens, outputTokens: earlier.outputTokens, cachedWriteTokens: earlier.cachedWriteTokens,
-      cachedReadTokens: earlier.cachedReadTokens, totalTokens: earlier.totalTokens,
-      cost: new Map(earlier.cost === null ? [] : [[earlier.cost.currency, earlier.cost.amount]]),
-      turns: earlier.turns, reported: earlier.reported, stopped: earlier.stopped, stoppedScope: earlier.stoppedScope,
-    };
-    this.#rows.set(`${made.kind}\u0000${made.field}\u0000${made.model ?? '\u0001'}`, made);
-    this.#lastCostByRow.set(made, new Map(made.cost));
-  }
-
-  /** The cost this turn added, per currency: the row's total less what the row held before this turn. */
-  #incrementCosts(row: MeterRow): AgentUsageAmount[] {
-    const held = this.#lastCostByRow.get(row) ?? new Map<string, number>();
-    const added: AgentUsageAmount[] = [];
-    for (const [currency, amount] of row.cost) {
-      const before = held.get(currency) ?? 0;
-      if (amount > before) added.push({ amount: Number((amount - before).toFixed(6)), currency });
-    }
-    this.#lastCostByRow.set(row, new Map(row.cost));
-    return added;
-  }
-
-  /** What each row's cost stood at when its last span was written. */
-  readonly #lastCostByRow = new Map<MeterRow, Map<string, number>>();
-
-  async #save(): Promise<void> {
-    const save = this.#options.save;
-    if (save === undefined) return;
-    await save(this.rows());
-  }
 }
-
