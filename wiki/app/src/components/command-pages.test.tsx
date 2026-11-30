@@ -1200,6 +1200,17 @@ test('the run page asks its plan for the press, never for the run order with its
   }
 });
 
+test('an older run without its original selection asks for the public kinds in its order', async () => {
+  runAnswer = { ...RUN, selected: null, order: ['system.product', 'demo.alpha'] };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    const asked = requests.filter((one) => one.path.endsWith('/api/fill-plan')).map((one) => one.body);
+    expect(asked).toEqual([{ selected: ['demo.alpha'] }]);
+  } finally {
+    await page.close();
+  }
+});
+
 test('the stop confirmation is disabled while the link is away', async () => {
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
   try {

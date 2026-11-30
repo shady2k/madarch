@@ -46,8 +46,8 @@ export interface FillStepView {
 export interface FillRunView {
   readonly runId: string;
   readonly state: string;
-  /** Null denotes a whole fill; kinds are the resolved selection in dependency order. */
-  readonly selection?: { readonly kinds: readonly string[]; readonly vertex?: string } | null;
+  /** Null denotes a whole fill. A selective fill stores its dependency order and may also store the original request. */
+  readonly selection?: { readonly kinds: readonly string[]; readonly requested?: readonly string[]; readonly vertex?: string } | null;
   /** Persisted creation time, and last transition time only once the run ended. */
   readonly startedAt: string;
   readonly finishedAt?: string;

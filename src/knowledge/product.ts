@@ -67,7 +67,7 @@ import { graphMarkdownEntities, pageOpinionKinds } from './markdown.js';
 import type { AgentOffer, ChangeNotice, ChangedPage, FillErrorView, FillProgressView, FillRunView, FillState, RepositoryCounts, WikiStatus, WriterState, WriterBounds } from './model.js';
 import { kindOfUnit } from './unit-kind.js';
 import { fillProgressOfUnits } from './fill-progress.js';
-import { readTraceRunSummary, TraceSpanReader, type TraceRunSummaryValue } from '../obs/trace-report.js';
+import { readTraceRunSummary, TraceChangedError, TraceSpanReader, type TraceRunSummaryValue } from '../obs/trace-report.js';
 import { withSpan } from '../obs/trace.js';
 import { assertPluginTurnsEnabled, fillStageConfigurationFrom } from '../product/manifest/fill-config.js';
 import { firstFillStagesOfFiles, engineFirstFillStages, WORKFLOWS_FILE } from '../product/manifest/workflows.js';
@@ -2861,7 +2861,7 @@ export class KnowledgeProduct {
       try {
         run = await readTraceRunSummary({ store: this.storeFolder(), runId: record.runId, live: hot }, KnowledgeProduct.traceReader);
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        if (!(error instanceof TraceChangedError) && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
     }
     return {
