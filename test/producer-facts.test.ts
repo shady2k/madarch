@@ -138,19 +138,45 @@ async function publishFiles(owner: DatabaseOwner, paths: readonly string[]): Pro
   });
 }
 
-function recordingOwner(owner: DatabaseOwner): { owner: DatabaseOwner; queries: string[] } {
+function recordingOwner(owner: DatabaseOwner): { owner: DatabaseOwner; queries: string[]; candidateRows: () => number } {
   const queries: string[] = [];
+  let candidates = 0;
   const transaction: DatabaseOwner['transaction'] = (kind, work) => owner.transaction(kind, tx => {
-    const query: SqlExecutor['query'] = (sql, values) => { queries.push(sql); return tx.query(sql, values); };
+    const query: SqlExecutor['query'] = async <Row extends object>(sql: string, values?: readonly unknown[]) => {
+      queries.push(sql);
+      const answer = await tx.query<Row>(sql, values);
+      // Count the identity rows fed to the assertion reader, not the later reference resolution.
+      if (sql.includes("'vertex' AS sort") && sql.includes("'edge' AS sort")) candidates += answer.rows.length;
+      return answer;
+    };
     return work(new Proxy(tx, { get: (target, property, receiver) => property === 'query' ? query : Reflect.get(target, property, receiver) }));
   });
-  return { owner: new Proxy(owner, { get: (target, property, receiver) => property === 'transaction' ? transaction : Reflect.get(target, property, receiver) }), queries };
+  return { owner: new Proxy(owner, { get: (target, property, receiver) => property === 'transaction' ? transaction : Reflect.get(target, property, receiver) }), queries, candidateRows: () => candidates };
 }
 
-test('producer fact queries stay constant and at most fifteen for ten and two hundred own code.file rows', async () => {
+test('producer fact queries stay bounded and a pack stays unchanged among ten and two hundred files', async () => {
   const owner = await createTestDatabaseOwner({ graphContract: partitionContract });
   try {
     const paths = Array.from({ length: 200 }, (_, index) => `src/file-${index}.ts`);
+    const pack = paths.slice(0, 2);
+    const packScope = {
+      kind: 'code.file', keys: pack.map(path => ({ path })),
+      ownedEdges: [{ kind: 'code.file-repository', from: 'code.file', to: 'code.repository' }],
+    };
+    const desired = {
+      end: { state: 'complete' as const },
+      vertices: pack.map(path => ({ ...fileRef(path), values: { text: `contents of ${path}` } })),
+      edges: pack.map(path => ({ kind: 'code.file-repository', from: fileRef(path), to: repository })),
+    };
+    async function readUnchangedPack() {
+      const measured = recordingOwner(owner);
+      const facts = await producerFacts(measured.owner, partitionContract, TEST_SOURCE_UID, ['code.file'], ['code.file-repository'], packScope);
+      expect(facts.vertices.map(vertex => vertex.key['path']).sort()).toEqual(pack);
+      expect(facts.edges.map(edge => edge.from.key['path']).sort()).toEqual(pack);
+      expect(reconcileFacts(desired, facts, {}, packScope)).toEqual([]);
+      expect(measured.candidateRows()).toBe(2 * pack.length); // A file and its owned edge per key.
+      return { facts, statements: measured.queries.length };
+    }
     const started = performance.now();
     await publishFiles(owner, paths.slice(0, 10));
     console.log('producerFacts form fixture ten published ms', performance.now() - started);
@@ -158,6 +184,7 @@ test('producer fact queries stay constant and at most fifteen for ten and two hu
     expect((await producerFacts(small.owner, partitionContract, TEST_SOURCE_UID, ['code.file'], [])).vertices).toHaveLength(10);
     console.log('producerFacts query count ten', small.queries.length);
     expect(small.queries.length).toBeLessThanOrEqual(15);
+    const smallPack = await readUnchangedPack();
     await publishFiles(owner, paths.slice(10));
     console.log('producerFacts form fixture two hundred published ms', performance.now() - started);
     const large = recordingOwner(owner);
@@ -165,6 +192,7 @@ test('producer fact queries stay constant and at most fifteen for ten and two hu
     console.log('producerFacts query counts', JSON.stringify({ small: small.queries.length, large: large.queries.length }));
     expect(large.queries.length).toBe(small.queries.length);
     expect(large.queries.length).toBeLessThanOrEqual(15);
+    expect(await readUnchangedPack()).toEqual(smallPack);
   } finally { await owner.close(); }
 }, 30_000);
 

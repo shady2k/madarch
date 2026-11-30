@@ -11,30 +11,56 @@ import { sweepRawTelemetry } from '../src/obs/retention.js';
 import { rawRetentionOf } from '../src/knowledge/settings.js';
 import { createTestDatabaseOwner } from './test-database.js';
 
-test('a transaction states its statement counts on one span, not one span per statement', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'madarch-trace-spans-'));
-  const store = join(root, 'store');
-  const owner = await createTestDatabaseOwner({});
+test('transactions aggregate statements and rows while standalone statements keep their span', async () => {
+  const store = mkdtempSync(join(tmpdir(), 'madarch-trace-spans-'));
+  const owner = await createTestDatabaseOwner({ authenticated: false });
+  const trace = openTrace({ store, runId: 'policy' });
   try {
-    const trace = openTrace({ store, runId: 'policy', retention: { runs: 20 } });
-    await runInTrace(trace, async () => await owner.transaction('snapshot', async (tx) => {
-      await tx.query('SELECT 1');
-      await tx.query('SELECT 2');
-      await tx.query('SELECT 3');
-    }));
+    await runInTrace(trace, async () => {
+      await owner.transaction('write', async (tx) => {
+        await tx.query('CREATE TEMP TABLE trace_counts (id integer)');
+        await tx.query('INSERT INTO trace_counts VALUES (1), (2)');
+        await tx.query('/* probe */ SELECT * FROM trace_counts');
+        await tx.query('UPDATE trace_counts SET id = 3 WHERE id = 1 RETURNING id');
+        await tx.query('DELETE FROM trace_counts');
+      });
+      await expect(owner.transaction('snapshot', async (tx) => {
+        await tx.query('SELECT 1');
+        await tx.query('SELECT 1 / 0');
+      })).rejects.toThrow('division by zero');
+      await owner.run(async (db) => await db.query('SELECT 3'));
+    });
     closeTrace(trace);
-    const lines = readFileSync(join(store, 'traces', 'policy.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { name: string; attributes: { key: string; value: Record<string, unknown> }[] });
-    expect(lines.some((line) => line.name === 'db.SELECT')).toBe(false);
-    const transaction = lines.find((line) => line.name === 'db.transaction');
-    expect(transaction).toBeDefined();
-    const selects = transaction!.attributes.find((one) => one.key === 'db.selects')?.value;
-    expect(selects).toEqual({ intValue: '3' });
-    expect(lines.length).toBeLessThan(20);
+    const lines = readFileSync(trace.file, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as {
+      name: string; spanId: string; parentSpanId?: string; status?: { code: string };
+      attributes: { key: string; value: { intValue?: string; stringValue?: string } }[];
+      events?: { name: string; attributes: { key: string; value: { stringValue?: string } }[] }[];
+    });
+    const attributesOf = (line: typeof lines[number]) => Object.fromEntries(line.attributes.map(({ key, value }) => [key, value.intValue ?? value.stringValue]));
+    const statements = lines.filter((line) => line.name === 'db.statement');
+    expect(statements).toHaveLength(1);
+    expect(statements[0]!.parentSpanId).toBe(lines.find((line) => line.name === 'db.run')!.spanId);
+    expect(attributesOf(statements[0]!)).toMatchObject({ 'db.operation': 'SELECT' });
+    const transactions = lines.filter((line) => line.name === 'db.transaction');
+    expect(transactions).toHaveLength(2);
+    expect(attributesOf(transactions[0]!)).toMatchObject({
+      'db.statements': '5', 'db.rows': '3', 'db.selects': '1', 'db.inserts': '1', 'db.updates': '1', 'db.deletes': '1', 'db.other': '1',
+    });
+    expect(attributesOf(transactions[1]!)).toMatchObject({ 'db.statements': '2', 'db.rows': '1', 'db.selects': '2' });
+    expect(transactions[1]!.status?.code).toBe('STATUS_CODE_ERROR');
+    expect(transactions[1]!.events).toMatchObject([{
+      name: 'db.statement.error', attributes: [
+        { key: 'db.operation', value: { stringValue: 'SELECT' } },
+        { key: 'error.message', value: { stringValue: expect.stringContaining('division by zero') } },
+      ],
+    }]);
+    expect(attributesOf(lines.find((line) => line.name === 'trace.summary')!)).toMatchObject({ 'db.statement.count': '8' });
   } finally {
+    closeTrace(trace);
     await owner.close();
-    rmSync(root, { recursive: true, force: true });
+    rmSync(store, { recursive: true, force: true });
   }
-}, 120_000);
+}, 60_000);
 
 test('only the newest N run traces stand', () => {
   const root = mkdtempSync(join(tmpdir(), 'madarch-trace-keep-'));

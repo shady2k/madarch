@@ -227,6 +227,10 @@ class JsonlSpanProcessor implements SpanProcessor {
     const run = spanRuns.get(span as unknown as object) ?? runStorage.getStore() ?? latest;
     if (run === undefined || run.closed) return;
     if (span.name === 'db.statement') run.statements += 1;
+    if (span.name === 'db.transaction') {
+      const statements = span.attributes['db.statements'];
+      if (typeof statements === 'number') run.statements += statements;
+    }
     const started = spanStartMemory.get(span as unknown as object);
     // The span's own window, read from the run's samples: a span whose start this processor never saw
     // (a library's) states the reading at its end alone.

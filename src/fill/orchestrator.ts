@@ -32,7 +32,7 @@ import {
   readSealedChildren,
   readSplitParents,
   readUnitPlan,
-  readUnitReads,
+  readUnitReads, readUnitReadsIn,
   recordUnitReads,
   recordRunConfigurationIn, recordRunStagePlannedIn,
   recordUnitPlanIn,
@@ -65,7 +65,7 @@ import {
   lockFillScope, lockRunSnapshotIn,
   readUnit,
   readUnitIn,
-  readUnitGeneration, readUnitGenerationIn,
+  readUnitGenerationIn,
   readProductUnits,
   RETRYABLE_UNIT_STATES,
   type ChainRecord,
@@ -556,10 +556,12 @@ async function generationFresh(orchestrator: FillOrchestrator, unit: UnitRecord,
  * answers what it answered (empty answers included, and a span's bytes at the run's own pin, `answerMembership`).
  * The read is named, so the generation the sweep replaces says which part of its cache key moved.
  */
-async function movedRead(orchestrator: FillOrchestrator, unit: UnitRecord, plan: UnitPlanRecord): Promise<MovedRead | null> {
-  const reads = await readUnitReads(orchestrator.database, unit.unitId, unit.generation);
+async function movedRead(orchestrator: FillOrchestrator, unit: UnitRecord, plan: UnitPlanRecord, tx?: SqlExecutor): Promise<MovedRead | null> {
+  const reads = tx === undefined
+    ? await readUnitReads(orchestrator.database, unit.unitId, unit.generation)
+    : await readUnitReadsIn(tx, unit.unitId, unit.generation);
   if (reads.length === 0) return null;
-  const reader = await orchestrator.graph(unitRef(unit, plan));
+  const reader = await orchestrator.graph(unitRef(unit, plan), tx);
   for (const read of reads) {
     // A read is replayed as a recheck replays it (`recordedReadText`): a span a build before this
     // recorded under its commit — the only form there was — is normalized here, so a recheck at the run's
@@ -606,11 +608,6 @@ async function answerNow(
     if (error instanceof SnapshotError || error instanceof GraphReadRefusal) return { kind: 'unanswered', reason: error.message };
     throw error;
   }
-}
-
-/** Whether every read a generation recorded still answers what it answered (empty answers included). */
-async function readsFresh(orchestrator: FillOrchestrator, unit: UnitRecord, plan: UnitPlanRecord): Promise<boolean> {
-  return (await movedRead(orchestrator, unit, plan)) === null;
 }
 
 /** One read's text as a sentence names it: its first 160 code points, cut with an ellipsis. */
@@ -1510,11 +1507,10 @@ export async function sweepUnits(orchestrator: FillOrchestrator, options: { read
   const at = orchestrator.clock();
   const swept: SweptUnit[] = [];
   const refused: UnitRefusal[] = [];
-  const snapshot = state === undefined ? undefined : await state();
-  const run = snapshot === undefined ? await readRun(database, options.runId) : snapshot.run;
+  const snapshot = state === undefined ? await readRunStateSnapshot(database, options.runId) : await state();
+  const { run, units } = snapshot;
   if (run === null) raise(`no run ${options.runId} is recorded`);
   if (run.state !== 'running' && run.state !== 'pausing') return { swept, refused };
-  const units = snapshot === undefined ? await readRunUnits(database, run.runId) : snapshot.units;
 
   for (const unit of units) {
     if (unit.state === 'retry_wait' && unit.context.retryAt !== null && unit.context.retryAt <= at) {
@@ -1546,8 +1542,8 @@ export async function sweepUnits(orchestrator: FillOrchestrator, options: { read
       let offeredEvent: FillProgressEvent | undefined;
       const offered = await writeOrchestration(database, async tx => {
         await lockFillScope(tx, run.runId);
-        const unaffected = snapshot !== undefined && await lockRunSnapshotIn(tx, snapshot);
-        const current = unaffected ? snapshot!.units.find(held => held.unitId === unit.unitId) : await readUnitIn(tx, unit.unitId);
+        const unaffected = await lockRunSnapshotIn(tx, snapshot);
+        const current = unaffected ? unit : await readUnitIn(tx, unit.unitId);
         if (current?.state !== 'ready' || current.generation !== unit.generation) return { created: false };
         const offered = await orchestrator.queue.enqueue({ queue: orchestrator.queueName, data: { unitId: unit.unitId, generation: unit.generation }, singletonKey: unit.unitId, transaction: tx });
         if (offered.created) offeredEvent = await appendProgressIn(tx, { runId: run.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-requeued', summary: `${unit.unitId} stands ready and the queue held no unfinished job for it; the run offers it again` });
@@ -1558,8 +1554,9 @@ export async function sweepUnits(orchestrator: FillOrchestrator, options: { read
       continue;
     }
     if (unit.state === 'waiting_children') {
-      const plan = await planOf(orchestrator, unit);
-      const joined = await settleJoin(orchestrator, { unit, plan, runId: run.runId, at });
+      const states = snapshot.waitingChildStates?.get(unit.unitId) ?? [];
+      if (!joinMaySettle(states, orchestrator.limits.failedChildPolicy)) continue;
+      const joined = await settleJoin(orchestrator, { unit, runId: run.runId, at });
       if (joined !== null) swept.push(joined);
       continue;
     }
@@ -1576,40 +1573,17 @@ export async function sweepUnits(orchestrator: FillOrchestrator, options: { read
 }
 
 /**
- * What one waiting parent's children say: every child of the sealed set, as its
- * own generation stands. A child that opened a replacement is read as its sealed
- * generation, never as the one in force — the split sealed a generation, and a
- * replacement is not that generation's answer.
- */
-async function childOutcomes(orchestrator: FillOrchestrator, unit: UnitRecord): Promise<readonly UnitChildOutcome[]> {
-  const sealed = await readSealedChildren(orchestrator.database, unit.unitId, unit.generation);
-  const outcomes: UnitChildOutcome[] = [];
-  for (const child of sealed) {
-    const record = await readUnitGeneration(orchestrator.database, child.unitId, child.generation);
-    if (record === null) {
-      outcomes.push({ unitId: child.unitId, generation: child.generation, published: false, fresh: false, failed: true });
-      continue;
-    }
-    const published = record.state === 'published';
-    // A published child settles as published, whatever its completion's terminal state says: a join answers for the
-    // children that published, and a partial one is still a published answer the run's policy accepts. A partitioned
-    // plugin join is where a partial child is read strictly — `pluginPartitionOutcome` carries it into the joined
-    // parent's own completion, which the barrier and a deferred replay then refuse.
-    const failed = childEndedWithoutPublishing(record.state);
-    const plan = await readUnitPlan(orchestrator.database, child.unitId, child.generation);
-    const fresh = published && plan !== null ? await readsFresh(orchestrator, record, plan) : false;
-    outcomes.push({ unitId: child.unitId, generation: child.generation, published, fresh, failed });
-  }
-  return outcomes;
-}
-
-/**
  * What a child of a split says when it ends without publishing: its generation failed, was cancelled or replaced,
  * or stands `blocked`. A blocked child is settled too — it waits for a resolution that will not come from the split
  * — and a parent that kept waiting for it would hold the run open with nothing able to move it (madarch-47vw.8).
  */
-function childEndedWithoutPublishing(state: UnitState): boolean {
-  return state === 'failed' || state === 'cancelled' || state === 'stale' || state === 'blocked';
+function childEndedWithoutPublishing(state: UnitState | null): boolean {
+  return state === null || state === 'failed' || state === 'cancelled' || state === 'stale' || state === 'blocked';
+}
+
+function joinMaySettle(states: readonly (UnitState | null)[], policy: UnitFailedChildPolicy): boolean {
+  return states.length > 0 && (states.every(state => state === 'published' || childEndedWithoutPublishing(state))
+    || (policy === 'propagate' && states.some(childEndedWithoutPublishing)));
 }
 
 /**
@@ -1621,31 +1595,38 @@ function childEndedWithoutPublishing(state: UnitState): boolean {
  */
 async function settleJoin(
   orchestrator: FillOrchestrator,
-  request: { readonly unit: UnitRecord; readonly plan: UnitPlanRecord; readonly runId: string; readonly at: number },
+  request: { readonly unit: UnitRecord; readonly runId: string; readonly at: number },
 ): Promise<SweptUnit | null> {
   const database = orchestrator.database;
   const { unit, at } = request;
-  const prepared = await childOutcomes(orchestrator, unit);
   let stored: FillProgressEvent | undefined;
   const result = await writeOrchestration(database, async tx => {
     await lockFillScope(tx, request.runId);
     const current = await readUnitIn(tx, unit.unitId);
     if (current?.state !== 'waiting_children' || current.generation !== unit.generation) return null;
     const sealed = await readSealedChildrenIn(tx, unit.unitId, unit.generation);
+    const records: (UnitRecord | null)[] = [];
+    for (const child of sealed) records.push(await readUnitGenerationIn(tx, child.unitId, child.generation));
+    const policy = orchestrator.limits.failedChildPolicy;
+    const states = records.map(record => record?.state ?? null);
+    if (!joinMaySettle(states, policy)) return null;
+    const failedChild = states.some(childEndedWithoutPublishing);
+    const propagate = failedChild && policy === 'propagate';
     const children: UnitChildOutcome[] = [];
     const blockedChildren: string[] = [];
-    for (const child of sealed) {
-      const record = await readUnitGenerationIn(tx, child.unitId, child.generation);
-      const checked = prepared.find(answer => answer.unitId === child.unitId && answer.generation === child.generation);
-      const published = record?.state === 'published';
-      const failed = record === null || childEndedWithoutPublishing(record.state);
-      // The child that is blocked, named with the generation that stands blocked: a reader of the reason knows which
-      // child of which generation waits for a resolution, and not only that one of them does (ALX-2118).
-      if (record?.state === 'blocked') blockedChildren.push(`${child.unitId} (generation ${String(child.generation)})`);
-      children.push({ unitId: child.unitId, generation: child.generation, published, failed, fresh: published && checked?.published === true && checked.fresh });
+    for (const [index, { unitId, generation }] of sealed.entries()) {
+      const record = records[index];
+      const failed = childEndedWithoutPublishing(record?.state ?? null);
+      let fresh = false;
+      // A partial completion that published is still a published answer here. A partitioned
+      // plugin join accounts for the partial completion when it builds the parent's outcome.
+      if (!propagate && record?.state === 'published') {
+        const plan = await unitPlanIn(tx, unitId, generation);
+        fresh = plan !== null && await movedRead(orchestrator, record, plan, tx) === null;
+      }
+      if (record?.state === 'blocked') blockedChildren.push(`${unitId} (generation ${String(generation)})`);
+      children.push({ unitId, generation, published: record?.state === 'published', failed, fresh });
     }
-    if (children.length === 0) return null;
-    const failedChild = children.some(child => child.failed);
     const allSettled = children.every(child => child.failed || (child.published && child.fresh));
     // The reason a blocked child gives the parent: it will not publish until someone resolves it, so the parent is
     // never left waiting on it.
@@ -1653,17 +1634,17 @@ async function settleJoin(
     let event: UnitAdvanceEvent;
     let progress: ProgressDraft;
     let outcome: SweptUnit;
-    if (failedChild && orchestrator.limits.failedChildPolicy === 'propagate') {
+    if (propagate) {
       event = { type: 'fail', at, generation: unit.generation, fence: current.context.fence, cause: 'child-failed' };
       progress = { runId: request.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-failed', summary: `${unit.unitId} failed: ${blockedChildren.length > 0 ? blockedBy : 'a child it waits for failed'} and the run propagates it` };
       outcome = { unitId: unit.unitId, outcome: 'join-failed', reason: blockedChildren.length > 0 ? blockedBy : 'a child failed and the policy propagates it' };
     } else if (!allSettled) return null;
-    else if (failedChild && orchestrator.limits.failedChildPolicy === 'block') {
+    else if (failedChild && policy === 'block') {
       event = { type: 'block', at, generation: unit.generation, fence: current.context.fence, reason: `${blockedChildren.length > 0 ? 'child-blocked' : 'child-failed'}: ${children.filter(child => child.failed).map(child => `${child.unitId} (generation ${String(child.generation)})`).sort(byCodePoint).join(', ')}` };
       progress = { runId: request.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-blocked', summary: `${unit.unitId} waits for a resolution: ${blockedChildren.length > 0 ? blockedBy : 'a child failed'}` };
       outcome = { unitId: unit.unitId, outcome: 'join-failed', reason: blockedChildren.length > 0 ? blockedBy : 'a child failed and the policy blocks' };
     } else {
-      event = { type: 'join', at, generation: unit.generation, children, failedChildPolicy: orchestrator.limits.failedChildPolicy };
+      event = { type: 'join', at, generation: unit.generation, children, failedChildPolicy: policy };
       progress = { runId: request.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-joined', summary: `${unit.unitId} joins ${children.length} children and resumes` };
       outcome = { unitId: unit.unitId, outcome: 'join-enqueued', reason: `${children.length} children settled` };
     }
@@ -1752,8 +1733,10 @@ export async function workOnce(orchestrator: FillOrchestrator, options: { readon
   }
   if (unit.state === 'ready') return await attemptUnit(orchestrator, { worker: options.worker, job, unit });
   if (unit.state === 'waiting_children') {
-    const plan = await planOf(orchestrator, unit);
-    const settled = await settleJoin(orchestrator, { unit, plan, runId: unit.runId, at });
+    const snapshot = await readRunStateSnapshot(database, unit.runId);
+    const states = snapshot.waitingChildStates?.get(unit.unitId) ?? [];
+    const settled = joinMaySettle(states, orchestrator.limits.failedChildPolicy)
+      ? await settleJoin(orchestrator, { unit, runId: unit.runId, at }) : null;
     await orchestrator.queue.complete(orchestrator.queueName, job, { reason: settled?.reason ?? 'the children are still running' });
     return {
       claimed: true, unitId: unit.unitId, generation: unit.generation,
@@ -2060,7 +2043,8 @@ async function attemptUnitPhases(
       const immediate = attemptOperations = await orchestrator.operations.open({unit,plan,job:request.job,queue:orchestrator.queue});
       // Whether this run's plan holds the stage's finalizing barrier: the plan rows say it, never the stage's own
       // wishes, so a final batch is admitted exactly where something will finish what it defers (ALX-2107).
-      const finalizerPlanned = stage.finalizesDeferred === undefined ? undefined : (await readRunUnits(database, unit.runId)).some(one => one.unitId === unitIdFor(unit.stageId, stage.finalizesDeferred!));
+      const finalizerPlanned = stage.finalizesDeferred === undefined ? undefined
+        : (await readUnit(database, unitIdFor(unit.stageId, stage.finalizesDeferred)))?.runId === unit.runId;
       context = {
         ...(finalizerPlanned === undefined ? {} : { finalizerPlanned }),
         ...{operationSourceUid:immediate.sourceUid,operationUnitUid:immediate.unitUid,executeOperation:<Result>(key:string,request:unknown,apply:(tx:import('../history-types.js').OuterTransaction,context:import('../graph/operation-host.js').OperationWriteContext)=>Promise<Result>,preconditions?:readonly import('../graph/operation-host.js').OperationPrecondition[])=>immediate.host.execute({key,request,...(preconditions===undefined?{}:{preconditions})},apply)},
@@ -2878,7 +2862,7 @@ async function skipOutstandingUnits(orchestrator: RunCleanupContext, run: RunRec
 }
 
 async function settleRun(orchestrator: RunControlContext, options: { readonly runId: string }, _state?: RunStateReader): Promise<RunSettleOutcome> {
-  const snapshot = _state === undefined ? await readRunStateSnapshot(orchestrator.database, options.runId) : await _state();
+  const snapshot = _state === undefined ? await readRunStateSnapshot(orchestrator.database, options.runId, { waitingChildren: false }) : await _state();
   if (!snapshot.run) raise(`no run ${options.runId} is recorded`);
   const pending = { run: snapshot.run, evidence: await runEvidence(orchestrator, options.runId, async () => snapshot) };
   if (pending.run.state === 'running' && pending.evidence.runnable + pending.evidence.inFlight + pending.evidence.waiting > 0) {
@@ -3316,7 +3300,7 @@ export async function schedulerPass(orchestrator: FillOrchestrator, options: { r
   // Reuse decoded records only while the committed graph stamp still stands.
   let cached: RunStateSnapshot | undefined;
   const state: RunStateReader = async () => {
-    cached = await readRunStateSnapshot(database, options.runId, cached);
+    cached = await readRunStateSnapshot(database, options.runId, cached === undefined ? {} : { previous: cached, waitingChildren: false });
     return cached;
   };
   const initial = await state();
@@ -3345,7 +3329,7 @@ export async function schedulerPass(orchestrator: FillOrchestrator, options: { r
   const unitsInRun = initial.units.length;
   tick('read');
 
-  const swept = await sweepUnits(orchestrator, { runId: run.runId }, state);
+  const swept = await sweepUnits(orchestrator, { runId: run.runId }, async () => initial);
   tick('sweep');
   // A stage that planned no unit and whose producers have published since plans
   // here (madarch-tzte.26.3), before the pass admits anything: the units the

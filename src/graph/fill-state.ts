@@ -531,7 +531,6 @@ export async function createUnitIn(tx:SqlExecutor,options:UnitCreateOptions):Pro
 export async function readUnitIn(tx:SqlExecutor,unitId:string):Promise<UnitRecord|null>{const node=await unitNode(tx,unitId);return node?await unitRecord(tx,node):null;}
 export async function readUnitGenerationIn(tx:SqlExecutor,unitId:string,generation:number):Promise<UnitRecord|null>{const node=await unitNode(tx,unitId,generation);return node?await unitRecord(tx,node):null;}
 export async function readUnit(database:FillStateSnapshotDatabase,unitId:string):Promise<UnitRecord|null>{return await snapshotRun(here(),database,`readUnit(${unitId})`,tx=>readUnitIn(tx,unitId));}
-export async function readUnitGeneration(database:FillStateSnapshotDatabase,unitId:string,generation:number):Promise<UnitRecord|null>{return await snapshotRun(here(),database,`readUnitGeneration(${unitId}/${generation})`,tx=>readUnitGenerationIn(tx,unitId,generation));}
 async function recordsOfUnits(tx:SqlExecutor,ids:readonly number[],currentOnly:boolean):Promise<UnitRecord[]>{
   const all=await readRecordsIn(tx,'vertex','system.unit',fields.unit,ids);
   // A replacement closes a generation: the link is written once and never withdrawn (`system.unit-replacement`).
@@ -579,12 +578,43 @@ export async function readRunStatusSnapshot(database:FillStateSnapshotDatabase,r
   return {run:await runRecord(tx,node),units,producerOutcomes:await readProducerOutcomesIn(tx,{runId},{runNodeId:node.id,units:all}),chain:(await readChainIn(tx,product))?.record??null};
  });
 }
-export interface RunStateSnapshot { readonly runId:string; readonly stamp:string; readonly run:RunRecord|null; readonly units:readonly UnitRecord[]; readonly producerOutcomes:readonly ProducerRunOutcome[]; readonly plans:readonly UnitPlanRecord[]; }
+/** Follow the sealed edges by node id: an edge names a generation, not the current unit of that name. */
+async function waitingChildStatesIn(tx: SqlExecutor, parents: readonly AssertionRecord[], units: readonly AssertionRecord[]): Promise<ReadonlyMap<string, readonly UnitState[]>> {
+  const edges = await edgeRowsIn(tx, 'system.unit-parent', 'to', parents.map(row => row.id));
+  if (edges.length === 0) return new Map();
+  const sealed = new Set((await readRecordsIn(tx, 'edge', 'system.unit-parent', ['sealed_at'], edges.map(edge => edge.id)))
+    .filter(edge => edge.values.sealed_at !== undefined).map(edge => edge.id));
+  const children = edges.filter(edge => sealed.has(edge.id));
+  const unitsById = new Map(units.map(unit => [unit.id, unit]));
+  const outsideRun = [...new Set(children.map(edge => edge.from).filter(id => !unitsById.has(id)))];
+  for (const unit of await readRecordsIn(tx, 'vertex', 'system.unit', ['state'], outsideRun)) {
+    unitsById.set(unit.id, unit);
+  }
+  const byNode = new Map(parents.map(row => [row.id, [] as UnitState[]]));
+  for (const edge of children) {
+    const unit = unitsById.get(edge.from);
+    if (unit === undefined) raise(`graph system.unit-parent, edge ${edge.id}: sealed child node ${edge.from} is missing`);
+    byNode.get(edge.to)!.push(requireState(UNIT_STATES, unit.values.state, 'system.unit', unit.uid));
+  }
+  return new Map(parents.map(row => [text(row.values.unit_name), byNode.get(row.id)!]));
+}
+
+export interface RunStateSnapshot {
+  readonly runId: string;
+  readonly stamp: string;
+  readonly run: RunRecord | null;
+  readonly units: readonly UnitRecord[];
+  readonly producerOutcomes: readonly ProducerRunOutcome[];
+  readonly plans: readonly UnitPlanRecord[];
+  /** Exact sealed generations' states, read only for the snapshot the join sweep uses. */
+  readonly waitingChildStates?: ReadonlyMap<string, readonly UnitState[]>;
+}
 /** A pass reuses decoded state only while this committed graph snapshot is unchanged. */
-export async function readRunStateSnapshot(database:FillStateSnapshotDatabase,runId:string,previous?:RunStateSnapshot):Promise<RunStateSnapshot>{
+export async function readRunStateSnapshot(database: FillStateSnapshotDatabase, runId: string, options: { readonly previous?: RunStateSnapshot; readonly waitingChildren?: boolean } = {}): Promise<RunStateSnapshot> {
+ const { previous, waitingChildren = true } = options;
  return await snapshotRun(here(),database,`readRunStateSnapshot(${runId})`,async tx=>{
   const stamp=await storeStampIn(tx);
-  if(previous?.runId===runId&&previous.stamp===stamp)return previous;
+  if(previous?.runId===runId&&previous.stamp===stamp&&(!waitingChildren||previous.waitingChildStates!==undefined))return previous;
   const node=await runNode(tx,runId);
   if(node===undefined)return {runId,stamp,run:null,units:[],producerOutcomes:[],plans:[]};
   // Keep all generations for producer completion; only unreplaced generations drive scheduling.
@@ -592,7 +622,8 @@ export async function readRunStateSnapshot(database:FillStateSnapshotDatabase,ru
   const replaced=new Set((await edgeRowsIn(tx,'system.unit-replacement','from',all.map(row=>row.id))).map(edge=>edge.from));
   const current=all.filter(row=>!replaced.has(row.id));
   const units=current.map(row=>decodeUnitRecord(row,node)).sort((a,b)=>byCodePoint(a.unitId,b.unitId)||a.generation-b.generation);
-  return {runId,stamp,run:await runRecord(tx,node),units,producerOutcomes:await readProducerOutcomesIn(tx,{runId},{runNodeId:node.id,units:all}),plans:await readRunPlansIn(tx,runId,{},current)};
+  const waiting = waitingChildren ? { waitingChildStates: await waitingChildStatesIn(tx, current.filter(row => row.values.state === 'waiting_children'), all) } : {};
+  return {runId,stamp,run:await runRecord(tx,node),units,producerOutcomes:await readProducerOutcomesIn(tx,{runId},{runNodeId:node.id,units:all}),plans:await readRunPlansIn(tx,runId,{},current),...waiting};
  });
 }
 export async function readRunUnits(database:FillStateSnapshotDatabase,runId:string):Promise<readonly UnitRecord[]>{return await snapshotRun(here(),database,`readRunUnits(${runId})`,tx=>readRunUnitsIn(tx,runId));}

@@ -57,7 +57,7 @@ test('sweep reads one snapshot for run and units and keeps ready jobs idempotent
   }
 });
 
-test('scheduler reuses its initial timing snapshot but refreshes for the sweep', async () => {
+test('scheduler shares its initial timing snapshot with the sweep', async () => {
   const world = await openReadyRun();
   const snapshots = spyOn(fillState, 'readRunStateSnapshot');
   const enqueue = world.queue.enqueue.bind(world.queue);
@@ -74,9 +74,8 @@ test('scheduler reuses its initial timing snapshot but refreshes for the sweep',
     expect(result.admitted).toBe(0);
     expect(result.refused).toEqual([]);
     expect((await fillState.readRunUnits(world.owner, world.options.runId)).map(unit => unit.state)).toEqual(['ready']);
-    // Initial pass read, then a fresh sweep read; neither the timing count nor
-    // the sweep's units need another snapshot before the queue offer.
-    expect(readsAtSweepOffer).toBe(2);
+    // The queue offer still rechecks the snapshot stamp under its write lock.
+    expect(readsAtSweepOffer).toBe(1);
   } finally {
     snapshots.mockRestore();
     offer.mockRestore();

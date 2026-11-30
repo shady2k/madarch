@@ -3,11 +3,16 @@ import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import type { UnitOperations } from '../src/fill/orchestrator.js';
 import type { StageContext } from '../src/fill/stage.js';
 import { EMPTY_CONTRACT, type GraphContract } from '../src/graph/contract.js';
+import { readUnitGenerationIn, type FillStateSnapshotDatabase } from '../src/graph/fill-state.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
 import { changeOperationRunState, createOperationHost, replayDeferredOperation, resolveOperationScope } from '../src/graph/operation-host.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
 import { newUid } from '../src/graph/uid.js';
 import { publishGraphDrafts, type WriteCapability } from '../src/graph/write.js';
+
+export async function readUnitGeneration(database: FillStateSnapshotDatabase, unitId: string, generation: number) {
+  return database.transaction('snapshot', tx => readUnitGenerationIn(tx, unitId, generation));
+}
 
 /** The one contract the fixture's units are read and written under. */
 const FIXTURE_CONTRACT = withAssertionContract(EMPTY_CONTRACT);

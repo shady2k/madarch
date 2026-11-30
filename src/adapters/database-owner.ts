@@ -34,6 +34,7 @@ import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client, types } from 'pg';
+import { errorText } from '../model/error-text.js';
 import { withSpan, withSpanSync } from '../obs/trace.js';
 import { GRAPH_CHECK_STATS, GRAPH_CHECK_DIAGNOSTIC_SCHEMA } from './schemas/graph-definition.js';
 import type { Pool, PoolClient, PoolConfig } from 'pg';
@@ -64,46 +65,9 @@ types.setTypeParser(20, (value: string) => Number(value));
 /** The database a store's cluster holds by default: one store, one database of its own. */
 const STORE_DATABASE = 'madarch';
 
-/**
- * What one statement is, for the trace: its verb, the relation it names and a
- * name a reader can follow. A span records none of the values a statement was
- * given — the name is the shape of the statement, never its data.
- */
-function statementOf(sql: string): { operation: string; table: string; name: string } {
-  const operation = (sql.match(/^\s*(?:\/\*[\s\S]*?\*\/\s*)*([A-Za-z]+)/u)?.[1] ?? 'SQL').toUpperCase();
-  const table = sql.match(/(?:\bFROM|\bINTO|\bUPDATE|\bTABLE|\bJOIN)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?([A-Za-z_][A-Za-z0-9_.]*)/iu)?.[1] ?? '';
-  return { operation, table, name: `${operation}${table === '' ? '' : ` ${table}`}` };
-}
-
-/** The counts one transaction states of its statements, never one span per statement. */
-interface StatementCounts {
-  select: number;
-  insert: number;
-  update: number;
-  delete: number;
-  other: number;
-  rows: number;
-}
-
-/** Runs one statement and counts it for the transaction's span: a span per statement made a fill's trace 157 MB. */
-async function spannedStatement<T extends { readonly rows: readonly unknown[] }>(
-  sql: string,
-  run: () => Promise<T>,
-  counts?: StatementCounts,
-): Promise<T> {
-  const held = statementOf(sql);
-  // One span per statement: the client's send to its answer, the operation and the statement's own size (a statement's
-  // text is never written to a trace — its parameters hold the data). The duration is server execution and the trip.
-  const answer = await withSpan('db.statement', { 'db.system': 'postgres', 'db.operation': held.operation, 'db.sql.bytes': new TextEncoder().encode(sql).length }, async () => await run());
-  if (counts !== undefined) {
-    if (held.operation === 'SELECT') counts.select += 1;
-    else if (held.operation === 'INSERT') counts.insert += 1;
-    else if (held.operation === 'UPDATE') counts.update += 1;
-    else if (held.operation === 'DELETE') counts.delete += 1;
-    else counts.other += 1;
-    counts.rows += answer.rows.length;
-  }
-  return answer;
+/** The statement verb, never its text or bound data. */
+function statementOperation(sql: string): string {
+  return (sql.match(/^\s*(?:\/\*[\s\S]*?\*\/\s*)*([A-Za-z]+)/u)?.[1] ?? 'SQL').toUpperCase();
 }
 
 /** Opt-in diagnostics: capture deferred function counters before COMMIT resets transaction statistics. */
@@ -443,6 +407,9 @@ class PostgresOwner implements DatabaseOwner {
       });
       const value = await withSpan('db.transaction', { 'db.system': 'postgres', 'db.kind': kind }, async (span) => {
         let diagnosticStatements = 0;
+        let statements = 0;
+        let rows = 0;
+        const counts = { select: 0, insert: 0, update: 0, delete: 0, other: 0 };
         const readGraphStats = async (): Promise<GraphCheckStats> => {
           diagnosticStatements += 1;
           return (await query<{ stats: GraphCheckStats }>(GRAPH_CHECK_STATS)).rows[0]!.stats;
@@ -453,9 +420,6 @@ class PostgresOwner implements DatabaseOwner {
           diagnosticStatements += 1;
           await query('DELETE FROM pg_temp.madarch_graph_check_trace');
         }
-        let statements = 0;
-        let rows = 0;
-        const counts: StatementCounts = { select: 0, insert: 0, update: 0, delete: 0, other: 0, rows: 0 };
         let tail: Promise<void> = Promise.resolve();
         let accepting = true;
         const committed: (() => void)[] = [];
@@ -467,11 +431,26 @@ class PostgresOwner implements DatabaseOwner {
             const parameters = values === undefined ? undefined : [...values];
             const answer = tail.then(async () => {
               signal?.throwIfAborted();
-              statements += 1;
+              const run = async (): Promise<{ rows: Row[] }> => {
+                statements += 1;
+                const operation = statementOperation(sql);
+                switch (operation) {
+                  case 'SELECT': counts.select += 1; break;
+                  case 'INSERT': counts.insert += 1; break;
+                  case 'UPDATE': counts.update += 1; break;
+                  case 'DELETE': counts.delete += 1; break;
+                  default: counts.other += 1;
+                }
+                try { return await query<Row>(sql, parameters); }
+                catch (error) {
+                  span.addEvent('db.statement.error', { 'db.operation': operation, 'error.message': errorText(error).slice(0, 200) });
+                  throw error;
+                }
+              };
               const result = graphDiagnostics && setsConstraints(sql)
                 ? await withSpan('db.constraints', { 'db.system': 'postgres' }, async (constraintSpan) => {
                   const before = await readGraphStats();
-                  try { return await spannedStatement(sql, async () => await query<Row>(sql, parameters), counts); }
+                  try { return await run(); }
                   finally {
                     // A refused constraint aborts the transaction; its counters cannot then be queried.
                     // Keep the original failure rather than replacing it with the diagnostic query's failure.
@@ -479,7 +458,7 @@ class PostgresOwner implements DatabaseOwner {
                     catch (error) { constraintSpan.recordException(error instanceof Error ? error : new Error(errorMessage(error))); }
                   }
                 })
-                : await spannedStatement(sql, async () => await query<Row>(sql, parameters), counts);
+                : await run();
               rows += result.rows.length;
               return result;
             });
@@ -488,60 +467,63 @@ class PostgresOwner implements DatabaseOwner {
           },
         };
         EXECUTOR_OWNER.set(counted, this);
-        let held: T;
         try {
-          held = await this.ownWork.run(true, () => work(counted));
+          let held: T;
+          try {
+            held = await this.ownWork.run(true, () => work(counted));
+          } finally {
+            accepting = false;
+            await tail;
+          }
+          signal?.throwIfAborted();
+          if (kind === 'write') await refuseAborted({ query }, this.location);
+          signal?.throwIfAborted();
+          const preparation = kind === 'write' ? startupPreparation() : undefined;
+          const commitTrace = preparation === undefined ? undefined : startupBegin('schema.commit', preparation);
+          const commit = async (): Promise<void> => {
+            try {
+              const result = await this.named(async () => await client.query('COMMIT'));
+              commitTrace?.(result.command === 'COMMIT' ? 'acknowledged' : 'unknown');
+            } catch (error) {
+              const response = (typeof error === 'object' && error !== null ? error : {}) as { severity?: string; code?: string };
+              const rejected = response.severity === 'ERROR' && typeof response.code === 'string' && response.code !== '40003' && !response.code.startsWith('08');
+              commitTrace?.(rejected ? 'error' : 'unknown');
+              throw error;
+            }
+          };
+          // COMMIT dispatch is the boundary: after it the server may already have kept the write.
+          if (cancel !== undefined) signal?.removeEventListener('abort', cancel);
+          await withSpan('db.commit', { 'db.system': 'postgres' }, async (commitSpan) => {
+            if (!graphDiagnostics) { await commit(); return; }
+            const before = await readGraphStats();
+            // Last INSERT means the diagnostic trigger follows all graph events already queued by the work.
+            diagnosticStatements += 1;
+            await query('INSERT INTO pg_temp.madarch_graph_check_trace VALUES (NULL)');
+            await commit();
+            diagnosticStatements += 1;
+            try {
+              const measured = (await client.query<{ stats: GraphCheckStats }>('SELECT stats FROM pg_temp.madarch_graph_check_trace')).rows[0]?.stats;
+              if (measured === undefined || measured === null) throw new Error('PostgreSQL did not report deferred graph check diagnostics');
+              commitSpan.setAttributes(graphCheckAttributes(before, measured));
+            } catch (error) {
+              // COMMIT already kept the work: missing evidence must not suppress publication callbacks or report rollback.
+              commitSpan.recordException(error instanceof Error ? error : new Error(errorMessage(error)));
+            }
+          });
+          for (const publish of committed) {
+            try { publish(); } catch (error) { span.recordException(error instanceof Error ? error : new Error(errorMessage(error))); }
+          }
+          return held;
         } finally {
-          accepting = false;
-          await tail;
+          span.setAttribute('db.statements', statements);
+          span.setAttribute('db.rows', rows);
+          span.setAttribute('db.selects', counts.select);
+          span.setAttribute('db.inserts', counts.insert);
+          span.setAttribute('db.updates', counts.update);
+          span.setAttribute('db.deletes', counts.delete);
+          span.setAttribute('db.other', counts.other);
+          if (graphDiagnostics) span.setAttribute('db.diagnostic.statements', diagnosticStatements);
         }
-        signal?.throwIfAborted();
-        if (kind === 'write') await refuseAborted({ query }, this.location);
-        signal?.throwIfAborted();
-        const preparation = kind === 'write' ? startupPreparation() : undefined;
-        const commitTrace = preparation === undefined ? undefined : startupBegin('schema.commit', preparation);
-        const commit = async (): Promise<void> => {
-          try {
-            const result = await this.named(async () => await client.query('COMMIT'));
-            commitTrace?.(result.command === 'COMMIT' ? 'acknowledged' : 'unknown');
-          } catch (error) {
-            const response = (typeof error === 'object' && error !== null ? error : {}) as { severity?: string; code?: string };
-            const rejected = response.severity === 'ERROR' && typeof response.code === 'string' && response.code !== '40003' && !response.code.startsWith('08');
-            commitTrace?.(rejected ? 'error' : 'unknown');
-            throw error;
-          }
-        };
-        // COMMIT dispatch is the boundary: after it the server may already have kept the write.
-        if (cancel !== undefined) signal?.removeEventListener('abort', cancel);
-        await withSpan('db.commit', { 'db.system': 'postgres' }, async (commitSpan) => {
-          if (!graphDiagnostics) { await commit(); return; }
-          const before = await readGraphStats();
-          // Last INSERT means the diagnostic trigger follows all graph events already queued by the work.
-          diagnosticStatements += 1;
-          await query('INSERT INTO pg_temp.madarch_graph_check_trace VALUES (NULL)');
-          await commit();
-          diagnosticStatements += 1;
-          try {
-            const measured = (await client.query<{ stats: GraphCheckStats }>('SELECT stats FROM pg_temp.madarch_graph_check_trace')).rows[0]?.stats;
-            if (measured === undefined || measured === null) throw new Error('PostgreSQL did not report deferred graph check diagnostics');
-            commitSpan.setAttributes(graphCheckAttributes(before, measured));
-          } catch (error) {
-            // COMMIT already kept the work: missing evidence must not suppress publication callbacks or report rollback.
-            commitSpan.recordException(error instanceof Error ? error : new Error(errorMessage(error)));
-          }
-        });
-        for (const publish of committed) {
-          try { publish(); } catch (error) { span.recordException(error instanceof Error ? error : new Error(errorMessage(error))); }
-        }
-        span.setAttribute('db.statements', statements);
-        if (graphDiagnostics) span.setAttribute('db.diagnostic.statements', diagnosticStatements);
-        span.setAttribute('db.rows', rows);
-        span.setAttribute('db.selects', counts.select);
-        span.setAttribute('db.inserts', counts.insert);
-        span.setAttribute('db.updates', counts.update);
-        span.setAttribute('db.deletes', counts.delete);
-        span.setAttribute('db.other', counts.other);
-        return held;
       });
       return value;
     } catch (error) {
@@ -581,7 +563,9 @@ class PostgresOwner implements DatabaseOwner {
     await this.ready;
     const executor: OuterTransaction = {
       query: async <Row>(sql: string, values?: readonly unknown[]) => {
-        const result = await spannedStatement(sql, async () => await this.named(async () => {
+        const result = await withSpan('db.statement', {
+          'db.system': 'postgres', 'db.operation': statementOperation(sql), 'db.sql.bytes': Buffer.byteLength(sql),
+        }, async () => await this.named(async () => {
           const client = await this.pool.connect();
           try { return await client.query(values?.length ? queryConfig(client, sql, values) : sql); }
           finally { client.release(); }

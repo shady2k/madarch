@@ -332,10 +332,11 @@ export async function recordUnitReads(database:OrchestratorDatabase,reads:readon
  if(reads.some(row=>row.unitId!==first.unitId||row.generation!==first.generation))throw new Error(`${import.meta.path}: recordUnitReads requires one unit generation`);
  return transaction(database,'write',tx=>recordUnitReadBatchIn(tx,reads));
 }
-export async function readUnitReads(database:FillStateSnapshotDatabase,unitId:string,generation:number):Promise<readonly TrackedRead[]>{return snapshotTransaction(database,async tx=>{
+export async function readUnitReadsIn(tx:SqlExecutor,unitId:string,generation:number):Promise<readonly TrackedRead[]>{
  const uid=await readUnitGraphUidIn(tx,unitId,generation);if(!uid)return [];
  return (await related(tx,'system.tracked-read','system.tracked-read-unit',uid)).map(({values:v})=>({unitId,generation,queryDigest:String(v.query_digest),query:String(v.query),membership:String(v.membership),members:Number(v.members),seq:Number(v.seq),at:Number(v.at)})).sort((a,b)=>a.seq-b.seq);
-});}
+}
+export async function readUnitReads(database:FillStateSnapshotDatabase,unitId:string,generation:number):Promise<readonly TrackedRead[]>{return snapshotTransaction(database,tx=>readUnitReadsIn(tx,unitId,generation));}
 export async function sealSplitIn(tx:SqlExecutor,options:{readonly parentUnitId:string;readonly parentGeneration:number;readonly children:readonly {readonly unitId:string;readonly generation:number}[];readonly at:number}):Promise<readonly SealedChild[]>{
  await locked(tx);const parent=await requiredUnit(tx,options.parentUnitId,options.parentGeneration);
  const {contract,binding}=await orchestrationBinding(tx);
