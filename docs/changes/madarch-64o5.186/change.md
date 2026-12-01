@@ -13,7 +13,10 @@ visible loading feedback until the wiki can draw its content from the graph.
 ## Rationale
 
 Each assertion already holds its evidence attachments. The wiki reads those attachments directly. The code rules
-read the file fields they use, and the listing computes task fingerprints when a stored task requires them.
+read the file fields they use. Repository targets are sought by each distinct subject, so PostgreSQL does not compare
+every repository edge to every assertion row. The evidence listing checks a target's availability and support once
+per page and reads assertion history when the target can produce a finding. The listing computes task fingerprints
+when a stored task requires them. A reader can start a new walk if all previous readers abandoned the old one.
 The repository page uses the wiki's loading status while the frame and the entity operation are pending.
 
 ## Out of scope

@@ -127,6 +127,11 @@ test('current evidence reports unavailable retained bytes without rewriting hist
     expect(page.rows.some(row => row.key['id'] === 'ended')).toBe(false);
     expect(page.rows.filter(row => row.key['id'] === 'unavailable').length).toBeGreaterThan(0);
     expect(page.rows.filter(row => row.key['id'] === 'unavailable').every(row => row.applicability === 'unavailable')).toBe(true);
+    const bulk = await vanishedCurrentEvidence(owner, contract, { limit: 1, skipSoundTargets: true });
+    expect(bulk.rows).toEqual(page.rows.slice(0, 1));
+    expect(bulk.next).toBeDefined();
+    expect(await vanishedCurrentEvidence(owner, contract, { limit: 1, after: bulk.next!, skipSoundTargets: true }))
+      .toEqual({ rows: page.rows.slice(1) });
     const storedLinks = await owner.run(async tx => (await tx.query<{ cursor: string; opinion: string; fact: string }>(`
       SELECT origin.uid::text || ':' || evidence.uid::text AS cursor,
         origin.uid::text AS opinion, fact.key->>'id' AS fact

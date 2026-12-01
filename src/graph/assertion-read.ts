@@ -218,10 +218,16 @@ export async function loadAssertionsBatch(executor: SqlExecutor, requests: reado
         repositoryStatements.push(`SELECT ${requestIndex}::integer AS request_index,e.id AS subject_id,e.id AS original_subject_id,e.from_node AS original_subject_node,a.assertion_id,an.uid::text AS id,a.property,a.context_id,a.language,a.operation,a.valid_from,a.valid_to,a.recorded_at,a.recorded_sequence::text,v.value,
           (SELECT lineage.to_node::text FROM edge lineage JOIN entity lk ON lk.id=lineage.entity_id WHERE lineage.from_node=a.assertion_id AND lk.name='system.assertion-source') AS source,
           target.uid::text AS target_uid,target.key AS target_key
-          FROM edge e JOIN entity ek ON ek.id=e.entity_id JOIN node target ON target.id=e.to_node JOIN entity tk ON tk.id=target.entity_id
+          FROM repository_subjects wanted
+          CROSS JOIN LATERAL (
+            SELECT e.id,e.from_node,e.to_node FROM edge e
+            WHERE e.from_node=wanted.original_subject_id AND e.entity_id=(SELECT id FROM entity WHERE name=${literal})
+            OFFSET 0
+          ) e
+          JOIN node target ON target.id=e.to_node JOIN entity tk ON tk.id=target.entity_id
           JOIN assertion_edge_subject attachment ON attachment.edge_id=e.id JOIN assertion a ON a.assertion_id=attachment.assertion_id
           JOIN node an ON an.id=a.assertion_id LEFT JOIN "${assertionValueTableName(edgeKind, 'edge', '$exists')}" v ON v.assertion_id=a.assertion_id
-          WHERE e.from_node IN (SELECT original_subject_id FROM batches) AND ek.name=${literal} AND tk.name='code.repository' AND a.property='$exists'`);
+          WHERE wanted.request_index=${requestIndex} AND tk.name='code.repository' AND a.property='$exists'`);
       }
       const kindParameter = param(kind);
       const propertiesParameter = param(properties);
@@ -263,7 +269,11 @@ export async function loadAssertionsBatch(executor: SqlExecutor, requests: reado
     const selection = selector === undefined ? narrowed
       : assertionSelectionSql(narrowed, { ...selector, rawUnitFlag: true, diagnostics }, param);
     // One subject's repository targets are one answer, whatever the number of its rows.
-    const repositories = repositoryStatements.length === 0 ? '' : `, repositories AS MATERIALIZED (
+    // Start from each requested subject once and seek its repository edges by index. A semi-join from the edges
+    // to all assertion rows can compare the two whole sets when PostgreSQL underestimates their cardinality.
+    const repositories = repositoryStatements.length === 0 ? '' : `, repository_subjects AS MATERIALIZED (
+      SELECT DISTINCT request_index,original_subject_id FROM batches
+    ), repositories AS MATERIALIZED (
       SELECT r.request_index,r.original_subject_node,coalesce(jsonb_agg(jsonb_build_object('uid',r.target_uid,'key',r.target_key) ORDER BY r.subject_id),'[]'::jsonb) AS targets
       FROM (${assertionSelectionSql(repositoryStatements.join(' UNION ALL '), { ...(selector ?? {}), rawUnitFlag: false, diagnostics: false }, param)}) r
       WHERE r.selected AND r.value=TRUE

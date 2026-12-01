@@ -47,7 +47,7 @@ describe('structured document anchors', () => {
     const manifest = { file: '/product/catalog.yaml', semanticBindings: new Map([
       ['source', { kind: 'text', fields: { path: 'location', content: 'bytes' }, edges: { repository: { kind: 'in-vault', direction: 'from', line: 1 }, commit: { kind: 'at-revision', direction: 'from', line: 1 } }, line: 1 }],
       ['repository', { kind: 'vault', fields: { name: 'alias' }, line: 1 }],
-      ['commit', { kind: 'revision', fields: { hash: 'digest' }, line: 1 }],
+      ['commit', { kind: 'revision', fields: { hash: 'digest', subject: 'subject' }, line: 1 }],
     ]) } as unknown as import('../src/product/manifest/kinds.js').KindsManifest;
     expect((await documentOpinions(graph, manifest, 'source'))[0]?.properties).toEqual({ path: 'a.ts', content: 'text', repository: 'code', commit: 'hash' });
     endpoints = [];

@@ -277,6 +277,12 @@ export interface StaleEvidence {
   readonly state: import('./evidence-read.js').EvidenceState;
 }
 
+function evidenceApplicability(state: StaleEvidence['state'], targetKind: string, supportKind?: string): StaleEvidence['applicability'] | undefined {
+  if (state.currentApplicability === 'stale') return 'stale';
+  if (state.availability === 'unavailable' || (targetKind === supportKind && state.currentApplicability === 'unknown')) return 'unavailable';
+  return undefined;
+}
+
 type EvidencePosition = {
   readonly from_node: number;
   readonly to_node: number;
@@ -355,7 +361,11 @@ async function currentEvidenceLinks(tx: SqlExecutor, after: EvidencePosition | u
 }
 
 /** Evaluate current assertion support without rewriting its independent historical validity. */
-export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: GraphContract, query: import('./consistency.js').ConsistencyQuery & { readonly manifest?: Pick<KindsManifest, 'semanticBindings'> } = {}): Promise<import('./consistency.js').ConsistencyPage<StaleEvidence>> {
+export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: GraphContract, query: import('./consistency.js').ConsistencyQuery & {
+  readonly manifest?: Pick<KindsManifest, 'semanticBindings'>;
+  /** Bulk listing can advance over sound targets before reading their assertion history. */
+  readonly skipSoundTargets?: boolean;
+} = {}): Promise<import('./consistency.js').ConsistencyPage<StaleEvidence>> {
   const limit = query.limit ?? 200;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) throw new Error(`${import.meta.path}:181: evidence page limit must be an integer from 1 to 1000`);
   return await withSpan('graph.vanishedCurrentEvidence', {}, async () => await owner.transaction('snapshot', async tx => {
@@ -364,6 +374,10 @@ export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: Gr
     const { readEvidenceStates } = await import('./evidence-read.js');
     const now = new Date((await tx.query<{ now: string | Date }>('SELECT transaction_timestamp() AS now')).rows[0]!.now).toISOString();
     const selector = { validAt: now, recordedAt: now, contexts: [1] };
+    const readSupport = async () => evidenceSupportRoles((query.manifest ?? await readPublishedManifest(tx))?.semanticBindings);
+    const support = query.skipSoundTargets === true ? await readSupport() : undefined;
+    const evidenceContract = withAssertionContract(contract);
+    const soundTargets = new Map<string, boolean>();
     const declarations = {
       vertex: new Map(contract.vertex.map(kind => [kind.name, new Set(['$exists', ...kind.fields.map(field => field.name).filter(field => !kind.key.includes(field))])])),
       edge: new Map(contract.edge.map(kind => [kind.name, new Set(['$exists', ...kind.fields.map(field => field.name)])])),
@@ -371,12 +385,24 @@ export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: Gr
     const candidates: { link: CurrentEvidenceLink; key: Record<string, unknown>; assertion: StoredAssertion }[] = [];
     const batchSize = limit + 1;
     let after = query.after ? await evidencePosition(tx, query.after) : undefined;
-    // A page counts current attachments, including sound ones, and skips historical links.
+    // Ordinary cursor pages count all current attachments. The Problems listing only needs possible findings.
     while (candidates.length <= limit) {
       const links = await currentEvidenceLinks(tx, after, batchSize, now);
+      const declared = links.filter(link => declarations[link.sort].get(link.kind)?.has(link.property));
+      if (query.skipSoundTargets === true) {
+        const unseen = [...new Map(declared.filter(link => !soundTargets.has(link.target)).map(link => [link.target, link.target_kind]))];
+        // Current links already passed the time and operation check. Availability and applicability of an open
+        // assertion depend only on its target. Historical proof and locator validation still run for reported rows.
+        const states = await readEvidenceStates(tx, evidenceContract, unseen.map(([targetUid]) => ({
+          targetUid, locator: null, assertion: { operation: 'assert', validTo: null },
+        })), selector, support);
+        for (const [index, [target, kind]] of unseen.entries()) {
+          soundTargets.set(target, evidenceApplicability(states[index]!, kind, support?.kind) === undefined);
+        }
+      }
+      const possible = declared.filter(link => soundTargets.get(link.target) !== true);
       const requested = new Map<string, { sort: CurrentEvidenceLink['sort']; kind: string; fields: Set<string>; subjectIds: Set<number> }>();
-      for (const link of links) {
-        if (!declarations[link.sort].get(link.kind)?.has(link.property)) continue;
+      for (const link of possible) {
         const requestKey = `${link.sort}:${link.kind}`;
         let request = requested.get(requestKey);
         if (request === undefined) {
@@ -395,7 +421,7 @@ export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: Gr
           if (assertion.active && record.activeSources.includes(assertion.source)) active.set(assertion.id, { key, assertion });
         }
       }
-      for (const link of links) {
+      for (const link of possible) {
         const entry = active.get(link.assertion_uid);
         if (entry === undefined) continue;
         candidates.push({ link, ...entry });
@@ -405,19 +431,17 @@ export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: Gr
       after = links.at(-1);
     }
     if (candidates.length === 0) return { rows: [] };
-    const manifest = query.manifest ?? await readPublishedManifest(tx);
-    const support = evidenceSupportRoles(manifest?.semanticBindings);
+    const selectedSupport = query.skipSoundTargets === true ? support : await readSupport();
     const page = candidates.slice(0, limit).map(candidate => ({
       ...candidate,
       ...JSON.parse(candidate.link.discriminator) as { locator: Record<string, unknown>; relation: string },
     }));
-    const states = await readEvidenceStates(tx, withAssertionContract(contract), page.map(candidate => ({ targetUid: candidate.link.target, locator: candidate.locator, assertion: candidate.assertion })), selector, support);
+    const states = await readEvidenceStates(tx, evidenceContract, page.map(candidate => ({ targetUid: candidate.link.target, locator: candidate.locator, assertion: candidate.assertion })), selector, selectedSupport);
     const rows: StaleEvidence[] = [];
     for (const [index, candidate] of page.entries()) {
       const state = states[index]!;
       const { link } = candidate;
-      const missingSupport = link.target_kind === support?.kind && state.currentApplicability === 'unknown';
-      const applicability = state.currentApplicability === 'stale' ? 'stale' : state.availability === 'unavailable' || missingSupport ? 'unavailable' : undefined;
+      const applicability = evidenceApplicability(state, link.target_kind, selectedSupport?.kind);
       if (applicability === undefined) continue;
       rows.push({ kind: link.kind, key: candidate.key, opinion: candidate.assertion.id, producer: candidate.assertion.source,
         evidence: { target: { kind: link.target_kind, uid: link.target, key: link.target_key }, locator: candidate.locator, relation: candidate.relation },

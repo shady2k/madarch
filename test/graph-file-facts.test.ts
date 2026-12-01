@@ -99,6 +99,8 @@ test('a file kind with a class reads that column', async () => {
     expect(facts).toEqual({ total: 2, rows: [{ key: `${GIT_KINDS.file}:repo/src/a.ts`, node: held.fileUid, path: 'src/a.ts', repository: 'repo', scope: held.repositoryUid, class: 'generated', lines: 700 }] });
     expect(held.queries.join('\n')).toContain(assertionValueTableName(GIT_KINDS.file, 'vertex', 'class'));
     expect(held.queries.join('\n')).not.toContain(assertionValueTableName(GIT_KINDS.file, 'vertex', 'bytes'));
+    expect(held.queries.join('\n')).toContain('SELECT DISTINCT request_index,original_subject_id FROM batches');
+    expect(held.queries.join('\n')).toContain('WHERE e.from_node=wanted.original_subject_id');
   });
 }, 30_000);
 

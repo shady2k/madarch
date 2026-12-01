@@ -82,7 +82,7 @@ async function readEvidenceProblems(input: CollectInput): Promise<{ drafts: Prob
     const contract = graphContractOf(input.manifest);
     let after: string | undefined;
     do {
-      const page = await vanishedCurrentEvidence(input.owner, contract, { manifest: input.manifest, limit: 1000, ...(after === undefined ? {} : { after }) });
+      const page = await vanishedCurrentEvidence(input.owner, contract, { manifest: input.manifest, limit: 1000, skipSoundTargets: true, ...(after === undefined ? {} : { after }) });
       for (const finding of page.rows) {
         const path = typeof finding.evidence.locator?.['path'] === 'string' ? finding.evidence.locator['path'] : '';
         const line = typeof finding.evidence.locator?.['lineStart'] === 'number' ? finding.evidence.locator['lineStart'] : 1;

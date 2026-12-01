@@ -178,7 +178,15 @@ test('the Problems API reads a cold listing and count on the populated starter c
           expect(schema.status, JSON.stringify(errors)).toBe(200);
           await schema.text();
           const started = performance.now();
-          const response = await fetch(`${server.url}${path}`);
+          const [response, graph] = await Promise.all([
+            fetch(`${server.url}${path}`),
+            fetch(`${server.url}/graphql`, {
+              method: 'POST', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ query: '{ __typename }' }),
+            }),
+          ]);
+          expect(graph.status).toBe(200);
+          expect(await graph.json()).toEqual({ data: { __typename: 'Query' } });
           const body = await response.json() as { open: number; problems?: { rule: string }[] };
           readings.push({ path, milliseconds: Math.round(performance.now() - started), open: body.open });
           expect(response.status, JSON.stringify({ body, errors })).toBe(200);
