@@ -6,8 +6,7 @@
  */
 import { expect, test } from 'bun:test';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
-import { repositoryFacts, repositoryFactsAll } from '../src/graph/index.js';
-import { listRepositories } from '../src/graph/records.js';
+import { bindsRepositoryRole, listRepositories, repositoryFacts, repositoryFactsAll } from '../src/graph/index.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { GIT_KINDS } from '../src/fill/stages/git-contract.js';
 import { GraphReader } from '../src/knowledge/graph-read.js';
@@ -91,14 +90,26 @@ test('a product without a repository states no facts', async () => {
   }
 }, 30_000);
 
-test('a product that binds no repository role states no repository rather than refusing the read', async () => {
-  // A product of files and no repository — a partial product with a `file` role and no `repository` one — holds no
-  // repository vertex at all. Its read answers none instead of refusing by the manifest's own words, so the fill that
-  // ends by pinning the repositories it filled finishes instead of failing on a role the product never declared
-  // (madarch-lr3x; test/daemon-one-store.test.ts is the case that ran into it).
-  const store = await createRecordOwner({ contract: nested, repositoryRole: false });
+test('a product that declares no repository kind states no repository rather than refusing the read', async () => {
+  // A product of files and folders and no repository declares no `code.repository` kind at all, so it holds no repository
+  // vertex and its read answers none instead of refusing by the manifest's own words (madarch-lr3x).
+  const store = await createRecordOwner({ contract: nested, repositoryKind: false });
   try {
     expect(await listRepositories(store)).toEqual([]);
+  } finally {
+    await store.close();
+  }
+}, 30_000);
+
+test('a product that declares a repository kind and binds no repository role reports the missing binding', async () => {
+  // A product whose contract declares `code.repository` — disk writes one vertex per pin — and binds no `repository`
+  // role holds repository vertices no role names. The read reports that rather than answering none (ALX-2319 review),
+  // while the fill's finish asks `bindsRepositoryRole` and records no pin, so a fill that published every unit still
+  // settles `succeeded` (madarch-lr3x, test/daemon-one-store.test.ts).
+  const store = await createRecordOwner({ contract: nested, repositoryRole: false });
+  try {
+    expect(await bindsRepositoryRole(store)).toBe(false);
+    await expect(listRepositories(store)).rejects.toThrow('semantic-bindings.repository is required by this read');
   } finally {
     await store.close();
   }

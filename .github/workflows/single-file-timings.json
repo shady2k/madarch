@@ -423,7 +423,7 @@
     "test/relation-declarations.test.ts": 8000,
     "test/relation-graph-labels.test.ts": 15100,
     "test/release-assets.test.ts": 7500,
-    "test/repository-facts-batch.test.ts": 4954,
+    "test/repository-facts-batch.test.ts": 3352,
     "test/repository-language-publication.test.ts": 34200,
     "test/repository-language.test.ts": 6600,
     "test/repository-plugins-seed.test.ts": 10687,

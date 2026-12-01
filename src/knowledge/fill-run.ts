@@ -29,7 +29,7 @@ import type { FillOrchestratorService, RefusedFillRun } from '../fill/orchestrat
 import { advanceRun, createRun, readChain, readRun } from '../graph/fill-state.js';
 import { failAndSettleRun, lastRunActivityAt, RUN_ORPHAN_AFTER_MS, TERMINAL_RUN_STATES, type RunCleanupContext, type RunClaim } from '../fill/orchestrator.js';
 import { fillRunHeldElsewhere } from '../fill/run-jobs.js';
-import { listRepositories, repositoryFacts } from '../graph/index.js';
+import { bindsRepositoryRole, listRepositories, repositoryFacts } from '../graph/index.js';
 import { readPinnedGraphContract } from '../product/preparation-contract.js';
 import { withAssertionContract } from '../graph/system-contract.js';
 import type { FillStateDatabase } from '../graph/fill-state.js';
@@ -202,6 +202,12 @@ interface StorePin {
  * facts the fill published and not a second reading of the checkout.
  */
 async function pinsOf(owner: StoreOwner, declared?: ReadonlySet<string>): Promise<StorePin[]> {
+  // A product that binds no `repository` semantic role fills no repository a reader can open: its store may still hold
+  // repository vertices a plugin wrote (disk writes one per pin), but no role names them, so the fill records no pin
+  // and ends rather than failing on a role the product never declared (madarch-lr3x, test/daemon-one-store.test.ts). A
+  // product that declares `code.repository` and lost the binding stays the read's refusal (`listRepositories`), which
+  // is the reader's to report, not the fill's failure.
+  if (!(await bindsRepositoryRole(owner))) return [];
   const now = new Date().toISOString();
   const pins: StorePin[] = [];
   for (const repository of await listRepositories(owner, declared)) {

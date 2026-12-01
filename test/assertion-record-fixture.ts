@@ -19,8 +19,21 @@ import {withManifestContract} from '../src/graph/manifest-contract.js';
 export const recordGraph=withManifestContract(recordKinds);
 import {publishGraphDrafts} from '../src/graph/write.js';
 import {createTestDatabaseOwner} from './test-database.js';
-export async function createRecordOwner(options:{readonly parentPositionFieldType?:'integer'|'text';readonly contract?:GraphContract;readonly repositoryRole?:boolean}={}){
- const contract=options.contract??(options.parentPositionFieldType===undefined?recordGraph:{...recordGraph,edge:recordGraph.edge.map(edge=>edge.name!==GIT_KINDS.parent?edge:{...edge,fields:edge.fields.map(field=>field.name==='position'?{...field,type:options.parentPositionFieldType!}:field)})});
+/** The contract without one kind: the vertex leaves, and every edge that named it leaves with the end it lost. */
+function withoutKind(contract:GraphContract,kind:string):GraphContract{
+ return {...contract,vertex:contract.vertex.filter(vertex=>vertex.name!==kind),edge:contract.edge.map(edge=>({...edge,from:edge.from.filter(name=>name!==kind),to:edge.to.filter(name=>name!==kind)})).filter(edge=>edge.from.length>0&&edge.to.length>0)};
+}
+type RoleBinding={readonly kind:string;readonly edges?:Readonly<Record<string,{readonly kind:string}>>};
+/** The roles a narrowed contract still declares: a role whose kind or edge left the contract leaves with it. */
+function bindingsOf(contract:GraphContract,roles:readonly (readonly [string,RoleBinding])[]){
+ const kinds=new Set(contract.vertex.map(vertex=>vertex.name)),edges=new Set(contract.edge.map(edge=>edge.name));
+ return roles.filter(([,binding])=>kinds.has(binding.kind)).map(([role,binding])=>[role,{...binding,...(binding.edges===undefined?{}:{edges:Object.fromEntries(Object.entries(binding.edges).filter(([,edge])=>edges.has(edge.kind)))})}] as const);
+}
+export async function createRecordOwner(options:{readonly parentPositionFieldType?:'integer'|'text';readonly contract?:GraphContract;readonly repositoryRole?:boolean;readonly repositoryKind?:boolean}={}){
+ const declared=options.contract??(options.parentPositionFieldType===undefined?recordGraph:{...recordGraph,edge:recordGraph.edge.map(edge=>edge.name!==GIT_KINDS.parent?edge:{...edge,fields:edge.fields.map(field=>field.name==='position'?{...field,type:options.parentPositionFieldType!}:field)})});
+ // A product that declares no `code.repository` kind declares no repository at all: the vertex leaves, and every edge
+ // that named it leaves with the end it lost (madarch-lr3x, ALX-2319 review).
+ const contract=options.repositoryKind===false?withoutKind(declared,GIT_KINDS.repository):declared;
  const owner=await createTestDatabaseOwner({graphContract:contract});
  const fields=(names:string[])=>Object.fromEntries(names.map(name=>[name,name]));
  const edge=(kind:string,direction:'from'|'to',mapped:Record<string,string>={})=>({kind,direction,fields:mapped,line:1});
@@ -30,8 +43,8 @@ export async function createRecordOwner(options:{readonly parentPositionFieldTyp
  ['directory',{kind:GIT_KINDS.directory,line:1,fields:{}}],
  ['commit',{kind:GIT_KINDS.commit,line:1,fields:fields(['hash','subject','author_date','author_offset_min','commit_date','commit_offset_min']),edges:{parent:edge(GIT_KINDS.parent,'from',{position:'position'}),touched:edge(GIT_KINDS.touched,'from')}}],
  ['author',{kind:GIT_KINDS.signature,line:1,fields:fields(['name','email']),edges:{authored:edge(GIT_KINDS.authored,'from')}}],
- ]};
- const declaration={file:'/fixture/catalog.yaml',semanticBindings:options.repositoryRole===false?{$map:semanticBindings.$map.filter(([role])=>role!=='repository')}:semanticBindings,kinds:{$map:contract.vertex.map(v=>[v.name,{name:v.name,key:v.key,fields:v.fields}])},edges:{$map:contract.edge.map(e=>[e.name,e])}};
+ ] as const};
+ const declaration={file:'/fixture/catalog.yaml',semanticBindings:{...semanticBindings,$map:bindingsOf(contract,semanticBindings.$map.filter(([role])=>options.repositoryRole!==false||role!=='repository'))},kinds:{$map:contract.vertex.map(v=>[v.name,{name:v.name,key:v.key,fields:v.fields}])},edges:{$map:contract.edge.map(e=>[e.name,e])}};
  await owner.transaction('write',tx=>publishGraphDrafts(tx,contract,{vertices:[{kind:'manifest.catalogue',key:{name:'product'},values:{declaration:JSON.stringify(declaration)},...fixtureProducer}],removals:[]}));
  return owner;
 }

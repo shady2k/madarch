@@ -18,12 +18,15 @@ taken once: with this box's numbers one read of that starter falls from 1 586 ms
 from 23.4 s to 19.6 s.
 
 `test/daemon-one-store.test.ts` failed on clean `917462379` with `semantic-bindings.repository is required by this read`.
-Its product declares the `disk` plugin alone, so `useFixturePlugins` drops `code.repository` and the semantic role that
-binds it; the fill then publishes the product's files with no repository, and `finishKnowledgeStore`, which pins the
-repositories a run filled, asked a product without that role and refused — the fill was failed by its own finish after
-every unit had published. A product's manifest states what its graph speaks: a product that binds no `repository` role
-holds no repository vertex, and `listRepositories` now answers none for it instead of refusing, so such a store finishes
-`succeeded` with no pin. A role the product does declare is read exactly as before.
+Its product declares the `disk` plugin alone; disk still writes one `code.repository` vertex per pin, so the kind stays in
+the product's contract, while `useFixturePlugins` drops the `repository` semantic role that would name it. The fill
+publishes the product's files, and `finishKnowledgeStore`, which pins the repositories a run filled, asked a product
+without that role and refused — the fill was failed by its own finish after every unit had published. Two questions were
+being answered by one read: the fill's finish asks whether the product binds the role at all (`bindsRepositoryRole`), and
+a product that binds none records no pin and settles `succeeded`; the reader's read asks what the repositories are, and
+`listRepositories` answers none only for a product whose contract declares no `code.repository` kind, refusing a product
+that declares the kind and lost the binding instead of hiding it (ALX-2319 review). A role the product does declare is
+read exactly as before.
 
 ## Out of scope
 - The cost of publishing a product's catalogue, of preparing a store's contract schema and of the manifest reader's
@@ -40,8 +43,8 @@ read of a semantic role answers from what the product declares. Both edits are t
 the manifest reader's hoist carries no behaviour at all.
 
 ## Preserved contracts
-- fill-orchestrator/completion: a run settles `succeeded` where every planned unit published, and the finish that pins the repositories it filled does not turn that run into a failed one.
-- product-repository/manifest: a product's semantic roles stay the manifest's own declaration; the engine reads a role the product declares and holds no role it does not.
+- fill-orchestrator/completion: a run settles `succeeded` where every planned unit published, and the finish that pins the repositories it filled does not turn that run into a failed one. A product that binds no `repository` role records no pin.
+- product-repository/manifest: a product's semantic roles stay the manifest's own declaration; the engine reads a role the product declares and holds no role it does not. A repository read answers none only for a product whose contract declares no `code.repository` kind, and reports a missing `semantic-bindings.repository` for one that declares the kind.
 
 ## Coverage
 - fill-orchestrator/completion: test.daemon-one-store, test.repository-facts-batch
@@ -53,8 +56,9 @@ Kind: internal
 Place: `src/graph/records.ts` and `src/product/manifest/kinds.ts`
 Reason: the same pages, answers and fills a person already reaches, at less cost and without the fill's failure; nothing a person sees changes shape.
 
-1. Fill a product that declares the `disk` plugin alone and read the run's end: it is `succeeded`, and its store's
-   repository read answers none.
+1. Fill a product that declares the `disk` plugin alone and read the run's end: it is `succeeded`, and it records no
+   repository pin; a product whose catalogue declares `code.repository` and drops `semantic-bindings.repository` is
+   refused by the repository read with that missing binding, not read as an empty answer.
 2. Read any page of the `everything` starter and compare the manifest read against the previous commit: the same
    answers, about a second less per read for this product's own `madarch/catalog.yaml`.
 
