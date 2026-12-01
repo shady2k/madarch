@@ -1,18 +1,19 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { Type } from 'typebox';
 import { createTestDatabaseOwner } from './test-database.js';
-import { fillEdge, readUnit } from '../src/graph/fill-state.js';
+import { advanceUnitIn, createUnitIn, fillEdge, readRunStateSnapshot, readUnit, readUnitGraphUidIn } from '../src/graph/fill-state.js';
 import { createOrchestrator, schedulerPass, sweepUnits, workOnce, type FillOrchestrator } from '../src/fill/orchestrator.js';
 import type { SqlExecutor, SqlTransactionKind } from '../src/sql-driver.js';
 import { StageRegistry } from '../src/fill/registry.js';
 import { DEFAULT_STAGE_DEFAULTS, type FillStage } from '../src/fill/stage.js';
 import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
-import { appendProgressBatchIn, readProgress, readSealedChildren, recordUnitReadBatchIn, writeOrchestration } from '../src/graph/fill-orchestration.js';
+import { appendProgressBatchIn, readProgress, readSealedChildren, recordUnitPlanIn, recordUnitReadBatchIn, sealSplitIn, writeOrchestration } from '../src/graph/fill-orchestration.js';
 import { readFillRunDetail } from '../src/knowledge/fill-runs.js';
 import { fixtureOperations } from './fill-operation-fixture.js';
 import { EMPTY_CONTRACT } from '../src/graph/contract.js';
 import { newUid } from '../src/graph/uid.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
+import { readKindAssertions } from '../src/graph/records.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
@@ -149,6 +150,91 @@ test('an unready split uses one snapshot and constant SQL for two or eight seale
   const narrow = await measure(2);
   expect(narrow).toBeGreaterThan(0);
   expect(await measure(8)).toBe(narrow);
+});
+
+test.each(['seal', 'snapshot'] as const)('a fresh child stays visible when the PostgreSQL clock steps back at the %s', async boundary => {
+  const runId = `split-clock-${boundary}`;
+  const parent = `${runId}/root`;
+  const child = `${runId}/leaf`;
+  const at = 10;
+  await seedRun(runId, [{ name: 'root', state: 'running' }]);
+
+  await writeOrchestration(owner, async tx => {
+    await appendProgressBatchIn(tx, [{ runId, at, stage: '', unitId: '', generation: null, kind: 'run-started', summary: 'fixture run' }]);
+    await tx.query('CREATE SCHEMA IF NOT EXISTS madarch_test_clock');
+    await tx.query(`CREATE OR REPLACE FUNCTION madarch_test_clock.statement_timestamp() RETURNS timestamptz LANGUAGE sql STABLE AS $$
+      SELECT coalesce(nullif(current_setting('madarch_test_clock.read_at', true), '')::timestamptz, pg_catalog.statement_timestamp()) $$`);
+    await tx.query(`CREATE OR REPLACE FUNCTION madarch_test_clock.clock_timestamp() RETURNS timestamptz LANGUAGE sql VOLATILE AS $$
+      SELECT coalesce(nullif(current_setting('madarch_test_clock.write_at', true), '')::timestamptz, pg_catalog.clock_timestamp()) $$`);
+    await tx.query('SET LOCAL search_path TO madarch_test_clock, pg_catalog, public');
+    const times = (await tx.query<{ before: string; ahead: string }>(`SELECT pg_catalog.clock_timestamp()::text AS before,
+      (pg_catalog.clock_timestamp() + interval '1 day')::text AS ahead`)).rows[0]!;
+    // For the snapshot, simulate the clock running ahead during child creation and returning before
+    // the seal and parent state are recorded. The SQL snapshot then contains both ends of the edge.
+    if (boundary === 'snapshot') {
+      await tx.query("SELECT set_config('madarch_test_clock.write_at', $1, true)", [times.ahead]);
+      await tx.query("SELECT set_config('madarch_test_clock.read_at', $1, true)", [times.ahead]);
+    }
+    const unit = await createUnitIn(tx, { unitId: child, product: runId, runId, stageId: runId, scopeKey: 'leaf', inputsDigest: 'fixture', retries: 0, at });
+    expect(unit.generation).toBe(1);
+    // For the seal, move the read clock back immediately after creating the child.
+    if (boundary === 'seal') await tx.query("SELECT set_config('madarch_test_clock.read_at', $1, true)", [times.before]);
+    await recordUnitPlanIn(tx, { unitId: child, generation: 1, runId, stageId: runId, stageUnitId: 'leaf', scope: 'leaf', stagePosition: 0, planPosition: 1, at });
+    if (boundary === 'snapshot') await tx.query("SELECT set_config('madarch_test_clock.write_at', '', true)");
+    await sealSplitIn(tx, { parentUnitId: parent, parentGeneration: 1, children: [{ unitId: child, generation: 1 }], at });
+    const waiting = await advanceUnitIn(tx, { unitId: parent, event: { type: 'wait-for-children', at, generation: 1, fence: 0,
+      children: [{ unitId: child, generation: 1, published: false, fresh: false, failed: false }] } });
+    expect(waiting.ok).toBe(true);
+  });
+
+  const snapshot = await readRunStateSnapshot(owner, runId);
+  expect(snapshot.waitingChildStates?.get(parent)).toEqual(['planned']);
+  expect(snapshot.units.find(unit => unit.unitId === child)).toMatchObject({ generation: 1, state: 'planned' });
+  expect(await readSealedChildren(owner, parent, 1)).toEqual([{ unitId: child, generation: 1, sealedAt: at }]);
+});
+
+test('the next split transaction seals a committed generation whose validity starts after the clock moved back', async () => {
+  const runId = 'split-clock-next-transaction';
+  const parent = `${runId}/root`;
+  const child = `${runId}/leaf`;
+  const at = 10;
+  await seedRun(runId, [{ name: 'root', state: 'running' }]);
+  const childUid = await writeOrchestration(owner, async tx => {
+    await tx.query('CREATE SCHEMA IF NOT EXISTS madarch_test_clock');
+    await tx.query(`CREATE OR REPLACE FUNCTION madarch_test_clock.transaction_timestamp() RETURNS timestamptz LANGUAGE sql STABLE AS $$
+      SELECT pg_catalog.transaction_timestamp() + interval '1 day' $$`);
+    await tx.query('SET LOCAL search_path TO madarch_test_clock, pg_catalog, public');
+    await createUnitIn(tx, { unitId: child, product: runId, runId, stageId: runId, scopeKey: 'leaf', inputsDigest: 'fixture', retries: 0, at });
+    return await readUnitGraphUidIn(tx, child, 1);
+  });
+  expect(childUid).toBeDefined();
+
+  await expect(writeOrchestration(owner, async tx => {
+    const { binding, contract } = await startupBinding(tx, graphContract, 'fill-orchestration');
+    const parentUid = await readUnitGraphUidIn(tx, parent, 1);
+    await publishGraphDrafts(tx, contract, { vertices: [], removals: [], edges: [{
+      kind: 'system.unit-parent', from: { kind: 'system.unit', uid: childUid!, key: {} },
+      to: { kind: 'system.unit', uid: parentUid!, key: {} }, discriminator: childUid!, validFrom: '2000-01-01T00:00:00Z',
+      producer: binding.sourceUid, producerVersion: binding.contractVersion,
+    }] });
+  })).rejects.toThrow(`MISSING_ENDPOINT system.unit ${childUid}`);
+
+  await writeOrchestration(owner, async tx => {
+    const subjectUids = [childUid!];
+    const [current] = await readKindAssertions(tx, 'vertex', 'system.unit', ['generation'], { subjectUids, currentFillState: true });
+    expect(current?.values.generation).toBe(1);
+    expect(await readKindAssertions(tx, 'vertex', 'system.unit', ['generation'], { subjectUids })).toEqual([]);
+    await sealSplitIn(tx, { parentUnitId: parent, parentGeneration: 1, children: [{ unitId: child, generation: 1 }], at });
+    await recordUnitPlanIn(tx, { unitId: child, generation: 1, runId, stageId: runId, stageUnitId: 'leaf', scope: 'leaf', stagePosition: 0, planPosition: 1, at });
+    const waiting = await advanceUnitIn(tx, { unitId: parent, event: { type: 'wait-for-children', at, generation: 1, fence: 0,
+      children: [{ unitId: child, generation: 1, published: false, fresh: false, failed: false }] } });
+    expect(waiting.ok).toBe(true);
+  });
+
+  const snapshot = await readRunStateSnapshot(owner, runId);
+  expect(snapshot.waitingChildStates?.get(parent)).toEqual(['planned']);
+  expect(snapshot.plans.find(plan => plan.unitId === child)?.generation).toBe(1);
+  expect(await readSealedChildren(owner, parent, 1)).toEqual([{ unitId: child, generation: 1, sealedAt: at }]);
 });
 
 // ---------------------------------------------------------------------------------------------

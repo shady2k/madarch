@@ -122,13 +122,22 @@ test('the live run is read without walking the product\'s history', async () => 
     await createRun(database, { runId, product: 'poll', at: 1_000 + at * 10 });
     await advanceRun(database, { runId, event: { type: 'plan', at: 1_001 + at * 10, configuration: 'fixture' } });
     await advanceRun(database, { runId, event: { type: 'start', at: 1_002 + at * 10, stages: 1 } });
+    if (at === 11) await database.transaction('write', async tx => {
+      expect((await advanceChainIn(tx, { product: 'poll', event: { type: 'start', runId, at: 1_002 + at * 10 } })).ok).toBe(true);
+    });
     await advanceRun(database, { runId, event: { type: 'complete', at: 1_003 + at * 10, evidence: { runnable: 0, inFlight: 0, waiting: 0, coverageMet: true } } });
     await writeFillEnd(database, { runId, state: 'succeeded' });
+    if (at === 11) await database.transaction('write', async tx => {
+      expect((await advanceChainIn(tx, { product: 'poll', event: { type: 'settle', at: 1_004 + at * 10,
+        evidence: { runnable: 0, inFlight: 0, waiting: 0 } } })).ok).toBe(true);
+    });
   }
   await createRun(database, { runId: 'live-run', product: 'poll', at: 2_000 });
   await advanceRun(database, { runId: 'live-run', event: { type: 'plan', at: 2_001, configuration: 'fixture' } });
   await advanceRun(database, { runId: 'live-run', event: { type: 'start', at: 2_002, stages: 1 } });
-  await database.transaction('write', async tx => { await advanceChainIn(tx, { product: 'poll', event: { type: 'start', runId: 'live-run', at: 2_003 } }); });
+  await database.transaction('write', async tx => {
+    expect((await advanceChainIn(tx, { product: 'poll', event: { type: 'wake', runId: 'live-run', at: 2_003 } })).ok).toBe(true);
+  });
   let statements = 0;
   const counted: typeof database = {
     graphContract: database.graphContract,

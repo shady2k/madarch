@@ -39,6 +39,8 @@ export interface AssertionRecordSelector {
    * own to read what it wrote (madarch-64o5.176).
    */
   readonly currentStatement?: boolean;
+  /** Use transaction visibility for immediate fill control records when neither as-of time is supplied. */
+  readonly currentFillState?: boolean;
   /**
    * Read the rows a current-value answer is made of instead of every history row: the selected assertion of each
    * stream and the ones that still stand. Only a caller that reads `selected`/`active`/`values`/`selectedAssertions`

@@ -7,7 +7,7 @@ import { byCodePoint } from '../model/order.js';
 import { raise, here, withLocation } from '../fill/fsm-core.js';
 import { withSpan } from '../obs/trace.js';
 import { FACT_RANK_FIELDS } from '../fill/facts.js';
-import { advanceRun, advanceRunIn, edgeRowsIn, readRecordsIn, readRun, readRunGraphUidIn, readRunIn, readUnitGraphUidIn, readUnitsNamedIn, type FillStateDatabase, type FillStateSnapshotDatabase } from './fill-state.js';
+import { advanceRun, advanceRunIn, edgeRowsIn, fillStateSelection, readRecordsIn, readRun, readRunGraphUidIn, readRunIn, readUnitGraphUidIn, readUnitsNamedIn, type FillStateDatabase, type FillStateSnapshotDatabase } from './fill-state.js';
 import { isFinalUnitState } from '../fill/fsm.js';
 import type { RunJobState } from '../fill/queue.js';
 import { readKindAssertions as readSelectedKindAssertions, type AssertionRecord } from './records.js';
@@ -265,10 +265,8 @@ export type ProgressKind = (typeof PROGRESS_KINDS)[number];
 export const queryDigest = (query: string): string => canonicalJsonDigest({ query });
 
 async function readKindAssertions(tx:SqlExecutor,sort:'vertex'|'edge',kind:string,properties:readonly string[],subjectUids?:readonly string[],subjectIds?:readonly number[]):Promise<AssertionRecord[]>{
-  // The statement reads at its own start: that is after every statement before it in this
-  // transaction, so a write this phase made is read without a clock round-trip of its own.
   return await withSpan('graph.orchestration.records', {}, async () =>
-   readSelectedKindAssertions(tx,sort,kind,properties,{currentStatement:true,currentValues:true,...(subjectUids===undefined?{}:{subjectUids}),...(subjectIds===undefined?{}:{subjectIds})}));
+   readSelectedKindAssertions(tx,sort,kind,properties,{...fillStateSelection,...(subjectUids===undefined?{}:{subjectUids}),...(subjectIds===undefined?{}:{subjectIds})}));
 }
 const fields: Record<string, readonly string[]> = {
  'system.tracked-read':['query_digest','query','membership','members','seq','at'],
@@ -288,7 +286,7 @@ async function requiredRun(tx:SqlExecutor,id:string):Promise<string>{
  const uid=await readRunGraphUidIn(tx,id); if(!uid)throw new Error(`${import.meta.path}: required run ${id} is missing`); return uid;
 }
 async function requiredUnit(tx:SqlExecutor,id:string,generation:number):Promise<string>{
- const uid=await readUnitGraphUidIn(tx,id,generation); if(!uid)throw new Error(`${import.meta.path}: required unit ${id}/${generation} is missing`); return uid;
+ const uid=await readUnitGraphUidIn(tx,id,generation); if(!uid)raise(`required unit ${id}/${generation} is missing`); return uid;
 }
 async function write(tx:SqlExecutor,kind:string,uid:string,values:Record<string,unknown>):Promise<void>{
  const {contract,binding}=await orchestrationBinding(tx);
@@ -1234,7 +1232,7 @@ export async function appendProgressBatchIn(tx:SqlExecutor,events:readonly Omit<
    JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id IN (SELECT id FROM edge WHERE to_node=p.id)
    JOIN assertion a ON a.assertion_id=attachment.assertion_id JOIN node an ON an.id=a.assertion_id
    JOIN "${assertionValueTableName('system.progress','vertex','seq')}" v ON v.assertion_id=a.assertion_id
-   WHERE k.name='system.progress-run' AND r.uid=$1::uuid AND a.property='seq'`,{currentStatement:true},parameter);
+   WHERE k.name='system.progress-run' AND r.uid=$1::uuid AND a.property='seq'`,fillStateSelection,parameter);
  const last=await withSpan('graph.progress.sequence', {}, async () => await tx.query<{seq:number}>(`SELECT value AS seq FROM (${selected}) selected WHERE selected ORDER BY value DESC LIMIT 1`,parameters));
  let seq=Number(last.rows[0]?.seq??0);
  const {contract,binding}=await orchestrationBinding(tx);

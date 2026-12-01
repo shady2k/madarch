@@ -35,6 +35,8 @@ export interface AssertionSqlSelector {
   readonly unitUids?: readonly string[];
   readonly sourceUids?: readonly string[];
   readonly currentStatement?: boolean;
+  /** Fill control records take effect when visible to PostgreSQL. Explicit as-of times still apply both bounds. */
+  readonly currentFillState?: boolean;
   readonly validAt?: string;
   readonly recordedAt?: string;
   readonly contexts?: readonly number[];
@@ -54,6 +56,10 @@ export function assertionSelectionSql(raw: string, selector: AssertionSqlSelecto
   const currentTime = selector.currentStatement === true ? 'statement_timestamp()' : 'transaction_timestamp()';
   const valid = selector.validAt === undefined ? currentTime : `${bind(selector.validAt)}::timestamptz`;
   const recorded = selector.recordedAt === undefined ? currentTime : `${bind(selector.recordedAt)}::timestamptz`;
+  const currentFillState = selector.currentFillState === true && selector.validAt === undefined && selector.recordedAt === undefined;
+  const recordedVisible = currentFillState ? 'TRUE' : `r.recorded_at<=${recorded}`;
+  const validStarted = currentFillState ? 'TRUE' : `(raw_row).valid_from<=${valid}`;
+  const validNotEnded = `((raw_row).valid_to IS NULL OR (raw_row).valid_to>${valid})`;
   const cutoffs = Object.entries(selector.contextRecordedThrough ?? {}).filter(([,seq]) => seq !== null).map(([id,seq]) => {
     if (!Number.isSafeInteger(Number(id)) || BigInt(seq!) < 0n) throw new Error(`${import.meta.path}:44: invalid context recorded cutoff`);
     return { context: Number(id), sequence: BigInt(seq!).toString() };
@@ -73,15 +79,15 @@ export function assertionSelectionSql(raw: string, selector: AssertionSqlSelecto
     FROM context c JOIN context_path p ON c.id=p.parent
   ), raw AS MATERIALIZED (${raw}), eligible AS (
     SELECT r AS raw_row,${selector.projectMergedSubjects ? 'r.original_subject_id' : 'r.subject_id'} AS stream_subject_id,p.layer,
-      coalesce(p.id IS NOT NULL AND ${selector.unitUids === undefined ? 'TRUE' : selector.rawUnitFlag === true ? 'r.unit_ok' : `EXISTS(SELECT 1 FROM edge unit_edge JOIN entity unit_kind ON unit_kind.id=unit_edge.entity_id JOIN node unit_node ON unit_node.id=unit_edge.to_node WHERE unit_edge.from_node=r.assertion_id AND unit_kind.name='system.assertion-unit' AND unit_node.uid=ANY(${array(selector.unitUids,'uuid')}))`} AND ${selector.sourceUids === undefined ? 'TRUE' : `r.source=ANY(${array(selector.sourceUids,'text')})`} AND r.recorded_at<=${recorded} AND (p.cutoff IS NULL OR r.recorded_sequence::bigint<=p.cutoff) AND ${fences},false) AS eligible
+      coalesce(p.id IS NOT NULL AND ${selector.unitUids === undefined ? 'TRUE' : selector.rawUnitFlag === true ? 'r.unit_ok' : `EXISTS(SELECT 1 FROM edge unit_edge JOIN entity unit_kind ON unit_kind.id=unit_edge.entity_id JOIN node unit_node ON unit_node.id=unit_edge.to_node WHERE unit_edge.from_node=r.assertion_id AND unit_kind.name='system.assertion-unit' AND unit_node.uid=ANY(${array(selector.unitUids,'uuid')}))`} AND ${selector.sourceUids === undefined ? 'TRUE' : `r.source=ANY(${array(selector.sourceUids,'text')})`} AND ${recordedVisible} AND (p.cutoff IS NULL OR r.recorded_sequence::bigint<=p.cutoff) AND ${fences},false) AS eligible
     FROM raw r LEFT JOIN context_path p ON p.id=r.context_id
   ), layers AS (
     SELECT eligible.*,min(layer) FILTER (WHERE eligible) OVER (
       PARTITION BY (raw_row).request_index,stream_subject_id,(raw_row).property,(raw_row).language,(raw_row).source) AS nearest
     FROM eligible
   ), candidates AS (
-    SELECT layers.*,coalesce(eligible AND layer=nearest AND (raw_row).valid_from<=${valid}
-      AND ((raw_row).valid_to IS NULL OR (raw_row).valid_to>${valid}),false) AS stream_candidate FROM layers
+    SELECT layers.*,coalesce(eligible AND layer=nearest AND ${validStarted}
+      AND ${validNotEnded},false) AS stream_candidate FROM layers
   )${narrowedRows ? `, picked AS MATERIALIZED (
     SELECT * FROM candidates WHERE stream_candidate)` : ''}, streams AS (
     SELECT ${narrowedRows ? 'picked' : 'candidates'}.*,stream_candidate AND row_number() OVER (
@@ -94,7 +100,7 @@ export function assertionSelectionSql(raw: string, selector: AssertionSqlSelecto
     SELECT active.*,active_pick AND row_number() OVER (
       PARTITION BY (raw_row).request_index,(raw_row).subject_id,(raw_row).property,(raw_row).language,active_pick
       ORDER BY ((raw_row).id=ANY(${array(selector.resolvedAssertionIds ?? [],'text')})) DESC,
-        (raw_row).valid_from DESC,(raw_row).recorded_sequence::bigint DESC,(raw_row).id COLLATE "C" DESC)=1 AS selection_pick
+        ${currentFillState ? '' : '(raw_row).valid_from DESC,'}(raw_row).recorded_sequence::bigint DESC,(raw_row).id COLLATE "C" DESC)=1 AS selection_pick
     FROM active
   ), flags AS (
     SELECT selected.*,
@@ -105,13 +111,33 @@ export function assertionSelectionSql(raw: string, selector: AssertionSqlSelecto
     FROM selected WINDOW identity AS (PARTITION BY (raw_row).request_index,(raw_row).id)
   ) SELECT (raw_row).*,active_flag AS active,selected_flag AS selected${selector.diagnostics ? `,
       layer IS NOT NULL AS diagnostic_context,
-      (raw_row).recorded_at<=${recorded} AS diagnostic_recorded,
-      (raw_row).valid_from<=${valid} AND ((raw_row).valid_to IS NULL OR (raw_row).valid_to>${valid}) AS diagnostic_valid,
-      (raw_row).valid_from>${valid} AS diagnostic_valid_before,
-      (raw_row).valid_to IS NOT NULL AND (raw_row).valid_to<=${valid} AS diagnostic_valid_after,
+      ${currentFillState ? 'TRUE' : `(raw_row).recorded_at<=${recorded}`} AS diagnostic_recorded,
+      ${validStarted} AND ${validNotEnded} AS diagnostic_valid,
+      NOT (${validStarted}) AS diagnostic_valid_before,
+      NOT ${validNotEnded} AS diagnostic_valid_after,
       eligible_flag AS diagnostic_eligible,
       stream_flag AS diagnostic_stream` : ''}
     FROM flags`;
+}
+
+/** Current existence of known fill control subjects, reached through their assertion attachments. */
+export function activeFillSubjectsSql(sort: 'vertex' | 'edge', kind: string, subjects: string, context: number): string {
+  const attachments = sort === 'vertex'
+    ? `SELECT a.assertion_id FROM edge link JOIN assertion_vertex_subject a ON a.subject_edge_id=link.id
+       WHERE link.to_node=subject.id AND link.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')`
+    : `SELECT a.assertion_id FROM assertion_edge_subject a WHERE a.edge_id=subject.id`;
+  const selected = assertionSelectionSql(`
+    SELECT 0 AS request_index,subject.id AS subject_id,statement.uid::text AS id,
+      a.property,a.context_id,a.language,a.operation,a.valid_from,a.valid_to,a.recorded_at,a.recorded_sequence,v.value,
+      (SELECT lineage.to_node::text FROM edge lineage
+       WHERE lineage.from_node=a.assertion_id AND lineage.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')) AS source
+    FROM (${subjects}) subject
+    CROSS JOIN LATERAL (${attachments} OFFSET 0) attached
+    JOIN assertion a ON a.assertion_id=attached.assertion_id
+    JOIN node statement ON statement.id=a.assertion_id
+    LEFT JOIN "${assertionValueTableName(kind, sort, '$exists')}" v ON v.assertion_id=a.assertion_id
+    WHERE a.property='$exists'`, { currentFillState: true, currentStatement: true, currentValues: true, contexts: [context] });
+  return `SELECT subject_id AS id FROM (${selected}) existence WHERE selected AND value=TRUE`;
 }
 
 /** Current typed vertex values for SQL readers that aggregate in the database. */

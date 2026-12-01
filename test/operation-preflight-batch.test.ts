@@ -9,7 +9,7 @@ import { startupBinding } from '../src/graph/manifest-publication.js';
 import { newUid } from '../src/graph/uid.js';
 import { createTestDatabaseOwner } from './test-database.js';
 
-test('operation preflight batches selected state and replay precedes attempt authority', async () => {
+test.each(['steady', 'rolled back'] as const)('operation preflight batches selected state and replay precedes attempt authority with the clock %s', async clock => {
   const owner = await createTestDatabaseOwner({ authenticated: false });
   const declaration = { name: 'preflight-batch', leaseSeconds: 60, retries: 0, retryDelaySeconds: 0, retryBackoff: false };
   const queue = await createPgBossQueue({ owner, supervise: false });
@@ -20,7 +20,15 @@ test('operation preflight batches selected state and replay precedes attempt aut
     const [job] = await queue.claim({ queue: declaration.name });
     const { binding, contract } = await owner.transaction('write', tx => startupBinding(tx, EMPTY_CONTRACT, 'fixture.preflight'));
     const runUid = newUid(), unitUid = newUid();
-    await owner.transaction('write', tx => initializeOperationScope(tx, contract, binding, runUid, unitUid));
+    await owner.transaction('write', async tx => {
+      if (clock === 'rolled back') {
+        await tx.query('CREATE SCHEMA test_clock');
+        await tx.query(`CREATE FUNCTION test_clock.transaction_timestamp() RETURNS timestamptz LANGUAGE sql STABLE AS $$
+          SELECT pg_catalog.transaction_timestamp() + interval '1 day' $$`);
+        await tx.query('SET LOCAL search_path TO test_clock, pg_catalog, public');
+      }
+      await initializeOperationScope(tx, contract, binding, runUid, unitUid);
+    });
     let beforeApply = true;
     const statements: string[] = [];
     const measured: DatabaseOwner = { ...owner, transaction: (kind, work, options) => owner.transaction(kind, tx => {
