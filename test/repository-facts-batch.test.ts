@@ -6,12 +6,12 @@
  */
 import { expect, test } from 'bun:test';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
-import { repositoryFacts, repositoryFactsAll } from '../src/graph/index.js';
+import { bindsRepositoryRole, listRepositories, repositoryFacts, repositoryFactsAll } from '../src/graph/index.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { GIT_KINDS } from '../src/fill/stages/git-contract.js';
 import { GraphReader } from '../src/knowledge/graph-read.js';
 import { repositoryContract, repositoryEdgeReads, repositoryKindReads } from './repository-contract-fixture.js';
-import { createRecordOwner, fileRef, fixtureProducer, recordGraph, repoRef } from './assertion-record-fixture.js';
+import { createRecordOwner, fileRef, fixtureProducer, recordContractOf, recordGraph, repoRef } from './assertion-record-fixture.js';
 
 /** A directory contains a file, so the fixture's contains edge may leave a repository or a directory (0039 item 1). */
 const nested = { ...recordGraph, edge: recordGraph.edge.map(edge => edge.name === GIT_KINDS.contains
@@ -85,6 +85,50 @@ test('a product without a repository states no facts', async () => {
   const store = await createRecordOwner({ contract: nested });
   try {
     expect(await repositoryFactsAll(store)).toEqual([]);
+  } finally {
+    await store.close();
+  }
+}, 30_000);
+
+test('a product that declares no repository kind states no repository rather than refusing the read', async () => {
+  // A product of files and folders and no repository declares no `code.repository` kind at all, so it holds no repository
+  // vertex and its read answers none instead of refusing by the manifest's own words (madarch-lr3x).
+  const store = await createRecordOwner({ contract: nested, repositoryKind: false });
+  try {
+    expect(await listRepositories(store)).toEqual([]);
+  } finally {
+    await store.close();
+  }
+}, 30_000);
+
+test('a product that declares a repository kind and binds no repository role reports the missing binding', async () => {
+  // A product whose contract declares `code.repository` — disk writes one vertex per pin — and binds no `repository`
+  // role holds repository vertices no role names. The read reports that rather than answering none (ALX-2319 review),
+  // while the fill's finish asks `bindsRepositoryRole` and records no pin, so a fill that published every unit still
+  // settles `succeeded` (madarch-lr3x, test/daemon-one-store.test.ts).
+  const store = await createRecordOwner({ contract: nested, repositoryRole: false });
+  try {
+    expect(await bindsRepositoryRole(store)).toBe(false);
+    await expect(listRepositories(store)).rejects.toThrow('semantic-bindings.repository is required by this read');
+  } finally {
+    await store.close();
+  }
+}, 30_000);
+
+test('a product that binds the repository role to another kind reads its repositories', async () => {
+  // A catalogue may name its repository kind otherwise than `code.repository` — a fixture's own kind, a product's own —
+  // and bind the `repository` role to that name. The read follows the binding, not the engine's kind's name: the
+  // product declares no `code.repository` at all and still holds repositories a reader opens (ALX-2319 review).
+  const options = { contract: nested, repositoryKindName: 'fixture.repository' } as const;
+  const store = await createRecordOwner(options);
+  try {
+    await store.transaction('write', tx => publishGraphDrafts(tx, recordContractOf(options), {
+      vertices: [{ kind: 'fixture.repository', key: { name: 'fixture' }, values: { url: 'https://example.invalid/fixture', default_branch: 'main', tree_snapshot: 'tree-1' }, ...fixtureProducer }],
+      edges: [],
+      removals: [],
+    }));
+    expect(await bindsRepositoryRole(store)).toBe(true);
+    expect((await listRepositories(store)).map(repository => repository.name)).toEqual(['fixture']);
   } finally {
     await store.close();
   }

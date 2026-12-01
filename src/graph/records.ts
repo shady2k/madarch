@@ -9,6 +9,7 @@ import { checkRoleProperties, semanticRoleFields } from '../model/semantic-role-
 import { loadAssertionsBatch, type StoredAssertion } from './assertion-read.js';
 import { listDisputeSlots } from './dispute-read.js';
 import { withAssertionContract, isDisputableProperty, vertexKindPresentSql, edgeKindPresentSql } from './system-contract.js';
+import { GIT_KINDS } from '../fill/stages/git-contract.js';
 
 export interface AssertionRecord {
   id: number; uid: string; key: Record<string, unknown>; values: Record<string, unknown>;
@@ -247,7 +248,31 @@ export async function listFiles(owner:DatabaseOwner,input:{readonly repository:s
 export async function productFileIndex(owner: DatabaseOwner, repository: string, manifest?: KindsManifest) {
   return (await listFiles(owner, { repository, limit: Number.MAX_SAFE_INTEGER }, manifest)).rows;
 }
-export async function listRepositories(owner:DatabaseOwner,_declared?:ReadonlySet<string>):Promise<readonly {name:string;url:string;defaultBranch:string|null;asIsCommit:string|null}[]> { return await withSpan('records.repositories',{},async()=>await owner.transaction('snapshot',async tx=>{ const [repos=[],edges=[],commits=[]]=await semanticRecordBatch(tx,[{role:'repository',fields:repoFields},{role:'repository',fields:[],edgeRole:'asIs'},{role:'commit',fields:['hash']}]);return repos.map(r=>({name:String(r.values['name']),url:text(r.values['url'])??'',defaultBranch:text(r.values['default_branch']),asIsCommit:text(scalar(commits.find(c=>c.id===edges.find(e=>e.from===r.id)?.to),'hash'))})).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);})); }
+/**
+ * Every repository the store holds, read through the `repository` role the product binds. A product that binds no such
+ * role and declares no `code.repository` kind holds no repository vertex at all, so the read answers none instead of
+ * refusing by the manifest's own words (`semanticRecordBatch`): a product of files and no repository is a product the
+ * engine must still read and must still finish filling (madarch-lr3x, test/daemon-one-store.test.ts). Either signal
+ * alone is a product that may hold repositories — a catalogue that names its repository kind otherwise than
+ * `code.repository` (a fixture's own kind) binds the role to that kind, and a product that declares the kind and binds
+ * no role has repository vertices a plugin wrote — so the read follows the binding and refuses the missing binding
+ * rather than answering none (ALX-2319 review); `bindsRepositoryRole` is what the fill's finish asks instead.
+ */
+export async function listRepositories(owner:DatabaseOwner,_declared?:ReadonlySet<string>):Promise<readonly {name:string;url:string;defaultBranch:string|null;asIsCommit:string|null}[]> { return await withSpan('records.repositories',{},async()=>await owner.transaction('snapshot',async tx=>{ const { readPublishedManifest } = await import('./manifest-publication.js'); const manifest=await readPublishedManifest(tx); if(manifest!==undefined&&manifest.semanticBindings?.get('repository')===undefined&&!manifest.kinds.has(GIT_KINDS.repository))return []; const [repos=[],edges=[],commits=[]]=await semanticRecordBatch(tx,[{role:'repository',fields:repoFields},{role:'repository',fields:[],edgeRole:'asIs'},{role:'commit',fields:['hash']}],manifest);return repos.map(r=>({name:String(r.values['name']),url:text(r.values['url'])??'',defaultBranch:text(r.values['default_branch']),asIsCommit:text(scalar(commits.find(c=>c.id===edges.find(e=>e.from===r.id)?.to),'hash'))})).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);})); }
+/**
+ * Whether the published manifest binds the `repository` semantic role. A product that binds none fills no repository a
+ * reader can open, though its store may still hold repository vertices a plugin wrote (disk writes one per pin), so the
+ * fill that ends records no pin instead of failing on a role the product never declared (madarch-lr3x). The read itself
+ * answers a product that binds no role and declares no `code.repository` kind with none, and refuses one that declares
+ * the kind and lost the binding (`listRepositories`): the fill's finish and the reader's answer are two questions, and
+ * only the second one is the binding's to refuse.
+ */
+export async function bindsRepositoryRole(owner: DatabaseOwner): Promise<boolean> {
+  return await owner.transaction('snapshot', async tx => {
+    const { readPublishedManifest } = await import('./manifest-publication.js');
+    return (await readPublishedManifest(tx))?.semanticBindings?.get('repository') !== undefined;
+  });
+}
 /** One repository's facts, read from the code records every repository of the product shares (see repositoryFactsAll). */
 function repositoryFactOf(r:SemanticRecord,contains:readonly SemanticRecord[],fs:readonly SemanticRecord[],dirs:readonly SemanticRecord[],history:readonly SemanticRecord[],asIsEdges:readonly SemanticRecord[],commits:readonly SemanticRecord[]):RepositoryFacts { const ids=contained(Number(r.id),contains);const asIs=asIsEdges.find(e=>e.from===r.id);return {nodeId:String(r.id),name:String(r.values['name']),url:text(r.values['url'])??'',defaultBranch:text(r.values['default_branch']),asIsCommit:text(scalar(commits.find(c=>c.id===asIs?.to),'hash')),hasTree:typeof r.values['tree_snapshot'] === 'string' && r.values['tree_snapshot'].length > 0,fileCount:fs.filter(f=>ids.has(f.id)).length,directoryCount:dirs.filter(d=>ids.has(d.id)).length,commitCount:history.filter(e=>e.from===r.id).length,historyShallow:typeof r.values['history_shallow']==='boolean'?r.values['history_shallow']:null}; }
 /**
