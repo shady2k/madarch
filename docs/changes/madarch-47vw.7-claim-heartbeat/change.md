@@ -44,6 +44,13 @@ parts of the fill's own bookkeeping change, and nothing else does.
   raises, says it aloud and asks for the next job — one bad job no longer ends the
   process that serves the product. A done settlement the queue refuses for the same
   reason (`complete` answering false) is answered `'lapsed'` as well.
+- **A claim can expire between queue monitor passes.** The job may still have an
+  `active` row after its authority has expired. The fill role checks the claim
+  under the job's row lock in the same transaction that completes or fails the job.
+  Heartbeats use the same check and record the database time after acquiring
+  the lock, so a lock wait does not shorten the renewal. Once a claim expires,
+  recovery alone moves the job through its retry or final failure. A unit worker
+  can still release its elapsed attempt as part of the unit's own retry transition.
 - **A redelivery whose product cannot be read writes its end only as the claim's
   holder.** That path published an end before asking anything; it now asks the queue
   first, so a stale attempt leaves the end to the attempt that holds the job.

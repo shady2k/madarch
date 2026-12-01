@@ -71,6 +71,51 @@ test('job lock serializes concurrent completion and rollback preserves the activ
   }
 }, 60_000);
 
+test('heartbeat renews from after waiting for the claim row lock', async () => {
+  const owner = await createTestDatabaseOwner({ authenticated: false });
+  const withHeartbeat = { ...declaration, heartbeatSeconds: 30 };
+  await prepareQueueSchema(owner, { declarations: [withHeartbeat] });
+  const queue = await createPgBossQueue({ owner, supervise: false });
+  try {
+    await queue.declare(withHeartbeat);
+    await queue.enqueue({ queue: withHeartbeat.name, data: {} });
+    const [job] = await queue.claim({ queue: withHeartbeat.name });
+    if (job === undefined) throw new Error('the fixture job was not claimed');
+
+    const locked = Promise.withResolvers<void>();
+    const beforeRelease = owner.transaction('write', async tx => {
+      await tx.query('SELECT id FROM pgboss.job WHERE name = $1 AND id = $2 FOR UPDATE', [job.queue, job.id]);
+      locked.resolve();
+      const deadline = performance.now() + 10_000;
+      do {
+        const waiting = await tx.query<{ blocked: boolean }>(`
+          SELECT EXISTS (
+            SELECT 1 FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'
+              AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+          ) AS blocked`);
+        if (waiting.rows[0]?.blocked === true) {
+          return (await tx.query<{ sampled: string }>('SELECT clock_timestamp()::text AS sampled')).rows[0]!.sampled;
+        }
+        await Bun.sleep(10);
+      } while (performance.now() < deadline);
+      throw new Error('the heartbeat did not reach the held claim row lock');
+    });
+    const heartbeat = locked.promise.then(() => queue.heartbeat(job.queue, job));
+    const [releaseSample, refreshed] = await Promise.all([beforeRelease, heartbeat]);
+    expect(refreshed).toBe(true);
+
+    const expiry = await owner.run(tx => tx.query<{ renewed: boolean }>(`
+      SELECT heartbeat_on + heartbeat_seconds * interval '1 second'
+          >= $3::timestamptz + interval '30 seconds' AS renewed
+        FROM pgboss.job WHERE name = $1 AND id = $2`, [job.queue, job.id, releaseSample]));
+    expect(expiry.rows[0]?.renewed).toBe(true);
+  } finally {
+    await queue.stop();
+    await owner.close();
+  }
+}, 60_000);
+
 test('the run heartbeats through the queue client that owns its claim, not the units client', async () => {
   const owner = await createTestDatabaseOwner({ authenticated: false });
   const runs = await openFillRunQueue(owner);

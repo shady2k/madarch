@@ -182,6 +182,7 @@ export interface ClaimHeartbeat {
 export function startClaimHeartbeat(queueService: QueueService, job: ClaimedJob<unknown>, intervalMs: number = CLAIM_HEARTBEAT_MS): ClaimHeartbeat {
   let beating: Promise<void> | undefined;
   const beat = (): void => {
+    if (beating !== undefined) return;
     // A beat that fails — the claim lapsed, or the store closed — answers `false` or throws and is not retried here: the
     // fence that decides whether this attempt may still write is the settlement's own, and a failed beat is its evidence.
     beating = queueService.heartbeat(job.queue, job).then(() => undefined, () => undefined).finally(() => { beating = undefined; });
@@ -202,15 +203,15 @@ export function startClaimHeartbeat(queueService: QueueService, job: ClaimedJob<
  * leaves behind is that process's to end (ALX-2024). `lapsed` is the third answer (ALX-2077): the attempt named is no
  * longer the one the queue hands out, so this attempt settled nothing and it is the new holder's to settle.
  */
-export async function settleFillRun(queue: QueueService, job: ClaimedJob<FillRunJob>, outcome: { readonly ok: boolean; readonly message?: string }): Promise<'completed' | FailOutcome | 'lapsed'> {
+export async function settleFillRun(owner: Pick<QueueOwner, 'transaction'>, queue: QueueService, job: ClaimedJob<FillRunJob>, outcome: { readonly ok: boolean; readonly message?: string }): Promise<'completed' | FailOutcome | 'lapsed'> {
   return await withSpan('fill.job.settle', { 'madarch.run': job.data.runId, 'madarch.outcome': outcome.ok ? 'done' : 'failed' }, async () => {
-    if (outcome.ok) {
-      // A done settlement the queue refuses wrote nothing either: the claim lapsed, and the attempt that holds the job now
-      // owns its answer.
-      return await queue.complete(FILL_RUN_QUEUE, job, { runId: job.data.runId }) ? 'completed' as const : 'lapsed' as const;
-    }
     try {
-      return await queue.fail(FILL_RUN_QUEUE, job, outcome.message ?? `the fill of ${job.data.product} ended without an answer`);
+      return await owner.transaction('write', async tx => {
+        // The monitor may still show an expired job as active. Use the same authority as the run's graph writes.
+        if (!await queue.fence(job, tx)) return 'lapsed';
+        if (outcome.ok) return await queue.complete(FILL_RUN_QUEUE, job, { runId: job.data.runId }, tx) ? 'completed' : 'lapsed';
+        return await queue.fail(FILL_RUN_QUEUE, job, outcome.message ?? `the fill of ${job.data.product} ended without an answer`, tx);
+      });
     } catch (error) {
       // The queue's own refusal is the attempt that lapsed its claim saying so: this attempt writes nothing more, and the
       // role keeps serving (ALX-2077). Anything else is still the unexpected error the worker surfaces.
