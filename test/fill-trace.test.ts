@@ -76,7 +76,7 @@ describe('a fill writes its trace beside the store', () => {
         ...fill, claim: { queueService: queue, queue: FILL_RUN_QUEUE, job: first },
         prepareContract: async () => { throw interrupted; },
       })).rejects.toThrow(interrupted.message);
-      expect(await settleFillRun(queue, first, { ok: false, message: interrupted.message })).toBe('retry');
+      expect(await settleFillRun(owner, queue, first, { ok: false, message: interrupted.message })).toBe('retry');
 
       const streams = [join(store, 'traces'), mirror].flatMap((folder) => [
         join(folder, `${runId}.jsonl`), join(folder, `${runId}.log.jsonl`),
@@ -112,7 +112,7 @@ describe('a fill writes its trace beside the store', () => {
       const held = readdirSync(join(store, 'traces')).filter((name) => name.endsWith('.jsonl'))
         .reduce((sum, name) => sum + readFileSync(join(store, 'traces', name)).length, 0);
       expect(held).toBeLessThanOrEqual(budget);
-      expect(await settleFillRun(queue, second, { ok: true })).toBe('completed');
+      expect(await settleFillRun(owner, queue, second, { ok: true })).toBe('completed');
 
       const traces = traceFiles(store);
       expect(traces.map((one) => one.runId)).toEqual(['run-fill-trace']);

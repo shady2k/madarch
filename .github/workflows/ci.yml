@@ -264,8 +264,6 @@ jobs:
   # and 27.63 s alone in those two runs, and 27 119 / 26 506 / 24 486 / 28 437 /
   # 24 820 ms in shard 1 of 46105327705, 46107475379, 46108016522, 46108461893 and
   # 46108978562 (the reviewed head eac39521e).
-  # test/status-work.test.ts runs its two active cases here, the third being in the
-  # repository's case-level quarantine (madarch-stm0.13, docs/quarantine.md).
   # test/manifest-publication.test.ts is madarch-mmzn's own and joined on 2026-12-01:
   # its 42 cases sit at the bound on a runner, 32 463 ms alone and 30 785 ms in
   # shard 3 in job 142752743479 of PR #441 against the 27 064 ms committed, so it
@@ -300,7 +298,7 @@ jobs:
           - { file: test/plugin-agent-edge-order.test.ts, cases: 1 }
           - { file: test/imports-path.test.ts, cases: 6 }
           - { file: test/roles-two-and-two.test.ts, cases: 1 }
-          - { file: test/status-work.test.ts, cases: 2 }
+          - { file: test/status-work.test.ts, cases: 4 }
           - { file: test/source-follows-fill.test.ts, cases: 4 }
           - { file: test/product-catalogue-code-boundary.test.ts, cases: 5 }
           - { file: test/fill-trace.test.ts, cases: 2 }

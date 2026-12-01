@@ -9,16 +9,9 @@ using the helper from `test/quarantine.ts`. A `describe` can be marked in the sa
 way when its shared setup fails. The task must be a literal tracker id; dotted
 ids such as `madarch-64o5.14` are valid, and each marker names its own repair
 task. The reason is one of `slow`, `flaky`, or `broken`; `since` is the full
-commit hash that introduced the case the marker holds back — the commit whose
-test is quarantined, not the commit that added the marker and not the latest fill
-revision. The markers that exist name such a case-introducing commit:
-`aa1a7b8e4a30cb399b9a2e2d5fd2834f654d881e` for the `test/status-work.test.ts`
-case and `105a9f5973a225cf5767dafe45899fef92bc21bb` for the diagram budget case,
-which that commit still ran unconditionally.
+commit hash that introduced the test case or describe block the marker holds back.
 The `test-quarantine` plugin reads these literal facts from graph-hosted test
 files into `code.test-quarantine`; it does not inspect the checkout directly.
-The knowledge-documents marker covers the whole describe because its
-`beforeAll` setup is part of the failure, not just the leaf assertion.
 
 - Ordinary `bun test test/` registers marked cases/scopes as skipped. Names are
   unchanged. Tests outside those markers still run normally.
@@ -70,18 +63,4 @@ use `test:quarantine` rather than enabling it for the full root test suite.
 A marker names its repair task, its reason and the commit that introduced the case. What restores the case is
 recorded here, because that is the fact a reader of the marker needs and the marker's four fields have no room for it.
 
-- `test/status-work.test.ts`, *a manifest edited and committed beside the product shows after the fill, and the wiki
-  never reads the file itself* — `flaky`, repair `madarch-stm0.13`. Restored when the case passes inside the sixty
-  seconds it inherits from the file's `setDefaultTimeout` on the required runner. The fill this case drives reached
-  that limit on `main` before and after madarch-stm0.12's change, and the status request after the fill was never
-  asked; the third case therefore runs in the allowed-to-fail `quarantine` job, and the required `slow file`
-  job runs the two cases that remain. Restoring it means removing the wrapper and its import, and setting the
-  `test/status-work.test.ts` row of the `slow-files` matrix in `.github/workflows/ci.yml` back to three cases.
-- `test/diagram-budget.test.ts`, *the fold and layout of a folder of 1 324 children fit the 5 ms and 400 ms budget* —
-  `flaky`, repair `madarch-h9x5`. Restored when both bounds have a stated source and the case passes them on the
-  required runner: the fold of the 1 324-child fixture under 5 ms, and that fold plus the warm layout under 400 ms,
-  over the same intervals and with the same strict comparisons the case asserts. Neither bound has a source today —
-  both arrived in `105a9f597` with none — and the hosted ubuntu-24.04 runner measured 403.56 ms against the 400 ms
-  bound in run 46076856429 with the fixture and the layout code unchanged; the case therefore runs in the
-  allowed-to-fail `quarantine` job, and what the same fixture folds to stays required in
-  `test/diagram-budget.test.ts` beside it. Restoring it means removing the wrapper and its import.
+The static inventory currently lists no quarantined cases.
