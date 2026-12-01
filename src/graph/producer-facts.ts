@@ -2,18 +2,27 @@
 import { SQL_TRANSACTION_KINDS } from '../sql-driver.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import type { DatabaseOwner } from '../adapters/database-owner.js';
-import type { GraphContract, EntityRefDraft } from './contract.js';
+import type { GraphContract } from './contract.js';
 import type { PluginVertexResult, PluginEdgeResult, PluginEvidence, PluginKeyValues, PluginSubjectRevision, PluginReconciliationCoverage } from '../plugin/protocol.js';
 import { canonicalKey } from '../plugin/results.js';
 import { canonicalAssertionValue } from './assertion-selection.js';
 import { withSpan } from '../obs/trace.js';
 import { loadAssertionsBatch, type StoredAssertion } from './assertion-read.js';
-import { referencesOf, sdkReference } from './plugin-turns.js';
+import { referencesByKind, sdkReference } from './plugin-turns.js';
 
-type Identity = { id: number; key?: PluginKeyValues; from_node?: number; to_node?: number; discriminator?: string };
 /** A stored row as the identity statement names it: the sort decides which table holds it, and the kind its name. */
-type IdentityRow = Identity & { readonly sort: 'vertex' | 'edge'; readonly name: string };
-type EvidenceLink = { origin: string; id: number; kind: string; discriminator: string };
+type IdentityRow = {
+  readonly sort: 'vertex' | 'edge';
+  readonly name: string;
+  readonly id: number;
+  readonly uid: string;
+  readonly key?: PluginKeyValues;
+  readonly from_node?: number;
+  readonly to_node?: number;
+  readonly discriminator?: string;
+};
+type HeldFact = { sort: IdentityRow['sort']; name: string; row: IdentityRow; own: StoredAssertion[]; link?: StoredAssertion['firstEvidenceLink'] };
+type VertexIdentity = { readonly id: number | string; readonly uid: string; readonly kind: string; readonly key: Record<string, unknown> };
 
 /** The sequence one subject holds in the source's stream: its id and the last recorded sequence of that statement. */
 type SubjectSequence = { readonly id: number; readonly recordedSequence: string };
@@ -21,26 +30,23 @@ type SubjectSequence = { readonly id: number; readonly recordedSequence: string 
 /**
  * The last recorded sequence of the source's stream for each candidate subject (0039 item 24, clarification of
  * 2026-11-18): the read a reconcile batch is decided from states it, and a retraction is a statement of the stream too, so
- * a withdrawn subject has a sequence and a later assertion of the same subject is planned from it. Two statements: one
- * for vertex subjects and one for edge subjects, each grouped by subject.
+ * a withdrawn subject has a sequence and a later assertion of the same subject is planned from it.
  */
-async function sourceSubjectSequences(tx: SqlExecutor, sourceUid: string, vertexIds: readonly number[], edgeIds: readonly number[]): Promise<{ vertices: SubjectSequence[]; edges: SubjectSequence[] }> {
+async function sourceSubjectSequences(tx: SqlExecutor, sourceUid: string, sort: IdentityRow['sort'], ids: readonly number[]): Promise<SubjectSequence[]> {
+  if (ids.length === 0) return [];
   return await withSpan('graph.producer-facts.sequences', {}, async () => {
-  const source = `JOIN edge source ON source.from_node=a.assertion_id
+    const vertex = sort === 'vertex';
+    const id = vertex ? 'attachment.to_node' : 'subject.edge_id';
+    const subject = vertex ? `JOIN assertion_vertex_subject subject ON subject.assertion_id=a.assertion_id
+      JOIN edge attachment ON attachment.id=subject.subject_edge_id`
+      : 'JOIN assertion_edge_subject subject ON subject.assertion_id=a.assertion_id';
+    return (await tx.query<SubjectSequence>(`SELECT ${id} AS id,max(a.recorded_sequence)::text AS "recordedSequence" FROM assertion a
+      JOIN edge source ON source.from_node=a.assertion_id
       JOIN entity source_kind ON source_kind.id=source.entity_id AND source_kind.name='system.assertion-source' AND source_kind.sort='edge'
-      JOIN node source_node ON source_node.id=source.to_node`;
-  const vertices = vertexIds.length === 0 ? [] : (await tx.query<SubjectSequence>(`SELECT attachment.to_node AS id,max(a.recorded_sequence)::text AS "recordedSequence" FROM assertion a
-      ${source}
-      JOIN assertion_vertex_subject subject ON subject.assertion_id=a.assertion_id
-      JOIN edge attachment ON attachment.id=subject.subject_edge_id
-    WHERE source_node.uid::text=$1 AND attachment.to_node=ANY($2::bigint[])
-    GROUP BY attachment.to_node`, [sourceUid, vertexIds])).rows;
-  const edges = edgeIds.length === 0 ? [] : (await tx.query<SubjectSequence>(`SELECT subject.edge_id AS id,max(a.recorded_sequence)::text AS "recordedSequence" FROM assertion a
-      ${source}
-      JOIN assertion_edge_subject subject ON subject.assertion_id=a.assertion_id
-    WHERE source_node.uid::text=$1 AND subject.edge_id=ANY($2::bigint[])
-    GROUP BY subject.edge_id`, [sourceUid, edgeIds])).rows;
-  return { vertices, edges };
+      JOIN node source_node ON source_node.id=source.to_node
+      ${subject}
+      WHERE source_node.uid::text=$1 AND ${id}=ANY($2::bigint[])
+      GROUP BY ${id}`, [sourceUid, ids])).rows;
   });
 }
 
@@ -72,15 +78,13 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
   return await withSpan('graph.producer-facts', { sourceUid }, async () => await owner.transaction(SQL_TRANSACTION_KINDS.snapshot, async tx => {
     const now = new Date((await tx.query<{ now: string | Date }>('SELECT transaction_timestamp() AS now')).rows[0]!.now).toISOString();
     const selector = { validAt: now, recordedAt: now, contexts: [1] };
-    const held: { sort: 'vertex' | 'edge'; name: string; row: Identity; own: StoredAssertion[]; link?: EvidenceLink }[] = [];
     const requested = (['vertex', 'edge'] as const).flatMap(sort => (sort === 'vertex' ? kinds : edgeKinds).map(name => {
       const kind = contract[sort].find(declaration => declaration.name === name);
       if (kind === undefined) throw new Error(`${import.meta.path}:1: unknown reconciliation ${sort} kind ${name}`);
       const fields = kind.fields.filter(field => sort === 'edge' || !('key' in kind && kind.key.includes(field.name))).map(field => field.name);
       return { sort, name, fields };
     }));
-    // Evidence or same-kind edges may add supporting vertices outside the pack. Keep those candidates
-    // when support was requested; the ordinary pack can bound both sorts before loading their assertions.
+    // Start with partition keys and owned edges. Selected facts can witness additional vertices below.
     const identities = requested.length === 0 ? [] : scope?.keys === undefined ? (await tx.query<IdentityRow>(
       `SELECT 'vertex' AS sort,k.name,n.id,n.key,NULL::bigint AS from_node,NULL::bigint AS to_node,NULL::text AS discriminator,n.uid
        FROM node n JOIN entity k ON k.id=n.entity_id WHERE k.name=ANY($1::text[])
@@ -92,7 +96,9 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
        owned_edges AS (SELECT * FROM jsonb_to_recordset($5::jsonb) AS owned(kind text, "from" text, "to" text, "partitionBy" text))
        SELECT 'vertex' AS sort,k.name,n.id,n.key,NULL::bigint AS from_node,NULL::bigint AS to_node,NULL::text AS discriminator,n.uid
        FROM node n JOIN entity k ON k.id=n.entity_id
-       WHERE k.name=$3 AND k.name=ANY($1::text[]) AND ($6::boolean OR n.key IN (SELECT value FROM keys))
+       WHERE k.name=$3 AND k.name=ANY($1::text[])
+         AND jsonb_hash_extended(n.key,0)=ANY(ARRAY(SELECT jsonb_hash_extended(value,0) FROM keys))
+         AND n.key IN (SELECT value FROM keys)
        UNION ALL
        SELECT 'edge' AS sort,k.name,e.id,NULL::jsonb AS key,e.from_node,e.to_node,e.discriminator,e.uid
        FROM edge e JOIN entity k ON k.id=e.entity_id
@@ -103,8 +109,8 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
            WHERE owned.kind=k.name AND owned."from"=fk.name AND owned."to"=tk.name
              AND (CASE WHEN COALESCE(owned."partitionBy", CASE WHEN fk.name=$3 THEN 'from' ELSE 'to' END)='from'
                THEN f.key ELSE t.key END) IN (SELECT value FROM keys))
-       ORDER BY uid`, [kinds, edgeKinds, scope.kind, JSON.stringify(scope.keys), JSON.stringify(scope.ownedEdges ?? []), scope.supportKeys === true])).rows;
-    const identitiesByKind = new Map<string, Identity[]>();
+       ORDER BY uid`, [kinds, edgeKinds, scope.kind, JSON.stringify(scope.keys), JSON.stringify(scope.ownedEdges ?? [])])).rows;
+    const identitiesByKind = new Map<string, IdentityRow[]>();
     // `node.id` and `edge.id` are independent sequences, so one number may name both a vertex and an edge. A subject's
     // own sort decides which row answers for it: a map keyed by the bare id answers one sort with the other's row, and
     // the sequence that subject holds then names the wrong kind, the wrong ends, or no row at all (0039 item 24).
@@ -118,44 +124,39 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
     }
     const identityOf = (sort: 'vertex' | 'edge', sequence: SubjectSequence): IdentityRow =>
       (sort === 'vertex' ? vertexIdentityById : edgeIdentityById).get(Number(sequence.id))!;
-    // One statement for every requested kind, not one read per kind.
-    const batches = requested.length === 0 ? [] : await loadAssertionsBatch(tx, requested.map(({ sort, name, fields }) => ({
-      sort, kind: name, properties: ['$exists', ...fields], subjectIds: (identitiesByKind.get(`${sort}:${name}`) ?? []).map(row => Number(row.id)),
-    })), { ...selector, sourceUids: [sourceUid], currentValues: true });
-    for (const [requestIndex, { sort, name }] of requested.entries()) {
-      const rows = identitiesByKind.get(`${sort}:${name}`) ?? [];
-      const assertions = batches[requestIndex]!;
-      const bySubject = new Map<number, StoredAssertion[]>();
-      for (const assertion of assertions) if (assertion.source === sourceUid && assertion.language === null && assertion.selected) {
-        const group = bySubject.get(assertion.subjectId);
-        if (group === undefined) bySubject.set(assertion.subjectId, [assertion]); else group.push(assertion);
+    async function readHeld(reads: readonly ((typeof requested)[number] & { rows: readonly IdentityRow[] })[]): Promise<HeldFact[]> {
+      const held: HeldFact[] = [];
+      const batches = await loadAssertionsBatch(tx, reads.map(({ sort, name, fields, rows }) => ({
+        sort, kind: name, properties: ['$exists', ...fields], subjectIds: rows.map(row => Number(row.id)),
+      })), { ...selector, sourceUids: [sourceUid], currentValues: true, includeEvidence: false, firstEvidenceLink: true });
+      for (const [index, { sort, name, rows }] of reads.entries()) {
+        const bySubject = new Map<number, StoredAssertion[]>();
+        for (const assertion of batches[index]!) if (assertion.source === sourceUid && assertion.language === null && assertion.selected) {
+          const group = bySubject.get(assertion.subjectId);
+          if (group === undefined) bySubject.set(assertion.subjectId, [assertion]); else group.push(assertion);
+        }
+        for (const row of rows) {
+          const own = bySubject.get(Number(row.id)) ?? [];
+          if (!own.some(assertion => assertion.property === '$exists' && assertion.value === true)) continue;
+          // The assertion with the lowest UID carrying evidence supplies the fact's first link.
+          const origin = own.reduce<StoredAssertion | undefined>((first, assertion) =>
+            assertion.firstEvidenceLink !== undefined && (first === undefined || assertion.id < first.id) ? assertion : first, undefined);
+          held.push({ sort, name, row, own, link: origin?.firstEvidenceLink });
+        }
       }
-      for (const row of rows) {
-        const own = bySubject.get(Number(row.id)) ?? [];
-        if (own.some(assertion => assertion.property === '$exists' && assertion.value === true)) held.push({ sort, name, row, own });
-      }
+      return held;
     }
-    const assertionIds = held.flatMap(item => item.own.some(assertion => assertion.evidence.length > 0) ? item.own.map(assertion => assertion.id) : []);
-    const links = assertionIds.length === 0 ? [] : (await withSpan('graph.producer-facts.evidence', {}, () => tx.query<EvidenceLink>(
-      `SELECT DISTINCT ON (origin.uid) origin.uid::text AS origin,target.id,k.name AS kind,e.discriminator
-       FROM edge e JOIN entity ek ON ek.id=e.entity_id JOIN node origin ON origin.id=e.from_node
-       JOIN node target ON target.id=e.to_node JOIN entity k ON k.id=target.entity_id
-       WHERE ek.name='system.assertion-evidence' AND origin.uid=ANY($1::uuid[])
-       ORDER BY origin.uid,e.discriminator,e.uid`, [assertionIds]))).rows;
-    const byAssertion = new Map(links.map(link => [link.origin, link]));
-    for (const item of held) if (item.own.some(assertion => assertion.evidence.length > 0)) {
-      item.link = item.own.map(assertion => assertion.id).sort().map(id => byAssertion.get(id)).find(link => link !== undefined);
-    }
-    const sequences = await sourceSubjectSequences(tx, sourceUid, [...vertexIdentityById.keys()], [...edgeIdentityById.keys()]);
+    const held = await readHeld(requested.map(read => ({ ...read, rows: identitiesByKind.get(`${read.sort}:${read.name}`) ?? [] })));
+    const edgeSequences = await sourceSubjectSequences(tx, sourceUid, 'edge', [...edgeIdentityById.keys()]);
     const endIds = [...new Set([
       ...held.filter(item => item.sort === 'edge').flatMap(item => [Number(item.row.from_node), Number(item.row.to_node)]),
-      ...sequences.edges.flatMap(sequence => { const row = identityOf('edge', sequence); return [Number(row.from_node), Number(row.to_node)]; }),
+      ...edgeSequences.flatMap(sequence => { const row = identityOf('edge', sequence); return [Number(row.from_node), Number(row.to_node)]; }),
     ])];
-    const ends = endIds.length === 0 ? [] : (await tx.query<{ id: number; kind: string; key: PluginKeyValues }>(
-      'SELECT n.id,k.name AS kind,n.key FROM node n JOIN entity k ON k.id=n.entity_id WHERE n.id=ANY($1::bigint[])', [endIds])).rows;
+    const ends = endIds.length === 0 ? [] : (await tx.query<VertexIdentity & { key: PluginKeyValues }>(
+      'SELECT n.id,n.uid::text,k.name AS kind,n.key FROM node n JOIN entity k ON k.id=n.entity_id WHERE n.id=ANY($1::bigint[])', [endIds])).rows;
     const byEnd = new Map(ends.map(end => [Number(end.id), end]));
     const keys = scope?.keys === undefined ? undefined : new Set(scope.keys.map(canonicalKey));
-    const inScope = (item: (typeof held)[number], supportKey = false): boolean => {
+    const inScope = (item: HeldFact, supportKey = false): boolean => {
       if (scope === undefined) return true;
       let end;
       let partitionBy: OwnedEdgePair['partitionBy'];
@@ -177,16 +178,29 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
       return scope.paths === undefined || (typeof path === 'string' && scope.paths.some(prefix => path === prefix || path.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`)));
     };
     const scoped = held.filter(item => inScope(item));
-    const supportIds = new Set<number>();
+    const supportCandidates = new Map<number, IdentityRow>();
+    const addSupport = (candidate: VertexIdentity) => {
+      const id = Number(candidate.id);
+      if (candidate.kind !== scope?.kind || vertexIdentityById.has(id)) return;
+      supportCandidates.set(id, { sort: 'vertex', name: candidate.kind, id, uid: candidate.uid, key: candidate.key as PluginKeyValues });
+    };
     if (scope?.supportKeys === true && keys !== undefined) for (const item of scoped) {
-      if (item.link?.kind === scope.kind) supportIds.add(Number(item.link.id));
+      if (item.link !== undefined) addSupport(item.link);
       if (item.sort !== 'edge') continue;
       const from = byEnd.get(Number(item.row.from_node))!;
       const to = byEnd.get(Number(item.row.to_node))!;
-      if (from.kind === scope.kind && to.kind === scope.kind && keys.has(canonicalKey(from.key))) supportIds.add(Number(to.id));
+      if (from.kind === scope.kind && keys.has(canonicalKey(from.key))) addSupport(to);
     }
-    const scopedItems = new Set(scoped);
-    const selected = held.filter(item => scopedItems.has(item) || (item.sort === 'vertex' && supportIds.has(Number(item.row.id)) && inScope(item, true)));
+    const supportRead = requested.find(read => read.sort === 'vertex' && read.name === scope?.kind);
+    // Witnesses already carry the target identity. Only their assertions need a second batch.
+    const support = supportRead === undefined || supportCandidates.size === 0 ? [] :
+      (await readHeld([{ ...supportRead, rows: [...supportCandidates.values()] }])).filter(item => inScope(item, true));
+    for (const item of support) vertexIdentityById.set(Number(item.row.id), item.row);
+    // All vertices of a keyed read have the same kind. Merge them back into the original UID order.
+    const selected = support.length === 0 ? scoped : [
+      ...[...scoped.filter(item => item.sort === 'vertex'), ...support].sort((a, b) => a.row.uid < b.row.uid ? -1 : a.row.uid > b.row.uid ? 1 : 0),
+      ...scoped.filter(item => item.sort === 'edge'),
+    ];
     // The sequences the answer names are the subjects the read covers (0039 item 24): everything the answer returns — the
     // unit kind inside the read's keys, and an own-kind support the read resolved — plus a subject the scope admits
     // though nothing of it stands, so a later assertion of it is planned from the retraction its stream carries. A
@@ -197,7 +211,8 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
       const row = identityOf(sort, sequence);
       return returned.has(`${sort}:${Number(sequence.id)}`) || inScope({ sort, name: row.name, row, own: [] });
     };
-    const coveredSequences = { vertices: sequences.vertices.filter(sequence => subjectInScope(sequence, 'vertex')), edges: sequences.edges.filter(sequence => subjectInScope(sequence, 'edge')) };
+    const vertexSequences = await sourceSubjectSequences(tx, sourceUid, 'vertex', [...vertexIdentityById.keys()]);
+    const coveredSequences = { vertices: vertexSequences.filter(sequence => subjectInScope(sequence, 'vertex')), edges: edgeSequences.filter(sequence => subjectInScope(sequence, 'edge')) };
     const idsByKind = new Map<string, Set<number>>();
     const need = (kind: string, id: number): void => {
       let ids = idsByKind.get(kind);
@@ -213,9 +228,6 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
       }
       if (item.link !== undefined) need(item.link.kind, Number(item.link.id));
     }
-    const refs = new Map<string, Map<number, EntityRefDraft>>();
-    for (const [kind, ids] of idsByKind) refs.set(kind, await referencesOf(tx, contract, kind, [...ids], selector, { stored: scope?.edgeOnly === true }));
-    const reference = (kind: string, id: number) => sdkReference(refs.get(kind)!.get(id)!);
     // A revision may name a retracted subject, whose key edge was retracted with it: its identity, and its ends', is read
     // from the rows the graph holds rather than from active statements.
     const storedIdsByKind = new Map<string, Set<number>>();
@@ -229,8 +241,11 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
       const row = identityOf('edge', sequence);
       for (const id of [Number(row.from_node), Number(row.to_node)]) needStored(byEnd.get(id)!.kind, id);
     }
-    const storedRefs = new Map<string, Map<number, EntityRefDraft>>();
-    for (const [kind, ids] of storedIdsByKind) storedRefs.set(kind, await referencesOf(tx, contract, kind, [...ids], selector, { stored: true }));
+    const stored = scope?.edgeOnly === true;
+    if (stored) for (const [kind, ids] of idsByKind) for (const id of ids) needStored(kind, id);
+    const storedRefs = await referencesByKind(tx, contract, storedIdsByKind, selector, { stored: true });
+    const refs = stored ? storedRefs : await referencesByKind(tx, contract, idsByKind, selector, { scoped: scope?.keys !== undefined });
+    const reference = (kind: string, id: number) => sdkReference(refs.get(kind)!.get(id)!);
     const storedReference = (kind: string, id: number) => sdkReference(storedRefs.get(kind)!.get(id)!);
     const revisions: PluginSubjectRevision[] = [
       ...coveredSequences.vertices.map(sequence => ({

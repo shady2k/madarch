@@ -20,6 +20,8 @@ export interface AssertionRow {
 
 export interface AssertionSqlSelector {
   readonly diagnostics?: boolean;
+  /** Include the first evidence link by discriminator and edge UID, with its target identity. */
+  readonly firstEvidenceLink?: boolean;
   /**
    * Read only the rows a current-value answer is made of: the selected row of each stream and the rows that
    * still stand (`active`). Left out, every history row is returned with its flags, which is what a reader of
@@ -151,6 +153,7 @@ export interface StoredAssertion extends AssertionRow {
   readonly operationUid: string;
   readonly evidence: readonly string[];
   readonly evidenceAttachments: readonly { readonly targetUid: string; readonly locator: string; readonly key: Record<string, unknown> }[];
+  readonly firstEvidenceLink?: { readonly id: string; readonly uid: string; readonly kind: string; readonly key: Record<string, unknown>; readonly discriminator: string };
   readonly repositoryTargets: readonly { readonly uid: string; readonly key: Record<string, unknown> }[];
 }
 
@@ -281,8 +284,9 @@ export async function loadAssertionsBatch(executor: SqlExecutor, requests: reado
       WHERE r.selected AND r.value=TRUE
       GROUP BY r.request_index,r.original_subject_node)`;
     const includeEvidence = selector?.includeEvidence !== false;
+    const firstEvidenceLink = selector?.firstEvidenceLink === true;
     const sql = `WITH batches AS MATERIALIZED (${selection})${repositories}
-SELECT batches.*,lineage.author,lineage.unit,lineage.operation_uid,lineage.evidence,lineage.evidence_attachments${valueBranches.length === 0 ? ',NULL::jsonb AS value,NULL::text AS value_type' : ',value_row.value,value_row.value_type'}${repositories === '' ? ",'[]'::jsonb AS repository_targets" : ",coalesce(repositories.targets,'[]'::jsonb) AS repository_targets"}
+SELECT batches.*,lineage.author,lineage.unit,lineage.operation_uid,lineage.evidence,lineage.evidence_attachments${firstEvidenceLink ? ',lineage.first_evidence_link' : ''}${valueBranches.length === 0 ? ',NULL::jsonb AS value,NULL::text AS value_type' : ',value_row.value,value_row.value_type'}${repositories === '' ? ",'[]'::jsonb AS repository_targets" : ",coalesce(repositories.targets,'[]'::jsonb) AS repository_targets"}
   FROM batches
   LEFT JOIN LATERAL (
     SELECT (SELECT value FROM unnest(array_agg(target.uid::text) FILTER (WHERE k.name='system.assertion-author')) AS scalar(value)) AS author,
@@ -290,10 +294,13 @@ SELECT batches.*,lineage.author,lineage.unit,lineage.operation_uid,lineage.evide
            (SELECT value FROM unnest(array_agg(target.uid::text ORDER BY lineage.id) FILTER (WHERE k.name='system.assertion-operation')) AS scalar(value) LIMIT 1) AS operation_uid,
            ${includeEvidence ? `coalesce(array_agg(DISTINCT target.uid::text COLLATE "C" ORDER BY target.uid::text COLLATE "C") FILTER (WHERE k.name='system.assertion-evidence'),ARRAY[]::text[]) AS evidence,
            coalesce(jsonb_agg(jsonb_build_object('targetUid',target.uid::text,'locator',lineage.discriminator,'key',target.key) ORDER BY target.uid,lineage.discriminator) FILTER (WHERE k.name='system.assertion-evidence'),'[]'::jsonb) AS evidence_attachments`
-             : `ARRAY[]::text[] AS evidence,'[]'::jsonb AS evidence_attachments`}
-    FROM edge lineage JOIN entity k ON k.id=lineage.entity_id JOIN node target ON target.id=lineage.to_node
+             : `ARRAY[]::text[] AS evidence,'[]'::jsonb AS evidence_attachments`}${firstEvidenceLink ? `,
+           (array_agg(jsonb_build_object('id',target.id::text,'uid',target.uid::text,'kind',target_kind.name,'key',target.key,
+                                        'discriminator',lineage.discriminator) ORDER BY lineage.discriminator,lineage.uid)
+             FILTER (WHERE k.name='system.assertion-evidence'))[1] AS first_evidence_link` : ''}
+    FROM edge lineage JOIN entity k ON k.id=lineage.entity_id JOIN node target ON target.id=lineage.to_node${firstEvidenceLink ? ' JOIN entity target_kind ON target_kind.id=target.entity_id' : ''}
     WHERE lineage.from_node=batches.assertion_id
-      AND k.name IN ('system.assertion-author','system.assertion-unit','system.assertion-operation'${includeEvidence ? ",'system.assertion-evidence'" : ''})
+      AND k.name IN ('system.assertion-author','system.assertion-unit','system.assertion-operation'${includeEvidence || firstEvidenceLink ? ",'system.assertion-evidence'" : ''})
   ) lineage ON TRUE${valueBranches.length === 0 ? '' : `
   LEFT JOIN LATERAL (SELECT value,value_type FROM (${valueBranches.join(' UNION ALL ')}) v) value_row ON TRUE`}${repositories === '' ? '' : `
   LEFT JOIN repositories ON repositories.request_index=batches.request_index AND repositories.original_subject_node=batches.original_subject_id`}${selector?.currentValues === true ? `
@@ -304,6 +311,7 @@ SELECT batches.*,lineage.author,lineage.unit,lineage.operation_uid,lineage.evide
         id: string; assertion_id: string; unit_ok: boolean; original_subject_id: number; original_subject_uid: string; subject_id: number; subject_uid: string; edge_from: string | null; edge_to: string | null;
         property: string; context_id: number; language: string | null; source: string; author: string;
         unit: string | null; operation_uid: string; evidence: string[]; evidence_attachments: StoredAssertion['evidenceAttachments']; repository_targets: StoredAssertion['repositoryTargets']; value: unknown; value_type:string|null;
+        first_evidence_link?: StoredAssertion['firstEvidenceLink'] | null;
         operation: 'assert' | 'retract'; valid_from: string | Date; valid_to: string | Date | null;
         recorded_at: string | Date; recorded_sequence: string;
     }>(sql, parameters);
@@ -328,6 +336,7 @@ SELECT batches.*,lineage.author,lineage.unit,lineage.operation_uid,lineage.evide
         subject: request.sort === 'vertex' ? { type: 'vertex', uid: row.subject_uid } : { type: 'edge', id: row.subject_uid, kind: request.kind, from: row.edge_from!, to: row.edge_to! },
         subjectId: Number(row.subject_id), property: row.property, context: Number(row.context_id), language: row.language,
         source: row.source, author: row.author, unit: row.unit, operationUid: row.operation_uid, evidence: row.evidence, evidenceAttachments: row.evidence_attachments, repositoryTargets: row.repository_targets,
+        ...(row.first_evidence_link == null ? {} : { firstEvidenceLink: row.first_evidence_link }),
         value: row.value_type === 'bigint' && typeof row.value === 'string' && Number.isSafeInteger(Number(row.value)) ? Number(row.value) : row.value_type==='timestamp with time zone'&&typeof row.value==='string' ? new Date(row.value).toISOString() : row.value instanceof Date ? row.value.toISOString() : row.value, operation: row.operation, validFrom: text(row.valid_from), validTo: row.valid_to === null ? null : text(row.valid_to),
         recordedAt: text(row.recorded_at), recordedSequence: BigInt(row.recorded_sequence),
       } satisfies StoredAssertion;

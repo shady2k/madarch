@@ -47,21 +47,18 @@ export async function referenceOf(tx: SqlExecutor, contract: GraphContract, kind
  * One edge row a key-edge read returns: the ends the graph holds, whether the read takes active assertions or stored rows.
  */
 type KeyEdgeRow = { readonly from?: number; readonly to?: number };
+type KeyEdgeCandidate = KeyEdgeRow & { readonly kind: string; readonly id: number };
 
-/**
- * The key-edge rows the graph holds, retracted ones included: a retired child's key edge is retracted with it, and a
- * read of stored identity still names its parent. Key-edge kinds are identity structure, so their tables are small.
- */
-async function storedKeyEdges(tx: SqlExecutor, names: readonly string[]): Promise<KeyEdgeRow[][]> {
-  return await withSpan('graph.plugin-turns.storedKeyEdges', { 'db.system': 'postgres' }, async () => {
-    const rows = (await tx.query<{ kind: string; from: number; to: number }>('SELECT k.name AS kind,e.from_node AS "from",e.to_node AS "to" FROM edge e JOIN entity k ON k.id=e.entity_id WHERE k.name=ANY($1::text[])', [names])).rows;
-    return names.map(name => rows.filter(row => row.kind === name));
-  });
+type ReferenceSelector = { readonly validAt?: string; readonly recordedAt?: string };
+
+export async function referencesOf(tx: SqlExecutor, contract: GraphContract, kind: string, ids: readonly number[], selector: ReferenceSelector = {}, options: { readonly scoped?: boolean } = {}): Promise<Map<number, import('./contract.js').EntityRefDraft>> {
+  return (await referencesByKind(tx, contract, new Map([[kind, ids]]), selector, options)).get(kind) ?? new Map();
 }
 
-/** Batch the same effective key-edge reads as referenceOf, once per reachable kind. */
-export async function referencesOf(tx: SqlExecutor, contract: GraphContract, kind: string, ids: readonly number[], selector: { readonly validAt?: string; readonly recordedAt?: string } = {}, options: { readonly stored?: boolean; readonly scoped?: boolean } = {}): Promise<Map<number, import('./contract.js').EntityRefDraft>> {
+/** Resolve a whole batch of reference roots, sharing key-edge and endpoint reads across kinds. */
+export async function referencesByKind(tx: SqlExecutor, contract: GraphContract, roots: ReadonlyMap<string, Iterable<number>>, selector: ReferenceSelector, options: { readonly stored?: boolean; readonly scoped?: boolean }): Promise<Map<string, Map<number, import('./contract.js').EntityRefDraft>>> {
   return await withSpan('graph.plugin-turns.referencesOf', {}, async () => {
+    const ids = [...new Set([...roots.values()].flatMap(group => [...group]))];
     if (ids.length === 0) return new Map();
     const kinds = new Set<string>();
     const edgeKinds = new Set<string>();
@@ -74,13 +71,13 @@ export async function referencesOf(tx: SqlExecutor, contract: GraphContract, kin
         for (const parent of endpointKindNames(role.direction === 'from' ? edge.to : edge.from, contract.vertex)) visit(parent);
       }
     };
-    visit(kind);
+    for (const kind of roots.keys()) visit(kind);
     const names = [...edgeKinds];
     // Follow only roles reachable from these candidates. A parent with many children must not pull siblings into a lookup.
-    const narrow = options.scoped === true && names.length > 0;
-    const merged = narrow && (await tx.query<{ present: boolean }>(`SELECT ${vertexKindPresentSql('system.merge')} AS present`)).rows[0]!.present;
-    const selectedEdges = merged ? 'graph_effective_edges(1,transaction_timestamp(),transaction_timestamp())' : 'edge';
-    const scoped = !narrow ? undefined : await tx.query<{ kind: string; id: number }>(`
+    // Effective edges preserve the physical ends of key edges. Their assertions still decide which ones stand.
+    // Stored identity also follows a retracted child's key edge so its revision can name the original parent.
+    const narrow = (options.scoped === true || options.stored === true) && names.length > 0;
+    const scoped = !narrow ? undefined : (await tx.query<KeyEdgeCandidate>(`
       WITH RECURSIVE roles AS MATERIALIZED (
         SELECT declaration.child, declaration.edge, declaration.direction
         FROM jsonb_to_recordset($2::jsonb) declaration(child text, edge text, direction text)
@@ -90,21 +87,24 @@ export async function referencesOf(tx: SqlExecutor, contract: GraphContract, kin
         SELECT CASE role.direction WHEN 'from' THEN e.to_node ELSE e.from_node END
         FROM parents p JOIN node n ON n.id=p.id JOIN entity child ON child.id=n.entity_id
         JOIN roles role ON role.child=child.name JOIN entity ek ON ek.name=role.edge
-        JOIN ${selectedEdges} e ON e.entity_id=ek.id AND (
+        JOIN edge e ON e.entity_id=ek.id AND (
           (role.direction='from' AND e.from_node=p.id) OR (role.direction='to' AND e.to_node=p.id)
         )
       )
-      SELECT DISTINCT ek.name AS kind,e.id FROM parents p JOIN node n ON n.id=p.id JOIN entity child ON child.id=n.entity_id
+      SELECT DISTINCT ek.name AS kind,e.id,e.from_node AS "from",e.to_node AS "to"
+        FROM parents p JOIN node n ON n.id=p.id JOIN entity child ON child.id=n.entity_id
         JOIN roles role ON role.child=child.name JOIN entity ek ON ek.name=role.edge
-        JOIN ${selectedEdges} e ON e.entity_id=ek.id AND (
+        JOIN edge e ON e.entity_id=ek.id AND (
           (role.direction='from' AND e.from_node=p.id) OR (role.direction='to' AND e.to_node=p.id)
         )`,
     [ids, JSON.stringify(contract.vertex.filter(vertex => kinds.has(vertex.name)).flatMap(vertex =>
-      (vertex.keyEdges ?? []).map(role => ({ child: vertex.name, edge: role.edge, direction: role.direction }))))]);
-    const batches = names.length === 0 ? [] : options.stored === true ? await storedKeyEdges(tx, names) : await readKindsAssertions(tx, names.map(name => ({
-      sort: 'edge', kind: name, fields: [], ...(scoped === undefined ? {} : { subjectIds: scoped.rows.filter(row => row.kind === name).map(row => Number(row.id)) }),
+      (vertex.keyEdges ?? []).map(role => ({ child: vertex.name, edge: role.edge, direction: role.direction }))))])).rows;
+    const candidates = new Map<string, KeyEdgeCandidate[]>(names.map(name => [name, []]));
+    for (const row of scoped ?? []) candidates.get(row.kind)!.push(row);
+    const batches = names.length === 0 ? [] : options.stored === true ? names.map(name => candidates.get(name)!) : await readKindsAssertions(tx, names.map(name => ({
+      sort: 'edge', kind: name, fields: [], ...(scoped === undefined ? {} : { subjectIds: candidates.get(name)!.map(row => Number(row.id)) }),
     })), { ...selector, contract });
-    const edges = new Map<string, readonly KeyEdgeRow[]>(names.map((name, index) => [name, batches[index]!]));
+    const edges = new Map(names.map((name, index) => [name, batches[index]!]));
     const nodeIds = [...new Set([...ids, ...batches.flatMap(rows => rows.flatMap(row => [row.from!, row.to!]))])];
     const nodes = (await tx.query<{ id: number; uid: string; kind: string; key: Record<string, import('./contract.js').KeyValueDraft> }>(`SELECT n.id,n.uid::text,n.key,k.name AS kind FROM node n JOIN entity k ON k.id=n.entity_id WHERE n.id=ANY($1::bigint[])`, [nodeIds])).rows;
     const byId = new Map(nodes.map(node => [Number(node.id), node]));
@@ -131,7 +131,7 @@ export async function referencesOf(tx: SqlExecutor, contract: GraphContract, kin
       }
       return { kind: name, key: node.key, uid: node.uid, ...(Object.keys(keyEdges).length === 0 ? {} : { keyEdges }) };
     };
-    return new Map(ids.map(id => [id, build(kind, id, new Set())]));
+    return new Map([...roots].map(([kind, group]) => [kind, new Map([...group].map(id => [id, build(kind, id, new Set())]))]));
   });
 }
 

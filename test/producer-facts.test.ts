@@ -138,20 +138,38 @@ async function publishFiles(owner: DatabaseOwner, paths: readonly string[]): Pro
   });
 }
 
-function recordingOwner(owner: DatabaseOwner): { owner: DatabaseOwner; queries: string[]; candidateRows: () => number } {
+function recordingOwner(owner: DatabaseOwner) {
   const queries: string[] = [];
   let candidates = 0;
+  let references = 0;
+  let assertionRows = 0;
+  let assertionCandidates = 0;
   const transaction: DatabaseOwner['transaction'] = (kind, work) => owner.transaction(kind, tx => {
     const query: SqlExecutor['query'] = async <Row extends object>(sql: string, values?: readonly unknown[]) => {
       queries.push(sql);
       const answer = await tx.query<Row>(sql, values);
       // Count the identity rows fed to the assertion reader, not the later reference resolution.
-      if (sql.includes("'vertex' AS sort") && sql.includes("'edge' AS sort")) candidates += answer.rows.length;
+      if (sql.includes("'vertex' AS sort")) candidates += answer.rows.length;
+      if (sql.includes('n.uid::text,n.key,k.name AS kind')) references += answer.rows.length;
+      if (sql.includes('evidence_attachments') && sql.includes('request_index')) {
+        assertionRows += answer.rows.length;
+        // Count the IDs submitted to the producer's assertion batches, including support carried by witnesses.
+        if (values?.some(value => Array.isArray(value) && value.includes(TEST_SOURCE_UID))) {
+          for (const [, parameter] of sql.matchAll(/AND \(subject\.id\)=ANY\(\$(\d+)::bigint\[\]\)/gu)) {
+            const ids = values[Number(parameter) - 1];
+            if (!Array.isArray(ids)) throw new Error('expected an array of assertion subject IDs');
+            assertionCandidates += ids.length;
+          }
+        }
+      }
       return answer;
     };
     return work(new Proxy(tx, { get: (target, property, receiver) => property === 'query' ? query : Reflect.get(target, property, receiver) }));
   });
-  return { owner: new Proxy(owner, { get: (target, property, receiver) => property === 'transaction' ? transaction : Reflect.get(target, property, receiver) }), queries, candidateRows: () => candidates };
+  return {
+    owner: new Proxy(owner, { get: (target, property, receiver) => property === 'transaction' ? transaction : Reflect.get(target, property, receiver) }),
+    queries, candidateRows: () => candidates, referenceRows: () => references, assertionRows: () => assertionRows, assertionCandidates: () => assertionCandidates,
+  };
 }
 
 test('producer fact queries stay bounded and a pack stays unchanged among ten and two hundred files', async () => {
@@ -175,45 +193,82 @@ test('producer fact queries stay bounded and a pack stays unchanged among ten an
       expect(facts.edges.map(edge => edge.from.key['path']).sort()).toEqual(pack);
       expect(reconcileFacts(desired, facts, {}, packScope)).toEqual([]);
       expect(measured.candidateRows()).toBe(2 * pack.length); // A file and its owned edge per key.
-      return { facts, statements: measured.queries.length };
+      return { facts, statements: measured.queries.length, referenceRows: measured.referenceRows() };
     }
-    const started = performance.now();
     await publishFiles(owner, paths.slice(0, 10));
-    console.log('producerFacts form fixture ten published ms', performance.now() - started);
     const small = recordingOwner(owner);
     expect((await producerFacts(small.owner, partitionContract, TEST_SOURCE_UID, ['code.file'], [])).vertices).toHaveLength(10);
-    console.log('producerFacts query count ten', small.queries.length);
     expect(small.queries.length).toBeLessThanOrEqual(15);
     const smallPack = await readUnchangedPack();
     await publishFiles(owner, paths.slice(10));
-    console.log('producerFacts form fixture two hundred published ms', performance.now() - started);
     const large = recordingOwner(owner);
     expect((await producerFacts(large.owner, partitionContract, TEST_SOURCE_UID, ['code.file'], [])).vertices).toHaveLength(200);
-    console.log('producerFacts query counts', JSON.stringify({ small: small.queries.length, large: large.queries.length }));
     expect(large.queries.length).toBe(small.queries.length);
-    expect(large.queries.length).toBeLessThanOrEqual(15);
-    expect(await readUnchangedPack()).toEqual(smallPack);
+    const largePack = await readUnchangedPack();
+    expect(largePack.referenceRows).toBe(smallPack.referenceRows);
+    expect(largePack.referenceRows).toBeGreaterThan(0);
+    expect(largePack).toEqual(smallPack);
+
+    const wide = recordingOwner(owner);
+    const keys = paths.slice(0, 100).map(path => ({ path }));
+    const widePack = await producerFacts(wide.owner, partitionContract, TEST_SOURCE_UID, ['code.file'], ['code.file-repository'], { ...packScope, keys });
+    expect(widePack.vertices).toHaveLength(keys.length);
+    expect(widePack.edges).toHaveLength(keys.length);
+    expect(wide.queries).toHaveLength(largePack.statements);
   } finally { await owner.close(); }
 }, 30_000);
 
 test('batched producer facts are byte-identical to the old reader for key edges, evidence and both edge endpoints', async () => {
   const owner = await createTestDatabaseOwner({ graphContract: partitionContract });
   try {
-    await publishFiles(owner, ['src/a.ts', 'src/b.ts', 'src/c.ts']);
+    await publishFiles(owner, ['src/a.ts', 'src/b.ts', 'src/c.ts', 'src/retired.ts']);
+    const anotherRepository = { ...repository, key: { name: 'another' } };
+    const anotherFile = { ...fileRef('src/a.ts'), keyEdges: { repository: anotherRepository } };
     await owner.transaction('write', async tx => {
       await bindTestWriteCapability(tx, partitionContract);
-      await publishGraphDrafts(tx, partitionContract, { vertices: [], removals: [], edges: [
-        { kind: 'code.file-link', from: fileRef('src/a.ts'), to: fileRef('src/b.ts'), discriminator: 'line:2', values: { text: 'first link' }, producer: 'reader', producerVersion: '1', evidence: fileEvidence('src/a.ts') },
-        { kind: 'code.file-link', from: fileRef('src/b.ts'), to: fileRef('src/c.ts'), discriminator: 'line:4', values: { text: null }, producer: 'reader', producerVersion: '1', evidence: fileEvidence('src/b.ts') },
-      ] }, 1);
+      await publishGraphDrafts(tx, partitionContract, {
+        vertices: [
+          { ...fileRef('src/a.ts'), values: { text: 'overwritten' }, producer: 'reader', producerVersion: '1', evidence: fileEvidence('src/a.ts') },
+          { ...anotherRepository, values: {}, producer: 'reader', producerVersion: '1' },
+          { ...anotherFile, values: { text: 'same path, separate repository' }, producer: 'reader', producerVersion: '1', evidence: [...fileEvidence('src/z.ts'), ...fileEvidence('src/a.ts')] },
+        ],
+        removals: [{ ...fileRef('src/retired.ts'), producer: 'reader', evidence: fileEvidence('src/retired.ts') }],
+        edges: [
+          { kind: 'code.file-link', from: fileRef('src/a.ts'), to: fileRef('src/b.ts'), discriminator: 'line:2', values: { text: 'first link' }, producer: 'reader', producerVersion: '1', evidence: fileEvidence('src/a.ts') },
+          { kind: 'code.file-link', from: fileRef('src/b.ts'), to: fileRef('src/c.ts'), discriminator: 'line:4', values: { text: null }, producer: 'reader', producerVersion: '1', evidence: fileEvidence('src/b.ts') },
+        ],
+      }, 1);
     });
-    const expected = await oldProducerFacts(owner, partitionContract, TEST_SOURCE_UID, ['code.file'], ['code.file-link', 'code.file-repository']);
-    expect(expected.vertices).toHaveLength(3);
-    expect(expected.edges).toHaveLength(5);
+    await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, partitionContract, otherSource);
+      await publishGraphDrafts(tx, partitionContract, { vertices: [
+        { ...fileRef('src/a.ts'), values: { text: 'another source' }, producer: 'reader', producerVersion: '1', evidence: fileEvidence('src/a.ts') },
+      ], removals: [] }, 1);
+    });
+    const kinds = ['code.file'];
+    const edgeKinds = ['code.file-link', 'code.file-repository'];
+    const expected = await oldProducerFacts(owner, partitionContract, TEST_SOURCE_UID, kinds, edgeKinds);
+    expect(expected.vertices).toHaveLength(4);
+    expect(expected.edges).toHaveLength(6);
     expect(expected.vertices.every(vertex => vertex.keyEdges?.repository?.kind === 'code.repository' && vertex.evidence?.commit === 'fixture-commit')).toBe(true);
-    const actual = await producerFacts(owner, partitionContract, TEST_SOURCE_UID, ['code.file'], ['code.file-link', 'code.file-repository']);
+    expect(expected.vertices.find(vertex => vertex.keyEdges?.repository?.key.name === 'another')?.evidence?.path).toBe('src/z.ts');
+    const actual = await producerFacts(owner, partitionContract, TEST_SOURCE_UID, kinds, edgeKinds);
     const { revisions: _revisions, coverage: _coverage, ...held } = actual;
     expect(JSON.stringify(held)).toBe(JSON.stringify(expected));
+    const keys = [{ path: 'src/a.ts' }, { path: 'src/retired.ts' }];
+    const selected = (key: PluginKeyValues) => keys.some(({ path }) => path === key.path);
+    const scoped = await producerFacts(owner, partitionContract, TEST_SOURCE_UID, kinds, edgeKinds, {
+      kind: 'code.file', keys, ownedEdges: [
+        { kind: 'code.file-link', from: 'code.file', to: 'code.file' },
+        { kind: 'code.file-repository', from: 'code.file', to: 'code.repository' },
+      ],
+    });
+    expect(scoped.vertices).toEqual(expected.vertices.filter(vertex => selected(vertex.key)));
+    expect(scoped.edges).toEqual(expected.edges.filter(edge => selected(edge.from.key)));
+    expect(scoped.vertices.map(vertex => vertex.values?.text).sort()).toEqual(['overwritten', 'same path, separate repository']);
+    expect(scoped.revisions).toEqual(actual.revisions.filter(({ subject }) => selected(subject.sort === 'vertex' ? subject.key : subject.from.key)));
+    expect(scoped.revisions.some(({ subject }) => subject.sort === 'vertex' && subject.key.path === 'src/retired.ts')).toBe(true);
+    expect(scoped.coverage).toEqual({ vertices: { kind: 'code.file', keys }, edges: edgeKinds });
   } finally { await owner.close(); }
 }, 30_000);
 
@@ -308,6 +363,55 @@ test('a read of one partition names the position of an own-kind support it resol
     expect(batchPreconditions({ vertices: [fileRef('src/a.ts')] }, 'code.file', read)).toEqual([
       { subject: { sort: 'vertex', kind: 'code.file', key: { path: 'src/a.ts' }, keyEdges: { repository } }, recordedSequence: positions.find(([path]) => path === 'src/a.ts')![1] },
     ]);
+  } finally { await owner.close(); }
+}, 30_000);
+
+test('a commit partition reads only its keys and directly witnessed own-kind support', async () => {
+  const kind = 'code.commit';
+  const relation = 'code.parent';
+  const commitContract: GraphContract = {
+    vertex: [{
+      name: kind, table: generatedTableName(kind, 'vertex'), capability: 'reader', key: ['hash'],
+      fields: [{ name: 'hash', type: 'text' }, { name: 'text', type: 'text' }],
+      evidence: { immutable: true, digestField: 'hash' },
+    }],
+    edge: [{ ...contract.edge[0]!, name: relation, from: [kind], to: [kind], fields: [] }],
+    dictionary: [],
+  };
+  const owner = await createTestDatabaseOwner({ graphContract: commitContract });
+  const commit = (hash: string) => ({ kind, key: { hash } });
+  const parent = (from: string, to: string) => ({ kind: relation, from: commit(from), to: commit(to), producer: 'reader', producerVersion: '1' });
+  const publish = (hashes: string[], edges: ReturnType<typeof parent>[] = []) => owner.transaction('write', async tx => {
+    await bindTestWriteCapability(tx, commitContract);
+    await publishGraphDrafts(tx, commitContract, {
+      vertices: hashes.map(hash => ({
+        ...commit(hash), values: { text: hash }, producer: 'reader', producerVersion: '1',
+        ...(hash === 'selected' ? { evidence: [{ target: commit('evidence'), locator: { commit: 'evidence' } }] } : {}),
+      })),
+      edges, removals: [],
+    }, 1);
+  });
+  const scope = { kind, keys: [commit('selected').key], ownedEdges: [{ kind: relation, from: kind, to: kind }], supportKeys: true };
+  async function measure() {
+    const measured = recordingOwner(owner);
+    const facts = await producerFacts(measured.owner, commitContract, TEST_SOURCE_UID, [kind], [relation], scope);
+    expect(facts.vertices.map(vertex => vertex.key.hash).sort()).toEqual(['evidence', 'parent', 'selected']);
+    expect(facts.revisions.flatMap(({ subject }) => subject.sort === 'vertex' ? [subject.key.hash] : []).sort()).toEqual(['evidence', 'parent', 'selected']);
+    expect(facts.vertices.find(vertex => vertex.key.hash === 'selected')?.evidence?.target).toEqual(commit('evidence'));
+    expect(facts.edges.map(edge => [edge.from.key.hash, edge.to.key.hash])).toEqual([['selected', 'parent']]);
+    return { facts, candidates: measured.assertionCandidates(), initialRows: measured.candidateRows(), assertions: measured.assertionRows(), statements: measured.queries.length };
+  }
+  try {
+    await publish(['parent', 'evidence', 'grandparent']);
+    await publish(['selected'], [parent('selected', 'parent'), parent('parent', 'grandparent')]);
+    const small = await measure();
+    await publish(Array.from({ length: 200 }, (_, index) => `unrelated-${index}`));
+    const large = await measure();
+    expect(small.candidates).toBe(4);
+    expect(small.initialRows).toBe(2);
+    expect(large.candidates).toBe(small.candidates);
+    expect(large.assertions).toBeGreaterThan(0);
+    expect(large).toEqual(small);
   } finally { await owner.close(); }
 }, 30_000);
 
