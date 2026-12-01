@@ -69,7 +69,7 @@ describe('clean install platform contracts', () => {
     // A fill of this product read the store's repositories, their trees and their history: the engine names those
     // kinds through these roles (0039), and a manifest that drops them refuses the fill (madarch-64o5.74).
     expect([...read.manifest.kinds.keys()].sort()).toEqual(['code.author', 'code.commit', 'code.directory', 'code.file', 'code.repository', 'product-profile']);
-    expect([...(read.manifest.semanticBindings?.keys() ?? [])].sort()).toEqual(['author', 'commit', 'directory', 'file', 'repository', 'source']);
+    expect([...(read.manifest.semanticBindings?.keys() ?? [])].sort()).toEqual(['author', 'commit', 'development.file', 'directory', 'file', 'repository', 'source']);
     expect(read.manifest.plugins?.size ?? 0).toBe(0);
     // The fixture declares nothing for a plugin to fill: every kept field is a person's write, so the plan names no
     // error and leaves no field silently unfilled, and the plugin turn plans 0 units with its own coverage

@@ -116,7 +116,10 @@ import { authoredEntity } from '../graph/authored.js';
 import type { GraphContract } from '../graph/contract.js';
 import { importAuthored } from './import-authored.js';
 import { authoredHistoryPresent } from '../adapters/authored-import.js';
-import { publishValidatedManifests, validateProductManifests, publishedSourceText, readPublishedManifest } from '../graph/manifest-publication.js';
+import { publishValidatedManifests, validateProductManifests, publishedSourceText, readPublishedManifest, readPublishedManifestWithRevision } from '../graph/manifest-publication.js';
+import { readDevelopment } from '../graph/development-read.js';
+import type { DevelopmentRequest } from '../graph/door-contract.js';
+import { GraphRefusal } from '../graph/validation.js';
 import { manifestPublicationState, waitForManifestPublication } from '../product/manifest-publication-state.js';
 import { withManifestContract } from '../graph/manifest-contract.js';
 import { Kind, parse, valueFromASTUntyped, type DocumentNode } from 'graphql';
@@ -848,13 +851,28 @@ export class KnowledgeProduct {
 
   /** The published catalogue used to advertise and parse graph requests. */
   async requestContract(): Promise<GraphContract> {
+    return (await this.requestCatalogue()).contract;
+  }
+
+  async requestCatalogue(): Promise<{ contract: GraphContract; revision: string }> {
     return await withSpan('graph.request-contract', {}, async () => {
       const owner = await this.open();
       return await owner.transaction('snapshot', async tx => {
-        const manifest = await readPublishedManifest(tx);
-        if (manifest === undefined) throw new WriteRefusal('the graph holds no published catalogue', 'kind', 409);
-        return writeContractOf(manifest);
+        const published = await readPublishedManifestWithRevision(tx);
+        if (published === undefined) throw new WriteRefusal('the graph holds no published catalogue', 'kind', 409);
+        return { contract: writeContractOf(published.manifest), revision: published.revision };
       });
+    });
+  }
+
+  async developmentRead(request: DevelopmentRequest) {
+    const owner = await this.open();
+    return await owner.transaction('snapshot', async tx => {
+      const published = await readPublishedManifestWithRevision(tx);
+      if (published === undefined) throw new GraphRefusal('/contractVersion', 'a published catalogue', request.contractVersion, 'CONTRACT_CONFLICT');
+      const { manifest, revision } = published;
+      const read = ReadContext.forDevelopment(tx, manifest, publishedManifestOf(manifest), this.folder, request.lang);
+      return await readDevelopment(read, manifest, revision, request);
     });
   }
 

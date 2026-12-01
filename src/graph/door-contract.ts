@@ -155,6 +155,62 @@ export function catalogueRequests(contract: GraphContract) {
 }
 
 /** Kind-independent tools use closed envelopes; GraphQL validates its operation against the catalogue SDL. */
+/** Runtime parsing accepts a revision string so a stale revision can be refused in the read snapshot. */
+export function developmentRequests(revision?: string) {
+  const withoutNull = (value: string) => !value.includes('\0');
+  const nullError = 'text cannot contain a null character';
+  const common = {
+    contractVersion: revision === undefined ? text : z.literal(revision),
+    lang: text.refine(withoutNull, nullError).optional(),
+    limit: z.int().min(1).max(200).default(50),
+  };
+  const subject = { ...common, entity: z.uuid() };
+  const depth = z.int().min(1).max(200);
+  const withinLimit = (input: { depth: number; limit: number }) => input.depth <= input.limit;
+  const depthError = { path: ['depth'], message: 'depth must be at most limit' };
+  return {
+    impact: z.strictObject({ ...subject, depth }).refine(withinLimit, depthError),
+    owner: z.strictObject(subject),
+    dependencies: z.strictObject({ ...subject, direction: z.enum(['out', 'in']), depth: depth.default(1) }).refine(withinLimit, depthError),
+    search: z.strictObject({ ...common, text: z.string().trim().min(1).refine(withoutNull, nullError).meta({ pattern: '\\S' }), kinds: z.array(text).min(1).optional() }),
+  };
+}
+
+type DevelopmentSchemas = ReturnType<typeof developmentRequests>;
+export type DevelopmentTool = keyof DevelopmentSchemas;
+export type DevelopmentRequest = {
+  [Tool in DevelopmentTool]: { readonly tool: Tool } & z.infer<DevelopmentSchemas[Tool]>;
+}[DevelopmentTool];
+
+const developmentEndpoints = { from: z.uuid(), to: z.uuid() };
+export const developmentLinkSchema = z.strictObject({
+  uid: z.uuid(),
+  kind: text,
+  ...developmentEndpoints,
+  projectedEnds: z.strictObject(developmentEndpoints).optional().describe(
+    'Effective traversal endpoints when either stored endpoint is projected. Map each physical endpoint to the value on the same side.',
+  ),
+  assertions: z.array(z.strictObject({
+    uid: z.uuid(), property: text, source: z.uuid(), recordedAt: instant, validFrom: instant,
+  })),
+});
+export type DevelopmentLinkProof = z.infer<typeof developmentLinkSchema>;
+
+const developmentSchemas = developmentRequests();
+
+export function isDevelopmentTool(name: string): name is DevelopmentTool {
+  return Object.hasOwn(developmentSchemas, name);
+}
+
+export function parseDevelopmentRequest(tool: DevelopmentTool, input: unknown): DevelopmentRequest {
+  switch (tool) {
+    case 'impact': return { tool, ...parseRequest(developmentSchemas.impact, input) };
+    case 'owner': return { tool, ...parseRequest(developmentSchemas.owner, input) };
+    case 'dependencies': return { tool, ...parseRequest(developmentSchemas.dependencies, input) };
+    case 'search': return { tool, ...parseRequest(developmentSchemas.search, input) };
+  }
+}
+
 export const readRequests = {
   graph_schema: z.strictObject({
     kinds: z.array(text).optional(),

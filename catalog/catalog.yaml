@@ -4519,6 +4519,30 @@ edges:
   on-parent-delete: restrict
 
 semantic-bindings:
+  development.file:
+    kind: code.file
+    fields: {}
+    edges:
+      parent: {kind: code.contains, direction: to}
+      dependency: {kind: code.imports, direction: from}
+  development.directory:
+    kind: code.directory
+    fields: {}
+    edges:
+      parent: {kind: code.contains, direction: to}
+      module: {kind: code.module-folder, direction: to}
+  development.module:
+    kind: code.module
+    fields: {}
+    edges:
+      parent: {kind: code.module.contains, direction: to}
+      component: {kind: component.implemented-by, direction: to}
+      dependency: {kind: module.depends-on, direction: from}
+  development.component:
+    kind: c4.component
+    fields: {}
+    edges:
+      parent: {kind: c4.component.contains, direction: to}
   document:
     kind: document
     fields:
