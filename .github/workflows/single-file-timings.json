@@ -558,6 +558,7 @@
     "test/run-budget-pause.test.ts": 5152,
     "test/git-unit-output.test.ts": 4666,
     "test/glossary-usages.test.ts": 4463,
-    "test/daemon-cgroup-launcher.test.ts": 9955
+    "test/daemon-cgroup-launcher.test.ts": 9955,
+    "test/windows-processes-buffer.test.ts": 1080
   }
 }
