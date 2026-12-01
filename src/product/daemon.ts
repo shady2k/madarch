@@ -895,9 +895,10 @@ export async function serveDaemon(options: { home?: string; port: number }): Pro
   const token = process.env.MADARCH_DAEMON_TOKEN;
   const phase = (value: StartPhase): void => { if (token !== undefined) writeStart(home, token, value); };
   phase('sandbox');
-  const { prepareSandboxCgroup } = await import('../plugin/sandbox-delegation.js');
-  const cgroup = await prepareSandboxCgroup(process.env);
-  if (!cgroup.ok) console.error(cgroup.message);
+  // A role started by a launcher is told the layout the launcher made for it, before the spawn (madarch-hwke); a role
+  // started on its own makes one here.
+  const { prepareSandboxCgroupForRole } = await import('../plugin/sandbox-delegation.js');
+  await prepareSandboxCgroupForRole(process.env);
   const { probePluginSandbox } = await import('../plugin/sandbox-probe.js');
   const probe = await probePluginSandbox();
   if (probe.state === 'unavailable') console.error(probe.reason);

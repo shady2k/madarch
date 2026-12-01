@@ -169,11 +169,16 @@ export async function prepareSandboxCgroup(env: NodeJS.ProcessEnv = process.env,
   const offered = await controllersOf(ownFolder);
   const missing = CONTROLLERS.filter((name) => !offered.includes(name));
   if (missing.length > 0) return { ok: false, message: `${WHERE}:1: ${HERE}: ${ownFolder} does not offer the ${missing.join(', ')} controller${missing.length === 1 ? '' : 's'}` };
-  // A daemon already placed in its child keeps that layout.
+  // A daemon already placed in its child keeps that layout, and the folder it hands plugins is named again: a second
+  // call is handed a fresh environment, and a caller that found no name would put its plugins under the daemon's own
+  // cgroup, which holds this process.
   if (own.endsWith('/daemon')) {
     const parent = join(ownFolder, '..', 'plugins');
     const handed = await handedOf(parent);
-    if (existsSync(join(parent, 'cgroup.controllers')) && CONTROLLERS.every((name) => handed.includes(name))) return { ok: true, parent, made: false };
+    if (existsSync(join(parent, 'cgroup.controllers')) && CONTROLLERS.every((name) => handed.includes(name))) {
+      env['MADARCH_PLUGIN_CGROUP'] = parent;
+      return { ok: true, parent, made: false };
+    }
   }
   const daemon = join(ownFolder, 'daemon');
   const plugins = join(ownFolder, 'plugins');
@@ -212,4 +217,38 @@ export async function prepareSandboxCgroup(env: NodeJS.ProcessEnv = process.env,
   }
   env['MADARCH_PLUGIN_CGROUP'] = plugins;
   return { ok: true, parent: plugins, made: true };
+}
+
+/**
+ * The variable a launcher answers the role it starts with (madarch-hwke): the role makes no layout of its own when it
+ * finds one, because the launcher already made it — or already told the operator why it could not.
+ */
+export const CGROUP_ANSWER = 'MADARCH_CGROUP_ANSWER';
+
+/** What a launcher tells the role it starts about the layout. */
+export type CgroupAnswer = 'made' | 'refused';
+
+/**
+ * Makes the layout for the role this process is about to start, and answers what the role is told (madarch-hwke). A
+ * launcher stands beside the role it starts for as long as it serves, so it is the launcher that must leave the scope
+ * root empty of processes: a cgroup that holds one cannot hand its controllers to children, and the kernel answers
+ * EBUSY to the write that would. `undefined` is a machine that needs no layout at all — no Linux, or plugins running
+ * unconfined. The environment handed in is the launcher's copy, never its own: what the layout names is passed to the
+ * role alone.
+ */
+export async function prepareSandboxCgroupForChild(env: NodeJS.ProcessEnv = process.env): Promise<CgroupAnswer | undefined> {
+  if (process.platform !== 'linux' || env['MADARCH_PLUGIN_SANDBOX'] === 'off') return undefined;
+  const cgroup = await prepareSandboxCgroup(env);
+  if (!cgroup.ok) console.error(cgroup.message);
+  return cgroup.ok ? 'made' : 'refused';
+}
+
+/**
+ * Makes the layout this process's own role needs, unless the launcher that started it answered already (madarch-hwke):
+ * the launcher makes the layout before the spawn, so no process of the start stands in the delegated scope root when
+ * its controllers are handed on.
+ */
+export async function prepareSandboxCgroupForRole(env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  if (env[CGROUP_ANSWER] === 'made' || env[CGROUP_ANSWER] === 'refused') return;
+  await prepareSandboxCgroupForChild(env);
 }
