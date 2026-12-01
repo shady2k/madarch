@@ -3,7 +3,7 @@ import {createTestDatabaseOwner} from './test-database.js';
 import {bindTestWriteCapability} from './write-capability-fixture.js';
 import {bindWriteCapability,bootstrapWriteIdentity,publishGraphDrafts,writeAssertion} from '../src/graph/write.js';
 import {pinContext} from '../src/graph/context.js';
-import {assertionSelectionSql,loadAssertions,loadAssertionsBatch} from '../src/graph/assertion-read.js';
+import {assertionSelectionSql,loadAssertions,loadAssertionsBatch,type AssertionSqlSelector} from '../src/graph/assertion-read.js';
 import {readKindsAssertions} from '../src/graph/records.js';
 import {generatedTableName,type GraphContract} from '../src/graph/contract.js';
 const graph:GraphContract={vertex:[{name:'typed',table:generatedTableName('typed','vertex'),key:['name'],fields:[{name:'name',type:'text'},{name:'amount',type:'bigint'},{name:'when',type:'timestamp'},{name:'enabled',type:'boolean'},{name:'details',type:'json',schema:{$schema:'https://json-schema.org/draft/2020-12/schema',type:'object',properties:{count:{type:'integer'}},required:['count'],additionalProperties:false}}],capability:'fixture'}],edge:[],dictionary:[]};
@@ -243,6 +243,39 @@ test('current statement assertion selection includes values newer than the trans
     });
   } finally { await owner.close(); }
 }, 30_000);
+
+test('fill control reads retain validity ends and sequence fences across a clock correction', async () => {
+  const owner = await createTestDatabaseOwner({ authenticated: false });
+  try {
+    await owner.transaction('snapshot', async tx => {
+      const raw = `SELECT 0 AS request_index,1 AS subject_id,'state' AS property,NULL::text AS language,
+        source,id,1 AS context_id,'assert' AS operation,
+        transaction_timestamp() + starts AS valid_from,transaction_timestamp() + ends AS valid_to,
+        transaction_timestamp() + recorded AS recorded_at,seq::bigint AS recorded_sequence
+        FROM (VALUES ('before','fill-state',interval '-2 days',NULL::interval,interval '-2 days',1),
+          ('expired','fill-state',interval '-2 days',interval '-1 day',interval '-2 days',2),
+          ('older-sequence','first-worker',interval '2 days',NULL::interval,interval '-1 day',3),
+          ('new','second-worker',interval '1 day',NULL::interval,interval '1 day',4)) AS state(id,source,starts,ends,recorded,seq)`;
+      const selected = async (selector: AssertionSqlSelector) => (await tx.query<{ id: string; selected: boolean }>(assertionSelectionSql(raw, selector)))
+        .rows.filter(row => row.selected).map(row => row.id);
+
+      expect(await selected({ currentFillState: true })).toEqual(['new']);
+      expect(await selected({ currentFillState: true, contextRecordedThrough: { 1: '2' } })).toEqual(['before']);
+      expect(await selected({})).toEqual(['before']);
+      expect(await selected({ currentFillState: true, recordedAt: '2000-01-01T00:00:00Z' })).toEqual([]);
+      expect(await selected({ currentFillState: true, validAt: '2000-01-01T00:00:00Z' })).toEqual([]);
+      expect(await selected({ currentFillState: true, validAt: '2099-01-01T00:00:00Z', recordedAt: '2099-01-01T00:00:00Z' }))
+        .toEqual(['older-sequence']);
+      const diagnostic = await tx.query<{ id: string; selected: boolean; diagnostic_recorded: boolean;
+        diagnostic_valid: boolean; diagnostic_valid_before: boolean; diagnostic_valid_after: boolean }>(
+        assertionSelectionSql(raw, { currentFillState: true, diagnostics: true }));
+      expect(diagnostic.rows.find(row => row.selected)).toMatchObject({ id: 'new', diagnostic_recorded: true,
+        diagnostic_valid: true, diagnostic_valid_before: false, diagnostic_valid_after: false });
+      expect(diagnostic.rows.find(row => row.id === 'expired')).toMatchObject({ selected: false,
+        diagnostic_valid: false, diagnostic_valid_after: true });
+    });
+  } finally { await owner.close(); }
+});
 
 test('supplied subjects use the subject indexes without merges', async () => {
  const owner=await createTestDatabaseOwner({graphContract:graph,authenticated:false});

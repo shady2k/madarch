@@ -12,6 +12,7 @@ import { startupBinding } from './manifest-publication.js';
 import { publishGraphDrafts, acquireGraphWriteLock, bindWriteCapability, boundWriteCapability, unbindWriteCapability, type GraphDrafts, type WriteCapability } from './write.js';
 import { newUid } from './uid.js';
 import { readKindAssertions as readAssertions, type AssertionRecord, type AssertionRecordSelector } from './records.js';
+import { activeFillSubjectsSql } from './assertion-read.js';
 import { transactionMemoryIn, type TransactionMemory } from './store-identity.js';
 import { byCodePoint } from '../model/order.js';
 import { here, raise, withLocation, type Refusal } from '../fill/fsm-core.js';
@@ -81,14 +82,10 @@ const contract = withAssertionContract(withManifestContract(EMPTY_CONTRACT));
 type Identity = { readonly id: number; readonly uid: string; readonly key: Readonly<Record<string, unknown>>;
   /** An edge subject's own ends and discriminator, as its record holds them. */
   readonly from_node?: number; readonly to_node?: number; readonly discriminator?: string };
-/**
- * A transaction must see assertions it just wrote, which are recorded after its transaction
- * timestamp: the statement reads at its own start, after every statement before it, and asks for
- * no clock round-trip of its own (madarch-64o5.176).
- */
-const ownWrites: AssertionRecordSelector = { currentStatement: true, currentValues: true };
+/** Fill state follows transaction visibility and recorded sequence, including across a wall-clock correction. */
+export const fillStateSelection = { currentStatement: true, currentValues: true, currentFillState: true } satisfies AssertionRecordSelector;
 async function readGraphRecords(tx: SqlExecutor, sort: 'vertex' | 'edge', kind: string, fields: readonly string[], subjectUids?: readonly string[]): Promise<AssertionRecord[]> {
-  return await withSpan('graph.fill.records', {}, async () => await readAssertions(tx,sort,kind,fields,{...ownWrites,...(subjectUids===undefined?{}:{subjectUids})}));
+  return await withSpan('graph.fill.records', {}, async () => await readAssertions(tx,sort,kind,fields,{...fillStateSelection,...(subjectUids===undefined?{}:{subjectUids})}));
 }
 /** The records of subjects already named, read without a pass over their kind. */
 export async function readRecordsIn(tx: SqlExecutor, sort: 'vertex' | 'edge', kind: string, fields: readonly string[], ids: readonly number[]): Promise<AssertionRecord[]> {
@@ -103,7 +100,7 @@ export async function readRecordsIn(tx: SqlExecutor, sort: 'vertex' | 'edge', ki
       const held = (await tx.query<{id:string;uid:string;from_node:string;to_node:string;discriminator:string}>(`SELECT id::text AS id,uid::text AS uid,from_node::text AS from_node,to_node::text AS to_node,discriminator FROM edge WHERE id=ANY($1::bigint[])`, [ids])).rows;
       for (const row of held) identities.push({ id: Number(row.id), uid: row.uid, key: {}, from_node: Number(row.from_node), to_node: Number(row.to_node), discriminator: row.discriminator });
     }
-    return await readAssertions(tx,sort,kind,fields,{...ownWrites,identities});
+    return await readAssertions(tx,sort,kind,fields,{...fillStateSelection,identities});
   });
 }
 /**
@@ -127,7 +124,7 @@ async function readNamedRecords(tx: SqlExecutor, kind: keyof typeof namedFields,
   return await withSpan('graph.fill.lookup', {}, async () => {
     const subjects = await readSubjectsByValueIn(tx, kind, field, value);
     if (subjects.length === 0) return [];
-    return await readAssertions(tx, 'vertex', kind, namedFields[kind]!, { ...ownWrites, identities: subjects });
+    return await readAssertions(tx, 'vertex', kind, namedFields[kind]!, { ...fillStateSelection, identities: subjects });
   });
 }
 /** The node named by a uid, the first step of a read that starts from one node. */
@@ -365,8 +362,14 @@ async function readChainIn(tx: SqlExecutor, product: string): Promise<{node: Ass
   if (!node) return null;
   if (rememberedNode === undefined) remembered?.set(chainProduct(product), { id: node.id, uid: node.uid });
   // The chain's own edges: the run it follows, and the runs it has made.
-  const active = await withSpan('graph.fill.activeRun', {}, async () => (await tx.query<{to_node:string}>(`SELECT e.to_node::text AS to_node FROM edge e JOIN entity k ON k.id=e.entity_id
-    WHERE k.name='system.chain-active-run' AND e.from_node=$1::bigint AND graph_edge_active(e.id,k.name,1) ORDER BY e.id LIMIT 1`, [node.id])).rows[0]);
+  const active = await withSpan('graph.fill.activeRun', {}, async () => {
+    const selected = activeFillSubjectsSql('edge', 'system.chain-active-run', 'SELECT id FROM chain_links', 1);
+    return (await tx.query<{ to_node: string }>(`WITH chain_links AS MATERIALIZED (
+      SELECT e.id,e.to_node FROM edge e WHERE e.from_node=$1::bigint
+        AND e.entity_id=(SELECT id FROM entity WHERE name='system.chain-active-run')
+    ) SELECT link.to_node::text FROM chain_links link JOIN (${selected}) active USING(id)
+      ORDER BY link.id LIMIT 1`, [node.id])).rows[0];
+  });
   const run = active === undefined ? undefined : (await readRecordsIn(tx, 'vertex', 'system.run', ['run_name'], [Number(active.to_node)]))[0];
   return {node, record: chainRecord(node, run === undefined ? null : text(run.values['run_name']))};
 }
