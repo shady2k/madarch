@@ -240,9 +240,10 @@ test('the list is virtualised: thousands of entries draw only the rows in view',
 test('a row draws one time in the reader’s clock, and the moment filter is the kit’s field', async () => {
   await setWikiLanguage('ru');
   setSystemTime(ANSWER.entries[0]!.at);
-  let page: Awaited<ReturnType<typeof render>> | undefined;
+  let close: (() => Promise<void>) | undefined;
   try {
-    page = await render();
+    const page = await render();
+    close = page.close;
     const row = page.container.querySelector('[data-testid="log-row"]') as HTMLElement;
     const times = row.querySelectorAll('[data-testid="log-time"]');
     expect(times).toHaveLength(1);
@@ -273,6 +274,6 @@ test('a row draws one time in the reader’s clock, and the moment filter is the
     expect(shown).toMatch(/2026/u);
   } finally {
     setSystemTime();
-    await page?.close();
+    await close?.();
   }
 });
