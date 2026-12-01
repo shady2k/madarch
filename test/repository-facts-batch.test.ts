@@ -11,7 +11,7 @@ import { publishGraphDrafts } from '../src/graph/write.js';
 import { GIT_KINDS } from '../src/fill/stages/git-contract.js';
 import { GraphReader } from '../src/knowledge/graph-read.js';
 import { repositoryContract, repositoryEdgeReads, repositoryKindReads } from './repository-contract-fixture.js';
-import { createRecordOwner, fileRef, fixtureProducer, recordGraph, repoRef } from './assertion-record-fixture.js';
+import { createRecordOwner, fileRef, fixtureProducer, recordContractOf, recordGraph, repoRef } from './assertion-record-fixture.js';
 
 /** A directory contains a file, so the fixture's contains edge may leave a repository or a directory (0039 item 1). */
 const nested = { ...recordGraph, edge: recordGraph.edge.map(edge => edge.name === GIT_KINDS.contains
@@ -110,6 +110,25 @@ test('a product that declares a repository kind and binds no repository role rep
   try {
     expect(await bindsRepositoryRole(store)).toBe(false);
     await expect(listRepositories(store)).rejects.toThrow('semantic-bindings.repository is required by this read');
+  } finally {
+    await store.close();
+  }
+}, 30_000);
+
+test('a product that binds the repository role to another kind reads its repositories', async () => {
+  // A catalogue may name its repository kind otherwise than `code.repository` — a fixture's own kind, a product's own —
+  // and bind the `repository` role to that name. The read follows the binding, not the engine's kind's name: the
+  // product declares no `code.repository` at all and still holds repositories a reader opens (ALX-2319 review).
+  const options = { contract: nested, repositoryKindName: 'fixture.repository' } as const;
+  const store = await createRecordOwner(options);
+  try {
+    await store.transaction('write', tx => publishGraphDrafts(tx, recordContractOf(options), {
+      vertices: [{ kind: 'fixture.repository', key: { name: 'fixture' }, values: { url: 'https://example.invalid/fixture', default_branch: 'main', tree_snapshot: 'tree-1' }, ...fixtureProducer }],
+      edges: [],
+      removals: [],
+    }));
+    expect(await bindsRepositoryRole(store)).toBe(true);
+    expect((await listRepositories(store)).map(repository => repository.name)).toEqual(['fixture']);
   } finally {
     await store.close();
   }

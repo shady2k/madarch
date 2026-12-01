@@ -24,9 +24,10 @@ publishes the product's files, and `finishKnowledgeStore`, which pins the reposi
 without that role and refused — the fill was failed by its own finish after every unit had published. Two questions were
 being answered by one read: the fill's finish asks whether the product binds the role at all (`bindsRepositoryRole`), and
 a product that binds none records no pin and settles `succeeded`; the reader's read asks what the repositories are, and
-`listRepositories` answers none only for a product whose contract declares no `code.repository` kind, refusing a product
-that declares the kind and lost the binding instead of hiding it (ALX-2319 review). A role the product does declare is
-read exactly as before.
+`listRepositories` answers none only for a product that binds no `repository` role and declares no `code.repository`
+kind, refusing a product that declares the kind and lost the binding instead of hiding it (ALX-2319 review). A catalogue
+that names its repository kind otherwise than `code.repository` binds the role to that name, and the read follows the
+binding. A role the product does declare is read exactly as before.
 
 ## Out of scope
 - The cost of publishing a product's catalogue, of preparing a store's contract schema and of the manifest reader's
@@ -44,7 +45,7 @@ the manifest reader's hoist carries no behaviour at all.
 
 ## Preserved contracts
 - fill-orchestrator/completion: a run settles `succeeded` where every planned unit published, and the finish that pins the repositories it filled does not turn that run into a failed one. A product that binds no `repository` role records no pin.
-- product-repository/manifest: a product's semantic roles stay the manifest's own declaration; the engine reads a role the product declares and holds no role it does not. A repository read answers none only for a product whose contract declares no `code.repository` kind, and reports a missing `semantic-bindings.repository` for one that declares the kind.
+- product-repository/manifest: a product's semantic roles stay the manifest's own declaration; the engine reads a role the product declares and holds no role it does not. A repository read answers none only for a product that binds no `repository` role and declares no `code.repository` kind; a role bound to another kind is read through that kind, and a product that declares the kind and binds no role reports the missing `semantic-bindings.repository`.
 
 ## Coverage
 - fill-orchestrator/completion: test.daemon-one-store, test.repository-facts-batch
@@ -58,7 +59,8 @@ Reason: the same pages, answers and fills a person already reaches, at less cost
 
 1. Fill a product that declares the `disk` plugin alone and read the run's end: it is `succeeded`, and it records no
    repository pin; a product whose catalogue declares `code.repository` and drops `semantic-bindings.repository` is
-   refused by the repository read with that missing binding, not read as an empty answer.
+   refused by the repository read with that missing binding, not read as an empty answer, and a catalogue that binds the
+   role to a kind of its own name is read through that kind.
 2. Read any page of the `everything` starter and compare the manifest read against the previous commit: the same
    answers, about a second less per read for this product's own `madarch/catalog.yaml`.
 
