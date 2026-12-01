@@ -2,13 +2,13 @@
 import { SQL_TRANSACTION_KINDS } from '../sql-driver.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import type { DatabaseOwner } from '../adapters/database-owner.js';
-import type { GraphContract, EntityRefDraft } from './contract.js';
+import type { GraphContract } from './contract.js';
 import type { PluginVertexResult, PluginEdgeResult, PluginEvidence, PluginKeyValues, PluginSubjectRevision, PluginReconciliationCoverage } from '../plugin/protocol.js';
 import { canonicalKey } from '../plugin/results.js';
 import { canonicalAssertionValue } from './assertion-selection.js';
 import { withSpan } from '../obs/trace.js';
 import { loadAssertionsBatch, type StoredAssertion } from './assertion-read.js';
-import { referencesOf, sdkReference } from './plugin-turns.js';
+import { referencesByKind, sdkReference } from './plugin-turns.js';
 
 type Identity = { id: number; key?: PluginKeyValues; from_node?: number; to_node?: number; discriminator?: string };
 /** A stored row as the identity statement names it: the sort decides which table holds it, and the kind its name. */
@@ -213,9 +213,6 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
       }
       if (item.link !== undefined) need(item.link.kind, Number(item.link.id));
     }
-    const refs = new Map<string, Map<number, EntityRefDraft>>();
-    for (const [kind, ids] of idsByKind) refs.set(kind, await referencesOf(tx, contract, kind, [...ids], selector, { stored: scope?.edgeOnly === true }));
-    const reference = (kind: string, id: number) => sdkReference(refs.get(kind)!.get(id)!);
     // A revision may name a retracted subject, whose key edge was retracted with it: its identity, and its ends', is read
     // from the rows the graph holds rather than from active statements.
     const storedIdsByKind = new Map<string, Set<number>>();
@@ -229,8 +226,11 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
       const row = identityOf('edge', sequence);
       for (const id of [Number(row.from_node), Number(row.to_node)]) needStored(byEnd.get(id)!.kind, id);
     }
-    const storedRefs = new Map<string, Map<number, EntityRefDraft>>();
-    for (const [kind, ids] of storedIdsByKind) storedRefs.set(kind, await referencesOf(tx, contract, kind, [...ids], selector, { stored: true }));
+    const stored = scope?.edgeOnly === true;
+    if (stored) for (const [kind, ids] of idsByKind) for (const id of ids) needStored(kind, id);
+    const storedRefs = await referencesByKind(tx, contract, storedIdsByKind, selector, { stored: true });
+    const refs = stored ? storedRefs : await referencesByKind(tx, contract, idsByKind, selector, { scoped: scope?.keys !== undefined });
+    const reference = (kind: string, id: number) => sdkReference(refs.get(kind)!.get(id)!);
     const storedReference = (kind: string, id: number) => sdkReference(storedRefs.get(kind)!.get(id)!);
     const revisions: PluginSubjectRevision[] = [
       ...coveredSequences.vertices.map(sequence => ({

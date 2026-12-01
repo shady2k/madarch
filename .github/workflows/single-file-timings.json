@@ -379,7 +379,7 @@
     "test/producer-applicability.test.ts": 9184,
     "test/producer-binding.test.ts": 2851,
     "test/producer-facts-identities.test.ts": 12130,
-    "test/producer-facts.test.ts": 5841,
+    "test/producer-facts.test.ts": 3278,
     "test/producer-lifecycle.test.ts": 29288,
     "test/producer-outcomes.test.ts": 4883,
     "test/producer-read.test.ts": 5082,
