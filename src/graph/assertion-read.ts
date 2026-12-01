@@ -400,13 +400,14 @@ export function activeExistenceSql(sort: 'vertex' | 'edge', alias: string, kinds
   const subject = sort === 'vertex' && options.projectMergedSubjects
     ? `graph_assertion_target(subject.to_node,a.assertion_id,${options.contexts[0]},${quote(options.validAt)}::timestamptz,${quote(options.recordedAt)}::timestamptz)` : originalSubject;
   const targetAssertions = sort === 'vertex'
-    ? `SELECT attachment.assertion_id FROM edge subject_edge CROSS JOIN LATERAL (SELECT s.assertion_id FROM assertion_vertex_subject s WHERE s.subject_edge_id=subject_edge.id OFFSET 0) attachment WHERE ${options.projectMergedSubjects ? 'TRUE' : `subject_edge.to_node=${alias}.id`}`
+    ? `SELECT attachment.assertion_id FROM edge subject_edge CROSS JOIN LATERAL (SELECT s.assertion_id FROM assertion_vertex_subject s WHERE s.subject_edge_id=subject_edge.id OFFSET 0) attachment
+       WHERE subject_edge.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')${options.projectMergedSubjects ? '' : ` AND subject_edge.to_node=${alias}.id`}`
     : `SELECT attachment.assertion_id FROM assertion_edge_subject attachment WHERE attachment.edge_id=${alias}.id`;
   return `(${structuralClause} OR EXISTS (WITH target_assertions AS MATERIALIZED (${targetAssertions}), eligible AS (
     SELECT a.*,an.uid,v.value,s.to_node AS source,${originalSubject} AS original_subject,array_position(${contexts},a.context_id) AS layer
     FROM target_assertions target CROSS JOIN LATERAL (SELECT header.* FROM assertion header WHERE header.assertion_id=target.assertion_id OFFSET 0) a JOIN node an ON an.id=a.assertion_id ${attachment}
     LEFT JOIN (${values.join(' UNION ALL ')}) v ON v.assertion_id=a.assertion_id
-    JOIN edge s ON s.from_node=a.assertion_id JOIN entity sk ON sk.id=s.entity_id AND sk.name='system.assertion-source'
+    JOIN edge s ON s.from_node=a.assertion_id AND s.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
     WHERE ${subject}=${alias}.id AND a.property='$exists' AND a.context_id=ANY(${contexts}) AND a.recorded_at<=${quote(options.recordedAt)}::timestamptz AND ${sequenceFence('a')}
   ), layers AS (SELECT eligible.*,min(layer) OVER (PARTITION BY original_subject,source) AS nearest FROM eligible),
   streams AS (SELECT DISTINCT ON (original_subject,source) * FROM layers WHERE layer=nearest AND valid_from<=${quote(options.validAt)}::timestamptz AND (valid_to IS NULL OR valid_to>${quote(options.validAt)}::timestamptz) ORDER BY original_subject,source,recorded_sequence DESC)
@@ -440,7 +441,10 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
   // kinds are filtered here instead of being joined and thrown away later.
   const kindFilter = `ANY(ARRAY[${kinds.map(quote).join(',')}]::text[])`;
   const attachment = sort === 'vertex'
-    ? `JOIN assertion_vertex_subject av ON av.assertion_id=a.assertion_id JOIN edge subject ON subject.id=av.subject_edge_id JOIN node subject_node ON subject_node.id=subject.to_node JOIN entity subject_kind ON subject_kind.id=subject_node.entity_id AND subject_kind.name=${kindFilter}`
+    ? `JOIN assertion_vertex_subject av ON av.assertion_id=a.assertion_id
+       JOIN edge subject ON subject.id=av.subject_edge_id AND subject.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
+       JOIN node subject_node ON subject_node.id=subject.to_node
+       AND subject_node.entity_id IN (SELECT id FROM entity WHERE name=${kindFilter})`
     : `JOIN assertion_edge_subject av ON av.assertion_id=a.assertion_id JOIN edge subject_edge ON subject_edge.id=av.edge_id JOIN entity subject_kind ON subject_kind.id=subject_edge.entity_id AND subject_kind.name=${kindFilter}`;
   const originalSubject = sort === 'vertex' ? 'subject.to_node' : 'av.edge_id';
   // The subject an assertion is read at is decided before the streams, as the correlated test decides it before its own
@@ -448,11 +452,15 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
   // was split into, so an assertion of the layer that names one of them is never hidden by the other's nearest layer.
   const projected = sort === 'vertex' && options.projectMergedSubjects
     ? `graph_assertion_target(${originalSubject},a.assertion_id,${options.contexts[0]},${quote(options.validAt)}::timestamptz,${quote(options.recordedAt)}::timestamptz)` : originalSubject;
-  const asserted = `WITH values AS MATERIALIZED (${values.join(' UNION ALL ')}), eligible AS (
+  const valueCte = values.length === 1 ? '' : `values AS MATERIALIZED (${values.join(' UNION ALL ')}), `;
+  const valueJoin = values.length === 1
+    ? `LEFT JOIN LATERAL (${values[0]} WHERE v.assertion_id=a.assertion_id OFFSET 0) v ON TRUE`
+    : 'LEFT JOIN values v ON v.assertion_id=a.assertion_id';
+  const asserted = `WITH ${valueCte}eligible AS (
     SELECT a.assertion_id,a.language,a.operation,a.valid_from,a.valid_to,a.recorded_sequence,an.uid,v.value,s.to_node AS source,${originalSubject} AS original_subject,${projected} AS subject_node,array_position(${contexts},a.context_id) AS layer
     FROM assertion a JOIN node an ON an.id=a.assertion_id ${attachment}
-    LEFT JOIN values v ON v.assertion_id=a.assertion_id
-    JOIN edge s ON s.from_node=a.assertion_id JOIN entity sk ON sk.id=s.entity_id AND sk.name='system.assertion-source'
+    ${valueJoin}
+    JOIN edge s ON s.from_node=a.assertion_id AND s.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
     WHERE a.property='$exists' AND a.context_id=ANY(${contexts}) AND a.recorded_at<=${quote(options.recordedAt)}::timestamptz AND ${sequenceFence('a')}
   ), layers AS (SELECT eligible.*,min(layer) OVER (PARTITION BY original_subject,source,subject_node) AS nearest FROM eligible),
   streams AS (SELECT DISTINCT ON (original_subject,source,subject_node) * FROM layers WHERE layer=nearest AND valid_from<=${quote(options.validAt)}::timestamptz AND (valid_to IS NULL OR valid_to>${quote(options.validAt)}::timestamptz) ORDER BY original_subject,source,subject_node,recorded_sequence DESC),

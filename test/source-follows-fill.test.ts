@@ -217,7 +217,9 @@ test('REST and GraphQL name the right checkout after both HEADs and the linked w
     expect(await rest('repo=code&path=src/a.ts')).toMatchObject({ text: 'export const a = 1;\n', commit: linkedCommit });
     expect(await rest('repo=code-product&path=madarch/catalog.yaml')).toMatchObject({ text: manifest });
     const queried = await fetch(`${server.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
-      query: `{ linked: source(repository: "code", path: "src/a.ts") { text }
+      query: `query Page { ...PinnedSources }
+      fragment PinnedSources on Query {
+        linked: source(repository: "code", path: "src/a.ts") { text }
         own: source(repository: "code-product", path: "src/a.ts") { text }
         published: source(repository: "code-product", path: "madarch/catalog.yaml") { text }
         excluded: source(repository: "code-product", path: "node_modules/fixture/hidden.ts") { text }

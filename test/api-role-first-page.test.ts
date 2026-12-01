@@ -7,7 +7,7 @@ import { withManifestContract } from '../src/graph/manifest-contract.js';
  * trace holds 150 000 spans. The status answer must not parse the whole trace for every poll; the first answer
  * is bounded, and the later answers are the cached reading.
  */
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -94,6 +94,28 @@ afterAll(async () => {
   await server?.stop();
   await releasePreparation?.();
   if (root !== '') rmSync(root, { recursive: true, force: true });
+});
+
+test('a graph page can read while a fill is recorded without loading its operational snapshot', async () => {
+  const implementation = KnowledgeProduct.prototype as unknown as { productFillState(): Promise<unknown> };
+  const fillState = spyOn(implementation, 'productFillState');
+  try {
+    const response = await fetch(`${server!.url}/graphql`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ operationName: 'Page', query: `query Source {
+        source(repository: "unlinked", path: "README.md") { text }
+      }
+      query Page { header: home { id kind label } }` }),
+    });
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.errors).toBeUndefined();
+    expect(body.data).toEqual({ header: { id: expect.any(String), kind: expect.any(String), label: expect.any(String) } });
+    expect(fillState).not.toHaveBeenCalled();
+  } finally {
+    fillState.mockRestore();
+  }
 });
 
 test('the first status answer on a 150 000-span store reads no byte of the trace', async () => {
