@@ -201,6 +201,18 @@ forward) so the pre-commit gate stays green while enforcing the 15-finding cap
 on new intake. Earlier: 15 (2026-11-10), then `null` (2026-11-13, «Да какой
 нафиг бюджет. У нас продукта по сути нет.»).
 
+Updated on 2026-11-29 (ALX-2023, PR #418): raised `findingBudget` from 68 to 69
+for `madarch-64o5.209`.
+
+Updated on 2026-12-01 (ALX-2286, coordinator operational decision within the
+approved O1–O5 cut): raised `findingBudget` from 69 to 75 to absorb
+`madarch-64o5.210` (finding #70, landed in PR #433) plus a 5-finding buffer for
+real O1–O5 launch blockers through the milestone target (`2026-12-02 18:00 MSK`).
+The intake filter remains unchanged (only real O1–O5 launch blockers enter
+`wiki-for-engine`), and the non-blocking i18n item `madarch-64o5.38`
+(translation of relation labels `contains` / `part of`, already outside the
+2026-11-25 i18n cut) was moved to `deferred`.
+
 ### Target date
 
 None set from outside the project.
