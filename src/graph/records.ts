@@ -325,15 +325,19 @@ const currentEvidenceAssertion = `operation='assert' AND recorded_at<=$1::timest
   AND valid_from<=$1::timestamptz AND (valid_to IS NULL OR valid_to>$1::timestamptz)`;
 
 async function currentEvidenceTargets(tx: SqlExecutor, now: string): Promise<{ id: string; uid: string; kind: string }[]> {
-  return (await tx.query<{ id: string; uid: string; kind: string }>(`
-    WITH targets AS MATERIALIZED (
-      SELECT DISTINCT e.to_node
-      FROM edge e JOIN assertion a ON a.assertion_id=e.from_node
-      WHERE e.entity_id=(SELECT id FROM entity WHERE name='system.assertion-evidence')
-        AND ${currentEvidenceAssertion}
-    )
-    SELECT n.id::text,n.uid::text,k.name AS kind
-    FROM targets JOIN node n ON n.id=targets.to_node JOIN entity k ON k.id=n.entity_id`, [now])).rows;
+  return await withSpan('graph.currentEvidence.targets', {}, async span => {
+    const { rows } = await tx.query<{ id: string; uid: string; kind: string }>(`
+      WITH targets AS MATERIALIZED (
+        SELECT DISTINCT e.to_node
+        FROM edge e JOIN assertion a ON a.assertion_id=e.from_node
+        WHERE e.entity_id=(SELECT id FROM entity WHERE name='system.assertion-evidence')
+          AND ${currentEvidenceAssertion}
+      )
+      SELECT n.id::text,n.uid::text,k.name AS kind
+      FROM targets JOIN node n ON n.id=targets.to_node JOIN entity k ON k.id=n.entity_id`, [now]);
+    span.setAttribute('graph.evidence.targets', rows.length);
+    return rows;
+  });
 }
 
 async function currentEvidenceLinks(tx: SqlExecutor, after: EvidencePosition | undefined, limit: number, now: string, targets?: readonly string[]): Promise<CurrentEvidenceLink[]> {
