@@ -2,8 +2,8 @@
  * Decision 0039 items 5, 29 and 31, the boundary of `madarch-47vw.9`: a mention token is authored graph text.
  *
  * One repository-owned confined plugins-only fill publishes a document that quotes the mention grammar verbatim,
- * keeps its exact bytes and digest, and the fill goes on: a named later stage, `db-schema:code.table`, publishes the
- * table of a separate SQL source whose manifest reads `code.file`. No model is called.
+ * keeps its exact bytes and digest, and records a SQL parse diagnostic with the same literal syntax. The later
+ * `db-schema:code.table` stage still publishes the table it could read. No model is called.
  */
 import { describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
@@ -20,6 +20,7 @@ import { readPinnedGraphContract } from '../src/product/fill-stages.js';
 import { runFill } from '../src/fill/run.js';
 import { readKindAssertions } from '../src/graph/records.js';
 import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
+import { readProgress } from '../src/graph/fill-orchestration.js';
 import { readUnitsIn } from '../src/graph/fill-state.js';
 import type { GraphContract } from '../src/graph/contract.js';
 
@@ -32,8 +33,10 @@ const records = async (
 /** The refusal grammar states its expectation in a reserved token no rule accepts, as decision 0039 quotes it. */
 const RESERVED = '[[uid:<lowercase hyphenated UUID>]]';
 const EXAMPLE = `# Writing a mention\n\nA token is written \`${RESERVED}\` and resolved to the uid it names.\n\nThe example above names [[uid:12345678-1234-5678-9abc-123456789abc]].\n`;
-/** The SQL source the later stage reads: a separate file, so its table proves the file kind was published first. */
-const SCHEMA = 'export const schema = sql`CREATE TABLE users (id integer PRIMARY KEY, name text NOT NULL);`;\n';
+const SCHEMA = [
+  'export const schema = sql`CREATE TABLE users (id integer PRIMARY KEY, name text NOT NULL);`;',
+  `export const broken = sql\`CREATE TABLE broken '${RESERVED}';\`;`,
+].join('\n');
 /** The sources the schema plugin reads: its kinds name the patterns, as a product that reads TypeScript declares them. */
 function declareSchemaSources(folder: string): void {
   for (const name of ['code.database', 'code.table', 'code.column', 'code.index']) {
@@ -113,13 +116,13 @@ async function repositoryFixture(
 }
 
 describe('decision 0039 items 5, 29 and 31: the mention boundary in a confined plugins-only fill', () => {
-  test('a committed literal mention example keeps its exact bytes and digest, and a later plugin publishes its table', async () => {
+  test('literal mention syntax survives in source and in a parse diagnostic before a later table publication', async () => {
     await repositoryFixture(['disk', 'db-schema'], [...KINDS], {
       'docs/mention-syntax.md': EXAMPLE,
       'src/schema.ts': SCHEMA,
     }, async ({ owner, contract, fill, units }) => {
       const result = await fill('mention-downstream');
-      if (!result.ok) throw new Error(`${import.meta.path}:112:1: ${result.code} ${result.reason}`);
+      if (!result.ok) throw new Error(`${result.code} ${result.reason}`);
       expect(result.state).toBe('succeeded');
       // The literal example stops at the blob it is; the plan goes on to the db-schema turn, which reads the
       // `code.file` records disk published and states the table of the separate SQL source.
@@ -131,6 +134,13 @@ describe('decision 0039 items 5, 29 and 31: the mention boundary in a confined p
         expect.objectContaining({ plugin: 'disk', kind: 'code.file', outcome: 'completed' }),
         expect.objectContaining({ plugin: 'db-schema', kind: 'code.table' }),
       ]));
+      const progress = await readProgress(owner, 'mention-downstream');
+      const diagnostic = progress.findIndex(event => event.unitId === 'plugin-turns/db-schema:code.database' &&
+        event.kind === 'unit-progress' && event.summary.includes('the SQL parser refused the literal'));
+      expect(progress[diagnostic]?.summary).toContain(`repo/src/schema.ts:2 the SQL parser refused the literal: syntax error at or near "'${RESERVED}'"`);
+      expect(progress.slice(diagnostic + 1)).toContainEqual(expect.objectContaining({
+        unitId: 'plugin-turns/db-schema:code.table', kind: 'unit-published',
+      }));
       // The named downstream result, and the input it stands on: the table of src/schema.ts, which db-schema could only
       // read once disk had published that file and its blob.
       const tables = await records(owner, contract, 'vertex', 'code.table', ['name']);
