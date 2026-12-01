@@ -122,9 +122,20 @@ const problems = async (query = ''): Promise<{ status: number; body: Record<stri
 
 describe('a product whose manifest declares no document kind', () => {
   test('its Problems list answers 200 with a listing and no failed document read', async () => {
-    const { status, body } = await problems();
+    const [{ status, body }, count, graph] = await Promise.all([
+      problems(),
+      problems('?count=1'),
+      fetch(`${server!.url}/products/${PRODUCT}/graphql`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ query: '{ __typename }' }),
+      }),
+    ]);
+    expect(graph.status).toBe(200);
+    expect(await graph.json()).toEqual({ data: { __typename: 'Query' } });
     expect(status).toBe(200);
     expect(body).toMatchObject({ problems: [], categories: [], sections: { code: 0, documents: 0, wiki: 0 }, open: 0, closed: 0, dismissed: 0 });
+    expect(count).toEqual({ status: 200, body: { open: body.open, closed: body.closed, dismissed: body.dismissed, sections: body.sections } });
     const notes = (body.notes as { message: string }[]).map((note) => note.message);
     // A declared role's own faults stay refusals; a role the product does not declare is no fault of the page.
     expect(notes.filter((note) => note.includes('semantic role "document"'))).toEqual([]);

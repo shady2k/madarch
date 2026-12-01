@@ -80,26 +80,22 @@ async function readEvidenceProblems(input: CollectInput): Promise<{ drafts: Prob
   }
   try {
     const contract = graphContractOf(input.manifest);
-    let after: string | undefined;
-    do {
-      const page = await vanishedCurrentEvidence(input.owner, contract, { manifest: input.manifest, limit: 1000, skipSoundTargets: true, ...(after === undefined ? {} : { after }) });
-      for (const finding of page.rows) {
-        const path = typeof finding.evidence.locator?.['path'] === 'string' ? finding.evidence.locator['path'] : '';
-        const line = typeof finding.evidence.locator?.['lineStart'] === 'number' ? finding.evidence.locator['lineStart'] : 1;
-        const target = finding.evidence.target.kind;
-        const identity = `${finding.kind}:${JSON.stringify(finding.key)}:opinion:${finding.opinion}:${JSON.stringify(finding.evidence)}`;
-        drafts.push({
-          identity, section: 'code', rule, kind: 'bug', sonar: 'bug', severity: 'major',
-          closed: false, text: { code: 'consistencyFinding', args: { cause: `${target}/${path}:${String(line)}: ${finding.reason}` } },
-          file: path, line, page: null, pageTitle: null, statement: null, sentence: null, target: null,
-          place: { label: path || finding.kind, href: null, key: null },
-          entity: { label: finding.kind, href: null, key: JSON.stringify(finding.key) },
-          evidence: [{ label: `${target}/${path}:${String(line)}`, href: null, key: null }],
-          by: null, at: null, source: finding.producer,
-        });
-      }
-      after = page.next;
-    } while (after !== undefined);
+    const evidence = await vanishedCurrentEvidence(input.owner, contract, { manifest: input.manifest, allFindings: true });
+    for (const finding of evidence.rows) {
+      const path = typeof finding.evidence.locator?.['path'] === 'string' ? finding.evidence.locator['path'] : '';
+      const line = typeof finding.evidence.locator?.['lineStart'] === 'number' ? finding.evidence.locator['lineStart'] : 1;
+      const target = finding.evidence.target.kind;
+      const identity = `${finding.kind}:${JSON.stringify(finding.key)}:opinion:${finding.opinion}:${JSON.stringify(finding.evidence)}`;
+      drafts.push({
+        identity, section: 'code', rule, kind: 'bug', sonar: 'bug', severity: 'major',
+        closed: false, text: { code: 'consistencyFinding', args: { cause: `${target}/${path}:${String(line)}: ${finding.reason}` } },
+        file: path, line, page: null, pageTitle: null, statement: null, sentence: null, target: null,
+        place: { label: path || finding.kind, href: null, key: null },
+        entity: { label: finding.kind, href: null, key: JSON.stringify(finding.key) },
+        evidence: [{ label: `${target}/${path}:${String(line)}`, href: null, key: null }],
+        by: null, at: null, source: finding.producer,
+      });
+    }
   } catch (error) {
     notes.push({ message: `the evidence applicability check could not be read: ${(error as Error).message}`, textKey: 'consistencyUnread', textArgs: { error: (error as Error).message } });
   }

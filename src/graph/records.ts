@@ -363,11 +363,13 @@ async function currentEvidenceLinks(tx: SqlExecutor, after: EvidencePosition | u
 /** Evaluate current assertion support without rewriting its independent historical validity. */
 export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: GraphContract, query: import('./consistency.js').ConsistencyQuery & {
   readonly manifest?: Pick<KindsManifest, 'semanticBindings'>;
-  /** Bulk listing can advance over sound targets before reading their assertion history. */
-  readonly skipSoundTargets?: boolean;
+  /** Read all findings in one snapshot, advancing over sound targets before reading their assertion history. */
+  readonly allFindings?: boolean;
 } = {}): Promise<import('./consistency.js').ConsistencyPage<StaleEvidence>> {
   const limit = query.limit ?? 200;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) throw new Error(`${import.meta.path}:181: evidence page limit must be an integer from 1 to 1000`);
+  const allFindings = query.allFindings === true;
+  const pageLimit = allFindings ? Infinity : limit;
   return await withSpan('graph.vanishedCurrentEvidence', {}, async () => await owner.transaction('snapshot', async tx => {
     const { readPublishedManifest } = await import('./manifest-publication.js');
     const { evidenceSupportRoles } = await import('./evidence-support.js');
@@ -375,7 +377,7 @@ export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: Gr
     const now = new Date((await tx.query<{ now: string | Date }>('SELECT transaction_timestamp() AS now')).rows[0]!.now).toISOString();
     const selector = { validAt: now, recordedAt: now, contexts: [1] };
     const readSupport = async () => evidenceSupportRoles((query.manifest ?? await readPublishedManifest(tx))?.semanticBindings);
-    const support = query.skipSoundTargets === true ? await readSupport() : undefined;
+    const support = allFindings ? await readSupport() : undefined;
     const evidenceContract = withAssertionContract(contract);
     const soundTargets = new Map<string, boolean>();
     const declarations = {
@@ -383,13 +385,13 @@ export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: Gr
       edge: new Map(contract.edge.map(kind => [kind.name, new Set(['$exists', ...kind.fields.map(field => field.name)])])),
     };
     const candidates: { link: CurrentEvidenceLink; key: Record<string, unknown>; assertion: StoredAssertion }[] = [];
-    const batchSize = query.skipSoundTargets === true ? 5_000 : limit + 1;
+    const batchSize = allFindings ? 5_000 : limit + 1;
     let after = query.after ? await evidencePosition(tx, query.after) : undefined;
     // Ordinary cursor pages count all current attachments. The Problems listing only needs possible findings.
-    while (candidates.length <= limit) {
+    while (candidates.length <= pageLimit) {
       const links = await currentEvidenceLinks(tx, after, batchSize, now);
       const declared = links.filter(link => declarations[link.sort].get(link.kind)?.has(link.property));
-      if (query.skipSoundTargets === true) {
+      if (allFindings) {
         const unseen = [...new Map(declared.filter(link => !soundTargets.has(link.target)).map(link => [link.target, link.target_kind]))];
         // Current links already passed the time and operation check. Availability and applicability of an open
         // assertion depend only on its target. Historical proof and locator validation still run for reported rows.
@@ -425,14 +427,14 @@ export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: Gr
         const entry = active.get(link.assertion_uid);
         if (entry === undefined) continue;
         candidates.push({ link, ...entry });
-        if (candidates.length > limit) break;
+        if (candidates.length > pageLimit) break;
       }
       if (links.length < batchSize) break;
       after = links.at(-1);
     }
     if (candidates.length === 0) return { rows: [] };
-    const selectedSupport = query.skipSoundTargets === true ? support : await readSupport();
-    const page = candidates.slice(0, limit).map(candidate => ({
+    const selectedSupport = allFindings ? support : await readSupport();
+    const page = candidates.slice(0, pageLimit).map(candidate => ({
       ...candidate,
       ...JSON.parse(candidate.link.discriminator) as { locator: Record<string, unknown>; relation: string },
     }));
@@ -447,6 +449,6 @@ export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: Gr
         evidence: { target: { kind: link.target_kind, uid: link.target, key: link.target_key }, locator: candidate.locator, relation: candidate.relation },
         reason: applicability === 'stale' ? 'the immutable evidence no longer supports the current source' : state.issues.join('; ') || 'current evidence support is unavailable', applicability, state });
     }
-    return { rows, ...(candidates.length > limit ? { next: page.at(-1)!.link.cursor } : {}) };
+    return { rows, ...(candidates.length > pageLimit ? { next: page.at(-1)!.link.cursor } : {}) };
   }));
 }
