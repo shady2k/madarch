@@ -8,6 +8,9 @@ import { assertionValueTableName, generatedTableName, type GraphContract } from 
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { producerFacts } from '../src/graph/producer-facts.js';
 import { pluginGraphValue } from '../src/graph/plugin-turns.js';
+import { readKindsAssertions } from '../src/graph/records.js';
+import { answerPluginGraphQuery, pluginGraphAnswerer } from '../src/fill/plugin-turns.js';
+import type { KindsManifest } from '../src/product/manifest/kinds.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import type { SqlExecutor } from '../src/sql-driver.js';
 import { createTestDatabaseOwner } from './test-database.js';
@@ -26,13 +29,60 @@ const contract: GraphContract = {
   dictionary: [],
 };
 
-/** An owner that runs the same work and remembers every statement the work issued. */
-function counting(owner: DatabaseOwner): { owner: DatabaseOwner; statements: string[] } {
+/** An owner that runs the same work and remembers each SQL statement, its parameters and returned rows. */
+function counting(owner: DatabaseOwner) {
   const statements: string[] = [];
-  return { statements, owner: {
+  const rows: number[] = [];
+  const identities: { sql: string; parameters?: readonly unknown[] }[] = [];
+  return { statements, rows, identities, owner: {
     transaction: async <Result>(kind: 'write' | 'snapshot', work: (tx: SqlExecutor) => Promise<Result>): Promise<Result> =>
-      await owner.transaction(kind, async tx => await work({ query: async <Row extends object>(sql: string, parameters?: readonly unknown[]) => { statements.push(sql); return await tx.query<Row>(sql, parameters); } })),
+      await owner.transaction(kind, tx => work({ query: async <Row extends object>(sql: string, parameters?: readonly unknown[]) => {
+        statements.push(sql);
+        if (sql.startsWith('SELECT 0::integer AS request_index') && sql.includes(' FROM node n')) {
+          identities.push({ sql, ...(parameters === undefined ? {} : { parameters }) });
+        }
+        const result = await tx.query<Row>(sql, parameters);
+        rows.push(result.rows.length);
+        return result;
+      } })),
   } as unknown as DatabaseOwner };
+}
+
+type PlanNode = {
+  readonly 'Relation Name'?: string;
+  readonly 'Index Name'?: string;
+  readonly 'Index Cond'?: string;
+  readonly 'Actual Loops': number;
+  readonly 'Actual Rows': number;
+  readonly 'Rows Removed by Filter'?: number;
+  readonly 'Rows Removed by Index Recheck'?: number;
+  readonly Plans?: readonly PlanNode[];
+};
+
+function planNodes(node: PlanNode): PlanNode[] {
+  return [node, ...(node.Plans ?? []).flatMap(planNodes)];
+}
+
+function examined(node: PlanNode): number {
+  return node['Actual Loops'] * (node['Actual Rows'] + (node['Rows Removed by Filter'] ?? 0) + (node['Rows Removed by Index Recheck'] ?? 0));
+}
+
+/** Add unrelated identities of the queried kind through the graph writer. */
+async function addBackground(owner: DatabaseOwner, from: number, to: number): Promise<void> {
+  for (let start = from; start <= to; start += 512) {
+    const length = Math.min(512, to - start + 1);
+    await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, contract);
+      await publishGraphDrafts(tx, contract, {
+        vertices: Array.from({ length }, (_, offset) => ({
+          kind: 'alpha', key: { name: `background-${start + offset}` },
+          validFrom: '2020-01-01', producer: 'fixture', producerVersion: '1',
+        })),
+        removals: [],
+      });
+    });
+  }
+  await owner.exec('ANALYZE node');
 }
 
 const seed = async (owner: DatabaseOwner, perKind: number): Promise<void> => await owner.transaction('write', async tx => {
@@ -95,3 +145,55 @@ test('a catalogue value lookup costs the same with two candidates of one key and
     expect(many).toHaveLength(two.length);
   } finally { await owner.close(); }
 }, 60_000);
+
+
+test('a replayed value batch reads only requested keys and preserves per-item results', async () => {
+  const owner = await createTestDatabaseOwner({ graphContract: contract, authenticated: false });
+  try {
+    await seed(owner, 4);
+    const read = async (keys: readonly string[]) => {
+      const { owner: counted, statements, rows, identities } = counting(owner);
+      const answerer = pluginGraphAnswerer({ owner: counted, contract, manifest: {} as KindsManifest });
+      const args = keys.map(name => ({ kind: 'alpha', key: { name }, field: 'note' }));
+      const [answer] = await answerPluginGraphQuery(answerer, JSON.stringify({ read: 'plugin', method: 'values', args: [args] }));
+      expect(answer).toEqual(keys.map(name => ({ ok: true, value: name === 'missing' ? null : `alpha ${name.slice('alpha-'.length)}` })));
+      expect(identities).toHaveLength(1);
+      return { statements: statements.length, rows: rows.reduce((total, count) => total + count, 0), identity: identities[0]! };
+    };
+    const keys = ['alpha-0', 'alpha-1', 'alpha-1', 'missing', 'alpha-2'];
+    await addBackground(owner, 1, 1_024);
+    const small = await read(keys);
+    expect(small.statements).toBe((await read(['alpha-0'])).statements);
+    async function explain({ sql, parameters }: typeof small.identity) {
+      const { rows } = await owner.transaction('snapshot', tx =>
+        tx.query<{ 'QUERY PLAN': { Plan: PlanNode }[] }>(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${sql}`, parameters));
+      const plan = planNodes(rows[0]!['QUERY PLAN'][0]!.Plan);
+      const indexes = plan.filter(node => node['Index Name'] === 'node_entity_key_hash');
+      expect(indexes.some(node => node['Index Cond']?.includes('entity_id') && node['Index Cond']?.includes('jsonb_hash_extended'))).toBe(true);
+      const heap = plan.filter(node => node['Relation Name'] === 'node').reduce((count, node) => count + examined(node), 0);
+      // A bitmap path visits index candidates and then the heap. Count the larger side so neither can hide a scan.
+      const bitmap = indexes.filter(node => node['Relation Name'] === undefined).reduce((count, node) => count + examined(node), 0);
+      const candidates = Math.max(heap, bitmap);
+      console.info('Exact-key identity access', { candidates, conditions: indexes.map(node => node['Index Cond']) });
+      return candidates;
+    }
+    const smallWork = await explain(small.identity);
+    await addBackground(owner, 1_025, 6_144);
+    const large = await read(keys);
+    expect(large).toEqual(small);
+    expect(large.rows).toBeLessThan(20);
+    expect(smallWork).toBe(3);
+    expect(await explain(large.identity)).toBe(smallWork);
+  } finally { await owner.close(); }
+}, 60_000);
+
+test('full and partial keys admit each matching identity once', async () => {
+  const owner = await createTestDatabaseOwner({ graphContract: contract, authenticated: false });
+  try {
+    await seed(owner, 2);
+    const [rows] = await owner.transaction('snapshot', tx => readKindsAssertions(tx, [{
+      sort: 'vertex', kind: 'alpha', fields: [], subjectKeys: [{ name: 'alpha-0' }, {}, { name: 'alpha-0' }],
+    }], { contract }));
+    expect(rows!.map(row => row.key['name']).sort()).toEqual(['alpha-0', 'alpha-1']);
+  } finally { await owner.close(); }
+});

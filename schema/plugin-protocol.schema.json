@@ -1043,6 +1043,14 @@
               "type": "string",
               "minLength": 1,
               "description": "The repository path pattern the file vertices match (`**/glossary*.md`: `*` within a folder, `**` across folders)."
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "Only these exact paths, across the pinned repositories."
             }
           },
           "additionalProperties": false,

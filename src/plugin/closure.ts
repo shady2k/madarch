@@ -34,6 +34,21 @@ import { CAPABILITY_NAMES, capabilityProblem, declarationOf } from './capabiliti
 /** The plugin's own description, kept in the closure under this name. */
 export const PLUGIN_MANIFEST_FILE = 'plugin.json';
 
+const outputOptions = {
+  reads: Type.Optional(Type.Array(Type.Union([
+    Type.String({ minLength: 1 }),
+    Type.Object({ kind: Type.String({ minLength: 1 }), version: Type.Literal('earlier'), producer: Type.String({ minLength: 1 }) }, { additionalProperties: false }),
+    Type.Object({ kind: Type.String({ minLength: 1 }), optional: Type.Literal(true) }, { additionalProperties: false }),
+  ]))),
+  support: Type.Optional(Type.Object({
+    vertices: Type.Array(Type.String({ minLength: 1 }), { uniqueItems: true }),
+    edges: Type.Array(Type.String({ minLength: 1 }), { uniqueItems: true }),
+  }, { additionalProperties: false })),
+  refines: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
+  coverage: Type.Optional(Type.Literal('gaps')),
+  partition: Type.Optional(Type.Literal('key')),
+};
+
 /**
  * `plugin.json`: who the plugin is, what its entry is, and the runtime it is
  * written for. The runtime is the interpreter's pin: a plugin built for one
@@ -53,21 +68,26 @@ export const PluginManifest = Type.Object(
       { additionalProperties: false },
     ),
     readOnly: Type.Optional(Type.Boolean({ description: 'A read-only plugin may report problems but cannot write graph facts (0039 item 19).' })),
-    produces: Type.Array(Type.Object({
-      kind: Type.String({ minLength: 1 }),
-      fields: Type.Union([Type.Literal('*'), Type.Array(Type.String({ minLength: 1 }), { minItems: 1 })]),
-      reads: Type.Optional(Type.Array(Type.Union([
-        Type.String({ minLength: 1 }),
-        Type.Object({ kind: Type.String({ minLength: 1 }), version: Type.Literal('earlier'), producer: Type.String({ minLength: 1 }) }, { additionalProperties: false }),
-      ]))),
-      support: Type.Optional(Type.Object({
-        vertices: Type.Array(Type.String({ minLength: 1 }), { uniqueItems: true }),
-        edges: Type.Array(Type.String({ minLength: 1 }), { uniqueItems: true }),
-      }, { additionalProperties: false })),
-      refines: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
-      coverage: Type.Optional(Type.Literal('gaps')),
-      partition: Type.Optional(Type.Literal('key')),
-    }, { additionalProperties: false }), { minItems: 1 }),
+    produces: Type.Array(Type.Union([
+      Type.Object({
+        ...outputOptions,
+        kind: Type.String({ minLength: 1 }),
+        fields: Type.Union([Type.Literal('*'), Type.Array(Type.String({ minLength: 1 }), { minItems: 1 })]),
+        edgeOnly: Type.Optional(Type.Never()),
+      }, { additionalProperties: false }),
+      Type.Object({
+        ...outputOptions,
+        kind: Type.Literal('code.file'),
+        fields: Type.Array(Type.String(), { maxItems: 0 }),
+        edgeOnly: Type.Object({
+          withKind: Type.String({ minLength: 1 }),
+          pairs: Type.Array(Type.Object({
+            kind: Type.String({ minLength: 1 }), from: Type.String({ minLength: 1 }), to: Type.String({ minLength: 1 }),
+            partitionBy: Type.Union([Type.Literal('from'), Type.Literal('to')]),
+          }, { additionalProperties: false }), { minItems: 1, uniqueItems: true }),
+        }, { additionalProperties: false }),
+      }, { additionalProperties: false }),
+    ]), { minItems: 1 }),
     tools: Type.Optional(Type.Array(Type.Union([
       Type.Object({
         name: Type.String({ pattern: '^[a-z][a-z0-9-]*$' }),

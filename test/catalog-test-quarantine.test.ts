@@ -1,6 +1,9 @@
 import { starterManifestText } from './catalog-folder-fixture.js';
 /** The quarantine catalogue contract survives starter-manifest generation. */
 import { describe, expect, test } from 'bun:test';
+import quarantine from '../plugins/test-quarantine/plugin.json';
+import { parsePluginManifest } from '../src/plugin/closure.js';
+import { planFillDeclarations } from '../src/plugin/fill-declarations.js';
 import { parse as parseYaml } from 'yaml';
 import { CATALOG_GROUPS, CATALOG_KINDS } from '../src/knowledge/catalog-starter.js';
 import { readFileSync } from 'node:fs';
@@ -27,7 +30,7 @@ describe('test quarantine in the starter catalogue', () => {
     const kind = manifest.kinds['code.test-quarantine'];
     expect(kind.key).toEqual(['path', 'name']);
     expect(kind['key-edges']).toEqual([{ role: 'code.test-quarantine-repository', edge: 'code.test-quarantine-repository', side: 'from' }]);
-    expect(kind['derives-from']).toEqual(['code.file', 'code.test-case']);
+    expect(kind['derives-from']).toEqual(['code.file']);
     expect(kind.fields).toEqual([
       { name: 'path', type: 'path', binding: 'test-quarantine@1.path' },
       { name: 'name', type: 'text', binding: 'test-quarantine@1.name' },
@@ -39,4 +42,28 @@ describe('test quarantine in the starter catalogue', () => {
     expect(kind['relation-constraints']).toEqual({ out: ['quarantines', 'fixedBy'], in: [] });
     for (const relation of row.out) expect(CATALOG_RELATIONS).toHaveProperty(relation);
   });
+});
+
+test('the quarantine turn waits for Git commit output and requires exactly one introducing commit', () => {
+  const kinds = [
+    { name: 'code.file', fields: ['path'] },
+    { name: 'code.commit', fields: ['hash'] },
+    { name: 'code.test-case', fields: ['name'] },
+    { name: 'task', fields: ['key'] },
+    { name: 'test-result', fields: ['at'] },
+    { name: 'code.test-quarantine', fields: ['quarantine_reason'] },
+  ].map(kind => ({ ...kind, file: '/fixture/catalog.yaml', line: 1, producerRequired: false }));
+  const git = parsePluginManifest(JSON.stringify({
+    ...quarantine, name: 'git', produces: [{ kind: 'code.commit', fields: '*' }],
+  }), '/fixture/git/plugin.json');
+  const plan = planFillDeclarations({
+    kinds, selectedKinds: ['code.test-quarantine'],
+    plugins: [{ manifest: git, file: '/fixture/git/plugin.json' }, {
+      manifest: parsePluginManifest(JSON.stringify(quarantine), '/fixture/test-quarantine/plugin.json'),
+      file: '/fixture/test-quarantine/plugin.json',
+    }],
+  });
+  expect(plan.selectedKinds).toEqual(['code.commit', 'code.file', 'code.test-quarantine']);
+  expect(plan.unitPredecessors('test-quarantine', 'code.test-quarantine')).toEqual([{ plugin: 'git', kind: 'code.commit' }]);
+  expect(manifest.edges.find((edge: { name: string }) => edge.name === 'code.test-quarantine-since')?.cardinality.from).toEqual({ min: 1, max: 1 });
 });

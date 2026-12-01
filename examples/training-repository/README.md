@@ -33,6 +33,17 @@ Madarch checkout. Two runs give identical commit ids.
   snapshot, a file that differs from the final one, a text that must or must not occur).
 - `SPEC.md` is the agreed specification.
 
+## Filling the Madarch source checkout
+
+The generator combines different source versions in its templates. Each generated
+revision is a source input for the imports plugin. When linking the Madarch
+checkout itself to a stand, add `examples/training-repository/template/**` to
+the `exclude` list in the stand product's
+`madarch/kinds/code/structure/code.file.yaml` and commit that setting before the
+first fill. The stand can use `madarch init /path/to/madarch --template
+extracted-glossary` to generate the glossary declarations and the release's
+matching plugin lock together.
+
 ## Counting rules and planted numbers
 
 Written in the key (`plantedCounts`, `countingRules`) and recomputed by the test from

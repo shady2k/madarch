@@ -26,11 +26,11 @@ import { semanticBinding } from '../knowledge/semantic-bindings.js';
 import { fileTextKind, homeKind, kindsInDependencyOrder, matchesAny, type KindDecl, type KindsManifest, type PluginDecl } from '../product/manifest/kinds.js';
 import { productEntityOf } from '../product/manifest.js';
 import type { GraphContract } from '../graph/contract.js';
-import { graphFiles, producerEntities, successfulPluginSnapshot, pluginSnapshotVertices, pluginGraphValue, pluginPartitionOutcome, sdkReference } from '../graph/plugin-turns.js';
+import { graphFiles, producerEdgeKeys, producerEntities, successfulPluginSnapshot, pluginSnapshotVertices, pluginGraphValue, pluginGraphValues, type GraphValueAnswer, pluginPartitionOutcome, sdkReference } from '../graph/plugin-turns.js';
 import { removedEdgeEnds, unevidencedAssertions, type EvidenceDeclaration } from '../graph/index.js';
 import { generatedTableName, graphContractVersion } from '../graph/contract.js';
 import { admitRetirements, applyPluginFacts, blockedRetirementsByGroup, recordedOperationDrafts, wireEvidence, type RecordedOperationSource } from '../graph/graph-writes.js';
-import { producerFacts, reconciliationEndpoint } from '../graph/producer-facts.js';
+import { matchingEdgePair, producerFacts, reconciliationEndpoint, type OwnedEdgePair } from '../graph/producer-facts.js';
 import { pluginManifestLine, pluginRightsOf } from '../plugin/closure.js';
 import { lockedClosureOf } from '../plugin/dependency-store.js';
 import { prepareRepositoryInputs } from '../plugin/repository-input.js';
@@ -39,7 +39,7 @@ import { noteSideBytes } from '../obs/retention.js';
 import { pluginLogFolder, recordFileName } from './run-records.js';
 import { planManifestFill } from '../plugin/fill-declarations.js';
 import { pluginInvocationAccess } from '../plugin/fill-access.js';
-import type { GraphAnswerer, RequestLog } from '../plugin/host.js';
+import type { GraphAnswerer, PluginValueRead, RequestLog } from '../plugin/host.js';
 import { validateUnitResult, canonicalKey, canonicalEntity } from '../plugin/results.js';
 import { canonicalJson, canonicalJsonDigest } from '../model/canonical.js';
 import type { PluginLockEntry } from '../plugin/lock.js';
@@ -163,6 +163,14 @@ function declaredSupport(wiring: PluginTurnWiring, unit: PluginTurnUnit) {
   return { vertices, edges, ownKindSupport };
 }
 
+function edgeOnlyOutput(unit: PluginTurnUnit) {
+  return unit.plugin.declaration?.produces.find(output => output.kind === unit.kind.name)?.edgeOnly;
+}
+
+function installedEdgePairs(wiring: PluginTurnWiring, unit: PluginTurnUnit): readonly OwnedEdgePair[] {
+  return (edgeOnlyOutput(unit)?.pairs ?? []).filter(pair => wiring.contract.edge.some(edge => edge.name === pair.kind));
+}
+
 /** A kind of a reserved capability is the engine's own metadata: a plugin never holds it as a grant, whatever it declares. */
 function reservedKind(contract: GraphContract, kind: string): boolean {
   const declared = contract.vertex.find(held => held.name === kind) ?? contract.edge.find(held => held.name === kind);
@@ -180,13 +188,15 @@ export function pluginTurnAuthority(wiring: PluginTurnWiring, id: string): { sou
   const plan = planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, wiring.agent !== undefined, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
   const fields = plan.outputs.get(unit.plugin.id)?.get(unit.kind.name) ?? [];
   const support = declaredSupport(wiring, unit);
+  const edgeOnly = edgeOnlyOutput(unit) !== undefined;
+  const pairs = installedEdgePairs(wiring, unit);
   return {
     sourceName: unit.plugin.id, version: unit.lock.version,
     permissions: [
-      ...['system.kind-applicability','system.applicability-product','system.applicability-kind'].map(kind => ({kind,properties:['*'],assert:true,retractOwn:true})),
+      ...(edgeOnly ? [] : ['system.kind-applicability','system.applicability-product','system.applicability-kind']).map(kind => ({kind,properties:['*'],assert:true,retractOwn:true})),
       ...[...support.vertices].map(([kind, fields]) => ({ kind, properties: ['$exists', ...fields], assert: true, retractOwn: false })),
-      { kind: unit.kind.name, properties: ['$exists', ...fields, ...(unit.kind.key ?? [])], assert: true, retractOwn: true },
-      ...(unit.plugin.contract?.edges ?? []).map(edge => ({ kind: edge.kind, properties: ['$exists', ...edge.fields.map(field => field.name)], assert: true, retractOwn: true })),
+      ...(edgeOnly ? [] : [{ kind: unit.kind.name, properties: ['$exists', ...fields, ...(unit.kind.key ?? [])], assert: true, retractOwn: true }]),
+      ...(unit.plugin.contract?.edges ?? []).filter(edge => !edgeOnly || pairs.some(pair => pair.kind === edge.kind)).map(edge => ({ kind: edge.kind, properties: ['$exists', ...edge.fields.map(field => field.name)], assert: true, retractOwn: true })),
     ].filter(permission => !reservedKind(wiring.contract, permission.kind)),
   };
 }
@@ -221,7 +231,7 @@ function fills(plugin: PluginDecl, kind: KindDecl): boolean {
 /** The declaration-owned producer plugins of one kind, using the same matcher as turn planning. */
 export function pluginsFillingKind(manifest: KindsManifest, kindName: string): string[] {
   const kind = manifest.kinds.get(kindName);
-  return kind === undefined ? [] : [...(manifest.plugins?.values() ?? [])].filter((plugin) => fills(plugin, kind)).map((plugin) => plugin.id).sort(byCodePoint);
+  return kind === undefined ? [] : [...(manifest.plugins?.values() ?? [])].filter(plugin => plugin.declaration?.produces.some(output => (output.kind === '*' || output.kind === kindName) && output.edgeOnly === undefined)).map((plugin) => plugin.id).sort(byCodePoint);
 }
 
 /** The plugin's kinds in the manifest, the earliest in the dependency order first. */
@@ -278,7 +288,11 @@ export async function planPluginTurns(wiring: PluginTurnWiring): Promise<PluginT
       throw new Error(`${file}:1: selected producer ${name} has no enabled lock; enable its producer`);
     }
     const selected = outputKindsOf(wiring.manifest, plugin).filter((kind) => plan.outputs.get(name)?.has(kind.name) === true);
-    for (const kind of selected.filter(kind => plugin.contract?.agent === undefined || !applicability.some(mark => mark.kind === kind.name && mark.state === 'inapplicable'))) units.push({ id: pluginTurnUnitId(name, kind.name, selectedVertex(wiring, kind.name)), plugin, kind, lock, patterns: [...new Set(kind.terms ?? [])] });
+    for (const kind of selected.filter(kind => plugin.contract?.agent === undefined || !applicability.some(mark => mark.kind === kind.name && mark.state === 'inapplicable'))) {
+      const companion = plugin.declaration?.produces.find(output => output.kind === kind.name)?.edgeOnly?.withKind;
+      const selection = selectedVertex(wiring, companion ?? kind.name);
+      units.push({ id: pluginTurnUnitId(name, kind.name, selection), plugin, kind, lock, patterns: [...new Set(kind.terms ?? [])] });
+    }
   }
   return units;
 }
@@ -348,7 +362,7 @@ async function producerOwnFacts(wiring: Pick<PluginTurnWiring, 'owner' | 'manife
   const keyEdges = new Set(wiring.contract.vertex.flatMap((vertex) => (vertex.keyEdges ?? []).map((role) => role.edge)));
   const edges = [...new Set((scope?.ownedEdges ?? []).map(edge => edge.kind))].filter(kind => !keyEdges.has(kind));
   if (wiring.sourceUid === undefined) throw new Error(`${import.meta.path}:1: authenticated producer source is unavailable`);
-  return await producerFacts(wiring.owner, wiring.contract, wiring.sourceUid, [kindName], edges, scope);
+  return await producerFacts(wiring.owner, wiring.contract, wiring.sourceUid, scope?.edgeOnly === true ? [] : [kindName], edges, scope);
 }
 
 /**
@@ -374,46 +388,114 @@ export function recordedRepositoryOf(manifest: KindsManifest, keyEdges: Readonly
  * files producer stored it. The plugin never sees a folder (decision 0035, item 9). The host records each request it
  * answers — and each it refuses — in the unit's `RequestLog`, so the answerer states no sizes of its own.
  */
-export function pluginGraphAnswerer(wiring: Pick<PluginTurnWiring, 'owner' | 'manifest' | 'contract' | 'sourceUid' | 'pinnedRepositories'>): GraphAnswerer {
-  const snapshots = new Map<string, Promise<Map<string, { readonly key: import('../plugin/protocol.js').PluginKeyValues; readonly keyEdges?: Readonly<Record<string, import('../plugin/protocol.js').PluginEntityRef>>; readonly values: Readonly<Record<string, unknown>> }>>>();
-  const vertices = (snapshot: import('../graph/plugin-turns.js').PluginSnapshot, kind: string) => {
-    const identity = canonicalJsonDigest({ snapshot, kind });
-    let held = snapshots.get(identity);
-    if (held === undefined) {
-      held = pluginSnapshotVertices(wiring.owner, snapshot, kind).then((rows) => new Map(rows.map((row) => {
-        const reference = sdkReference({ kind, key: row.key, ...(row.keyEdges === undefined ? {} : { keyEdges: row.keyEdges }) });
-        return [canonicalEntity(reference), { ...row, ...reference }];
-      })));
-      snapshots.set(identity, held);
+type SnapshotVertex = import('../plugin/protocol.js').PluginEntityRef & { readonly values: Readonly<Record<string, unknown>> };
+type FileEntry = { readonly path: string; readonly repository?: string | undefined; readonly keyEdges: NonNullable<SnapshotVertex['keyEdges']> };
+
+export function createPluginGraphCache() {
+  return {
+    vertices: new Map<string, Promise<Map<string, SnapshotVertex>>>(),
+    files: new Map<string, Promise<{ readonly all: readonly FileEntry[]; readonly byPath: ReadonlyMap<string, readonly FileEntry[]>; readonly patterns: Map<string, readonly FileEntry[]> }>>(),
+  };
+}
+
+function memoize<Answer>(cache: Map<string, Promise<Answer>>, key: string, read: () => Promise<Answer>): Promise<Answer> {
+  let held = cache.get(key);
+  if (held === undefined) {
+    held = read().catch(error => { cache.delete(key); throw error; });
+    cache.set(key, held);
+  }
+  return held;
+}
+
+export function pluginGraphAnswerer(wiring: Pick<PluginTurnWiring, 'owner' | 'manifest' | 'contract' | 'sourceUid' | 'pinnedRepositories'>, cache = createPluginGraphCache()): GraphAnswerer {
+  const pinned = wiring.pinnedRepositories === undefined ? undefined : new Set(wiring.pinnedRepositories);
+  const vertices = (snapshot: import('../graph/plugin-turns.js').PluginSnapshot, kind: string, keysOnly = false) => {
+    const identity = canonicalJsonDigest({ snapshot, kind, keysOnly });
+    return memoize(cache.vertices, identity, async () => new Map((await pluginSnapshotVertices(wiring.owner, snapshot, kind, keysOnly)).map((row) => {
+      const reference = sdkReference({ kind, key: row.key, ...(row.keyEdges === undefined ? {} : { keyEdges: row.keyEdges }) });
+      return [canonicalEntity(reference), { ...row, ...reference }];
+    })));
+  };
+  const value: GraphAnswerer['value'] = async (kind, key, field, keyEdges, snapshot) => {
+    if (snapshot !== undefined) {
+      const declaration = wiring.contract.vertex.find(vertex => vertex.name === kind);
+      const keysOnly = declaration?.evidence?.immutable === true && declaration.key.includes(field);
+      const vertex = (await vertices(snapshot, kind, keysOnly)).get(canonicalEntity({ kind, key, ...(keyEdges == null ? {} : { keyEdges }) }));
+      return vertex === undefined ? null : vertex.key[field] ?? vertex.values[field] ?? null;
     }
-    return held;
+    return await pluginGraphValue(wiring.owner, wiring.contract, kind, key, field, keyEdges);
   };
   return {
     ownFacts: async (query) => producerOwnFacts(wiring, query),
-    files: async (pattern, snapshot) => {
-      const pinned = wiring.pinnedRepositories === undefined ? undefined : new Set(wiring.pinnedRepositories);
-      const files = snapshot === undefined
-        ? await graphFiles(wiring.owner, wiring.contract, pinned === undefined ? {} : { repositories: [...pinned] })
-        : [...(await vertices(snapshot, 'code.file')).values()].map(({ key, keyEdges }) => {
-          if (typeof key.path !== 'string') throw new Error('immutable code.file snapshot has an invalid declared key');
-          return { path: key.path, keyEdges: keyEdges ?? {} };
-        }).filter((file) => {
-          if (pinned === undefined) return true;
-          // The pin's membership rule, on the row's own recorded identity: a repository this run does not pin is no
-          // input even where an earlier version recorded it.
-          const repository = recordedRepositoryOf(wiring.manifest, file.keyEdges);
-          return repository !== undefined && pinned.has(repository);
+    files: async (pattern, snapshot, paths) => {
+      const matches = (file: FileEntry): boolean => matchesAny([pattern], file.path);
+      const compare = (left: FileEntry, right: FileEntry): number => byCodePoint(left.repository ?? '', right.repository ?? '') || byCodePoint(left.path, right.path);
+      let files: readonly FileEntry[];
+      if (snapshot === undefined) {
+        const wanted = paths === undefined ? undefined : new Set(paths);
+        files = (await graphFiles(wiring.owner, wiring.contract, pinned === undefined ? {} : { repositories: [...pinned] }))
+          .filter(file => (wanted === undefined || wanted.has(file.path)) && matches(file));
+      } else {
+        const identity = canonicalJsonDigest({ snapshot, ...(wiring.pinnedRepositories === undefined ? {} : { repositories: wiring.pinnedRepositories }) });
+        const index = await memoize(cache.files, identity, async () => {
+          const all: FileEntry[] = [];
+          const byPath = new Map<string, FileEntry[]>();
+          for (const { key, keyEdges = {} } of (await vertices(snapshot, 'code.file')).values()) {
+            if (typeof key.path !== 'string') throw new Error('immutable code.file snapshot has an invalid declared key');
+            const repository = recordedRepositoryOf(wiring.manifest, keyEdges);
+            if (pinned !== undefined && (repository === undefined || !pinned.has(repository))) continue;
+            const entry = { path: key.path, repository, keyEdges };
+            all.push(entry);
+            const held = byPath.get(entry.path);
+            if (held === undefined) byPath.set(entry.path, [entry]);
+            else held.push(entry);
+          }
+          return { all: all.sort(compare), byPath, patterns: new Map<string, readonly FileEntry[]>() };
         });
-      return files.filter((file) => matchesAny([pattern], file.path))
-        .map((file) => sdkReference({ kind: 'code.file', key: { path: file.path }, keyEdges: file.keyEdges }));
-    },
-    value: async (kind, key, field, keyEdges, snapshot) => {
-      const ref = { kind, key };
-      if (snapshot !== undefined) {
-        const vertex = (await vertices(snapshot, kind)).get(canonicalEntity({ kind, key, ...(keyEdges === undefined ? {} : { keyEdges }) }));
-        return vertex === undefined ? null : vertex.key[field] ?? vertex.values[field] ?? null;
+        if (paths !== undefined) {
+          files = [...new Set(paths)].flatMap(path => index.byPath.get(path) ?? []).filter(matches).sort(compare);
+        } else {
+          let held = index.patterns.get(pattern);
+          if (held === undefined) {
+            held = index.all.filter(matches);
+            index.patterns.set(pattern, held);
+          }
+          files = held;
+        }
       }
-      return await pluginGraphValue(wiring.owner, wiring.contract, ref.kind, ref.key, field, keyEdges);
+      return files.map(file => sdkReference({ kind: 'code.file', key: { path: file.path }, keyEdges: file.keyEdges }));
+    },
+    value,
+    values: async reads => {
+      const groups = new Map<string, { indices: number[]; lookups: PluginValueRead[] }>();
+      const answers: GraphValueAnswer[] = [];
+      const capture = async (work: () => Promise<void>, indices: readonly number[]): Promise<void> => {
+        try { await work(); }
+        catch (error) {
+          for (const index of indices) answers[index] = { ok: false, message: error instanceof Error ? error.message : String(error) };
+        }
+      };
+      const tasks: Promise<void>[] = [];
+      for (const [index, lookup] of reads.entries()) {
+        if (lookup.snapshot !== undefined) {
+          tasks.push(capture(async () => { answers[index] = { ok: true, value: await value(lookup.kind, lookup.key, lookup.field, lookup.keyEdges, lookup.snapshot) }; }, [index]));
+          continue;
+        }
+        const key = JSON.stringify([lookup.kind, lookup.field]);
+        const group = groups.get(key) ?? { indices: [], lookups: [] };
+        group.indices.push(index);
+        group.lookups.push(lookup);
+        groups.set(key, group);
+      }
+      for (const { indices, lookups } of groups.values()) {
+        tasks.push(capture(async () => {
+          const { kind, field } = lookups[0]!;
+          const batch = await pluginGraphValues(wiring.owner, wiring.contract, kind, field, lookups);
+          for (const [offset, index] of indices.entries()) answers[index] = batch[offset]!;
+        }, indices));
+      }
+      await Promise.all(tasks);
+      return answers;
     },
     // The writer's consistency records (madarch-stm0.7.1, pieces 2 and 4), one bounded page at a time: the plugin asks
     // by name, and the store is read here, in the fill's own layer, never by the plugin.
@@ -430,11 +512,25 @@ export function pluginGraphAnswerer(wiring: Pick<PluginTurnWiring, 'owner' | 'ma
 
 /** Replay the same plugin read during execution, publication, and cache validation. */
 export async function answerPluginGraphQuery(answerer: GraphAnswerer, text: string): Promise<readonly unknown[]> {
-  const request = JSON.parse(text) as { read: string; method: keyof GraphAnswerer; args: unknown[] };
+  const request = JSON.parse(text) as { read: string; method: keyof GraphAnswerer | 'values'; args: unknown[] };
   if (request.read !== 'plugin') throw new Error(`${import.meta.path}:1: expected a plugin graph read`);
   switch (request.method) {
-    case 'files': return [await answerer.files(...request.args as Parameters<GraphAnswerer['files']>)];
+    case 'files': {
+      const [pattern, snapshot, paths] = request.args as Parameters<GraphAnswerer['files']>;
+      return [await answerer.files(pattern, snapshot ?? undefined, paths)];
+    }
     case 'value': return [await answerer.value(...request.args as Parameters<GraphAnswerer['value']>)];
+    case 'values': {
+      const reads = request.args[0] as readonly PluginValueRead[];
+      if (answerer.values !== undefined) return [await answerer.values(reads)];
+      return [await Promise.all(reads.map(async ({ kind, key, field, keyEdges, snapshot }): Promise<GraphValueAnswer> => {
+        try {
+          return { ok: true, value: await answerer.value(kind, key, field, keyEdges, snapshot) };
+        } catch (error) {
+          return { ok: false, message: error instanceof Error ? error.message : String(error) };
+        }
+      }))];
+    }
     case 'removedEnds': return [await answerer.removedEnds!(...request.args as Parameters<NonNullable<GraphAnswerer['removedEnds']>>)];
     case 'unevidenced': return [await answerer.unevidenced!(...request.args as Parameters<NonNullable<GraphAnswerer['unevidenced']>>)];
     default: throw new Error(`${import.meta.path}:1: unknown plugin graph read`);
@@ -442,14 +538,44 @@ export async function answerPluginGraphQuery(answerer: GraphAnswerer, text: stri
 }
 
 export function trackedPluginAnswerer(graph: { query(text: string): Promise<readonly unknown[]> }): GraphAnswerer {
-  const read = async <T>(method: keyof GraphAnswerer, args: readonly unknown[]): Promise<T> => {
+  const read = async <T>(method: keyof GraphAnswerer | 'values', args: readonly unknown[]): Promise<T> => {
     const supplied = [...args];
     while (supplied.length > 0 && supplied[supplied.length - 1] === undefined) supplied.pop();
     return (await withSpan('graph.plugin-turns.trackedPluginAnswerer', {}, async () => await graph.query(JSON.stringify({ read: 'plugin', method, args: supplied }))))[0] as T;
   };
+  // The host grants each read before it reaches this answerer. Record and replay concurrent lookups together without
+  // changing the plugin protocol, the requested snapshots, or the answer to any one lookup.
+  const pending: {
+    readonly lookup: PluginValueRead;
+    readonly resolve: (answer: unknown) => void;
+    readonly reject: (error: unknown) => void;
+  }[] = [];
+  const flush = (): void => {
+    const batch = pending.splice(0, 128);
+    if (pending.length > 0) setImmediate(flush);
+    if (batch.length === 1) {
+      const { lookup: { kind, key, field, keyEdges, snapshot }, resolve, reject } = batch[0]!;
+      void read('value', [kind, key, field, keyEdges, snapshot]).then(resolve, reject);
+      return;
+    }
+    void read<readonly GraphValueAnswer[]>('values', [batch.map(entry => entry.lookup)]).then(answers => {
+      if (!Array.isArray(answers) || answers.length !== batch.length) {
+        for (const entry of batch) entry.reject(new Error('the graph returned the wrong number of plugin values'));
+        return;
+      }
+      for (const [index, entry] of batch.entries()) {
+        const answer = answers[index]!;
+        if (answer.ok) entry.resolve(answer.value);
+        else entry.reject(new Error(answer.message));
+      }
+    }, error => { for (const entry of batch) entry.reject(error); });
+  };
   return {
     files: (...args) => read('files', args),
-    value: (...args) => read('value', args),
+    value: (kind, key, field, keyEdges, snapshot) => new Promise((resolve, reject) => {
+      if (pending.length === 0) setImmediate(flush);
+      pending.push({ lookup: { kind, key, field, keyEdges, snapshot }, resolve, reject });
+    }),
     removedEnds: (...args) => read('removedEnds', args),
     unevidenced: (...args) => read('unevidenced', args),
   };
@@ -529,7 +655,39 @@ function agentTaskOf(kind: KindDecl, outputs: PluginContractDeclaration): Record
   };
 }
 
-export async function runPluginTurn(wiring: PluginTurnWiring, id: string, completeOutcome: (outcome: import('./producer-outcomes.js').ProducerOutcomeDraft) => void, progress?: (note: string, fraction?: number) => void, signal?: AbortSignal, graph?: GraphAnswerer, runId?: string, partition?: { readonly keys?: readonly import('../plugin/protocol.js').PluginKeyValues[]; readonly plan?: (partitions: readonly { readonly keys: readonly import('../plugin/protocol.js').PluginKeyValues[] }[]) => void }): Promise<void> {
+const runSnapshots = new WeakMap<PluginTurnWiring['snapshots'], {
+  readonly runId: string;
+  readonly captures: Map<string, ReturnType<typeof successfulPluginSnapshot>>;
+}>();
+
+function captureRunSnapshot(wiring: PluginTurnWiring, runId: string, scope: string): ReturnType<typeof successfulPluginSnapshot> {
+  let run = runSnapshots.get(wiring.snapshots);
+  if (run?.runId !== runId) {
+    run = { runId, captures: new Map() };
+    runSnapshots.set(wiring.snapshots, run);
+  }
+  return memoize(run.captures, scope, () => successfulPluginSnapshot(wiring.owner, runId, scope));
+}
+
+type PinnedFileIndex = ReadonlyMap<string, ReadonlyMap<string, string>>;
+const pinnedTrees = new WeakMap<PluginTurnWiring['snapshots'], { readonly signature: string; readonly files: Promise<PinnedFileIndex> }>();
+
+function pinnedTreeFiles(source: PluginTurnWiring['snapshots'], pins: Awaited<ReturnType<PluginTurnWiring['snapshots']['pins']>>): Promise<PinnedFileIndex> {
+  const signature = canonicalJsonDigest(pins.map(({ id, commit, root }) => ({ id, commit, root })));
+  const held = pinnedTrees.get(source);
+  if (held?.signature === signature) return held.files;
+  const files = Promise.all(pins.map(async pin => {
+    const tree = await source.open(pin.id);
+    return [pin.id, new Map(tree.files().map(entry => [String(entry.path), entry.id]))] as const;
+  })).then(entries => new Map(entries)).catch(error => {
+    if (pinnedTrees.get(source)?.signature === signature) pinnedTrees.delete(source);
+    throw error;
+  });
+  pinnedTrees.set(source, { signature, files });
+  return files;
+}
+
+export async function runPluginTurn(wiring: PluginTurnWiring, id: string, completeOutcome: (outcome: import('./producer-outcomes.js').ProducerOutcomeDraft) => void, progress?: (note: string, fraction?: number) => void, signal?: AbortSignal, graph?: GraphAnswerer, runId?: string, partition?: Partial<KeyPartition> & { readonly plan?: (partitions: readonly KeyPartition[], incomplete: boolean) => void }): Promise<void> {
   const { PluginHost, RequestLog: PluginRequestLog } = await import('../plugin/host.js');
   const { RELEASE_CLOSURE_HASHES } = await import('../plugin/release-closures.js');
   const unit = unitOf(wiring, id);
@@ -543,6 +701,8 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       return;
     }
   }
+  const edgeOnly = edgeOnlyOutput(unit) !== undefined;
+  const fileInventory = edgeOnly || unit.plugin.declaration?.produces.some(output => output.edgeOnly?.withKind === unit.kind.name) === true;
   if (wiring.executeOperation !== undefined) await wiring.executeOperation(id,'producer-scope',{kind:unit.kind.name,plugin:unit.plugin.id},async tx => await declareProducerScope(tx,wiring.contract,unit.kind.name,unit.plugin.id));
   // The unit's meter (madarch-stm0.4): the agent part of this plugin hands it each ACP session update, and what it holds
   // is written once the unit ends — a unit with no agent part wrote nothing, and says so by holding no row and no read.
@@ -553,7 +713,10 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   let agentReport: PluginAgentReport | undefined;
   const declarationPlan = planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, wiring.agent !== undefined, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
   const allowedFields = declarationPlan.outputs.get(unit.plugin.id)?.get(unit.kind.name) ?? [];
-  const outputOrder = outputKindsOf(wiring.manifest, unit.plugin).map((kind) => kind.name);
+  const explicitPairs = unit.plugin.declaration?.produces.flatMap(output =>
+    (output.edgeOnly?.pairs ?? []).map(pair => ({ ...pair, owner: output.kind }))) ?? [];
+  const outputOrder = outputKindsOf(wiring.manifest, unit.plugin).map((kind) => kind.name)
+    .filter(kind => !unit.plugin.declaration?.produces.some(output => output.kind === kind && output.edgeOnly !== undefined));
   // The product's declared key-edge roles, by kind: a fact may reach a parent kind the unit does not output, and the
   // plugin prunes a role the product's declaration does not hold (0039, item 2) from facts it returns.
   const declaredKeyEdges = Object.fromEntries(wiring.contract.vertex.map(vertex => [vertex.name, (vertex.keyEdges ?? []).map(edge => edge.role)]));
@@ -562,7 +725,8 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   // An edge is published in the turn of the later of its ends' kinds; an edge between two kinds the plugin reads rather
   // than produces — a file imports a file — belongs to the plugin's last output turn, the turn in which it reads them.
   // The plugin's reads, not the catalogue's derives-from, is what makes a file the source of such an edge.
-  const edgeOwner = (from: string, to: string): string | undefined =>
+  const edgeOwner = (kind: string, from: string, to: string): string | undefined =>
+    explicitPairs.find(pair => pair.kind === kind && pair.from === from && pair.to === to)?.owner ??
     outputOrder.filter((kind) => kind === from || kind === to).at(-1) ?? outputOrder.at(-1);
   // Only the edge kinds the product's own catalogue declares reach the unit: a plugin's contract is wider than any one
   // product's declaration, and an edge the product does not hold has no table to be written to or read from.
@@ -570,14 +734,15 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const edgeOutputs = (unit.plugin.contract?.edges ?? []).filter((edge) => declaredEdgeKinds.has(edge.kind)).flatMap((edge) => {
     const fromKinds = typeof edge.from === 'string' ? [edge.from] : edge.from;
     const toKinds = typeof edge.to === 'string' ? [edge.to] : edge.to;
-    return fromKinds.flatMap((from) => toKinds.filter((to) => support.edges.has(edge.kind) || edgeOwner(from, to) === unit.kind.name)
+    return fromKinds.flatMap((from) => toKinds.filter((to) => support.edges.has(edge.kind) || edgeOwner(edge.kind, from, to) === unit.kind.name)
       .map((to) => ({ kind: edge.kind, from, to })));
   });
   const exclude = exclusionsOf(unit.kind, edgeOutputs, wiring.manifest);
-  const ownedEdges = edgeOutputs.filter(edge => edgeOwner(edge.from, edge.to) === unit.kind.name &&
-    (!support.edges.has(edge.kind) || unit.plugin.declaration?.produces.some(output => output.kind === unit.kind.name && output.support?.edges?.includes(edge.kind))));
-  const ownsEdge = (edge: { readonly kind: string; readonly from: { readonly kind: string }; readonly to: { readonly kind: string } }): boolean =>
-    ownedEdges.some(held => held.kind === edge.kind && held.from === edge.from.kind && held.to === edge.to.kind);
+  const ownedEdges: OwnedEdgePair[] = edgeOutputs.filter(edge => edgeOwner(edge.kind, edge.from, edge.to) === unit.kind.name &&
+    (!support.edges.has(edge.kind) || unit.plugin.declaration?.produces.some(output => output.kind === unit.kind.name && output.support?.edges?.includes(edge.kind))))
+    .map(edge => explicitPairs.find(pair => pair.kind === edge.kind && pair.from === edge.from && pair.to === edge.to) ?? edge);
+  const anchor = (edge: { readonly kind: string; readonly from: import('../plugin/protocol.js').PluginEntityRef; readonly to: import('../plugin/protocol.js').PluginEntityRef }) =>
+    reconciliationEndpoint(unit.kind.name, edge.from, edge.to, matchingEdgePair(ownedEdges, edge)?.partitionBy);
   const unitEdges = new Set(edgeOutputs.map((edge) => edge.kind));
   const file = unit.plugin.declarationFile ?? join(wiring.productFolder, unit.plugin.path ?? '', 'plugin.json');
   const location = `${file}:${pluginManifestLine(unit.plugin.declarationText ?? '{}', ['produces'])}`;
@@ -586,27 +751,38 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   if (partitioned && foreignPair !== undefined) throw new Error(`${location}: partitioned owner ${unit.kind.name} cannot reconcile cross-kind pair ${foreignPair.kind} (${foreignPair.from} -> ${foreignPair.to})`);
   const reads = declarationPlan.readsFor(unit.plugin.id, unit.kind.name);
   const snapshots = new Map<string, Awaited<ReturnType<typeof successfulPluginSnapshot>>>();
-  const capturedSnapshots = new Map<string, ReturnType<typeof successfulPluginSnapshot>>();
-  const captureSnapshot = (producer: string, kind: string) => {
-    const scope = pluginTurnUnitId(producer, kind, selectedVertex(wiring, kind));
-    let captured = capturedSnapshots.get(scope);
-    if (captured === undefined) {
-      captured = successfulPluginSnapshot(wiring.owner, runId!, scope);
-      capturedSnapshots.set(scope, captured);
-    }
-    return captured;
-  };
-  for (const read of reads) if (typeof read !== 'string') {
+  const captureSnapshot = (producer: string, kind: string) =>
+    captureRunSnapshot(wiring, runId!, pluginTurnUnitId(producer, kind, selectedVertex(wiring, kind)));
+  for (const read of reads) if (typeof read !== 'string' && 'version' in read) {
     if (runId === undefined) throw new Error(`${location}: output ${unit.kind.name} requires current-run identity to capture earlier snapshot ${read.kind} from ${read.producer}`);
-    snapshots.set(read.kind, await captureSnapshot(read.producer, read.kind));
+    const predecessors = declarationPlan.unitPredecessors(unit.plugin.id, unit.kind.name);
+    const predecessor = predecessors.find(({ plugin, kind }) => plugin === read.producer && kind === read.kind)
+      ?? predecessors.find(({ plugin, kind }) =>
+        plugin === read.producer && wiring.manifest.plugins?.get(plugin)?.declaration?.produces
+          .some(output => output.kind === kind && output.support?.vertices.includes(read.kind)));
+    if (predecessor === undefined) throw new Error(`${location}: output ${unit.kind.name} has no predecessor for earlier snapshot ${read.kind} from ${read.producer}`);
+    const snapshot = await captureSnapshot(predecessor.plugin, predecessor.kind);
+    const immutable = wiring.contract.vertex.find(vertex => vertex.name === read.kind)?.evidence?.immutable === true;
+    snapshots.set(read.kind, fileInventory && (read.kind === 'code.file' || immutable) ? { ...snapshot, standing: true } : snapshot);
   }
-  if (runId !== undefined) for (const read of reads) if (typeof read === 'string') {
+  if (runId !== undefined) for (const declaredRead of reads) {
+    if (typeof declaredRead !== 'string' && 'version' in declaredRead) continue;
+    const read = typeof declaredRead === 'string' ? declaredRead : declaredRead.kind;
+    if (snapshots.get(read)?.standing === true) continue;
     for (const field of wiring.manifest.kinds.get(read)?.fields ?? []) {
       const producer = declarationPlan.lastProducer(read, field.name);
       // A unit that reads its own kind reads what stands before its turn: its own generation is not a snapshot yet.
       if (producer !== undefined && !(producer === unit.plugin.id && read === unit.kind.name)) snapshots.set(`${read}.${field.name}`, await captureSnapshot(producer, read));
     }
   }
+  const companion = edgeOnlyOutput(unit)?.withKind;
+  const patterns = companion === undefined ? unit.patterns : [...new Set(wiring.manifest.kinds.get(companion)?.terms ?? [])];
+  const companionSelection = companion === undefined ? undefined : selectedVertex(wiring, companion);
+  const selectedEdge = (edge: { readonly from: import('../plugin/protocol.js').PluginEntityRef; readonly to: import('../plugin/protocol.js').PluginEntityRef }): boolean =>
+    companionSelection === undefined || [edge.from, edge.to].some(end => entityIdOf(wiring, end.kind, end.key) === companionSelection);
+  const incompleteFiles = [...snapshots].some(([field, snapshot]) =>
+    (field === 'code.file' || field.startsWith('code.file.')) && (snapshot.end === 'partial' || (snapshot.problems ?? 0) > 0));
+  const vertexSelection = selectedVertex(wiring, unit.kind.name);
   const partitionKeys = partition?.keys === undefined ? undefined : new Set(partition.keys.map(canonicalKey));
   const only = selectedVertex(wiring, unit.kind.name);
   const currentPins = await withSpan('plugin.reconciliation-pins', {}, async () => await wiring.snapshots.pins());
@@ -614,15 +790,35 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   // that checkout is pinned to read the manifests, so it reaches no plugin and no agent as source code. A folder that is
   // no product is pinned as `code` (`fillFolderIdentity`), so a plain repository still reads its own tree here.
   const codePins = currentPins.filter((pin) => pin.form !== 'product');
+  const baseGraph = graph ?? pluginGraphAnswerer(wiring);
+  // A file publication records a delta. The standing snapshot supplies unchanged files too, while the pinned tree
+  // excludes historical identities that Git still holds and files whose disk retirements are waiting at the barrier.
+  const pinnedFiles = fileInventory && snapshots.get('code.file')?.standing === true
+    ? await pinnedTreeFiles(wiring.snapshots, codePins)
+    : undefined;
+  const pinnedFile = (key: import('../plugin/protocol.js').PluginKeyValues, keyEdges?: Readonly<Record<string, import('../plugin/protocol.js').PluginEntityRef>>) => {
+    const repository = recordedRepositoryOf(wiring.manifest, keyEdges ?? {});
+    return typeof key['path'] === 'string' && repository !== undefined ? pinnedFiles?.get(repository)?.get(key['path']) : undefined;
+  };
   let priorFactCount = 0;
   const reconciliationGraph: GraphAnswerer = {
-    ...(graph ?? pluginGraphAnswerer(wiring)),
+    ...baseGraph,
+    ...(pinnedFiles === undefined ? {} : {
+      files: async (...args: Parameters<GraphAnswerer['files']>) =>
+        (await baseGraph.files(...args)).filter(file => pinnedFile(file.key, file.keyEdges) !== undefined),
+      value: async (...args: Parameters<GraphAnswerer['value']>) => {
+        const [kind, key, field, keyEdges] = args;
+        const value = await baseGraph.value(...args);
+        if (kind !== 'code.file' || field !== 'blob') return value;
+        return pinnedFile(key, keyEdges) === value ? value : null;
+      },
+    }),
     ownFacts: async (query) => {
       if (query.scope.commit !== undefined && query.scope.repository === undefined) throw new Error(`${location}: reconciliation commit scope requires its repository`);
       if (query.unitId !== id) throw new Error(`${location}: reconciliation names another unit`);
       if ((query.scope.repository !== undefined || query.scope.commit !== undefined) && !currentPins.some((pin) => (query.scope.repository === undefined || pin.id === query.scope.repository) && (query.scope.commit === undefined || pin.commit === query.scope.commit))) throw new Error(`${location}: reconciliation scope is not a current repository revision`);
       // Prior output is reconciliation state, never a dependency on this turn's own publication.
-      const facts = await producerOwnFacts(wiring, query, { kind: unit.kind.name, ownedEdges, supportKeys: support.ownKindSupport,
+      const facts = await producerOwnFacts(wiring, query, { kind: unit.kind.name, ownedEdges, edgeOnly, supportKeys: support.ownKindSupport,
         ...(partition?.keys === undefined ? {} : { keys: partition.keys }),
         ...(wiring.paths === undefined ? {} : { paths: wiring.paths }),
       });
@@ -636,7 +832,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         if (only !== undefined && entityIdOf(wiring, ref.kind, ref.key) !== only) return false;
         return true;
       };
-      const edges = facts.edges.filter((edge) => ownsEdge(edge) && inScope(reconciliationEndpoint(unit.kind.name, edge.from, edge.to), edge.evidence));
+      const edges = facts.edges.filter((edge) => matchingEdgePair(ownedEdges, edge) !== undefined && selectedEdge(edge) && inScope(anchor(edge), edgeOnly ? undefined : edge.evidence));
       const supportKeys = new Set<string>();
       if (support.ownKindSupport && partitionKeys !== undefined) {
         const selectedVertices = facts.vertices.filter(vertex => inScope(vertex, vertex.evidence));
@@ -654,7 +850,8 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         // answer states which subjects those are: the reconcile batch a later read decides claims absence only for them
         // (0039 item 24). Support vertices of other kinds are never covered by this answer, so a batch claims nothing
         // about them.
-        revisions: facts.revisions,
+        revisions: edgeOnly ? facts.revisions.filter(({ subject }) =>
+          subject.sort === 'edge' && selectedEdge(subject) && inScope(anchor(subject))) : facts.revisions,
         coverage: facts.coverage,
       };
       priorFactCount = scoped.vertices.length + scoped.edges.length;
@@ -662,11 +859,11 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     },
   };
   const access = pluginInvocationAccess(reconciliationGraph, {
-    location, plugin: unit.plugin.id, output: unit.kind.name, fields: allowedFields, reads, supportOutputs,
+    location, plugin: unit.plugin.id, output: unit.kind.name, fields: allowedFields, reads, supportOutputs, edgeOnly,
     fileKind: 'code.file', edges: [...unitEdges], snapshots,
   });
   const outputs = {
-    vertices: (unit.plugin.contract?.vertices ?? []).filter((vertex) => vertex.kind === unit.kind.name || supportOutputs.has(vertex.kind)).map(({ keyEdges, ...vertex }) => ({ ...vertex, ...(keyEdges === undefined ? {} : { keyEdges: keyEdges.map(edge => ({ ...edge })) }), key: [...vertex.key], fields: vertex.fields.filter((field) => vertex.key.includes(field.name) || (supportOutputs.get(vertex.kind) ?? allowedFields).includes(field.name)).map((field) => {
+    vertices: (unit.plugin.contract?.vertices ?? []).filter((vertex) => (!edgeOnly && vertex.kind === unit.kind.name) || supportOutputs.has(vertex.kind)).map(({ keyEdges, ...vertex }) => ({ ...vertex, ...(keyEdges === undefined ? {} : { keyEdges: keyEdges.map(edge => ({ ...edge })) }), key: [...vertex.key], fields: vertex.fields.filter((field) => vertex.key.includes(field.name) || (supportOutputs.get(vertex.kind) ?? allowedFields).includes(field.name)).map((field) => {
       return { ...field };
     }) })),
     // Both ends must exist at publication: the later producer turn owns the edge, or the sole agent end does.
@@ -717,13 +914,14 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     const checked = validateUnitResult(outputs, { unitId, ...operation, edges: [...(operation.edges ?? []), ...(operation.edgeRemovals ?? [])], end: { state: 'complete' } });
     if (!checked.ok) throw new Error(`${location}: ${checked.refusal.where}: ${checked.refusal.message}`);
     access.assertWrites(checked.unit);
-    for (const fact of [...checked.unit.vertices, ...checked.unit.edges, ...(operation.removals ?? [])]) {
-      const path = ('evidence' in fact ? fact.evidence?.path : undefined) ?? ('key' in fact ? fact.key['path'] : undefined);
+    for (const fact of [...checked.unit.vertices, ...checked.unit.edges, ...(operation.removals ?? []), ...(edgeOnly ? operation.edgeRemovals ?? [] : [])]) {
+      const path = edgeOnly && 'from' in fact ? anchor(fact).key['path']
+        : ('evidence' in fact ? fact.evidence?.path : undefined) ?? ('key' in fact ? fact.key['path'] : undefined);
       if (wiring.paths !== undefined && (typeof path !== 'string' || !wiring.paths.some(prefix => path === prefix || path.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`)))) throw new Error(`${location}: operation writes outside selected paths`);
     }
     const selected = selectedVertex(wiring, unit.kind.name);
     if (selected !== undefined && [...checked.unit.vertices, ...checked.unit.removals].some(vertex => !supportOutputs.has(vertex.kind) && entityIdOf(wiring, vertex.kind, vertex.key) !== selected)) throw new Error(`${location}: operation writes outside selected entity ${selected}`);
-    const keys = partition?.keys === undefined ? undefined : new Set(partition.keys.map(canonicalKey));
+    const keys = partitionKeys;
     if (keys !== undefined) {
       // Immutable own-kind support may repeat the same source's values across partitions without changing them.
       for (const vertex of checked.unit.vertices) if (!supportOutputs.has(vertex.kind) && !keys.has(canonicalKey(vertex.key))) {
@@ -731,9 +929,11 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         if (!connectedSupport) throw new Error(`${location}: operation writes outside selected partition keys`);
       }
       for (const vertex of checked.unit.removals) if (!supportOutputs.has(vertex.kind) && !keys.has(canonicalKey(vertex.key))) throw new Error(`${location}: operation writes outside selected partition keys`);
-      for (const edge of checked.unit.edges) if (!supportOutputs.has(edge.from.kind) && !supportOutputs.has(edge.to.kind) && !keys.has(canonicalKey(edge.from.kind === unit.kind.name ? edge.from.key : edge.to.key))) throw new Error(`${location}: edge writes outside selected partition keys`);
+      for (const edge of checked.unit.edges) if (!supportOutputs.has(edge.from.kind) && !supportOutputs.has(edge.to.kind) && !keys.has(canonicalKey(anchor(edge).key))) throw new Error(`${location}: edge writes outside selected partition keys`);
     }
-    for (const edge of checked.unit.edges) if (!edgeOutputs.some(held => held.kind === edge.kind && held.from === edge.from.kind && held.to === edge.to.kind)) throw new Error(`${location}: write of unselected edge endpoints ${edge.kind}`);
+    for (const edge of checked.unit.edges) {
+      if (matchingEdgePair(edgeOutputs, edge) === undefined || !selectedEdge(edge)) throw new Error(`${location}: write of unselected edge endpoints ${edge.kind}`);
+    }
     return checked as { unit: CheckedOperation };
   };
   /**
@@ -750,9 +950,10 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     vertices: [...checked.unit.vertices], edges: operation.edges, removals: operation.removals, edgeRemovals: operation.edgeRemovals,
   }, recordedSource), 1, { author: `${unit.plugin.id}@${unit.lock.version}` });
   /** What one admitted operation stated: the counters its answer reports. */
-  const countWrites = (checked: { unit: CheckedOperation }): void => {
-    asserted += checked.unit.vertices.length + checked.unit.edges.length;
-    retired += checked.unit.removals.length;
+  const countWrites = (checked: { unit: CheckedOperation }, operation: import('../plugin/protocol.js').PluginFactsOperation): void => {
+    const edgeRemovals = operation.edgeRemovals?.length ?? 0;
+    asserted += checked.unit.vertices.length + checked.unit.edges.length - edgeRemovals;
+    retired += checked.unit.removals.length + edgeRemovals;
   };
   // The agent's one way of stating facts and how its unit ended (ALX-2178, PR 1, sections 3 and 4): every batch is
   // validated by the same interpreter every write goes through and committed by the one writer under this unit's run and
@@ -785,7 +986,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
             wrote = true;
             return { written };
           });
-          countWrites(checked);
+          countWrites(checked, operation);
           return { receipt, written: answer?.written ?? 0, duplicate: !wrote };
         },
       });
@@ -836,7 +1037,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           committed = true;
           return answer;
         }, preconditions);
-        countWrites(checked);
+        countWrites(checked, operation);
         // The commit is the one thing that moves the breaker's checkpoint: the calls that produced it were answered by
         // facts the graph now holds, and the turn's next stretch starts its idle and refusal series again.
         if (committed) breaker?.recordProgressCheckpoint();
@@ -857,7 +1058,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         assertUniqueGroupKeys(groups, location);
         const checkedGroups = groups.map(group => ({ group, checked: checkOperation(unitId, contractVersion, group.operation) }));
         const answers = new Map<string, { key: string; status: 'applied'; written: number } | { key: string; status: 'deferred'; blockers: readonly import('../graph/write.js').RetirementBlocker[] }>();
-        const applied: { unit: CheckedOperation }[] = [];
+        const applied: typeof checkedGroups = [];
         // What the batch was admitted for is recorded with its receipt: the producer and the fields its plan selected,
         // so a later replay translates the recorded body by these rules and never by a second interpreter (ALX-2107).
         const result = await execute(id, key, { reconciliation: 'final', groups, source: recordedSource }, async (tx, context) => {
@@ -879,7 +1080,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
               continue;
             }
             const written = await applyFacts(tx, checked, group.operation);
-            applied.push(checked);
+            applied.push({ group, checked });
             answers.set(group.key, { key: group.key, status: 'applied', written });
           }
           return { groups: groups.map(group => answers.get(group.key)!) };
@@ -889,7 +1090,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         // batch, and the groups it deferred are the ones this attempt may confirm — otherwise a retry of an attempt that
         // committed an all-deferred batch and died before completing could never publish what the graph already holds
         // (ALX-2113). A group the standing answer applied is no deferred reference, and nothing enters the set twice.
-        for (const checked of applied) countWrites(checked);
+        for (const { checked, group } of applied) countWrites(checked, group.operation);
         if (applied.length > 0) breaker?.recordProgressCheckpoint();
         for (const group of result.groups) if (group.status === 'deferred') deferredAnswers.add(`${key}\u0000${group.key}`);
         return result as { groups: readonly ({ key: string; status: 'applied'; written: number } | { key: string; status: 'deferred'; blockers: readonly import('../graph/write.js').RetirementBlocker[] })[] };
@@ -933,9 +1134,11 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       // (0039, item 1): the start wrote that vertex under the same identity, and a product with no home kind in the
       // graph has none to name, so the plugin is handed no product and states no such edge.
       const product = productEntityOf(wiring.productFolder, { home: homeKind(wiring.manifest) }, undefined);
-      const request = { unitId: id, kind: unit.kind.name, key: { pattern: unit.patterns[0] ?? '' }, inputs: catalogueAgent && agentInputs !== undefined ? agentInputs : { ...(agentInputs ?? { ...(unit.patterns[0] === undefined ? {} : { pattern: unit.patterns[0] }), patterns: [...unit.patterns] }), contract: outputs, edgeOutputs, outputKinds: outputOrder, declaredKeyEdges, repositories: repositoryInputs.repositories, ...(product === undefined ? {} : { product: { kind: product.kind, key: product.key } }), ...(unit.kind.classes === undefined ? {} : { classRules: unit.kind.classes }), ...(exclude === undefined ? {} : { exclude }), ...(wiring.paths === undefined ? {} : { paths: [...wiring.paths] }), ...(partition?.keys === undefined ? {} : { keys: partition.keys }), ...(wiring.finalReconciliation === true ? { finalReconciliation: true } : {}) } };
+      const request = { unitId: id, kind: unit.kind.name, key: { pattern: patterns[0] ?? '' }, inputs: catalogueAgent && agentInputs !== undefined ? agentInputs : { ...(agentInputs ?? { ...(patterns[0] === undefined ? {} : { pattern: patterns[0] }), patterns: [...patterns] }), ...(companionSelection === undefined ? {} : { companionSelection }),
+        ...(vertexSelection === undefined ? {} : { vertexSelection }),
+        ...(incompleteFiles ? { incompleteFiles } : {}), contract: outputs, edgeOutputs, outputKinds: outputOrder, declaredKeyEdges, repositories: repositoryInputs.repositories, ...(product === undefined ? {} : { product: { kind: product.kind, key: product.key } }), ...(unit.kind.classes === undefined ? {} : { classRules: unit.kind.classes }), ...(exclude === undefined ? {} : { exclude }), ...(wiring.paths === undefined ? {} : { paths: [...wiring.paths] }), ...(partition?.keys === undefined ? {} : { keys: partition.keys }), ...(partition?.data === undefined ? {} : { partitionData: partition.data }), ...(partition?.retired === true ? { partitionRetired: true } : {}), ...(wiring.finalReconciliation === true ? { finalReconciliation: true } : {}) } };
       if (partition?.plan !== undefined) {
-        const partitions: { readonly keys: readonly import('../plugin/protocol.js').PluginKeyValues[] }[] = [];
+        const partitions: KeyPartition[] = [];
         const cursors = new Set<string>();
         let cursor: string | undefined;
         do {
@@ -946,7 +1149,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           if (cursor !== undefined) cursors.add(cursor);
         } while (cursor !== undefined);
         access.assertAllowed();
-        partition.plan(partitions);
+        partition.plan(partitions, incompleteFiles || companionSelection !== undefined || wiring.paths !== undefined);
         return;
       }
       const outcome = await session.runUnit(request);
@@ -969,6 +1172,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         throw unitStopped(id, outcome.cause.code, outcome.cause.message);
       }
       if (outcome.result.end.state === 'inapplicable') {
+        if (edgeOnly) throw new Error(`${location}: an edge-only output cannot mark vertex applicability`);
         if (asserted !== 0) throw new Error(`${location}: inapplicable result cannot contain instances`);
         const execute = wiring.executeOperation;
         if (execute === undefined) throw new Error(`${location}: applicability operation authority is unavailable`);
@@ -994,7 +1198,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         ? (problemsText === undefined ? outcome.result.end.cause : `${outcome.result.end.cause}; ${problemsText}`)
         : undefined;
       const producedEntries = asserted;
-      if (producedEntries > 0) {
+      if (!edgeOnly && producedEntries > 0) {
         const execute = wiring.executeOperation;
         if (execute === undefined || wiring.sourceUid === undefined) throw new Error(`${location}: applicability operation authority is unavailable`);
         await execute(id,'applicable',{kind:unit.kind.name},async tx => {
@@ -1002,7 +1206,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           await cascadeApplicability(tx,wiring.contract,wiring.manifest);
         });
       }
-      if (partialReason !== undefined && producedEntries === 0) {
+      // A file inventory can retain an earlier publication while reporting its partial coverage. File-edge
+      // successors may still use those vertices. The finalizer still sees the partial end.
+      if (partialReason !== undefined && producedEntries === 0 && (!fileInventory || priorFactCount === 0)) {
         completeOutcome( { plugin: unit.plugin.id, kind: unit.kind.name, outcome: 'abstained', produced: 0, end: 'partial', problems: problems.length, reason: partialReason });
         progress?.(`the plugin ${unit.plugin.id} abstained: ${partialReason}`);
         await meter?.flush();
@@ -1068,7 +1274,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   }
 }
 
-interface KeyPartition { readonly keys: readonly import('../plugin/protocol.js').PluginKeyValues[] }
+interface KeyPartition { readonly keys: readonly import('../plugin/protocol.js').PluginKeyValues[]; readonly data?: unknown; readonly retired?: true }
 /**
  * What a partitioned unit was handed: its own keys, or the partitions it descends into. `levels` is the depth the
  * plan's tree may reach and `remaining` the levels this branch may still split: both are carried down with the scope,
@@ -1101,7 +1307,7 @@ export function partitionChildren(id: string, runId: string | undefined, partiti
   const width = Math.ceil(partitions.length / fanout);
   const children: { id: string; scope: string }[] = [];
   for (let offset = 0; offset < partitions.length; offset += width) {
-    const group = partitions.slice(offset, offset + width).map(({ keys }) => ({ keys: [...keys].sort((left, right) => byCodePoint(canonicalKey(left), canonicalKey(right))) }));
+    const group = partitions.slice(offset, offset + width).map(({ keys, ...metadata }) => ({ ...metadata, keys: [...keys].sort((left, right) => byCodePoint(canonicalKey(left), canonicalKey(right))) }));
     const scope: PartitionScope = group.length === 1 ? group[0]! : { partitions: group, levels, remaining: planLevels(group.length, fanout) };
     const hash = createHash('sha256').update(JSON.stringify({ runId, scope })).digest('hex');
     children.push({ id: `${id}#${hash}`, scope: JSON.stringify(scope) });
@@ -1117,7 +1323,9 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
     // 12: a plugin turn and the fill agent read the product's linked repositories alone (ALX-1937); the input
     // contract of every unit moved, so a run on an unchanged commit plans its units again instead of inheriting the
     // publication of a turn that read the product's own checkout.
-    version: 12,
+    // 13: partitioned edge outputs can carry an earlier producer's edges without owning its file vertices.
+    // 14: Git commit leaves preserve their planned history positions and read only addressed objects.
+    version: 14,
     unitScheduling(id, scope) {
       // The run's finalizing barrier stands on the roots its own plan recorded in its scope, and is never carried
       // into a later run: the retractions it finishes belong to the run that recorded them.
@@ -1192,8 +1400,8 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
       if (childScope !== undefined && 'keys' in childScope) {
         const scope = childScope;
         let outcome: import('./producer-outcomes.js').ProducerOutcomeDraft | undefined;
-        await runPluginTurn(scopedWiring, unit.id, value => { outcome = value; context.completeOutcome?.(value); }, context.progress, context.signal, trackedPluginAnswerer(context.graph), context.runId, { keys: scope.keys });
-        if (!['completed', 'empty', 'unchanged'].includes(outcome?.outcome ?? '')) throw new Error(`partition ${unit.id} did not complete; earlier accepted operations remain committed`);
+        await runPluginTurn(scopedWiring, unit.id, value => { outcome = value; context.completeOutcome?.(value); }, context.progress, context.signal, trackedPluginAnswerer(context.graph), context.runId, scope);
+        if (!['completed', 'empty', 'unchanged', ...(edgeOnlyOutput(selected) === undefined ? [] : ['abstained'])].includes(outcome?.outcome ?? '')) throw new Error(`partition ${unit.id} did not complete; earlier accepted operations remain committed`);
         return { outcome: 'draft' };
       }
       if (context.sealedChildren !== undefined) {
@@ -1223,11 +1431,12 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
         }
         return { outcome: 'blocked', reason: `the key plan of ${unit.id} has no level left and still holds ${String(childScope.partitions.length)} partitions: the plan's own depth is exhausted` };
       }
-      let planned: readonly { readonly keys: readonly import('../plugin/protocol.js').PluginKeyValues[] }[] = [];
-      await runPluginTurn(scopedWiring, unit.id, context.completeOutcome ?? (() => { throw new Error(`${import.meta.path}:1: operation outcome authority unavailable`); }), context.progress, context.signal, trackedPluginAnswerer(context.graph), context.runId, { plan: (partitions) => { planned = partitions; } });
+      let planned: readonly KeyPartition[] = [];
+      let incomplete = false;
+      await runPluginTurn(scopedWiring, unit.id, context.completeOutcome ?? (() => { throw new Error(`${import.meta.path}:1: operation outcome authority unavailable`); }), context.progress, context.signal, trackedPluginAnswerer(context.graph), context.runId, { plan: (partitions, partial) => { planned = partitions; incomplete = partial; } });
       const declaredKey = wiring.contract.vertex.find((vertex) => vertex.name === selected.kind.name)?.key ?? [];
       const seen = new Set<string>();
-      const partitions = planned.map((partition) => {
+      const partitions = planned.map((partition): KeyPartition => {
         if (partition.keys.length === 0) throw new Error('an output partition must declare at least one key');
         const keys = partition.keys.map((key) => {
           if (Object.keys(key).sort(byCodePoint).join('\0') !== [...declaredKey].sort(byCodePoint).join('\0')) throw new Error(`partition key does not match ${selected.kind.name} declared key`);
@@ -1236,16 +1445,19 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
           seen.add(canonical);
           return key;
         }).filter((key) => selectedVertex(wiring, selected.kind.name) === undefined || entityIdOf(wiring, selected.kind.name, key) === selectedVertex(wiring, selected.kind.name));
-        return { keys };
+        return { keys, ...(partition.data === undefined ? {} : { data: partition.data }) };
       }).filter((partition) => partition.keys.length > 0);
       // Prior identities remain work even when enumeration is empty: missing keys retract only their own scoped fields.
-      for (const entity of await producerEntities(wiring.owner, wiring.contract, selected.kind.name, scopedWiring.sourceUid!)) {
-        if (wiring.paths !== undefined && !wiring.paths.some((path) => typeof entity.key.path === 'string' && (entity.key.path === path || entity.key.path.startsWith(`${path.endsWith('/') ? path.slice(0, -1) : path}/`)))) continue;
-        if (selectedVertex(wiring, selected.kind.name) !== undefined && entityIdOf(wiring, selected.kind.name, entity.key) !== selectedVertex(wiring, selected.kind.name)) continue;
-        if (!seen.has(canonicalKey(entity.key))) { seen.add(canonicalKey(entity.key)); partitions.push({ keys: [entity.key] }); }
+      const priorKeys = edgeOnlyOutput(selected) === undefined
+        ? (await producerEntities(wiring.owner, wiring.contract, selected.kind.name, scopedWiring.sourceUid!)).map(entity => entity.key)
+        : await producerEdgeKeys(wiring.owner, scopedWiring.sourceUid!, installedEdgePairs(wiring, selected));
+      for (const key of priorKeys) {
+        if (wiring.paths !== undefined && !wiring.paths.some((path) => typeof key.path === 'string' && (key.path === path || key.path.startsWith(`${path.endsWith('/') ? path.slice(0, -1) : path}/`)))) continue;
+        if (selectedVertex(wiring, selected.kind.name) !== undefined && entityIdOf(wiring, selected.kind.name, key) !== selectedVertex(wiring, selected.kind.name)) continue;
+        if (!seen.has(canonicalKey(key))) { seen.add(canonicalKey(key)); partitions.push({ keys: [key], retired: true }); }
       }
       if (partitions.length === 0) {
-        context.completeOutcome?.( { plugin: selected.plugin.id, kind: selected.kind.name, producerVersion: selected.lock.version, outcome: 'empty', produced: 0, end: 'complete', problems: 0 });
+        context.completeOutcome?.( { plugin: selected.plugin.id, kind: selected.kind.name, producerVersion: selected.lock.version, outcome: incomplete && edgeOnlyOutput(selected) !== undefined ? 'abstained' : 'empty', produced: 0, end: incomplete && edgeOnlyOutput(selected) !== undefined ? 'partial' : 'complete', problems: 0 });
         return { outcome: 'draft' };
       }
       // The plan's tree, at the run's own fan-out: one partition per leaf, and the levels that list needs to get

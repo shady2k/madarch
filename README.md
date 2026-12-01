@@ -17,9 +17,15 @@ Run it from a code checkout to create a separate product connected to that
 checkout, without moving the code. Outside Git it creates an empty draft.
 `init [folder]` can also inspect a folder you name instead of the current one.
 In a terminal it asks only which template to use. With nonterminal input it
-writes no kind or workflow manifest unless you pass `--template everything` or
-`--template none` explicitly. The wiki keeps serving in the
+writes a kind and workflow manifest only when it receives a template with a
+catalogue, such as `--template everything`. The wiki keeps serving in the
 background after init returns.
+
+Use `madarch init <checkout> --template extracted-glossary` to give a new
+product a glossary from `**/glossary*.md` in its linked repositories. The
+template writes its own `madarch/plugins.lock` using the exact plugin closures
+bundled with the executable. A fill of `doc.term` publishes each usage place
+through the `docTermUsage` GraphQL relation, with its line range and count.
 
 On macOS, Homebrew is also supported:
 

@@ -44,7 +44,7 @@ interface CatalogMetadata {
 const CATALOG_METADATA = parseCatalogYaml(CATALOG_FILES['catalog.yaml']!) as CatalogMetadata;
 
 /** The metadata a starter selection uses, read from the catalogue's data, not an engine-owned declaration. */
-function catalogMetadata(kinds: readonly CatalogKindData[], values?: Readonly<Record<string, unknown>>): string {
+function catalogMetadata(kinds: readonly CatalogKindData[], values: Readonly<Record<string, unknown>> | undefined, edgeChanges: { readonly omit?: readonly string[]; readonly add: NonNullable<CatalogMetadata['edges']> }): string {
   const names = new Set(kinds.map((kind) => kind.name));
   const used = new Set<string>();
   for (const kind of kinds) {
@@ -63,7 +63,8 @@ function catalogMetadata(kinds: readonly CatalogKindData[], values?: Readonly<Re
   // Protected graph kinds exist independently of the product's catalogue selection.
   const endpoints = new Set([...names, ...MANIFEST_CONTRACT.vertex.map((kind) => kind.name), ...withAssertionContract({ vertex: [], edge: [], dictionary: [] }).vertex.map((kind) => kind.name)]);
   // A partial product declares only its retained relation endpoints, including the kinds its semantic roles name.
-  const edges = CATALOG_METADATA.edges?.map((edge) => ({
+  const activeEdges = [...(CATALOG_METADATA.edges ?? []).filter(edge => !edgeChanges.omit?.includes(edge.name)), ...edgeChanges.add];
+  const edges = activeEdges.map((edge) => ({
     ...edge,
     from: edge.from.filter((name) => name === 'any' || endpoints.has(name)),
     to: edge.to.filter((name) => name === 'any' || endpoints.has(name)),
@@ -205,11 +206,27 @@ export function starterFilesFor(template: StarterTemplate): readonly StarterFile
   const chosen = kinds === undefined ? CATALOG_KINDS : CATALOG_KINDS.filter((kind) => kinds.includes(kind.name));
   const names = new Set(chosen.map((kind) => kind.name));
   const plugins = BUNDLED_PLUGINS.filter((plugin) => pluginFits(plugin, names, chosen));
+  const profile = template.catalogue;
+  const values = template.values ?? (profile?.['values-from'] === undefined ? undefined : starterTemplateOf(profile['values-from'])?.values);
+  const profileFile = (name: string): string => {
+    const path = `templates/${template.id}/${name}`;
+    const text = CATALOG_FILES[path];
+    if (text === undefined) throw new Error(`catalog/templates/${template.id}.yaml:1: no catalogue file ${path}`);
+    return text;
+  };
+  const catalogue = catalogMetadata(chosen, values, {
+    ...(profile?.['omit-edges'] === undefined ? {} : { omit: profile['omit-edges'] }),
+    add: (profile?.edges ?? []).map(file => parseCatalogYaml(profileFile(file)) as NonNullable<CatalogMetadata['edges']>[number]),
+  });
   // A workflow is the fill's stage set; only a kind read from a code repository needs one, and a tracker needs none.
   const workflows = chosen.some((kind) => kind.source === 'graph');
   return [
-    { path: 'madarch/catalog.yaml', content: catalogMetadata(chosen, template.values) + (plugins.length === 0 ? '' : stringify({ plugins: pluginManifest(chosen) })) },
-    ...chosen.map((kind) => ({ path: `madarch/kinds/${CATALOG_KIND_FILES[kind.name]}`, content: CATALOG_FILES[CATALOG_KIND_FILES[kind.name]!]! })),
+    { path: 'madarch/catalog.yaml', content: catalogue + (plugins.length === 0 ? '' : stringify({ plugins: pluginManifest(chosen) })) },
+    ...chosen.map((kind) => {
+      const original = CATALOG_KIND_FILES[kind.name]!;
+      const replacement = profile?.kinds?.[kind.name];
+      return { path: `madarch/kinds/${original}`, content: replacement === undefined ? CATALOG_FILES[original]! : profileFile(replacement) };
+    }),
     ...(plugins.length === 0 ? [] : [{ path: 'madarch/plugins.lock', content: pluginLockText(plugins) }]),
     ...(workflows ? [{ path: WORKFLOWS_FILE, content: workflowsManifest() }] : []),
     ...STARTER_PAGE_TEMPLATES,
@@ -231,6 +248,12 @@ export function seedStarterSet(productFolder: string, templateId: string = DEFAU
   if (template === undefined) throw new Error(`src/knowledge/seed.ts:1: no starter template is declared with the id ${JSON.stringify(templateId)}`);
   // The default template's files are the constant the tests and the catalog check read the starter set through.
   const files = templates === undefined && template.id === DEFAULT_STARTER_TEMPLATE ? STARTER_FILES : starterFilesFor(template);
+  if (template.catalogue !== undefined) {
+    const catalogue = [join(productFolder, 'madarch/catalog.yaml'), ...Object.keys(template.catalogue.kinds ?? {}).map(kind =>
+      join(productFolder, 'madarch/kinds', CATALOG_KIND_FILES[kind]!))];
+    const existing = catalogue.find(file => lstatSync(file, { throwIfNoEntry: false }) !== undefined);
+    if (existing !== undefined) throw new Error(`${existing}:1: template ${template.id} requires a new product catalogue`);
+  }
   const written: string[] = [];
   const root = realpathSync(productFolder);
   withSpanSync('seed.write', { 'file.path': productFolder, 'seed.files': files.length }, () => {

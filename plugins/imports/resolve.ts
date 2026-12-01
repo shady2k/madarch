@@ -106,7 +106,7 @@ export function isRelativeSpecifier(specifier: string): boolean {
 }
 
 /** The first candidate the repository holds, or undefined. */
-function foundIn(candidates: readonly string[], known: ReadonlySet<string>): string | undefined {
+function foundIn(candidates: readonly string[], known: Pick<ReadonlySet<string>, 'has'>): string | undefined {
   for (const candidate of candidates) {
     const path = normalizePath(candidate);
     if (known.has(path)) return path;
@@ -124,7 +124,7 @@ function parseJsonc(text: string): unknown {
  * The file a specifier base names, as TypeScript reads it: a file beside the base first, then a folder's `package.json`
  * entry, then its `index`. A base that leaves the repository names nothing here.
  */
-function resolveBase(base: string, known: ReadonlySet<string>, texts: ReadonlyMap<string, string>): string | undefined {
+function resolveBase(base: string, known: Pick<ReadonlySet<string>, 'has'>, texts: ReadonlyMap<string, string>): string | undefined {
   const path = normalizePath(base);
   if (path === '..' || path.startsWith('../')) return undefined;
   const direct = foundIn(fileCandidates(path), known);
@@ -263,7 +263,7 @@ export function tsconfigFor(path: string, configs: ReadonlyMap<string, Tsconfig>
  * file's folder, then a tsconfig alias or base, then the package the specifier names. A relative specifier no file
  * answers states the path it names, so the caller can record the unresolved reference where the import stands.
  */
-export function resolveSpecifier(fromPath: string, specifier: string, files: ReadonlySet<string>, texts: ReadonlyMap<string, string>, configs: ReadonlyMap<string, Tsconfig>): Resolution {
+export function resolveSpecifier(fromPath: string, specifier: string, files: Pick<ReadonlySet<string>, 'has'>, texts: ReadonlyMap<string, string>, configs: ReadonlyMap<string, Tsconfig>): Resolution {
   if (isRelativeSpecifier(specifier)) {
     const base = specifier.startsWith('/')
       ? specifier.slice(1)

@@ -138,7 +138,7 @@
         "fields": [],
         "cardinality": {
           "from": "many",
-          "to": "optional"
+          "to": "one"
         },
         "labels": {
           "en": {

@@ -130,7 +130,7 @@ describe.skipIf(sandboxProblem !== undefined)('a fill of the entities a person n
     // Ordinary repository producers cover the prerequisites; no unrelated producer is selected.
     expect([...new Set((await runUnits(answer.stdout)).map((unit) => unit.split('#')[0]))].sort()).toEqual([
       'plugin-turns/disk:code.directory', 'plugin-turns/disk:code.file', 'plugin-turns/disk:code.repository',
-      'plugin-turns/git:code.file', 'plugin-turns/git:code.repository', 'plugin-turns/glossary:doc.term',
+      'plugin-turns/git:code.file', 'plugin-turns/git:code.repository', 'plugin-turns/glossary:code.file', 'plugin-turns/glossary:doc.term',
     ]);
     expect(Object.keys(await terms()).sort()).toEqual(['Claim', 'Fill']);
   }, 600_000);

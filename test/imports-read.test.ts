@@ -182,7 +182,9 @@ describe('the imports reader', () => {
         return super.get(path);
       }
     })(names.map((path) => [path, 'export const one = 1;\n']));
-    const read = await readRepository({ repository: 'app', files: names, texts, blobs: new Map() });
+    const progress: [number, number][] = [];
+    const read = await readRepository({ repository: 'app', files: names, texts, blobs: new Map() }, (done, total) => progress.push([done, total]));
+    expect(progress).toEqual(Array.from({ length: count + 1 }, (_, done) => [done, count]));
     // The last file's own wait opens a turn the read leaves before it answers; let that turn finish before counting stops.
     await new Promise<void>((resolve) => { setImmediate(() => { resolve(); }); });
     ticking = false;
@@ -330,4 +332,19 @@ describe('the repository resolution', () => {
     expect(read.problems).toEqual([]);
     expect(read.records.map((record) => [record.specifier, record.form, record.to])).toEqual([['./x.js', 'dynamic', { kind: 'file', path: 'src/x.ts' }]]);
   });
+});
+
+test('the package pass merges first use without collecting file or package edges', async () => {
+  const files = ['a.ts', 'b.ts', 'c.ts'];
+  const result = await readRepository({
+    repository: 'fixture', files,
+    texts: new Map([
+      ['a.ts', "import './c.js';\nimport 'pg';"],
+      ['b.ts', "import 'pg';"],
+      ['c.ts', 'export {};'],
+    ]),
+    blobs: new Map(),
+  }, undefined, 'packages');
+  expect(result.records).toEqual([]);
+  expect(result.packages).toMatchObject([{ key: { ecosystem: 'node', name: 'pg' }, evidence: { path: 'a.ts', lineStart: 2 } }]);
 });

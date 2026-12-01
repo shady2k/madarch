@@ -52,6 +52,7 @@
       "refines": [
         "disk"
       ],
+      "partition": "key",
       "reads": [
         {
           "kind": "code.file",

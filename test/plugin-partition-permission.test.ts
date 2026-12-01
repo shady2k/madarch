@@ -81,3 +81,81 @@ for(const [name,partitioned] of [['git',gitPartitioned],['disk',diskPartitioned]
  expect(selected.vertices).toEqual([{...ref('selected'),values:{message:'selected'}}]);
  expect(selected.edges).toEqual([edge]);
 });
+
+test('a file edge-only output owns the declared end for insertion and deletion', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-edge-permission-'));
+  const owner = await createTestDatabaseOwner();
+  try {
+    const plugin = join(root, 'plugins/relations');
+    mkdirSync(plugin, { recursive: true });
+    mkdirSync(join(root, 'madarch'), { recursive: true });
+    const labels = { en: { out: 'links', in: 'linked by' }, ru: { out: 'ссылается', in: 'входящая ссылка' } };
+    const pair = { kind: 'fixture-link', from: 'code.file', to: 'code.file', partitionBy: 'to' };
+    const field = { name: 'name', type: 'text', meaning: 'Name', example: 'index', required: true };
+    const outputs = {
+      vertices: [{ kind: 'fixture-index', key: ['name'], fields: [field] }],
+      edges: [{ kind: pair.kind, from: pair.from, to: pair.to, labels, cardinality: { from: 'many', to: 'many' }, fields: [] }],
+    };
+    writeFileSync(join(plugin, 'plugin.json'), JSON.stringify({
+      name: 'relations', version: '1.0.0', entry: 'main.ts', runtime: { name: 'bun', version: Bun.version },
+      produces: [
+        { kind: 'fixture-index', fields: '*' },
+        { kind: 'code.file', fields: [], partition: 'key', edgeOnly: { withKind: 'fixture-index', pairs: [pair] } },
+      ],
+    }));
+    writeFileSync(join(plugin, 'contract.json'), JSON.stringify({
+      id: 'relations', version: '1.0.0', outputs, rights: { network: 'none', graph: true, graphReads: ['files', 'value', 'ownFacts'] },
+    }));
+    writeFileSync(join(plugin, 'main.ts'), `import {definePlugin} from 'madarch-plugin-sdk';
+      await definePlugin({ name:'relations', version:'1.0.0', graph:true, contract:${JSON.stringify(outputs)},
+        async extract(unit, context) {
+          const file = path => ({kind:'code.file',key:{path}});
+          const selected = unit.unitId.includes('reverse') ? 'right' : 'left';
+          const edge = {kind:'fixture-link',from:file(selected),to:file(selected==='left'?'right':'left')};
+          const operation = unit.unitId.includes('vertex') ? {vertices:[file('right')]}
+            : unit.unitId.includes('remove') ? {edgeRemovals:[edge]} : {edges:[edge]};
+          await context.facts.apply('fixture-operation', operation);
+          return {end:{state:'complete'}};
+        },
+      });`);
+    writeFolderManifest(root, stringify({
+      language: 'en',
+      kinds: {
+        'code.file': { source: 'graph', key: ['path'], fields: [{ name: 'path', type: 'text', producers: ['person'] }] },
+        'fixture-index': { source: 'graph', key: ['name'], fields: [{ name: 'name', type: 'text' }] },
+      },
+      edges: [{ name: pair.kind, from: [pair.from], to: [pair.to], labels, cardinality: { from: { min: 0, max: null }, to: { min: 0, max: null } } }],
+      plugins: [{ id: 'relations', version: 1, path: 'plugins/relations', inputs: [], outputs: ['fixture-index'],
+        closure: ['plugins/relations/plugin.json', 'plugins/relations/contract.json', 'plugins/relations/main.ts'] }],
+    }));
+    const closure = closureOf(plugin).hash;
+    writeFileSync(join(root, 'madarch/plugins.lock'), stringify({ plugins: [{ id: 'relations', path: 'plugins/relations', version: '1.0.0', closure }] }));
+    const read = readKinds(root);
+    if (!read.present || read.manifest.findings.length > 0) throw new Error(JSON.stringify(read));
+    const { pluginTurnAuthority } = await import('../src/fill/plugin-turns.js');
+    const wiring = {
+      productFolder: root, manifest: read.manifest, owner, contract: graphContractOf(read.manifest),
+      locks: new Map([['relations', { id: 'relations', path: 'plugins/relations', version: '1.0.0', closure, line: 1 }]]),
+      releaseHashes: [closure], sourceUid: 'fixture',
+      snapshots: { pins: async () => [], open: async (): Promise<never> => { throw new Error('no repository access expected'); } },
+      executeOperation: async (_unit: string, key: string) => {
+        if (key === 'fixture-operation') admitted += 1;
+        return { accepted: true } as never;
+      },
+    };
+    const authority = pluginTurnAuthority(wiring, 'relations:code.file')!;
+    expect(authority.permissions.map(permission => permission.kind)).toEqual(['fixture-link']);
+    let admitted = 0;
+    const run = (name: string) => runPluginTurn(wiring, `relations:code.file#${name}`, () => {},
+      undefined, undefined, { files: async () => [], value: async () => null }, undefined, { keys: [{ path: 'right' }] });
+    await run('insert');
+    await run('remove');
+    await expect(run('reverse-insert')).rejects.toThrow('edge writes outside selected partition keys');
+    await expect(run('reverse-remove')).rejects.toThrow('edge writes outside selected partition keys');
+    await expect(run('vertex')).rejects.toThrow('the plugin declares no vertex kind');
+    expect(admitted).toBe(2);
+  } finally {
+    await owner.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 20_000);

@@ -1,38 +1,66 @@
-/** A graph-held text file and this term's own definition ranges, not counted as mentions. */
+/** A graph-held file and this term's own definition ranges, omitted from mentions. */
 export interface UsageSource {
   readonly repository: string;
   readonly path: string;
   readonly text: string;
+  readonly lineStarts: readonly number[];
   readonly definitions: readonly { lineStart: number; lineEnd: number }[];
 }
 
 /** Strings in Unicode code point order, independent of the machine's locale. */
 function compare(left: string, right: string): number {
-  const a = Array.from(left, (one) => one.codePointAt(0)!);
-  const b = Array.from(right, (one) => one.codePointAt(0)!);
-  for (let at = 0; at < Math.min(a.length, b.length); at++) {
-    if (a[at] !== b[at]) return a[at]! - b[at]!;
+  if (left === right) return 0;
+  for (let at = 0; at < Math.min(left.length, right.length);) {
+    const a = left.codePointAt(at)!;
+    const b = right.codePointAt(at)!;
+    if (a !== b) return a - b;
+    at += a > 0xffff ? 2 : 1;
   }
-  return a.length - b.length;
+  return left.length - right.length;
 }
 
 /** Exact, case-insensitive whole-name mentions, one row per source line. */
-export function usagesOf(term: { name: string; synonyms: readonly string[]; code: readonly string[] }, sources: readonly UsageSource[]): { repository: string; path: string; lineStart: number; lineEnd: number; count: number }[] {
+interface Usage {
+  readonly repository: string;
+  readonly path: string;
+  readonly lineStart: number;
+  readonly lineEnd: number;
+  count: number;
+}
+
+export function byUsagePlace(left: Usage, right: Usage): number {
+  return compare(left.repository, right.repository) || compare(left.path, right.path) || left.lineStart - right.lineStart;
+}
+
+export function usageMatcher(term: { name: string; synonyms: readonly string[]; code: readonly string[] }): (source: UsageSource) => Usage[] {
   // Longer alternatives win, so a synonym containing the term counts as one mention, not two.
-  const names = [...new Set([term.name, ...term.synonyms, ...term.code].filter((name) => name !== ''))]
+  const names = [...new Set([term.name, ...term.synonyms, ...term.code].filter((name) => name !== '' && !name.includes('\n')))]
     .sort((left, right) => right.length - left.length || compare(left, right));
+  if (names.length === 0) return () => [];
   const escaped = names.map((name) => name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'));
   const mentions = new RegExp(`(?<![\\p{L}\\p{N}_$])(?:${escaped.join('|')})(?![\\p{L}\\p{N}_$])`, 'giu');
-  const usages: { repository: string; path: string; lineStart: number; lineEnd: number; count: number }[] = [];
-  for (const source of sources) {
-    const excluded = source.definitions;
-    for (const [index, line] of source.text.split('\n').entries()) {
-      const lineStart = index + 1;
-      if (excluded.some((range) => lineStart >= range.lineStart && lineStart <= range.lineEnd)) continue;
-      const count = [...line.matchAll(mentions)].length;
-      if (count > 0) usages.push({ repository: source.repository, path: source.path, lineStart, lineEnd: lineStart, count });
+  return (source) => {
+    const usages: Usage[] = [];
+    let line = 0;
+    let usage: (typeof usages)[number] | undefined;
+    for (const match of source.text.matchAll(mentions)) {
+      const position = match.index ?? 0;
+      while ((source.lineStarts[line + 1] ?? Infinity) <= position) line += 1;
+      const lineStart = line + 1;
+      if (source.definitions.some((range) => lineStart >= range.lineStart && lineStart <= range.lineEnd)) continue;
+      if (usage?.lineStart === lineStart) {
+        usage.count += 1;
+      } else {
+        usage = { repository: source.repository, path: source.path, lineStart, lineEnd: lineStart, count: 1 };
+        usages.push(usage);
+      }
     }
-  }
-  usages.sort((left, right) => compare(left.repository, right.repository) || compare(left.path, right.path) || left.lineStart - right.lineStart);
-  return usages;
+    return usages;
+  };
+}
+
+export function lineStartsOf(text: string): number[] {
+  const starts = [0];
+  for (let at = text.indexOf('\n'); at !== -1; at = text.indexOf('\n', at + 1)) starts.push(at + 1);
+  return starts;
 }

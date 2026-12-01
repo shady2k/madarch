@@ -196,18 +196,53 @@ function entryWithoutNewline(record: Buffer): Buffer {
  * counts), so the two walks are one git call each, with the same format, joined by the commit and
  * the path. Both are git's own answers; nothing here parses source text.
  */
-export async function readRepositoryHistory(pin: RepositoryAt, options: { readonly touched?: boolean; readonly counts?: boolean } = {}): Promise<{ repository: { name: string }; commits: readonly HistoryCommit[]; gaps: readonly RepositoryGap[]; shallowBoundaries: readonly string[]; ancestryOrder: readonly string[] }> {
+export async function readRepositoryHistory(pin: RepositoryAt, options: {
+  readonly touched?: boolean;
+  readonly counts?: boolean;
+  readonly ancestry?: boolean;
+  readonly hashes?: readonly string[];
+  readonly paths?: ReadonlySet<string>;
+  readonly progress?: (done: number, phase: string) => Promise<void>;
+} = {}): Promise<{ repository: { name: string }; commits: readonly HistoryCommit[]; gaps: readonly RepositoryGap[]; shallowBoundaries: readonly string[]; ancestryOrder: readonly string[]; firstParent: ReadonlySet<string> }> {
   type Touched = HistoryCommit['touched'][number];
   const gaps: RepositoryGap[] = [];
   const shallowBoundaries = await shallowBoundariesOf(pin.root);
   const shallow = await shallowGapOf(pin);
   if (shallow !== null) gaps.push(shallow);
+  const ancestry = options.ancestry === false ? new Map<string, string[]>()
+    : new Map((await gitText(pin.root, ['rev-list', '--topo-order', '--reverse', '--parents', pin.commit]))
+      .trim().split('\n').filter(Boolean).map(line => {
+        const [hash, ...parents] = line.split(' ');
+        return [hash!, parents];
+      }));
+  const firstParent = new Set<string>();
+  for (let hash: string | undefined = pin.commit; hash !== undefined && ancestry.has(hash); hash = ancestry.get(hash)?.[0]) firstParent.add(hash);
+  let hashes = options.hashes;
+  if (options.paths !== undefined && hashes === undefined) {
+    // A path-limited walk finds ordinary commits. It may simplify a merge that is TREESAME to a side parent, while our
+    // contract reads its first-parent diff. Address all merges and the tip explicitly, then diff before filtering paths
+    // so that rename detection still sees the entire commit.
+    await options.progress?.(0, 'locating git history for selected paths');
+    const changes = await gitText(pin.root, ['rev-list', '--full-history', pin.commit, '--', ...[...options.paths].map(path => `:(literal)${path}`)]);
+    const merges = options.ancestry === false
+      ? (await gitText(pin.root, ['rev-list', '--merges', pin.commit])).trim().split('\n').filter(Boolean)
+      : [...ancestry].filter(([, parents]) => parents.length > 1).map(([hash]) => hash);
+    hashes = [...new Set([pin.commit, ...changes.trim().split('\n').filter(Boolean), ...merges])];
+  }
+  const ancestryOrder = [...ancestry.keys()];
+  if (hashes?.length === 0) return { repository: { name: pin.repository }, commits: [], gaps, shallowBoundaries, ancestryOrder, firstParent };
+  const target = hashes === undefined ? [pin.commit] : ['--no-walk=unsorted', '--stdin'];
+  const input = hashes === undefined ? {} : { input: hashes.join('\n') + '\n' };
   const statusParser = logStreams(gaps);
-  await gitStream(pin.root, ['log', ...(options.touched === false ? [] : ['--diff-merges=first-parent', '--name-status', '-M']), '--use-mailmap', '-z', `--format=${LOG_FORMAT}`, pin.commit], (chunk) => statusParser.push(chunk));
+  await options.progress?.(0, 'reading git history');
+  await gitStream(pin.root, ['log', ...(options.touched === false ? [] : ['--diff-merges=first-parent', '--name-status', '-M']), '--use-mailmap', '-z', `--format=${LOG_FORMAT}`, ...target], (chunk) => statusParser.push(chunk), input);
   const statuses = statusParser.done();
   // The counts stream repeats the headers the status stream already read: its own gaps are the status stream's.
   const countParser = logStreams([]);
-  if (options.touched !== false && options.counts !== false) await gitStream(pin.root, ['log', '--diff-merges=first-parent', '--numstat', '-M', '--use-mailmap', '-z', `--format=${LOG_FORMAT}`, pin.commit], (chunk) => countParser.push(chunk));
+  if (options.touched !== false && options.counts !== false) {
+    await options.progress?.(0, 'reading git line counts');
+    await gitStream(pin.root, ['log', '--diff-merges=first-parent', '--numstat', '-M', '--use-mailmap', '-z', `--format=${LOG_FORMAT}`, ...target], (chunk) => countParser.push(chunk), input);
+  }
   const counts = countParser.done();
   const countByKey = new Map<string, { added: number | null; removed: number | null }>();
   /** The key a record names: the path's text, or a marker no touched row holds where the path is no text. */
@@ -224,7 +259,8 @@ export async function readRepositoryHistory(pin: RepositoryAt, options: { readon
     const removed = line.slice(first + 1, second);
     return { added: added === '-' ? null : Number(added), removed: removed === '-' ? null : Number(removed), pathBytes: counted.subarray(second + 1) };
   };
-  for (const stream of counts) {
+  for (const [index, stream] of counts.entries()) {
+    if (index % 256 === 0) await options.progress?.(index, 'indexing git line counts');
     for (let at = 0; at < stream.entries.length; at += 1) {
       const held = countsOf(stream.entries[at]!);
       if (held === undefined) continue;
@@ -239,7 +275,8 @@ export async function readRepositoryHistory(pin: RepositoryAt, options: { readon
     }
   }
   const commits: HistoryCommit[] = [];
-  for (const stream of statuses) {
+  for (const [index, stream] of statuses.entries()) {
+    if (index % 256 === 0) await options.progress?.(index, 'decoding git history');
     const touched: Touched[] = [];
     for (let at = 0; at < stream.entries.length; at += 1) {
       const entry = stream.entries[at]!;
@@ -256,6 +293,7 @@ export async function readRepositoryHistory(pin: RepositoryAt, options: { readon
           gaps.push({ what: `commit ${stream.header.hash} path ${escapedOf(path === undefined ? pathBytes : previousBytes)}`, reason: 'non-utf8-path' });
           continue;
         }
+        if (options.paths !== undefined && !options.paths.has(path) && !options.paths.has(previousPath)) continue;
         const held = countByKey.get(`${stream.header.hash}\u0000${path}`) ?? { added: null, removed: null };
         touched.push({ path, change, added: held.added, removed: held.removed, previousPath });
         continue;
@@ -267,17 +305,18 @@ export async function readRepositoryHistory(pin: RepositoryAt, options: { readon
         gaps.push({ what: `commit ${stream.header.hash} path ${escapedOf(pathBytes)}`, reason: 'non-utf8-path' });
         continue;
       }
+      if (options.paths !== undefined && !options.paths.has(path)) continue;
       const held = countByKey.get(`${stream.header.hash}\u0000${path}`) ?? { added: null, removed: null };
       touched.push({ path, change, added: held.added, removed: held.removed });
     }
     commits.push({ ...stream.header, touched });
   }
-  // The stream's own order: the first commit is the tip, so a commit's index is its walk from the
-  // tip, which is the order `git log --follow` answers a file's history in.
-  // The ancestry order the period replay needs: oldest first, a parent before every child. `git log` orders by
-  // commit date, and a backdated commit would otherwise replay before the change it descends from.
-  const ancestryOrder = (await gitText(pin.root, ['rev-list', '--topo-order', '--reverse', pin.commit])).split('\n').filter((hash) => hash !== '');
-  return { repository: { name: pin.repository }, commits, gaps, shallowBoundaries, ancestryOrder };
+  return { repository: { name: pin.repository }, commits, gaps, shallowBoundaries, ancestryOrder, firstParent };
+}
+
+/** Compatibility for a persisted key-only plan: recover membership and positions without reading diffs. */
+export async function historyHashes(pin: RepositoryAt): Promise<readonly string[]> {
+  return (await gitText(pin.root, ['log', '--format=%H', pin.commit])).trim().split('\n');
 }
 
 /** The manifest's own path patterns: `**` across folders, `*` within one. */
@@ -297,8 +336,9 @@ function pathPattern(pattern: string): RegExp {
 }
 
 /** Whether a path is one the product's kind declaration leaves out (`exclude:`). */
-export function excludedPath(path: string, patterns: readonly string[]): boolean {
-  return patterns.some((pattern) => pathPattern(pattern).test(path));
+export function pathExclusion(patterns: readonly string[]): (path: string) => boolean {
+  const compiled = patterns.map(pathPattern);
+  return path => compiled.some(pattern => pattern.test(path));
 }
 
 /**

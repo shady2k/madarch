@@ -5,7 +5,7 @@
   "capabilities": [
     "git"
   ],
-  "entry": "main.ts",
+  "entry": "entry.ts",
   "runtime": {
     "name": "bun",
     "version": "1.4.2"
@@ -16,6 +16,11 @@
       "kind": "doc.term",
       "fields": "*",
       "reads": [
+        {
+          "kind": "code.file",
+          "version": "earlier",
+          "producer": "disk"
+        },
         "code.file"
       ],
       "support": {
@@ -24,6 +29,30 @@
         ],
         "edges": [
           "code.blob-about"
+        ]
+      }
+    },
+    {
+      "kind": "code.file",
+      "fields": [],
+      "reads": [
+        {
+          "kind": "code.file",
+          "version": "earlier",
+          "producer": "disk"
+        },
+        "code.file"
+      ],
+      "partition": "key",
+      "edgeOnly": {
+        "withKind": "doc.term",
+        "pairs": [
+          {
+            "kind": "doc.term-usage",
+            "from": "doc.term",
+            "to": "code.file",
+            "partitionBy": "to"
+          }
         ]
       }
     }

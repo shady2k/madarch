@@ -389,6 +389,7 @@ export type PluginFileReadAsk = Static<typeof PluginFileReadAsk>;
 export const PluginGraphFilesRequest = Type.Object(
   {
     pattern: Type.String({ minLength: 1, description: 'The repository path pattern the file vertices match (`**/glossary*.md`: `*` within a folder, `**` across folders).' }),
+    paths: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { description: 'Only these exact paths, across the pinned repositories.' })),
   },
   { additionalProperties: false, description: 'A query for the file vertices whose path matches a pattern.' },
 );
@@ -503,7 +504,7 @@ export const PluginRpcError = Type.Object(
 const IntroduceRequest = Type.Object({ jsonrpc: Type.Literal('2.0'), id: RpcId, method: Type.Literal('introduce'), params: PluginIntroduce }, { additionalProperties: false, description: 'The plugin introduces itself: protocol, name, version, rights, limits and outputs.' });
 const UnitRequestMessage = Type.Object({ jsonrpc: Type.Literal('2.0'), id: RpcId, method: Type.Literal('unit'), params: Type.Object({ unit: PluginUnitRequest }, { additionalProperties: false }) }, { additionalProperties: false, description: 'The host hands the plugin one unit.' });
 export const PluginOutputPlan = Type.Object({
-  partitions: Type.Array(Type.Object({ keys: Type.Array(PluginKeyValues, { minItems: 1 }) }, { additionalProperties: false })),
+  partitions: Type.Array(Type.Object({ keys: Type.Array(PluginKeyValues, { minItems: 1 }), data: Type.Optional(Type.Unknown()) }, { additionalProperties: false })),
   next: Type.Optional(Type.String({ minLength: 1 })),
 }, { additionalProperties: false });
 const PlanOutputMessage = Type.Object({ jsonrpc: Type.Literal('2.0'), id: RpcId, method: Type.Literal('planOutput'), params: Type.Object({ unit: PluginUnitRequest, cursor: Type.Optional(Type.String({ minLength: 1 })) }, { additionalProperties: false }) }, { additionalProperties: false });

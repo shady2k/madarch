@@ -112,6 +112,9 @@ export async function assertOutcomeApplicability(tx: SqlExecutor, contract: Grap
     const {readPublishedManifest} = await import('./manifest-publication.js');
     const manifest = await readPublishedManifest(tx);
     if (manifest === undefined || !manifest.kinds.has(outcome.kind)) return;
+    // A relation-only producer says nothing about the applicability of its anchor vertex kind.
+    if (manifest.plugins?.get(outcome.plugin)?.declaration?.produces.some(output =>
+      output.kind === outcome.kind && output.edgeOnly !== undefined)) return;
     const state = outcome.outcome === 'failed' || outcome.outcome === 'abstained' ? 'failed'
       : outcome.produced > 0 ? 'applicable' : 'empty';
     const reason = `Producer ${outcome.plugin}; searched ${scope}; outcome ${outcome.outcome}; ${outcome.produced} instances${outcome.reason === undefined ? '' : `: ${outcome.reason}`}`;

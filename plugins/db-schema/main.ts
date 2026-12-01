@@ -17,7 +17,7 @@ import { createHash } from 'node:crypto';
  */
 import { parse as parseTypeScript } from '@babel/parser';
 import { loadModule as loadPostgres, parseSync as parsePostgres, scanSync as scanPostgres } from 'libpg-query';
-import { definePlugin, type EdgeResult, type ExtractContext, type Unit, type UnitResult, type VertexResult } from 'madarch-plugin-sdk';
+import { definePlugin, graphFileBlobs, type EdgeResult, type ExtractContext, type Unit, type UnitResult, type VertexResult } from 'madarch-plugin-sdk';
 
 /** The kinds the plugin fills. */
 const DATABASE_KIND = 'code.database';
@@ -726,6 +726,7 @@ async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult>
   const files: { repository: string; path: string; content: string }[] = [];
   for (const pattern of patterns) {
     const definitions = await context.graph.files(pattern);
+    const blobs = await graphFileBlobs(context.graph, definitions);
     const contents: (string | null | undefined)[] = new Array(definitions.length);
     let nextFile = 0;
     await Promise.all(Array.from({ length: Math.min(CONTENT_READ_CONCURRENCY, definitions.length) }, async () => {
@@ -734,7 +735,7 @@ async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult>
         const file = definitions[index]!;
         // The text is the blob the graph names, read through the host (decision 0037): this plugin holds no environment,
         // and the host routes the read to the core plugin that owns git's store (decision 0038).
-        const blob = await context.graph.value<string | null>(file.kind, file.key, 'blob', file.keyEdges);
+        const blob = blobs[index];
         if (typeof blob !== 'string' || blob === '') { contents[index] = undefined; continue; }
         try {
           const read = await context.read({ repository: String(file.keyEdges?.['code.file-repository']?.key['name'] ?? ''), blob });
@@ -758,6 +759,7 @@ async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult>
   if (files.length > 0) await loadPostgres();
   context.progress(0, files.length, 'read the file vertices');
   for (const [at, file] of files.entries()) {
+    if (at > 0 && at % 32 === 0) await new Promise<void>(resolve => setImmediate(resolve));
     const literalProblems: Problem[] = [];
     const literalPlace = (line: number): Problem => ({ repository: file.repository, path: file.path, line, message: 'the TypeScript parser refused the file, so the SQL it holds was not read' });
     const literals = literalsOf(file.content, file.path, literalProblems, literalPlace);
@@ -770,7 +772,7 @@ async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult>
       model.problems.push(...composedProblems(literal, place));
       readLiteral(database, literal, place, model.problems, scanned.opens);
     }
-    context.progress(at + 1, files.length, file.path);
+    if ((at + 1) % 32 === 0 || at + 1 === files.length) context.progress(at + 1, files.length, file.path);
   }
   const result = answerOf(model);
   const snapshots = files.map(file => ({ digest: createHash('sha256').update(file.content).digest('hex'), content: file.content, about: [{ kind: 'code.file', key: { path: file.path }, keyEdges: { 'code.file-repository': repositoryRef(file.repository) } }] }));

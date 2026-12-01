@@ -175,13 +175,15 @@ export interface ReconciliationWrite {
   readonly evidence?: Evidence;
 }
 
-function codePointOrder(left: string, right: string): number {
-  const a = Array.from(left), b = Array.from(right);
-  for (let index = 0; index < Math.min(a.length, b.length); index += 1) {
-    const difference = a[index]!.codePointAt(0)! - b[index]!.codePointAt(0)!;
-    if (difference !== 0) return difference;
+export function codePointOrder(left: string, right: string): number {
+  if (left === right) return 0;
+  for (let at = 0; at < Math.min(left.length, right.length);) {
+    const a = left.codePointAt(at)!;
+    const b = right.codePointAt(at)!;
+    if (a !== b) return a - b;
+    at += a > 0xffff ? 2 : 1;
   }
-  return a.length - b.length;
+  return left.length - right.length;
 }
 
 /** Canonical JSON values; object field order is not a source change. */
@@ -232,27 +234,34 @@ function edgeSubject(fact: EdgeResult): SubjectRef {
  * nothing about them, so the batch claims nothing, while a position the answer does name is always stated.
  */
 export function batchPreconditions(operation: FactsOperation, kind: string, facts: Pick<OwnFacts, 'revisions' | 'coverage'>): Precondition[] {
+  return preconditionsFor(kind, facts)(operation);
+}
+
+function preconditionsFor(kind: string, facts: Pick<OwnFacts, 'revisions' | 'coverage'>): (operation: FactsOperation) => Precondition[] {
   const known = new Map((facts.revisions ?? []).map((revision) => [canonical(revision.subject), revision.recordedSequence]));
+  const coverage = facts.coverage;
+  const coveredKeys = coverage?.vertices?.keys === undefined ? undefined : new Set(coverage.vertices.keys.map(key => canonical(key)));
   const covers = (subject: SubjectRef): boolean => {
-    const coverage = facts.coverage;
     if (coverage === undefined) return false;
     if (subject.sort === 'edge') return coverage.edges.includes(subject.kind);
     return coverage.vertices !== undefined && subject.kind === coverage.vertices.kind
-      && (coverage.vertices.keys === undefined || coverage.vertices.keys.some((key) => canonical(key) === canonical(subject.key)));
+      && (coveredKeys === undefined || coveredKeys.has(canonical(subject.key)));
   };
-  const conditions = new Map<string, Precondition>();
-  const add = (subject: SubjectRef): void => {
-    const held = canonical(subject);
-    if (conditions.has(held)) return;
-    const recordedSequence = known.get(held);
-    if (recordedSequence !== undefined) { conditions.set(held, { subject, recordedSequence }); return; }
-    if (covers(subject)) conditions.set(held, { subject });
+  return (operation) => {
+    const conditions = new Map<string, Precondition>();
+    const add = (subject: SubjectRef): void => {
+      const held = canonical(subject);
+      if (conditions.has(held)) return;
+      const recordedSequence = known.get(held);
+      if (recordedSequence !== undefined) { conditions.set(held, { subject, recordedSequence }); return; }
+      if (covers(subject)) conditions.set(held, { subject });
+    };
+    for (const fact of operation.vertices ?? []) if (fact.kind === kind) add(vertexSubject(fact));
+    for (const fact of operation.removals ?? []) if (fact.kind === kind) add(vertexSubject(fact));
+    for (const fact of operation.edgeRemovals ?? []) add(edgeSubject(fact));
+    for (const fact of operation.edges ?? []) add(edgeSubject(fact));
+    return [...conditions.entries()].sort(([left], [right]) => codePointOrder(left, right)).map(([, condition]) => condition);
   };
-  for (const fact of operation.vertices ?? []) if (fact.kind === kind) add(vertexSubject(fact));
-  for (const fact of operation.removals ?? []) if (fact.kind === kind) add(vertexSubject(fact));
-  for (const fact of operation.edgeRemovals ?? []) add(edgeSubject(fact));
-  for (const fact of operation.edges ?? []) add(edgeSubject(fact));
-  return [...conditions.entries()].sort(([left], [right]) => codePointOrder(left, right)).map(([, condition]) => condition);
 }
 
 /**
@@ -519,8 +528,9 @@ function* reconciliationPacking(writes: readonly ReconciliationWrite[], contract
       if (operation[phase] !== undefined) operation[phase] = orderedVertices(operation[phase]!, phase === 'removals');
     }
     const phase = operation.vertices !== undefined ? 0 : operation.edges !== undefined ? 1 : operation.edgeRemovals !== undefined ? 2 : 3;
-    return { id, operation, phase, key: writes.some(write => write.vertex !== undefined) ? writes.filter(write => write.vertex !== undefined).map(factKey).sort(codePointOrder)[0]! : identity(writes[0]!.edge!.from), name: writes.some(write => write.vertex !== undefined) ? identity(writes.find(write => write.vertex !== undefined)!.vertex!) : canonical([writes[0]!.edge!.kind, writes[0]!.edge!.from, writes[0]!.edge!.to, writes[0]!.edge!.discriminator ?? '']), count: writes.filter(write => !implicit(write)).length };
-  }).sort((a, b) => a.phase - b.phase || codePointOrder(a.key, b.key) || codePointOrder(canonical(a.operation), canonical(b.operation)));
+    let serialized: string | undefined;
+    return { id, operation, phase, key: writes.some(write => write.vertex !== undefined) ? writes.filter(write => write.vertex !== undefined).map(factKey).sort(codePointOrder)[0]! : identity(writes[0]!.edge!.from), name: writes.some(write => write.vertex !== undefined) ? identity(writes.find(write => write.vertex !== undefined)!.vertex!) : canonical([writes[0]!.edge!.kind, writes[0]!.edge!.from, writes[0]!.edge!.to, writes[0]!.edge!.discriminator ?? '']), count: writes.filter(write => !implicit(write)).length, sortKey: () => serialized ??= canonical(operation) };
+  }).sort((a, b) => a.phase - b.phase || codePointOrder(a.key, b.key) || codePointOrder(a.sortKey(), b.sortKey()));
   const byId = new Map(groups.map(group => [group.id, group]));
   const rank = new Map(groups.map((group, index) => [group.id, index]));
   const pending = new Map(groups.map(group => [group.id, new Set<number>()]));
@@ -754,13 +764,65 @@ export interface GraphReads {
   /** This source's current facts, including prior revisions, within the covered scope. */
   ownFacts(scope: ReconciliationScope): Promise<OwnFacts>;
   /** The file vertices whose path matches the pattern (a glossary document in any folder, say), in code point order. */
-  files(pattern: string): Promise<GraphVertex[]>;
+  files(pattern: string, paths?: readonly string[]): Promise<GraphVertex[]>;
   /** One field of one vertex: a file's content, as the files producer stored it, never a folder of the product. */
   value<T = unknown>(kind: string, key: KeyValues, field: string, keyEdges?: Readonly<Record<string, EntityRef>>): Promise<T>;
   /** One page of the edges one of whose ends is removed. */
   removedEnds(query?: GraphPageQuery): Promise<GraphPage<GraphRemovedEnd>>;
   /** One page of the open opinions of fields whose contract requires evidence and that state none. */
   unevidenced(query?: GraphPageQuery): Promise<GraphPage<GraphUnevidencedAssertion>>;
+}
+
+export function fileInOutputScope(path: string, paths: readonly string[] | undefined): boolean {
+  return paths === undefined || paths.some(prefix => path === prefix || path.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`));
+}
+
+/**
+ * Pack file paths by their recorded byte size. A path shared by repositories
+ * stays in one leaf, with the sum of its files' weights.
+ */
+export async function planFileOutput(files: readonly GraphVertex[], graph: Pick<GraphReads, 'value'>, budget: number, cursor?: string): Promise<OutputPlan> {
+  const weights = new Map<string, number>();
+  for (let offset = 0; offset < files.length; offset += 128) {
+    await Promise.all(files.slice(offset, offset + 128).map(async file => {
+      const path = file.key['path'];
+      if (typeof path !== 'string') throw new Error(`${import.meta.filename}:1: file partition key has no path`);
+      const bytes = await graph.value<number | null>(file.kind, file.key, 'bytes', file.keyEdges);
+      weights.set(path, (weights.get(path) ?? 0) + Math.max(4 * 1024, bytes ?? 0));
+    }));
+  }
+  const partitions: { keys: KeyValues[] }[] = [];
+  let remaining = 0;
+  for (const [path, weight] of [...weights].sort(([a], [b]) => codePointOrder(a, b))) {
+    if (partitions.length === 0 || weight > remaining) {
+      partitions.push({ keys: [] });
+      remaining = budget;
+    }
+    partitions.at(-1)!.keys.push({ path });
+    remaining -= weight;
+  }
+  const start = Number(cursor ?? 0);
+  const page = [];
+  let bytes = 0;
+  for (const partition of partitions.slice(start)) {
+    const size = Buffer.byteLength(JSON.stringify(partition)) + 1;
+    if (page.length > 0 && bytes + size > PLUGIN_MESSAGE_BYTES / 2) break;
+    page.push(partition);
+    bytes += size;
+  }
+  const next = start + page.length;
+  return { partitions: page, ...(next < partitions.length ? { next: String(next) } : {}) };
+}
+
+/** Prefetch file blob identities in bounded groups before starting the individual content reads. */
+export async function graphFileBlobs(graph: Pick<GraphReads, 'value'>, files: readonly GraphVertex[]): Promise<(string | null)[]> {
+  const blobs: (string | null)[] = [];
+  const batchSize = 128;
+  for (let offset = 0; offset < files.length; offset += batchSize) {
+    const batch = files.slice(offset, offset + batchSize);
+    blobs.push(...await Promise.all(batch.map(file => graph.value<string | null>(file.kind, file.key, 'blob', file.keyEdges))));
+  }
+  return blobs;
 }
 
 /** What `extract` is handed beside the unit: the way back to the host while it works. */
@@ -847,7 +909,7 @@ export interface ContractDeclaration {
 
 /** One finite page of byte-aware output key partitions; no next cursor means complete. */
 export interface OutputPlan {
-  readonly partitions: readonly { readonly keys: readonly KeyValues[] }[];
+  readonly partitions: readonly { readonly keys: readonly KeyValues[]; readonly data?: unknown }[];
   readonly next?: string;
 }
 
@@ -1079,6 +1141,7 @@ export async function definePlugin(definition: PluginDefinition): Promise<void> 
         const reconcile = async (source: UnitResult, scope: ReconciliationScope, retainApplied = false, final = false): Promise<void> => {
           // Discard the result intentionally: validate duplicates and scope before merging retained facts.
           if (retainApplied) reconcileFacts(source, { vertices: [], edges: [] }, scope, ownership, immutableKinds);
+          await new Promise<void>(resolve => setImmediate(resolve));
           let desired = source;
           for (let attempt = 1; ; attempt += 1) {
             const current = await askHost<OwnFacts>('graph.ownFacts', { unitId: unit.unitId, scope });
@@ -1088,6 +1151,9 @@ export async function definePlugin(definition: PluginDefinition): Promise<void> 
               edges: [...new Map([...current.edges.filter(edge => appliedEdges.has(edgeIdentity(edge))), ...(source.edges ?? [])].map(edge => [edgeIdentity(edge), edge])).values()],
             } : source;
             const planned = reconcileFacts(desired, current, scope, ownership, immutableKinds);
+            await new Promise<void>(resolve => setImmediate(resolve));
+            // Every pack in this attempt is decided from the same read. A conflict starts a fresh attempt and index.
+            const terms = preconditionsFor(unit.kind, current);
             const deferredRefs: { operationKey: string; groupKey: string }[] = [];
             try {
               // A group is deferred only by the typed blockers of its OWN retirements (ALX-2107): a plan whose delta
@@ -1099,7 +1165,7 @@ export async function definePlugin(definition: PluginDefinition): Promise<void> 
                 // The terms are decided before the batch is packed: they change the group's canonical key and its wire
                 // size, so the packer measures what is actually sent (ALX-2107).
                 const decideGroup = (group: ReconciliationGroup): DecidedReconciliationGroup => {
-                  const preconditions = batchPreconditions(group.operation, unit.kind, current);
+                  const preconditions = terms(group.operation);
                   return { key: `group-${createHash('sha256').update(canonical({ operation: group.operation, preconditions })).digest('hex')}`, operation: group.operation, ...(preconditions.length === 0 ? {} : { preconditions }) };
                 };
                 // Every request of the pass is weighed before the first is written: a group the host could not read whole
@@ -1130,12 +1196,14 @@ export async function definePlugin(definition: PluginDefinition): Promise<void> 
               // decided from a different read is a different operation and never the receipt of an earlier one. The terms
               // are also part of the packing bound, so the packs the caller receives are measured with them (ALX-2170),
               // and every request is weighed before the first is written.
-              const terms = (operation: FactsOperation): readonly Precondition[] => batchPreconditions(operation, unit.kind, current);
-              const prepared = [...reconciliationBatches(planned, definition.contract, unit, terms)].map((operation) => {
+              const prepared: { operation: FactsOperation; asked: ReturnType<typeof question> }[] = [];
+              for (const operation of reconciliationBatches(planned, definition.contract, unit, terms)) {
+                controller.signal.throwIfAborted();
+                await new Promise<void>(resolve => setImmediate(resolve));
                 const preconditions = terms(operation);
                 const request = { unitId: unit.unitId, key: `reconcile-${createHash('sha256').update(canonical({ operation, preconditions })).digest('hex')}`, operation, ...(preconditions.length === 0 ? {} : { preconditions }) };
-                return { operation, asked: question('facts.apply', request, `reconciliation unit ${unit.unitId} ${unit.kind} ${describeKey(canonical(unit.key))} operation ${request.key} of ${String(factsOf(operation))} facts`) };
-              });
+                prepared.push({ operation, asked: question('facts.apply', request, `reconciliation unit ${unit.unitId} ${unit.kind} ${describeKey(canonical(unit.key))} operation ${request.key} of ${String(factsOf(operation))} facts`) });
+              }
               for (const { operation, asked } of prepared) {
                 if (controller.signal.aborted) throw new Error(`${import.meta.filename}:639: reconciliation cancelled for unit ${unit.unitId}`);
                 await askQuestion(asked);
@@ -1176,7 +1244,7 @@ export async function definePlugin(definition: PluginDefinition): Promise<void> 
           read: async (request) => await askHost<PluginReadResult>('file.read', { ...request }),
           graph: {
             ownFacts: async (scope) => await askHost<OwnFacts>('graph.ownFacts', { unitId: unit.unitId, scope }),
-            files: async (pattern) => await askHost<{ files: GraphVertex[] }>('graph.files', { pattern }).then((answer) => answer.files),
+            files: async (pattern, paths) => await askHost<{ files: GraphVertex[] }>('graph.files', { pattern, ...(paths === undefined ? {} : { paths }) }).then((answer) => answer.files),
             value: async (kind, key, field, keyEdges) => await askHost<{ value: unknown }>('graph.value', { kind, key, field, ...(keyEdges === undefined ? {} : { keyEdges }) }).then((answer) => answer.value as never),
             removedEnds: async (query) => await askHost<{ edges: GraphRemovedEnd[]; next?: string }>('graph.removedEnds', query ?? {}).then((answer) => ({ rows: answer.edges, ...(answer.next === undefined ? {} : { next: answer.next }) })),
             unevidenced: async (query) => await askHost<{ assertions: GraphUnevidencedAssertion[]; next?: string }>('graph.unevidenced', query ?? {}).then((answer) => ({ rows: answer.assertions, ...(answer.next === undefined ? {} : { next: answer.next }) })),

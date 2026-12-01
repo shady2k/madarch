@@ -5,11 +5,14 @@
  * plugin's flood in memory to read it later.
  */
 import { PluginProtocolMessage, type PluginErrorReport, type PluginHeartbeat, type PluginProgress } from './protocol.js';
+import { Compile } from 'typebox/compile';
 import { Value } from 'typebox/value';
+
+const protocolMessage = Compile(PluginProtocolMessage);
 
 /** Validate the whole union, then explain a known method using its own schema. */
 export function protocolMessageProblem(value: unknown): string | undefined {
-  if (Value.Check(PluginProtocolMessage, value)) return undefined;
+  if (protocolMessage.Check(value)) return undefined;
   const method = typeof value === 'object' && value !== null && 'method' in value ? value.method : undefined;
   const schema = typeof method === 'string'
     ? PluginProtocolMessage.anyOf.find((variant) => 'method' in variant.properties && variant.properties.method.const === method)

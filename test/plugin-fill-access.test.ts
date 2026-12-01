@@ -8,7 +8,34 @@ import { publishGraphDrafts, bindWriteCapability } from '../src/graph/write.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { bindTestWriteCapability } from './write-capability-fixture.js';
-import { trackedPluginAnswerer, pluginGraphAnswerer } from '../src/fill/plugin-turns.js';
+import { answerPluginGraphQuery, createPluginGraphCache, trackedPluginAnswerer, pluginGraphAnswerer } from '../src/fill/plugin-turns.js';
+
+test('concurrent plugin reads are recorded in bounded replayable batches and keep individual failures', async () => {
+  const held = {
+    files: async () => [],
+    value: async (kind: string, key: Readonly<Record<string, unknown>>, field: string) => {
+      if (key['id'] === 31) throw new Error('the graph refused id 31');
+      return [kind, key['id'], field];
+    },
+  };
+  const recorded: string[] = [];
+  const reader = trackedPluginAnswerer({
+    query: async text => {
+      recorded.push(text);
+      return await answerPluginGraphQuery(held, text);
+    },
+  });
+  const answers = await Promise.allSettled(Array.from({ length: 130 }, (_, id) => reader.value('Source', { id }, 'blob')));
+  expect(recorded.map(text => JSON.parse(text).args[0].length)).toEqual([128, 2]);
+  expect(answers[30]).toEqual({ status: 'fulfilled', value: ['Source', 30, 'blob'] });
+  expect(answers[31]).toEqual({ status: 'rejected', reason: new Error('the graph refused id 31') });
+  expect(answers[129]).toEqual({ status: 'fulfilled', value: ['Source', 129, 'blob'] });
+  const replay = await answerPluginGraphQuery(held, recorded[1]!);
+  expect(replay).toEqual([[
+    { ok: true, value: ['Source', 128, 'blob'] },
+    { ok: true, value: ['Source', 129, 'blob'] },
+  ]]);
+});
 
 function setup(output: string, reads: string[], fields = ['text']) {
   const calls: string[] = [];
@@ -169,7 +196,7 @@ for (const mode of ['live','snapshot'] as const) test(`${mode} file references r
   } finally {await owner.close();}
 },30_000);
 
-test('one reader indexes immutable graph snapshot files and fields once without sharing with another reader', async () => {
+test('a fill shares an immutable file index across readers and selects only exact paths', async () => {
   const fixture = await snapshotFixture();
   const {owner,publish,...wiring}=fixture;
   const key={path:'a.ts'};
@@ -182,7 +209,8 @@ test('one reader indexes immutable graph snapshot files and fields once without 
     await publish([{...vertex,values:{content:'later',language:'changed'}}],true);
     let loads=0;
     const counted={transaction:async (...args:Parameters<typeof owner.transaction>)=>{loads++;return await owner.transaction(...args);}} as typeof owner;
-    const reader=pluginGraphAnswerer({...wiring,owner:counted});
+    const cache=createPluginGraphCache();
+    const reader=pluginGraphAnswerer({...wiring,owner:counted},cache);
     const files=await reader.files('**/*.ts',snapshot);
     expect(files).toHaveLength(1);
     expect(files[0]?.key).toEqual(key);
@@ -191,6 +219,9 @@ test('one reader indexes immutable graph snapshot files and fields once without 
     expect(await reader.value('code.file',key,'content',frozenKeyEdges,snapshot)).toBe('saved');
     expect(await reader.value('code.file',key,'language',frozenKeyEdges,snapshot)).toBe('typescript');
     expect(await reader.value('code.file',key,'omitted',frozenKeyEdges,snapshot)).toBeNull();
+    const another=pluginGraphAnswerer({...wiring,owner:counted},cache);
+    expect(await another.files('**/*.ts',snapshot,['absent.ts','a.ts','a.ts'])).toEqual(files);
+    expect(await another.files('**/*.md',snapshot,['a.ts'])).toEqual([]);
     expect(loads).toBe(1);
     expect(await pluginGraphAnswerer({...wiring,owner:counted}).value('code.file',key,'content',frozenKeyEdges,snapshot)).toBe('saved');
     expect(loads).toBe(2);
