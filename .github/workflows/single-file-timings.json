@@ -335,7 +335,7 @@
     "test/plugin-dependency-store.test.ts": 2838,
     "test/plugin-edge-owner.test.ts": 20024,
     "test/plugin-elf-runtime.test.ts": 6200,
-    "test/plugin-file-facts.test.ts": 5191,
+    "test/plugin-file-facts.test.ts": 6204,
     "test/plugin-file-read.test.ts": 15837,
     "test/plugin-fill-access.test.ts": 8581,
     "test/plugin-fill-declarations.test.ts": 3444,
