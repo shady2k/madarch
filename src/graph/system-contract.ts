@@ -211,4 +211,8 @@ export const vertexKindPresentSql=(kind:string):string=>
 
 /** The same question for an edge kind, through the index whose first column is each edge's kind. */
 export const edgeKindPresentSql=(kind:string):string=>
-  `EXISTS(SELECT 1 FROM edge present_edge WHERE present_edge.entity_id=(SELECT id FROM entity WHERE name=${sqlText(kind)}) OFFSET 0)`;
+  `EXISTS(SELECT 1 FROM entity present_kind
+    CROSS JOIN LATERAL (
+      SELECT entity_id FROM edge WHERE entity_id>=present_kind.id ORDER BY entity_id LIMIT 1
+    ) first_edge
+    WHERE present_kind.name=${sqlText(kind)} AND first_edge.entity_id=present_kind.id)`;
