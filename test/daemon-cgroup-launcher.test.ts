@@ -11,8 +11,10 @@ import { expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { CGROUP_ANSWER, prepareSandboxCgroupForChild, prepareSandboxCgroupForRole } from '../src/plugin/sandbox-delegation.js';
+import { answersAsDaemon } from '../src/product/daemon.js';
 
 const WHERE = import.meta.path;
 const CGROUP_ROOT = '/sys/fs/cgroup';
@@ -80,12 +82,25 @@ async function stop(proc: Bun.Subprocess, boundMs = 20000): Promise<void> {
 test.skipIf(delegated === undefined)('a launcher in a delegated scope empties the scope root and the api role inherits the layout', async () => {
   const scope = makeScope(delegated!, 'hwke-scope');
   const home = mkdtempSync(join(tmpdir(), 'madarch-hwke-home-'));
-  const env: NodeJS.ProcessEnv = { ...process.env, MADARCH_HOME: home, HOME: home, MADARCH_OWN_WIKI: 'off' };
+  const app = join(home, 'app');
+  mkdirSync(join(app, 'assets'), { recursive: true });
+  writeFileSync(join(app, 'index.html'), '<!doctype html><script src="/assets/app.js"></script>');
+  writeFileSync(join(app, 'assets', 'app.js'), 'ok');
+  const env: NodeJS.ProcessEnv = { ...process.env, MADARCH_HOME: home, HOME: home, MADARCH_OWN_WIKI: 'off', MADARCH_DAEMON_TOKEN: 'hwke-test-token', MADARCH_APP_DIST: app };
   delete env['MADARCH_PLUGIN_CGROUP'];
   delete env['MADARCH_PLUGIN_SANDBOX'];
   delete env[CGROUP_ANSWER];
+  const port = await new Promise<number>((resolve, reject) => {
+    const listener = createServer();
+    listener.once('error', reject);
+    listener.listen(0, '127.0.0.1', () => {
+      const address = listener.address();
+      if (address === null || typeof address === 'string') { reject(new Error('No TCP address')); return; }
+      listener.close(() => resolve(address.port));
+    });
+  });
   // The scope's own process, replaced by the launcher: this is how `systemd-run --scope` starts a daemon.
-  const launcher = Bun.spawn(['/bin/sh', '-c', 'echo $$ > "$1/cgroup.procs" || exit 97; shift; exec "$@"', 'sh', scope, process.execPath, CLI, 'daemon-serve', '--home', home, '--port', '0'], { env, stdout: 'pipe', stderr: 'pipe' });
+  const launcher = Bun.spawn(['/bin/sh', '-c', 'echo $$ > "$1/cgroup.procs" || exit 97; shift; exec "$@"', 'sh', scope, process.execPath, CLI, 'daemon-serve', '--home', home, '--port', String(port)], { env, stdout: 'pipe', stderr: 'pipe' });
   const printed = new Response(launcher.stdout).text();
   const said = new Response(launcher.stderr).text();
   let out = '';
@@ -106,6 +121,16 @@ test.skipIf(delegated === undefined)('a launcher in a delegated scope empties th
     // The role is told the layout, so it makes none of its own and names the plugins' folder.
     expect(environOf(api)).toContain(`MADARCH_PLUGIN_CGROUP=${join(scope, 'plugins')}`);
     expect(environOf(api)).toContain(`${CGROUP_ANSWER}=made`);
+    const deadline = Date.now() + 20000;
+    let ready = false;
+    while (!ready && Date.now() < deadline) {
+      ready = await answersAsDaemon(port, 'hwke-test-token');
+      if (!ready) await new Promise<void>((done) => setTimeout(done, 20));
+    }
+    if (!ready) {
+      await stop(launcher);
+      throw new Error(`${WHERE}:1: daemon did not answer; exit=${String(launcher.exitCode)} signal=${String(launcher.signalCode)} stdout=${await printed} stderr=${await said}`);
+    }
   } finally {
     await stop(launcher);
     out = await printed;
@@ -154,6 +179,15 @@ test.skipIf(process.platform !== 'linux')('a launcher tells why it could not mak
     env[CGROUP_ANSWER] = 'refused';
     await prepareSandboxCgroupForRole(env);
     expect(said).toHaveLength(1);
+    env[CGROUP_ANSWER] = 'made';
+    await prepareSandboxCgroupForRole(env);
+    expect(said).toHaveLength(1);
+    for (const answer of ['', 'unknown']) {
+      env[CGROUP_ANSWER] = answer;
+      await prepareSandboxCgroupForRole(env);
+      expect(said.at(-1)).toContain(missing);
+    }
+    expect(said).toHaveLength(3);
   } finally { console.error = original; }
 });
 

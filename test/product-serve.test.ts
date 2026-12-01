@@ -575,10 +575,12 @@ describe('madarch serve: an existing product served', () => {
     const holder = serveLive(['serve', '--port', '0'], { MADARCH_HOME: base, MADARCH_APP: built }, folder);
     const url = await whenServing(holder);
     const port = url.split(':').pop() ?? '???';
-    const over = runCommand(['serve', '--port', port], { MADARCH_HOME: base, MADARCH_APP: built }, folder);
+    const over = runCommand(['serve', '--port', port], { MADARCH_HOME: base, MADARCH_APP: built, MADARCH_PLUGIN_CGROUP: join(base, 'missing-cgroup') }, folder);
     expect(over.status).toBe(2);
     expect(over.stderr).toContain('--port');
     expect(over.stderr).toContain(port);
+    expect(over.stderr).not.toContain('missing-cgroup');
+    expect(over.stderr).not.toContain('$bunfs');
     await holder.finish();
   }, 30_000);
 
@@ -623,8 +625,10 @@ describe('madarch serve: an existing product served', () => {
     mkdirSync(join(folder, 'docs'), { recursive: true });
     // An unclosed flow sequence on the second line (madarch-64o5.197).
     writeFileSync(join(folder, 'workspace.yaml'), 'schemaVersion: 1\nid: [unclosed\n');
-    const run = runCommand(['serve', '--product', folder, '--no-open'], { MADARCH_HOME: base }, base);
+    const run = runCommand(['serve', '--product', folder, '--no-open'], { MADARCH_HOME: base, MADARCH_PLUGIN_CGROUP: join(base, 'missing-cgroup') }, base);
     expect(run.status).toBe(2);
+    expect(run.stderr).not.toContain('missing-cgroup');
+    expect(run.stderr).not.toContain('$bunfs');
     const lines = run.stderr.split('\n');
     expect(lines.some((line) => line.startsWith('workspace.yaml:2: ') && line.length > 'workspace.yaml:2: '.length)).toBeTrue();
     // The workspace manifest takes the same product-relative diagnostic as the kinds and the lock.

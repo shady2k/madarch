@@ -23,7 +23,7 @@ launcher already printed.
 
 The plugin sandbox's own bounds, its confinement and the plugin protocol, which this change leaves
 as they stand. A role started on its own — `madarch --role api`, a test process — keeps making the
-layout itself, and a machine that delegates no cgroup keeps running unconfined as before.
+layout itself. On a fresh home without cgroup delegation, Fill is refused until the operator explicitly chooses unconfined mode.
 
 ## Rationale
 

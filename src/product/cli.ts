@@ -19,7 +19,7 @@ import { MANIFESTS_GUIDE } from './guides.js';
 import { commandLanguage, rememberedLanguage, type CommandLanguage } from './command-language.js';
 import { wikiWords } from './wiki-words.js';
 import { stopChildWithin } from './child-stop.js';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { createInterface } from 'node:readline/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -628,13 +628,7 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
         const demo = args[0] === 'demo' ? prepareDemo({ ...(deps.demo ?? {}), home, env: deps.demo?.env ?? process.env }) : undefined;
         if (demo !== undefined && !demo.ok) { console.error(demo.message); return 1; }
         const servingArgs = demo?.ok ? ['serve', '--product', demo.folder, ...args.slice(1)] : args;
-        // The launcher stands beside the api role for as long as it serves, and a cgroup that holds a process cannot hand
-        // its controllers to children: the plugin cgroup layout is made here, before the start spawns anything under it,
-        // and the role is told that it was made (madarch-hwke). What the layout names goes to the role, never into this
-        // process's own environment.
-        const layout: NodeJS.ProcessEnv = { ...process.env };
-        const { prepareSandboxCgroupForChild, CGROUP_ANSWER } = await import('../plugin/sandbox-delegation.js');
-        const cgroup = await prepareSandboxCgroupForChild(layout);
+        let productToPrepare: string | undefined;
         // The daemon API validates every product before binding. Do not repeat its expensive
         // validation and own-wiki installation in the preparation service process.
         if (args[0] !== 'daemon-serve') {
@@ -652,12 +646,12 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
           // manifests below are (madarch-64o5.197): its place in the product folder, its line and the reason, and exit 2
           // before any store work. A folder that holds no manifest at all keeps the manifestless start.
           if (!read.ok && !isExistingDirectoryWithoutManifest(folder)) {
-            console.error(`${relative(folder, read.file)}:${read.line}: ${read.message}`);
+            const notDirectory = existsSync(folder) && !statSync(folder, { throwIfNoEntry: false })?.isDirectory();
+            console.error(notDirectory ? `${folder}:1: the product path is not a directory` : `${relative(folder, read.file)}:${read.line}: ${read.message}`);
             return 2;
           }
           // A manifestless folder has no graph-backed product to activate.
           if (read.ok) {
-            const { readPinnedGraphContract, readPinnedPluginInstallations } = await import('./preparation-contract.js');
             const { validateProductManifests } = await import('../graph/manifest-publication.js');
             const manifests = validateProductManifests(folder);
             // A manifest that cannot be used is this command's own refusal, printed whole and without the runtime's
@@ -668,9 +662,17 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
               for (const finding of manifests.findings) console.error(`${relative(folder, finding.file)}:${finding.line}: ${finding.message}`);
               return 2;
             }
-            // Standalone serve has no daemon publisher: activate before its connect-only API role.
-            await requestStorePreparation(storeDatabasePath(productStoreFolder(folder, knowledgeRootOf(dirname(folder)))), await readPinnedGraphContract(folder), await readPinnedPluginInstallations(folder));
+            productToPrepare = folder;
           }
+        }
+        // The launcher must leave the scope root before it spawns the API role, but only after startup validation.
+        const layout: NodeJS.ProcessEnv = { ...process.env };
+        const { prepareSandboxCgroupForChild, CGROUP_ANSWER } = await import('../plugin/sandbox-delegation.js');
+        const cgroup = await prepareSandboxCgroupForChild(layout);
+        if (productToPrepare !== undefined) {
+          const { readPinnedGraphContract, readPinnedPluginInstallations } = await import('./preparation-contract.js');
+          // Standalone serve has no daemon publisher: activate before its connect-only API role.
+          await requestStorePreparation(storeDatabasePath(productStoreFolder(productToPrepare, knowledgeRootOf(dirname(productToPrepare)))), await readPinnedGraphContract(productToPrepare), await readPinnedPluginInstallations(productToPrepare));
         }
         const unpublish = args[0] === 'daemon-serve' ? publishStoreOwner(home) : undefined;
         const { command, args: childArgs } = selfCommand(['--role', 'api', ...servingArgs]);

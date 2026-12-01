@@ -249,6 +249,6 @@ export async function prepareSandboxCgroupForChild(env: NodeJS.ProcessEnv = proc
  * its controllers are handed on.
  */
 export async function prepareSandboxCgroupForRole(env: NodeJS.ProcessEnv = process.env): Promise<void> {
-  if (env[CGROUP_ANSWER] !== undefined) return;
+  if (env[CGROUP_ANSWER] === 'made' || env[CGROUP_ANSWER] === 'refused') return;
   await prepareSandboxCgroupForChild(env);
 }
