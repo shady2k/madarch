@@ -641,8 +641,8 @@
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-64o5.176",
-      "defect": "The file's cases read the published page steps a fill moves, so the file pays the startup fill plus two fills inside its cases (18.6 s and 19.5 s of its 39.0 s of case time in sample B). Its third case is in the repository's case-level quarantine (madarch-stm0.13, docs/quarantine.md) and the required job runs the two that remain, so the seconds here are the three-case file's own. After the speed-up stream the whole file was green on the runner in three samples of the F4 tree: 69.62 s, 69.38 s and 69.74 s (runs 46044618928, 46045922097 and 46046625374), median 69.62 s, which is the number this entry records; the two active cases' own time is the next required run's to measure. Its earlier runner measurement was 125.498 s (run 45758277151).",
-      "replacement": "Each fill moves the graph revision the case reads, so every pass is the case; three passes at 18.6-19.5 s cannot fit the bound. Stays a named required job in the slow-files matrix of .github/workflows/ci.yml until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it, so the matrix job is its required coverage.",
+      "defect": "The file runs a startup fill and two further fills to exercise changes to published status. The recorded 69.62 s is the median of three green GitHub runner measurements of the historical three-case file (69.62 s, 69.38 s and 69.74 s in runs 46044618928, 46045922097 and 46046625374). The required job now runs all four cases.",
+      "replacement": "Keep the complete file in the required slow-files matrix of .github/workflows/ci.yml while gathering fresh GitHub runner measurements. The shards exclude the file while it is listed here.",
       "exit": "Remove this entry only after a green complete-file runner measurement of test/status-work.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the explicit required invocation in .github/workflows/ci.yml stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
     {
