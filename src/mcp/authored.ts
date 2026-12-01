@@ -57,7 +57,7 @@ export function productTools(contract: GraphContract, revision?: string): readon
   const writes = catalogueRequests(contract);
   const requests = { ...readRequests, ...writes, graph_resolve_dispute: resolveDisputeRequest };
   const tools = Object.entries(TOOL_DESCRIPTIONS).map(([name, description]) => ({
-    name, description, inputSchema: inputSchema(requests[name as keyof typeof TOOL_DESCRIPTIONS], Object.hasOwn(writes, name) ? contract.valueTypes : undefined),
+    name, description, inputSchema: inputSchema(requests[name as keyof typeof TOOL_DESCRIPTIONS], Object.hasOwn(writes, name) ? contract.valueTypes : undefined, Object.hasOwn(writes, name)),
   }));
   if (revision === undefined) return tools;
   const reads = developmentRequests(revision);

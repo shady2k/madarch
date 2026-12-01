@@ -102,8 +102,8 @@ function portableSchema(schema: Record<string, unknown>): Record<string, unknown
   return copy;
 }
 
-export function inputSchema(schema: z.ZodType, valueTypes?: GraphContract['valueTypes']): Record<string, unknown> {
-  const { $defs, ...root } = z.toJSONSchema(schema, { io: 'input', reused: 'ref' });
+export function inputSchema(schema: z.ZodType, valueTypes?: GraphContract['valueTypes'], compact = false): Record<string, unknown> {
+  const { $defs, ...root } = z.toJSONSchema(schema, { io: 'input', ...(compact ? { reused: 'ref' as const } : {}) });
   // Keep the tool schema self-contained, including references between catalogue value types.
   const definitions = { ...$defs };
   for (const [name, type] of Object.entries(valueTypes ?? {}).sort(([a], [b]) => byCodePoint(a, b))) {
