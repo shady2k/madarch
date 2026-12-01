@@ -1,8 +1,21 @@
 import { expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import Ajv2020 from 'ajv/dist/2020.js';
+import addFormats from 'ajv-formats';
 import { catalogueRequests, developmentRequests, parseRequest } from '../src/graph/door-contract.js';
-import { productTools, callProductTool } from '../src/mcp/authored.js';
+import { writeContractOf } from '../src/graph/graph-writes.js';
+import { callProductTool, productTools } from '../src/mcp/authored.js';
+import { mcpCommand } from '../src/mcp/cli.js';
+import type { McpToolDefinition } from '../src/mcp/types.js';
 import type { GraphContract } from '../src/graph/contract.js';
 import type { KnowledgeProduct } from '../src/knowledge/product.js';
+import { createDraft } from '../src/product/draft.js';
+import { readKinds } from '../src/product/manifest/kinds.js';
+import { gitEnv } from './git-env.js';
+import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
+import { prepareTestProduct } from './prepared-server.js';
 
 const contract: GraphContract = {
   vertex: [
@@ -50,6 +63,90 @@ test('development tool schemas bind the publication revision and advertise the r
   expect(() => parseRequest(read.impact, { entity, depth: 51, contractVersion: revision })).toThrow('/depth');
 });
 
+test('the everything draft lists compact, self-contained MCP schemas and admits a typed write', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'madarch-tool-discovery-'));
+  let closeProduct: (() => Promise<void>) | undefined;
+  try {
+    const identity = gitEnv(SAMPLE_IDENTITY);
+    const draft = createDraft({ home, name: 'catalogue-fixture', template: 'everything', gitEnv: identity });
+    if (draft.outcome !== 'created') throw new Error(`${home}:1: ${JSON.stringify(draft)}`);
+    const { folder } = draft;
+    const declared = readKinds(folder);
+    if (!declared.present) throw new Error(`${folder}:1: the everything draft has no catalogue`);
+    const kinds = writeContractOf(declared.manifest);
+    closeProduct = await prepareTestProduct(folder, home);
+
+    const replies = new Map<number, { line: string; result: unknown }>();
+    const request = (method: string, id: number | undefined, params: unknown = {}) =>
+      JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n';
+    const call = (id: number, name: string, args: unknown) => request('tools/call', id, { name, arguments: args });
+    const reply = (id: number) => {
+      const held = replies.get(id);
+      if (held === undefined) throw new Error(`${import.meta.path}:65: missing MCP response ${id}`);
+      return held;
+    };
+    const resultOf = (id: number) => {
+      const result = reply(id).result as { isError: boolean; content: [{ text: string }] };
+      return { isError: result.isError, content: JSON.parse(result.content[0].text) as unknown };
+    };
+    let valid: unknown;
+    let invalid: unknown;
+
+    async function* input() {
+      yield request('initialize', 1, { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fixture-agent', version: '1' } });
+      yield request('notifications/initialized', undefined);
+      yield request('tools/list', 2);
+      yield call(3, 'graph_query', { query: '{ allSystemContentSnapshot(first: 1) { edges { node { id } } } }' });
+      const snapshotReply = resultOf(3);
+      if (snapshotReply.isError) throw new Error(`${import.meta.path}:81: fixture snapshot query failed: ${JSON.stringify(snapshotReply.content)}`);
+      const snapshots = snapshotReply.content as { data: { allSystemContentSnapshot: { edges: { node: { id: string } }[] } } };
+      const id = snapshots.data.allSystemContentSnapshot.edges[0]?.node.id;
+      if (id === undefined) throw new Error(`${folder}:1: the everything draft has no published snapshot for write evidence`);
+      const write = {
+        kind: 'domain', key: { name: 'Payments' }, values: { description: 'The payments area' },
+        evidence: [{ target: { kind: 'system.content-snapshot', uid: id, key: {} } }],
+      };
+      valid = write;
+      invalid = { ...write, values: { description: 42 } };
+      yield call(4, 'put_entity', valid);
+      yield call(5, 'put_entity', invalid);
+    }
+
+    const env = { ...process.env, ...identity };
+    const exit = await mcpCommand(['--product', folder, '--home', home], { env, input: input(), output: { write: (line) => {
+      const message = JSON.parse(line) as { jsonrpc: string; id: number; result?: unknown; error?: unknown };
+      expect(message.jsonrpc).toBe('2.0');
+      expect(message.error).toBeUndefined();
+      replies.set(message.id, { line, result: message.result });
+    } } });
+    expect(exit).toBe(0);
+    expect(reply(1).result).toMatchObject({ protocolVersion: '2025-06-18', capabilities: { tools: {} } });
+    const listed = reply(2);
+    const bytes = Buffer.byteLength(listed.line);
+    expect(bytes, `everything tools/list was ${bytes} bytes`).toBeLessThanOrEqual(1024 * 1024);
+    const { tools, nextCursor } = listed.result as { tools: McpToolDefinition[]; nextCursor?: string };
+    expect(nextCursor).toBeUndefined();
+    expect(tools.find(tool => tool.name === 'put_entity')?.inputSchema.anyOf).toHaveLength(kinds.vertex.length);
+    expect(tools.find(tool => tool.name === 'put_edge')?.inputSchema.anyOf).toHaveLength(kinds.edge.length);
+    for (const { name, inputSchema } of tools) {
+      expect(inputSchema.type, name).toBe('object');
+      // Compile each schema in isolation using only the reply, strict, with the standard
+      // formats. A type array is standard JSON Schema, which Ajv only logs under strictTypes.
+      const client = new Ajv2020({ inlineRefs: false, allowUnionTypes: true });
+      addFormats(client);
+      const validate = client.compile(inputSchema);
+      if (name === 'put_entity') {
+        expect(validate(valid), JSON.stringify(validate.errors)).toBe(true);
+        expect(validate(invalid)).toBe(false);
+      }
+    }
+    expect(resultOf(4)).toMatchObject({ isError: false, content: { kind: 'domain', uid: expect.any(String) } });
+    expect(resultOf(5)).toMatchObject({ isError: true, content: { error: { code: 'SCHEMA_INVALID', path: '/values/description', actual: 42 } } });
+  } finally {
+    try { await closeProduct?.(); } finally { rmSync(home, { recursive: true, force: true }); }
+  }
+});
+
 test('catalogue types, ranges, keys and closed values are refused before product writes', async () => {
   let calls = 0;
   const product = { requestContract: async () => contract, putEntity: async () => { calls++; return {}; } } as unknown as KnowledgeProduct;
@@ -86,6 +183,48 @@ test('named field refusals report the declared value type, not JSON storage', ()
     expect(parseRequest(schema, { ...envelope, values: { aliases: ['First', 'Second'] } })).toMatchObject({ values: { aliases: ['First', 'Second'] } });
     expect(() => parseRequest(schema, { ...envelope, values: { aliases: 1 } })).toThrow(expect.objectContaining({ code: 'SCHEMA_INVALID', expected: 'aliases', path: '/values/aliases', actual: 1 }));
   }
+  const advertised = productTools(named).find(tool => tool.name === 'put_entity')!.inputSchema;
+  const client = new Ajv2020({ allowUnionTypes: true });
+  addFormats(client);
+  const validate = client.compile(advertised);
+  expect(validate({ kind: 'demo.note', values: { aliases: ['First', 'Second'] }, evidence })).toBe(true);
+  expect(validate({ kind: 'demo.note', values: { aliases: 1 }, evidence })).toBe(false);
+});
+
+test('advertised schemas state server-only formats as portable constraints', () => {
+  const remote = { storage: 'text' as const, schema: { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: 'urn:example:git-remote:v1', type: 'string', format: 'git-remote' } };
+  const named: GraphContract = { vertex: [{ name: 'demo.repo', table: 'k_repo', capability: 'test', key: [], fields: [{ name: 'url', type: 'text', valueType: 'git-remote' }] }], edge: [], dictionary: [], valueTypes: { 'git-remote': remote } };
+  const advertised = productTools(named).find(tool => tool.name === 'put_entity')!.inputSchema;
+  // A standard client knows no custom format; the same refusal travels as a portable constraint.
+  expect(JSON.stringify(advertised)).not.toContain('"format":"git-remote"');
+  const client = new Ajv2020({ allowUnionTypes: true });
+  addFormats(client);
+  const validate = client.compile(advertised);
+  const envelope = (url: string) => ({ kind: 'demo.repo', values: { url }, evidence });
+  expect(validate(envelope('git@example.test:team/repository.git')), JSON.stringify(validate.errors)).toBe(true);
+  expect(validate(envelope('nul\u0000byte'))).toBe(false);
+  const door = catalogueRequests(named);
+  expect(parseRequest(door.put_entity, envelope('git@example.test:team/repository.git'))).toMatchObject({ values: { url: 'git@example.test:team/repository.git' } });
+  expect(() => parseRequest(door.put_entity, envelope('nul\u0000byte'))).toThrow(expect.objectContaining({ code: 'SCHEMA_INVALID', path: '/values/url' }));
+});
+
+test('portable git-remote preserves both a custom pattern and the NUL prohibition', () => {
+  const remote = { storage: 'text' as const, schema: { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: 'urn:example:patterned-remote:v1', type: 'string', format: 'git-remote', pattern: '^ssh://' } };
+  const named: GraphContract = { vertex: [{ name: 'demo.repo', table: 'k_repo', capability: 'test', key: [], fields: [{ name: 'url', type: 'text', valueType: 'remote' }] }], edge: [], dictionary: [], valueTypes: { remote } };
+  const client = new Ajv2020({ allowUnionTypes: true });
+  addFormats(client);
+  const validate = client.compile(productTools(named).find(tool => tool.name === 'put_entity')!.inputSchema);
+  const door = catalogueRequests(named);
+  const envelope = (url: string) => ({ kind: 'demo.repo', values: { url }, evidence });
+  const good = envelope('ssh://example.test/repo');
+  const nul = envelope('ssh://example.test/repo\u0000tail');
+  const wrongPattern = envelope('https://example.test/repo');
+  expect(validate(good), JSON.stringify(validate.errors)).toBe(true);
+  expect(parseRequest(door.put_entity, good)).toMatchObject(good);
+  for (const invalid of [nul, wrongPattern]) {
+    expect(validate(invalid)).toBe(false);
+    expect(() => parseRequest(door.put_entity, invalid)).toThrow(expect.objectContaining({ code: 'SCHEMA_INVALID', path: '/values/url' }));
+  }
 });
 
 test('key-edge identities and edge attributes follow their own catalogue contracts', () => {
@@ -104,7 +243,7 @@ test('read tools refuse malformed envelopes rather than dropping properties', as
   }
 });
 
- test('authored values include natural key fields on create and edit', () => {
+test('authored values include natural key fields on create and edit', () => {
   expect(parseRequest(requests.authored('sample', 'create'), { values: { name: 'n', count: 1 } })).toMatchObject({ values: { name: 'n' } });
   expect(parseRequest(requests.authored('sample', 'edit'), { uid: 'n', values: { name: 'n' } })).toMatchObject({ values: { name: 'n' } });
 });
