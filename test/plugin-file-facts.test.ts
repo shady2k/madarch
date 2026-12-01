@@ -204,12 +204,22 @@ test('disk publishes the whole pinned inventory under a fill scope, and the keys
     const full = await diskExtract(base, context());
     expect(published(full)).toEqual(['README.md', 'src/a.bin']);
     expect(inventoryOf(full)).toBeUndefined();
+    const fileRow = JSON.stringify([rows[1]]);
+    const fileDigest = createHash('sha256').update(fileRow).digest('hex');
+    expect(targetOf(full, 'src/a.bin')).toBe(fileDigest);
+    // A file-only catalogue retains the same binary evidence across partition boundaries.
+    const fileOnly = { ...diskContract.outputs, vertices: diskContract.outputs.vertices.filter(vertex => vertex.kind === 'code.file' || vertex.kind === 'code.blob'), edges: [] };
+    for (const keys of [[{ path: 'src/a.bin' }], [{ path: 'README.md' }, { path: 'src/a.bin' }]]) {
+      const leaf = await diskExtract(withInputs({ contract: fileOnly, edgeOutputs: [], inventoryDigests: undefined, keys }), context());
+      expect(targetOf(leaf, 'src/a.bin')).toBe(fileDigest);
+      expect(leaf.vertices?.find(vertex => vertex.kind === 'code.blob' && vertex.key['digest'] === fileDigest)?.values?.['content']).toBe(fileRow);
+      expect(inventoryOf(leaf)).toBeUndefined();
+    }
     // A fill's paths decide what is published, never what the inventory states: the binary row is still part of it.
     const scoped = await diskExtract(withInputs({ paths: ['src'] }), context());
     expect(published(scoped)).toEqual(['src/a.bin']);
     expect(inventoryOf(scoped)).toBeUndefined();
     expect(targetOf(scoped, 'src/a.bin')).toBe(inventoryDigest);
-    expect(targetOf(full, 'src/a.bin')).toBe(inventoryDigest);
     // Keys are the rows that narrow the inventory; a narrower scope does not take a key's row away.
     const keyed = await diskExtract(withInputs({ paths: ['src'], keys: [{ path: 'README.md' }, { path: 'src/a.bin' }] }), context());
     expect(published(keyed)).toEqual(['README.md', 'src/a.bin']);
