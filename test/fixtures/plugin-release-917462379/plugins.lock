@@ -1,0 +1,12 @@
+# The plugins this product runs (decision 0035, item 20): each one's exact version and the hash of its closure.
+# A fill runs exactly what this lock names. A changed closure needs a person's approval before it runs.
+# The packages its declared dependencies make are not in this repository (madarch-64o5.72): madarch restores them
+# from its own release into the machine store, and the hash below is what the run holds them to.
+plugins:
+  - { id: agent-fill, version: 1.0.0, closure: 97dd1a4cfe66bf5f97cb332c23c71578b524aeadfda58812f78d4ee7e6026bbf, path: plugins/agent-fill }
+  - { id: db-schema, version: 1.0.0, closure: 0c8057f53559f7e5d3e6feb1ddf4a5044d301762e12393dadcac8589515c70b9, path: plugins/db-schema }
+  - { id: disk, version: 1.0.0, closure: 7abee31058fbdc0b901dd1470fb9332169bee33dd4f7442fe64527362944955f, path: plugins/disk }
+  - { id: git, version: 1.0.0, closure: 81105057989f09f45dbd98b5e846962354382419129d386a0fca50ad519c7586, path: plugins/git }
+  - { id: glossary, version: 1.0.0, closure: 4dbc8bb019c0139d5cf36bed22ba7b3abddcb6e8fb33879fc6a1430d976503fe, path: plugins/glossary }
+  - { id: imports, version: 1.0.0, closure: 21a6bc7d2c26b837969cfbeb1bbe5d7e1dc202e7ee736a93a623c0ff1100c490, path: plugins/imports }
+  - { id: test-quarantine, version: 1.0.0, closure: 1dcc11b947f8449fde879594c5ce560da77af2597d273b8715420cc264d9509d, path: plugins/test-quarantine }

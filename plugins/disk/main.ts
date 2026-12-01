@@ -14,7 +14,7 @@ async function yieldToLoop(): Promise<void> {
 
 /** Reads pinned objects itself; the host supplies only read-only mounts and pin metadata. */
 export async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult> {
-  const inputs = unit.inputs as { repositories: readonly RepositoryAt[]; edgeOutputs: readonly { kind: string; from: string; to: string }[]; contract: { vertices: readonly { kind: string; fields: readonly { name: string }[]; keyEdges?: readonly { role: string }[] }[]; edges: readonly { kind: string }[] }; declaredKeyEdges?: Readonly<Record<string, readonly string[]>>; paths?: readonly string[]; keys?: readonly { repository?: string; path: string }[]; classRules?: readonly FileClassRule[]; exclude?: readonly string[]; product?: { kind: string; key: Record<string, string | number | boolean> } };
+  const inputs = unit.inputs as { repositories: readonly RepositoryAt[]; inventoryDigests?: Readonly<Record<string, string>>; edgeOutputs: readonly { kind: string; from: string; to: string }[]; contract: { vertices: readonly { kind: string; fields: readonly { name: string }[]; keyEdges?: readonly { role: string }[] }[]; edges: readonly { kind: string }[] }; declaredKeyEdges?: Readonly<Record<string, readonly string[]>>; paths?: readonly string[]; keys?: readonly { repository?: string; path: string }[]; classRules?: readonly FileClassRule[]; exclude?: readonly string[]; product?: { kind: string; key: Record<string, string | number | boolean> } };
   if (!Array.isArray(inputs?.repositories)) throw new Error('disk needs pinned repository inputs');
   const vertices: VertexResult[] = [], edges: EdgeResult[] = [], problems: string[] = [], snapshots: { digest: string; content: string; about: import('madarch-plugin-sdk').EntityRef[] }[] = [];
   // A narrowed product declares only the kinds it holds; the immutable blob is its evidence support, and the selected
@@ -34,18 +34,18 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
       ...(inputs.paths === undefined ? {} : { scope: inputs.paths }),
       ...(inputs.exclude === undefined ? {} : { exclude: inputs.exclude }),
     });
+    for (const gap of tree.gaps) problems.push(`${pin.repository}: ${gap.what}: ${gap.reason}`);
+    if (wanted !== undefined && tree.files.length === 0) continue;
     const repository = { kind: 'code.repository', key: { name: pin.repository } };
-    const inventory = tree.inventory;
-    const treeSnapshot = tree.gaps.length === 0 && inputs.keys === undefined && inputs.paths === undefined ? createHash('sha256').update(JSON.stringify(inventory)).digest('hex') : undefined;
-    // File relations and files without text cite the inventory that the repository turn supports.
-    // Partition keys narrow file reads, but their partial inventory cannot serve as that evidence.
-    const evidenceInventory = wanted !== undefined && tree.files.length > 0
-      ? (await readRepositoryTree(pin, { fileFacts: false })).inventory
-      : inventory;
-    const inventoryContent = JSON.stringify(evidenceInventory);
-    const inventoryDigest = createHash('sha256').update(inventoryContent).digest('hex');
+    const published = inputs.inventoryDigests === undefined ? undefined : Object.hasOwn(inputs.inventoryDigests, pin.repository) ? inputs.inventoryDigests[pin.repository] : undefined;
+    if (published === undefined && (wanted !== undefined || inputs.inventoryDigests !== undefined)) {
+      throw new Error(`${pin.repository}:1: no repository inventory was published for Git commit ${pin.commit}`);
+    }
+    const inventoryContent = published === undefined ? JSON.stringify(tree.inventory) : undefined;
+    const inventoryDigest = published ?? createHash('sha256').update(inventoryContent!).digest('hex');
+    const treeSnapshot = tree.gaps.length === 0 && inputs.keys === undefined && inputs.paths === undefined ? inventoryDigest : undefined;
     const inventoryTarget = { kind: 'code.blob', key: { digest: inventoryDigest } };
-    snapshots.push({ digest: inventoryDigest, content: inventoryContent, about: [repository] });
+    if (unit.kind === 'code.repository' && inventoryContent !== undefined) snapshots.push({ digest: inventoryDigest, content: inventoryContent, about: [repository] });
     const evidence = { target: inventoryTarget, commit: pin.commit };
     vertices.push({ ...repository, values: { url: tree.repository.url, default_branch: pin.defaultBranch ?? null, ...(treeSnapshot === undefined ? {} : { tree_snapshot: treeSnapshot }) }, evidence });
     // The product that pinned this repository refers to it (0039, item 1): the host names the product's own vertex, and
@@ -89,7 +89,6 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
       const parent = path.includes('/') ? { kind: 'code.directory', key: { path: path.slice(0, path.lastIndexOf('/')) }, keyEdges: { 'code.directory-repository': repository } } : repository;
       edges.push({ kind: 'code.contains', from: parent, to: entity, evidence });
     }
-    for (const gap of tree.gaps) problems.push(`${pin.repository}: ${gap.what}: ${gap.reason}`);
     context.progress(vertices.length, undefined, pin.repository);
   }
   const output = inputs.contract.vertices.find(vertex => vertex.kind === unit.kind);
@@ -104,9 +103,8 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
   const support = blobs
     ? snapshots.filter(snapshot => selectedVertices.some(vertex => vertex.evidence?.target.key['digest'] === snapshot.digest) || selectedEdges.some(edge => edge.evidence?.target.key['digest'] === snapshot.digest))
     : [];
-  // The repository owner republishes this pair; non-owners must not publish partial inventories.
   const supportEdges = declaredEdges.has('code.blob-about')
-    ? support.flatMap(snapshot => snapshot.about.filter(to => to.kind !== 'code.repository' || unit.kind === 'code.repository').map(to => ({ kind: 'code.blob-about', from: { kind: 'code.blob', key: { digest: snapshot.digest } }, to })))
+    ? support.flatMap(snapshot => snapshot.about.map(to => ({ kind: 'code.blob-about', from: { kind: 'code.blob', key: { digest: snapshot.digest } }, to })))
     : [];
   // A parent role is the product's declaration too: after 0039 the reference is a key edge, and a narrowed product that
   // holds no such edge publishes an entity keyed by its own fields alone.

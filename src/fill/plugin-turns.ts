@@ -26,7 +26,7 @@ import { semanticBinding } from '../knowledge/semantic-bindings.js';
 import { fileTextKind, homeKind, kindsInDependencyOrder, matchesAny, type KindDecl, type KindsManifest, type PluginDecl } from '../product/manifest/kinds.js';
 import { productEntityOf } from '../product/manifest.js';
 import type { GraphContract } from '../graph/contract.js';
-import { graphFiles, producerEdgeKeys, producerEntities, successfulPluginSnapshot, pluginSnapshotVertices, pluginGraphValue, pluginGraphValues, type GraphValueAnswer, pluginPartitionOutcome, sdkReference } from '../graph/plugin-turns.js';
+import { graphFiles, producerEdgeKeys, producerEntities, producerRepositoryEvidence, successfulPluginSnapshot, pluginSnapshotVertices, pluginGraphValue, pluginGraphValues, type GraphValueAnswer, pluginPartitionOutcome, sdkReference } from '../graph/plugin-turns.js';
 import { removedEdgeEnds, unevidencedAssertions, type EvidenceDeclaration } from '../graph/index.js';
 import { generatedTableName, graphContractVersion } from '../graph/contract.js';
 import { admitRetirements, applyPluginFacts, blockedRetirementsByGroup, recordedOperationDrafts, wireEvidence, type RecordedOperationSource } from '../graph/graph-writes.js';
@@ -671,6 +671,30 @@ function captureRunSnapshot(wiring: PluginTurnWiring, runId: string, scope: stri
 
 type PinnedFileIndex = ReadonlyMap<string, ReadonlyMap<string, string>>;
 const pinnedTrees = new WeakMap<PluginTurnWiring['snapshots'], { readonly signature: string; readonly files: Promise<PinnedFileIndex> }>();
+const repositoryInventories = new WeakMap<SnapshotSource, Map<string, Promise<Record<string, string>>>>();
+
+/** Pass only the evidence identity already published by this producer's repository turn. */
+async function publishedInventories(wiring: PluginTurnWiring, unit: PluginTurnUnit, support: ReadonlyMap<string, readonly string[]>, pins: Awaited<ReturnType<SnapshotSource['pins']>>, runId?: string): Promise<Record<string, string> | undefined> {
+  if (support.size === 0 || wiring.sourceUid === undefined) return undefined;
+  const repository = wiring.manifest.semanticBindings?.get('repository');
+  // A repository-only manifest can omit wiki semantic bindings and still declare the file's repository key edge.
+  const files = repository === undefined ? fileTextKind(wiring.manifest) : undefined;
+  const parent = files?.keyEdges?.find(edge => edge.role === files.fileText?.['repository']);
+  const relation = parent === undefined ? undefined : wiring.contract.edge.find(edge => edge.name === parent.edge);
+  const ends = parent?.direction === 'from' ? relation?.to : relation?.from;
+  const kind = repository?.kind ?? (ends?.length === 1 ? ends[0] : undefined);
+  const keys = wiring.contract.vertex.find(vertex => vertex.name === kind)?.key;
+  const name = repository?.fields['name'] ?? (keys?.length === 1 ? keys[0] : undefined);
+  const source = wiring.sourceUid;
+  const declaration = unit.plugin.declaration?.produces.find(output => output.kind === kind);
+  const supportKinds = declaration?.support?.vertices.filter(kind => support.has(kind)) ?? [];
+  if (kind === undefined || name === undefined || unit.kind.name === kind || supportKinds.length === 0) return undefined;
+  const lookup = () => producerRepositoryEvidence(wiring.owner, wiring.contract, source, kind, name, new Map(pins.map(pin => [pin.id, pin.commit])), supportKinds);
+  if (runId === undefined) return await lookup();
+  let cache = repositoryInventories.get(wiring.snapshots);
+  if (cache === undefined) { cache = new Map(); repositoryInventories.set(wiring.snapshots, cache); }
+  return await memoize(cache, JSON.stringify([runId, source, kind, supportKinds]), lookup);
+}
 
 function pinnedTreeFiles(source: PluginTurnWiring['snapshots'], pins: Awaited<ReturnType<PluginTurnWiring['snapshots']['pins']>>): Promise<PinnedFileIndex> {
   const signature = canonicalJsonDigest(pins.map(({ id, commit, root }) => ({ id, commit, root })));
@@ -1142,8 +1166,10 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       // (0039, item 1): the start wrote that vertex under the same identity, and a product with no home kind in the
       // graph has none to name, so the plugin is handed no product and states no such edge.
       const product = productEntityOf(wiring.productFolder, { home: homeKind(wiring.manifest) }, undefined);
+      const inventoryDigests = await publishedInventories(wiring, unit, supportOutputs, codePins, runId);
       const request = { unitId: id, kind: unit.kind.name, key: { pattern: patterns[0] ?? '' }, inputs: catalogueAgent && agentInputs !== undefined ? agentInputs : { ...(agentInputs ?? { ...(patterns[0] === undefined ? {} : { pattern: patterns[0] }), patterns: [...patterns] }), ...(companionSelection === undefined ? {} : { companionSelection }),
         ...(vertexSelection === undefined ? {} : { vertexSelection }),
+        ...(inventoryDigests === undefined ? {} : { inventoryDigests }),
         ...(incompleteFiles ? { incompleteFiles } : {}), contract: outputs, edgeOutputs, outputKinds: outputOrder, declaredKeyEdges, repositories: repositoryInputs.repositories, ...(product === undefined ? {} : { product: { kind: product.kind, key: product.key } }), ...(unit.kind.classes === undefined ? {} : { classRules: unit.kind.classes }), ...(exclude === undefined ? {} : { exclude }), ...(wiring.paths === undefined ? {} : { paths: [...wiring.paths] }), ...(partition?.keys === undefined ? {} : { keys: partition.keys }), ...(partition?.data === undefined ? {} : { partitionData: partition.data }), ...(partition?.retired === true ? { partitionRetired: true } : {}), ...(wiring.finalReconciliation === true ? { finalReconciliation: true } : {}) } };
       if (partition?.plan !== undefined) {
         const partitions: KeyPartition[] = [];

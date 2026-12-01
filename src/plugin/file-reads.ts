@@ -106,8 +106,7 @@ export function verifyBlobRead(read: BlobRead, store?: string): { pluginFolder: 
 
 /** One open reader: the plugin session that answers a repository's reads, its scratch folder, and when it last answered. */
 interface Reader {
-  /** The map's key: the plugin folder and the repository root. */
-  readonly key: string;
+  readonly evict: () => void;
   readonly session: Awaited<ReturnType<PluginHost['open']>>;
   readonly workRoot: string;
   readonly repositoryRoot: string;
@@ -116,6 +115,7 @@ interface Reader {
   lastUsed: number;
   /** The idle timer that ends this reader: it does not keep the process alive, and it closes the plugin when it fires. */
   idle?: ReturnType<typeof setTimeout>;
+  closing?: Promise<void>;
 }
 
 /**
@@ -146,15 +146,18 @@ function removeWorkRoot(folder: string): void {
 
 /** Ends every reader this process holds: the fill role calls this as it gives its stores up. */
 export async function closeFileTextSessions(): Promise<void> {
-  // Each session is closed as its own span: the sandbox's end and its folder's removal.
-  for (const [key, held] of [...READERS]) {
-    READERS.delete(key);
-    const reader = await held.catch(() => undefined);
-    if (reader === undefined) continue;
-    if (reader.idle !== undefined) clearTimeout(reader.idle);
-    await reader.session.close().catch(() => undefined);
-    removeWorkRoot(reader.workRoot);
-  }
+  const readers = [...READERS.values()];
+  READERS.clear();
+  await Promise.all(readers.map(async opening => {
+    const reader = await opening.catch(() => undefined);
+    if (reader !== undefined) await closeReader(reader);
+  }));
+}
+
+function closeReader(reader: Reader): Promise<void> {
+  reader.evict();
+  if (reader.idle !== undefined) clearTimeout(reader.idle);
+  return reader.closing ??= reader.session.close().catch(() => undefined).finally(() => removeWorkRoot(reader.workRoot));
 }
 
 /** The settings a reader's process runs with, digested: two calls whose environments differ never share a reader (madarch-64o5.178). */
@@ -176,8 +179,15 @@ async function readerFor(verified: { pluginFolder: string; repositoryRoot: strin
   const mode = env['MADARCH_PLUGIN_SANDBOX'] === 'off' || options.unconfined === true ? 'unconfined' : 'confined';
   const key = `${verified.pluginFolder}\u0000${verified.repositoryRoot}\u0000${mode}\u0000${environmentKey(env)}`;
   const held = READERS.get(key);
-  if (held !== undefined) return await held;
-  const opening = openReader(key, verified, options);
+  if (held !== undefined) {
+    const reader = await held;
+    if (!reader.session.isClosed()) return reader;
+    void closeReader(reader);
+    return await readerFor(verified, options);
+  }
+  const opening: Promise<Reader> = openReader(verified, options, () => {
+    if (READERS.get(key) === opening) READERS.delete(key);
+  });
   READERS.set(key, opening);
   try { return await opening; }
   catch (error) {
@@ -186,7 +196,7 @@ async function readerFor(verified: { pluginFolder: string; repositoryRoot: strin
   }
 }
 
-async function openReader(key: string, verified: { pluginFolder: string; repositoryRoot: string; closure: Closure }, options: BlobReadOptions): Promise<Reader> {
+async function openReader(verified: { pluginFolder: string; repositoryRoot: string; closure: Closure }, options: BlobReadOptions, evict: () => void): Promise<Reader> {
   const workRoot = mkdtempSync(join(tmpdir(), 'madarch-file-read-'));
   try {
     const root = verified.repositoryRoot;
@@ -209,7 +219,7 @@ async function openReader(key: string, verified: { pluginFolder: string; reposit
       ...(options.unconfined === true ? { unconfined: true } : {}),
     });
     const session = await host.open();
-    const reader: Reader = { key, session, workRoot, repositoryRoot, ...(stageBlob === undefined ? {} : { stageBlob }), active: 0, lastUsed: Date.now() };
+    const reader: Reader = { evict, session, workRoot, repositoryRoot, ...(stageBlob === undefined ? {} : { stageBlob }), active: 0, lastUsed: Date.now() };
     return reader;
   } catch (error) {
     removeWorkRoot(workRoot);
@@ -226,8 +236,7 @@ function armIdle(reader: Reader): void {
   if (reader.idle !== undefined) clearTimeout(reader.idle);
   reader.idle = setTimeout(() => {
     if (reader.active > 0 || Date.now() - reader.lastUsed < READER_IDLE_MS) { armIdle(reader); return; }
-    READERS.delete(reader.key);
-    void reader.session.close().catch(() => undefined).finally(() => removeWorkRoot(reader.workRoot));
+    void closeReader(reader);
   }, READER_IDLE_MS + 50);
   reader.idle.unref?.();
 }
@@ -253,8 +262,12 @@ export async function readBlobThroughPlugin(read: BlobRead, options: BlobReadOpt
       return await reader.session.readBlob({ repository: sandboxRepositoryPath(reader.repositoryRoot, env), blob: read.blob, ...(read.from === undefined ? {} : { from: read.from }), ...(read.to === undefined ? {} : { to: read.to }) });
     } finally {
       reader.active--;
-      reader.lastUsed = Date.now();
-      armIdle(reader);
+      if (reader.session.isClosed()) {
+        void closeReader(reader);
+      } else {
+        reader.lastUsed = Date.now();
+        armIdle(reader);
+      }
     }
   })();
   const firstLine = Math.max(1, Math.trunc(read.from ?? 1));

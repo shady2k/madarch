@@ -23,7 +23,6 @@
  */
 
 import { createHash } from 'node:crypto';
-import { inspect } from 'node:util';
 
 /** The protocol version this SDK speaks. */
 export const PROTOCOL_VERSION = 'madarch.plugins/3';
@@ -1292,13 +1291,9 @@ export async function definePlugin(definition: PluginDefinition): Promise<void> 
         const request = message.params as unknown as PluginReadRequest | undefined;
         if (definition.read === undefined) { refuse(message.id, RPC_INVALID_PARAMS, 'this plugin declares no read: its contract answers no blob'); return; }
         if (request === undefined || typeof request.repository !== 'string' || typeof request.blob !== 'string') { refuse(message.id, RPC_INVALID_PARAMS, 'a read stands under params, with a repository and a blob id'); return; }
-        const read = definition.read;
-        void Promise.resolve().then(() => read(request)).then(
+        void Promise.resolve(definition.read(request)).then(
           (result) => { answer(message.id!, result); },
-          (error: unknown) => {
-            const messageText = error instanceof Error ? error.message : inspect(error, { breakLength: Infinity, customInspect: false });
-            refuse(message.id!, RPC_PLUGIN_ERROR, messageText, 'read-failed');
-          },
+          (error: unknown) => { refuse(message.id!, RPC_PLUGIN_ERROR, error instanceof Error ? error.message : String(error), 'read-failed'); },
         );
         return;
       }

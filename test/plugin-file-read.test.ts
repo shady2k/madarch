@@ -6,7 +6,7 @@
  */
 import { afterAll, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -212,6 +212,37 @@ test('a reader is opened for the environment of its call, never reused by a call
   await expect(readBlobThroughPlugin(read, { env: noGit, unconfined: true })).rejects.toThrow('no git executable on PATH');
   // The reads answer the settings their call names and never write the process's own.
   expect(process.env['MADARCH_PLUGIN_SANDBOX']).toBe(before);
+}, 60_000);
+
+test('a failed read keeps its live reader and a process exit replaces it on the next read', async () => {
+  const fixture = product();
+  const plugin = join(fixture.folder, 'plugins', 'git');
+  const root = join(fixture.folder, 'repos', 'sample');
+  const entry = join(plugin, 'entry.ts');
+  const source = readFileSync(entry, 'utf8');
+  const read = source.indexOf('  read: async');
+  expect(read).toBeGreaterThan(0);
+  writeFileSync(entry, source.slice(0, read) + `
+  read: async ({ blob }) => {
+    if (blob === '${'f'.repeat(40)}') throw new Error('requested object is missing');
+    if (blob === '${'c'.repeat(40)}') process.exit(25);
+    const text = String(process.pid);
+    return { text, bytes: text.length, lines: 1, binary: false };
+  },
+});\n`);
+  const lock = join(fixture.folder, 'madarch', 'plugins.lock');
+  const previous = readFileSync(lock, 'utf8');
+  const hash = closureOf(plugin).hash;
+  writeFileSync(lock, previous.replace(/closure: [a-f0-9]{64}/u, `closure: ${hash}`));
+  const ask = { product: fixture.folder, plugin: join('plugins', 'git'), repository: 'sample', root, blob: fixture.blob };
+  const options = { unconfined: true, releaseHashes: [hash] };
+  const first = await readBlobThroughPlugin(ask, options);
+  await expect(readBlobThroughPlugin({ ...ask, blob: 'f'.repeat(40) }, options)).rejects.toMatchObject({ code: 'read-failed', message: 'requested object is missing' });
+  expect((await readBlobThroughPlugin(ask, options)).text).toBe(first.text);
+  await expect(readBlobThroughPlugin({ ...ask, blob: 'c'.repeat(40) }, options)).rejects.toMatchObject({ code: 'plugin-exited' });
+  const replacement = await readBlobThroughPlugin(ask, options);
+  expect(replacement.text).not.toBe(first.text);
+  expect((await readBlobThroughPlugin(ask, options)).text).toBe(replacement.text);
 }, 60_000);
 
 test('the same confinement refuses a repository that links out of the product, naming it', async () => {

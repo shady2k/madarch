@@ -1,15 +1,9 @@
 /**
  * The upgrade contract of a product's `plugins.lock` (decision 0035, item 4; ALX-1937; ALX-2067 finding 2; ALX-2113).
  *
- * A product seeded by the release before this one holds the disk plugin's sources and a `madarch/plugins.lock` as that
- * release wrote them. Two things moved since: the plugin's own `product.uses-repository` exception left the plugin
- * (ALX-1937), and `src/plugin-sdk.ts` changed (ALX-2108, PR C) — and the SDK's own files are part of EVERY closure, so
- * the hash that build recorded is not the hash this build computes for the same folder bytes.
- *
- * The contract is therefore stated as it is, never weakened: the unchanged lock is refused as `closure-lock` by the very
- * read a fill makes (`lockedClosureOf`), and refreshing the lock to this release's closure hash runs without a person's
- * approval, because this release trusts that exact closure (`SUPERSEDED_CLOSURE_HASHES`, `isReleaseClosure`). The
- * recorded superseded entry is the hash of the exact superseded `plugins/disk` folder bytes as this build hashes them.
+ * The lock captured from a product initialized at 917462379 remains valid after replacing the engine. The same SDK bytes
+ * preserve the unchanged plugin closures, and the release trusts the historical Disk closure by its exact hash.
+ * A mismatched lock still fails before the trust list is consulted.
  */
 import { afterAll, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
@@ -22,8 +16,12 @@ import { bundledClosureHashes } from '../src/plugin/bundled.js';
 import { closureTrustProblem, isReleaseClosure } from '../src/plugin/snapshot.js';
 import { RELEASE_CLOSURE_HASHES, SUPERSEDED_CLOSURE_HASHES } from '../src/plugin/release-closures.js';
 import { lockedClosureOf } from '../src/plugin/dependency-store.js';
+import { parsePluginLock } from '../src/plugin/lock.js';
+import { seedStarterSet } from '../src/knowledge/seed.js';
 
 const repository = fileURLToPath(new URL('..', import.meta.url));
+const baselineFixture = join(import.meta.dir, 'fixtures', 'plugin-release-917462379');
+const baselineDisk = () => readFileSync(join(baselineFixture, 'disk-main.ts.txt'), 'utf8');
 const roots: string[] = [];
 afterAll(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }); });
 
@@ -46,16 +44,8 @@ function previousDiskMain(current: string): string {
   // input with that field, and the field left with the exception.
   const typedNow = "product?: { kind: string; key: Record<string, string | number | boolean> } };";
   const typedThen = "product?: { kind: string; key: Record<string, string | number | boolean> }; productRepository?: string };";
-  const inventoryNow = [
-    '    // File relations and files without text cite the inventory that the repository turn supports.',
-    '    // Partition keys narrow file reads, but their partial inventory cannot serve as that evidence.',
-    '    const evidenceInventory = wanted !== undefined && tree.files.length > 0',
-    '      ? (await readRepositoryTree(pin, { fileFacts: false })).inventory',
-    '      : inventory;',
-    '    const inventoryContent = JSON.stringify(evidenceInventory);',
-  ].join('\n');
-  if (![now, typedNow, inventoryNow].every(part => current.includes(part))) throw new Error(`${join(repository, 'plugins/disk/main.ts')}:1: this test rebuilds the previous disk plugin from the edits this release carries, and the file no longer holds them`);
-  return current.replace(now, then).replace(typedNow, typedThen).replace(inventoryNow, '    const inventoryContent = JSON.stringify(inventory);');
+  if (![now, typedNow].every(part => current.includes(part))) throw new Error(`${baselineFixture}:1: the Disk fixture does not hold the edits that distinguish the two releases`);
+  return current.replace(now, then).replace(typedNow, typedThen);
 }
 
 /** The previous release's disk plugin folder, rebuilt from the edits this release carries. */
@@ -64,7 +54,7 @@ function previousDiskFolder(): string {
   roots.push(root);
   const folder = join(root, 'plugins/disk');
   cpSync(join(repository, 'plugins/disk'), folder, { recursive: true });
-  writeFileSync(join(folder, 'main.ts'), previousDiskMain(readFileSync(join(folder, 'main.ts'), 'utf8')));
+  writeFileSync(join(folder, 'main.ts'), previousDiskMain(baselineDisk()));
   return folder;
 }
 
@@ -97,12 +87,11 @@ test('the closure of the release before this one is trusted by its exact hash, a
   expect(RELEASE_CLOSURE_HASHES).toEqual([...bundledClosureHashes(), ...SUPERSEDED_CLOSURE_HASHES]);
 });
 
-test('an unchanged lock from before the SDK change is refused by the fill, and refreshing it to the release closure runs', () => {
+test('a lock with different SDK bytes is refused by the fill, and the matching release closure is trusted', () => {
   const folder = previousDiskFolder();
   const closure = closureOf(folder);
-  // The record a product seeded by the previous release holds: that build hashed these same folder bytes with the SDK IT
-  // carried. The SDK's files are part of every closure and this build's SDK is another text, so the recorded hash is not
-  // the one the fill computes — the lock is refused by `lockedClosureOf` before any trust list is consulted.
+  // The SDK's files are part of every closure. Simulate a lock produced with different SDK bytes to exercise the
+  // refusal from `lockedClosureOf` before any trust list is consulted.
   const sdk = closure.files.find((file) => file.path === `node_modules/${SDK_PACKAGE}/index.ts`);
   expect(sdk).toBeDefined();
   const earlier = closureHashOf(closure.files.map((file) => file.path === sdk!.path
@@ -113,8 +102,7 @@ test('an unchanged lock from before the SDK change is refused by the fill, and r
   expect(unchanged?.code).toBe('closure-lock');
   expect(unchanged?.message).toContain(earlier);
   expect(unchanged?.message).toContain(closure.hash);
-  // Refreshing the lock to this release's closure hash is the supported upgrade: the bytes match, and the release trusts
-  // that exact closure, so no person's approval stands in the way.
+  // The release trusts the matching closure without a person's approval.
   const held = lockedClosureOf(folder, { id: 'disk', closure: closure.hash }, undefined);
   expect(held.hash).toBe(closure.hash);
   expect(isReleaseClosure(held.hash)).toBe(true);
@@ -125,4 +113,29 @@ test('an unchanged lock from before the SDK change is refused by the fill, and r
   expect(bundledClosureHashes()).toContain(current.hash);
   expect(lockedClosureOf(join(repository, 'plugins/disk'), { id: 'disk', closure: current.hash }, undefined).hash).toBe(current.hash);
   expect(closureTrustProblem(current, 'production', join(repository, 'plugins/disk/plugin.json'))).toBeUndefined();
+});
+
+test('the existing extracted-glossary product opens the recorded baseline locks after an engine upgrade', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'madarch-release-locked-product-'));
+  roots.push(folder);
+  // The starter layout and unchanged plugin folders are shared with the baseline. Restore the exact changed Disk
+  // source and lock captured from "madarch init --template extracted-glossary" on 917462379.
+  seedStarterSet(folder, 'extracted-glossary');
+  writeFileSync(join(folder, 'plugins', 'disk', 'main.ts'), baselineDisk());
+  const lockFile = join(folder, 'madarch', 'plugins.lock');
+  const lockText = readFileSync(join(baselineFixture, 'plugins.lock'), 'utf8');
+  writeFileSync(lockFile, lockText);
+  const lock = parsePluginLock(readFileSync(lockFile, 'utf8'), lockFile);
+  if (!lock.ok) throw new Error(lock.message);
+  const store = join(folder, 'store');
+  for (const name of ['disk', 'git', 'glossary', 'imports']) {
+    const entry = lock.entries.find(plugin => plugin.id === name);
+    expect(entry).toBeDefined();
+    const location = join(folder, entry!.path);
+    const closure = lockedClosureOf(location, entry!, store);
+    expect(closure.hash).toBe(entry!.closure);
+    expect(closureTrustProblem(closure, 'production', join(location, 'plugin.json'))).toBeUndefined();
+    expect(bundledClosureHashes().includes(closure.hash)).toBe(name !== 'disk');
+  }
+  expect(readFileSync(lockFile, 'utf8')).toBe(lockText);
 });

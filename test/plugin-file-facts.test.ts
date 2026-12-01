@@ -68,43 +68,50 @@ test('disk publishes repository parents and directory edges, never relation fiel
       expect(vertex.values).not.toHaveProperty('repository');
     }
     const blobs=(result.vertices??[]).filter(vertex=>vertex.kind==='code.blob');
-    expect(blobs).toHaveLength(3);
+    expect(blobs).toHaveLength(2);
     const repositoryResult = await diskExtract({ ...unit(root, pin, diskContract.outputs), kind: 'code.repository' }, context());
     expect(result.edges?.filter(edge => edge.kind === 'code.blob-about' && edge.to.kind === 'code.repository')).toHaveLength(0);
     for(const blob of blobs){
       expect(blob.key['digest']).toBe(createHash('sha256').update(String(blob.values?.['content'])).digest('hex'));
-      const fileContent = (result.vertices ?? []).some(vertex => vertex.kind === 'code.file' && vertex.evidence?.target.key['digest'] === blob.key['digest']);
-      // The graph-level repository owner publishes the inventory pair.
-      const publisher = fileContent ? result : repositoryResult;
-      expect(publisher.edges?.filter(edge=>edge.kind==='code.blob-about'&&edge.from.key['digest']===blob.key['digest'])).toHaveLength(1);
+      expect(result.edges?.filter(edge=>edge.kind==='code.blob-about'&&edge.from.key['digest']===blob.key['digest'])).toHaveLength(1);
     }
+    expect(repositoryResult.edges?.filter(edge => edge.kind === 'code.blob-about' && edge.to.kind === 'code.repository')).toHaveLength(1);
     expect(result.edges?.filter(edge=>edge.kind==='code.file-directory').map(edge => [edge.kind, edge.from.key['path'], edge.to.key['path']])).toEqual([
       ['code.file-directory', 'src/nested/file.txt', 'src/nested'],
     ]);
   });
 }, 60_000);
 
-test('partitioned files and their containment cite the inventory supported by their repository', async () => {
+test('partitioned files cite the repository inventory without reading or sending it again', async () => {
   await fixture(async ({ root, commit }) => {
     mkdirSync(join(root, 'docs'));
     writeFileSync(join(root, 'icon.bin'), Buffer.from([0, 1, 2]));
     writeFileSync(join(root, 'docs/readme.md'), 'A second entry in the repository inventory\n');
     const pin = commit('Add binary and text files', '2026-01-01T00:00:00Z');
     const asked = unit(root, pin, diskContract.outputs);
-    const repository = await diskExtract({ ...asked, kind: 'code.repository' }, context());
-    const supports = repository.edges?.filter(edge => edge.kind === 'code.blob-about' && edge.to.kind === 'code.repository');
-    expect(supports).toHaveLength(1);
-
-    const leaf = await diskExtract({ ...asked, inputs: { ...asked.inputs as object, keys: [{ path: 'icon.bin' }] } }, context());
-    const binary = leaf.vertices?.find(vertex => vertex.kind === 'code.file');
-    expect(binary?.key).toEqual({ path: 'icon.bin' });
-    expect(binary?.values?.['form']).toBe('binary');
-    expect(binary?.evidence?.target).toEqual(supports![0]!.from);
-
-    const textLeaf = await diskExtract({ ...asked, inputs: { ...asked.inputs as object, keys: [{ path: 'docs/readme.md' }] } }, context());
-    const containment = textLeaf.edges?.find(edge => edge.kind === 'code.file-directory');
-    expect(containment?.from.key).toEqual({ path: 'docs/readme.md' });
-    expect(containment?.evidence?.target).toEqual(supports![0]!.from);
+    const recorder = recordingGit(root, process.env['MADARCH_TOOL_GIT']!);
+    try {
+      const repository = await diskExtract({ ...asked, kind: 'code.repository' }, context());
+      const supports = repository.edges?.filter(edge => edge.kind === 'code.blob-about' && edge.to.kind === 'code.repository');
+      expect(supports).toHaveLength(1);
+      const inventory = supports![0]!.from;
+      const inventoryDigests = { fixture: inventory.key['digest'] };
+      expect(repository.vertices?.find(vertex => vertex.kind === inventory.kind && vertex.key['digest'] === inventory.key['digest'])?.values?.['content']).toBeString();
+      const leaves = await Promise.all(['icon.bin', 'docs/readme.md'].map(path =>
+        diskExtract({ ...asked, inputs: { ...asked.inputs as object, inventoryDigests, keys: [{ path }] } }, context())));
+      const binary = leaves[0]?.vertices?.find(vertex => vertex.kind === 'code.file');
+      expect(binary?.values?.['form']).toBe('binary');
+      expect(binary?.evidence?.target).toEqual(inventory);
+      const containment = leaves[1]?.edges?.find(edge => edge.kind === 'code.file-directory');
+      expect(containment?.from.key).toEqual({ path: 'docs/readme.md' });
+      expect(containment?.evidence?.target).toEqual(inventory);
+      for (const leaf of leaves) expect(leaf.vertices?.some(vertex => vertex.kind === inventory.kind && vertex.key['digest'] === inventory.key['digest'])).toBe(false);
+      expect(recorder.commands().split('\n').filter(line => line.startsWith('ls-tree ')).sort()).toEqual([
+        `ls-tree -r -l -z ${pin}`,
+        `ls-tree -r -l -z ${pin} -- :(literal)docs/readme.md`,
+        `ls-tree -r -l -z ${pin} -- :(literal)icon.bin`,
+      ]);
+    } finally { recorder.restore(); }
   });
 }, 60_000);
 
@@ -191,20 +198,23 @@ test('disk publishes the whole pinned inventory under a fill scope, and the keys
     const published = (result: Awaited<ReturnType<typeof diskExtract>>) => (result.vertices ?? []).filter(vertex => vertex.kind === 'code.file').map(vertex => vertex.key['path']);
     const targetOf = (result: Awaited<ReturnType<typeof diskExtract>>, path: string) => (result.vertices ?? []).find(vertex => vertex.kind === 'code.file' && vertex.key['path'] === path)?.evidence?.target.key['digest'];
     const base = unit(root, pin, diskContract.outputs);
-    const withInputs = (inputs: Record<string, unknown>) => ({ ...base, inputs: { ...(base.inputs as Record<string, unknown>), ...inputs } });
+    const withInputs = (inputs: Record<string, unknown>) => ({ ...base, inputs: { ...(base.inputs as Record<string, unknown>), inventoryDigests: { fixture: inventoryDigest }, ...inputs } });
+    const repository = await diskExtract({ ...base, kind: 'code.repository' }, context());
+    expect(inventoryOf(repository)?.values?.['content']).toBe(JSON.stringify(rows));
     const full = await diskExtract(base, context());
     expect(published(full)).toEqual(['README.md', 'src/a.bin']);
-    expect(inventoryOf(full)?.values?.['content']).toBe(JSON.stringify(rows));
+    expect(inventoryOf(full)).toBeUndefined();
     // A fill's paths decide what is published, never what the inventory states: the binary row is still part of it.
     const scoped = await diskExtract(withInputs({ paths: ['src'] }), context());
     expect(published(scoped)).toEqual(['src/a.bin']);
-    expect(inventoryOf(scoped)?.values?.['content']).toBe(JSON.stringify(rows));
+    expect(inventoryOf(scoped)).toBeUndefined();
     expect(targetOf(scoped, 'src/a.bin')).toBe(inventoryDigest);
     expect(targetOf(full, 'src/a.bin')).toBe(inventoryDigest);
     // Keys are the rows that narrow the inventory; a narrower scope does not take a key's row away.
     const keyed = await diskExtract(withInputs({ paths: ['src'], keys: [{ path: 'README.md' }, { path: 'src/a.bin' }] }), context());
     expect(published(keyed)).toEqual(['README.md', 'src/a.bin']);
-    expect(inventoryOf(keyed)?.values?.['content']).toBe(JSON.stringify(rows));
+    expect(inventoryOf(keyed)).toBeUndefined();
+    expect(targetOf(keyed, 'src/a.bin')).toBe(inventoryDigest);
     // A strict subset outside the scope must keep only its own inventory row and still publish the key.
     const subset = await diskExtract(withInputs({ paths: ['src'], keys: [{ path: 'README.md' }] }), context());
     const subsetRows = [rows[0]];
@@ -333,11 +343,15 @@ for (const [label, count, stem] of [
       const rows = git('ls-tree', '-r', '-z', pin).split('\u0000').filter(Boolean)
         .map(line => [line.slice(line.indexOf('\t') + 1), line.slice(0, line.indexOf('\t')).split(' ')[2]!]);
       const digest = createHash('sha256').update(JSON.stringify(rows)).digest('hex');
+      const base = unit(root, pin, diskContract.outputs);
+      const inputs = { ...(base.inputs as Record<string, unknown>), exclude: ['*.omit'] };
+      const inventory = await diskExtract({ ...base, kind: 'code.repository', inputs }, context());
+      const blob = (result: typeof inventory) => result.vertices?.find(vertex => vertex.kind === 'code.blob' && vertex.key['digest'] === digest);
+      expect(blob(inventory)?.values?.['content']).toBe(JSON.stringify(rows));
       const recorder = recordingGit(root, process.env['MADARCH_TOOL_GIT']!);
       try {
-        const base = unit(root, pin, diskContract.outputs);
         // Successful extraction is also the no-E2BIG check: this is a real git, not a mocked spawn.
-        const result = await diskExtract({ ...base, inputs: { ...(base.inputs as Record<string, unknown>), exclude: ['*.omit'] } }, context());
+        const result = await diskExtract({ ...base, inputs: { ...inputs, inventoryDigests: { fixture: digest } } }, context());
         const args = recorder.diffArgs();
         expect(args.length).toBeLessThanOrEqual(256);
         expect(args.reduce((bytes, arg) => bytes + Buffer.byteLength(arg) + 1, 0)).toBeLessThanOrEqual(32 * 1024);
@@ -349,7 +363,7 @@ for (const [label, count, stem] of [
           ['binary', null, 3], ['text', 2, 38],
         ]);
         expect(files?.[0]?.evidence?.target.key['digest']).toBe(digest);
-        expect(result.vertices?.find(vertex => vertex.kind === 'code.blob' && vertex.key['digest'] === digest)?.values?.['content']).toBe(JSON.stringify(rows));
+        expect(blob(result)).toBeUndefined();
         expect(recorder.batches()).not.toContain(git('rev-parse', `${pin}:0-${stem}.omit`));
         expect(recorder.batches()).toContain(git('rev-parse', `${pin}:src/kept.ts`));
       } finally { recorder.restore(); }

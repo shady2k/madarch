@@ -243,6 +243,8 @@ export interface PluginSession {
   planOutput(unit: PluginUnitRequest, cursor?: string): Promise<PluginOutputPlan>;
   /** One blob read, by the repository the sandbox binds and the blob id the graph holds (decision 0037). */
   readBlob(request: PluginReadRequest): Promise<PluginReadResult>;
+  /** Whether this session has stopped accepting requests. */
+  isClosed(): boolean;
   runUnit(unit: PluginUnitRequest): Promise<UnitOutcome>;
   agentReports(): ReadonlyMap<string, PluginAgentReport>;
   /** The plugin's standard error, kept as a bounded log in the session's work folder; its file is written when it is asked. */
@@ -444,6 +446,7 @@ ${text === '' ? '(empty)' : text}` };
       workFolder,
       planOutput: async (unit, cursor) => await this.planOutput(unit, cursor),
       readBlob: async (request) => await this.readBlob(request),
+      isClosed: () => this.closeRequested,
       runUnit: async (unit) => await this.runUnit(unit),
       agentReports: () => new Map(this.reports),
       stderr: () => this.sandbox?.stderr() ?? { file: '', totalBytes: 0, truncated: false },
@@ -1068,7 +1071,7 @@ ${text === '' ? '(empty)' : text}` };
     }
     if (this.declared?.read !== true) throw { code: 'read-unsupported', message: `${WHERE}:1: the plugin ${this.declared?.name ?? 'unknown'} declares no read, and a blob is read through the plugin that holds the repository` };
     if (this.failure !== undefined) throw this.failure.cause;
-    if (this.sandbox === undefined) throw { code: 'plugin-exited', message: `${WHERE}:1: the plugin's process is gone, so it cannot read a blob` };
+    if (this.closeRequested || this.sandbox === undefined) throw { code: 'session-closed', message: `${WHERE}:1: the plugin's session is closed, so it cannot read a blob` };
     const id = `read-${String(this.nextId++)}`;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_resolve, reject) => {

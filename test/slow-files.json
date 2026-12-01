@@ -466,16 +466,6 @@
       "exit": "Rewrite test/plugin-declaration-change.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
     },
     {
-      "path": "test/plugin-file-read.test.ts",
-      "seconds": 58.521,
-      "reason": "green-slow",
-      "result": "green",
-      "owner": "madarch-x9a7",
-      "defect": "The six confined and unconfined transport cases passed in the ALX-2310 single-file run. Including the compiled host and PostgreSQL test preload, the runner measured 58.521 seconds.",
-      "replacement": "Retain the confined compiled worktree and shared-clone cases, byte continuation and structured failures when reducing the file runtime.",
-      "exit": "Remove this entry after two green single-file runner measurements at or below 30 seconds and verified required-shard coverage."
-    },
-    {
       "path": "test/plugin-host.test.ts",
       "seconds": 240.0,
       "reason": "red-defect",
