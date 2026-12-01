@@ -30,6 +30,10 @@ The toolbar uses the existing localized loading message while the refresh
 button is disabled during a page read. Table, Relations and Treemap use
 localized messages while loading and at the first and last page.
 
+## Out of scope
+
+Changes to search ranking, result grouping, or catalogue data.
+
 ## Preserved contracts
 
 - product-wiki/serve: the packaged wiki reads page contents through GraphQL and keeps the existing toolbar and direct search routes.
@@ -37,3 +41,13 @@ localized messages while loading and at the first and last page.
 ## Coverage
 
 - product-wiki/serve: static, test, mutation, review
+
+## Where it is seen
+
+Kind: request
+Place: `POST /graphql` from the wiki search page
+
+1. Open `/p/search` on a fresh product and see the localized empty state.
+2. Enter a catalogue term in the toolbar and press Enter, or open a direct
+   link with `?text=` or `?q=`. The page sends a grouped search request and shows
+   the results for that term.

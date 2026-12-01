@@ -3,7 +3,7 @@
  * press on the table's next page asks that same operation again. The graph is a stub: the shapes it answers here are the
  * shapes the real schema answers.
  */
-import { afterAll, beforeEach, expect, spyOn, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { parse } from 'yaml';
@@ -13,6 +13,7 @@ GlobalRegistrator.register({ url: 'http://localhost/' });
 const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { App } = await import('./app.js');
+const { i18n, languageStorageKey } = await import('./i18n.js');
 
 afterAll(() => { GlobalRegistrator.unregister(); });
 
@@ -55,12 +56,13 @@ sections:
 `;
 
 const ID = '00000000-0000-0000-0000-00000000dead';
+const SEARCH_TEMPLATE = readFileSync(new URL('../../../catalog/templates/pages/search.yaml', import.meta.url), 'utf8');
 
 const bootstrap = {
   structureRevision: 'r1',
   home: null,
   catalogueTemplate: 'probe',
-  templates: [{ name: 'probe', body: TEMPLATE }],
+  templates: [{ name: 'probe', body: TEMPLATE }, { name: 'search', body: SEARCH_TEMPLATE }],
   // An entity of the fixture's kind opens the same probe template: a page the app composes, not a missing one.
   recordTemplates: [{ kind: 'a.b', template: 'probe' }],
   ownTemplates: [],
@@ -79,11 +81,21 @@ const requests: { query: string; variables: Record<string, unknown> }[] = [];
 /** The operations a page asked for: the frame's bootstrap and products reads are not pages. */
 const pageReads = (): { query: string; variables: Record<string, unknown> }[] => requests.filter((one) => !one.query.includes('bootstrap') && !one.query.includes('products'));
 let readerRole = 'everything';
+let previousLanguage: string;
 
 function answerFor(query: string, variables: Record<string, unknown>): unknown {
   if (query.includes('bootstrap')) return { data: { bootstrap, navigation } };
   // The frame's product menu reads the served products through the same API; it is the frame's answer, not a page's.
   if (query.includes('products')) return { data: { products: { current: 'shop', products: [] } } };
+  if (query.includes('s_results: searchGroups')) {
+    const node = { id: ID, kind: 'catalogue', label: 'Repository', template: 'probe' };
+    return { data: {
+      s_header: { id: ID, kind: 'system.product', label: 'Madarch' },
+      s_results: variables['text'] === 'repository'
+        ? [{ kind: 'catalogue', label: 'Catalogue', count: 1, results: [{ node, line: node.label }] }]
+        : [],
+    } };
+  }
   const after = variables['records_after'];
   return {
     data: {
@@ -99,9 +111,11 @@ function answerFor(query: string, variables: Record<string, unknown>): unknown {
   };
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   requests.length = 0;
   readerRole = 'everything';
+  previousLanguage = i18n.language;
+  await i18n.changeLanguage('en');
   try { window.localStorage.clear(); } catch { /* no storage */ }
   // The frame's «Заполнить…» button reads the product's command state, and the change stream is silent here.
   (globalThis as { EventSource?: unknown }).EventSource = undefined;
@@ -121,6 +135,11 @@ beforeEach(() => {
     requests.push({ query: body.query, variables: body.variables ?? {} });
     return new Response(JSON.stringify(answerFor(body.query, body.variables ?? {})), { status: 200, headers: { 'content-type': 'application/json' } });
   }) as unknown as typeof fetch;
+});
+
+afterEach(async () => {
+  await i18n.changeLanguage(previousLanguage);
+  try { window.localStorage.removeItem(languageStorageKey); } catch { /* no storage */ }
 });
 
 async function settle(): Promise<void> {
@@ -169,6 +188,48 @@ test('a press on the next page asks the same operation with the cursor', async (
     expect(pages[1]?.query).toBe(pages[0]?.query);
     expect(pages[1]?.variables['records_after']).toBe('cursor-2');
     expect(page.container.textContent).toContain('three');
+  } finally {
+    await page.close();
+  }
+});
+
+test.each([
+  ['/p/search', '', 'Nothing matches'],
+  ['/p/search?text=example', 'example', 'Nothing matches “example”'],
+  ['/p/search?q=repository', 'repository', 'Repository'],
+])('a search opened at %s sends the results operation and renders its answer', async (path, text, expected) => {
+  window.history.pushState({}, '', path);
+  const page = await render();
+  try {
+    const reads = pageReads();
+    expect(reads).toHaveLength(1);
+    expect(reads[0]?.query).toContain('s_results: searchGroups(text: $text');
+    expect(reads[0]?.variables['text']).toBe(text);
+    expect(page.container.querySelector('[data-section="results"]')?.textContent).toContain(expected);
+    expect(page.container.querySelector('[data-testid="page-loading"], [data-testid="wiki-error"]')).toBeNull();
+  } finally {
+    await page.close();
+  }
+});
+
+test('Enter in the toolbar opens the results page and searches the submitted words', async () => {
+  window.history.pushState({}, '', `/e/catalogue/${ID}`);
+  const page = await render();
+  try {
+    const field = page.container.querySelector<HTMLInputElement>('[data-testid="top-search"]')!;
+    await act(async () => {
+      field.focus();
+      field.value = 'repository';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => { field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    await settle();
+
+    expect(window.location.pathname + window.location.search).toBe('/p/search?text=repository');
+    const search = pageReads().filter(({ query }) => query.includes('s_results: searchGroups'));
+    expect(search).toHaveLength(1);
+    expect(search[0]?.variables['text']).toBe('repository');
+    expect(page.container.querySelector('[data-testid="search-page-results"] [data-testid="search-title"]')?.textContent).toBe('Repository');
   } finally {
     await page.close();
   }
