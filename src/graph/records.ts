@@ -383,7 +383,7 @@ export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: Gr
       edge: new Map(contract.edge.map(kind => [kind.name, new Set(['$exists', ...kind.fields.map(field => field.name)])])),
     };
     const candidates: { link: CurrentEvidenceLink; key: Record<string, unknown>; assertion: StoredAssertion }[] = [];
-    const batchSize = limit + 1;
+    const batchSize = query.skipSoundTargets === true ? 5_000 : limit + 1;
     let after = query.after ? await evidencePosition(tx, query.after) : undefined;
     // Ordinary cursor pages count all current attachments. The Problems listing only needs possible findings.
     while (candidates.length <= limit) {
@@ -413,7 +413,7 @@ export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: Gr
         request.subjectIds.add(link.subject_id);
       }
       const requests = [...requested.values()].map(request => ({ ...request, fields: [...request.fields], subjectIds: [...request.subjectIds] }));
-      const batches = requests.length === 0 ? [] : await readKindsAssertions(tx, requests, { contract, ...selector });
+      const batches = requests.length === 0 ? [] : await readKindsAssertions(tx, requests, { contract, ...selector, currentValues: true });
       const active = new Map<string, { key: Record<string, unknown>; assertion: StoredAssertion }>();
       for (const [index, records] of batches.entries()) for (const record of records) {
         const key = requests[index]!.sort === 'vertex' ? record.key : { from: record.from, to: record.to, discriminator: record.discriminator };

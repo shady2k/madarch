@@ -43,11 +43,11 @@ async function readSupports(tx: SqlExecutor, contract: GraphContract, targets: r
       `SELECT e.${here}::text AS target_id,e.id::text AS edge_id,n.id::text AS source_id,k.name AS kind FROM edge e JOIN entity ek ON ek.id=e.entity_id JOIN node n ON n.id=e.${there} JOIN entity k ON k.id=n.entity_id WHERE e.${here}=ANY($1::bigint[]) AND ek.name=$2`,
       [targets.map(target => target.id), roles.edgeKind])).rows;
     const sources = new Map<string, boolean>();
-    for (const kind of new Set(rows.map(row => row.kind))) {
-      const ids = [...new Set(rows.filter(row => row.kind === kind).map(row => Number(row.source_id)))];
-      const assertions = await loadAssertions(tx, 'vertex', kind, ['$exists'], ids);
+    for (const [kind, links] of Map.groupBy(rows, row => row.kind)) {
+      const ids = [...new Set(links.map(row => Number(row.source_id)))];
+      const assertions = Map.groupBy(await loadAssertions(tx, 'vertex', kind, ['$exists'], ids), row => row.subjectId);
       for (const id of ids) {
-        const selection = selectAssertions(assertions.filter(row => row.subjectId === id), selector);
+        const selection = selectAssertions(assertions.get(id) ?? [], selector);
         sources.set(String(id), !selection.contested && selection.selected?.value === true);
       }
     }
@@ -55,10 +55,12 @@ async function readSupports(tx: SqlExecutor, contract: GraphContract, targets: r
     const siblings = sourceIds.length === 0 ? [] : (await tx.query<{ id: string; source_id: string }>(
       `SELECT e.id::text AS id,e.${there}::text AS source_id FROM edge e JOIN entity k ON k.id=e.entity_id WHERE e.${there}=ANY($1::bigint[]) AND k.name=$2`,
       [sourceIds, roles.edgeKind])).rows;
-    const assertions = await loadAssertions(tx, 'edge', roles.edgeKind, ['$exists'], siblings.map(row => Number(row.id)));
-    const edgeStates = new Map(siblings.map(edge => [edge.id, selectAssertions(assertions.filter(row => row.subjectId === Number(edge.id)), selector)]));
+    const assertions = Map.groupBy(await loadAssertions(tx, 'edge', roles.edgeKind, ['$exists'], siblings.map(row => Number(row.id))), row => row.subjectId);
+    const edgeStates = new Map(siblings.map(edge => [edge.id, selectAssertions(assertions.get(Number(edge.id)) ?? [], selector)]));
+    const sourceEdges = Map.groupBy(siblings, edge => edge.source_id);
+    const targetEdges = Map.groupBy(rows, row => row.target_id);
     for (const target of targets) {
-      const own = rows.filter(row => row.target_id === target.id);
+      const own = targetEdges.get(target.id) ?? [];
       if (own.length === 0) { result.set(target.id, { currentApplicability: 'unknown', issues: [`${import.meta.path}:42: evidence has no declared source support`] }); continue; }
       let active = 0, retired = 0;
       let failure: string | undefined;
@@ -67,7 +69,7 @@ async function readSupports(tx: SqlExecutor, contract: GraphContract, targets: r
         const state = edgeStates.get(row.edge_id)!;
         if (state.contested) { failure = 'evidence support is contested'; break; }
         if (state.selected?.value !== true) { retired += 1; continue; }
-        const family = siblings.filter(edge => edge.source_id === row.source_id).map(edge => edgeStates.get(edge.id)!);
+        const family = (sourceEdges.get(row.source_id) ?? []).map(edge => edgeStates.get(edge.id)!);
         if (family.some(selection => selection.contested)) { failure = 'source support is contested'; break; }
         if (family.filter(selection => selection.selected?.value === true).length !== 1) { failure = 'source has several selected immutable support targets'; break; }
         active += 1;
@@ -180,25 +182,26 @@ export async function readEvidenceStates(
       `SELECT n.id::text AS id,n.uid::text AS uid,k.name AS kind,n.key FROM node n JOIN entity k ON k.id=n.entity_id WHERE n.uid=ANY($1::uuid[])`,
       [[...new Set(requests.map(request => request.targetUid))]])).rows;
     const values = new Map(targets.map(target => [target.uid, { ...target.key }]));
+    const byUid = new Map(targets.map(target => [target.uid, target]));
+    const declarations = new Map(contract.vertex.map(kind => [kind.name, kind]));
     const issues = new Map(targets.map(target => [target.uid, [] as string[]]));
     const identitySupports = new Map<string, EvidenceSupport>();
-    for (const kind of new Set(targets.map(target => target.kind))) {
-      const declaration = contract.vertex.find(candidate => candidate.name === kind);
+    for (const [kind, subjects] of Map.groupBy(targets, target => target.kind)) {
+      const declaration = declarations.get(kind);
       if (declaration === undefined) continue;
       const metadata = declaration.evidence;
       const identity = identityTarget(metadata);
       const fields = [...new Set([metadata?.digestField, metadata?.contentField].filter((field): field is string => field !== undefined && !declaration.key.includes(field)))];
-      const subjects = targets.filter(target => target.kind === kind);
-      const assertions = await loadAssertions(tx, 'vertex', kind, identity ? [...fields, '$exists'] : fields, subjects.map(target => Number(target.id)));
+      const assertions = Map.groupBy(await loadAssertions(tx, 'vertex', kind, identity ? [...fields, '$exists'] : fields, subjects.map(target => Number(target.id))), row => row.subjectId);
       for (const target of subjects) for (const field of fields) {
-        const selection = selectAssertions(assertions.filter(row => row.subjectId === Number(target.id) && row.property === field), selector);
+        const selection = selectAssertions((assertions.get(Number(target.id)) ?? []).filter(row => row.property === field), selector);
         if (selection.contested) issues.get(target.uid)!.push(`${import.meta.path}:121: evidence field ${field} is contested`);
         else if (selection.selected !== null) values.get(target.uid)![field] = selection.selected.value;
       }
       if (!identity) continue;
       // An identity target has no declared support relation: its own existence is the support the producer states.
       for (const target of subjects) {
-        const selection = selectAssertions(assertions.filter(row => row.subjectId === Number(target.id)), selector);
+        const selection = selectAssertions(assertions.get(Number(target.id)) ?? [], selector);
         identitySupports.set(target.id, selection.contested
           ? { currentApplicability: 'unknown', issues: [`${import.meta.path}:203: evidence target existence is contested`] }
           : selection.selected?.value === true ? { currentApplicability: 'current' }
@@ -210,8 +213,8 @@ export async function readEvidenceStates(
       ? await readSupports(tx, contract, contentTargets, selector, support)
       : new Map(contentTargets.map(target => [target.id, support]));
     return requests.map(request => {
-      const target = targets.find(candidate => candidate.uid === request.targetUid);
-      const metadata = contract.vertex.find(candidate => candidate.name === target?.kind)?.evidence;
+      const target = byUid.get(request.targetUid);
+      const metadata = target === undefined ? undefined : declarations.get(target.kind)?.evidence;
       const own = values.get(request.targetUid) ?? {};
       const selectedSupport = target === undefined ? undefined : identitySupports.get(target.id) ?? supports.get(target.id);
       return evaluateEvidenceState({ immutable: metadata?.immutable === true, ...(metadata?.digestAlgorithm === undefined ? {} : { digestAlgorithm: metadata.digestAlgorithm }),
