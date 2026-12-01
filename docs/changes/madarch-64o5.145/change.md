@@ -36,7 +36,7 @@ None.
 ## Acceptance evidence
 See /tmp/madarch-64o5.145-report.md. Not accepted or closed. No real agent was run. No schema table outside the graph was added. Bounded manual mutations cover structural cascading, inverted marker result, disabled agent suppression, failed-to-absence mapping and technology extension/filename matching. Browser screenshots are unavailable: the box has no browser executable or cached Playwright browser.
 
-## Storage-snapshot integration
+### Storage-snapshot integration
 
 Base of integration: eff3e64f, after merges .74, .139, .142, .114 and .144. Historical Base and acceptance status above are retained, not relabelled.
 
@@ -50,8 +50,10 @@ Conflict inventory and resolutions:
 - `src/product/manifest/kinds.ts`: preserve nullable system overlays, protected admission and catalogue dependency metadata; add separate applicability/profile validation.
 - `wiki/app/src/components/command-pages.test.tsx`: retain GraphQL-only reader mocks and add plan override/applicability fields.
 
-Clean-merge audit: KnowledgeProduct's newly asynchronous fillPlan is awaited in its query branch and both server callers. Native operation scopes are retained; searched scope prefers scheduler plan_scope, then operation scope, then unit UID. Zero successful production is empty, not inapplicable; failed/abstained is failed/unknown, never absence. Evidence cites immutable graph assertions. Partial and inapplicable plugin refusals carry their distinct information; malformed terminal absence cannot hide writes/problems/blank search. Current UI kit and bilingual strings remain. The prior merge's isolated catalogue YAML fixture serialization was corrected (indentSeq:false), not its reader validation weakened.
+Clean-merge audit: KnowledgeProduct's newly asynchronous fillPlan is awaited in its query branch and both server callers. Native operation scopes are retained; searched scope prefers scheduler plan_scope, then operation scope, then unit UID. A clean empty result from a deterministic producer establishes absence when it covers the whole kind. Failed and abstained results report unknown. Evidence cites immutable graph assertions. Partial and inapplicable plugin refusals carry their distinct information; malformed terminal absence cannot hide writes/problems/blank search. Current UI kit and bilingual strings remain. The prior merge's isolated catalogue YAML fixture serialization was corrected (indentSeq:false), not its reader validation weakened.
 
 Validation: `bun run check` passes at exactly 560 inherited findings, zero new I/O-span, writer or catalogue-pointer debt (`/tmp/integrate-merge6-check2.log`). Catalogue remains 504 kinds, now 120 displayed, five truly deferred edges. Profile/producer tests: 16 pass; pinned applicability/cascade tests: two pass; catalogue read/support/planner tests: 105 pass. Wiki app check, 233 tests and build pass (`/tmp/integrate-merge6-app.log`). No real agent fill was started; no runtime timeout, logging bound or connection-limit constant changed. Existing route preparation timeout remains recorded under .144. This is integration validation, not proposal acceptance or closure.
 
 Transport follow-up: current-protocol fixtures declare actual graph rights and provide own-facts readers. Admission checks remain unchanged. Protocol suite: 39 pass; immediate payload/transport suite passes (`/tmp/integrate-merge6-chunks2.log`).
+
+Applicability follow-up: a root retains its initial enumeration coverage in the sealed partition plan. A path-filtered fill has a distinct reuse key, even when its commit matches a full fill. The server plan marks agent skips as conditional when the product profile or a selected producer can refresh their applicability, so fill preparation can pass the chosen agent.

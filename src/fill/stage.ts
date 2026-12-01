@@ -134,6 +134,8 @@ interface StageSealedChild {
   readonly generation: number;
   /** When the split sealed it, in the run's own milliseconds. */
   readonly sealedAt: number;
+  /** The scope written with the child's plan. */
+  readonly scope?: string;
 }
 
 /** One stage unit as `execute` runs it. */
@@ -350,8 +352,9 @@ export interface FillStage {
    * barrier) answers from it rather than from a second table. `reuseAcrossRuns: false`
    * states that a published generation of the unit is never inherited into a later run;
    * left out, a unit is inherited exactly as decision 0026's cache key says.
+   * `afterSettled` waits for a dependency in the current plan to finish, regardless of its outcome.
    */
-  unitScheduling?(id: string, scope?: string): { readonly after: readonly string[]; readonly group: string; readonly concurrency: number; readonly reuseAcrossRuns?: boolean };
+  unitScheduling?(id: string, scope?: string): { readonly after: readonly string[]; readonly afterSettled?: readonly string[]; readonly group: string; readonly concurrency: number; readonly reuseAcrossRuns?: boolean };
   /**
    * Whether the stage is one of decision 0033's static stages: its units read one
    * file's bytes and bounded graph queries through `StageContext.static`, and its

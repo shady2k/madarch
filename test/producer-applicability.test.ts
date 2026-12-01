@@ -10,21 +10,29 @@ import {withManifestContract} from '../src/graph/manifest-contract.js';
 import {createOperationHost,initializeOperationScope} from '../src/graph/operation-host.js';
 import {createPgBossQueue} from '../src/adapters/pg-boss-queue.js';
 import {prepareQueueSchema} from '../src/adapters/schemas/queue.js';
-import {declareProducerScope,storedApplicability} from '../src/graph/applicability.js';
+import {declareProducerScope,storedApplicability,type ApplicabilityState} from '../src/graph/applicability.js';
 import {execFileSync} from 'node:child_process';
 import {newUid} from '../src/graph/uid.js';
 import {readKindAssertions} from '../src/graph/records.js';
+import {planPluginTurns, type PluginTurnWiring} from '../src/fill/plugin-turns.js';
+import {parsePluginManifest} from '../src/plugin/closure.js';
+import {createGitSnapshotSource} from '../src/plugin/repository-snapshot.js';
+import {writeAssertion} from '../src/graph/write.js';
+import type {ProducerEnd} from '../src/fill/producer-outcomes.js';
 
-const cases = [
+const cases: readonly {outcome: 'completed' | 'unchanged' | 'empty' | 'abstained' | 'failed'; produced: number; state?: ApplicabilityState; end?: ProducerEnd; problems?: number; wholeProduct?: boolean}[] = [
  {outcome: 'completed', produced: 1, state: 'applicable'},
  {outcome: 'unchanged', produced: 1, state: 'applicable'},
  {outcome: 'completed', produced: 0, state: 'empty'},
  {outcome: 'unchanged', produced: 0, state: 'empty'},
- {outcome: 'empty', produced: 0, state: 'empty'},
- {outcome: 'abstained', produced: 0, state: 'failed'},
- {outcome: 'failed', produced: 0, state: 'failed'},
-] as const;
-for (const {outcome, produced, state} of cases) test(`0039.35 producer ${outcome} with ${produced} instances maps to applicability with immutable evidence`,async()=>{
+ {outcome: 'empty', produced: 0, state: 'inapplicable'},
+ {outcome: 'empty', produced: 0, wholeProduct: false},
+ {outcome: 'empty', produced: 0, end: 'partial'},
+ {outcome: 'empty', produced: 0, end: 'complete', problems: 1},
+ {outcome: 'abstained', produced: 0, state: 'unknown'},
+ {outcome: 'failed', produced: 0, state: 'unknown'},
+];
+for (const {outcome, produced, state, end, problems, wholeProduct = true} of cases) test(`0039.35 producer ${outcome} (${produced} instances, whole product: ${wholeProduct}, end: ${end ?? 'unset'}, problems: ${problems ?? 0}) maps to ${state ?? 'no mark'}`,async()=>{
  const folder=mkdtempSync(join(tmpdir(),'outcome-applicability-'));mkdirSync(join(folder,'madarch'));
  writeFolderManifest(folder,`kinds:
   sample:
@@ -51,16 +59,38 @@ for (const {outcome, produced, state} of cases) test(`0039.35 producer ${outcome
   const host=createOperationHost({owner,queue,job:job!,contract,capability:binding,runUid,unitUid});
   await host.execute({key:'scope',request:{}},async tx=>{await declareProducerScope(tx,contract,'sample','fixture-producer');return {};});
   if(outcome==='failed')await host.fail('repository unreadable');
-  else await host.execute({key:'complete',request:{},completion:{output:{},enqueue:[],outcome:{plugin:'fixture-producer',kind:'sample',outcome,produced,reason:'Searched the complete fixture tree'}}},async()=>({}));
+  else await host.execute({key:'complete',request:{},completion:{output:{},enqueue:[],outcome:{plugin:'fixture-producer',kind:'sample',outcome,produced,wholeProduct,...(end === undefined ? {} : {end}),...(problems === undefined ? {} : {problems}),reason:'Searched the fixture tree'}}},async()=>({}));
   const marks=await storedApplicability(owner,contract);
   const mark=marks.find(mark=>mark.kind==='sample');
   expect(mark?.state).toBe(state);
-  expect(mark?.evidence.length).toBe(1);
   const units = await owner.run(tx => readKindAssertions(tx, 'vertex', 'system.unit', ['outcome'], {contract, subjectUids: [unitUid]}));
   const recordedOutcome = units[0]?.selectedAssertions.find(assertion => assertion.property === 'outcome');
   expect(recordedOutcome?.value).toBe(outcome);
-  expect(mark?.evidence).toEqual([recordedOutcome!.id]);
-  expect(mark?.reason).toContain(outcome==='failed'?'repository unreadable':'Searched the complete fixture tree');
-  expect(marks.find(mark=>mark.kind==='dependent')).toBeUndefined();
+  if (state !== undefined) {
+   expect(mark?.evidence).toEqual([recordedOutcome!.id]);
+   expect(mark?.reason).toContain(outcome==='failed'?'repository unreadable':'Searched the fixture tree');
+  }
+  const dependent = marks.find(mark=>mark.kind==='dependent');
+  if (state === 'inapplicable') {
+   expect(dependent?.state).toBe('inapplicable');
+   expect(dependent?.ancestor).toBe('sample');
+   const assertions = await owner.run(tx => readKindAssertions(tx, 'vertex', 'system.kind-applicability', ['state'], {contract}));
+   const parent = assertions.find(row => row.selectedAssertions.some(assertion => assertion.property === 'state' && assertion.evidence.includes(recordedOutcome!.id)));
+   expect(dependent?.evidence).toEqual([parent!.selectedAssertions.find(assertion => assertion.property === 'state')!.id]);
+  } else expect(dependent).toBeUndefined();
+  if (outcome === 'failed') {
+   await owner.transaction('write', async tx => {
+    await startupBinding(tx,contract,'fixture-producer');
+    const [record] = await readKindAssertions(tx,'vertex','system.kind-applicability',['state'],{contract});
+    await writeAssertion(tx,contract,{sort:'vertex',kind:'system.kind-applicability',subjectId:String(record!.id),property:'state',operation:'assert',value:'failed',evidence:[{target:{kind:'system.assertion',uid:recordedOutcome!.id,key:{}}}]});
+   });
+   expect((await storedApplicability(owner,contract)).find(row => row.kind === 'sample')).toMatchObject({state:'unknown',evidence:[recordedOutcome!.id]});
+  }
+  const plugin = parsePluginManifest(JSON.stringify({name:'mock-agent',version:'1.0.0',entry:'index.ts',runtime:{name:'bun',version:Bun.version},agent:{prompt:'Mock only',roots:['product'],catalogue:true},produces:[{kind:'sample',fields:'*'},{kind:'dependent',fields:'*'}]}),join(folder,'plugin.json'));
+  const manifest = validated.value.manifest;
+  const agentManifest = {...manifest,plugins:new Map([['mock-agent',{id:'mock-agent',version:'1.0.0',inputs:[],outputs:['sample','dependent'],closure:[],line:1,declaration:plugin,contract:{id:'mock-agent',version:'1.0.0',reads:'unit' as const,file:join(folder,'plugin.json'),agent:plugin.agent,vertices:[],edges:[]}}]])};
+  const commit = execFileSync('git',['-C',folder,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
+  const planned = await planPluginTurns({owner,contract,manifest:agentManifest,snapshots:createGitSnapshotSource([{id:'fixture',root:folder,form:'code',commit}]),productFolder:folder,locks:new Map([['mock-agent',{id:'mock-agent',version:'1.0.0',closure:'a'.repeat(64),path:'plugins/mock-agent',line:1}]]),targets:{kinds:['sample','dependent']},agent:{}} as unknown as PluginTurnWiring);
+  expect(planned.map(unit=>unit.kind.name).sort()).toEqual(state === 'inapplicable' ? [] : ['dependent','sample']);
  } finally {await queue.stop();await owner.close();rmSync(folder,{recursive:true,force:true});}
 },30000);

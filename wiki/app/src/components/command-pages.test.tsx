@@ -670,9 +670,10 @@ function type(input: HTMLInputElement, value: string): void {
 
 test('the catalogue shows recorded applicability, its reason and ancestor without confusing zero with absence', async () => {
   const absent = { kind: 'demo.beta', state: 'inapplicable', reason: 'В репозитории нет словаря', ancestor: 'demo.alpha', evidence: ['assertion-1'], contested: true };
-  planAnswer = { plan: { ...ALL_PLAN, kinds: [ALPHA, { ...BETA, applicability: absent }, { ...GAMMA, applicability: { ...absent, kind: 'demo.gamma', state: 'empty', ancestor: undefined, contested: false, reason: 'Поиск завершён без результатов' } }] } };
+  planAnswer = { plan: { ...ALL_PLAN, kinds: [{ ...ALPHA, applicability: { ...absent, kind: 'demo.alpha', state: 'unknown', ancestor: undefined, contested: false, reason: 'Поиск не завершён' } }, { ...BETA, applicability: absent }, { ...GAMMA, applicability: { ...absent, kind: 'demo.gamma', state: 'empty', ancestor: undefined, contested: false, reason: 'Поиск завершён без результатов' } }] } };
   const page = await render([section('catalogue', 'catalogue', {})]);
   try {
+    expect(page.container.querySelector('[data-kind="demo.alpha"] [data-testid="catalogue-applicability-state"]')?.textContent).toBe('Неизвестно');
     const beta = page.container.querySelector('[data-kind="demo.beta"]');
     expect(beta?.querySelector('[data-testid="catalogue-applicability-state"]')?.textContent).toBe('Неприменимо');
     expect(beta?.querySelector('[data-testid="catalogue-applicability-reason"]')?.textContent).toBe('Причина: В репозитории нет словаря');
@@ -694,6 +695,22 @@ test('the preparation plan lists an inapplicable skip with the recorded reason a
     expect(skipped?.textContent).toContain('Унаследовано от: Файлы');
     expect(page.container.querySelector('[data-testid="prepare-run"]')?.hasAttribute('disabled')).toBe(true);
     expect(buttonReason(page.container.querySelector('[data-testid="prepare-run"]'))).toContain('Запускать нечего');
+  } finally { await page.close(); }
+});
+
+test('preparation sends the selected agent for a conditional skip from the server plan', async () => {
+  savedAgent = { id: 'claude-code', label: 'Claude Code' };
+  const applicability = { kind: 'demo.beta', state: 'inapplicable', reason: 'No glossary marker found', ancestor: 'demo.profile', evidence: ['assertion-1'], contested: false };
+  planAnswer = { plan: { ...ALL_PLAN, requestedKinds: ['demo.alpha', 'demo.beta'], selectedKinds: ['demo.alpha', 'demo.beta'], units: [{ plugin: 'disk', kind: 'demo.alpha' }, { plugin: 'agent-fill', kind: 'demo.beta' }], kinds: [ALPHA, { ...BETA, applicability }], needsAgent: [{ kind: 'demo.beta', fields: BETA.agentFields }], skipped: [{ kind: 'demo.beta', fields: BETA.agentFields, reason: applicability.reason, applicability, conditional: true }] } };
+  const page = await render([section('prepare', 'prepare', {})], { kinds: 'demo.alpha,demo.beta' });
+  try {
+    expect(page.container.querySelector('[data-testid="prepare-skipped"]')).toBeNull();
+    const button = page.container.querySelector<HTMLButtonElement>('[data-testid="prepare-run"]')!;
+    expect(button.disabled).toBe(false);
+    await act(async () => { button.click(); });
+    await settle();
+    const pressed = requests.find(one => one.path.endsWith('/api/fill-selected'));
+    expect(pressed?.body).toMatchObject({ selected: ['demo.alpha', 'demo.beta'], agent: 'claude-code', pluginsOnly: false });
   } finally { await page.close(); }
 });
 

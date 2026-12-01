@@ -29,7 +29,7 @@ import { createGitSnapshotSource, type RepositoryPin, type SnapshotSource } from
 import { createStageRegistry } from '../fill/stages/index.js';
 import { sameFolder } from './git.js';
 import { hashFillInput } from './fill-runtime.js';
-import { answerPluginGraphQuery, pluginGraphAnswerer, createPluginGraphCache,pluginTurnAuthority,FINALIZE_RETIREMENTS_UNIT,finalizeRetirementsScheduling } from '../fill/plugin-turns.js';
+import { answerPluginGraphQuery, pluginGraphAnswerer, createPluginGraphCache,pluginTurnAuthority,FINALIZE_RETIREMENTS_UNIT,finalizeRetirementsScheduling,PLUGIN_TURN_STAGE_ID } from '../fill/plugin-turns.js';
 import type { OuterTransaction } from '../history-types.js';
 import { readRunObservedUsage } from '../adapters/agent-usage.js';
 import { RunBudgetPause } from '../fill/run-budget-pause.js';
@@ -193,6 +193,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
   const pins = (): readonly RepositoryPin[] => pinned ?? readPins();
   const snapshots = createGitSnapshotSource(pins);
   const pluginGraphCache = createPluginGraphCache();
+  const pathSelection = options.paths === undefined ? undefined : JSON.stringify([...new Set(options.paths)].sort(byCodePoint));
   /** Reads the pins again, for the run about to plan (`snapshot`): see the module doc. */
   const repin = (): readonly RepositoryPin[] => readPins();
   // The product's own declaration files as the commit this run pins holds them: the fill reads the tree it stores, never
@@ -202,7 +203,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
     return readFillManifests(own, folder);
   });
   if (kindsRead.present) {
-    const plan = planManifestFill(kindsRead.manifest, folder, options.targets?.kinds, options.pluginAgent !== undefined, options.targets?.requested, options.targets?.pluginsOnly === true);
+    const plan = planManifestFill(kindsRead.manifest, folder, options.targets?.kinds, true, options.targets?.requested, options.targets?.pluginsOnly === true);
     // An agent fill needs no cap (owner's decision, 2026-11-30): the run works until it has an answer, and the one
     // hard bound it can be pressed with is the CLI's explicit smoke `--token-cap`.
     assertPluginTurnsEnabled(plan.order, files.has(WORKFLOWS_FILE) ? firstFillStagesOfFiles(files, folder) : engineFirstFillStages(), fillStageConfigurationFrom(files, folder));
@@ -332,7 +333,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
     source: (): SnapshotSource => snapshots,
     // A plugin's answer publishes as the graph's claims inside the publication's own transaction (decision 0035, item 6).
 
-    inputs: (ref) => inputsOf(registry, pins(), ref),
+    inputs: (ref) => inputsOf(registry, pins(), ref, pathSelection),
   };
   return { product, registry, wiring, kinds, unread: () => unread };
 }
@@ -488,8 +489,9 @@ function checkoutFolderOf(identity: ProductIdentity, name: string): string {
  * holds, so a resolution unit's input is the run's pins: a run on another commit
  * re-resolves the files its plan names.
  */
-async function inputsOf(registry: StageRegistry, pins: readonly RepositoryPin[], ref: UnitRef): Promise<Readonly<Record<string, string>>> {
+async function inputsOf(registry: StageRegistry, pins: readonly RepositoryPin[], ref: UnitRef, pathSelection: string | undefined): Promise<Readonly<Record<string, string>>> {
   const inputs: Record<string, string> = { stages: declaredStagesDigest(registry) };
+  if (ref.stageId === PLUGIN_TURN_STAGE_ID && pathSelection !== undefined) inputs['path-selection'] = pathSelection;
   const path = pathOfScope(pins, ref.scope);
   if (path !== undefined) {
     const repository = repositoryOfScope(pins, ref.scope) ?? '';

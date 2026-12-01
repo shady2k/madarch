@@ -37,7 +37,7 @@ import { prepareRepositoryInputs } from '../plugin/repository-input.js';
 import { withSpan, withSpanSync } from '../obs/trace.js';
 import { noteSideBytes } from '../obs/retention.js';
 import { pluginLogFolder, recordFileName } from './run-records.js';
-import { planManifestFill } from '../plugin/fill-declarations.js';
+import { agentNeedMessage, planManifestFill } from '../plugin/fill-declarations.js';
 import { pluginInvocationAccess } from '../plugin/fill-access.js';
 import type { GraphAnswerer, PluginValueRead, RequestLog } from '../plugin/host.js';
 import { validateUnitResult, canonicalKey, canonicalEntity, compareEdgePositions, edgeInPartitionRange, edgePositionDiscriminator } from '../plugin/results.js';
@@ -163,7 +163,7 @@ function declaredSupport(wiring: PluginTurnWiring, unit: PluginTurnUnit) {
   return { vertices, edges, ownKindSupport };
 }
 
-function edgeOnlyOutput(unit: PluginTurnUnit) {
+function edgeOnlyOutput(unit: Pick<PluginTurnUnit, 'plugin' | 'kind'>) {
   return unit.plugin.declaration?.produces.find(output => output.kind === unit.kind.name)?.edgeOnly;
 }
 
@@ -185,7 +185,7 @@ export function pluginTurnAuthority(wiring: PluginTurnWiring, id: string): { sou
   // declaration grants, re-derived where the receipt is read (0027, the stage barrier).
   if (id === FINALIZE_RETIREMENTS_UNIT) return undefined;
   const unit = unitOf(wiring, id);
-  const plan = planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, wiring.agent !== undefined, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
+  const plan = planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, true, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
   const fields = plan.outputs.get(unit.plugin.id)?.get(unit.kind.name) ?? [];
   const support = declaredSupport(wiring, unit);
   const edgeOnly = edgeOnlyOutput(unit) !== undefined;
@@ -270,15 +270,60 @@ export function pluginTurnUnitId(plugin: string, kind: string, vertex?: string):
 }
 
 /** A vertex selector scopes only its own kind, never the prerequisite units it needs. */
-function selectedVertex(wiring: PluginTurnWiring, kind: string): string | undefined {
+function selectedVertex(wiring: Pick<PluginTurnWiring, 'targets'>, kind: string): string | undefined {
   const vertex = wiring.targets?.vertex;
   return vertex !== undefined && vertex.slice(0, vertex.indexOf(':')) === kind ? vertex : undefined;
+}
+
+export function applicabilityAncestors(manifest: KindsManifest, kind: string): ReadonlySet<string> {
+  const kinds = new Set([kind]);
+  for (const name of kinds) for (const dep of manifest.kinds.get(name)?.applicability?.dependencies ?? []) kinds.add(dep);
+  return kinds;
+}
+
+/** Agent turns wait for selected deterministic producers that can change their applicability. */
+export function applicabilityRefreshes(wiring: Pick<PluginTurnWiring, 'manifest' | 'targets'>, plan: ReturnType<typeof planManifestFill>): Map<string, string[]> {
+  const deterministic = new Map<string, string[]>();
+  const inputs = new Map<string, string[]>();
+  const agents: { id: string; kind: KindDecl }[] = [];
+  for (const [name, outputs] of plan.outputs) {
+    const plugin = wiring.manifest.plugins!.get(name)!;
+    for (const nameOfKind of outputs.keys()) {
+      const kind = wiring.manifest.kinds.get(nameOfKind)!;
+      const id = pluginTurnUnitId(name, kind.name, selectedVertex(wiring, edgeOnlyOutput({ plugin, kind })?.withKind ?? kind.name));
+      const before = plan.unitPredecessors(name, kind.name).map(dep => pluginTurnUnitId(dep.plugin, dep.kind, selectedVertex(wiring, dep.kind)));
+      inputs.set(id, before);
+      if (plugin.declaration?.agent !== undefined) agents.push({ id, kind });
+      else if (edgeOnlyOutput({ plugin, kind }) === undefined) {
+        deterministic.set(kind.name, [...(deterministic.get(kind.name) ?? []), id]);
+      }
+    }
+  }
+  const waits = new Map<string, string[]>();
+  for (const { id, kind } of agents.sort((a, b) => byCodePoint(a.id, b.id))) {
+    const candidates = [...applicabilityAncestors(wiring.manifest, kind.name)].flatMap(name => deterministic.get(name) ?? []).sort(byCodePoint);
+    for (const candidate of candidates) {
+      // A producer that itself needs this agent cannot refresh its mark before the agent runs.
+      const preceding = new Set([candidate]);
+      for (const unit of preceding) {
+        if (unit === id) break;
+        for (const dep of inputs.get(unit) ?? []) preceding.add(dep);
+      }
+      if (preceding.has(id)) continue;
+      inputs.get(id)!.push(candidate);
+      const refreshes = waits.get(id) ?? [];
+      refreshes.push(candidate);
+      waits.set(id, refreshes);
+    }
+  }
+  return waits;
 }
 
 /** One unit per selected output kind of every declared producer. Missing locks refuse the plan. */
 export async function planPluginTurns(wiring: PluginTurnWiring): Promise<PluginTurnUnit[]> {
   const applicability = await fillProductProfile(wiring.owner, wiring.contract, wiring.manifest, wiring.snapshots, wiring.expectedCodeRepositories);
-  const plan = planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, wiring.agent !== undefined, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
+  const plan = planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, true, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
+  const refreshes = applicabilityRefreshes(wiring, plan);
   const units: PluginTurnUnit[] = [];
   for (const name of plan.order) {
     const plugin = wiring.manifest.plugins!.get(name)!;
@@ -288,11 +333,18 @@ export async function planPluginTurns(wiring: PluginTurnWiring): Promise<PluginT
       throw new Error(`${file}:1: selected producer ${name} has no enabled lock; enable its producer`);
     }
     const selected = outputKindsOf(wiring.manifest, plugin).filter((kind) => plan.outputs.get(name)?.has(kind.name) === true);
-    for (const kind of selected.filter(kind => plugin.contract?.agent === undefined || !applicability.some(mark => mark.kind === kind.name && mark.state === 'inapplicable'))) {
+    for (const kind of selected) {
       const companion = plugin.declaration?.produces.find(output => output.kind === kind.name)?.edgeOnly?.withKind;
       const selection = selectedVertex(wiring, companion ?? kind.name);
-      units.push({ id: pluginTurnUnitId(name, kind.name, selection), plugin, kind, lock, patterns: [...new Set(kind.terms ?? [])] });
+      const id = pluginTurnUnitId(name, kind.name, selection);
+      if (plugin.contract?.agent !== undefined && !refreshes.has(id) &&
+        applicability.some(mark => mark.kind === kind.name && mark.state === 'inapplicable')) continue;
+      units.push({ id, plugin, kind, lock, patterns: [...new Set(kind.terms ?? [])] });
     }
+  }
+  if (wiring.agent === undefined) {
+    const needs = plan.agentNeeds.filter(need => units.some(unit => unit.kind.name === need.kind && unit.plugin.declaration?.agent !== undefined));
+    if (needs.length > 0) throw new Error(`${wiring.manifest.file}:1: ${agentNeedMessage(needs)}`);
   }
   return units;
 }
@@ -671,6 +723,11 @@ function captureRunSnapshot(wiring: PluginTurnWiring, runId: string, scope: stri
 
 type PinnedFileIndex = ReadonlyMap<string, ReadonlyMap<string, string>>;
 const pinnedTrees = new WeakMap<PluginTurnWiring['snapshots'], { readonly signature: string; readonly files: Promise<PinnedFileIndex> }>();
+
+function wholeProductScope(wiring: PluginTurnWiring, kind: string, codeRepositoryCount: number): boolean {
+  return wiring.paths === undefined && selectedVertex(wiring, kind) === undefined &&
+    (wiring.expectedCodeRepositories === undefined || codeRepositoryCount === wiring.expectedCodeRepositories);
+}
 const repositoryInventories = new WeakMap<SnapshotSource, Map<string, Promise<Record<string, string>>>>();
 
 /** Pass only the evidence identity already published by this producer's repository turn. */
@@ -735,7 +792,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const closure = withSpanSync('plugin.closure.verify', {}, () => lockedClosureOf(pluginFolder, unit.lock, wiring.store, import.meta.path));
   const requests: RequestLog | undefined = wiring.debug === true ? new PluginRequestLog() : undefined;
   let agentReport: PluginAgentReport | undefined;
-  const declarationPlan = planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, wiring.agent !== undefined, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
+  const declarationPlan = planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, true, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
   const allowedFields = declarationPlan.outputs.get(unit.plugin.id)?.get(unit.kind.name) ?? [];
   const explicitPairs = unit.plugin.declaration?.produces.flatMap(output =>
     (output.edgeOnly?.pairs ?? []).map(pair => ({ ...pair, owner: output.kind }))) ?? [];
@@ -817,6 +874,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   // that checkout is pinned to read the manifests, so it reaches no plugin and no agent as source code. A folder that is
   // no product is pinned as `code` (`fillFolderIdentity`), so a plain repository still reads its own tree here.
   const codePins = currentPins.filter((pin) => pin.form !== 'product');
+  const wholeProduct = partition?.keys === undefined && !incompleteFiles && wholeProductScope(wiring, companion ?? unit.kind.name, codePins.length);
   const baseGraph = graph ?? pluginGraphAnswerer(wiring);
   // A file publication records a delta. The standing snapshot supplies unchanged files too, while the pinned tree
   // excludes historical identities that Git still holds and files whose disk retirements are waiting at the barrier.
@@ -1190,7 +1248,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           if (cursor !== undefined) cursors.add(cursor);
         } while (cursor !== undefined);
         access.assertAllowed();
-        partition.plan(partitions, incompleteFiles || companionSelection !== undefined || wiring.paths !== undefined, refine);
+        partition.plan(partitions, incompleteFiles, refine);
         return;
       }
       if (partition?.refinement !== undefined) {
@@ -1226,7 +1284,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         if (asserted !== 0) throw new Error(`${location}: inapplicable result cannot contain instances`);
         const execute = wiring.executeOperation;
         if (execute === undefined) throw new Error(`${location}: applicability operation authority is unavailable`);
-        await execute(id,'applicability',outcome.result.end,async tx => {
+        if (wholeProduct) await execute(id,'applicability',outcome.result.end,async tx => {
           const end = outcome.result.end;
           if (end.state !== 'inapplicable') throw new Error(`${location}: applicability result changed`);
           await assertApplicability(tx,wiring.contract,unit.kind.name,'inapplicable',end.searched,end.evidence.flatMap(draftEvidence));
@@ -1278,7 +1336,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       // The outcome says whether the producer did its work, and `end`/`problems` say whether its answer is one a
       // finalizer may act on: a partial answer that published entries is a `completed` producer whose turn left places
       // unread, and both facts are recorded so nothing downstream infers completeness from the reason's words.
-      completeOutcome( { plugin: unit.plugin.id, kind: unit.kind.name, producerVersion, outcome: producedEntries > 0 ? 'completed' : retired > 0 ? 'empty' : priorFactCount > 0 ? 'unchanged' : 'empty', produced: producedEntries, end: partialReason === undefined ? 'complete' : 'partial', problems: problems.length, ...(partialReason === undefined ? (problemsText === undefined ? {} : { reason: problemsText }) : { reason: partialReason }), ...(deferredRefs.length === 0 ? {} : { deferred: deferredRefs }) });
+      completeOutcome( { plugin: unit.plugin.id, kind: unit.kind.name, producerVersion, outcome: producedEntries > 0 ? 'completed' : priorFactCount > retired ? 'unchanged' : 'empty', produced: producedEntries, end: partialReason === undefined ? 'complete' : 'partial', problems: problems.length, ...(wholeProduct ? { wholeProduct } : {}), ...(partialReason === undefined ? (problemsText === undefined ? {} : { reason: problemsText }) : { reason: partialReason }), ...(deferredRefs.length === 0 ? {} : { deferred: deferredRefs }) });
     } finally {
       signal?.removeEventListener('abort', cancel);
       const stderr = session.stderr();
@@ -1370,7 +1428,10 @@ function refinementsOf(parent: KeyPartition, children: readonly KeyPartition[]):
  * plan's tree may reach and `remaining` the levels this branch may still split: both are carried down with the scope,
  * so a branch knows what it may do without asking the run (madarch-47vw.8).
  */
-type PartitionScope = KeyPartition | { readonly partitions: readonly KeyPartition[]; readonly levels?: number; readonly remaining?: number };
+type PartitionScope = (KeyPartition | { readonly partitions: readonly KeyPartition[]; readonly levels?: number; readonly remaining?: number }) & {
+  /** Whether the original enumeration covered all its inputs. Recorded by the root on the children it seals. */
+  readonly enumerationComplete?: boolean;
+};
 
 /**
  * The levels a list of that many partitions needs to reach one partition per leaf, at a fan-out of that many children:
@@ -1393,12 +1454,13 @@ export function planLevels(count: number, fanout: number): number {
  * Seals the children of one split: each takes a slice of the partitions, the levels the plan may reach and the levels
  * this branch may still split. A group of one partition is a leaf and runs it; a group of more is split again.
  */
-export function partitionChildren(id: string, runId: string | undefined, partitions: readonly KeyPartition[], fanout: number, levels: number): { id: string; scope: string }[] {
+export function partitionChildren(id: string, runId: string | undefined, partitions: readonly KeyPartition[], fanout: number, levels: number, enumerationComplete?: boolean): { id: string; scope: string }[] {
   const width = Math.ceil(partitions.length / fanout);
   const children: { id: string; scope: string }[] = [];
   for (let offset = 0; offset < partitions.length; offset += width) {
     const group = partitions.slice(offset, offset + width).map(({ keys, ...metadata }) => ({ ...metadata, keys: [...keys].sort((left, right) => byCodePoint(canonicalKey(left), canonicalKey(right))) }));
-    const scope: PartitionScope = group.length === 1 ? group[0]! : { partitions: group, levels, remaining: planLevels(group.length, fanout) };
+    const groupScope = group.length === 1 ? group[0]! : { partitions: group, levels, remaining: planLevels(group.length, fanout) };
+    const scope: PartitionScope = enumerationComplete === undefined ? groupScope : { ...groupScope, enumerationComplete };
     const hash = createHash('sha256').update(JSON.stringify({ runId, scope })).digest('hex');
     children.push({ id: `${id}#${hash}`, scope: JSON.stringify(scope) });
   }
@@ -1407,7 +1469,8 @@ export function partitionChildren(id: string, runId: string | undefined, partiti
 
 /** The fill stage of the plugin turns: the units are the manifest's, the work is each plugin's own. */
 export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
-  const declarationPlan = planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, wiring.agent !== undefined, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
+  const declarationPlan = planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, true, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
+  const refreshes = applicabilityRefreshes(wiring, declarationPlan);
   return {
     id: PLUGIN_TURN_STAGE_ID,
     // 12: a plugin turn and the fill agent read the product's linked repositories alone (ALX-1937); the input
@@ -1415,7 +1478,9 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
     // publication of a turn that read the product's own checkout.
     // 13: partitioned edge outputs can carry an earlier producer's edges without owning its file vertices.
     // 14: Git commit leaves preserve their planned history positions and read only addressed objects.
-    version: 14,
+    // 15: applicability describes the whole kind and agent turns can wait for its deterministic producers.
+    // 16: the root keeps enumeration coverage after a split, and path selections are separate reuse inputs.
+    version: 16,
     unitScheduling(id, scope) {
       // The run's finalizing barrier stands on the roots its own plan recorded in its scope, and is never carried
       // into a later run: the retractions it finishes belong to the run that recorded them.
@@ -1426,7 +1491,8 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
       const unit = unitOf(wiring, id);
       const plan = declarationPlan;
       const after = plan.unitPredecessors(unit.plugin.id, unit.kind.name).map((dependency) => pluginTurnUnitId(dependency.plugin, dependency.kind, selectedVertex(wiring, dependency.kind)));
-      return { after, group: unit.plugin.id, concurrency: plan.concurrency.get(unit.plugin.id) ?? 1 };
+      const afterSettled = refreshes.get(id)?.filter(dependency => !after.includes(dependency));
+      return { after, ...(afterSettled?.length ? { afterSettled } : {}), group: unit.plugin.id, concurrency: plan.concurrency.get(unit.plugin.id) ?? 1 };
     },
     consumes: { required: [], optional: [] },
     produces: [{ kind: 'plugin-claim', schemaVersion: 1, scope: 'product' }],
@@ -1495,7 +1561,13 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
         // The joined parent carries what its parts reported: a part that ended partially, or left places unread, leaves
         // the joined completion with that same terminal state and problem count. Its facts are published and the run goes
         // on, while the barrier and a deferred replay read the decorations and refuse the answer (ALX-2106).
-        context.completeOutcome?.({ plugin: selected.plugin.id, kind: selected.kind.name, producerVersion: selected.lock.version, outcome: outcome.produced === 0 ? 'empty' : 'completed', produced: outcome.produced, end: outcome.end, problems: outcome.problems });
+        const enumerations = childScope === undefined ? context.sealedChildren.map(child =>
+          child.scope === undefined ? undefined : (JSON.parse(child.scope) as PartitionScope).enumerationComplete) : [];
+        const pins = await wiring.snapshots.pins();
+        const wholeProduct = enumerations.length > 0 && enumerations.every(complete => complete === true) &&
+          wholeProductScope(wiring, selected.kind.name, pins.filter(pin => pin.form !== 'product').length);
+        const end = enumerations.includes(false) ? 'partial' : outcome.end;
+        context.completeOutcome?.({ plugin: selected.plugin.id, kind: selected.kind.name, producerVersion: selected.lock.version, outcome: outcome.produced > 0 ? 'completed' : outcome.unchanged ? 'unchanged' : 'empty', produced: outcome.produced, end, problems: outcome.problems, ...(wholeProduct ? { wholeProduct } : {}) });
         return { outcome: 'draft' };
       }
       if (childScope !== undefined && 'keys' in childScope) {
@@ -1558,7 +1630,11 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
         if (!seen.has(canonicalKey(key))) { seen.add(canonicalKey(key)); partitions.push({ keys: [key], retired: true, ...(refine ? { refine: true } : {}) }); }
       }
       if (partitions.length === 0) {
-        context.completeOutcome?.( { plugin: selected.plugin.id, kind: selected.kind.name, producerVersion: selected.lock.version, outcome: incomplete && edgeOnlyOutput(selected) !== undefined ? 'abstained' : 'empty', produced: 0, end: incomplete && edgeOnlyOutput(selected) !== undefined ? 'partial' : 'complete', problems: 0 });
+        const pins = await wiring.snapshots.pins();
+        const wholeProduct = !incomplete && wholeProductScope(wiring, selected.kind.name, pins.filter(pin => pin.form !== 'product').length);
+        const companion = edgeOnlyOutput(selected)?.withKind;
+        const abstained = companion !== undefined && (incomplete || wiring.paths !== undefined || selectedVertex(wiring, companion) !== undefined);
+        context.completeOutcome?.( { plugin: selected.plugin.id, kind: selected.kind.name, producerVersion: selected.lock.version, outcome: abstained ? 'abstained' : 'empty', produced: 0, end: incomplete || abstained ? 'partial' : 'complete', problems: 0, ...(wholeProduct ? { wholeProduct } : {}) });
         return { outcome: 'draft' };
       }
       // The plan's tree, at the run's own fan-out: one partition per leaf, and the levels that list needs to get
@@ -1568,7 +1644,7 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
         return { outcome: 'blocked', reason: `the run allows ${String(fanout)} child${fanout === 1 ? '' : 'ren'} per split and the plan holds ${String(partitions.length)} partitions: it cannot descend into one partition per leaf` };
       }
       const levels = Math.max(1, planLevels(partitions.length, fanout));
-      return { outcome: 'split', children: partitionChildren(unit.id, context.runId, partitions, fanout, levels), plan: { kind: 'key-plan', levels } };
+      return { outcome: 'split', children: partitionChildren(unit.id, context.runId, partitions, fanout, levels, !incomplete), plan: { kind: 'key-plan', levels } };
     },
   };
 }

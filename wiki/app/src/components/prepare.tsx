@@ -35,6 +35,7 @@ import type { SectionContext } from './types.js';
 
 const PLUGINS_ONLY = 'plugins-only';
 const labelOf = (navigation: Navigation | null, kind: string): string => navigation?.kinds.find((one) => one.kind === kind)?.many ?? kind;
+
 export function PrepareSection({ context, inline = false }: { readonly context: SectionContext; readonly inline?: boolean }): ReactElement {
   const { t, i18n } = useTranslation();
   const descriptionId = useId();
@@ -69,7 +70,7 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
   const needsAgent = plan?.needsAgent ?? [];
   const requiresAgent = needsAgent.length > 0;
   const errors = plan?.errors ?? [];
-  const skipped = plan?.skipped ?? [];
+  const skipped = (plan?.skipped ?? []).filter(skip => !skip.conditional);
   const runnable = (plan?.order.length ?? 0) > 0;
   // A fill takes no cap (owner's decision, 2026-11-30): the optional pause after a spend is the product's setting, shown
   // here as what it is, and the page sends no cap of its own.

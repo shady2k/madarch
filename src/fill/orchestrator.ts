@@ -1425,6 +1425,14 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
           }
           if (state !== 'published') return { admitted: false as const, why: 'dependencies' as const };
         }
+        for (const dependency of scheduling.afterSettled ?? []) {
+          const dependencyId = unitIdFor(unit.stageId, dependency);
+          if (!currentPlans.has(dependencyId)) continue;
+          const previous = await readUnitIn(executor,dependencyId);
+          if (previous === null || (!isFinalUnitState(previous.state) && previous.state !== 'blocked')) {
+            return { admitted: false as const, why: 'dependencies' as const };
+          }
+        }
       }
       const states=unaffected ? snapshot!.units : await readRunUnitsIn(executor,run.runId);
       if (scheduling !== undefined) {
@@ -2044,7 +2052,7 @@ async function attemptUnitPhases(
       // attempt that follows its join knows to build on them rather than seal them
       // again — the store's own answer, read once per attempt, and no graph read that
       // a child's publication could move.
-      const sealedChildren = await readSealedChildren(database, unit.unitId, unit.generation);
+      const sealedChildren = await readSealedChildren(database, unit.unitId, unit.generation, true);
       const immediate = attemptOperations = await orchestrator.operations.open({unit,plan,job:request.job,queue:orchestrator.queue});
       // Whether this run's plan holds the stage's finalizing barrier: the plan rows say it, never the stage's own
       // wishes, so a final batch is admitted exactly where something will finish what it defers (ALX-2107).

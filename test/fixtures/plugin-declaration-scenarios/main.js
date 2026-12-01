@@ -1,11 +1,29 @@
 import { definePlugin } from 'madarch-plugin-sdk';
-import { contract, mode, files, sourceDigest } from './scenario.js';
+import { contract, mode, firstCommit, files, sourceDigest } from './scenario.js';
 
 // One ordinary plugin has independently scoped outputs. No native stage or model.
 await definePlugin({
   name: 'scenarios', version: '1.0.0', graph: true, graphReads: ['value'], contract,
+  ...(mode === 'incomplete-partition' ? {
+    async planOutput(unit) {
+      if (unit.kind !== 'Partitioned' || Boolean(unit.inputs.incompleteFiles) !== (unit.inputs.repositories[0]?.commit === firstCommit)) {
+        throw new Error('partition enumeration did not receive the upstream file coverage');
+      }
+      return { partitions: [{ keys: [{ id: 'visible-file' }] }] };
+    },
+  } : {}),
   async extract(unit, context) {
     const evidence = { target: { kind: 'system.content-snapshot', key: { digest: sourceDigest } }, path: 'source.md', lineStart: 1, lineEnd: 1 };
+    if (unit.kind === 'code.file' && mode === 'incomplete-partition') {
+      const end = unit.inputs.repositories[0]?.commit === firstCommit
+        ? { state: 'partial', cause: 'Only one fixture file could be read' } : { state: 'complete' };
+      return { vertices: [{ kind: 'code.file', key: { path: 'source.md' }, values: { text: 'Visible file' }, evidence }], end };
+    }
+    if (unit.kind === 'Partitioned') return { vertices: [], end: { state: 'complete' } };
+    if (mode === 'applicability' && (unit.inputs.repositories[0]?.commit === firstCommit ||
+      (unit.inputs.paths !== undefined && !unit.inputs.paths.includes('source.md')))) {
+      return { vertices: [], end: { state: 'complete' } };
+    }
     if (unit.kind === 'Files') {
       const vertices = files.map(file => ({ kind: 'Files', key: { path: file.path },
         values: { content: file.content, description: file.description },

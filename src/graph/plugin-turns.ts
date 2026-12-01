@@ -396,11 +396,11 @@ export async function pluginSnapshotVertices(owner: DatabaseOwner, snapshot: Plu
   }));
 }
 
-export async function pluginPartitionOutcome(owner: DatabaseOwner, refs: readonly PartitionReference[]): Promise<{ complete: boolean; produced: number; end: ProducerEnd; problems: number }> {
+export async function pluginPartitionOutcome(owner: DatabaseOwner, refs: readonly PartitionReference[]): Promise<{ complete: boolean; produced: number; unchanged: boolean; end: ProducerEnd; problems: number }> {
   return await withSpan('graph.pluginPartitionOutcome', {}, () => owner.transaction('snapshot', async tx => {
     const snapshots = await Promise.all(refs.map(ref => completedSnapshot(tx, ref.runId, ref.unitId, ref.generation)));
     const instant = snapshots[0];
-    if (instant === undefined) return { complete: true, produced: 0, end: 'complete', problems: 0 };
+    if (instant === undefined) return { complete: true, produced: 0, unchanged: false, end: 'complete', problems: 0 };
     const standing = activeExistenceSql('edge', 'e', ['system.unit-parent'], { validAt: instant.validAt, recordedAt: instant.recordedAt, contexts: [1] });
     const rows = await tx.query<{ produced: string }>(`WITH RECURSIVE generations(id) AS (
       SELECT id FROM node WHERE uid=ANY($1::uuid[])
@@ -417,7 +417,7 @@ export async function pluginPartitionOutcome(owner: DatabaseOwner, refs: readonl
     // published its facts, so the run goes on; a finalizer and a deferred replay read the decorations and refuse it.
     const end: ProducerEnd = snapshots.every(snapshot => snapshot.outcome !== undefined && producerSucceeded(snapshot.outcome) && snapshot.end !== 'partial') ? 'complete' : 'partial';
     const problems = snapshots.reduce((sum, snapshot) => sum + (snapshot.problems ?? 0), 0);
-    return { complete: true, produced: Number(rows.rows[0]!.produced), end, problems };
+    return { complete: true, produced: Number(rows.rows[0]!.produced), unchanged: snapshots.some(snapshot => snapshot.outcome === 'unchanged'), end, problems };
   }));
 }
 
