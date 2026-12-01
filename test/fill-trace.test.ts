@@ -70,7 +70,19 @@ describe('a fill writes its trace beside the store', () => {
       const first = await claimFillRun(queue);
       if (first === null) throw new Error(`${store}:1: the fixture's initial fill claim was not taken`);
       expect(first.attempt).toBe(0);
-      const fill = { product, database: owner, runId, store, workers: 2, maxPasses: 100_000 };
+      // The fixture's repository is code alone (madarch-stm0.14): a repository, its directories, its files and the one
+      // link table are what this file's assertions read from it. The kinds a whole-catalogue fill also plans — the
+      // commit history, comments, documents, SQL tables — publish nothing here that this file states, so they only pay
+      // for planning and for units no assertion reads. The trace, its mirror, the byte budget and the progress fold are
+      // the subject, and they are the same statements over the smaller plan.
+      // A retried unit also waits no wall clock: the retry delay belongs to the fill-retry work's own file
+      // (test/fill-run-recovery.test.ts), and five seconds of it here is a file that misses its bound on a loaded
+      // runner while asserting nothing about the wait.
+      const fill = {
+        product, database: owner, runId, store, workers: 2, maxPasses: 100_000,
+        targets: { kinds: ['code.repository', 'code.directory', 'code.file', 'code.gitlink'] },
+        limits: { retryDelayMs: 0 },
+      };
       const interrupted = new Error(`${product}:1: the fixture interrupted preparation before the run was planned`);
       await expect(runFill({
         ...fill, claim: { queueService: queue, queue: FILL_RUN_QUEUE, job: first },
