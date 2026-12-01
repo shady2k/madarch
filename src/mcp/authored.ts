@@ -54,8 +54,11 @@ const DEVELOPMENT_DESCRIPTIONS: Record<DevelopmentTool, string> = {
 
 /** Advertised and executed contracts are generated from the same published catalogue. */
 export function productTools(contract: GraphContract, revision?: string): readonly McpToolDefinition[] {
-  const requests = { ...readRequests, ...catalogueRequests(contract), graph_resolve_dispute: resolveDisputeRequest };
-  const tools = Object.entries(TOOL_DESCRIPTIONS).map(([name, description]) => ({ name, description, inputSchema: inputSchema(requests[name as keyof typeof TOOL_DESCRIPTIONS]) }));
+  const writes = catalogueRequests(contract);
+  const requests = { ...readRequests, ...writes, graph_resolve_dispute: resolveDisputeRequest };
+  const tools = Object.entries(TOOL_DESCRIPTIONS).map(([name, description]) => ({
+    name, description, inputSchema: inputSchema(requests[name as keyof typeof TOOL_DESCRIPTIONS], Object.hasOwn(writes, name) ? contract.valueTypes : undefined, Object.hasOwn(writes, name)),
+  }));
   if (revision === undefined) return tools;
   const reads = developmentRequests(revision);
   return [...tools, ...(Object.keys(reads) as DevelopmentTool[]).map(name =>

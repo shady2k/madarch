@@ -1,5 +1,6 @@
 /** Catalogue-generated request contracts, shared by MCP and HTTP (0039 items 7 and 30). */
 import { z } from 'zod';
+import { byCodePoint } from '../model/order.js';
 import type { FieldContract, GraphContract, VertexContract } from './contract.js';
 import { fits, GraphRefusal } from './validation.js';
 import { validateFieldValue } from './value-validation.js';
@@ -56,8 +57,59 @@ export function parseRequest<T extends z.ZodType>(schema: T, input: unknown): z.
   throw new GraphRefusal(path, issue.message, actual === undefined ? null : actual);
 }
 
-export function inputSchema(schema: z.ZodType): Record<string, unknown> {
-  return z.toJSONSchema(schema, { io: 'input' });
+/**
+ * Formats the server registers itself (src/graph/value-types.ts). A client knows
+ * only the standard formats, so the advertised schema states the same refusal as
+ * a portable constraint. Runtime validation keeps the server format.
+ */
+const PORTABLE_FORMATS: Readonly<Record<string, Record<string, unknown>>> = {
+  // Git stores any C string as a remote (builtin/remote.c), so every value without NUL.
+  'git-remote': { pattern: '^[^\\u0000]*$' },
+};
+
+const SCHEMA_MAPS = ['$defs', 'definitions', 'properties', 'patternProperties', 'dependentSchemas'] as const;
+const SCHEMA_LISTS = ['allOf', 'anyOf', 'oneOf', 'prefixItems'] as const;
+const SCHEMA_VALUES = ['items', 'contains', 'additionalProperties', 'unevaluatedProperties', 'unevaluatedItems', 'propertyNames', 'not', 'if', 'then', 'else', 'contentSchema'] as const;
+
+function portableChild(schema: unknown): unknown {
+  return schema !== null && typeof schema === 'object' && !Array.isArray(schema)
+    ? portableSchema(schema as Record<string, unknown>) : schema;
+}
+
+/** Copy a schema, stating each server-only format as a constraint its clients understand. */
+function portableSchema(schema: Record<string, unknown>): Record<string, unknown> {
+  const copy: Record<string, unknown> = { ...schema };
+  for (const name of SCHEMA_MAPS) {
+    const map = copy[name];
+    if (map !== null && typeof map === 'object' && !Array.isArray(map)) {
+      copy[name] = Object.fromEntries(Object.entries(map).map(([key, child]) => [key, portableChild(child)]));
+    }
+  }
+  for (const name of SCHEMA_LISTS) {
+    const list = copy[name];
+    if (Array.isArray(list)) copy[name] = list.map(portableChild);
+  }
+  for (const name of SCHEMA_VALUES) if (name in copy) copy[name] = portableChild(copy[name]);
+  const format = copy['format'];
+  const substitute = typeof format === 'string' ? PORTABLE_FORMATS[format] : undefined;
+  if (substitute !== undefined) {
+    delete copy['format'];
+    for (const [name, constraint] of Object.entries(substitute)) {
+      if (!(name in copy)) copy[name] = constraint;
+      else copy['allOf'] = [...(Array.isArray(copy['allOf']) ? copy['allOf'] : []), { [name]: constraint }];
+    }
+  }
+  return copy;
+}
+
+export function inputSchema(schema: z.ZodType, valueTypes?: GraphContract['valueTypes'], compact = false): Record<string, unknown> {
+  const { $defs, ...root } = z.toJSONSchema(schema, { io: 'input', ...(compact ? { reused: 'ref' as const } : {}) });
+  // Keep the tool schema self-contained, including references between catalogue value types.
+  const definitions = { ...$defs };
+  for (const [name, type] of Object.entries(valueTypes ?? {}).sort(([a], [b]) => byCodePoint(a, b))) {
+    definitions[`value:${name}`] = type.schema;
+  }
+  return portableSchema({ type: 'object', ...root, ...(Object.keys(definitions).length === 0 ? {} : { $defs: definitions }) });
 }
 
 /** JSON Schema has no numeric bound for decimal strings; express each permitted prefix explicitly. */
@@ -100,8 +152,13 @@ export function catalogueRequests(contract: GraphContract) {
     schema = schema.refine(value => {
       try { validateFieldValue(contract, field, value); return true; } catch { return false; }
     }, field.valueType ?? field.type);
-    if (field.schema !== undefined) schema = schema.meta(field.schema);
-    else if (field.valueType !== undefined && contract.valueTypes?.[field.valueType] !== undefined) schema = schema.meta(contract.valueTypes[field.valueType]!.schema);
+    const typeId = field.valueType === undefined ? undefined : contract.valueTypes?.[field.valueType]?.schema.$id;
+    // Zod emits the storage shape. Value constraints apply in addition to that shape.
+    const constraints = [
+      ...(typeof typeId === 'string' ? [{ $ref: typeId }] : []),
+      ...(field.schema === undefined ? [] : [field.schema]),
+    ];
+    if (constraints.length > 0) schema = schema.meta({ allOf: constraints });
     return field.nullable === true ? schema.nullable() : schema;
   };
   function fields(declared: readonly FieldContract[], required: boolean): z.ZodType {
@@ -110,24 +167,53 @@ export function catalogueRequests(contract: GraphContract) {
   function fieldsSchema(declared: readonly FieldContract[], required: boolean): z.ZodType {
     return z.strictObject(Object.fromEntries(declared.map(field => [field.name, required && field.nullable !== true ? fieldType(field) : fieldType(field).optional()])));
   }
-  const keyEdgesOf = (kind: VertexContract): z.ZodType => z.strictObject(Object.fromEntries((kind.keyEdges ?? []).map(role => {
-    const edge = contract.edge.find(edge => edge.name === role.edge);
-    return [role.role, end(edge === undefined ? [] : role.direction === 'from' ? edge.to : edge.from, true)];
-  })));
-  const end = (allowed: readonly string[], internal = false): z.ZodType => alternatives(contract.vertex.filter(kind => allowed.includes('any') || allowed.includes(kind.name)).map(kind => z.union([
-    z.strictObject({ kind: z.literal(kind.name), key: keyOf(kind), keyEdges: (kind.keyEdges?.length ?? 0) > 0 ? z.lazy(() => keyEdgesOf(kind)) : z.lazy(() => keyEdgesOf(kind)).optional() }),
-    z.strictObject({ kind: z.literal(kind.name), ...(internal ? { uid: z.uuid(), key: z.strictObject({}) } : { id: z.uuid() }) }),
-  ])));
+  // Endpoint identities can lead back to one another through key edges. Keep one
+  // lazy schema per kind so JSON Schema can refer to the same node on every path.
+  const keyEdgesByKind = new Map(contract.vertex.map(kind => {
+    const schema = z.lazy(() => {
+      const roles = (kind.keyEdges ?? []).map(role => {
+        const edge = contract.edge.find(edge => edge.name === role.edge);
+        return [role.role, end(edge === undefined ? [] : role.direction === 'from' ? edge.to : edge.from, true)];
+      });
+      return z.strictObject(Object.fromEntries(roles));
+    });
+    return [kind.name, schema];
+  }));
+  const uid = z.uuid();
+  const emptyKey = z.strictObject({});
+  const endpoints = contract.vertex.map(kind => {
+    const tag = z.literal(kind.name);
+    const keyEdges = keyEdgesByKind.get(kind.name)!;
+    const natural = z.strictObject({ kind: tag, key: keyOf(kind), keyEdges: (kind.keyEdges?.length ?? 0) > 0 ? keyEdges : keyEdges.optional() });
+    return {
+      name: kind.name,
+      internal: z.union([natural, z.strictObject({ kind: tag, uid, key: emptyKey })]),
+      external: z.union([natural, z.strictObject({ kind: tag, id: uid })]),
+    };
+  });
+  const endSchemas = new Map<string, z.ZodType>();
+  const end = (allowed: readonly string[], internal = false): z.ZodType => {
+    const any = allowed.includes('any');
+    const key = JSON.stringify([internal, any ? ['any'] : [...allowed].sort(byCodePoint)]);
+    const held = endSchemas.get(key);
+    if (held !== undefined) return held;
+    const schema = alternatives(endpoints
+      .filter(kind => any || allowed.includes(kind.name))
+      .map(kind => internal ? kind.internal : kind.external));
+    endSchemas.set(key, schema);
+    return schema;
+  };
   const attachedEdge = alternatives(contract.edge.map(kind => z.strictObject({
     kind: z.literal(kind.name), from: end(kind.from, true), to: end(kind.to, true),
     ...(kind.repeats ? { discriminator: text } : {}), values: fields(kind.fields, false).optional(),
   })));
+  const attachedEdges = z.array(attachedEdge).optional();
   const vertices = contract.vertex.map(kind => {
     const attributes = kind.fields.filter(field => !kind.key.includes(field.name));
-    const identity = { kind: z.literal(kind.name), key: keyOf(kind).optional(), keyEdges: z.lazy(() => keyEdgesOf(kind)).optional(), id: z.uuid().optional() };
+    const identity = { kind: z.literal(kind.name), key: keyOf(kind).optional(), keyEdges: keyEdgesByKind.get(kind.name)!.optional(), id: uid.optional() };
     const identified = (value: { key?: unknown; keyEdges?: unknown; id?: unknown }) => value.id !== undefined || (((kind.key.length === 0 && (kind.keyEdges?.length ?? 0) === 0) || value.key !== undefined) && ((kind.keyEdges?.length ?? 0) === 0 || value.keyEdges !== undefined));
     return {
-      put: z.strictObject({ ...identity, edges: z.array(attachedEdge).optional(), values: kind.key.length > 0 || (kind.keyEdges?.length ?? 0) > 0 ? fields(attributes, false) : fields(attributes, false).refine(value => Object.keys(value as object).length > 0, 'at least one declared field').meta({ minProperties: 1 }), evidence, words, ...operationOptions }).refine(identified, { path: ['key'], message: 'key or id' }).meta(kind.key.length === 0 ? {} : { anyOf: [{ required: ['key'] }, { required: ['id'] }] }),
+      put: z.strictObject({ ...identity, edges: attachedEdges, values: kind.key.length > 0 || (kind.keyEdges?.length ?? 0) > 0 ? fields(attributes, false) : fields(attributes, false).refine(value => Object.keys(value as object).length > 0, 'at least one declared field').meta({ minProperties: 1 }), evidence, words, ...operationOptions }).refine(identified, { path: ['key'], message: 'key or id' }).meta(kind.key.length === 0 ? {} : { anyOf: [{ required: ['key'] }, { required: ['id'] }] }),
       retract: z.strictObject({ ...identity, fields: z.array(z.enum(attributes.map(field => field.name))).min(1).optional() }).refine(identified, { path: ['key'], message: 'key or id' }).meta(kind.key.length === 0 ? {} : { anyOf: [{ required: ['key'] }, { required: ['id'] }] }),
       authored: (action: string) => z.strictObject({ uid: text.optional(), values: action === 'create' && kind.fields.some(field => field.nullable !== true) ? fields(kind.fields, true) : fields(kind.fields, action === 'create').optional(), words, ifRevision: text.optional(), recordUnchanged: z.boolean().optional() }),
       kind: kind.name,
