@@ -237,26 +237,40 @@ export async function checkReconciliationConformance(options: ConformanceOptions
     if (initial.some(write => write.operation !== 'add')) throw new Error('an empty graph must receive only additions');
     const vertices = initial.flatMap(write => write.vertex === undefined ? [] : [write.vertex]);
     const edges = initial.flatMap(write => write.edge === undefined ? [] : [write.edge]);
-    if (vertices.length < 3) throw new Error(`source fixture must produce at least three vertices, got ${String(vertices.length)}`);
-    const added = vertices[0]!;
-    const changedVertex = vertices.slice(1).find(vertex => Object.keys(vertex.values ?? {}).length > 0);
-    const changedEdge = changedVertex === undefined ? edges.find(edge => Object.keys(edge.values ?? {}).length > 0) : undefined;
+    if (vertices.length + edges.length < 3) throw new Error('source fixture must produce at least three facts');
+    const added = vertices[0] ?? edges[0]!;
+    const changedVertex = vertices.find(vertex => vertex !== added && Object.keys(vertex.values ?? {}).length > 0);
+    const changedEdge = changedVertex === undefined ? edges.find(edge => edge !== added && Object.keys(edge.values ?? {}).length > 0) : undefined;
     const changed = changedVertex ?? changedEdge;
-    if (changed === undefined) throw new Error('source fixture needs a fact with values to exercise an update');
-    const staleValues = { ...changed.values };
-    const field = Object.keys(staleValues).sort(byCodePoint)[0]!;
-    const value = staleValues[field];
-    staleValues[field] = typeof value === 'number' ? value + 1 : typeof value === 'boolean' ? !value : typeof value === 'string' ? `${value}-stale` : 'stale-conformance-value';
-    // A kind the plugin declares immutable is no retirement candidate (0039, item 28), so the missing fact has to be cut
-    // from a mutable kind: for `disk` the second vertex is a `code.blob`, and that removal would never be written.
-    const immutable = new Set(session.declared.outputs.vertices.filter(kind => kind.evidence?.immutable === true).map(kind => kind.kind));
-    const template = vertices.find(vertex => !immutable.has(vertex.kind)) ?? vertices[2]!;
-    const removed: PluginVertexResult = {
+    const vertexDeclarations = session.declared.outputs.vertices;
+    // An inventory with only key fields can add and retire identities, so it has no value to update.
+    const keyOnlyInventory = edges.length === 0 && vertices.every(vertex => {
+      const declaration = vertexDeclarations.find(kind => kind.kind === vertex.kind);
+      return declaration?.fields?.every(field => declaration.key?.includes(field.name) === true) === true;
+    });
+    if (changed === undefined && !keyOnlyInventory) throw new Error('source fixture needs a fact with values to exercise an update');
+    const staleValues = { ...changed?.values };
+    if (changed !== undefined) {
+      const field = Object.keys(staleValues).sort(byCodePoint)[0]!;
+      const value = staleValues[field];
+      staleValues[field] = typeof value === 'number' ? value + 1 : typeof value === 'boolean' ? !value : typeof value === 'string' ? `${value}-stale` : 'stale-conformance-value';
+    }
+    // A kind the plugin declares immutable is no retirement candidate (0039, item 28).
+    const immutable = new Set(vertexDeclarations.filter(kind => kind.evidence?.immutable === true).map(kind => kind.kind));
+    const template = vertices.find(vertex => !immutable.has(vertex.kind)) ?? edges[0];
+    if (template === undefined) throw new Error('source fixture needs a mutable fact to exercise retirement');
+    const removed = 'key' in template ? {
       ...template, key: Object.fromEntries(Object.entries(template.key).map(([key, value], at) => [key, at === 0 ? 'removed-conformance-item' : value])),
-    };
+    } : { ...template, discriminator: 'removed-conformance-item' };
     current = {
-      vertices: [...vertices.slice(1).map(vertex => vertex === changedVertex ? { ...vertex, values: staleValues } : vertex), removed],
-      edges: edges.map(edge => edge === changedEdge ? { ...edge, values: staleValues } : edge),
+      vertices: [
+        ...vertices.filter(vertex => vertex !== added).map(vertex => vertex === changedVertex ? { ...vertex, values: staleValues } : vertex),
+        ...('key' in removed ? [removed] : []),
+      ],
+      edges: [
+        ...edges.filter(edge => edge !== added).map(edge => edge === changedEdge ? { ...edge, values: staleValues } : edge),
+        ...('key' in removed ? [] : [removed]),
+      ],
     };
     applied = [];
     const second = await session.runUnit({ ...options.unit, unitId: 'reconciliation-differences' });
@@ -268,19 +282,22 @@ export async function checkReconciliationConformance(options: ConformanceOptions
       const held = fact as Record<string, unknown>;
       return JSON.stringify(Object.fromEntries(Object.entries(held).filter(([field]) => field !== 'evidence' && field !== 'values').sort(([a], [b]) => byCodePoint(a, b))));
     };
-    const expected = [{ operation: 'add', fact: added }, { operation: 'remove', fact: removed }, { operation: 'update', fact: changed }];
-    if (writes.length !== 3 || expected.some(wanted => !writes.some(write => write.operation === wanted.operation && identity(write.vertex ?? write.edge) === identity(wanted.fact)))) {
-      throw new Error(`expected exactly add/remove/update for the fixture items; got ${JSON.stringify(writes)}`);
+    const expected = [{ operation: 'add', fact: added }, { operation: 'remove', fact: removed }];
+    if (changed !== undefined) expected.push({ operation: 'update', fact: changed });
+    if (writes.length !== expected.length || expected.some(wanted => !writes.some(write => write.operation === wanted.operation && identity(write.vertex ?? write.edge) === identity(wanted.fact)))) {
+      throw new Error(`expected exactly ${expected.map(write => write.operation).join('/')} for the fixture items; got ${JSON.stringify(writes)}`);
     }
-    const update = writes.find(write => write.operation === 'update')!;
-    if (JSON.stringify((update.vertex ?? update.edge)?.values) !== JSON.stringify(changed.values)) throw new Error('the update does not restore the source values');
+    if (changed !== undefined) {
+      const update = writes.find(write => write.operation === 'update')!;
+      if (JSON.stringify((update.vertex ?? update.edge)?.values) !== JSON.stringify(changed.values)) throw new Error('the update does not restore the source values');
+    }
     for (const write of writes) {
       const fact = write.vertex ?? write.edge!;
       const declaration = write.vertex === undefined ? session.declared.outputs.edges.find(kind => kind.kind === fact.kind) : session.declared.outputs.vertices.find(kind => kind.kind === fact.kind);
       const requiredProof = declaration?.fields?.some(field => field.evidence === true && Object.hasOwn(fact.values ?? {}, field.name)) ?? false;
       if (requiredProof && write.evidence === undefined) throw new Error(`difference for ${fact.kind} has no evidence for an evidence-required field`);
     }
-    lines.push({ ok: true, text: `${location}: reconciliation: source added, removed and changed facts yield exactly three writes; unchanged facts yield none` });
+    lines.push({ ok: true, text: `${location}: reconciliation: source differences yield exactly ${expected.map(write => write.operation).join('/')}; unchanged facts yield none` });
   } catch (error) {
     lines.push({ ok: false, text: `${location}: reconciliation: ${(error as Error).message}` });
   } finally {

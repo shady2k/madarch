@@ -6017,8 +6017,6 @@ type KindDocTerm implements Entity {
   ambiguousAssertions: [Assertion!]!
   code: JSON
   codeAssertions: [Assertion!]!
-  usages: JSON
-  usagesAssertions: [Assertion!]!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   domainUsesTermOf(first: Int, after: String): DomainUsesTermConnection!
   grounds(first: Int, after: String): GroundsConnection!
@@ -18036,12 +18034,6 @@ input KindDocTermSynonymsFilter {
   _is_null: Boolean
 }
 
-input KindDocTermUsagesFilter {
-  _eq: JSON
-  _neq: JSON
-  _is_null: Boolean
-}
-
 input KindDocTermWhere {
   identifier: KindDocTermIdentifierFilter
   name: KindDocTermNameFilter
@@ -18049,7 +18041,6 @@ input KindDocTermWhere {
   definition: KindDocTermDefinitionFilter
   ambiguous: KindDocTermAmbiguousFilter
   code: KindDocTermCodeFilter
-  usages: KindDocTermUsagesFilter
 }
 
 input KindDocUseCaseGoalFilter {
@@ -25123,7 +25114,6 @@ enum KindDocTermOrderField {
   definition
   ambiguous
   code
-  usages
 }
 
 enum KindDocUseCaseOrderField {
