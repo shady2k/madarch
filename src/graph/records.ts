@@ -44,6 +44,8 @@ export interface AssertionRecordSelector {
    */
   readonly currentValues?: boolean;
   readonly includeEvidence?: boolean;
+  /** Keep matching identities before reading their assertion fields and evidence. */
+  readonly matchIdentity?: (identity: Pick<AssertionRecord, 'uid' | 'key'>) => boolean;
 }
 
 /** The subjects of one batch, per sort: dispute judgement is asked for these and for no others (madarch-47vw.8). */
@@ -81,6 +83,9 @@ export async function readKindsAssertions(tx: SqlExecutor, requests: readonly As
       return [`SELECT ${index}::integer AS request_index,n.id,n.uid::text,${request.sort === 'vertex' ? 'n.key,NULL::bigint AS from_node,NULL::bigint AS to_node,NULL::text AS discriminator' : "'{}'::jsonb AS key,n.from_node,n.to_node,n.discriminator"} FROM ${request.sort === 'vertex' ? 'node' : hasMerges ? `graph_effective_edges(${context()},${valid()},${recorded()})` : 'edge'} n JOIN entity k ON k.id=n.entity_id WHERE ${where.join(' AND ')}`];
     });
     if (statements.length > 0) for (const row of (await tx.query<Identity & { request_index: number }>(statements.join(' UNION ALL '),parameters)).rows) identities[Number(row.request_index)]!.push(row);
+    if (selector.matchIdentity !== undefined) {
+      for (const [index, rows] of identities.entries()) identities[index] = rows.filter(selector.matchIdentity);
+    }
     const disputable = requests.some(request => ['$exists', ...request.fields].some(property => isDisputableProperty(request.sort, request.kind, property)));
     if (disputable && selector.contract === undefined) throw new Error(`${import.meta.path}:72: product assertion reads require an explicit graph contract for dispute resolution`);
     if (identities.every(rows => rows.length === 0)) return requests.map(() => []);

@@ -375,7 +375,7 @@
     "test/problems-read-timeout.test.ts": 18176,
     "test/problems-rules.test.ts": 6600,
     "test/problems-wiki.test.ts": 6500,
-    "test/problems-without-documents.test.ts": 26350,
+    "test/problems-without-documents.test.ts": 29424,
     "test/producer-applicability.test.ts": 9184,
     "test/producer-binding.test.ts": 2851,
     "test/producer-facts-identities.test.ts": 12130,

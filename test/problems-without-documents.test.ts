@@ -7,20 +7,25 @@
  * The fixture is a product whose manifest declares its tasks, its repositories and no `document` role at all: the
  * read that used to refuse is the document projection (`src/knowledge/anchors.ts`), not the tasks' or the files'.
  */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { validateProductManifests, publishValidatedManifests } from '../src/graph/manifest-publication.js';
+import { validateProductManifests, publishValidatedManifests, startupBinding } from '../src/graph/manifest-publication.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
+import { bindWriteCapability, publishGraphDrafts } from '../src/graph/write.js';
+import type { ProblemListing } from '../src/loop/views.js';
+import { traceFiles } from '../src/obs/trace.js';
+import { TraceSpanReader } from '../src/obs/trace-report.js';
+import { setManifestPublicationState } from '../src/product/manifest-publication-state.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
-import type { StartedServer } from '../src/server/http.js';
+import type { ProblemLink } from '../src/problems/types.js';
+import { startServer, type StartedServer } from '../src/server/http.js';
 import { writeFolderManifest } from './catalog-folder-fixture.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
-import { startPreparedServer } from './prepared-server.js';
 import { createTestDatabaseOwner } from './test-database.js';
 
 /**
@@ -45,6 +50,13 @@ const MANIFEST = `kinds:
       - { name: default_branch, type: text, nullable: true, producers: [agent] }
       - { name: tree_snapshot, type: text, nullable: true, producers: [agent] }
       - { name: history_shallow, type: boolean, nullable: true, producers: [agent] }
+  code.file:
+    source: graph
+    key: [repository, path]
+    fields:
+      - { name: repository, type: text, producers: [fixture] }
+      - { name: path, type: text, producers: [fixture] }
+      - { name: lines, type: bigint, nullable: true, producers: [fixture] }
   task:
     source: graph
     title: title
@@ -77,19 +89,22 @@ semantic-bindings:
     fields: { title: title, description: description, status: status, tracker: tracker, key: key }
     edges:
       problems: { kind: task-problem, direction: from }
+problems:
+  thresholds: { largeFileLines: 600 }
+  rules:
+    large-file: { predicate: large-file, kind: large-file, sonar: code-smell, severity: minor, section: code, action: task, label: { en: Large file, ru: Большой файл } }
 `;
 
 const PRODUCT = 'no-documents';
 let root = '';
 let home = '';
 let server: StartedServer | undefined;
+let fixture: Awaited<ReturnType<typeof prepareProduct>> | undefined;
 
-beforeAll(async () => {
-  root = mkdtempSync(join(tmpdir(), 'madarch-problems-no-documents-'));
-  home = join(root, 'products');
-  const folder = join(home, PRODUCT);
+async function prepareProduct(id: string) {
+  const folder = join(home, id);
   mkdirSync(join(folder, 'madarch'), { recursive: true });
-  writeFileSync(join(folder, 'workspace.yaml'), `schemaVersion: 1\nid: ${PRODUCT}\nname: ${PRODUCT}\n`);
+  writeFileSync(join(folder, 'workspace.yaml'), `schemaVersion: 1\nid: ${id}\nname: ${id}\n`);
   writeFolderManifest(folder, MANIFEST);
   const env = gitEnv(SAMPLE_IDENTITY);
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: folder, env });
@@ -100,51 +115,117 @@ beforeAll(async () => {
   // The wiki reads the catalogue the graph holds, not the checkout (madarch-hsqs stage C): the fixture publishes it the
   // way a start does, into the store the wiki opens for this product.
   const store = productStoreFolder(folder, knowledgeRootOf(home));
-  const owner = await createTestDatabaseOwner({ store: storeDatabasePath(store), graphContract: withManifestContract(graphContractOf(validation.value.manifest)) });
-  try { await publishValidatedManifests(owner, validation.value); }
-  finally { await owner.close(); }
+  const contract = withManifestContract(graphContractOf(validation.value.manifest));
+  const owner = await createTestDatabaseOwner({ store: storeDatabasePath(store), graphContract: contract });
+  try {
+    await publishValidatedManifests(owner, validation.value);
+    setManifestPublicationState(folder, { status: 'published' });
+    return { owner, contract };
+  } catch (error) {
+    await owner.close();
+    throw error;
+  }
+}
+
+beforeAll(async () => {
+  root = mkdtempSync(join(tmpdir(), 'madarch-problems-no-documents-'));
+  home = join(root, 'products');
+  fixture = await prepareProduct(PRODUCT);
   const app = join(root, 'app');
   mkdirSync(app, { recursive: true });
   writeFileSync(join(app, 'index.html'), '<!doctype html><title>app</title>\n');
-  server = await startPreparedServer({ productHome: home, knowledgeRoot: knowledgeRootOf(home), appFolder: app, port: 0, log: () => undefined, errorLog: () => undefined });
+  const previousDetail = process.env['MADARCH_TRACE_DETAIL'];
+  process.env['MADARCH_TRACE_DETAIL'] = '1';
+  try {
+    server = await startServer({ productHome: home, knowledgeRoot: knowledgeRootOf(home), appFolder: app, env: gitEnv(SAMPLE_IDENTITY), port: 0, fillProcess: false, log: () => undefined, errorLog: () => undefined });
+  } finally {
+    if (previousDetail === undefined) delete process.env['MADARCH_TRACE_DETAIL'];
+    else process.env['MADARCH_TRACE_DETAIL'] = previousDetail;
+  }
 }, 120_000);
 
 afterAll(async () => {
   await server?.stop();
+  await fixture?.owner.close();
   if (root !== '') rmSync(root, { recursive: true, force: true });
 });
 
 /** The Problems answers of the fixture product, read the way the wiki's frame reads them. */
-const problems = async (query = ''): Promise<{ status: number; body: Record<string, unknown> }> => {
+type ProblemCount = Pick<ProblemListing, 'open' | 'closed' | 'dismissed' | 'sections'>;
+async function problems(): Promise<{ status: number; body: ProblemListing }>;
+async function problems(query: '?count=1'): Promise<{ status: number; body: ProblemCount }>;
+async function problems(query = ''): Promise<{ status: number; body: ProblemListing | ProblemCount }> {
   const response = await fetch(`${server!.url}/products/${PRODUCT}/api/problems${query}`, { headers: { accept: 'application/json' } });
-  return { status: response.status, body: (await response.json()) as Record<string, unknown> };
-};
+  return { status: response.status, body: (await response.json()) as ProblemListing | ProblemCount };
+}
 
-describe('a product whose manifest declares no document kind', () => {
-  test('its Problems list answers 200 with a listing and no failed document read', async () => {
-    const [{ status, body }, count, graph] = await Promise.all([
-      problems(),
-      problems('?count=1'),
-      fetch(`${server!.url}/products/${PRODUCT}/graphql`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ query: '{ __typename }' }),
-      }),
-    ]);
-    expect(graph.status).toBe(200);
-    expect(await graph.json()).toEqual({ data: { __typename: 'Query' } });
-    expect(status).toBe(200);
-    expect(body).toMatchObject({ problems: [], categories: [], sections: { code: 0, documents: 0, wiki: 0 }, open: 0, closed: 0, dismissed: 0 });
-    expect(count).toEqual({ status: 200, body: { open: body.open, closed: body.closed, dismissed: body.dismissed, sections: body.sections } });
-    const notes = (body.notes as { message: string }[]).map((note) => note.message);
-    // A declared role's own faults stay refusals; a role the product does not declare is no fault of the page.
-    expect(notes.filter((note) => note.includes('semantic role "document"'))).toEqual([]);
-    expect(notes.filter((note) => note.includes('could not be listed'))).toEqual([]);
-  }, 120_000);
+test('Problems without documents lists and counts every finding, even after a task is linked', async () => {
+  const [{ status, body }, count, graph] = await Promise.all([
+    problems(),
+    problems('?count=1'),
+    fetch(`${server!.url}/products/${PRODUCT}/graphql`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ query: '{ __typename }' }),
+    }),
+  ]);
+  expect(graph.status).toBe(200);
+  expect(await graph.json()).toEqual({ data: { __typename: 'Query' } });
+  expect(status).toBe(200);
+  expect(body).toMatchObject({ problems: [], categories: [], sections: { code: 0, documents: 0, wiki: 0 }, open: 0, closed: 0, dismissed: 0 });
+  expect(count).toEqual({ status: 200, body: { open: body.open, closed: body.closed, dismissed: body.dismissed, sections: body.sections } });
+  const notes = body.notes.map((note) => note.message);
+  // A declared role's own faults stay refusals; a role the product does not declare is no fault of the page.
+  expect(notes.filter((note) => note.includes('semantic role "document"'))).toEqual([]);
+  expect(notes.filter((note) => note.includes('could not be listed'))).toEqual([]);
+  const { owner, contract } = fixture!;
+  const addLargeFiles = async (paths: string[]) => await owner.transaction('write', async tx => {
+    const authenticated = await startupBinding(tx, contract, 'fixture');
+    bindWriteCapability(tx, authenticated.binding);
+    await publishGraphDrafts(tx, contract, {
+      vertices: paths.map(path => ({
+        kind: 'code.file', key: { repository: 'sample', path }, values: { lines: 731 }, producer: 'fixture', producerVersion: '1',
+      })),
+      removals: [],
+    });
+  });
+  await addLargeFiles(['src/alpha.ts', 'src/beta.ts']);
+  const before = await problems();
+  expect(before.status).toBe(200);
+  expect(before.body.problems.map(problem => problem.file)).toEqual(['src/alpha.ts', 'src/beta.ts']);
+  const finding = before.body.problems[0]!;
+  const created = await fetch(`${server!.url}/products/${PRODUCT}/api/problem-task`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: finding.id }),
+  });
+  const result = await created.json() as { state: string; task: ProblemLink };
+  expect(created.status, JSON.stringify(result)).toBe(201);
+  expect(result.state).toBe('created');
+  expect(result.task.label).toBe('Fix: Large file — src/alpha.ts:1');
+  expect(result.task.href).toMatch(/^\/e\/task\/[0-9a-f-]+$/);
 
-  test('its Problems count answers 200 with the same read', async () => {
-    const { status, body } = await problems('?count=1');
-    expect(status).toBe(200);
-    expect(body).toEqual({ open: 0, closed: 0, dismissed: 0, sections: { code: 0, documents: 0, wiki: 0 } });
-  }, 120_000);
-});
+  expect(await problems('?count=1')).toEqual({
+    status: 200, body: { open: 2, closed: 0, dismissed: 0, sections: { code: 2, documents: 0, wiki: 0 } },
+  });
+
+  await addLargeFiles(['src/gamma.ts', 'src/omega.ts']);
+  const listing = await problems();
+  expect(listing.status).toBe(200);
+  expect(listing.body.problems.map(({ file, task }) => [file, task])).toEqual([
+    ['src/alpha.ts', result.task], ['src/beta.ts', undefined], ['src/gamma.ts', undefined], ['src/omega.ts', undefined],
+  ]);
+  const { open, closed, dismissed, sections } = listing.body;
+  expect({ open, closed, dismissed, sections }).toEqual({
+    open: 4, closed: 0, dismissed: 0, sections: { code: 4, documents: 0, wiki: 0 },
+  });
+  expect(await problems('?count=1')).toEqual({ status: 200, body: { open, closed, dismissed, sections } });
+
+  await server!.stop();
+  server = undefined;
+  const spans = new TraceSpanReader().read(traceFiles(knowledgeRootOf(home))[0]!.file);
+  const requests = spans.filter(span => span.name === 'http.request' && span.attributes['url.path'] === '/api/problems')
+    .sort((a, b) => a.start - b.start);
+  const fileReads = spans.filter(span => span.name === 'graph.records.kind' && span.attributes['graph.kind'] === 'code.file');
+  // One read for the original file facts, two for each cold response once a task is linked (two and four targets),
+  // and zero for the count that reuses the completed listing.
+  expect(requests.slice(2).map(request => fileReads.filter(span => span.traceId === request.traceId).length)).toEqual([1, 2, 2, 0]);
+}, 120_000);

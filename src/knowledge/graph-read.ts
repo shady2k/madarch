@@ -5,7 +5,7 @@ import { byCodePoint } from '../model/order.js';
 import { GIT_KINDS } from '../fill/stages/git-contract.js';
 import { commitFacts, fileFacts, listFiles, repositoryFacts, repositoryFactsAll, productFileIndex } from '../graph/index.js';
 import type { FileDate, FileRecord } from '../graph/index.js';
-import { readKindAssertions } from '../graph/records.js';
+import { readKindAssertions, type AssertionRecordSelector } from '../graph/records.js';
 import { assertionReadSql } from '../graph/assertion-read.js';
 import { withSpan } from '../obs/trace.js';
 import { entityAddress } from './addresses.js';
@@ -213,7 +213,7 @@ export class GraphReader {
     return `${decl.kind}:${keyValues.length === 0 || (decl.keyEdges?.length ?? 0) > 0 ? uid : keyValues.join('/')}`;
   }
 
-  private async records(tx: OuterTransaction, sort: 'vertex' | 'edge', kind: string, fields: readonly string[], subjectIds?: readonly number[], options?: { readonly includeEvidence: boolean }): Promise<import('../graph/records.js').AssertionRecord[]> {
+  private async records(tx: OuterTransaction, sort: 'vertex' | 'edge', kind: string, fields: readonly string[], subjectIds?: readonly number[], options?: Pick<AssertionRecordSelector, 'includeEvidence' | 'matchIdentity'>): Promise<import('../graph/records.js').AssertionRecord[]> {
     const contract = this.contract;
     return await readKindAssertions(tx, sort, kind, fields, { ...options, validAt: await this.validAt(), ...(contract === undefined ? {} : { contract }), ...(subjectIds === undefined ? {} : { subjectIds }), ...(sort === 'vertex' ? { repositoryKinds: this.repositoryKinds(kind) } : {}) });
   }
@@ -225,16 +225,43 @@ export class GraphReader {
     });
   }
 
-  private scoped(entities: readonly GraphEntity[]): GraphEntity[] {
-    return this.scope === undefined ? [...entities] : entities.filter((entity) => entity.scope === this.scope);
+  async find(key: string): Promise<GraphEntity[]> {
+    return (await this.findMany([key])).get(key) ?? [];
   }
 
-  async find(key: string): Promise<GraphEntity[]> {
-    const colon = key.indexOf(':');
-    const kind = colon < 0 ? key : key.slice(0, colon);
-    const decl = this.generatedKind(kind);
-    if (decl === undefined) return [];
-    return await this.run(async (tx) => this.scoped(await this.generatedFind(tx, decl, colon < 0 ? '' : key.slice(colon + 1))));
+  /** Resolve rendered natural keys and UID aliases, projecting only matching identities. */
+  async findMany(keys: Iterable<string>): Promise<Map<string, GraphEntity[]>> {
+    const groups = new Map<GeneratedKindRead, Map<string, GraphEntity[]>>();
+    const matches = new Map<string, GraphEntity[]>();
+    for (const key of keys) {
+      const colon = key.indexOf(':');
+      const decl = this.generatedKind(colon < 0 ? key : key.slice(0, colon));
+      if (decl === undefined) continue;
+      const tail = colon < 0 ? '' : key.slice(colon + 1);
+      let group = groups.get(decl);
+      if (group === undefined) groups.set(decl, group = new Map());
+      let rows = group.get(tail);
+      if (rows === undefined) group.set(tail, rows = []);
+      matches.set(key, rows);
+    }
+    if (groups.size === 0) return matches;
+    return await this.run(async (tx) => {
+      for (const [decl, group] of groups) {
+        const tailOffset = decl.kind.length + 1;
+        const fields = decl.columns.filter(field => !decl.key.includes(field));
+        const records = await this.records(tx, 'vertex', decl.kind, fields, undefined, {
+          matchIdentity: ({ uid, key }) =>
+            group.has(uid) || group.has(this.recordKey(decl, uid, decl.key.map(field => String(key[field] ?? ''))).slice(tailOffset)),
+        });
+        for (const entity of await this.generatedEntities(decl, records)) {
+          if (this.scope !== undefined && entity.scope !== this.scope) continue;
+          const tail = entity.key.slice(tailOffset);
+          group.get(tail)?.push(entity);
+          if (entity.uid !== undefined && entity.uid !== tail) group.get(entity.uid)?.push(entity);
+        }
+      }
+      return matches;
+    });
   }
 
 
@@ -322,11 +349,6 @@ export class GraphReader {
   /** One commit of a repository with its author, dates, parents and changed paths. */
   async commitFacts(repository: string, hash: string) {
     return await commitFacts(this.storeOwner(), repository, hash);
-  }
-
-  /** Look up the same rendered natural key the listing exposes; key values may themselves contain slashes. */
-  private async generatedFind(tx: OuterTransaction, decl: GeneratedKindRead, tail:string):Promise<GraphEntity[]> {
-    return (await this.generatedOfKinds(tx,[decl])).filter(e=>e.key===`${decl.kind}:${tail}`||e.uid===tail);
   }
 
   private async generatedEntities(decl:GeneratedKindRead, records:readonly import('../graph/records.js').AssertionRecord[]):Promise<GraphEntity[]> {
