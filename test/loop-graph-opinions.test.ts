@@ -88,9 +88,9 @@ test('an extension role keeps its declared field checks', async () => {
 test('task links join protected problem fingerprints through stable endpoint UIDs, never front JSON', async () => {
   const protectedProblem: GraphEntity = { key: 'system.problem:problem-uid', uid: 'problem-uid', kind: 'system.problem', label: 'Problem', nodeIds: [], scope: '', properties: { rule: 'demo.rule', fingerprint: 'opaque-fingerprint' } };
   const read = { ...graph([task]), relationEdges: async () => ({ total: 1, rows: [{ from: { uid: task.uid!, key: task.key, kind: task.kind, label: task.label }, to: { uid: protectedProblem.uid!, key: protectedProblem.key, kind: protectedProblem.kind, label: protectedProblem.label }, properties: {} }] }), find: async () => [protectedProblem] };
-  const links = await graphProblemTasks(read, taskManifest, [{ id: 'page-problem-id', rule: 'demo.rule', fingerprint: 'opaque-fingerprint' }]);
+  const links = await graphProblemTasks(read, taskManifest, async () => [{ id: 'page-problem-id', rule: 'demo.rule', fingerprint: 'opaque-fingerprint' }]);
   expect(links.get('page-problem-id')).toMatchObject({ uid: 'task-uid', title: 'Fix it' });
-  await expect(graphProblemTasks({ ...read, find: async () => [{ ...protectedProblem, uid: 'other-problem-uid' }] }, taskManifest, [])).rejects.toThrow('requires exactly one protected problem for UID problem-uid');
-  await expect(graphProblemTasks({ ...read, find: async () => [{ ...protectedProblem, properties: { rule: 'demo.rule' } }] }, taskManifest, [])).rejects.toThrow('fingerprint');
-  await expect(graphProblemTasks({ ...read, find: async () => [protectedProblem, protectedProblem] }, taskManifest, [])).rejects.toThrow('found 2');
+  await expect(graphProblemTasks({ ...read, find: async () => [{ ...protectedProblem, uid: 'other-problem-uid' }] }, taskManifest, async () => [])).rejects.toThrow('requires exactly one protected problem for UID problem-uid');
+  await expect(graphProblemTasks({ ...read, find: async () => [{ ...protectedProblem, properties: { rule: 'demo.rule' } }] }, taskManifest, async () => [])).rejects.toThrow('fingerprint');
+  await expect(graphProblemTasks({ ...read, find: async () => [protectedProblem, protectedProblem] }, taskManifest, async () => [])).rejects.toThrow('found 2');
 });

@@ -3245,7 +3245,8 @@ export class KnowledgeProduct {
   /** Collects the listing once per key: a reader that asks while it runs waits for the same collection. */
   private problemsFor(key: string, owner: DatabaseOwner, started: number, signal?: AbortSignal): Promise<ProblemListing> {
     if (this.problemsCache?.key === key) return Promise.resolve(this.problemsCache.listing);
-    if (this.problemsFlight === undefined || this.problemsFlight.key !== key) this.startProblems(key, owner, started);
+    signal?.throwIfAborted();
+    if (this.problemsFlight?.key !== key || !this.problemsFlight.read.acceptsReaders) this.startProblems(key, owner, started);
     return this.problemsFlight!.read.join(signal);
   }
 
@@ -3257,6 +3258,7 @@ export class KnowledgeProduct {
     const sequence = (this.problemsSequence += 1);
     const read = sharedRead<ProblemListing>(async (leaving) => {
       const listing = await this.collectProblems(owner, started, leaving);
+      leaving.throwIfAborted();
       if (this.problemsCache === undefined || this.problemsCache.sequence < sequence) this.problemsCache = { key, sequence, listing };
       // The body is not made again for a listing that landed: its count is read from this cache by every answer
       // (`statusLive`), so the count appears on the next poll without re-reading a single file (madarch-u3vw.8).

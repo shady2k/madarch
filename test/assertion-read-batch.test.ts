@@ -39,9 +39,12 @@ test('repeated assertion reads reuse a server prepared statement',async()=>{
  try {
   await owner.transaction('write',async tx=>{
    await bindTestWriteCapability(tx,graph);
-   await publishGraphDrafts(tx,graph,{vertices:[{kind:'typed',key:{name:'prepared'},values:{amount:7},producer:'fixture',producerVersion:'1'}],removals:[]});
+   await publishGraphDrafts(tx,graph,{vertices:[{kind:'typed',key:{name:'prepared'},values:{amount:7},validFrom:'2020-01-01T00:00:00Z',producer:'fixture',producerVersion:'1'}],removals:[]});
    const id=Number((await tx.query<{id:number}>("SELECT id FROM node WHERE key->>'name'='prepared'")).rows[0]!.id);
-   for(let i=0;i<8;i++)expect((await loadAssertions(tx,'vertex','typed',['amount'],[id],{validAt:'2026-12-01T00:00:00Z',currentStatement:true})).filter(row=>row.selected).map(row=>row.value)).toEqual([7]);
+   for(let i=0;i<8;i++){
+    const rows=await loadAssertions(tx,'vertex','typed',['amount'],[id],{validAt:'2021-01-01T00:00:00Z',currentStatement:true});
+    expect(rows.filter(row=>row.selected).map(row=>row.value)).toEqual([7]);
+   }
    const prepared=await tx.query<{uses:string}>('SELECT (generic_plans+custom_plans)::text AS uses FROM pg_prepared_statements WHERE statement LIKE $1',["%raw AS MATERIALIZED%"]);
    expect(prepared.rows.some(row=>Number(row.uses)>=8)).toBe(true);
   });

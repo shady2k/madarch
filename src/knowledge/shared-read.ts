@@ -6,6 +6,8 @@
 export interface SharedRead<T> {
   /** The work's own answer, whoever still waits for it. */
   readonly promise: Promise<T>;
+  /** A replacement reader needs a fresh walk once the previous readers have cancelled this one. */
+  readonly acceptsReaders: boolean;
   /**
    * This reader's wait: its own abort ends this wait at once, and the work only when no reader is left waiting for it.
    */
@@ -32,6 +34,7 @@ export function sharedRead<T>(work: (leaving: AbortSignal) => Promise<T>): Share
   };
   return {
     promise,
+    get acceptsReaders() { return !leaving.signal.aborted; },
     cancel: (reason: Error) => {
       end(reason);
     },

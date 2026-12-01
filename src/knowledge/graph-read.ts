@@ -5,7 +5,7 @@ import { byCodePoint } from '../model/order.js';
 import { GIT_KINDS } from '../fill/stages/git-contract.js';
 import { commitFacts, fileFacts, listFiles, repositoryFacts, repositoryFactsAll, productFileIndex } from '../graph/index.js';
 import type { FileDate, FileRecord } from '../graph/index.js';
-import { readKindAssertions } from '../graph/records.js';
+import { readKindAssertions, type AssertionRecordSelector } from '../graph/records.js';
 import { assertionReadSql } from '../graph/assertion-read.js';
 import { withSpan } from '../obs/trace.js';
 import { entityAddress } from './addresses.js';
@@ -209,9 +209,13 @@ export class GraphReader {
     return [...this.generatedEdges?.values() ?? []].filter(edge => edge.from.includes(kind) && edge.to.includes(GIT_KINDS.repository)).map(edge => edge.kind);
   }
 
-  private async records(tx: OuterTransaction, sort: 'vertex' | 'edge', kind: string, fields: readonly string[], subjectIds?: readonly number[]): Promise<import('../graph/records.js').AssertionRecord[]> {
+  private recordKey(decl: GeneratedKindRead, uid: string, keyValues: readonly string[]): string {
+    return `${decl.kind}:${keyValues.length === 0 || (decl.keyEdges?.length ?? 0) > 0 ? uid : keyValues.join('/')}`;
+  }
+
+  private async records(tx: OuterTransaction, sort: 'vertex' | 'edge', kind: string, fields: readonly string[], subjectIds?: readonly number[], options?: Pick<AssertionRecordSelector, 'includeEvidence' | 'matchIdentity'>): Promise<import('../graph/records.js').AssertionRecord[]> {
     const contract = this.contract;
-    return await readKindAssertions(tx, sort, kind, fields, { validAt: await this.validAt(), ...(contract === undefined ? {} : { contract }), ...(subjectIds === undefined ? {} : { subjectIds }), ...(sort === 'vertex' ? { repositoryKinds: this.repositoryKinds(kind) } : {}) });
+    return await readKindAssertions(tx, sort, kind, fields, { ...options, validAt: await this.validAt(), ...(contract === undefined ? {} : { contract }), ...(subjectIds === undefined ? {} : { subjectIds }), ...(sort === 'vertex' ? { repositoryKinds: this.repositoryKinds(kind) } : {}) });
   }
 
   private async run<T>(work: (tx: OuterTransaction) => Promise<T>): Promise<T> {
@@ -221,16 +225,43 @@ export class GraphReader {
     });
   }
 
-  private scoped(entities: readonly GraphEntity[]): GraphEntity[] {
-    return this.scope === undefined ? [...entities] : entities.filter((entity) => entity.scope === this.scope);
+  async find(key: string): Promise<GraphEntity[]> {
+    return (await this.findMany([key])).get(key) ?? [];
   }
 
-  async find(key: string): Promise<GraphEntity[]> {
-    const colon = key.indexOf(':');
-    const kind = colon < 0 ? key : key.slice(0, colon);
-    const decl = this.generatedKind(kind);
-    if (decl === undefined) return [];
-    return await this.run(async (tx) => this.scoped(await this.generatedFind(tx, decl, colon < 0 ? '' : key.slice(colon + 1))));
+  /** Resolve rendered natural keys and UID aliases, projecting only matching identities. */
+  async findMany(keys: Iterable<string>): Promise<Map<string, GraphEntity[]>> {
+    const groups = new Map<GeneratedKindRead, Map<string, GraphEntity[]>>();
+    const matches = new Map<string, GraphEntity[]>();
+    for (const key of keys) {
+      const colon = key.indexOf(':');
+      const decl = this.generatedKind(colon < 0 ? key : key.slice(0, colon));
+      if (decl === undefined) continue;
+      const tail = colon < 0 ? '' : key.slice(colon + 1);
+      let group = groups.get(decl);
+      if (group === undefined) groups.set(decl, group = new Map());
+      let rows = group.get(tail);
+      if (rows === undefined) group.set(tail, rows = []);
+      matches.set(key, rows);
+    }
+    if (groups.size === 0) return matches;
+    return await this.run(async (tx) => {
+      for (const [decl, group] of groups) {
+        const tailOffset = decl.kind.length + 1;
+        const fields = decl.columns.filter(field => !decl.key.includes(field));
+        const records = await this.records(tx, 'vertex', decl.kind, fields, undefined, {
+          matchIdentity: ({ uid, key }) =>
+            group.has(uid) || group.has(this.recordKey(decl, uid, decl.key.map(field => String(key[field] ?? ''))).slice(tailOffset)),
+        });
+        for (const entity of await this.generatedEntities(decl, records)) {
+          if (this.scope !== undefined && entity.scope !== this.scope) continue;
+          const tail = entity.key.slice(tailOffset);
+          group.get(tail)?.push(entity);
+          if (entity.uid !== undefined && entity.uid !== tail) group.get(entity.uid)?.push(entity);
+        }
+      }
+      return matches;
+    });
   }
 
 
@@ -320,26 +351,20 @@ export class GraphReader {
     return await commitFacts(this.storeOwner(), repository, hash);
   }
 
-  /** Look up the same rendered natural key the listing exposes; key values may themselves contain slashes. */
-  private async generatedFind(tx: OuterTransaction, decl: GeneratedKindRead, tail:string):Promise<GraphEntity[]> {
-    return (await this.generatedOfKinds(tx,[decl])).filter(e=>e.key===`${decl.kind}:${tail}`||e.uid===tail);
-  }
-
   private async generatedEntities(decl:GeneratedKindRead, records:readonly import('../graph/records.js').AssertionRecord[]):Promise<GraphEntity[]> {
     if (records.length === 0) return [];
-    const evidenceRows = { rows: records.flatMap(record => record.assertions.flatMap(assertion => assertion.evidenceAttachments.map(attachment => ({ assertion_uid: assertion.id, target_uid: attachment.targetUid, locator: attachment.locator, key: attachment.key })))) };
     return records.map(row=>{
       const properties:Record<string,unknown>={...row.key,...row.values};
       delete properties['$exists'];
       const keyValues=decl.key.map(f=>String(row.key[f]??''));
-      const key=`${decl.kind}:${keyValues.length===0 || (decl.keyEdges?.length ?? 0) > 0 ? row.uid : keyValues.join('/')}`;
+      const key=this.recordKey(decl, row.uid, keyValues);
       properties['recordKey']=key;
       const repository=row.assertions[0]?.repositoryTargets[0];
       if (repository !== undefined) properties['repositoryName'] = repository.key['name'];
-      const entityOpinions:GraphEntityOpinion[]=row.assertions.filter(a=>a.property!=='$exists').map(a=>({field:a.property,value:a.value,opinionId:a.id,producer:a.source,authorUid:a.author,recordedAt:a.recordedAt,validFrom:a.validFrom,lang:a.language,evidence:evidenceRows.rows.filter(e => e.assertion_uid === a.id).map(e => {
+      const entityOpinions:GraphEntityOpinion[]=row.assertions.filter(a=>a.property!=='$exists').map(a=>({field:a.property,value:a.value,opinionId:a.id,producer:a.source,authorUid:a.author,recordedAt:a.recordedAt,validFrom:a.validFrom,lang:a.language,evidence:a.evidenceAttachments.map(e => {
         const attachment = JSON.parse(e.locator) as { locator: Record<string, unknown> | null };
         const locator = attachment.locator ?? {};
-        return { field: a.property, locator: attachment.locator, ...decodeCitation({ repository: null, path: typeof locator['path'] === 'string' ? locator['path'] : typeof e.key['path'] === 'string' ? e.key['path'] : null, lineStart: typeof locator['lineStart'] === 'number' ? locator['lineStart'] : null, lineEnd: typeof locator['lineEnd'] === 'number' ? locator['lineEnd'] : null }, `${import.meta.path}:366`), commit: typeof locator['commit'] === 'string' ? locator['commit'] : null, type: 'assertion' as const, id: e.target_uid, saidBy: a.source };
+        return { field: a.property, locator: attachment.locator, ...decodeCitation({ repository: null, path: typeof locator['path'] === 'string' ? locator['path'] : typeof e.key['path'] === 'string' ? e.key['path'] : null, lineStart: typeof locator['lineStart'] === 'number' ? locator['lineStart'] : null, lineEnd: typeof locator['lineEnd'] === 'number' ? locator['lineEnd'] : null }, `${import.meta.path}:366`), commit: typeof locator['commit'] === 'string' ? locator['commit'] : null, type: 'assertion' as const, id: e.targetUid, saidBy: a.source };
       })}));
       const placed = entityOpinions.flatMap(assertion => assertion.evidence).find(evidence => evidence.path !== null && evidence.lineStart !== null && evidence.lineEnd !== null);
       const span = placed === undefined ? undefined : { path: placed.path!, lineStart: placed.lineStart!, lineEnd: placed.lineEnd!, byteStart: 0, byteEnd: 0 };
@@ -491,9 +516,28 @@ export class GraphReader {
     const decl=this.generatedKind(kind);if(decl===undefined)return {total:0,rows:[]};
     return await this.run(async tx=>{const all=(await this.generatedOfKinds(tx,[decl])).filter(e=>e.key.startsWith(prefix)).sort((a,b)=>byCodePoint(a.key,b.key));return {total:all.length,rows:all.filter(e=>after===undefined||byCodePoint(e.key,after)>0).slice(0,limit)};});
   }
-  async fileFacts(prefix:string,limit:number):Promise<{total:number;rows:readonly FileFactRow[]}> {
-    const decl=this.generatedKind(GIT_KINDS.file);if(decl===undefined)return {total:0,rows:[]};
-    return await this.run(async tx=>{const entities=(await this.generatedOfKinds(tx,[decl])).filter(e=>String(e.properties['path']).startsWith(prefix));return {total:entities.length,rows:entities.slice(0,limit).map(e=>({key:e.key,node:e.nodeIds[0]!,path:String(e.properties['path']),repository:String(e.properties['repositoryName']??''),scope:e.scope,class:typeof e.properties['class']==='string'?e.properties['class']:'unknown',lines:e.properties['lines']==null?null:Number(e.properties['lines'])}))};});
+  async fileFacts(prefix: string, limit: number): Promise<{ total: number; rows: readonly FileFactRow[] }> {
+    const decl = this.generatedKind(GIT_KINDS.file);
+    if (decl === undefined) return { total: 0, rows: [] };
+    const fields = decl.columns.filter(field => ['path', 'repositoryName', 'class', 'lines'].includes(field) && !decl.key.includes(field));
+    return await this.run(async tx => {
+      const records = await this.records(tx, 'vertex', decl.kind, fields, undefined, { includeEvidence: false });
+      const rows = records.flatMap(record => {
+        const properties = { ...record.key, ...record.values };
+        const path = String(properties['path']);
+        if (!path.startsWith(prefix)) return [];
+        const repository = record.assertions[0]?.repositoryTargets[0];
+        const key = this.recordKey(decl, record.uid, decl.key.map(field => String(record.key[field] ?? '')));
+        return [{
+          key, node: record.uid, path,
+          repository: String((repository === undefined ? properties['repositoryName'] : repository.key['name']) ?? ''),
+          scope: repository?.uid ?? '',
+          class: typeof properties['class'] === 'string' ? properties['class'] : 'unknown',
+          lines: properties['lines'] == null ? null : Number(properties['lines']),
+        }];
+      });
+      return { total: rows.length, rows: rows.sort((a, b) => byCodePoint(a.key, b.key)).slice(0, limit) };
+    });
   }
 
   async relationEdges(relation: string, limit: number): Promise<{ total: number; rows: RelationEdge[] }> {

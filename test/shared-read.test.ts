@@ -35,6 +35,7 @@ test('the first reader that leaves ends only its own wait, and the walk still an
   expect(await failureOf(gone)).toBeInstanceOf(Error);
   // The walk was not ended by a reader that left while another still waits for it.
   expect(walk.leaving().aborted).toBe(false);
+  expect(read.acceptsReaders).toBe(true);
   walk.answer('the listing');
   expect(await stayed).toBe('the listing');
 });
@@ -50,6 +51,8 @@ test('the other order: the reader that stays leaves last, and the walk ends with
   expect(await failureOf(firstWait)).toBeInstanceOf(Error);
   expect(walk.leaving().aborted).toBe(false);
   second.abort(new Error('the second page was closed'));
+  // The next request cannot use this flight, even before its underlying work settles.
+  expect(read.acceptsReaders).toBe(false);
   expect(await failureOf(secondWait)).toBeInstanceOf(Error);
   // The last reader left: nothing waits for the walk any more, so it ends instead of holding the store's connections.
   expect(walk.leaving().aborted).toBe(true);

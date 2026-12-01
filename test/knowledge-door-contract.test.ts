@@ -89,3 +89,33 @@ test('the settings command saves the isolation answer the preparation page press
     }
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
+
+test('a disconnected Problems count is recorded as cancellation and genuine read errors stay visible', async () => {
+  const controller = new AbortController();
+  const reading = Promise.withResolvers<void>();
+  const errors: string[] = [];
+  const product = {
+    folder: '/example',
+    problems: async (signal: AbortSignal) => {
+      reading.resolve();
+      await new Promise<void>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+    },
+  } as unknown as KnowledgeProduct;
+  const part = createKnowledgePart({
+    json: (status, value) => Response.json(value, { status }),
+    refused: (status, error) => ({ response: Response.json({ error }, { status }) }),
+    errorLog: line => errors.push(line),
+  }, product, () => []);
+  const url = 'http://localhost/api/problems?count=1';
+  const answer = part.problems(new Request(url, { signal: controller.signal }));
+  await reading.promise;
+  controller.abort(new DOMException('', 'AbortError'));
+  expect((await answer).response.status).toBe(499);
+  expect(errors).toEqual([]);
+
+  product.problems = async () => { throw new Error('/example/madarch/catalog.yaml:7: malformed fixture'); };
+  expect((await part.problems(new Request(url))).response.status).toBe(500);
+  expect(errors[0]).toContain('/example/madarch/catalog.yaml:7: malformed fixture');
+});

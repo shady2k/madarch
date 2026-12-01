@@ -482,8 +482,7 @@ export function App(): ReactElement {
           <ShellScroll data-testid="shell-content">
             <ShellDocument>
               <main>
-                <PageSection><Skeleton className="h-9 w-72" /></PageSection>
-                <PageSection><Skeleton className="h-5 w-full" /><Skeleton className="h-5 w-full" /><Skeleton className="h-5 w-64" /></PageSection>
+                <PageLoading />
               </main>
             </ShellDocument>
           </ShellScroll>
@@ -556,11 +555,13 @@ export function App(): ReactElement {
 
 /**
  * A template page whose answer is on its way: the shapes its sections will take stand in the body, never a blank page while
- * a fill or a slow read holds the answer (madarch-64o5.136). The frame has already answered by this point.
+ * a fill or a slow read holds the answer (madarch-64o5.136).
  */
 function PageLoading(): ReactElement {
+  const { t } = useTranslation();
   return (
     <PageSection data-testid="page-loading">
+      <Paragraph role="status">{t('common.loading')}</Paragraph>
       <Skeleton className="h-9 w-72" />
       <Skeleton className="h-5 w-full" />
       <Skeleton className="h-5 w-4/5" />

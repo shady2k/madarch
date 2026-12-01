@@ -26,6 +26,8 @@ export interface AssertionSqlSelector {
    * opinions, evidence and disputes needs (0039 item 25).
    */
   readonly currentValues?: boolean;
+  /** A value or activity read can omit the assertions' evidence attachments. */
+  readonly includeEvidence?: boolean;
   /** The narrowed rows carry the unit filter themselves, so the selection reads one flag instead of a subplan. */
   readonly rawUnitFlag?: boolean;
   readonly unitUids?: readonly string[];
@@ -218,10 +220,16 @@ export async function loadAssertionsBatch(executor: SqlExecutor, requests: reado
         repositoryStatements.push(`SELECT ${requestIndex}::integer AS request_index,e.id AS subject_id,e.id AS original_subject_id,e.from_node AS original_subject_node,a.assertion_id,an.uid::text AS id,a.property,a.context_id,a.language,a.operation,a.valid_from,a.valid_to,a.recorded_at,a.recorded_sequence::text,v.value,
           (SELECT lineage.to_node::text FROM edge lineage JOIN entity lk ON lk.id=lineage.entity_id WHERE lineage.from_node=a.assertion_id AND lk.name='system.assertion-source') AS source,
           target.uid::text AS target_uid,target.key AS target_key
-          FROM edge e JOIN entity ek ON ek.id=e.entity_id JOIN node target ON target.id=e.to_node JOIN entity tk ON tk.id=target.entity_id
+          FROM repository_subjects wanted
+          CROSS JOIN LATERAL (
+            SELECT e.id,e.from_node,e.to_node FROM edge e
+            WHERE e.from_node=wanted.original_subject_id AND e.entity_id=(SELECT id FROM entity WHERE name=${literal})
+            OFFSET 0
+          ) e
+          JOIN node target ON target.id=e.to_node JOIN entity tk ON tk.id=target.entity_id
           JOIN assertion_edge_subject attachment ON attachment.edge_id=e.id JOIN assertion a ON a.assertion_id=attachment.assertion_id
           JOIN node an ON an.id=a.assertion_id LEFT JOIN "${assertionValueTableName(edgeKind, 'edge', '$exists')}" v ON v.assertion_id=a.assertion_id
-          WHERE e.from_node IN (SELECT original_subject_id FROM batches) AND ek.name=${literal} AND tk.name='code.repository' AND a.property='$exists'`);
+          WHERE wanted.request_index=${requestIndex} AND tk.name='code.repository' AND a.property='$exists'`);
       }
       const kindParameter = param(kind);
       const propertiesParameter = param(properties);
@@ -263,11 +271,16 @@ export async function loadAssertionsBatch(executor: SqlExecutor, requests: reado
     const selection = selector === undefined ? narrowed
       : assertionSelectionSql(narrowed, { ...selector, rawUnitFlag: true, diagnostics }, param);
     // One subject's repository targets are one answer, whatever the number of its rows.
-    const repositories = repositoryStatements.length === 0 ? '' : `, repositories AS MATERIALIZED (
+    // Start from each requested subject once and seek its repository edges by index. A semi-join from the edges
+    // to all assertion rows can compare the two whole sets when PostgreSQL underestimates their cardinality.
+    const repositories = repositoryStatements.length === 0 ? '' : `, repository_subjects AS MATERIALIZED (
+      SELECT DISTINCT request_index,original_subject_id FROM batches
+    ), repositories AS MATERIALIZED (
       SELECT r.request_index,r.original_subject_node,coalesce(jsonb_agg(jsonb_build_object('uid',r.target_uid,'key',r.target_key) ORDER BY r.subject_id),'[]'::jsonb) AS targets
       FROM (${assertionSelectionSql(repositoryStatements.join(' UNION ALL '), { ...(selector ?? {}), rawUnitFlag: false, diagnostics: false }, param)}) r
       WHERE r.selected AND r.value=TRUE
       GROUP BY r.request_index,r.original_subject_node)`;
+    const includeEvidence = selector?.includeEvidence !== false;
     const sql = `WITH batches AS MATERIALIZED (${selection})${repositories}
 SELECT batches.*,lineage.author,lineage.unit,lineage.operation_uid,lineage.evidence,lineage.evidence_attachments${valueBranches.length === 0 ? ',NULL::jsonb AS value,NULL::text AS value_type' : ',value_row.value,value_row.value_type'}${repositories === '' ? ",'[]'::jsonb AS repository_targets" : ",coalesce(repositories.targets,'[]'::jsonb) AS repository_targets"}
   FROM batches
@@ -275,11 +288,12 @@ SELECT batches.*,lineage.author,lineage.unit,lineage.operation_uid,lineage.evide
     SELECT (SELECT value FROM unnest(array_agg(target.uid::text) FILTER (WHERE k.name='system.assertion-author')) AS scalar(value)) AS author,
            (SELECT value FROM unnest(array_agg(target.uid::text ORDER BY lineage.id) FILTER (WHERE k.name='system.assertion-unit')) AS scalar(value) LIMIT 1) AS unit,
            (SELECT value FROM unnest(array_agg(target.uid::text ORDER BY lineage.id) FILTER (WHERE k.name='system.assertion-operation')) AS scalar(value) LIMIT 1) AS operation_uid,
-           coalesce(array_agg(DISTINCT target.uid::text COLLATE "C" ORDER BY target.uid::text COLLATE "C") FILTER (WHERE k.name='system.assertion-evidence'),ARRAY[]::text[]) AS evidence,
-           coalesce(jsonb_agg(jsonb_build_object('targetUid',target.uid::text,'locator',lineage.discriminator,'key',target.key) ORDER BY target.uid,lineage.discriminator) FILTER (WHERE k.name='system.assertion-evidence'),'[]'::jsonb) AS evidence_attachments
+           ${includeEvidence ? `coalesce(array_agg(DISTINCT target.uid::text COLLATE "C" ORDER BY target.uid::text COLLATE "C") FILTER (WHERE k.name='system.assertion-evidence'),ARRAY[]::text[]) AS evidence,
+           coalesce(jsonb_agg(jsonb_build_object('targetUid',target.uid::text,'locator',lineage.discriminator,'key',target.key) ORDER BY target.uid,lineage.discriminator) FILTER (WHERE k.name='system.assertion-evidence'),'[]'::jsonb) AS evidence_attachments`
+             : `ARRAY[]::text[] AS evidence,'[]'::jsonb AS evidence_attachments`}
     FROM edge lineage JOIN entity k ON k.id=lineage.entity_id JOIN node target ON target.id=lineage.to_node
     WHERE lineage.from_node=batches.assertion_id
-      AND k.name IN ('system.assertion-author','system.assertion-unit','system.assertion-operation','system.assertion-evidence')
+      AND k.name IN ('system.assertion-author','system.assertion-unit','system.assertion-operation'${includeEvidence ? ",'system.assertion-evidence'" : ''})
   ) lineage ON TRUE${valueBranches.length === 0 ? '' : `
   LEFT JOIN LATERAL (SELECT value,value_type FROM (${valueBranches.join(' UNION ALL ')}) v) value_row ON TRUE`}${repositories === '' ? '' : `
   LEFT JOIN repositories ON repositories.request_index=batches.request_index AND repositories.original_subject_node=batches.original_subject_id`}${selector?.currentValues === true ? `

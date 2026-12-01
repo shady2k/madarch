@@ -4,7 +4,7 @@
  * a row opens its full text and context, and the viewer's list is virtualised and shows its empty and loading states in
  * the reader's language.
  */
-import { afterAll, expect, test } from 'bun:test';
+import { afterAll, expect, setSystemTime, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 
 GlobalRegistrator.register({ url: 'http://localhost/p/logs' });
@@ -239,8 +239,11 @@ test('the list is virtualised: thousands of entries draw only the rows in view',
 
 test('a row draws one time in the reader’s clock, and the moment filter is the kit’s field', async () => {
   await setWikiLanguage('ru');
-  const page = await render();
+  setSystemTime(ANSWER.entries[0]!.at);
+  let close: (() => Promise<void>) | undefined;
   try {
+    const page = await render();
+    close = page.close;
     const row = page.container.querySelector('[data-testid="log-row"]') as HTMLElement;
     const times = row.querySelectorAll('[data-testid="log-time"]');
     expect(times).toHaveLength(1);
@@ -270,6 +273,7 @@ test('a row draws one time in the reader’s clock, and the moment filter is the
     expect(shown).not.toBe('Любое время');
     expect(shown).toMatch(/2026/u);
   } finally {
-    await page.close();
+    setSystemTime();
+    await close?.();
   }
 });

@@ -80,26 +80,22 @@ async function readEvidenceProblems(input: CollectInput): Promise<{ drafts: Prob
   }
   try {
     const contract = graphContractOf(input.manifest);
-    let after: string | undefined;
-    do {
-      const page = await vanishedCurrentEvidence(input.owner, contract, { manifest: input.manifest, ...(after === undefined ? {} : { after }) });
-      for (const finding of page.rows) {
-        const path = typeof finding.evidence.locator?.['path'] === 'string' ? finding.evidence.locator['path'] : '';
-        const line = typeof finding.evidence.locator?.['lineStart'] === 'number' ? finding.evidence.locator['lineStart'] : 1;
-        const target = finding.evidence.target.kind;
-        const identity = `${finding.kind}:${JSON.stringify(finding.key)}:opinion:${finding.opinion}:${JSON.stringify(finding.evidence)}`;
-        drafts.push({
-          identity, section: 'code', rule, kind: 'bug', sonar: 'bug', severity: 'major',
-          closed: false, text: { code: 'consistencyFinding', args: { cause: `${target}/${path}:${String(line)}: ${finding.reason}` } },
-          file: path, line, page: null, pageTitle: null, statement: null, sentence: null, target: null,
-          place: { label: path || finding.kind, href: null, key: null },
-          entity: { label: finding.kind, href: null, key: JSON.stringify(finding.key) },
-          evidence: [{ label: `${target}/${path}:${String(line)}`, href: null, key: null }],
-          by: null, at: null, source: finding.producer,
-        });
-      }
-      after = page.next;
-    } while (after !== undefined);
+    const evidence = await vanishedCurrentEvidence(input.owner, contract, { manifest: input.manifest, allFindings: true });
+    for (const finding of evidence.rows) {
+      const path = typeof finding.evidence.locator?.['path'] === 'string' ? finding.evidence.locator['path'] : '';
+      const line = typeof finding.evidence.locator?.['lineStart'] === 'number' ? finding.evidence.locator['lineStart'] : 1;
+      const target = finding.evidence.target.kind;
+      const identity = `${finding.kind}:${JSON.stringify(finding.key)}:opinion:${finding.opinion}:${JSON.stringify(finding.evidence)}`;
+      drafts.push({
+        identity, section: 'code', rule, kind: 'bug', sonar: 'bug', severity: 'major',
+        closed: false, text: { code: 'consistencyFinding', args: { cause: `${target}/${path}:${String(line)}: ${finding.reason}` } },
+        file: path, line, page: null, pageTitle: null, statement: null, sentence: null, target: null,
+        place: { label: path || finding.kind, href: null, key: null },
+        entity: { label: finding.kind, href: null, key: JSON.stringify(finding.key) },
+        evidence: [{ label: `${target}/${path}:${String(line)}`, href: null, key: null }],
+        by: null, at: null, source: finding.producer,
+      });
+    }
   } catch (error) {
     notes.push({ message: `the evidence applicability check could not be read: ${(error as Error).message}`, textKey: 'consistencyUnread', textArgs: { error: (error as Error).message } });
   }
@@ -159,12 +155,17 @@ export async function collectProblems(input: CollectInput): Promise<Awaited<Retu
   });
   // «Создать задачу» already opened a task for some of these problems: each row links to its task instead of offering a
   // second one (madarch-64o5.104). A task of a problem the page no longer lists is not linked, and is not judged here.
-  const taskProblems = await Promise.all(listing.problems.map(async (problem) => {
-    const targets = typeof problem.entity?.key !== 'string' ? [] : await input.graph.find(problem.entity.key);
-    if (targets.length > 1 || (targets[0] !== undefined && targets[0].uid === undefined)) throw new Error(`${input.manifest.file}:1: problem ${problem.rule} requires an unambiguous graph target UID`);
-    return { id: problem.id, rule: problem.rule, fingerprint: problemFingerprint(problem, targets[0]?.uid ?? null) };
-  }));
-  const tasks = await graphProblemTasks(input.graph, input.manifest, taskProblems);
+  const tasks = await graphProblemTasks(input.graph, input.manifest, async () => {
+    const keys = listing.problems.flatMap(({ entity }) => typeof entity?.key === 'string' ? [entity.key] : []);
+    const byKey = await input.graph.findMany(keys);
+    return listing.problems.map((problem) => {
+      const key = problem.entity?.key;
+      const targets = typeof key === 'string' ? byKey.get(key) ?? [] : [];
+      const target = targets[0];
+      if (targets.length > 1 || (target !== undefined && target.uid === undefined)) throw new Error(`${input.manifest.file}:1: problem ${problem.rule} requires an unambiguous graph target UID`);
+      return { id: problem.id, rule: problem.rule, fingerprint: problemFingerprint(problem, target?.uid ?? null) };
+    });
+  });
   const problems = tasks.size === 0 ? listing.problems : listing.problems.map((problem) => {
     const task = tasks.get(problem.id);
     return task === undefined ? problem : { ...problem, task: { label: task.title, href: task.href, key: `task:${task.uid}` } };
