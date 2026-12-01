@@ -628,6 +628,13 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
         const demo = args[0] === 'demo' ? prepareDemo({ ...(deps.demo ?? {}), home, env: deps.demo?.env ?? process.env }) : undefined;
         if (demo !== undefined && !demo.ok) { console.error(demo.message); return 1; }
         const servingArgs = demo?.ok ? ['serve', '--product', demo.folder, ...args.slice(1)] : args;
+        // The launcher stands beside the api role for as long as it serves, and a cgroup that holds a process cannot hand
+        // its controllers to children: the plugin cgroup layout is made here, before the start spawns anything under it,
+        // and the role is told that it was made (madarch-hwke). What the layout names goes to the role, never into this
+        // process's own environment.
+        const layout: NodeJS.ProcessEnv = { ...process.env };
+        const { prepareSandboxCgroupForChild, CGROUP_ANSWER } = await import('../plugin/sandbox-delegation.js');
+        const cgroup = await prepareSandboxCgroupForChild(layout);
         // The daemon API validates every product before binding. Do not repeat its expensive
         // validation and own-wiki installation in the preparation service process.
         if (args[0] !== 'daemon-serve') {
@@ -667,9 +674,17 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
         }
         const unpublish = args[0] === 'daemon-serve' ? publishStoreOwner(home) : undefined;
         const { command, args: childArgs } = selfCommand(['--role', 'api', ...servingArgs]);
+        // The role's environment is this one as it stands now — the store owner's address and token are set since the
+        // layout was made — with the layout the launcher made for it.
+        const roleEnv = startupChildEnv({
+          ...process.env,
+          MADARCH_API_PARENT: String(process.pid),
+          ...(layout['MADARCH_PLUGIN_CGROUP'] === undefined ? {} : { MADARCH_PLUGIN_CGROUP: layout['MADARCH_PLUGIN_CGROUP'] }),
+          ...(cgroup === undefined ? {} : { [CGROUP_ANSWER]: cgroup }),
+        });
         const child = withStartupRole('launcher', () => {
           const terminal = startupBegin('role.launcher');
-          try { const child = withSpanSync('process.run', { 'process.command': command, 'process.args': childArgs }, () => Bun.spawn([command, ...childArgs], { stdin: 'inherit', stdout: 'inherit', stderr: 'inherit', env: startupChildEnv({ ...process.env, MADARCH_API_PARENT: String(process.pid) }) })); terminal('ok'); return child; }
+          try { const child = withSpanSync('process.run', { 'process.command': command, 'process.args': childArgs }, () => Bun.spawn([command, ...childArgs], { stdin: 'inherit', stdout: 'inherit', stderr: 'inherit', env: roleEnv })); terminal('ok'); return child; }
           catch (error) { terminal('error'); throw error; }
         });
         // A role that will not leave — one inside a store's start, say — is killed rather than waited for: the child's
