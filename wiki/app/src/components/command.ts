@@ -23,7 +23,7 @@ export interface FillPlanField {
 /** The graph's recorded applicability of a kind, including its direct ancestor when inherited. */
 export interface KindApplicability {
   readonly kind: string;
-  readonly state: 'not-searched' | 'applicable' | 'empty' | 'failed' | 'inapplicable';
+  readonly state: 'not-searched' | 'applicable' | 'empty' | 'unknown' | 'inapplicable';
   readonly reason: string;
   readonly ancestor?: string;
   readonly evidence: readonly string[];
@@ -75,7 +75,7 @@ export interface FillPlanView {
   readonly kinds: readonly FillPlanKind[];
   readonly needsAgent: readonly FillPlanNeed[];
   readonly errors: readonly FillPlanError[];
-  readonly skipped: readonly { readonly kind: string; readonly fields: readonly string[]; readonly reason: string; readonly applicability?: KindApplicability }[];
+  readonly skipped: readonly { readonly kind: string; readonly fields: readonly string[]; readonly reason: string; readonly applicability?: KindApplicability; readonly conditional?: true }[];
   readonly pluginsOnly: boolean;
   readonly emptyKinds: readonly { readonly kind: string; readonly state: 'no-producer-declared' }[];
 }

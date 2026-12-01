@@ -5,6 +5,7 @@
  * about the same press.
  */
 import type { KindApplicability } from '../graph/applicability.js';
+import { applicabilityAncestors, applicabilityRefreshes, pluginTurnUnitId } from '../fill/plugin-turns.js';
 import { byCodePoint } from '../model/order.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 import { planManifestFill, type AgentNeed, type FillPlanError, type FillPlanSkip } from '../plugin/fill-declarations.js';
@@ -57,7 +58,7 @@ export interface FillPlanView {
   /** True when the plan runs only deterministic plugins: the agent's fields stay unfilled by this press. */
   readonly pluginsOnly: boolean;
   /** The kinds and fields no enabled producer fills in a product without an agent: skipped, with the reason. */
-  readonly skipped: readonly (FillPlanSkip & {readonly applicability?: KindApplicability})[];
+  readonly skipped: readonly (FillPlanSkip & {readonly applicability?: KindApplicability; readonly conditional?: true})[];
 }
 
 /** The plan a press of the selected kinds plans; the agent is always offered, and `needsAgent` says where it is required. */
@@ -75,6 +76,14 @@ export function fillPlanView(
   const plan = planManifestFill(manifest, folder, selectedKinds, true, requestedKinds);
   const run = pluginsOnly ? planManifestFill(manifest, folder, selectedKinds, false, requestedKinds, true) : plan;
   const agent = (plugin: string): boolean => manifest.plugins?.get(plugin)?.declaration?.agent !== undefined;
+  const absent = new Set(applicability.filter(mark => mark.state === 'inapplicable').map(mark => mark.kind));
+  const absentAgentNeeds = pluginsOnly ? [] : plan.agentNeeds.filter(({kind}) => absent.has(kind));
+  const refreshes = absentAgentNeeds.length === 0 ? undefined : applicabilityRefreshes({ manifest }, plan);
+  const conditional = new Set(absentAgentNeeds.filter(({kind}) => (
+    [...applicabilityAncestors(manifest, kind)].some(name => (manifest.kinds.get(name)?.applicability?.markers.length ?? 0) > 0) ||
+    plan.order.some(plugin => agent(plugin) && refreshes?.has(pluginTurnUnitId(plugin, kind)))
+  )).map(need => need.kind));
+  const skipsAgent = (kind: string): boolean => absent.has(kind) && !conditional.has(kind);
   const deterministicKinds = new Set([...plan.outputs]
     .filter(([plugin]) => !agent(plugin))
     .flatMap(([, outputs]) => [...outputs.keys()]));
@@ -93,7 +102,7 @@ export function fillPlanView(
     return { kind, fields, applicability: applicability.find(mark => mark.kind === kind) ?? {kind,state:'not-searched' as const,reason:'No applicability search recorded',evidence:[],contested:false}, agentFields: fields.filter((entry) => entry.producers.some(agent)).map((entry) => entry.field), ...(agentOnly ? { agentOnly: true as const } : {}) };
   });
   const units = run.order.flatMap((plugin) => run.selectedKinds
-    .filter((kind) => run.outputs.get(plugin)?.has(kind) === true && !(agent(plugin) && applicability.some(mark => mark.kind === kind && mark.state === 'inapplicable')))
+    .filter((kind) => run.outputs.get(plugin)?.has(kind) === true && !(agent(plugin) && skipsAgent(kind)))
     .map((kind) => ({ plugin, kind })));
   const plugins = [...(manifest.plugins?.values() ?? [])]
     .flatMap((plugin) => plugin.declaration === undefined ? [] : [{ name: plugin.declaration.name, labels: { ...(plugin.declaration.labels ?? {}) }, agent: plugin.declaration.agent !== undefined }])
@@ -107,9 +116,12 @@ export function fillPlanView(
     units,
     kinds,
     emptyKinds: plan.emptyKinds,
-    needsAgent: plan.agentNeeds.filter(need => !applicability.some(mark => mark.kind === need.kind && mark.state === 'inapplicable')),
+    needsAgent: plan.agentNeeds.filter(need => !skipsAgent(need.kind)),
     errors: plan.errors,
     pluginsOnly,
-    skipped: [...plan.skipped, ...kinds.filter(entry => entry.applicability.state === 'inapplicable').map(entry => ({kind:entry.kind,fields:entry.agentFields,reason:entry.applicability.reason,applicability:entry.applicability}))],
+    skipped: [...plan.skipped, ...kinds.filter(entry => absent.has(entry.kind)).map(entry => ({
+      kind:entry.kind,fields:entry.agentFields,reason:entry.applicability.reason,applicability:entry.applicability,
+      ...(conditional.has(entry.kind) ? {conditional:true as const} : {}),
+    }))],
   };
 }

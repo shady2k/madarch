@@ -72,7 +72,7 @@ import { withSpan } from '../obs/trace.js';
 import { assertPluginTurnsEnabled, fillStageConfigurationFrom } from '../product/manifest/fill-config.js';
 import { firstFillStagesOfFiles, engineFirstFillStages, WORKFLOWS_FILE } from '../product/manifest/workflows.js';
 import { workingTreeFiles } from '../plugin/product-files.js';
-import { planManifestFill } from '../plugin/fill-declarations.js';
+import { agentNeedMessage, planManifestFill } from '../plugin/fill-declarations.js';
 import { readFillTargets } from './fill-targets.js';
 import { fillPlanView, type FillPlanView } from './fill-plan.js';
 import { configuredPluginAgent, pluginAgentOptions, adapterOf, readAgentSettings, installAdapter, offers, queryAgentChoices, WRITER_AGENTS, WRITER_BOUNDS } from './agents.js';
@@ -1422,7 +1422,12 @@ export class KnowledgeProduct {
       if (tokenCap !== undefined && (!Number.isInteger(tokenCap) || tokenCap < 1)) throw new Error(`${read.manifest.file}:1: token cap must be a positive integer`);
       const selectedAgent = pluginsOnly ? undefined : options.agent === undefined ? configuredPluginAgent(this.storeFolder(), this.env) : options.agent === null ? undefined : pluginAgentOptions(options.agent, this.env, join(this.storeFolder(), 'agent-runs'), preferences);
       pauseAfterTokens = selectedAgent === undefined ? null : this.pauseAfterTokens();
-      const plan = planManifestFill(read.manifest, product.folder, options.targets?.kinds, selectedAgent !== undefined, options.targets?.requested, pluginsOnly);
+      const plan = planManifestFill(read.manifest, product.folder, options.targets?.kinds, true, options.targets?.requested, pluginsOnly);
+      if (!pluginsOnly && selectedAgent === undefined && plan.agentNeeds.length > 0) {
+        const marks = publication?.status === 'pending' ? [] : await storedApplicability(await this.open(), writeContractOf(read.manifest));
+        const view = fillPlanView(read.manifest, product.folder, options.targets?.kinds, options.targets?.requested, [], false, marks);
+        if (view.needsAgent.length > 0) throw new Error(`${read.manifest.file}:1: ${agentNeedMessage(view.needsAgent)}`);
+      }
       const files = workingTreeFiles(product.folder);
       assertPluginTurnsEnabled(plan.order, files.has(WORKFLOWS_FILE) ? firstFillStagesOfFiles(files, product.folder) : engineFirstFillStages(), fillStageConfigurationFrom(files, product.folder));
     } catch (error) {

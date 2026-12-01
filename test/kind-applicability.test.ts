@@ -78,7 +78,8 @@ edges:
   expect(planned.map(unit=>unit.kind.name)).toEqual(kubernetes?['cluster']:[]);
   const view=fillPlanView(agentManifest,folder,['cluster'],['cluster'],[],false,marks);
   expect(view.skipped.find(skip=>skip.kind==='cluster')?.reason).toBe(kubernetes?undefined:marks.find(mark=>mark.kind==='cluster')?.reason);
-  expect(view.units.map(unit=>unit.kind)).toEqual(kubernetes?['cluster']:[]);
+  expect(view.skipped.find(skip=>skip.kind==='cluster')?.conditional).toBe(kubernetes?undefined:true);
+  expect(view.units.map(unit=>unit.kind)).toEqual(['cluster']);
   if(kubernetes){
    const excluded = createGitSnapshotSource([{id:'fixture',root:folder,form:'product',commit}]);
    const unread = await fillProductProfile(owner,contract,manifest,excluded,1);

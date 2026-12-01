@@ -345,18 +345,19 @@ export async function sealSplitIn(tx:SqlExecutor,options:{readonly parentUnitId:
  return options.children.map(item=>({...item,sealedAt:options.at}));
 }
 /** A unit's sealed children (or its parent), from the unit's own `system.unit-parent` edges. */
-async function splits(tx:SqlExecutor,unitId:string,generation:number,parents:boolean):Promise<readonly SealedChild[]>{
+async function splits(tx:SqlExecutor,unitId:string,generation:number,parents:boolean,includeScope=false):Promise<readonly (SealedChild & {readonly scope?:string})[]>{
  const uid=await readUnitGraphUidIn(tx,unitId,generation);if(!uid)return [];
  const own=await read(tx,'system.unit',uid);if(!own)return [];
  // `system.unit-parent` is written child -> parent: the unit's own end names which way the walk goes.
  const edges=await edgeRowsIn(tx,'system.unit-parent',parents?'from':'to',[own.id]);
  const sealed=new Map((await readRecordsIn(tx,'edge','system.unit-parent',['sealed_at'],edges.map(edge=>edge.id))).map(edge=>[edge.id,edge.values['sealed_at']]));
  const reached=edges.filter(edge=>sealed.get(edge.id)!==undefined);
- const other=new Map((await readRecordsIn(tx,'vertex','system.unit',['unit_name','generation'],reached.map(edge=>parents?edge.to:edge.from))).map(unit=>[unit.id,unit]));
- return reached.map(edge=>{const unit=other.get(parents?edge.to:edge.from);if(!unit)throw new Error(`${import.meta.path}: split endpoint missing`);return {unitId:String(unit.values['unit_name']),generation:Number(unit.values['generation']),sealedAt:Number(sealed.get(edge.id))};}).sort((a,b)=>byCodePoint(a.unitId,b.unitId));
+ const fields=includeScope?['unit_name','generation','plan_scope']:['unit_name','generation'];
+ const other=new Map((await readRecordsIn(tx,'vertex','system.unit',fields,reached.map(edge=>parents?edge.to:edge.from))).map(unit=>[unit.id,unit]));
+ return reached.map(edge=>{const unit=other.get(parents?edge.to:edge.from);if(!unit)throw new Error(`${import.meta.path}: split endpoint missing`);const scope=unit.values['plan_scope'];return {unitId:String(unit.values['unit_name']),generation:Number(unit.values['generation']),sealedAt:Number(sealed.get(edge.id)),...(typeof scope==='string'?{scope}:{})};}).sort((a,b)=>byCodePoint(a.unitId,b.unitId));
 }
 export async function readSealedChildrenIn(tx:SqlExecutor,id:string,generation:number):Promise<readonly SealedChild[]>{return splits(tx,id,generation,false);}
-export async function readSealedChildren(database:FillStateSnapshotDatabase,id:string,generation:number):Promise<readonly SealedChild[]>{return snapshotTransaction(database,tx=>splits(tx,id,generation,false));}
+export async function readSealedChildren(database:FillStateSnapshotDatabase,id:string,generation:number,includeScope=false):Promise<readonly (SealedChild & {readonly scope?:string})[]>{return snapshotTransaction(database,tx=>splits(tx,id,generation,false,includeScope));}
 export async function readSplitParents(database:FillStateSnapshotDatabase,id:string,generation:number):Promise<readonly SealedChild[]>{return snapshotTransaction(database,tx=>splits(tx,id,generation,true));}
 /** The sealed parents of one generation, read inside a caller's own transaction: the join links it walks upward. */
 export async function readSealedParentsIn(tx:SqlExecutor,id:string,generation:number):Promise<readonly SealedChild[]>{return splits(tx,id,generation,true);}

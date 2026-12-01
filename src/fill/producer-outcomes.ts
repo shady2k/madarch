@@ -18,6 +18,8 @@ export interface ProducerOutcomeDraft {
   readonly end?: ProducerEnd;
   /** How many places the turn could not read: an answer with a problem is no clean answer. */
   readonly problems?: number;
+  /** This completion covers the product's whole kind, including all partitions of a split output. */
+  readonly wholeProduct?: boolean;
   readonly reason?: string;
   readonly producerVersion?: string;
   /**

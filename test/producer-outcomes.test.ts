@@ -55,13 +55,13 @@ describe('observable producer completion', () => {
         }
       });
       const partial = await pluginPartitionOutcome(owner, [{ runId: 'join-run', unitId: 'parts/a', generation: 1 }, { runId: 'join-run', unitId: 'parts/b', generation: 1 }]);
-      expect(partial).toEqual({ complete: true, produced: 0, end: 'partial', problems: 5 });
+      expect(partial).toEqual({ complete: true, produced: 0, unchanged: false, end: 'partial', problems: 5 });
       // The joined parent published its facts, so its dependants run; a finalizer and a deferred replay refuse it.
       expect(producerSucceeded('completed')).toBe(true);
       expect(producerClean({ outcome: 'completed', end: partial.end, problems: partial.problems })).toBe(false);
       // A join whose parts all answered completely and read every place is the clean completion it reports.
       const clean = await pluginPartitionOutcome(owner, [{ runId: 'join-run', unitId: 'parts/c', generation: 1 }]);
-      expect(clean).toEqual({ complete: true, produced: 0, end: 'complete', problems: 0 });
+      expect(clean).toEqual({ complete: true, produced: 0, unchanged: false, end: 'complete', problems: 0 });
       expect(producerClean({ outcome: 'completed', end: clean.end, problems: clean.problems })).toBe(true);
     } finally {
       await owner.close();

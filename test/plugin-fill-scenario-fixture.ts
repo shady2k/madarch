@@ -1,7 +1,7 @@
 import { onTestFinished } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stringify } from 'yaml';
@@ -19,7 +19,7 @@ import { createTestDatabaseOwner } from './test-database.js';
 export const digestOf = (content: string) => createHash('sha256').update(content).digest('hex');
 
 const field = (name: string) => ({ name, type: 'text', meaning: name, example: name, required: true });
-type Mode = 'files' | 'multi' | 'unselected-write' | 'undeclared-read' | 'system-git';
+type Mode = 'files' | 'multi' | 'unselected-write' | 'undeclared-read' | 'system-git' | 'applicability' | 'profile-applicability' | 'incomplete-partition';
 
 /** Authored source records are captured into a locked ordinary source plugin, never a native Git stage. */
 export function fixture(mode: Mode) {
@@ -32,27 +32,54 @@ export function fixture(mode: Mode) {
     writeFileSync(join(repo, path), `Authored file ${index}.\n`);
     return { path, content: readFileSync(join(repo, path), 'utf8'), description: `Description of authored file ${index}.` };
   }) : [{ path: 'source.md', content: readFileSync(join(repo, 'source.md'), 'utf8'), description: 'Authored source.' }];
-  const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { stdio: 'pipe' });
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: 'pipe' });
   git(repo, 'init', '-q', '-b', 'main'); git(repo, 'add', '-A');
   git(repo, '-c', 'user.name=Fixture', '-c', 'user.email=f@example.invalid', 'commit', '-qm', 'authored sources');
+  const firstCommit = git(repo, 'rev-parse', 'HEAD').trim();
   const home = join(root, 'home'); mkdirSync(home);
   const product = makeProduct(home, 'scenarios', repo, 'repo');
   const plugin = join(product, 'plugins/scenarios'); mkdirSync(plugin, { recursive: true });
-  const entries = mode === 'system-git'
+  const hasAgent = mode === 'applicability' || mode === 'profile-applicability';
+  const entries = mode === 'incomplete-partition'
+    ? [['code.file', [], ['path', 'text']], ['Partitioned', ['code.file'], ['id', 'text']]] as const
+    : mode === 'system-git'
     ? [['X', [], ['id', 'text']], ['Y', [], ['id', 'text']], ['Healthy', [], ['id', 'text']]] as const
     : mode === 'multi' || mode === 'undeclared-read'
     ? [['X', [], ['id', 'text']], ['Y', [], ['id', 'text']], ['A', ['X'], ['id', 'text']], ['B', ['Y'], ['id', 'text']]] as const
+    : hasAgent
+    ? [['X', [], ['id', 'text']], ['B', [], ['id', 'text']], ['Other', [], ['id', 'text']]] as const
     : [['Files', [], ['path', 'content', 'description']], ['Summary', ['Files'], ['id', 'text']]] as const;
   const contract = { vertices: entries.map(([kind, , fields]) => ({ kind, key: [fields[0]], fields: fields.map(field) })), edges: [] };
-  const produces = entries.filter(([kind]) => mode !== 'system-git' || kind !== 'Healthy').map(([kind, reads]) => ({ kind, fields: '*', reads }));
+  const produces = entries.filter(([kind]) => (mode !== 'system-git' || kind !== 'Healthy') && (!hasAgent || kind === 'X'))
+    .map(([kind, reads]) => kind === 'Partitioned'
+      ? { kind, fields: '*', reads: [{ kind: 'code.file', version: 'earlier', producer: 'scenarios' }], partition: 'key' }
+      : { kind, fields: '*', reads });
   // A plugin that runs a tool is a core plugin and names the one source it owns (decision 0038): this one reads git.
   writeFileSync(join(plugin, 'plugin.json'), JSON.stringify({ name: 'scenarios', version: '1.0.0', entry: 'main.js', runtime: { name: 'bun', version: Bun.version }, produces, ...(mode === 'system-git' ? { tier: 'core', capabilities: ['git'], tools: [{ name: 'git', source: 'system', minimumVersion: '2.31' }] } : {}) }));
-  const scenarioContract = mode === 'system-git' ? { vertices: contract.vertices.filter(vertex => vertex.kind !== 'Healthy'), edges: [] } : contract;
+  const scenarioContract = { vertices: contract.vertices.filter(vertex => produces.some(output => output.kind === vertex.kind)), edges: [] };
   writeFileSync(join(plugin, 'contract.json'), JSON.stringify({ id: 'scenarios', version: '1.0.0', outputs: scenarioContract, rights: { network: 'none', graph: true, graphReads: ['value', 'ownFacts'] } }));
   writeFileSync(join(plugin, 'main.js'), readFileSync(new URL('./fixtures/plugin-declaration-scenarios/main.js', import.meta.url), 'utf8'));
-  writeFileSync(join(plugin, 'scenario.js'), `export const contract=${JSON.stringify(scenarioContract)}; export const mode=${JSON.stringify(mode)}; export const files=${JSON.stringify(files.map(file => ({ ...file, digest: digestOf(file.content) })))}; export const sourceDigest=${JSON.stringify(digestOf('Authored source.\n'))};\n`);
-  const kinds = Object.fromEntries(entries.map(([kind, reads, fields]) => [kind, { source: 'graph', 'derives-from': reads, key: [fields[0]], fields: fields.map(name => ({ name, type: 'text' })) }]));
+  writeFileSync(join(plugin, 'scenario.js'), `export const contract=${JSON.stringify(scenarioContract)}; export const mode=${JSON.stringify(mode)}; export const firstCommit=${JSON.stringify(firstCommit)}; export const files=${JSON.stringify(files.map(file => ({ ...file, digest: digestOf(file.content) })))}; export const sourceDigest=${JSON.stringify(digestOf('Authored source.\n'))};\n`);
+  const kinds = Object.fromEntries(entries.map(([kind, reads, fields]) => [kind, { source: 'graph', 'derives-from': reads, key: [fields[0]], fields: fields.map(name => ({ name, type: 'text' })), ...(hasAgent && kind === 'B' ? { applicability: { dependencies: mode === 'profile-applicability' ? ['X', 'Y'] : ['X'], markers: [] } } : {}) }]));
+  const profile = mode === 'profile-applicability' ? {
+    Y: { source: 'graph', applicability: { dependencies: [], markers: ['marker.md'] } },
+  } : {};
   const plugins = [{ id: 'scenarios', version: 1, path: 'plugins/scenarios', inputs: [...new Set(entries.flatMap(([, reads]) => [...reads]))], outputs: entries.map(([kind]) => kind), closure: ['plugins/scenarios/plugin.json', 'plugins/scenarios/contract.json', 'plugins/scenarios/main.js', 'plugins/scenarios/scenario.js'] }];
+  if (hasAgent) {
+    const agent = join(product, 'plugins/probe-agent'); mkdirSync(agent);
+    const outputs = { vertices: contract.vertices.filter(vertex => vertex.kind !== 'X'), edges: [] };
+    writeFileSync(join(agent, 'plugin.json'), JSON.stringify({ name: 'probe-agent', version: '1.0.0', tier: 'ordinary', capabilities: ['agents'], entry: 'main.js', runtime: { name: 'bun', version: Bun.version }, agent: { prompt: 'prompt.md', roots: ['product'] }, produces: outputs.vertices.map(({ kind }) => ({ kind, fields: '*' })) }));
+    writeFileSync(join(agent, 'prompt.md'), 'Fill the fixture kind.');
+    writeFileSync(join(agent, 'contract.json'), JSON.stringify({ id: 'probe-agent', version: '1.0.0', outputs, rights: { network: 'none', graph: true, graphReads: ['files', 'value', 'ownFacts'] } }));
+    writeFileSync(join(agent, 'main.js'), `import { definePlugin } from 'madarch-plugin-sdk';
+await definePlugin({ name: 'probe-agent', version: '1.0.0', contract: ${JSON.stringify(outputs)}, async extract(unit) {
+  const evidence = { target: { kind: 'system.content-snapshot', key: { digest: '${digestOf('Authored source.\n')}' } }, path: 'source.md', lineStart: 1, lineEnd: 1 };
+  const vertices = unit.kind === 'B' ? [{ kind: 'B', key: { id: 'result' }, values: { text: 'dependent turn ran' }, evidence }] : [];
+  return { vertices, end: { state: 'complete' } };
+} });`);
+    plugins[0]!.outputs = ['X'];
+    plugins.push({ id: 'probe-agent', version: 1, path: 'plugins/probe-agent', inputs: [], outputs: ['B', 'Other'], closure: ['plugins/probe-agent/plugin.json', 'plugins/probe-agent/contract.json', 'plugins/probe-agent/main.js', 'plugins/probe-agent/prompt.md'] });
+  }
   if (mode === 'system-git') {
     const healthy = join(product, 'plugins/healthy'); mkdirSync(healthy, { recursive: true });
     const outputs = { vertices: contract.vertices.filter(vertex => vertex.kind === 'Healthy'), edges: [] };
@@ -63,11 +90,16 @@ export function fixture(mode: Mode) {
     plugins.push({ id: 'healthy', version: 1, path: 'plugins/healthy', inputs: [], outputs: ['Healthy'], closure: ['plugins/healthy/plugin.json', 'plugins/healthy/contract.json', 'plugins/healthy/main.js'] });
   }
   if (mode === 'files') plugins.push({ id: 'agent-fill', version: 1, path: 'plugins/agent-fill', inputs: [], outputs: [], closure: ['plugins/agent-fill/plugin.json', 'plugins/agent-fill/contract.json', 'plugins/agent-fill/main.ts', 'plugins/agent-fill/prompt.md'] });
-  writeFolderManifest(product, stringify({ language: 'en', kinds, plugins }));
+  writeFolderManifest(product, stringify({ language: 'en', kinds: { ...kinds, ...profile }, plugins }));
   const releases = plugins.map(({ id, path }) => ({ id, path, version: '1.0.0', closure: closureOf(join(product, path)).hash }));
   writeFileSync(join(product, 'madarch/plugins.lock'), stringify({ plugins: releases }));
   git(product, 'add', '-A'); git(product, '-c', 'user.name=Fixture', '-c', 'user.email=f@example.invalid', 'commit', '-qm', mode);
-  return { product, home, files, releaseHashes: releases.map(entry => entry.closure) };
+  const advance = () => {
+    appendFileSync(join(repo, 'marker.md'), 'A later pinned source.\n');
+    git(repo, 'add', '-A');
+    git(repo, '-c', 'user.name=Fixture', '-c', 'user.email=f@example.invalid', 'commit', '-qm', 'add marker');
+  };
+  return { product, home, files, advance, releaseHashes: releases.map(entry => entry.closure) };
 }
 
 export async function open(f: ReturnType<typeof fixture>) {
@@ -83,9 +115,9 @@ export async function open(f: ReturnType<typeof fixture>) {
       producer: 'scenario-input', producerVersion: '1',
     })), removals: [] });
   });
-  const run = async (target: string | readonly string[], runId: string, options: { readonly limits?: NonNullable<RunFillOptions['limits']>; readonly sink?: RunFillOptions['sink'] } = {}) => await runFill({ product: f.product, database: owner, home: f.home, releaseHashes: f.releaseHashes,
+  const run = async (target: string | readonly string[], runId: string, options: Pick<RunFillOptions, 'limits' | 'sink' | 'pluginAgent' | 'paths'> = {}) => await runFill({ product: f.product, database: owner, home: f.home, releaseHashes: f.releaseHashes,
     steps: ['plugin-turns'], targets: { kinds: typeof target === 'string' ? [target] : target }, runId,
-    ...(options.limits === undefined ? {} : { limits: options.limits }), ...(options.sink === undefined ? {} : { sink: options.sink }),
+    ...options,
     prepareContract: async contract => { await prepareStore(owner, { contract }); } });
   const rows = async (kind: string) => await owner.transaction('snapshot', async tx => {
     const declaration = contract.vertex.find(vertex => vertex.name === kind)!;

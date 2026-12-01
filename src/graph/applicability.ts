@@ -5,10 +5,12 @@ import type { KindsManifest } from '../product/manifest/kinds.js';
 import { byCodePoint } from '../model/order.js';
 import { withSpan } from '../obs/trace.js';
 import { readKindAssertions } from './records.js';
-import { publishGraphDrafts, requireWriteCapability, writeAssertion } from './write.js';
+import { bindWriteCapability, publishGraphDrafts, requireWriteCapability, writeAssertion } from './write.js';
 import { selectAssertions } from './assertion-selection.js';
+import { producerClean } from '../fill/producer-outcomes.js';
+import type { StoredAssertion } from './assertion-read.js';
 
-export type ApplicabilityState = 'not-searched' | 'applicable' | 'empty' | 'failed' | 'inapplicable';
+export type ApplicabilityState = 'not-searched' | 'applicable' | 'empty' | 'unknown' | 'inapplicable';
 export interface KindApplicability { readonly kind: string; readonly state: ApplicabilityState; readonly reason: string; readonly evidence: readonly string[]; readonly contested: boolean; readonly ancestor?: string; }
 const KIND = 'system.kind-applicability';
 
@@ -24,7 +26,8 @@ export async function readApplicability(tx: SqlExecutor, contract: GraphContract
       const selection = selectAssertions(mark.assertions.filter(row => row.property === 'state'), { validAt: now, recordedAt: now, contexts: [1] });
       const parent = marks.find(other => other.uid !== mark.uid && other.assertions.some(assertion => mark.assertions.find(row => row.id === selection.selected?.id)?.evidence.includes(assertion.id)));
       const ancestor = parent === undefined ? undefined : kinds.find(candidate => candidate.id === links.find(link => link.from === parent.id)?.to)?.values['name'];
-      return { ...(typeof ancestor === 'string' ? {ancestor} : {}), kind: String(kind.values['name']), state: (mark.values['state'] ?? 'not-searched') as ApplicabilityState, reason: String(selectAssertions(mark.assertions.filter(row => row.property === 'reason' && row.source === selection.selected?.source), {validAt:now,recordedAt:now,contexts:[1]}).selected?.value ?? mark.values['reason']), evidence: mark.selectedAssertions.filter(row => row.property === 'state').flatMap(row => row.evidence), contested: selection.contested };
+      const state = mark.values['state'];
+      return { ...(typeof ancestor === 'string' ? {ancestor} : {}), kind: String(kind.values['name']), state: state === 'failed' ? 'unknown' : (state ?? 'not-searched') as ApplicabilityState, reason: String(selectAssertions(mark.assertions.filter(row => row.property === 'reason' && row.source === selection.selected?.source), {validAt:now,recordedAt:now,contexts:[1]}).selected?.value ?? mark.values['reason']), evidence: mark.selectedAssertions.filter(row => row.property === 'state').flatMap(row => row.evidence), contested: selection.contested };
     }).sort((a,b) => byCodePoint(a.kind,b.kind));
   });
 }
@@ -59,12 +62,31 @@ export async function cascadeApplicability(tx: SqlExecutor, contract: GraphContr
     const kinds = await readKindAssertions(tx,'vertex','manifest.kind',['name']);
     const links = await readKindAssertions(tx,'edge','system.applicability-kind',[],{validAt:now,recordedAt:now});
     const byKind = new Map(marks.map(mark => [String(kinds.find(kind => kind.id === links.find(link => link.from === mark.id)?.to)?.values['name']),mark]));
-    const absent = new Map<string,{id:string;reason:string}>();
-    for (const [name,mark] of byKind) {
-      const chosen = selectAssertions(mark.assertions.filter(row => row.property === 'state'),{validAt:now,recordedAt:now,contexts:[1]}).selected;
-      // Derived marks are recalculated, not seeds of their own continuation.
-      if (chosen?.value === 'inapplicable' && !mark.assertions.find(row => row.id === chosen.id)!.evidence.some(uid => marks.some(other => other.assertions.some(assertion => assertion.id === uid)))) absent.set(name,{id:chosen.id,reason:String(mark.values['reason'])});
+    const selectors = {validAt:now,recordedAt:now,contexts:[1]};
+    const candidates = new Map([...byKind].map(([name, mark]) => {
+      const states = new Map(mark.assertions.filter(row => row.property === 'state').map(row => [row.id, row]));
+      const active = selectAssertions([...states.values()],selectors).candidates.map(({id}) => states.get(id)!);
+      return [name, active];
+    }));
+    const stateKinds = new Map([...byKind].flatMap(([name, mark]) =>
+      mark.assertions.filter(row => row.property === 'state').map(row => [row.id, name] as const)));
+    const derivedFrom = new Map<string, string>();
+    const reasonOf = (name: string, state: StoredAssertion): string => String(selectAssertions(
+      byKind.get(name)!.assertions.filter(row => row.property === 'reason' && row.source === state.source), selectors,
+    ).selected?.value);
+    for (const [name, active] of candidates) for (const state of active) {
+      if (state.value !== 'inapplicable' || state.evidence.length !== 1) continue;
+      const parent = stateKinds.get(state.evidence[0]!);
+      if (parent !== undefined && parent !== name && reasonOf(name, state).startsWith(`Inapplicable because ${parent} is inapplicable: `)) {
+        derivedFrom.set(state.id, state.evidence[0]!);
+      }
     }
+    const absent = new Map<string,{id:string;reason:string}>();
+    for (const [name, active] of candidates) {
+      const chosen = active.find(state => !derivedFrom.has(state.id));
+      if (chosen?.value === 'inapplicable') absent.set(name,{id:chosen.id,reason:reasonOf(name, chosen)});
+    }
+    const parentAssertions = new Map<string, string>();
     let changed = true;
     while (changed) {
       changed = false;
@@ -74,15 +96,26 @@ export async function cascadeApplicability(tx: SqlExecutor, contract: GraphContr
         if (parent === undefined) continue;
         const ancestor = absent.get(parent)!;
         const reason = `Inapplicable because ${parent} is inapplicable: ${ancestor.reason}`;
-        const id = await assertApplicability(tx,contract,kind.name,'inapplicable',reason,[{target:{kind:'system.assertion',uid:ancestor.id,key:{}}}]);
+        const held = candidates.get(kind.name)?.find(row => row.source === binding.sourceUid && derivedFrom.get(row.id) === ancestor.id);
+        const id = held?.id ?? await assertApplicability(tx,contract,kind.name,'inapplicable',reason,[{target:{kind:'system.assertion',uid:ancestor.id,key:{}}}]);
+        parentAssertions.set(kind.name, ancestor.id);
         absent.set(kind.name,{id,reason}); changed = true;
       }
     }
-    for (const [kind,mark] of byKind) {
-      if (absent.has(kind)) continue;
-      for (const assertion of mark.assertions.filter(row => row.property === 'state' && row.source === binding.sourceUid && row.value === 'inapplicable' && row.evidence.some(uid => marks.some(other => other.assertions.some(a => a.id === uid))))) {
-        await writeAssertion(tx,contract,{sort:'vertex',kind:KIND,subjectId:String(mark.id),property:'state',operation:'retract',evidence:assertion.evidence.map(uid => ({target:{kind:'system.assertion',uid,key:{}}}))});
-        break;
+    for (const [kind, active] of candidates) {
+      for (const assertion of active) {
+        const priorParent = derivedFrom.get(assertion.id);
+        if (priorParent === undefined || parentAssertions.get(kind) === priorParent) continue;
+        // An assertion rebuilt above already replaced this source's old stream.
+        if (parentAssertions.has(kind) && assertion.source === binding.sourceUid) continue;
+        // The cascade is maintained by the engine. Retract just its derived state in the original stream,
+        // keeping the current operation and author. Direct opinions remain owned by their sources.
+        try {
+          bindWriteCapability(tx, {...binding, sourceUid: assertion.source, permissions: [{kind:KIND,properties:['state'],assert:false,retractOwn:true}]});
+          await writeAssertion(tx,contract,{sort:'vertex',kind:KIND,subjectId:String(assertion.subjectId),property:'state',operation:'retract',evidence:[{target:{kind:'system.assertion',uid:priorParent,key:{}}}]});
+        } finally {
+          bindWriteCapability(tx,binding);
+        }
       }
     }
   });
@@ -113,9 +146,14 @@ export async function assertOutcomeApplicability(tx: SqlExecutor, contract: Grap
     const manifest = await readPublishedManifest(tx);
     if (manifest === undefined || !manifest.kinds.has(outcome.kind)) return;
     // A relation-only producer says nothing about the applicability of its anchor vertex kind.
-    if (manifest.plugins?.get(outcome.plugin)?.declaration?.produces.some(output =>
+    const plugin = manifest.plugins?.get(outcome.plugin);
+    if (plugin?.declaration?.produces.some(output =>
       output.kind === outcome.kind && output.edgeOnly !== undefined)) return;
-    const state = outcome.outcome === 'failed' || outcome.outcome === 'abstained' ? 'failed'
+    const unknown = outcome.outcome === 'failed' || outcome.outcome === 'abstained';
+    // An incomplete or scoped zero says nothing about the whole kind. Its outcome remains on the unit.
+    if (!unknown && outcome.produced === 0 && (outcome.wholeProduct !== true || !producerClean(outcome))) return;
+    const state = unknown ? 'unknown'
+      : outcome.outcome === 'empty' && plugin?.declaration?.agent === undefined ? 'inapplicable'
       : outcome.produced > 0 ? 'applicable' : 'empty';
     const reason = `Producer ${outcome.plugin}; searched ${scope}; outcome ${outcome.outcome}; ${outcome.produced} instances${outcome.reason === undefined ? '' : `: ${outcome.reason}`}`;
     await assertApplicability(tx,contract,outcome.kind,state,reason,[{target:{kind:'system.assertion',uid:evidenceUid,key:{}}}]);
