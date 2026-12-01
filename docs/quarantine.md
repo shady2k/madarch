@@ -41,10 +41,12 @@ The knowledge-documents marker covers the whole describe because its
 ## Catalogue and CI evidence
 
 The starter/everything catalogue includes `code.test-quarantine`, with a page per
-quarantined leaf, `quarantines` → `code.test-case`, and `fixedBy` → `task`.
-The page shows the test location, task, reason and introducing commit. The stored
-reason field is `quarantine_reason`: `reason` is reserved for graph opinion metadata.
-Removing a marker removes its entity on the next complete fill.
+quarantined leaf. The deterministic plugin waits for Git history and writes the
+entry and its introducing-commit link together. The entry holds the test name,
+reason and source location. If the graph already holds the test case or the
+repair task, the fill links those entities as well. The marker in the source
+evidence carries the repair task ID from the first fill. Removing a marker
+removes its entity on the next complete fill.
 
 CI exports `quarantine-results.json` as an artifact. Locally, set
 `MADARCH_QUARANTINE_REPORT=/path/to/quarantine-results.json` to export it.

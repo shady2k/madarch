@@ -22,6 +22,7 @@ export interface AssertionRecordRequest {
   readonly repositoryKinds?: readonly string[];
   readonly subjectUids?: readonly string[];
   readonly subjectIds?: readonly number[];
+  readonly subjectKeys?: readonly Readonly<Record<string, unknown>>[];
   readonly identities?: readonly { id: number; uid: string; key: Record<string, unknown> }[];
 }
 export interface AssertionRecordSelector {
@@ -74,13 +75,28 @@ export async function readKindsAssertions(tx: SqlExecutor, requests: readonly As
     type Identity = { id: number; uid: string; key: Record<string, unknown>; from_node?: number; to_node?: number; discriminator?: string };
     const identities: Identity[][] = requests.map(request => [...request.identities ?? []]);
     const statements = requests.flatMap((request,index) => {
-      if (request.identities !== undefined || request.subjectIds?.length === 0 || request.subjectUids?.length === 0) return [];
-      parameters.push(request.kind);
-      const where = [`k.name=$${parameters.length}`];
+      if (request.identities !== undefined || request.subjectIds?.length === 0 || request.subjectUids?.length === 0 || request.subjectKeys?.length === 0) return [];
+      const kind = param(request.kind);
+      const keyed = request.sort === 'vertex' && request.subjectKeys !== undefined;
+      const where = [keyed ? `n.entity_id=(SELECT id FROM entity WHERE name=${kind})` : `k.name=${kind}`];
       if (request.subjectIds !== undefined) { const subjects = param(request.subjectIds); where.push(request.sort === 'vertex' && hasMerges ? `n.id IN (SELECT ${canonical('requested.id')} FROM unnest(${subjects}::bigint[]) requested(id))` : `n.id=ANY(${subjects}::bigint[])`); }
       if (request.subjectUids !== undefined) { const subjects = param(request.subjectUids); where.push(request.sort === 'vertex' && hasMerges ? `n.id IN (SELECT ${canonical('requested.id')} FROM node requested WHERE requested.uid=ANY(${subjects}::uuid[]))` : `n.uid=ANY(${subjects}::uuid[])`); }
+      if (request.sort === 'vertex' && request.subjectKeys !== undefined) {
+        const keyFields = selector.contract?.vertex.find(kind => kind.name === request.kind)?.key ?? [];
+        const exact = request.subjectKeys.filter(key => Object.keys(key).length === keyFields.length && keyFields.every(field => Object.hasOwn(key, field)));
+        const partial = request.subjectKeys.filter(key => !exact.includes(key));
+        const clauses = [];
+        if (exact.length > 0) {
+          const keys = `jsonb_array_elements(${param(JSON.stringify(exact))}::jsonb)`;
+          // The hash selects index candidates. Only equality to a requested key admits a candidate.
+          clauses.push(`(jsonb_hash_extended(n.key,0)=ANY(ARRAY(SELECT jsonb_hash_extended(value,0) FROM ${keys}))
+            AND n.key IN (SELECT value FROM ${keys}))`);
+        }
+        if (partial.length > 0) clauses.push(`EXISTS (SELECT 1 FROM jsonb_array_elements(${param(JSON.stringify(partial))}::jsonb) AS requested(key) WHERE n.key @> requested.key)`);
+        where.push(`(${clauses.join(' OR ')})`);
+      }
       if (request.sort === 'vertex' && hasMerges) where.push(`${canonical('n.id')}=n.id`);
-      return [`SELECT ${index}::integer AS request_index,n.id,n.uid::text,${request.sort === 'vertex' ? 'n.key,NULL::bigint AS from_node,NULL::bigint AS to_node,NULL::text AS discriminator' : "'{}'::jsonb AS key,n.from_node,n.to_node,n.discriminator"} FROM ${request.sort === 'vertex' ? 'node' : hasMerges ? `graph_effective_edges(${context()},${valid()},${recorded()})` : 'edge'} n JOIN entity k ON k.id=n.entity_id WHERE ${where.join(' AND ')}`];
+      return [`SELECT ${index}::integer AS request_index,n.id,n.uid::text,${request.sort === 'vertex' ? 'n.key,NULL::bigint AS from_node,NULL::bigint AS to_node,NULL::text AS discriminator' : "'{}'::jsonb AS key,n.from_node,n.to_node,n.discriminator"} FROM ${request.sort === 'vertex' ? 'node' : hasMerges ? `graph_effective_edges(${context()},${valid()},${recorded()})` : 'edge'} n${keyed ? '' : ' JOIN entity k ON k.id=n.entity_id'} WHERE ${where.join(' AND ')}`];
     });
     if (statements.length > 0) for (const row of (await tx.query<Identity & { request_index: number }>(statements.join(' UNION ALL '),parameters)).rows) identities[Number(row.request_index)]!.push(row);
     if (selector.matchIdentity !== undefined) {

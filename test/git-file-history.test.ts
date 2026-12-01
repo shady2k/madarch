@@ -14,10 +14,13 @@ import { prepareStore } from '../src/adapters/prepare-store.js';
 import { runFill } from '../src/fill/run.js';
 import { repositoryFacts, fileFacts } from '../src/graph/index.js';
 import { readKindAssertions } from '../src/graph/records.js';
+import { loadAssertions } from '../src/graph/assertion-read.js';
+import { readProgress, readRunPlans } from '../src/graph/fill-orchestration.js';
 import { GraphReader } from '../src/knowledge/graph-read.js';
 import { seedRepositoryPlugins } from './enabled-plugins-fixture.js';
 import { repositoryContract, repositoryKindReads, repositoryEdgeReads, restrictRepositoryDeclarations } from './repository-contract-fixture.js';
 import { createTestDatabaseOwner } from './test-database.js';
+import { gitHistoryGapFixture } from './git-history-gap-fixture.js';
 
 type Context = Parameters<typeof gitExtract>[1];
 type Unit = Parameters<typeof gitExtract>[0];
@@ -58,14 +61,18 @@ beforeAll(() => {
   git(REPOSITORY, TWO, 'rm', '-q', 'gone.txt');
   writeFileSync(join(REPOSITORY, 'kept.txt'), 'two\n');
   second = commit(REPOSITORY, TWO, 'delete and change');
-  mkdirSync(join(PRODUCT, 'repos'), { recursive: true });
-  symlinkSync(REPOSITORY, join(PRODUCT, 'repos', 'fixture'));
-  writeFileSync(join(PRODUCT, 'workspace.yaml'), `schemaVersion: 1\nid: 8a1c6f2e-4f2b-4b8a-9f7e-1a2b3c4d5e6f\nname: code-data\nrepos:\n  - name: fixture\n    url: file://${REPOSITORY}\n`);
-  seedRepositoryPlugins(PRODUCT);
-  restrictRepositoryDeclarations(PRODUCT);
-  git(PRODUCT, ONE, 'init', '-q');
-  commit(PRODUCT, ONE, 'Declare repository plugins');
+  prepareProduct(PRODUCT, REPOSITORY);
 });
+
+function prepareProduct(product: string, repository: string): void {
+  mkdirSync(join(product, 'repos'), { recursive: true });
+  symlinkSync(repository, join(product, 'repos', 'fixture'));
+  writeFileSync(join(product, 'workspace.yaml'), `schemaVersion: 1\nid: 8a1c6f2e-4f2b-4b8a-9f7e-1a2b3c4d5e6f\nname: code-data\nrepos:\n  - name: fixture\n    url: file://${repository}\n`);
+  seedRepositoryPlugins(product);
+  restrictRepositoryDeclarations(product);
+  git(product, ONE, 'init', '-q');
+  commit(product, ONE, 'Declare repository plugins');
+}
 
 afterAll(() => {
   if (priorGit === undefined) delete process.env['MADARCH_TOOL_GIT'];
@@ -239,6 +246,54 @@ test('a fill counts the files whose removal is empty, and dates and commits ever
     // The catalogue's class rules reach the plugin, and the file states its class beside its other facts.
     const fileClass=await owner.transaction('snapshot',async tx=>(await readKindAssertions(tx,'vertex','code.file',['class'],{contract:graphContract,repositoryKinds:['code.file-repository']})).filter(file=>file.key['path']==='kept.txt'&&file.assertions.some(assertion=>assertion.repositoryTargets.some(repository=>repository.key['name']==='fixture'))).map(file=>({class:file.values['class']})));
     expect(fileClass).toEqual([{ class: 'code' }]);
+  } finally {
+    await owner.close();
+  }
+}, 120_000);
+
+test('a failed file plan leaves the previous Git assertion standing and seals no leaves', async () => {
+  const repository = join(ROOT, 'history-gap');
+  const product = join(ROOT, 'history-gap-product');
+  const { git, previous, priorPath, added, next } = gitHistoryGapFixture(repository);
+  prepareProduct(product, repository);
+  const owner = await createTestDatabaseOwner({ authenticated: false, graphContract: repositoryContract });
+  let contract = repositoryContract;
+  try {
+    const fill = (runId: string) => runFill({
+      product, database: owner, home: join(ROOT, 'history-gap-home'), runId,
+      prepareContract: async declared => { contract = declared; await prepareStore(owner, { contract }); },
+    });
+    git('checkout', '-q', 'previous');
+    expect(git('rev-parse', 'HEAD')).toBe(previous);
+    const initial = await fill('history-gap-before');
+    expect(initial.ok && initial.state).toBe('succeeded');
+    const prior = await owner.transaction('snapshot', async tx => {
+      const files = await readKindAssertions(tx, 'vertex', 'code.file', ['commit_count'], { contract });
+      const file = files.find(row => row.key['path'] === priorPath);
+      const sources = await readKindAssertions(tx, 'vertex', 'plugin', ['installation'], { contract });
+      const source = sources.find(row => row.values['installation'] === JSON.stringify(['system-engine', 'git']));
+      if (file === undefined || source === undefined) throw new Error('the first fill must publish the previous file and its Git source');
+      return { id: file.id, source: source.uid };
+    });
+    const gitOpinions = () => owner.transaction('snapshot', async tx =>
+      (await loadAssertions(tx, 'vertex', 'code.file', ['commit_count'], [prior.id], { diagnostics: true })).filter(row => row.source === prior.source));
+    const before = await gitOpinions();
+    expect(before).toHaveLength(1);
+    expect(before[0]).toMatchObject({ operation: 'assert', active: true, value: 1 });
+
+    git('checkout', '-q', 'main');
+    expect(git('rev-parse', 'HEAD')).toBe(next);
+    expect(git('log', '--format=%H', next, '--', priorPath)).toBe('');
+    const runId = 'history-gap-after';
+    const attempt = await fill(runId);
+    if (!attempt.ok) throw new Error(attempt.reason);
+    expect(attempt.state).not.toBe('succeeded');
+    const root = 'plugin-turns/git:code.file';
+    const plans = (await readRunPlans(owner, runId, { history: true })).filter(plan => plan.unitId === root || plan.unitId.startsWith(`${root}#`));
+    expect(plans.map(plan => plan.unitId)).toEqual([root]);
+    const failures = (await readProgress(owner, runId)).filter(event => event.unitId === root && event.kind === 'unit-failed');
+    expect(failures.map(event => event.summary).join('\n')).toContain(`fixture: commit ${added} path caf\\xe9.txt: non-utf8-path`);
+    expect(await gitOpinions()).toEqual(before);
   } finally {
     await owner.close();
   }

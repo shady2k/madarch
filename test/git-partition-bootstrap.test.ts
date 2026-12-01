@@ -186,7 +186,9 @@ return answer;}});`);
    const contract=await readPinnedGraphContract(product);
    await owner.transaction('snapshot',async tx=>{
     const commits=await readKindAssertions(tx,'vertex','code.commit',fields,{contract});
-    expect(commits.map(row=>row.key['hash']).sort()).toEqual([...hashes].sort());
+    // The first-child run requests K alone, so it can publish K and its parent Q beside the bootstrap pin P.
+    const expected = runIndex === 1 ? [hashes[0], hashes[1], hashes[3]] : [...hashes];
+    expect(commits.map(row=>row.key['hash']).sort()).toEqual(expected.sort());
     const sources=await readKindAssertions(tx,'vertex','plugin',['installation'],{contract});
     const gitSources=sources.filter(source=>source.values['installation']===JSON.stringify(['system-engine','git']));
     expect(gitSources).toHaveLength(1);
@@ -194,11 +196,14 @@ return answer;}});`);
     const assertions=await loadAssertions(tx,'vertex','code.commit',['$exists',...fields]);
     expect(assertions.length).toBeGreaterThan(0);
     expect(assertions.filter(row=>row.operation==='retract')).toEqual([]);
-    for(const commit of commits)for(const property of ['$exists',...fields]){
-     const open=assertions.filter(row=>row.subjectId===commit.id&&row.property===property&&row.validTo===null);
-     expect(open).toHaveLength(1);
-     expect(open[0]!.source).toBe(gitSource);
-     console.info(JSON.stringify({helper:'real-git',runId,hash:commit.key['hash'],property,open:open.length,source:open[0]!.source,gitSource}));
+    for (const commit of commits) {
+     const properties = runIndex === 1 && commit.key['hash'] === hashes[3] ? ['hash'] : fields;
+     for (const property of ['$exists', ...properties]) {
+      const open=assertions.filter(row=>row.subjectId===commit.id&&row.property===property&&row.validTo===null);
+      expect(open).toHaveLength(1);
+      expect(open[0]!.source).toBe(gitSource);
+      console.info(JSON.stringify({helper:'real-git',runId,hash:commit.key['hash'],property,open:open.length,source:open[0]!.source,gitSource}));
+     }
     }
     const runs=await readKindAssertions(tx,'vertex','system.run',['run_name'],{contract});
     const run=runs.find(row=>row.values['run_name']===runId)!;

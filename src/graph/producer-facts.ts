@@ -44,15 +44,27 @@ async function sourceSubjectSequences(tx: SqlExecutor, sourceUid: string, vertex
   });
 }
 
-/** The matching unit endpoint anchors scope; foreign pairs use their target. */
-export function reconciliationEndpoint<T extends { readonly kind: string }>(kind: string, from: T, to: T): T {
-  return from.kind === kind ? from : to;
+export interface OwnedEdgePair {
+  readonly kind: string;
+  readonly from: string;
+  readonly to: string;
+  readonly partitionBy?: 'from' | 'to';
+}
+
+export function matchingEdgePair(pairs: readonly OwnedEdgePair[], edge: { readonly kind: string; readonly from: { readonly kind: string }; readonly to: { readonly kind: string } }): OwnedEdgePair | undefined {
+  return pairs.find(pair => pair.kind === edge.kind && pair.from === edge.from.kind && pair.to === edge.to.kind);
+}
+
+/** An explicit file end anchors scope. Other outputs keep the matching-kind rule. */
+export function reconciliationEndpoint<T extends { readonly kind: string }>(kind: string, from: T, to: T, partitionBy?: OwnedEdgePair['partitionBy']): T {
+  return (partitionBy ?? (from.kind === kind ? 'from' : 'to')) === 'from' ? from : to;
 }
 
 /** The argument is the host-issued source uid, never a producer display name. */
 export async function producerFacts(owner: DatabaseOwner, contract: GraphContract, sourceUid: string, kinds: readonly string[], edgeKinds: readonly string[], scope?: {
   readonly kind: string;
-  readonly ownedEdges?: readonly { readonly kind: string; readonly from: string; readonly to: string }[];
+  readonly ownedEdges?: readonly OwnedEdgePair[];
+  readonly edgeOnly?: boolean;
   readonly keys?: readonly PluginKeyValues[];
   readonly supportKeys?: boolean;
   readonly paths?: readonly string[];
@@ -77,7 +89,7 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
        FROM edge n JOIN entity k ON k.id=n.entity_id WHERE k.name=ANY($2::text[])
        ORDER BY uid`, [kinds, edgeKinds])).rows : (await tx.query<IdentityRow>(
       `WITH keys AS (SELECT value FROM jsonb_array_elements($4::jsonb)),
-       owned_edges AS (SELECT * FROM jsonb_to_recordset($5::jsonb) AS owned(kind text, "from" text, "to" text))
+       owned_edges AS (SELECT * FROM jsonb_to_recordset($5::jsonb) AS owned(kind text, "from" text, "to" text, "partitionBy" text))
        SELECT 'vertex' AS sort,k.name,n.id,n.key,NULL::bigint AS from_node,NULL::bigint AS to_node,NULL::text AS discriminator,n.uid
        FROM node n JOIN entity k ON k.id=n.entity_id
        WHERE k.name=$3 AND k.name=ANY($1::text[]) AND ($6::boolean OR n.key IN (SELECT value FROM keys))
@@ -87,8 +99,10 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
        JOIN node f ON f.id=e.from_node JOIN entity fk ON fk.id=f.entity_id
        JOIN node t ON t.id=e.to_node JOIN entity tk ON tk.id=t.entity_id
        WHERE k.name=ANY($2::text[])
-         AND EXISTS (SELECT 1 FROM owned_edges owned WHERE owned.kind=k.name AND owned."from"=fk.name AND owned."to"=tk.name)
-         AND (CASE WHEN fk.name=$3 THEN f.key ELSE t.key END) IN (SELECT value FROM keys)
+         AND EXISTS (SELECT 1 FROM owned_edges owned
+           WHERE owned.kind=k.name AND owned."from"=fk.name AND owned."to"=tk.name
+             AND (CASE WHEN COALESCE(owned."partitionBy", CASE WHEN fk.name=$3 THEN 'from' ELSE 'to' END)='from'
+               THEN f.key ELSE t.key END) IN (SELECT value FROM keys))
        ORDER BY uid`, [kinds, edgeKinds, scope.kind, JSON.stringify(scope.keys), JSON.stringify(scope.ownedEdges ?? []), scope.supportKeys === true])).rows;
     const identitiesByKind = new Map<string, Identity[]>();
     // `node.id` and `edge.id` are independent sequences, so one number may name both a vertex and an edge. A subject's
@@ -144,6 +158,7 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
     const inScope = (item: (typeof held)[number], supportKey = false): boolean => {
       if (scope === undefined) return true;
       let end;
+      let partitionBy: OwnedEdgePair['partitionBy'];
       if (item.sort === 'vertex') {
         if (item.name !== scope.kind) return false;
         end = { kind: item.name, key: item.row.key! };
@@ -151,12 +166,14 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
         const from = byEnd.get(Number(item.row.from_node));
         const to = byEnd.get(Number(item.row.to_node));
         if (from === undefined || to === undefined) throw new Error(`${import.meta.path}:1: reconciliation edge has a missing endpoint`);
-        if (!scope.ownedEdges?.some(edge => edge.kind === item.name && edge.from === from.kind && edge.to === to.kind)) return false;
-        end = reconciliationEndpoint(scope.kind, from, to);
+        const pair = matchingEdgePair(scope.ownedEdges ?? [], { kind: item.name, from, to });
+        if (pair === undefined) return false;
+        partitionBy = pair.partitionBy;
+        end = reconciliationEndpoint(scope.kind, from, to, partitionBy);
       }
       if (keys !== undefined && !supportKey && !keys.has(canonicalKey(end.key))) return false;
       const locator = item.link === undefined ? undefined : (JSON.parse(item.link.discriminator) as { locator: Record<string, unknown> }).locator;
-      const path = locator?.['path'] ?? end.key['path'];
+      const path = partitionBy === undefined ? locator?.['path'] ?? end.key['path'] : end.key['path'];
       return scope.paths === undefined || (typeof path === 'string' && scope.paths.some(prefix => path === prefix || path.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`)));
     };
     const scoped = held.filter(item => inScope(item));
@@ -197,7 +214,7 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
       if (item.link !== undefined) need(item.link.kind, Number(item.link.id));
     }
     const refs = new Map<string, Map<number, EntityRefDraft>>();
-    for (const [kind, ids] of idsByKind) refs.set(kind, await referencesOf(tx, contract, kind, [...ids], selector));
+    for (const [kind, ids] of idsByKind) refs.set(kind, await referencesOf(tx, contract, kind, [...ids], selector, { stored: scope?.edgeOnly === true }));
     const reference = (kind: string, id: number) => sdkReference(refs.get(kind)!.get(id)!);
     // A revision may name a retracted subject, whose key edge was retracted with it: its identity, and its ends', is read
     // from the rows the graph holds rather than from active statements.

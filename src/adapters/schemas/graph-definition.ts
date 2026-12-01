@@ -68,6 +68,7 @@ export const SCHEMA: readonly string[] = [
     identity_scope uuid NOT NULL, context_id bigint NOT NULL DEFAULT 1 REFERENCES context(id)
   )`,
   `CREATE INDEX IF NOT EXISTS node_entity ON node(entity_id,id)`,
+  `CREATE INDEX IF NOT EXISTS node_entity_key_hash ON node(entity_id,jsonb_hash_extended(key,0))`,
   `CREATE TABLE IF NOT EXISTS edge (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     uid uuid NOT NULL UNIQUE, entity_id bigint NOT NULL REFERENCES entity(id),

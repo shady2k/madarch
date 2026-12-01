@@ -1,0 +1,51 @@
+id: practice.glossary-term
+purpose: understand
+audience: [product, analyst, developer, architect, designer, tester]
+definition: A glossary term is a concept given a preferred label and a definition in a glossary document.
+sources:
+- https://www.w3.org/TR/skos-reference/
+acquisition:
+- extractor glossary
+relation-constraints:
+  out:
+  - defines
+  - partOf
+  - implements
+  in:
+  - uses
+template-policy: page
+source: document
+origin: person
+terms: ["**/glossary*.md"]
+semantics: term
+key: [name]
+title: name
+listing: glossary
+nav: own-page
+fields:
+- name: name
+  type: text
+  binding: glossary@1.name
+- name: definition
+  type: text
+  binding: glossary@1.definition
+- name: synonyms
+  type: json
+  schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    $ref: urn:madarch:value-type:text-list:v1
+  nullable: true
+  binding: glossary@1.synonyms
+- name: code
+  type: json
+  schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    $ref: urn:madarch:value-type:text-list:v1
+  nullable: true
+  binding: glossary@1.code
+labels:
+  en: { one: Glossary term, many: Glossary terms }
+  ru: { one: Термин, many: Термины }
+description:
+  en: A term extracted from a glossary document in a linked repository, with links to the files that use it.
+  ru: Термин из глоссария в подключённом репозитории со ссылками на файлы, где он употребляется.

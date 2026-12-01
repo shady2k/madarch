@@ -15,9 +15,9 @@ import { createHash } from 'node:crypto';
  * not hold, is a problem with its place in the unit's answer; the other files are still read, and the host records the
  * problems beside the values.
  */
-import { definePlugin, type EdgeResult, type ExtractContext, type Unit, type UnitResult, type VertexResult } from 'madarch-plugin-sdk';
+import { codePointOrder, definePlugin, fileInOutputScope, graphFileBlobs, planFileOutput, type EdgeResult, type Evidence, type ExtractContext, type GraphVertex, type Unit, type UnitResult, type VertexResult } from 'madarch-plugin-sdk';
 import contract from './contract.json';
-import { readRepository, type ImportProblem, type ImportRecord } from './read.js';
+import { readRepository } from './read.js';
 import { sourceExtensionOf } from './resolve.js';
 
 /** The edge kinds the plugin states, and the kind of package entity it creates. */
@@ -28,13 +28,33 @@ const PACKAGE_KIND = 'code.package';
 /** The most file reads in flight: the host answers one request at a time, and a burst of them costs the fill nothing. */
 const READ_CONCURRENCY = 8;
 
-/** One file the plugin reads, by its graph key. */
-interface WantedFile {
-  readonly repository: string;
-  readonly path: string;
-  readonly kind: string;
-  readonly key: import('madarch-plugin-sdk').KeyValues;
-  readonly keyEdges?: import('madarch-plugin-sdk').EntityRef['keyEdges'];
+interface Inputs {
+  readonly keys?: readonly { path: string }[];
+  readonly paths?: readonly string[];
+  readonly edgeOutputs?: readonly { kind: string }[];
+  readonly companionSelection?: string;
+  readonly vertexSelection?: string;
+  readonly incompleteFiles?: boolean;
+}
+const packageKey = (key: { ecosystem: string; name: string }): string => JSON.stringify([key.ecosystem, key.name]);
+const FILE_PARTITION_BYTES = 512 * 1024;
+
+function locationOf(file: GraphVertex): { repository: string; path: string } {
+  return { repository: String(file.keyEdges?.['code.file-repository']?.key['name'] ?? ''), path: String(file.key['path'] ?? '') };
+}
+
+function isConfiguration(path: string): boolean {
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  return (name.startsWith('tsconfig') && name.endsWith('.json')) || name === 'package.json';
+}
+
+async function planOutput(unit: Unit, context: ExtractContext, cursor?: string) {
+  const { paths } = (unit.inputs ?? {}) as Inputs;
+  const files = (await context.graph.files('**/*')).filter(file => {
+    const { path } = locationOf(file);
+    return sourceExtensionOf(path) !== undefined && fileInOutputScope(path, paths);
+  });
+  return await planFileOutput(files, context.graph, FILE_PARTITION_BYTES, cursor);
 }
 
 /** The place an import was read at, as the edge's discriminator: the same place is one reading, never two. */
@@ -53,136 +73,137 @@ function valuesOf(record: { readonly line: number; readonly column: number; read
   };
 }
 
-/** The evidence one edge stands on: the file, its blob, and the lines the import stands on. */
-function evidenceOf(repository: string, path: string, line: number, lineEnd: number, blob: string | undefined): { target: { kind: string; key: { name: string } }; path: string; lineStart: number; lineEnd: number; digest?: string } {
-  return { target: { kind: 'code.repository', key: { name: repository } }, path, lineStart: line, lineEnd, ...(blob === undefined ? {} : { digest: blob }) };
-}
-
-/** One repository's answer, as the reader gives it, with the record's file and blob set. */
-interface ReadRepositoryAnswer {
-  readonly repository: string;
-  readonly records: readonly (ImportRecord & { readonly repository: string })[];
-  readonly packages: ReturnType<typeof readRepository>['packages'];
-  readonly problems: readonly ImportProblem[];
-}
-
-/** The answer one unit states: the edges of every repository it read, and the package entities they name. */
-async function extract(_unit: Unit, context: ExtractContext): Promise<UnitResult> {
-  // Every path the graph holds is what a specifier resolves against, and every TypeScript or JavaScript source is read:
-  // the plugin has no scope of its own yet, and a kind's `terms` is not where a producer's configuration belongs.
-  const all = await context.graph.files('**/*');
-  const paths = new Map<string, Set<string>>();
-  const wanted = new Map<string, WantedFile>();
-  for (const file of all) {
-    const repository = String(file.keyEdges?.['code.file-repository']?.key['name'] ?? '');
-    const path = String(file.key['path'] ?? '');
-    const held = paths.get(repository) ?? new Set<string>();
-    held.add(path);
-    paths.set(repository, held);
-    if (sourceExtensionOf(path) !== undefined) wanted.set(`${repository}\u0000${path}`, { repository, path, kind: file.kind, key: file.key, keyEdges: file.keyEdges });
+async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult> {
+  const inputs = (unit.inputs ?? {}) as Inputs;
+  const packageOutput = unit.kind === PACKAGE_KIND;
+  const selectedPackage = inputs.companionSelection ?? inputs.vertexSelection;
+  const selectedPaths = inputs.keys === undefined ? undefined : new Set(inputs.keys.map(key => key.path));
+  const enabled = (kind: string): boolean => inputs.edgeOutputs === undefined || inputs.edgeOutputs.some(edge => edge.kind === kind);
+  const graphFiles = selectedPaths === undefined ? await context.graph.files('**/*') : [
+    ...(await context.graph.files('**/*', [...selectedPaths])).filter(file => selectedPaths.has(locationOf(file).path)),
+    ...(await context.graph.files('**/package.json')).filter(file => isConfiguration(locationOf(file).path)),
+    ...(await context.graph.files('**/tsconfig*.json')).filter(file => isConfiguration(locationOf(file).path)),
+  ];
+  const byRepository = new Map<string, Map<string, GraphVertex>>();
+  for (const file of graphFiles) {
+    const { repository, path } = locationOf(file);
+    const known = byRepository.get(repository) ?? new Map<string, GraphVertex>();
+    known.set(path, file);
+    byRepository.set(repository, known);
   }
-  // A tsconfig and a package.json are not sources the plugin parses, but their texts are what the repository's aliases
-  // and a folder's entry are read from: every one the graph holds is read beside the sources, and the reader uses it
-  // without parsing it as a file of imports.
-  for (const repository of paths.keys()) {
-    for (const path of paths.get(repository) ?? []) {
-      const name = path.slice(path.lastIndexOf('/') + 1);
-      if (!((name.startsWith('tsconfig') && name.endsWith('.json')) || name === 'package.json')) continue;
-      wanted.set(`${repository}\u0000${path}`, { repository, path, kind: 'code.file', key: { path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: repository } } } });
-    }
-  }
-  const files = [...wanted.values()].sort((left, right) => (left.repository < right.repository ? -1 : left.repository > right.repository ? 1 : left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
-  const texts = new Map<string, Map<string, string>>();
-  const blobs = new Map<string, Map<string, string>>();
-  const missing = new Set<string>();
-  const readFailures = new Map<string, string>();
-  let next = 0;
-  context.progress(0, files.length, 'reading the graph files');
-  await Promise.all(Array.from({ length: Math.min(READ_CONCURRENCY, files.length) }, async () => {
-    while (next < files.length) {
-      const index = next;
-      next += 1;
-      const file = files[index]!;
-      // The file's text is the blob the graph names, read through the host (decision 0037): the plugin holds no
-      // environment, and the host routes the read to the core plugin that owns git's store (decision 0038).
-      const blob = await context.graph.value<string | null>(file.kind, file.key, 'blob', file.keyEdges);
-      let read: { readonly text: string; readonly binary: boolean } | undefined;
-      try {
-        read = typeof blob === 'string' && blob !== '' ? await context.read({ repository: file.repository, blob }) : undefined;
-      } catch (error) {
-        // A read the host cannot answer is this file's problem, with its place and its cause: the rest of the unit stands.
-        read = undefined;
-        readFailures.set(`${file.repository}\u0000${file.path}`, error instanceof Error ? error.message : String(error));
-      }
-      if (read === undefined || read.binary) {
-        missing.add(`${file.repository}\u0000${file.path}`);
-      } else {
-        const held = texts.get(file.repository) ?? new Map<string, string>();
-        held.set(file.path, read.text);
-        texts.set(file.repository, held);
-        const known = blobs.get(file.repository) ?? new Map<string, string>();
-        known.set(file.path, blob as string);
-        blobs.set(file.repository, known);
-      }
-      context.progress(index + 1, files.length, 'reading the graph files');
-    }
-  }));
-  const answers: ReadRepositoryAnswer[] = [];
-  for (const repository of [...paths.keys()].sort()) {
-    const known = [...(paths.get(repository) ?? [])];
-    // A wanted file whose content the graph does not hold is the reader's problem, with its place: it is left out of
-    // the texts so the reader reports it rather than passing an empty file off as a file with no imports.
-    const read = await readRepository({ repository, files: known, texts: texts.get(repository) ?? new Map(), blobs: blobs.get(repository) ?? new Map() });
-    const unread = [...missing].filter((one) => one.startsWith(`${repository}\u0000`)).map((one) => one.slice(repository.length + 1));
-    const problems = [...read.problems, ...unread.map((path): ImportProblem => ({ repository, path, line: 1, column: 1, lineEnd: 1, specifier: '', form: 'static', message: `the file holds no blob the graph names, or the host could not read its text: ${readFailures.get(`${repository}\u0000${path}`) ?? 'the graph states no blob'}` }))];
-    answers.push({ repository, records: read.records.map((record) => ({ ...record, repository })), packages: read.packages, problems });
-  }
-
   const edges: EdgeResult[] = [];
-  // A package is keyed by its name and ecosystem alone, so the repositories' answers speak of one entity: the first
-  // place in code point order is the one its evidence names.
   const packages = new Map<string, VertexResult>();
-  for (const answer of answers) {
-    for (const record of answer.records) {
-      const blob = blobs.get(record.repository)?.get(record.from);
-      const from = { kind: 'code.file', key: { path: record.from }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: record.repository } } } };
+  const problems: NonNullable<UnitResult['problems']>[number][] = [];
+  let unread = false;
+  // The files are sorted by repository and path before parsing. A package keeps the first place that names it.
+  for (const repository of [...byRepository.keys()].sort(codePointOrder)) {
+    const known = byRepository.get(repository)!;
+    const paths = [...known.keys()].sort(codePointOrder);
+    const sources = paths.filter(path => sourceExtensionOf(path) !== undefined
+      && (selectedPaths === undefined || selectedPaths.has(path)) && fileInOutputScope(path, inputs.paths));
+    if (sources.length === 0) continue;
+    const files = [...new Set([...sources, ...paths.filter(isConfiguration)])].map(path => known.get(path)!);
+    const texts = new Map<string, string>();
+    const blobs = new Map<string, string>();
+    const fileBlobs = await graphFileBlobs(context.graph, files);
+    let next = 0;
+    let finished = 0;
+    context.progress(0, files.length, `reading imports in ${repository}`);
+    await Promise.all(Array.from({ length: Math.min(READ_CONCURRENCY, files.length) }, async () => {
+      while (next < files.length) {
+        context.signal.throwIfAborted();
+        const index = next++;
+        const { path } = locationOf(files[index]!);
+        const blob = fileBlobs[index];
+        try {
+          if (!blob) throw new Error('the graph states no blob');
+          const read = await context.read({ repository, blob });
+          if (read.binary) throw new Error('the source is binary');
+          texts.set(path, read.text);
+          blobs.set(path, blob);
+        } catch (error) {
+          context.signal.throwIfAborted();
+          unread = true;
+          problems.push({ repository, path, line: 1, message: `could not read imports: ${error instanceof Error ? error.message : String(error)}` });
+        }
+        finished += 1;
+        if (finished % 64 === 0 || finished === files.length) context.progress(finished, files.length, `reading imports in ${repository}`);
+      }
+    }));
+    const findFiles = async (candidates: readonly string[]): Promise<readonly string[]> => {
+      const found: string[] = [];
+      for (let offset = 0; offset < candidates.length; offset += 256) {
+        context.signal.throwIfAborted();
+        const batch = await context.graph.files('**/*', candidates.slice(offset, offset + 256));
+        for (const file of batch) {
+          const location = locationOf(file);
+          if (location.repository !== repository) continue;
+          found.push(location.path);
+          known.set(location.path, file);
+        }
+      }
+      return found;
+    };
+    const read = await readRepository({ repository, files: paths, texts, blobs, ...(selectedPaths === undefined ? {} : { findFiles }) }, (done, total) => {
+      context.signal.throwIfAborted();
+      if (done % 64 === 0 || done === total) context.progress(done, total, `parsing and resolving imports in ${repository}`);
+    }, packageOutput ? 'packages' : 'edges');
+    for (const { path, line, column, message, target } of read.problems) {
+      if (target === undefined) unread = true;
+      problems.push({ repository, path, line, ...(column > 0 ? { column } : {}), message });
+    }
+    const wantedPackages = read.packages.filter(({ key }) =>
+      !packages.has(packageKey(key)) && (selectedPackage === undefined || selectedPackage === `${PACKAGE_KIND}:${key.ecosystem}/${key.name}`));
+    const wantedEdges = read.records.filter(record => record.to.kind === 'file'
+      ? selectedPackage === undefined && enabled(IMPORT_KIND)
+      : enabled(PACKAGE_IMPORT_KIND) && (selectedPackage === undefined || selectedPackage === `${PACKAGE_KIND}:node/${record.to.name}`));
+    const evidencePlaces = new Map<string, number>();
+    for (const { evidence } of wantedPackages) evidencePlaces.set(evidence.path, evidence.lineStart);
+    for (const record of wantedEdges) if (!evidencePlaces.has(record.from)) evidencePlaces.set(record.from, record.line);
+    const evidenceSources = [...evidencePlaces];
+    const digests = new Map<string, string>();
+    for (let offset = 0; offset < evidenceSources.length; offset += 128) {
+      const batch = evidenceSources.slice(offset, offset + 128);
+      await Promise.all(batch.map(async ([path, line]) => {
+        context.signal.throwIfAborted();
+        const digest = createHash('sha256').update(texts.get(path)!).digest('hex');
+        if (await context.graph.value<string | null>('code.blob', { digest }, 'digest') === digest) digests.set(path, digest);
+        else {
+          unread = true;
+          problems.push({ repository, path, line, message: 'the immutable disk evidence blob is missing' });
+        }
+      }));
+      context.progress(Math.min(offset + batch.length, evidenceSources.length), evidenceSources.length, `checking import evidence in ${repository}`);
+      await new Promise<void>(resolve => setImmediate(resolve));
+    }
+    const evidenceOf = (path: string, lineStart: number, lineEnd: number): Evidence | undefined => {
+      const digest = digests.get(path);
+      return digest === undefined ? undefined : { target: { kind: 'code.blob', key: { digest } }, digest, path, lineStart, lineEnd };
+    };
+    for (const { key, evidence: place } of wantedPackages) {
+      const evidence = evidenceOf(place.path, place.lineStart, place.lineEnd);
+      if (evidence !== undefined) packages.set(packageKey(key), { kind: PACKAGE_KIND, key, evidence });
+    }
+    for (const [index, record] of wantedEdges.entries()) {
+      if (index % 256 === 0) {
+        context.signal.throwIfAborted();
+        context.progress(index, wantedEdges.length, `building import facts in ${repository}`);
+        await new Promise<void>(resolve => setImmediate(resolve));
+      }
+      const evidence = evidenceOf(record.from, record.line, record.lineEnd);
+      if (evidence === undefined) continue;
+      const from = known.get(record.from)!;
       const edge = record.to.kind === 'file'
-        ? { kind: IMPORT_KIND, from, to: { kind: 'code.file', key: { path: record.to.path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: record.repository } } } } }
+        ? { kind: IMPORT_KIND, from, to: known.get(record.to.path)! }
         : { kind: PACKAGE_IMPORT_KIND, from, to: { kind: PACKAGE_KIND, key: { ecosystem: 'node', name: record.to.name } } };
-      edges.push({ ...edge, discriminator: placeOf(record), values: valuesOf(record), evidence: evidenceOf(record.repository, record.from, record.line, record.lineEnd, blob) });
-    }
-    for (const held of answer.packages) {
-      // The package's key is its name and ecosystem: a key field is the vertex's, never an opinion of one.
-      const identity = `${held.key.ecosystem}\u0000${held.key.name}`;
-      if (!packages.has(identity)) packages.set(identity, { kind: PACKAGE_KIND, key: held.key, evidence: held.evidence });
+      edges.push({ ...edge, discriminator: placeOf(record), values: valuesOf(record), evidence });
     }
   }
-  const vertices = [...packages.values()];
-  const snapshots = files.flatMap(file => {
-    const content = texts.get(file.repository)?.get(file.path);
-    return content === undefined ? [] : [{ digest: createHash('sha256').update(content).digest('hex'), content, about: [{ kind: file.kind, key: file.key, ...(file.keyEdges === undefined ? {} : { keyEdges: file.keyEdges }) }] }];
-  });
-  for (const fact of [...vertices, ...edges]) if (fact.evidence !== undefined) {
-    const source = files.find(file => file.repository === fact.evidence!.target.key['name'] && file.path === fact.evidence!.path);
-    const content = source === undefined ? undefined : texts.get(source.repository)?.get(source.path);
-    if (content === undefined) throw new Error('import evidence source content is missing');
-    Object.assign(fact, { evidence: { ...fact.evidence, target: { kind: 'code.blob', key: { digest: createHash('sha256').update(content).digest('hex') } }, digest: createHash('sha256').update(content).digest('hex') } });
-  }
-  const problems = answers.flatMap((answer) => answer.problems);
-  return {
-    vertices: [...new Map(snapshots.map(snapshot => [snapshot.digest, { kind: 'code.blob', key: { digest: snapshot.digest }, values: { content: snapshot.content } }])).values(), ...vertices],
-    edges: [...snapshots.flatMap(snapshot => snapshot.about.map(to => ({ kind: 'code.blob-about', from: { kind: 'code.blob', key: { digest: snapshot.digest } }, to }))), ...edges],
-    // One file the parser refuses, or whose content the graph does not hold, is a problem with its place: the rest of
-    // the repository is still answered, and the host records these beside the unit's values.
-    problems: problems.map((problem) => ({
-      repository: problem.repository,
-      path: problem.path,
-      line: problem.line,
-      ...(problem.column > 0 ? { column: problem.column } : {}),
-      message: problem.message,
-    })),
-    end: { state: 'complete' },
-  };
+  const partial = unread || inputs.incompleteFiles || inputs.paths !== undefined || selectedPackage !== undefined;
+  problems.sort((a, b) => codePointOrder(a.repository ?? '', b.repository ?? '')
+    || codePointOrder(a.path, b.path) || a.line - b.line || (a.column ?? 0) - (b.column ?? 0));
+  return { vertices: [...packages.values()], edges, problems,
+    end: partial ? { state: 'partial', cause: 'the read covers only part of the import inventory' } : { state: 'complete' } };
 }
 
 await definePlugin({
@@ -192,4 +213,5 @@ await definePlugin({
   graph: true,
   contract: contract.outputs as never,
   extract,
+  planOutput,
 });

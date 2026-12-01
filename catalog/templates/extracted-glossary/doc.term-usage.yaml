@@ -1,0 +1,16 @@
+name: doc.term-usage
+from: [doc.term]
+to: [code.file]
+repeats: true
+discriminator: line_start
+capability: glossary
+cardinality:
+  from: { min: 0, max: null }
+  to: { min: 0, max: null }
+labels:
+  en: { out: used in, in: uses term }
+  ru: { out: употреблён в, in: использует термин }
+fields:
+- { name: line_start, type: integer, producers: [glossary] }
+- { name: line_end, type: integer, producers: [glossary] }
+- { name: count, type: integer, producers: [glossary] }

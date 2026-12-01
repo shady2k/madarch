@@ -16,14 +16,51 @@
       "kind": "code.package",
       "fields": "*",
       "reads": [
-        "code.file"
+        {
+          "kind": "code.file",
+          "version": "earlier",
+          "producer": "disk"
+        },
+        "code.file",
+        {
+          "kind": "code.blob",
+          "version": "earlier",
+          "producer": "disk"
+        }
+      ]
+    },
+    {
+      "kind": "code.file",
+      "fields": [],
+      "reads": [
+        {
+          "kind": "code.file",
+          "version": "earlier",
+          "producer": "disk"
+        },
+        "code.file",
+        {
+          "kind": "code.blob",
+          "version": "earlier",
+          "producer": "disk"
+        }
       ],
-      "support": {
-        "vertices": [
-          "code.blob"
-        ],
-        "edges": [
-          "code.blob-about"
+      "partition": "key",
+      "edgeOnly": {
+        "withKind": "code.package",
+        "pairs": [
+          {
+            "kind": "code.imports",
+            "from": "code.file",
+            "to": "code.file",
+            "partitionBy": "from"
+          },
+          {
+            "kind": "code.imports-package",
+            "from": "code.file",
+            "to": "code.package",
+            "partitionBy": "from"
+          }
         ]
       }
     }

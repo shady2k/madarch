@@ -2,7 +2,7 @@
 import type { GraphAnswerer } from './host.js';
 import type { PluginFactsOperation } from './protocol.js';
 
-export type DeclaredRead = string | { readonly kind: string; readonly version: 'earlier'; readonly producer: string };
+import type { FillRead } from './fill-declarations.js';
 
 /**
  * What one invocation may read and write, from its declarations alone. A declared read of an earlier version names
@@ -15,7 +15,8 @@ export function pluginInvocationAccess(graph: GraphAnswerer, scope: {
   readonly output: string;
   readonly fields: readonly string[];
   readonly supportOutputs?: ReadonlyMap<string, readonly string[]>;
-  readonly reads: readonly DeclaredRead[];
+  readonly reads: readonly FillRead[];
+  readonly edgeOnly?: boolean;
   readonly fileKind: string;
   readonly edges: readonly string[];
   readonly snapshots?: ReadonlyMap<string, import('../graph/plugin-turns.js').PluginSnapshot>;
@@ -25,29 +26,29 @@ export function pluginInvocationAccess(graph: GraphAnswerer, scope: {
     violation ??= new Error(`${scope.location}: plugin ${scope.plugin} output ${scope.output}: ${message}`);
     throw violation;
   };
-  const readOf = (kind: string): DeclaredRead => scope.reads.find((read) => (typeof read === 'string' ? read : read.kind) === kind)
+  const readOf = (kind: string): FillRead => scope.reads.find((read) => (typeof read === 'string' ? read : read.kind) === kind)
     ?? deny(`undeclared catalogue read of ${kind}; declare this input in produces[].reads and the output's derives-from`);
   const scoped: GraphAnswerer = {
-    files: async (pattern) => {
+    files: async (pattern, _snapshot, paths) => {
       const read = readOf(scope.fileKind);
       const snapshot = scope.snapshots?.get(scope.fileKind);
-      if (typeof read !== 'string' && snapshot === undefined) deny(`earlier snapshot of ${scope.fileKind} from ${read.producer} is unavailable; enable immutable versioned reads before running this output`);
-      return await graph.files(pattern, snapshot);
+      if (typeof read !== 'string' && 'version' in read && snapshot === undefined) deny(`earlier snapshot of ${scope.fileKind} from ${read.producer} is unavailable; enable immutable versioned reads before running this output`);
+      return await graph.files(pattern, snapshot, paths);
     },
     value: async (kind, key, field, keyEdges) => {
       const read = readOf(kind);
       const snapshot = scope.snapshots?.get(`${kind}.${field}`) ?? scope.snapshots?.get(kind);
-      if (typeof read !== 'string' && snapshot === undefined) deny(`earlier snapshot of ${kind} from ${read.producer} is unavailable; enable immutable versioned reads before running this output`);
+      if (typeof read !== 'string' && 'version' in read && snapshot === undefined) deny(`earlier snapshot of ${kind} from ${read.producer} is unavailable; enable immutable versioned reads before running this output`);
       return await graph.value(kind, key, field, keyEdges, snapshot);
     },
     ...(graph.ownFacts === undefined ? {} : { ownFacts: async (query: Parameters<NonNullable<GraphAnswerer['ownFacts']>>[0]) => {
       const facts = await graph.ownFacts!(query);
-      return { vertices: facts.vertices.filter((vertex) => vertex.kind === scope.output).map((vertex) => ({ ...vertex,
+      return { vertices: facts.vertices.filter((vertex) => scope.edgeOnly !== true && vertex.kind === scope.output).map((vertex) => ({ ...vertex,
         ...(vertex.values === undefined ? {} : { values: Object.fromEntries(Object.entries(vertex.values).filter(([field]) => scope.fields.includes(field))) }),
       })), edges: facts.edges.filter((edge) => scope.edges.includes(edge.kind)),
-        ...(facts.revisions === undefined ? {} : { revisions: facts.revisions.filter((revision) => revision.subject.sort === 'vertex' ? revision.subject.kind === scope.output : scope.edges.includes(revision.subject.kind)) }),
+        ...(facts.revisions === undefined ? {} : { revisions: facts.revisions.filter((revision) => revision.subject.sort === 'vertex' ? scope.edgeOnly !== true && revision.subject.kind === scope.output : scope.edges.includes(revision.subject.kind)) }),
         // The answer states what it covered, narrowed to the same output kind and edge kinds the invocation may read.
-        ...(facts.coverage === undefined ? {} : { coverage: { ...(facts.coverage.vertices === undefined ? {} : { vertices: facts.coverage.vertices }), edges: facts.coverage.edges.filter((kind) => scope.edges.includes(kind)) } }) };
+        ...(facts.coverage === undefined ? {} : { coverage: { ...(scope.edgeOnly === true || facts.coverage.vertices === undefined ? {} : { vertices: facts.coverage.vertices }), edges: facts.coverage.edges.filter((kind) => scope.edges.includes(kind)) } }) };
     } }),
     // The host authorizes writer consistency records by graphReads, not catalogue content prerequisites.
     ...(graph.removedEnds === undefined ? {} : { removedEnds: (...args: Parameters<NonNullable<GraphAnswerer['removedEnds']>>) => graph.removedEnds!(...args) }),
@@ -58,6 +59,7 @@ export function pluginInvocationAccess(graph: GraphAnswerer, scope: {
     assertAllowed(): void { if (violation !== undefined) throw violation; },
     assertWrites(result: { readonly vertices?: Readonly<NonNullable<PluginFactsOperation['vertices']>>; readonly edges?: Readonly<NonNullable<PluginFactsOperation['edges']>>; readonly removals?: Readonly<NonNullable<PluginFactsOperation['removals']>>; readonly edgeRemovals?: Readonly<NonNullable<PluginFactsOperation['edgeRemovals']>> }): void {
       if (violation !== undefined) throw violation;
+      if (scope.edgeOnly === true && ((result.vertices?.length ?? 0) > 0 || (result.removals?.length ?? 0) > 0)) deny('an edge-only output cannot write or remove vertices');
       for (const vertex of result.vertices ?? []) {
         const support = scope.supportOutputs?.get(vertex.kind);
         if (vertex.kind !== scope.output && support === undefined) deny(`write of unselected output ${vertex.kind}; this invocation selects only ${scope.output}`);

@@ -29,7 +29,7 @@ import { createGitSnapshotSource, type RepositoryPin, type SnapshotSource } from
 import { createStageRegistry } from '../fill/stages/index.js';
 import { sameFolder } from './git.js';
 import { hashFillInput } from './fill-runtime.js';
-import { answerPluginGraphQuery, pluginGraphAnswerer,pluginTurnAuthority,FINALIZE_RETIREMENTS_UNIT,finalizeRetirementsScheduling } from '../fill/plugin-turns.js';
+import { answerPluginGraphQuery, pluginGraphAnswerer, createPluginGraphCache,pluginTurnAuthority,FINALIZE_RETIREMENTS_UNIT,finalizeRetirementsScheduling } from '../fill/plugin-turns.js';
 import type { OuterTransaction } from '../history-types.js';
 import { readRunObservedUsage } from '../adapters/agent-usage.js';
 import { RunBudgetPause } from '../fill/run-budget-pause.js';
@@ -192,6 +192,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
   };
   const pins = (): readonly RepositoryPin[] => pinned ?? readPins();
   const snapshots = createGitSnapshotSource(pins);
+  const pluginGraphCache = createPluginGraphCache();
   /** Reads the pins again, for the run about to plan (`snapshot`): see the module doc. */
   const repin = (): readonly RepositoryPin[] => readPins();
   // The product's own declaration files as the commit this run pins holds them: the fill reads the tree it stores, never
@@ -322,7 +323,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
       // manifests are read, and it reaches no producer of code, so its stale graph files never become an `imports`
       // input (ALX-2113). The old facts of a renamed or unlinked repository stay in its producer's scope, which is where
       // `git`/`imports` retire them.
-      const answerer = kindsRead.present ? pluginGraphAnswerer({ owner, manifest: kindsRead.manifest, contract, pinnedRepositories: codeRepositoryPins(pins()).map((pin) => pin.id) }) : undefined;
+      const answerer = kindsRead.present ? pluginGraphAnswerer({ owner, manifest: kindsRead.manifest, contract, pinnedRepositories: codeRepositoryPins(pins()).map((pin) => pin.id) }, pluginGraphCache) : undefined;
       return { query: async (text) => {
         if (answerer === undefined) throw new Error('src/product/fill-stages.ts:1: plugin graph reads require the product kind declarations');
         return await answerPluginGraphQuery(answerer, text);

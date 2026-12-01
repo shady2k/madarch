@@ -127,12 +127,12 @@
     },
     {
       "path": "test/draft-templates.test.ts",
-      "seconds": 69.1,
-      "reason": "red-defect",
-      "result": "red",
+      "seconds": 51.544,
+      "reason": "green-slow",
+      "result": "green",
       "owner": "madarch-x9a7",
-      "defect": "The third-template case expects no manifest findings but omits product and product-profile prerequisites; the exact-kinds case omits code.blob from its expectation, and the initial-status case times out.",
-      "replacement": "Declare the third template dependencies, compare the full installed kind closure including code.blob, and assert template products report not-filled while scratch products report no-manifest.",
+      "defect": "All five cases pass under confinement. The HTTP status case opens one server over the built-in starter products. The confined ALX-2285 single-file run measured 51.544 seconds.",
+      "replacement": "Keep the template, catalogue and release lock assertions. Profile server preparation while retaining the real HTTP status check for each template.",
       "exit": "Rewrite test/draft-templates.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
     },
     {
@@ -277,21 +277,21 @@
     },
     {
       "path": "test/git-file-history.test.ts",
-      "seconds": 123.0,
-      "reason": "red-defect",
-      "result": "red",
+      "seconds": 77.19,
+      "reason": "green-slow",
+      "result": "green",
       "owner": "madarch-x9a7",
-      "defect": "The history fixture setup fails at git init before any file-history assertion runs.",
-      "replacement": "Build a small local repository with explicit add, rename, deletion and merge commits, then assert historical file identities, authors and commit links without depending on the failed shared setup.",
-      "exit": "Rewrite test/git-file-history.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
+      "defect": "Thirteen cases pass under confinement. The file runs two ordinary history fills and two fills across different branch pins, verifying the unreadable history refusal and its preserved Git assertion. The single-file run measured 77.19 seconds.",
+      "replacement": "Keep both the ordinary history fills and the clean-to-incomplete pin regression. Profile the shared fixture and store setup.",
+      "exit": "Return this file to a blocking shard after an independent green complete-file measurement at or below 30 seconds confirms the timing bound."
     },
     {
       "path": "test/git-partition-bootstrap.test.ts",
-      "seconds": 55.278,
+      "seconds": 40.871,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-64o5.74",
-      "defect": "Real confined Git fills cover repository-only bootstrap, the K child and P owner group, regrouping and forced extraction, and the missing-bootstrap negative control. These phases cost real fill work (about 20–25 seconds per fill under the acceptance workload); the file exceeds 30 seconds without mocks.",
+      "defect": "Both cases pass under confinement. The real fills exercise repository-only bootstrap, the first K child, the P owner group, regrouping, forced extraction and the missing-bootstrap control. The single-file run measured 40.871 seconds.",
       "replacement": "Share the product/store/repository prefix between both variants, perform one fill per required phase while preserving bootstrap, first-child, owner, regrouping, forced-repeat and missing-bootstrap assertions, then repeat the independent single-file measurement.",
       "exit": "Run this file successfully in the blocking suite after an independent single-file measurement at or below 30 seconds, then remove this entry. Reversible coordinator decision for ALX-1149; do not change the threshold or weaken confinement."
     },
@@ -357,12 +357,12 @@
     },
     {
       "path": "test/imports-path.test.ts",
-      "seconds": 34.51,
+      "seconds": 152.152,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-64o5.176",
-      "defect": "The five cases pass and import authored facts through the imports plugin, asserting the pages and counts those imports publish; their case time is 0.8 s and the file's cost is the one confined fill its setup runs. After the speed-up stream the complete file is green on the runner in three samples of the F4 tree: 33.64 s, 43.69 s and 34.51 s (runs 46044618928, 46045922097 and 46046625374), median 34.51 s, which is the number this entry records. Its earlier runner measurement was 56.936 s (run 45758277151).",
-      "replacement": "The setup fill is the fixture the imports plugin reads and it is already trimmed, so the remaining cost is the pass itself; no smaller fixture recovers it. Stays a named required job in the slow-files matrix of .github/workflows/ci.yml until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it, so the matrix job is its required coverage.",
+      "defect": "Six cases pass under confinement. The fixture publishes a two-repository baseline and two subsequent fills to check same-path identity, cross-partition imports, GraphQL glossary places and final-use package retirement. The confined ALX-2285 single-file run measured 152.152 seconds.",
+      "replacement": "Keep the shared baseline and both subsequent fills. They observe the edge removal and the last-use package retirement at separate graph revisions. The existing required slow-files job runs this fixture.",
       "exit": "Remove this entry only after a green complete-file runner measurement of test/imports-path.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the explicit required invocation in .github/workflows/ci.yml stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
     {

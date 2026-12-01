@@ -21,8 +21,9 @@ test('prepared pin is a citation, selected owner retains full pin; parent keeps 
 });
 test('planning counts citation output consistently with extraction', async () => {
   const data = result();
-  data.vertices[0] = { ...data.vertices[0]!, values: { subject: 'K'.repeat(300000) } };
-  data.vertices[1] = { ...data.vertices[1]!, values: { subject: 'Q'.repeat(300000) } };
+  data.vertices[0] = { ...data.vertices[0]!, values: { subject: 'K'.repeat(90_000) } };
+  data.vertices[1] = { ...data.vertices[1]!, values: { subject: 'Q'.repeat(90_000) } };
+  data.vertices[2] = { ...data.vertices[2]!, values: { subject: 'P'.repeat(180_000) } };
   const output = partitioned(async () => data);
   expect((await output.planOutput(unit([]), context)).partitions).toEqual([{ keys: [{ hash: 'K' }] }, { keys: [{ hash: 'P' }, { hash: 'Q' }] }]);
 });

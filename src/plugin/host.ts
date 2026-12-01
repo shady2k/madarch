@@ -19,6 +19,7 @@ import { snapshotTools, type TrustedTool } from './tools.js';
 import { snapshotFilesystemInputs } from './filesystem-inputs.js';
 import { PluginAgentBridge, type PluginAgentOptions, type PluginAgentReport } from './agent.js';
 import { basename, join, resolve } from 'node:path';
+import { Compile } from 'typebox/compile';
 import { Value } from 'typebox/value';
 import { byCodePoint } from '../model/order.js';
 import { log } from '../obs/log.js';
@@ -37,6 +38,9 @@ import { UnitBoundStop } from '../fill/unit-bound.js';
 
 /** Where a refusal stands. */
 const WHERE = 'src/plugin/host.ts';
+
+// Fact batches carry hundreds of nested endpoint references and preconditions.
+const factsApplyRequest = Compile(PluginFactsApplyRequest);
 
 /** How long one blob read may take: a repository on the machine answers in milliseconds, and a hang must not hold a page. */
 const READ_DEADLINE_MS = 20_000;
@@ -87,13 +91,22 @@ const GRAPH_READ_OF: Readonly<Record<GraphMethod, PluginGraphRead>> = {
  */
 export interface GraphAnswerer {
   ownFacts?(query: PluginGraphOwnFactsRequest): Promise<PluginGraphOwnFactsResult>;
-  files(pattern: string, snapshot?: import('../graph/plugin-turns.js').PluginSnapshot): Promise<readonly import('./protocol.js').PluginEntityRef[]>;
+  files(pattern: string, snapshot?: import('../graph/plugin-turns.js').PluginSnapshot, paths?: readonly string[]): Promise<readonly import('./protocol.js').PluginEntityRef[]>;
   value(kind: string, key: import('./protocol.js').PluginKeyValues, field: string, keyEdges?: Readonly<Record<string, import('./protocol.js').PluginEntityRef>>, snapshot?: import('../graph/plugin-turns.js').PluginSnapshot): Promise<unknown>;
+  values?(reads: readonly PluginValueRead[]): Promise<readonly import('../graph/plugin-turns.js').GraphValueAnswer[]>;
   /** A page of the edges one of whose ends is removed (piece 2). Absent: refused. */
   removedEnds?(query: PluginGraphPageRequest): Promise<{ readonly edges: readonly PluginGraphRemovedEnd[]; readonly next?: string }>;
   /** A page of the active assertions of evidence-required fields that state none (piece 4). Absent: refused. */
   unevidenced?(query: PluginGraphPageRequest): Promise<{ readonly assertions: readonly PluginGraphUnevidencedAssertion[]; readonly next?: string }>;
 }
+
+export type PluginValueRead = {
+  readonly kind: Parameters<GraphAnswerer['value']>[0];
+  readonly key: Parameters<GraphAnswerer['value']>[1];
+  readonly field: Parameters<GraphAnswerer['value']>[2];
+  readonly keyEdges: Parameters<GraphAnswerer['value']>[3];
+  readonly snapshot: Parameters<GraphAnswerer['value']>[4];
+};
 
 /**
  * One request a plugin made of the host, as the debug journal keeps it: the method, the size of the answer, what came
@@ -456,12 +469,12 @@ ${text === '' ? '(empty)' : text}` };
 
   private async answerOperation(id: string | number, params: unknown): Promise<{ outcome: 'answered' | 'refused' | 'failed'; size: number; cause?: string }> {
     return await withSpan('plugin.operation.apply', {}, async (span) => {
-      if (!Value.Check(PluginFactsApplyRequest, params)) {
+      if (!factsApplyRequest.Check(params)) {
         this.write(failureText(id, RPC_INVALID_PARAMS, `${WHERE}:437: facts.apply requires unitId, nonempty key and operation`));
         span.setAttribute('madarch.operation.outcome', 'refused');
         return { outcome: 'refused', size: 0, cause: 'malformed-operation' };
       }
-      const request = params as PluginFactsApplyRequest;
+      const request = params;
       const final: PluginFactsApplyFinal | undefined = finalFactsApply(request);
       span.setAttribute('madarch.unit', request.unitId);
       span.setAttribute('madarch.operation.reconciliation', final === undefined ? 'immediate' : 'final');
@@ -733,10 +746,10 @@ ${text === '' ? '(empty)' : text}` };
       if (method === 'graph.files') {
         if (!Value.Check(PluginGraphFilesRequest, params)) {
           const first = [...Value.Errors(PluginGraphFilesRequest, params)][0];
-          this.write(failureText(id, RPC_INVALID_PARAMS, `${WHERE}:1: graph.files takes { pattern }, and was given ${first === undefined ? 'another shape' : first.message}`, { cause: 'graph-invalid' }));
+          this.write(failureText(id, RPC_INVALID_PARAMS, `${WHERE}:1: graph.files takes { pattern, paths? }, and was given ${first === undefined ? 'another shape' : first.message}`, { cause: 'graph-invalid' }));
           return { outcome: 'refused', size: 0, cause: 'graph-invalid' };
         }
-        const files = await this.options.graph.files(params.pattern);
+        const files = await this.options.graph.files(params.pattern, undefined, params.paths);
         this.write(successText(id, { files }));
         return { outcome: 'answered', size: files.length };
       }

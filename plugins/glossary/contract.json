@@ -54,53 +54,6 @@
                 "type": "string"
               }
             }
-          },
-          {
-            "name": "usages",
-            "type": "json",
-            "meaning": "Mentions outside the term's own definitions, with repository, path, lines and count.",
-            "example": [
-              {
-                "repository": "app",
-                "path": "README.md",
-                "lineStart": 3,
-                "lineEnd": 3,
-                "count": 2
-              }
-            ],
-            "required": true,
-            "schema": {
-              "$schema": "https://json-schema.org/draft/2020-12/schema",
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "repository": {
-                    "type": "string"
-                  },
-                  "path": {
-                    "type": "string"
-                  },
-                  "lineStart": {
-                    "type": "integer"
-                  },
-                  "lineEnd": {
-                    "type": "integer"
-                  },
-                  "count": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "repository",
-                  "path",
-                  "lineStart",
-                  "lineEnd",
-                  "count"
-                ],
-                "additionalProperties": false
-              }
-            }
           }
         ]
       },

@@ -54,7 +54,7 @@ import { Value } from 'typebox/value';
 import { PluginContractFile, type PluginContractDeclaration } from '../../plugin/protocol.js';
 import { majorOf, PLUGINS_LOCK_FILE, parsePluginLock } from '../../plugin/lock.js';
 import { workingTreeFiles, type ProductFileRead, type ProductFileSource } from '../../plugin/product-files.js';
-import { PluginManifest } from '../../plugin/closure.js';
+import { PluginManifest, pluginManifestLine } from '../../plugin/closure.js';
 import { FIELD_TYPES, fieldTypeOf, type FieldType, type KeyEdgeContract, type EdgeCardinality, type EdgeWords, type VertexContract, type EdgeContract } from '../../graph/contract.js';
 import { byCodePoint } from '../../model/order.js';
 import { validateDeclaredJsonSchema } from '../../graph/value-validation.js';
@@ -1293,6 +1293,15 @@ function readPluginContract(files: ProductFileRead, id: string, path: string, ma
     } else {
       agent = declaration.agent;
       for (const [index, output] of declaration.produces.entries()) {
+        for (const [at, pair] of (output.edgeOnly?.pairs ?? []).entries()) {
+          const declared = edges.some(edge => edge.kind === pair.kind
+            && (typeof edge.from === 'string' ? edge.from === pair.from : edge.from.includes(pair.from))
+            && (typeof edge.to === 'string' ? edge.to === pair.to : edge.to.includes(pair.to)));
+          if (!declared) {
+            const line = pluginManifestLine(files.text(agentFile)!, ['produces', index, 'edgeOnly', 'pairs', at]);
+            findings.push({ file: agentFile, line, message: `the plugin manifest ${agentFile}:${line}: edge-only pair ${pair.kind} (${pair.from} → ${pair.to}) is not declared by the output contract` });
+          }
+        }
         for (const name of output.support?.vertices ?? []) {
           const support = vertices.find((vertex) => vertex.kind === name);
           if (support === undefined || support.evidence?.immutable !== true) findings.push({ file: agentFile, line: 1, message: `the plugin manifest ${agentFile}: produces[${index}].support.vertices kind "${name}" must be an explicitly declared immutable output` });

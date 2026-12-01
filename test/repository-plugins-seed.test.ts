@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 import { STARTER_FILES } from '../src/knowledge/seed.js';
+import { planManifestFill } from '../src/plugin/fill-declarations.js';
+import { readKinds } from '../src/product/manifest/kinds.js';
 import { seedRepositoryPlugins } from './enabled-plugins-fixture.js';
 import { restrictRepositoryDeclarations } from './repository-contract-fixture.js';
 import { readFolderManifestText } from './catalog-folder-fixture.js';
@@ -34,3 +36,21 @@ test('repository-only fixture writes every disk/git closure byte and no unrelate
     rmSync(folder, { recursive: true, force: true });
   }
 }, 10_000);
+
+test('repository extraction closes with product interpretation and a product profile', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'madarch-repository-closure-'));
+  try {
+    seedRepositoryPlugins(folder);
+    const read = readKinds(folder);
+    if (!read.present) throw new Error(`${folder}:1: no manifest`);
+    const plan = planManifestFill(read.manifest, folder, ['code.repository', 'code.blob']);
+    expect(plan.errors).toEqual([]);
+    expect(plan.skipped).toEqual([]);
+    expect(plan.selectedKinds).toContain('code.repository');
+    expect(plan.selectedKinds).toContain('code.blob');
+    // R1 (the owner's decision of 2026-11-19, 0b5028570): the closure roots on the engine's protected `system.product`, and
+    // the catalogue kind `product` is the product's description, which no kind depends on any more.
+    expect(plan.selectedKinds).not.toContain('product');
+    expect(plan.selectedKinds).toContain('product-profile');
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+}, 30_000);

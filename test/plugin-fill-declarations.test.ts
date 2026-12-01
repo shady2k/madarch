@@ -529,3 +529,39 @@ test('a forward-filtered agent source read does not leave its support read unsco
   expect(plan.unitPredecessors('general', 'Repository')).toEqual([]);
   expect(plan.selectedKinds).toEqual(['Repository']);
 });
+
+test('edge-only outputs follow their companion and never produce file fields or gate a file reader', () => {
+  const catalogue = [
+    kind('code.file', ['path']),
+    kind('code.package', ['name'], ['code.file']),
+    kind('doc.term', ['name'], ['code.file']),
+    kind('Reader', ['title'], ['code.file']),
+  ];
+  const imports = plugin('imports', [output('code.package'), output('code.file', [], {
+    partition: 'key', reads: ['code.file'],
+    edgeOnly: { withKind: 'code.package', pairs: [{ kind: 'code.imports-package', from: 'code.file', to: 'code.package', partitionBy: 'from' }] },
+  })]);
+  const glossary = plugin('glossary', [output('doc.term'), output('code.file', [], {
+    partition: 'key', reads: ['code.file'],
+    edgeOnly: { withKind: 'doc.term', pairs: [{ kind: 'doc.term-usage', from: 'doc.term', to: 'code.file', partitionBy: 'to' }] },
+  })]);
+  const declarations = [plugin('disk', [output('code.file')]), imports, glossary, plugin('reader', [output('Reader')])];
+  const plan = planFillDeclarations({ kinds: catalogue, plugins: declarations, selectedKinds: ['code.package', 'Reader'] });
+  expect(plan.outputs.get('imports')?.get('code.file')).toEqual([]);
+  expect(plan.outputs.has('glossary')).toBe(false);
+  expect(plan.lastProducer('code.file', 'path')).toBe('disk');
+  expect(plan.unitPredecessors('reader', 'Reader')).toEqual([{ kind: 'code.file', plugin: 'disk' }]);
+  expect(plan.unitPredecessors('imports', 'code.file')).toEqual([
+    { kind: 'code.file', plugin: 'disk' }, { kind: 'code.package', plugin: 'imports' },
+  ]);
+
+  const manifest = { ...manifestOf(catalogue, declarations), edges: new Map([
+    ['code.imports-package', {}], ['doc.term-usage', {}],
+  ]) as unknown as KindsManifest['edges'] };
+  for (const selected of ['doc.term', 'code.package', 'code.file']) {
+    const run = planManifestFill(manifest, '/product', [selected], false, [selected], true);
+    expect(run.errors).toEqual([]);
+    expect(run.outputs.get('glossary')?.has('code.file') ?? false).toBe(selected === 'doc.term');
+    expect(run.outputs.get('imports')?.has('code.file') ?? false).toBe(selected === 'code.package');
+  }
+});

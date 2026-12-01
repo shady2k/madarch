@@ -1,0 +1,15 @@
+order: 2
+id: extracted-glossary
+title:
+  en: Extracted glossary
+  ru: Извлекаемый глоссарий
+description:
+  en: The starter catalogue with glossary terms and usage places extracted from linked repositories.
+  ru: Стартовый каталог с терминами и местами их употребления из подключённых репозиториев.
+kinds: all
+catalogue:
+  kinds:
+    doc.term: doc.term.yaml
+  omit-edges: [term.in-domain]
+  edges: [doc.term-usage.yaml]
+  values-from: everything

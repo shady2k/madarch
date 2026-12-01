@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { quarantinedTests } from '../plugins/test-quarantine/parser.js';
 import { extract } from '../plugins/test-quarantine/main.js';
-import type { ExtractContext } from '../src/plugin-sdk.js';
+import { reconcileFacts, reconciliationBatches, type ContractDeclaration, type ExtractContext } from '../src/plugin-sdk.js';
+import contract from '../plugins/test-quarantine/contract.json';
 import { closureOf } from '../src/plugin/closure.js';
 import { PluginHost } from '../src/plugin/host.js';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -40,6 +41,7 @@ function context(content: string): ExtractContext {
       async unevidenced() { throw new Error('unexpected consistency read'); },
       async files(pattern) { expect(['**/*.test.*', '**/quarantine-results.json']).toContain(pattern); return pattern === '**/*.test.*' ? [file] : []; },
       async value<T>(kind: string, key: Readonly<Record<string, string | number | boolean>>, field: string, keyEdges?: Readonly<Record<string, import('../src/plugin-sdk.js').EntityRef>>): Promise<T> {
+        if (kind !== file.kind) return key[field] as T;
         expect(kind).toBe(file.kind); expect(key).toEqual(file.key); expect(keyEdges).toEqual(file.keyEdges); expect(field).toBe('blob');
         return 'blob-of-the-file' as T;
       },
@@ -76,11 +78,9 @@ describe('test quarantine extraction', () => {
       evidence: { target: blob, digest: blob.key.digest, ...file.key, lineStart: 3, lineEnd: 3 },
     });
     expect(cases?.[0]?.values).not.toHaveProperty('latest_result');
-    expect(result.edges?.filter(edge => edge.kind !== 'code.blob-about').map(edge => edge.kind)).toEqual(['code.test-quarantine-test', 'code.test-quarantine-since', 'code.test-quarantine-task', 'code.test-quarantine-test', 'code.test-quarantine-since', 'code.test-quarantine-task']);
+    expect(result.edges?.filter(edge => edge.kind !== 'code.blob-about').map(edge => edge.kind)).toEqual(['code.test-quarantine-since', 'code.test-quarantine-test', 'code.test-quarantine-task', 'code.test-quarantine-since', 'code.test-quarantine-test', 'code.test-quarantine-task']);
     const replacement = await extract(unit, context(`test('repaired', () => {});`));
-    const repaired = `test('repaired', () => {});`;
-    const repairedBlob = { kind: 'code.blob', key: { digest: createHash('sha256').update(repaired).digest('hex') } };
-    expect(replacement).toEqual({ vertices: [{ ...repairedBlob, values: { content: repaired } }], edges: [{ kind: 'code.blob-about', from: repairedBlob, to: file }], end: { state: 'complete' } });
+    expect(replacement).toEqual({ vertices: [], edges: [], end: { state: 'complete' } });
   });
   test('reads matching CI reports from host file content and excludes stale marker results', async () => {
     const ctx = context(source);
@@ -91,7 +91,9 @@ describe('test quarantine extraction', () => {
       ['blob-source', source],
       ['blob-report', JSON.stringify({ cases: [result, { ...result, since: 'b'.repeat(40), result: 'FAIL', finishedAt: '2026-11-11T21:00:00Z' }] })],
     ]);
-    ctx.graph.value = async <T>(_kind: string, key: Readonly<Record<string, string | number>>): Promise<T> => (key['path'] === report.key.path ? 'blob-report' : 'blob-source') as T;
+    ctx.graph.value = async <T>(kind: string, key: Readonly<Record<string, string | number>>, field: string): Promise<T> => (
+      kind !== file.kind ? key[field] : key['path'] === report.key.path ? 'blob-report' : 'blob-source'
+    ) as T;
     ctx.read = async (request) => ({ text: texts.get(request.blob) ?? '', lines: 1, bytes: 1, binary: false });
     const extracted = await extract(unit, ctx);
     const cases = extracted.vertices!.filter(vertex => vertex.kind === 'code.test-quarantine');
@@ -99,10 +101,48 @@ describe('test quarantine extraction', () => {
     expect(extracted.edges?.filter(edge => edge.kind === 'code.test-quarantine-latest-result')).toEqual([{
       kind: 'code.test-quarantine-latest-result',
       from: { kind: first.kind, key: first.key, keyEdges: first.keyEdges },
-      to: { kind: 'test-result', key: { id: result.id } },
+      to: { kind: 'test-result', key: { at: result.finishedAt }, keyEdges: {
+        'test-result-test': { kind: 'code.test-case', key: { name: 'outer suite first' }, keyEdges: { 'code.test-case-file': file } },
+      } },
     }]);
     expect(cases[1]?.values).not.toHaveProperty('latest_result');
   });
+  test('requires the introducing commit while allowing the test and task to arrive separately', async () => {
+    const ctx = context(source);
+    const original = ctx.graph.value;
+    ctx.graph.value = async <T>(...args: Parameters<typeof original>): Promise<T> =>
+      args[0] === file.kind || args[0] === 'code.commit' ? await original<T>(...args) : null as T;
+    const result = await extract(unit, ctx);
+    expect(result.end.state).toBe('complete');
+    expect(result.edges?.filter(edge => edge.kind === 'code.test-quarantine-since')).toHaveLength(2);
+    expect(result.edges?.filter(edge => ['code.test-quarantine-task', 'code.test-quarantine-test'].includes(edge.kind))).toEqual([]);
+    expect(result.vertices?.filter(vertex => vertex.kind === unit.kind)).toHaveLength(2);
+    ctx.graph.value = async <T>(...args: Parameters<typeof original>): Promise<T> =>
+      args[0] === 'code.commit' ? null as T : await original<T>(...args);
+    const missing = await extract(unit, ctx);
+    expect(missing.vertices).toEqual([]);
+    expect(missing.edges).toEqual([]);
+    expect(missing.end).toEqual({ state: 'partial', cause: [
+      `repo/${file.key.path}:3: introducing commit ${since} is absent from the graph`,
+      `repo/${file.key.path}:5: introducing commit ${since} is absent from the graph`,
+    ].join('\n') });
+  });
+
+  test('a new quarantine shares a write operation with its required commit edge across batch boundaries', async () => {
+    const extracted = await extract(unit, context(source));
+    const filler = Array.from({ length: 498 }, (_, index) => ({
+      kind: 'code.blob', key: { digest: index.toString(16).padStart(64, '0') }, values: { content: '' },
+    }));
+    const writes = reconcileFacts({ ...extracted, vertices: [...filler, ...extracted.vertices!] }, { vertices: [], edges: [] }, {});
+    const batches = [...reconciliationBatches(writes, contract.outputs as ContractDeclaration, unit)];
+    expect(batches).toHaveLength(2);
+    for (const batch of batches) {
+      for (const fact of batch.vertices?.filter(vertex => vertex.kind === unit.kind) ?? []) {
+        expect(batch.edges?.filter(edge => edge.kind === 'code.test-quarantine-since' && edge.from.key['name'] === fact.key['name'])).toHaveLength(1);
+      }
+    }
+  });
+
   test('reports malformed source as partial rather than claiming a complete empty inventory', async () => {
     const result = await extract(unit, context('test('));
     expect(result.end.state).toBe('partial');
@@ -120,7 +160,7 @@ describe('test quarantine extraction', () => {
       // The one blob read, as a fill's host answers it (decision 0038): the graph names the blob, and the reader the
       // caller gave answers its text.
       readBlob: async (ask) => ({ text: ask.blob === 'blob-of-the-file' ? content : '', lines: 1, bytes: content.length, binary: ask.blob !== 'blob-of-the-file' }),
-      graph: { async ownFacts() { return { vertices: [], edges: [] }; }, async files(pattern) { return pattern === '**/*.test.*' ? [file] : []; }, async value() { return 'blob-of-the-file'; } },
+      graph: { async ownFacts() { return { vertices: [], edges: [] }; }, async files(pattern) { return pattern === '**/*.test.*' ? [file] : []; }, async value(kind, key, field) { return kind === file.kind ? 'blob-of-the-file' : key[field]; } },
     });
     try {
       const session = await host.open();
@@ -137,9 +177,7 @@ describe('test quarantine extraction', () => {
         const second = await session.runUnit({ ...unit, unitId: 'after-repair' });
         expect(second.state).toBe('extracted');
         if (second.state !== 'extracted') throw new Error(JSON.stringify(second));
-        expect(operations).toHaveLength(2);
-        expect(operations[1]!.vertices?.filter(vertex => vertex.kind === 'code.test-quarantine')).toHaveLength(0);
-        expect(operations[1]!.vertices).toEqual([{ kind: 'code.blob', key: { digest: createHash('sha256').update(content).digest('hex') }, values: { content } }]);
+        expect(operations).toHaveLength(1);
         expect(second.result).not.toHaveProperty('vertices');
       } finally { await session.close(); }
     } finally {

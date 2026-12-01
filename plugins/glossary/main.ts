@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import contract from './contract.json';
 /**
  * The glossary plugin (decision 0035, items 3 and 8): it reads a glossary
  * document and answers the terms it states, in either of the two shapes a
@@ -13,8 +12,8 @@ import contract from './contract.json';
  * no positions. Nothing is guessed: a block that does not open with a bold term
  * is no term, and a term whose definition is empty is answered as it stands.
  */
-import { definePlugin, type ExtractContext, type Unit, type UnitResult, type EdgeResult, type VertexResult } from 'madarch-plugin-sdk';
-import { usagesOf } from './usages.js';
+import { fileInOutputScope, graphFileBlobs, planFileOutput, type ExtractContext, type Unit, type UnitResult, type EdgeResult, type Evidence, type GraphVertex, type VertexResult } from 'madarch-plugin-sdk';
+import { lineStartsOf, usageMatcher } from './usages.js';
 
 /** The kind the plugin fills. */
 const TERM_KIND = 'doc.term';
@@ -189,6 +188,12 @@ function termsOf(text: string): Term[] {
 /** The unit's inputs: the pattern the host names for the kind's documents. */
 interface GlossaryInputs {
   readonly pattern?: unknown;
+  readonly keys?: readonly { path: string }[];
+  readonly paths?: readonly string[];
+  readonly edgeOutputs?: readonly { kind: string }[];
+  readonly companionSelection?: string;
+  readonly vertexSelection?: string;
+  readonly incompleteFiles?: boolean;
 }
 
 /** The pattern the plugin reads when the host names none: a glossary document in any folder. */
@@ -197,69 +202,130 @@ const DEFAULT_PATTERN = '**/glossary*.md';
 /** The maximum number of file-content reads in flight. */
 const CONTENT_READ_CONCURRENCY = 8;
 
-/**
- * The unit's answer: every term of every document the pattern names. The documents are the graph's file vertices, and
- * their text is asked of the host by the blob id the graph holds — the plugin opens no folder and holds no environment.
- */
-async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult> {
-  const inputs = (unit.inputs ?? {}) as GlossaryInputs;
-  const pattern = typeof inputs.pattern === 'string' ? inputs.pattern : DEFAULT_PATTERN;
-  const definitions = await context.graph.files(pattern);
-  const files = await context.graph.files('**/*');
-  const contents: (string | null | undefined)[] = new Array(files.length);
-  let nextFile = 0;
-  await Promise.all(Array.from({ length: Math.min(CONTENT_READ_CONCURRENCY, files.length) }, async () => {
-    while (nextFile < files.length) {
-      const index = nextFile++;
-      const file = files[index]!;
-      // The text is the blob the graph names, read through the host (decision 0037): the plugin holds no environment, and
-      // the host routes the read to the core plugin that owns git (decision 0038).
-      const blob = await context.graph.value<string | null>(file.kind, file.key, 'blob', file.keyEdges);
-      if (typeof blob !== 'string' || blob === '') { contents[index] = undefined; continue; }
-      try {
-        const read = await context.read({ repository: String(file.keyEdges?.['code.file-repository']?.key['name'] ?? ''), blob });
-        contents[index] = read.binary ? undefined : read.text;
-      } catch {
-        // A read the host cannot answer leaves this document out: the others' terms stand.
-        contents[index] = undefined;
-      }
-    }
-  }));
-  const sources: { repository: string; path: string; text: string }[] = [];
-  for (const [index, file] of files.entries()) {
-    const text = contents[index];
-    if (typeof text === 'string') sources.push({ repository: String(file.keyEdges?.['code.file-repository']?.key['name'] ?? ''), path: String(file.key['path'] ?? ''), text });
-  }
-  const definitionKeys = new Set(definitions.map((file) => JSON.stringify([String(file.keyEdges?.['code.file-repository']?.key['name'] ?? ''), String(file.key['path'] ?? '')])));
-  const declared = sources.flatMap((source) => definitionKeys.has(JSON.stringify([source.repository, source.path]))
-    ? termsOf(source.text).map((term) => ({ ...source, term })) : []);
-  const vertices: VertexResult[] = [];
-  const edges: EdgeResult[] = [];
-  for (const { repository, path, term } of declared) {
-    const usages = usagesOf(term, sources.map((source) => ({ ...source, definitions: declared.filter((one) => one.repository === source.repository && one.path === source.path && one.term.name === term.name).map((one) => one.term) })));
-    for (const usage of usages) edges.push({ kind: 'doc.term-usage', from: { kind: TERM_KIND, key: { name: term.name } }, to: { kind: 'code.file', key: { path: usage.path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: usage.repository } } } }, discriminator: String(usage.lineStart), values: { line_start: usage.lineStart, line_end: usage.lineEnd, count: usage.count }, evidence: { target: { kind: 'code.repository', key: { name: repository } }, path, lineStart: term.lineStart, lineEnd: term.lineEnd } });
-    vertices.push({
-      kind: TERM_KIND,
-      key: { name: term.name },
-      values: { definition: term.definition, synonyms: term.synonyms, code: term.code, usages },
-      evidence: { target: { kind: 'code.repository', key: { name: repository } }, path, lineStart: term.lineStart, lineEnd: term.lineEnd },
-    });
-  }
-  const blobs = sources.map(source => ({ kind: 'code.blob', key: { digest: createHash('sha256').update(source.text).digest('hex') }, values: { content: source.text } }));
-  for (const fact of [...vertices, ...edges]) if (fact.evidence !== undefined) {
-    const source = sources.find(source => source.repository === fact.evidence!.target.key['name'] && source.path === fact.evidence!.path);
-    if (source === undefined) throw new Error('glossary evidence source content is missing');
-    const digest = createHash('sha256').update(source.text).digest('hex');
-    Object.assign(fact, { evidence: { ...fact.evidence, target: { kind: 'code.blob', key: { digest } }, digest } });
-  }
-  return { vertices: [...new Map(blobs.map(blob => [blob.key['digest'], blob])).values(), ...vertices], edges: [...sources.map((source, index) => ({ kind: 'code.blob-about', from: { kind: 'code.blob', key: blobs[index]!.key }, to: { kind: 'code.file', key: { path: source.path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: source.repository } } } } })), ...edges], end: { state: 'complete' } };
+type GlossarySource = { readonly repository: string; readonly path: string; readonly text: string };
+
+function locationOf(file: GraphVertex): Omit<GlossarySource, 'text'> {
+  return { repository: String(file.keyEdges?.['code.file-repository']?.key['name'] ?? ''), path: String(file.key['path'] ?? '') };
 }
 
-await definePlugin({
-  name: 'glossary',
-  version: '1.0.0',
-  // The graph's file vertices and their content, and no repository: the files producer alone reads the source.
-  graph: true,
-  contract: contract.outputs as never,
-  extract,
-});
+function sourceKey({ repository, path }: Omit<GlossarySource, 'text'>): string {
+  return JSON.stringify([repository, path]);
+}
+
+async function scanFiles(
+  files: readonly GraphVertex[], context: ExtractContext, note: string,
+  problems: NonNullable<UnitResult['problems']>[number][],
+  scan: (file: GraphVertex, source: GlossarySource) => Promise<void>,
+): Promise<void> {
+  const blobs = await graphFileBlobs(context.graph, files);
+  let done = 0;
+  for (let offset = 0; offset < files.length; offset += CONTENT_READ_CONCURRENCY) {
+    const batch = files.slice(offset, offset + CONTENT_READ_CONCURRENCY);
+    const reads = await Promise.all(batch.map(async (file, index) => {
+      context.signal.throwIfAborted();
+      const blob = blobs[offset + index];
+      const location = locationOf(file);
+      if (typeof blob !== 'string' || blob === '') {
+        problems.push({ ...location, line: 1, message: 'the graph states no source blob' });
+        return;
+      }
+      try {
+        const read = await context.read({ repository: location.repository, blob });
+        if (!read.binary) return { ...location, text: read.text };
+      } catch (error) {
+        context.signal.throwIfAborted();
+        problems.push({ ...location, line: 1, message: error instanceof Error ? error.message : String(error) });
+      }
+    }));
+    for (const [index, source] of reads.entries()) {
+      if (source !== undefined) await scan(batch[index]!, source);
+    }
+    done += batch.length;
+    if (done % 64 === 0 || done === files.length) context.progress(done, files.length, note);
+    await new Promise<void>(resolve => setImmediate(resolve));
+  }
+}
+
+const USAGE_KIND = 'doc.term-usage';
+const USAGE_PARTITION_BYTES = 48 * 1024;
+
+export async function planOutput(unit: Unit, context: ExtractContext, cursor?: string) {
+  const { paths } = (unit.inputs ?? {}) as GlossaryInputs;
+  const files = (await context.graph.files('**/*')).filter(file => fileInOutputScope(locationOf(file).path, paths));
+  return await planFileOutput(files, context.graph, USAGE_PARTITION_BYTES, cursor);
+}
+
+export async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult> {
+  const inputs = (unit.inputs ?? {}) as GlossaryInputs;
+  const usageOutput = unit.kind === 'code.file';
+  if (usageOutput && inputs.edgeOutputs !== undefined && !inputs.edgeOutputs.some(edge => edge.kind === USAGE_KIND)) {
+    return { end: { state: 'complete' } };
+  }
+  const pattern = typeof inputs.pattern === 'string' ? inputs.pattern : DEFAULT_PATTERN;
+  const files = await context.graph.files(pattern);
+  const problems: NonNullable<UnitResult['problems']>[number][] = [];
+  const definitions = new Map<string, { file: GraphVertex; source: GlossarySource; terms: Term[] }>();
+  await scanFiles(files, context, 'reading glossary definitions', problems, async (file, source) => {
+    definitions.set(sourceKey(source), { file, source, terms: termsOf(source.text) });
+  });
+
+  const vertices: VertexResult[] = [];
+  const edges: EdgeResult[] = [];
+  const blobs = new Map<string, VertexResult>();
+  const selectedTerm = inputs.companionSelection ?? inputs.vertexSelection;
+  const declared: { key: string; term: Term; ref: EdgeResult['from']; evidence: Evidence; match: ReturnType<typeof usageMatcher> }[] = [];
+  for (const [key, { file, source, terms }] of definitions) {
+    const selected = terms.filter(term => selectedTerm === undefined || selectedTerm === `${TERM_KIND}:${term.name}`);
+    if (selected.length === 0 || (!usageOutput && !fileInOutputScope(source.path, inputs.paths))) continue;
+    const digest = createHash('sha256').update(source.text).digest('hex');
+    const blob = { kind: 'code.blob', key: { digest } };
+    if (!usageOutput) {
+      blobs.set(digest, { ...blob, values: { content: source.text } });
+      edges.push({ kind: 'code.blob-about', from: blob, to: file });
+    }
+    for (const term of selected) {
+      const ref = { kind: TERM_KIND, key: { name: term.name } };
+      const evidence = { target: blob, digest, path: source.path, lineStart: term.lineStart, lineEnd: term.lineEnd };
+      if (usageOutput) declared.push({ key, term, ref, evidence, match: usageMatcher(term) });
+      else vertices.push({ ...ref, values: { definition: term.definition, synonyms: term.synonyms, code: term.code }, evidence });
+    }
+  }
+
+  if (declared.length > 0) {
+    const paths = inputs.keys === undefined ? undefined : new Set(inputs.keys.map(key => key.path));
+    const inPartition = (file: GraphVertex): boolean => {
+      const { path } = locationOf(file);
+      return (paths === undefined || paths.has(path)) && fileInOutputScope(path, inputs.paths);
+    };
+    const ranges = new Map<string, Map<string, Term[]>>();
+    for (const { key, term } of declared) {
+      const byFile = ranges.get(term.name) ?? new Map<string, Term[]>();
+      byFile.set(key, [...(byFile.get(key) ?? []), term]);
+      ranges.set(term.name, byFile);
+    }
+    let yieldAt = performance.now() + 100;
+    const scan = async (file: GraphVertex, source: GlossarySource): Promise<void> => {
+      const key = sourceKey(source);
+      const lineStarts = lineStartsOf(source.text);
+      for (const { term, ref, evidence, match } of declared) {
+        const definitions = ranges.get(term.name)?.get(key) ?? [];
+        for (const usage of match({ ...source, lineStarts, definitions })) {
+          edges.push({ kind: USAGE_KIND, from: ref, to: file, discriminator: String(usage.lineStart),
+            values: { line_start: usage.lineStart, line_end: usage.lineEnd, count: usage.count }, evidence });
+        }
+        if (performance.now() >= yieldAt) {
+          context.signal.throwIfAborted();
+          await new Promise<void>(resolve => setImmediate(resolve));
+          yieldAt = performance.now() + 100;
+        }
+      }
+    };
+    const definitionFiles = new Set(files.map(file => sourceKey(locationOf(file))));
+    for (const { file, source } of definitions.values()) if (inPartition(file)) await scan(file, source);
+    const sources = (await context.graph.files('**/*', paths === undefined ? undefined : [...paths])).filter(file => inPartition(file) && !definitionFiles.has(sourceKey(locationOf(file))));
+    await scanFiles(sources, context, 'finding glossary usages', problems, scan);
+  }
+  const partial = problems.length > 0 || inputs.incompleteFiles || inputs.paths !== undefined || selectedTerm !== undefined;
+  return { vertices: [...blobs.values(), ...vertices], edges, problems,
+    end: partial ? { state: 'partial', cause: 'the read covers only part of the glossary' } : { state: 'complete' } };
+}

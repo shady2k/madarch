@@ -5,6 +5,10 @@ import { ClosureRefusal, pluginManifestLine, type PluginManifest } from './closu
 import { PROTECTED_KIND_NAMES, type KindsManifest } from '../product/manifest/kinds.js';
 
 export type FillRead = NonNullable<PluginManifest['produces'][number]['reads']>[number];
+function isEarlierRead(read: FillRead): read is Extract<FillRead, { version: 'earlier' }> {
+  return typeof read !== 'string' && 'version' in read;
+}
+
 export interface FillKindDeclaration {
   readonly name: string;
   readonly fields: readonly string[];
@@ -82,7 +86,7 @@ function forwardReads<T extends FillRead>(kinds: ReadonlyMap<string, { readonly 
     const name = typeof read === 'string' ? read : read.kind;
     const sources = plugins.flatMap((plugin) => plugin.manifest.produces
       .filter((output) => output.support?.vertices.includes(name) && readNames.has(output.kind)
-        && (typeof read === 'string' || read.producer === plugin.manifest.name))
+        && (typeof read === 'string' || !isEarlierRead(read) || read.producer === plugin.manifest.name))
       .map((output) => output.kind));
     // Support attached to a forward source cannot survive as an unscoped read of every other source's support.
     return sources.length === 0 || sources.some((source) => retainedNames.has(source));
@@ -100,6 +104,7 @@ export function effectiveReadsOf(input: FillDeclarationInput, kind: string, aske
   const expanded: { declaration: FillPluginDeclaration['manifest']['produces'][number]; fields: readonly string[]; agent: boolean }[] = [];
   for (const plugin of input.plugins) {
     for (const declaration of plugin.manifest.produces) {
+      if (declaration.edgeOnly !== undefined) continue;
       if (declaration.kind !== '*' && declaration.kind !== kind) continue;
       expanded.push({ declaration, fields: declaration.fields === '*' ? fieldsOf(kind) : declaration.fields, agent: plugin.manifest.agent !== undefined });
     }
@@ -114,7 +119,8 @@ export function effectiveReadsOf(input: FillDeclarationInput, kind: string, aske
   // An agent's fallback for a kind the fill was not asked for is not planned, so its reads are no input of this fill.
   const planned = (entry: { readonly declaration: FillPluginDeclaration['manifest']['produces'][number] }): boolean =>
     entry.declaration.coverage !== 'gaps' || asked === undefined || asked.has(kind);
-  return effective.filter(planned).flatMap((entry) => forwardReads(kinds, kind, entry.declaration.reads ?? [], entry.agent, input.plugins));
+  return effective.filter(planned).flatMap((entry) => forwardReads(kinds, kind, entry.declaration.reads ?? [], entry.agent, input.plugins))
+    .filter((read) => typeof read === 'string' || !('optional' in read));
 }
 
 export function planFillDeclarations(input: FillDeclarationInput) {
@@ -152,6 +158,16 @@ export function planFillDeclarations(input: FillDeclarationInput) {
   for (const plugin of input.plugins) {
     if (plugin.manifest.produces.length === 0) refuse(plugin, ['produces'], `plugin ${plugin.manifest.name} declares no output; declare produces, including Problem records for checks`);
     for (const [index, declaration] of plugin.manifest.produces.entries()) {
+      const edgeOnly = declaration.edgeOnly;
+      if (edgeOnly !== undefined && (declaration.partition !== 'key'
+        || declaration.fields.length !== 0 || declaration.refines !== undefined
+        || declaration.coverage !== undefined || declaration.support !== undefined || plugin.manifest.agent !== undefined
+        || plugin.manifest.produces.some((output, other) => other !== index && (output.kind === declaration.kind || output.kind === '*'))
+        || !plugin.manifest.produces.some(output => output.kind === edgeOnly.withKind && output.edgeOnly === undefined)
+        || edgeOnly.pairs.some(pair => pair[pair.partitionBy] !== declaration.kind)
+        || new Set(edgeOnly.pairs.map(pair => JSON.stringify([pair.kind, pair.from, pair.to]))).size !== edgeOnly.pairs.length)) {
+        refuse(plugin, ['produces', index], 'an edge-only output must partition declared pairs by code.file, name its companion vertex output and grant no vertex fields');
+      }
       const names = declaration.kind === '*' ? [...kinds.values()].filter((kind) => !kind.catalogueOnly && !kind.engineProtected && !supportKinds.has(kind.name)).map((kind) => kind.name) : [declaration.kind];
       for (const name of names) {
         const kind = kinds.get(name);
@@ -162,14 +178,14 @@ export function planFillDeclarations(input: FillDeclarationInput) {
         for (const field of declared) if (!kind!.fields.includes(field)) refuse(plugin, ['produces', index, 'fields'], `plugin ${plugin.manifest.name} names undeclared field ${name}.${field}`);
         // A deterministic claim states the kind's natural key with the vertex it makes, so the key is that producer's
         // field too; an agent's scoped output states only the fields it was asked for.
-        const fields = declaration.coverage === 'gaps' || plugin.manifest.agent !== undefined ? declared : [...new Set([...declared, ...(kind!.key ?? [])])];
+        const fields = edgeOnly !== undefined || declaration.coverage === 'gaps' || plugin.manifest.agent !== undefined ? declared : [...new Set([...declared, ...(kind!.key ?? [])])];
         expanded.push({ plugin, index, kind: name, fields, reads: forwardReads(kinds, name, declaration.reads ?? [], plugin.manifest.agent !== undefined, input.plugins), declaration });
       }
     }
   }
   // Coverage is declaration-based; runtime omissions never activate another producer. An entry's fields already carry
   // the kind's natural key when the entry is a claim, so a key is never a gap while a producer of the kind runs.
-  const claims = expanded.filter((entry) => entry.declaration.coverage !== 'gaps');
+  const claims = expanded.filter((entry) => entry.declaration.coverage !== 'gaps' && entry.declaration.edgeOnly === undefined);
   const entries = expanded.flatMap((entry) => {
     if (entry.declaration.coverage !== 'gaps') return [entry];
     const sameKind = claims.filter((claim) => claim.kind === entry.kind);
@@ -178,6 +194,9 @@ export function planFillDeclarations(input: FillDeclarationInput) {
     return fields.length > 0 || (entry.fields.length === 0 && sameKind.length === 0) ? [{ ...entry, fields }] : [];
   });
   const allOutputs = new Map<string, Map<string, readonly string[]>>();
+  const vertexOutputs = new Map<string, Map<string, readonly string[]>>();
+  const edgeUnits = new Map<string, string>();
+  const optionalEdges = new Map<string, Set<string>>();
   const readVersions = new Map<string, Map<string, readonly FillRead[]>>();
   const fieldRefinements = new Map<string, Map<string, Set<string>>>();
   const refinements = new Map<string, Set<string>>();
@@ -193,6 +212,7 @@ export function planFillDeclarations(input: FillDeclarationInput) {
   };
   for (const plugin of input.plugins) {
     allOutputs.set(plugin.manifest.name, new Map());
+    vertexOutputs.set(plugin.manifest.name, new Map());
     readVersions.set(plugin.manifest.name, new Map());
     refinements.set(plugin.manifest.name, new Set());
     concurrency.set(plugin.manifest.name, plugin.manifest.concurrency ?? 1);
@@ -201,7 +221,14 @@ export function planFillDeclarations(input: FillDeclarationInput) {
     const name = entry.plugin.manifest.name;
     const outputs = allOutputs.get(name)!;
     outputs.set(entry.kind, [...new Set([...(outputs.get(entry.kind) ?? []), ...entry.fields])]);
-    addUnit(name, entry.kind);
+    const id = addUnit(name, entry.kind);
+    const companion = entry.declaration.edgeOnly?.withKind;
+    if (companion === undefined) {
+      vertexOutputs.get(name)!.set(entry.kind, outputs.get(entry.kind)!);
+    } else {
+      edgeUnits.set(id, companion);
+      unitEdges.get(id)!.add(unitId(name, companion));
+    }
     const reads = readVersions.get(name)!;
     reads.set(entry.kind, [...new Set([...(reads.get(entry.kind) ?? []), ...entry.reads])]);
   }
@@ -234,7 +261,7 @@ export function planFillDeclarations(input: FillDeclarationInput) {
       for (const other of targets) {
         if (!plugins.has(other)) refuse(entry.plugin, ['produces', entry.index, 'refines', i], `plugin ${name} refines unknown or disabled plugin ${other}`);
         if (other === name) refuse(entry.plugin, ['produces', entry.index, 'refines', i], `fill declarations form a cycle: ${name} refines itself`);
-        const otherFields = allOutputs.get(other)!.get(entry.kind);
+        const otherFields = vertexOutputs.get(other)!.get(entry.kind);
         if (otherFields === undefined) continue;
         const overlap = entry.fields.length === 0 && otherFields.length === 0 ? ['*'] : entry.fields.filter((field) => otherFields.includes(field));
         if (overlap.length === 0) continue;
@@ -251,7 +278,7 @@ export function planFillDeclarations(input: FillDeclarationInput) {
     }
   }
   // Every claimed field needs its own ordering relation; unrelated overlap cannot order it.
-  for (const [a, left] of allOutputs) for (const [b, right] of allOutputs) {
+  for (const [a, left] of vertexOutputs) for (const [b, right] of vertexOutputs) {
     if (byCodePoint(a, b) >= 0) continue;
     for (const [kind, fields] of left) {
       const otherFields = right.get(kind);
@@ -267,29 +294,35 @@ export function planFillDeclarations(input: FillDeclarationInput) {
     for (const [i, read] of entry.reads.entries()) {
       const kind = typeof read === 'string' ? read : read.kind;
       const path = ['produces', entry.index, 'reads', i];
-      if (!kinds.has(kind)) refuse(entry.plugin, path, `${kind} is not a declared kind in produces, reads or derives-from`);
+      if (!kinds.has(kind) && (typeof read === 'string' || !('optional' in read))) refuse(entry.plugin, path, `${kind} is not a declared kind in produces, reads or derives-from`);
       // A plugin's own reads are its inputs, whatever the catalogue says a kind rests on: an output kind need not declare a
       // derives-from for each source its producer reads, and the unit's turn is ordered after the producers of those reads.
-      if (typeof read !== 'string' && !allOutputs.get(read.producer)?.has(kind) && supportOwners(kind, entry, read.producer).length === 0) refuse(entry.plugin, path, `earlier read of ${kind} names producer ${read.producer} without an enabled output of that kind`);
+      if (typeof read !== 'string' && 'version' in read && !vertexOutputs.get(read.producer)?.has(kind) && supportOwners(kind, entry, read.producer).length === 0) refuse(entry.plugin, path, `earlier read of ${kind} names producer ${read.producer} without an enabled output of that kind`);
     }
   }
-  for (const [name, output] of allOutputs) for (const kind of output.keys()) {
-    const edges = unitEdges.get(unitId(name, kind))!;
+  for (const [id, { plugin: name, kind }] of unitInfo) {
+    const edges = unitEdges.get(id)!;
     const reads = readVersions.get(name)!.get(kind) ?? [];
-    const required = new Set([...(kinds.get(kind)?.derivesFrom ?? []), ...reads.map((read) => typeof read === 'string' ? read : read.kind)]);
-    for (const readKind of required) {
-      const versions = reads.filter((read) => (typeof read === 'string' ? read : read.kind) === readKind);
-      const earlier = versions.filter((read): read is Exclude<FillRead, string> => typeof read !== 'string');
-      const needsLatest = earlier.length === 0 || versions.some((read) => typeof read === 'string');
-      const reader = entries.find((entry) => entry.plugin.manifest.name === name && entry.kind === kind)!;
-      if (needsLatest && ![...allOutputs.values()].some((output) => output.has(readKind))) for (const owner of supportOwners(readKind, reader)) edges.add(unitId(owner.plugin.manifest.name, owner.kind));
-      if (needsLatest) for (const [producer, outputs] of allOutputs) {
+    const optional = new Set(reads.flatMap(read => typeof read !== 'string' && 'optional' in read ? [read.kind] : []));
+    const required = new Set([...(edgeUnits.has(id) ? [] : kinds.get(kind)?.derivesFrom ?? []),
+      ...reads.flatMap(read => typeof read === 'string' ? [read] : 'version' in read ? [read.kind] : [])]);
+    const reader = entries.find((entry) => entry.plugin.manifest.name === name && entry.kind === kind)!;
+    const optionalDependencies = new Set<string>();
+    optionalEdges.set(id, optionalDependencies);
+    for (const readKind of new Set([...required, ...optional])) {
+      const earlier = reads.filter(isEarlierRead).filter(read => read.kind === readKind);
+      const needsLatest = earlier.length === 0 || reads.includes(readKind) || optional.has(readKind);
+      const targets = required.has(readKind) ? edges : optionalDependencies;
+      if (needsLatest && required.has(readKind) && ![...vertexOutputs.values()].some((output) => output.has(readKind))) {
+        for (const owner of supportOwners(readKind, reader)) edges.add(unitId(owner.plugin.manifest.name, owner.kind));
+      }
+      if (needsLatest) for (const [producer, outputs] of vertexOutputs) {
         // A unit that reads its own kind reads what stands before its turn: it never waits for itself.
         if (producer === name && readKind === kind) continue;
-        if (outputs.has(readKind)) edges.add(unitId(producer, readKind));
+        if (outputs.has(readKind)) targets.add(unitId(producer, readKind));
       }
       for (const read of earlier) {
-        if (allOutputs.get(read.producer)?.has(readKind)) edges.add(unitId(read.producer, readKind));
+        if (vertexOutputs.get(read.producer)?.has(readKind)) edges.add(unitId(read.producer, readKind));
         else for (const owner of supportOwners(readKind, reader, read.producer)) edges.add(unitId(owner.plugin.manifest.name, owner.kind));
       }
     }
@@ -312,13 +345,21 @@ export function planFillDeclarations(input: FillDeclarationInput) {
     if (!kinds.has(name)) throw new ClosureRefusal('fill-declaration', `${resolve(input.kinds[0]?.file ?? 'madarch/catalog.yaml')}:1: ${name} is not a declared kind in produces, reads or derives-from`, resolve(input.kinds[0]?.file ?? 'madarch/catalog.yaml'));
     collect(name);
   }
+  const active = (id: string): boolean => selected.has(edgeUnits.get(id) ?? unitInfo.get(id)!.kind);
   let selectedCount: number;
   do {
     selectedCount = selected.size;
-    for (const [id, unit] of unitInfo) if (selected.has(unit.kind)) for (const dependency of unitEdges.get(id)!) collect(unitInfo.get(dependency)!.kind);
+    for (const [id, unit] of unitInfo) if (active(id)) {
+      collect(unit.kind);
+      for (const dependency of unitEdges.get(id)!) collect(unitInfo.get(dependency)!.kind);
+    }
   } while (selected.size !== selectedCount);
   // A kind that declares no field has nothing for a producer to state: it needs none, and it is no silence.
-  for (const name of selected) if (kinds.get(name)?.producerRequired !== false && (kinds.get(name)?.fields.length ?? 0) > 0 && ![...allOutputs.values()].some((output) => output.has(name)) && !entries.some((entry) => selected.has(entry.kind) && entry.declaration.support?.vertices.includes(name))) kindRefusal(kinds.get(name)!, `selected kind ${name} has no enabled producer; enable its producer`);
+  for (const name of selected) if (kinds.get(name)?.producerRequired !== false && (kinds.get(name)?.fields.length ?? 0) > 0 && ![...vertexOutputs.values()].some((output) => output.has(name)) && !entries.some((entry) => selected.has(entry.kind) && entry.declaration.support?.vertices.includes(name))) kindRefusal(kinds.get(name)!, `selected kind ${name} has no enabled producer; enable its producer`);
+  // An optional read sees a producer that already runs in this fill without pulling its kind into a selective fill.
+  for (const [id, dependencies] of optionalEdges) if (active(id)) {
+    for (const dependency of dependencies) if (active(dependency)) unitEdges.get(id)!.add(dependency);
+  }
   const sortedUnits: string[] = [];
   const visiting: string[] = [];
   const visited = new Set<string>();
@@ -333,10 +374,10 @@ export function planFillDeclarations(input: FillDeclarationInput) {
   };
   // Validate all configured declarations, including currently unselected units.
   for (const id of [...unitInfo.keys()].sort(byCodePoint)) visit(id);
-  const activeUnits = sortedUnits.filter((id) => selected.has(unitInfo.get(id)!.kind));
+  const activeUnits = sortedUnits.filter(active);
   const units = activeUnits.map((id) => unitInfo.get(id)!);
   const order = [...new Set(units.map((unit) => unit.plugin))];
-  const outputs = new Map(order.map((name) => [name, new Map([...allOutputs.get(name)!].filter(([kind]) => selected.has(kind)))]));
+  const outputs = new Map(order.map((name) => [name, new Map([...allOutputs.get(name)!].filter(([kind]) => active(unitId(name, kind))))]));
   // Which plugin fills which field of a kind, in the order the kind's turns run: the unit order, never the deduplicated
   // plugin order a plugin's first unit of another kind would put it by (madarch-64o5.49).
   const producersOf = (kind: string, field: string): readonly string[] => units
@@ -354,7 +395,7 @@ export function planFillDeclarations(input: FillDeclarationInput) {
     refuse(plugins.get(first.plugin)!, ['agent'], agentNeedMessage(agentNeeds));
   }
   const unitPredecessors = (plugin: string, kind: string): { plugin: string; kind: string }[] => [...(unitEdges.get(unitId(plugin, kind)) ?? [])]
-    .map((id) => unitInfo.get(id)!).filter((unit) => selected.has(unit.kind))
+    .filter(active).map((id) => unitInfo.get(id)!)
     .sort((a, b) => byCodePoint(`${a.plugin}:${a.kind}`, `${b.plugin}:${b.kind}`));
   const predecessors = new Map(order.map((name) => [name, [...new Set([...(outputs.get(name)?.keys() ?? [])].flatMap((kind) => unitPredecessors(name, kind).map((unit) => unit.plugin)))].filter((other) => other !== name).sort(byCodePoint)]));
   const readsFor = (plugin: string, kind: string): readonly FillRead[] => readVersions.get(plugin)?.get(kind) ?? [];
@@ -505,7 +546,8 @@ export function planManifestFill(manifest: KindsManifest, folder: string, select
     if (plugin.manifest.agent === undefined) {
       // A blanket output names the kind's fields the manifest does not bind to the agent: an agent-bound field is the
       // agent's alone (decision 0035, item 17).
-      const produces = plugin.manifest.produces.map((output) => {
+      const produces = plugin.manifest.produces.filter(output => output.edgeOnly === undefined
+        || output.edgeOnly.pairs.some(pair => manifest.edges?.has(pair.kind))).map((output) => {
         const kind = output.kind === '*' ? undefined : manifest.kinds.get(output.kind);
         if (output.fields !== '*' || kind === undefined) return output;
         const bound = agentBound(kind.name);
@@ -530,7 +572,7 @@ export function planManifestFill(manifest: KindsManifest, folder: string, select
   // The declarations the plan hands the planner: one source of the reads a kind's turn takes.
   const input: FillDeclarationInput = { kinds: declared, plugins: executable };
   const askedKinds = new Set(requested);
-  const covered = new Set(executable.flatMap((plugin) => plugin.manifest.produces.flatMap((output) => [...(output.kind === '*' ? [...manifest.kinds.keys()].filter((name) => !supportKinds.has(name)) : [output.kind]), ...(output.support?.vertices ?? [])])));
+  const covered = new Set(executable.flatMap((plugin) => plugin.manifest.produces.filter(output => output.edgeOnly === undefined).flatMap((output) => [...(output.kind === '*' ? [...manifest.kinds.keys()].filter((name) => !supportKinds.has(name)) : [output.kind]), ...(output.support?.vertices ?? [])])));
   const selected = new Set<string>();
   const collect = (name: string): void => {
     if (selected.has(name)) return;
@@ -598,7 +640,7 @@ export function planManifestFill(manifest: KindsManifest, folder: string, select
     // is not planned, so the plan needs no agent and refuses nothing. The full plan's `agentNeeds` is kept for the page,
     // which says which fields this press will not fill.
     const deterministicPlugins = executable.filter((plugin) => plugin.manifest.agent === undefined);
-    const deterministic = new Set(deterministicPlugins.flatMap((plugin) => plugin.manifest.produces.flatMap((output) => output.kind === '*' ? [...manifest.kinds.keys()] : [output.kind])));
+    const deterministic = new Set(deterministicPlugins.flatMap((plugin) => plugin.manifest.produces.filter(output => output.edgeOnly === undefined).flatMap((output) => output.kind === '*' ? [...manifest.kinds.keys()] : [output.kind])));
     const optionalAgentKinds = plannedKinds.map(kind =>
       hasAgent && fielded(kind.name) && !deterministic.has(kind.name) && !supportKinds.has(kind.name)
         ? { ...kind, producerRequired: false }

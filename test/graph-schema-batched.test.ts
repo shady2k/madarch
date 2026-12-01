@@ -4,10 +4,13 @@ import { createHash } from 'node:crypto';
 import type { DatabaseOwner, OuterTransaction } from '../src/adapters/database-owner.js';
 import { prepareGraphSchema } from '../src/adapters/schemas/graph.js';
 import { graphSchemaStamp, generateContractStatements, SCHEMA, SCHEMA_REVISION } from '../src/adapters/schemas/graph-definition.js';
-import { EMPTY_CONTRACT, type GraphContract } from '../src/graph/contract.js';
+import { EMPTY_CONTRACT, generatedTableName, type GraphContract } from '../src/graph/contract.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
 import { MANIFEST_CONTRACT } from '../src/graph/manifest-contract.js';
 import { createTestDatabaseOwner } from './test-database.js';
+import { bindTestWriteCapability } from './write-capability-fixture.js';
+import { readKindAssertions } from '../src/graph/records.js';
+import { publishGraphDrafts } from '../src/graph/write.js';
 
 function counted(owner: DatabaseOwner) {
   const statements: string[] = [];
@@ -48,17 +51,58 @@ test('kind declaration ordering does not alter the schema stamp', () => {
   expect(graphSchemaStamp(contract)).toBe(graphSchemaStamp({ ...contract, vertex: [...contract.vertex].reverse() }));
 }, 10_000);
 
-test('stamp includes every generated operator and excludes bound entity data', () => {
-  const generated = generateContractStatements(EMPTY_CONTRACT);
+function stampOf(contract: GraphContract, schema: readonly string[]): string {
+  const generated = generateContractStatements(contract);
   const canonical = JSON.stringify(generated.contract, (_key, value: unknown) => {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
     const object = value as Record<string, unknown>;
     return Object.fromEntries(Object.keys(object).sort().map(key => [key, object[key]]));
   });
-  const expected = createHash('sha256').update([String(SCHEMA_REVISION), ...SCHEMA, canonical,
+  return createHash('sha256').update([String(SCHEMA_REVISION), ...schema, canonical,
     ...generated.statements, ...generated.triggers.map(trigger => trigger.statement), generated.entityStatement].join('\n')).digest('hex');
-  expect(graphSchemaStamp(EMPTY_CONTRACT)).toBe(expected);
+}
+
+test('stamp includes every generated operator and excludes bound entity data', () => {
+  expect(graphSchemaStamp(EMPTY_CONTRACT)).toBe(stampOf(EMPTY_CONTRACT, SCHEMA));
 }, 10_000);
+
+test('an existing graph acquires the key index without resetting its identities or assertions', async () => {
+  const contract: GraphContract = {
+    ...EMPTY_CONTRACT,
+    vertex: [{
+      name: 'note', table: generatedTableName('note', 'vertex'), capability: 'fixture', key: ['name'],
+      fields: [{ name: 'name', type: 'text' }, { name: 'text', type: 'text' }],
+    }],
+  };
+  const owner = await createTestDatabaseOwner({ authenticated: false, graphContract: contract });
+  try {
+    await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, contract);
+      await publishGraphDrafts(tx, contract, {
+        vertices: [{ kind: 'note', key: { name: 'fixture' }, values: { text: 'Standing assertion' }, producer: 'fixture', producerVersion: '1' }],
+        removals: [],
+      });
+    });
+    const read = () => owner.transaction('snapshot', tx => readKindAssertions(tx, 'vertex', 'note', ['text'], { contract }));
+    const before = await read();
+    expect(before).toHaveLength(1);
+    expect(before[0]!.values['text']).toBe('Standing assertion');
+    const earlier = stampOf(contract, SCHEMA.filter(sql => !sql.includes('CREATE INDEX IF NOT EXISTS node_entity_key_hash ')));
+    expect(earlier).not.toBe(graphSchemaStamp(contract));
+    await owner.transaction('write', async tx => {
+      await tx.query('DROP INDEX node_entity_key_hash');
+      await tx.query("UPDATE madarch_meta.schema_stamp SET stamp=$1 WHERE name='one-graph'", [earlier]);
+      await tx.query("UPDATE madarch_meta.schema_stamp SET stamp='10' WHERE name='one-graph-revision'");
+    });
+    const index = () => owner.run(tx => tx.query<{ definition: string }>(
+      "SELECT pg_get_indexdef(indexrelid) AS definition FROM pg_index WHERE indexrelid=to_regclass('node_entity_key_hash')"));
+    expect((await index()).rows).toEqual([]);
+    expect(await prepareGraphSchema(owner, contract)).toEqual({ reset: false });
+    const [definition] = (await index()).rows;
+    expect(definition?.definition).toMatch(/^CREATE INDEX .* USING btree \(entity_id, jsonb_hash_extended\(key, .*0/u);
+    expect(await read()).toEqual(before);
+  } finally { await owner.close(); }
+}, 60_000);
 
 test('a previous declaration-only stamp upgrades generated functions without resetting graph identities', async () => {
   const owner = await createTestDatabaseOwner({ authenticated: false });

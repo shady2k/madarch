@@ -10,6 +10,7 @@
  * states the imports it holds. A specifier is then resolved by the repository's own rules (`./resolve.js`) over the file
  * list the graph holds and the tsconfig nearest the importing file.
  */
+import { codePointOrder } from 'madarch-plugin-sdk';
 import { parse as parseTypeScript } from '@babel/parser';
 import { readTsconfigs, resolveSpecifier, sourceExtensionOf } from './resolve.js';
 
@@ -66,6 +67,8 @@ export interface RepositoryTexts {
   readonly files: readonly string[];
   readonly texts: ReadonlyMap<string, string>;
   readonly blobs: ReadonlyMap<string, string>;
+  /** Fetch additional exact target paths when only the partition's sources and configs were listed. */
+  readonly findFiles?: (paths: readonly string[]) => Promise<readonly string[]>;
 }
 
 /** Everything the reader found in one repository. */
@@ -186,9 +189,11 @@ function reExportIsTypeOnly(node: BabelNode): boolean {
 
 /** The import one node states, or undefined for a node that names no module. */
 function siteOf(node: BabelNode): { specifier: string; form: ImportForm; names?: readonly string[]; typeOnly?: boolean; place: Place } | undefined {
+  const type = node['type'];
+  if (type !== 'ImportDeclaration' && type !== 'ExportNamedDeclaration' && type !== 'ExportAllDeclaration'
+    && type !== 'TSImportEqualsDeclaration' && type !== 'TSImportType' && type !== 'CallExpression') return undefined;
   const place = placeOf(node);
   if (place === undefined) return undefined;
-  const type = node['type'];
   if (type === 'ImportDeclaration') {
     const specifier = stringOf(node['source']);
     if (specifier === undefined) return undefined;
@@ -278,7 +283,7 @@ function statedBy(site: { names?: readonly string[]; typeOnly?: boolean }): { na
  * specifier no file answers is a problem with its place and the path it names; a file the parser refuses is a problem
  * with its place. The other imports are still answered.
  */
-export async function readRepository(repository: RepositoryTexts): Promise<ReadResult> {
+export async function readRepository(repository: RepositoryTexts, progress?: (done: number, total: number) => void, output: 'all' | 'packages' | 'edges' = 'all'): Promise<ReadResult> {
   const configs = readTsconfigs(repository.files, repository.texts);
   const known = new Set(repository.files);
   const records: ImportRecord[] = [];
@@ -286,8 +291,18 @@ export async function readRepository(repository: RepositoryTexts): Promise<ReadR
   const packages = new Map<string, PackageRecord>();
   // Only the files whose text the host answered are read: a source the caller did not ask for is not this reader's
   // input, and a source it asked for and did not receive is the caller's problem, with the place it reports.
-  const paths = [...repository.texts.keys()].filter((one) => sourceExtensionOf(one) !== undefined).sort();
-  for (const path of paths) {
+  const paths = [...repository.texts.keys()].filter((one) => sourceExtensionOf(one) !== undefined).sort(codePointOrder);
+  const parsed = new Map<string, ReturnType<typeof sitesOf>>();
+  const candidates = new Set<string>();
+  const probe = { has(path: string): boolean {
+    if (known.has(path)) return true;
+    candidates.add(path);
+    return false;
+  } };
+  for (const [index, path] of paths.entries()) {
+    // Every file gets its own event-loop turn, including files the parser refuses.
+    if (index > 0) await new Promise<void>(resolve => setImmediate(resolve));
+    progress?.(index, paths.length);
     const text = repository.texts.get(path) ?? '';
     let program: BabelNode;
     try {
@@ -302,23 +317,31 @@ export async function readRepository(repository: RepositoryTexts): Promise<ReadR
       });
       continue;
     }
-    for (const site of sitesOf(program)) {
+    const sites = sitesOf(program);
+    parsed.set(path, sites);
+    if (repository.findFiles !== undefined) for (const site of sites) resolveSpecifier(path, site.specifier, probe, repository.texts, configs);
+  }
+  if (repository.findFiles !== undefined && candidates.size > 0) {
+    for (const path of await repository.findFiles([...candidates])) known.add(path);
+  }
+  for (const [path, sites] of parsed) {
+    for (const site of sites) {
       const resolution = resolveSpecifier(path, site.specifier, known, repository.texts, configs);
       if (resolution.kind === 'none') {
-        problems.push({
+        if (output !== 'packages') problems.push({
           repository: repository.repository, path, line: site.place.line, column: site.place.column, lineEnd: site.place.lineEnd,
           specifier: site.specifier, form: site.form, ...statedBy(site), target: resolution.path,
           message: `the relative specifier ${JSON.stringify(site.specifier)} resolves to no file of the repository`,
         });
         continue;
       }
-      records.push({
+      if (output !== 'packages') records.push({
         from: path,
         to: resolution.kind === 'file' ? { kind: 'file', path: resolution.path } : { kind: 'package', name: resolution.name },
         line: site.place.line, column: site.place.column, lineEnd: site.place.lineEnd,
         specifier: site.specifier, form: site.form, ...statedBy(site),
       });
-      if (resolution.kind === 'package') {
+      if (output !== 'edges' && resolution.kind === 'package') {
         const identity = `${ECOSYSTEM}\u0000${resolution.name}`;
         if (!packages.has(identity)) {
           const blob = repository.blobs.get(path);
@@ -329,14 +352,12 @@ export async function readRepository(repository: RepositoryTexts): Promise<ReadR
         }
       }
     }
-    // The SDK's heartbeat is a timer: a synchronous pass over a repository would silence the plugin for as long as it
-    // parses, and a large repository takes longer than the host allows. One macrotask per file lets the timer run.
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
   }
-  records.sort(byPlace);
+  progress?.(paths.length, paths.length);
+  if (output !== 'packages') records.sort(byPlace);
   return {
     records,
-    packages: [...packages.values()].sort((left, right) => (left.key.name < right.key.name ? -1 : left.key.name > right.key.name ? 1 : 0)),
+    packages: [...packages.values()].sort((left, right) => codePointOrder(left.key.name, right.key.name)),
     problems,
   };
 }

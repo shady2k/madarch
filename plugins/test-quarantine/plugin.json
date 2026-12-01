@@ -16,7 +16,11 @@
       "kind": "code.test-quarantine",
       "fields": "*",
       "reads": [
-        "code.file"
+        "code.commit",
+        "code.file",
+        { "kind": "code.test-case", "optional": true },
+        { "kind": "task", "optional": true },
+        { "kind": "test-result", "optional": true }
       ],
       "support": {
         "vertices": [

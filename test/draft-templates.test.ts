@@ -4,13 +4,16 @@
  * a product whose wiki reads `no-manifest`, naming the file. Nothing here fills anything.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readKinds } from '../src/product/manifest/kinds.js';
-import { starterPageKindNames } from '../src/knowledge/seed.js';
+import { seedStarterSet, starterPageKindNames } from '../src/knowledge/seed.js';
 import { STARTER_TEMPLATES, templateMenuLines } from '../src/knowledge/starter-templates.js';
 import { checkStarterTemplate } from '../scripts/template-check.js';
+import { planManifestFill } from '../src/plugin/fill-declarations.js';
+import { parsePluginLock } from '../src/plugin/lock.js';
+import { isReleaseClosure } from '../src/plugin/snapshot.js';
 import { createDraft } from '../src/product/draft.js';
 import { startPreparedServer } from './prepared-server.js';
 import { gitEnv } from './git-env.js';
@@ -40,7 +43,7 @@ afterAll(() => {
 });
 
 describe('the templates madarch init offers', () => {
-  test('the declared templates are data: a third one, declared here and nowhere in the engine, is made, checked and listed', () => {
+  test('the declared templates are data: one declared here and nowhere in the engine, is made, checked and listed', () => {
     // The list is data, not code: a template this test declares is created, checked and shown in the menu like the two
     // the starter data holds, and no engine file names it.
     const fixture = {
@@ -65,10 +68,28 @@ describe('the templates madarch init offers', () => {
     expect({ ok: checked.ok, problems: checked.problems }).toEqual({ ok: true, problems: [] });
     expect(checked.kinds).toEqual(expect.arrayContaining(['document', 'code.file', 'code.repository', 'code.commit']));
     const lines = templateMenuLines(templates);
-    expect(lines).toHaveLength(3);
-    expect(lines[2]).toContain('3. Fixture —');
-    // The declared data itself stays two: the fixture above is not starter data.
-    expect(STARTER_TEMPLATES.map((template) => template.id)).toEqual(['everything', 'none']);
+    expect(lines).toHaveLength(STARTER_TEMPLATES.length + 1);
+    expect(lines.at(-1)).toContain(`${templates.length}. Fixture —`);
+    expect(STARTER_TEMPLATES.map((template) => template.id)).toEqual(['everything', 'none', 'extracted-glossary']);
+  });
+
+  test('a fresh extracted glossary plans usages under its own release lock', () => {
+    const authored = folders.get('everything')!;
+    const extracted = folders.get('extracted-glossary')!;
+    const originals = readKinds(authored);
+    const stand = readKinds(extracted);
+    if (!originals.present || !stand.present) throw new Error('the starter has no catalogue');
+    expect(originals.manifest.kinds.get('doc.term')?.key).toEqual(['identifier']);
+    expect(originals.manifest.edges?.has('term.in-domain')).toBe(true);
+    expect(originals.manifest.edges?.has('doc.term-usage')).toBe(false);
+    expect(() => seedStarterSet(authored, 'extracted-glossary')).toThrow('requires a new product catalogue');
+    expect(stand.manifest.kinds.get('doc.term')?.key).toEqual(['name']);
+    expect(stand.manifest.edges?.get('doc.term-usage')?.capability).toBe('glossary');
+    const plan = planManifestFill(stand.manifest, extracted, ['doc.term'], false, ['doc.term'], true);
+    expect(plan.outputs.get('glossary')?.has('code.file')).toBe(true);
+    const lock = parsePluginLock(readFileSync(join(extracted, 'madarch/plugins.lock'), 'utf8'));
+    if (!lock.ok) throw new Error(lock.message);
+    expect(isReleaseClosure(lock.entries.find(entry => entry.id === 'glossary')!.closure)).toBe(true);
   });
 
   test('document expectations name only document-source kinds in generated templates', () => {
@@ -96,7 +117,8 @@ describe('the templates madarch init offers', () => {
       expect({ template: template.id, present: read.present }).toEqual({ template: template.id, present: true });
       if (!read.present) continue;
       expect(read.manifest.findings).toEqual([]);
-      expect([...read.manifest.kinds.keys()].sort()).toEqual([...starterPageKindNames(template)].sort());
+      const pages = [...read.manifest.kinds.values()].filter(kind => kind.templatePolicy !== 'none').map(kind => kind.name);
+      expect(pages.sort()).toEqual([...starterPageKindNames(template)].sort());
     }
   });
 
