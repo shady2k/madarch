@@ -1105,8 +1105,12 @@ export function readKindsFolderFrom(files: KindsFileSource, productFolder: strin
         return undefined;
       }
     }
+    // The line count is taken once: splitting the whole text on every turn of the loop cost a product whose
+    // `madarch/catalog.yaml` holds 8 600 lines about a second per manifest read, which every page, status poll and
+    // Problems read pays (madarch-lr3x).
     const offset = locations.length;
-    for (let line = 1; line <= text.split('\n').length; line++) locations.push({ file: full, line });
+    const lineCount = text.split('\n').length;
+    for (let line = 1; line <= lineCount; line++) locations.push({ file: full, line });
     const locate = lineLocator(doc, lines);
     locators.set(path, (parts) => offset + locate(parts));
     return value as Record<string, unknown>;

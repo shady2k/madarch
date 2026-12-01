@@ -7,6 +7,7 @@
 import { expect, test } from 'bun:test';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import { repositoryFacts, repositoryFactsAll } from '../src/graph/index.js';
+import { listRepositories } from '../src/graph/records.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { GIT_KINDS } from '../src/fill/stages/git-contract.js';
 import { GraphReader } from '../src/knowledge/graph-read.js';
@@ -85,6 +86,19 @@ test('a product without a repository states no facts', async () => {
   const store = await createRecordOwner({ contract: nested });
   try {
     expect(await repositoryFactsAll(store)).toEqual([]);
+  } finally {
+    await store.close();
+  }
+}, 30_000);
+
+test('a product that binds no repository role states no repository rather than refusing the read', async () => {
+  // A product of files and no repository — a partial product with a `file` role and no `repository` one — holds no
+  // repository vertex at all. Its read answers none instead of refusing by the manifest's own words, so the fill that
+  // ends by pinning the repositories it filled finishes instead of failing on a role the product never declared
+  // (madarch-lr3x; test/daemon-one-store.test.ts is the case that ran into it).
+  const store = await createRecordOwner({ contract: nested, repositoryRole: false });
+  try {
+    expect(await listRepositories(store)).toEqual([]);
   } finally {
     await store.close();
   }

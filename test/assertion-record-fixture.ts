@@ -19,7 +19,7 @@ import {withManifestContract} from '../src/graph/manifest-contract.js';
 export const recordGraph=withManifestContract(recordKinds);
 import {publishGraphDrafts} from '../src/graph/write.js';
 import {createTestDatabaseOwner} from './test-database.js';
-export async function createRecordOwner(options:{readonly parentPositionFieldType?:'integer'|'text';readonly contract?:GraphContract}={}){
+export async function createRecordOwner(options:{readonly parentPositionFieldType?:'integer'|'text';readonly contract?:GraphContract;readonly repositoryRole?:boolean}={}){
  const contract=options.contract??(options.parentPositionFieldType===undefined?recordGraph:{...recordGraph,edge:recordGraph.edge.map(edge=>edge.name!==GIT_KINDS.parent?edge:{...edge,fields:edge.fields.map(field=>field.name==='position'?{...field,type:options.parentPositionFieldType!}:field)})});
  const owner=await createTestDatabaseOwner({graphContract:contract});
  const fields=(names:string[])=>Object.fromEntries(names.map(name=>[name,name]));
@@ -31,7 +31,7 @@ export async function createRecordOwner(options:{readonly parentPositionFieldTyp
  ['commit',{kind:GIT_KINDS.commit,line:1,fields:fields(['hash','subject','author_date','author_offset_min','commit_date','commit_offset_min']),edges:{parent:edge(GIT_KINDS.parent,'from',{position:'position'}),touched:edge(GIT_KINDS.touched,'from')}}],
  ['author',{kind:GIT_KINDS.signature,line:1,fields:fields(['name','email']),edges:{authored:edge(GIT_KINDS.authored,'from')}}],
  ]};
- const declaration={file:'/fixture/catalog.yaml',semanticBindings,kinds:{$map:contract.vertex.map(v=>[v.name,{name:v.name,key:v.key,fields:v.fields}])},edges:{$map:contract.edge.map(e=>[e.name,e])}};
+ const declaration={file:'/fixture/catalog.yaml',semanticBindings:options.repositoryRole===false?{$map:semanticBindings.$map.filter(([role])=>role!=='repository')}:semanticBindings,kinds:{$map:contract.vertex.map(v=>[v.name,{name:v.name,key:v.key,fields:v.fields}])},edges:{$map:contract.edge.map(e=>[e.name,e])}};
  await owner.transaction('write',tx=>publishGraphDrafts(tx,contract,{vertices:[{kind:'manifest.catalogue',key:{name:'product'},values:{declaration:JSON.stringify(declaration)},...fixtureProducer}],removals:[]}));
  return owner;
 }
