@@ -188,7 +188,7 @@
     "test/graph-journal-replay.test.ts": 11400,
     "test/graph-manifest-capability.test.ts": 2201,
     "test/graph-mentions-boundary.test.ts": 4972,
-    "test/graph-mentions-fill.test.ts": 40059,
+    "test/graph-mentions-fill.test.ts": 7888,
     "test/graph-mentions-hints.test.ts": 7993,
     "test/graph-mentions-perf.test.ts": 2151,
     "test/graph-mentions.test.ts": 2153,
