@@ -2,7 +2,7 @@
  * The upgrade contract of a product's `plugins.lock` (decision 0035, item 4; ALX-1937; ALX-2067 finding 2; ALX-2113).
  *
  * The lock captured from a product initialized at 917462379 remains valid after replacing the engine. The same SDK bytes
- * preserve the unchanged plugin closures, and the release trusts the historical Disk closure by its exact hash.
+ * preserve the unchanged plugin closures, and the release trusts the changed plugins' historical hashes.
  * A mismatched lock still fails before the trust list is consulted.
  */
 import { afterAll, expect, test } from 'bun:test';
@@ -118,10 +118,18 @@ test('a lock with different SDK bytes is refused by the fill, and the matching r
 test('the existing extracted-glossary product opens the recorded baseline locks after an engine upgrade', () => {
   const folder = mkdtempSync(join(tmpdir(), 'madarch-release-locked-product-'));
   roots.push(folder);
-  // The starter layout and unchanged plugin folders are shared with the baseline. Restore the exact changed Disk
-  // source and lock captured from "madarch init --template extracted-glossary" on 917462379.
+  // Restore the exact changed plugin sources and lock captured from the baseline release.
   seedStarterSet(folder, 'extracted-glossary');
   writeFileSync(join(folder, 'plugins', 'disk', 'main.ts'), baselineDisk());
+  const gitReaderPath = join(folder, 'plugins', 'git', 'reader.ts');
+  const gitReader = readFileSync(gitReaderPath, 'utf8');
+  const cacheStart = gitReader.indexOf('interface ParsedBlob {');
+  expect(cacheStart).toBeGreaterThan(0);
+  writeFileSync(gitReaderPath, gitReader.slice(0, cacheStart) + readFileSync(join(baselineFixture, 'git-blob-reader.ts.txt'), 'utf8'));
+  const glossaryFolder = join(folder, 'plugins', 'glossary');
+  const previousGlossary = readFileSync(join(baselineFixture, 'glossary-main.ts.txt'), 'utf8');
+  writeFileSync(join(glossaryFolder, 'main.ts'), previousGlossary);
+  writeFileSync(join(glossaryFolder, 'usages.ts'), readFileSync(join(baselineFixture, 'glossary-usages.ts.txt')));
   const lockFile = join(folder, 'madarch', 'plugins.lock');
   const lockText = readFileSync(join(baselineFixture, 'plugins.lock'), 'utf8');
   writeFileSync(lockFile, lockText);
@@ -135,7 +143,12 @@ test('the existing extracted-glossary product opens the recorded baseline locks 
     const closure = lockedClosureOf(location, entry!, store);
     expect(closure.hash).toBe(entry!.closure);
     expect(closureTrustProblem(closure, 'production', join(location, 'plugin.json'))).toBeUndefined();
-    expect(bundledClosureHashes().includes(closure.hash)).toBe(name !== 'disk');
+    expect(bundledClosureHashes().includes(closure.hash)).toBe(name === 'imports');
   }
   expect(readFileSync(lockFile, 'utf8')).toBe(lockText);
+  // The first partition increase also reached the stand. It changed only this constant in the plugin closure.
+  writeFileSync(join(glossaryFolder, 'main.ts'), previousGlossary.replace('48 * 1024', '1024 * 1024'));
+  const oneMiB = '73318377b4ccd70a6c21da84e0d7dc4f1d97ced60f0ffc7dd7ae0d3dc409302d';
+  expect(closureOf(glossaryFolder).hash).toBe(oneMiB);
+  expect(isReleaseClosure(oneMiB)).toBe(true);
 });

@@ -356,22 +356,70 @@ export interface BlobText {
   readonly binary: boolean;
 }
 
-export async function readBlobText(root: string, blob: string, range: { readonly from?: number; readonly to?: number } = {}): Promise<BlobText> {
-  if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(blob)) throw new Error(`the blob id ${JSON.stringify(blob)} is no git object id: the graph holds the id the disk plugin read from the pinned revision`);
+interface ParsedBlob {
+  readonly text: string;
+  readonly starts: Uint32Array;
+  readonly lines: number;
+  readonly bytes: number;
+  readonly binary: boolean;
+}
+
+const MAX_CACHED_BLOBS = 8;
+const MAX_CACHED_BLOB_BYTES = 8 * 1024 * 1024;
+// This reader process is shared by the range requests for one pinned repository.
+const parsedBlobs = new Map<string, { parsed: ParsedBlob; size: number }>();
+const pendingBlobs = new Map<string, Promise<ParsedBlob>>();
+let cachedBlobBytes = 0;
+
+async function parseBlob(root: string, blob: string): Promise<ParsedBlob> {
   const bytes = await gitBytes(root, ['cat-file', 'blob', blob]);
-  let text: string;
+  let text: string | undefined;
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
-    return { text: '', lines: 0, bytes: bytes.length, binary: true };
+    // A blob with invalid UTF-8 has no text.
   }
-  if (text.includes('\u0000')) return { text: '', lines: 0, bytes: bytes.length, binary: true };
-  const all = text.split('\n');
+  if (text === undefined || text.includes('\u0000')) return { text: '', starts: new Uint32Array(0), lines: 0, bytes: bytes.length, binary: true };
+  const starts = [0];
+  for (let at = text.indexOf('\n'); at !== -1; at = text.indexOf('\n', at + 1)) starts.push(at + 1);
   // A trailing newline ends the last line rather than starting an empty one.
-  const total = text.endsWith('\n') ? all.length - 1 : all.length;
+  const lines = text.endsWith('\n') ? starts.length - 1 : starts.length;
+  return { text, starts: Uint32Array.from(starts), lines, bytes: bytes.length, binary: false };
+}
+
+async function parsedBlob(root: string, blob: string): Promise<ParsedBlob> {
+  const key = `${root}\u0000${blob}`;
+  const hit = parsedBlobs.get(key);
+  if (hit !== undefined) {
+    parsedBlobs.delete(key);
+    parsedBlobs.set(key, hit);
+    return hit.parsed;
+  }
+  const pending = pendingBlobs.get(key);
+  if (pending !== undefined) return pending;
+  const reading = parseBlob(root, blob).then(parsed => {
+    // Charge for both the decoded string (up to two bytes per code unit) and the line index.
+    const size = Math.max(parsed.bytes, 2 * parsed.text.length + parsed.starts.byteLength);
+    if (size <= MAX_CACHED_BLOB_BYTES) {
+      while (parsedBlobs.size >= MAX_CACHED_BLOBS || cachedBlobBytes + size > MAX_CACHED_BLOB_BYTES) {
+        const oldest = parsedBlobs.keys().next().value!;
+        cachedBlobBytes -= parsedBlobs.get(oldest)!.size;
+        parsedBlobs.delete(oldest);
+      }
+      parsedBlobs.set(key, { parsed, size });
+      cachedBlobBytes += size;
+    }
+    return parsed;
+  }).finally(() => pendingBlobs.delete(key));
+  pendingBlobs.set(key, reading);
+  return reading;
+}
+
+export async function readBlobText(root: string, blob: string, range: { readonly from?: number; readonly to?: number } = {}): Promise<BlobText> {
+  if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(blob)) throw new Error(`the blob id ${JSON.stringify(blob)} is no git object id: the graph holds the id the disk plugin read from the pinned revision`);
+  const { text, starts, lines, bytes, binary } = await parsedBlob(root, blob);
   const from = Math.max(1, Math.trunc(range.from ?? 1));
-  const to = range.to === undefined ? total : Math.min(total, Math.trunc(range.to));
-  if (from > total || to < from) return { text: '', lines: total, bytes: bytes.length, binary: false };
-  const asked = all.slice(from - 1, to);
-  return { text: `${asked.join('\n')}${to < all.length || text.endsWith('\n') ? '\n' : ''}`, lines: total, bytes: bytes.length, binary: false };
+  const to = range.to === undefined ? lines : Math.min(lines, Math.trunc(range.to));
+  const slice = from > lines || to < from ? '' : text.slice(starts[from - 1], starts[to]);
+  return { text: slice, lines, bytes, binary };
 }

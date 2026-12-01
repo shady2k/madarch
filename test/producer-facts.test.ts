@@ -10,6 +10,7 @@ import { sha256Hex } from '../src/graph/digest.js';
 import { generatedTableName, type GraphContract, type VertexDraft } from '../src/graph/contract.js';
 import { producerFacts } from '../src/graph/producer-facts.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
+import { canonicalJson } from '../src/model/canonical.js';
 import { batchPreconditions, reconcileFacts } from '../src/plugin-sdk.js';
 import { createTestDatabaseOwner } from './test-database.js';
 import { bindTestWriteCapability, TEST_SOURCE_UID } from './write-capability-fixture.js';
@@ -144,6 +145,7 @@ function recordingOwner(owner: DatabaseOwner) {
   let references = 0;
   let assertionRows = 0;
   let assertionCandidates = 0;
+  let edgeSequenceCandidates = 0;
   const transaction: DatabaseOwner['transaction'] = (kind, work) => owner.transaction(kind, tx => {
     const query: SqlExecutor['query'] = async <Row extends object>(sql: string, values?: readonly unknown[]) => {
       queries.push(sql);
@@ -151,6 +153,9 @@ function recordingOwner(owner: DatabaseOwner) {
       // Count the identity rows fed to the assertion reader, not the later reference resolution.
       if (sql.includes("'vertex' AS sort")) candidates += answer.rows.length;
       if (sql.includes('n.uid::text,n.key,k.name AS kind')) references += answer.rows.length;
+      if (sql.includes('max(a.recorded_sequence)') && sql.includes('assertion_edge_subject') && Array.isArray(values?.[1])) {
+        edgeSequenceCandidates += values[1].length;
+      }
       if (sql.includes('evidence_attachments') && sql.includes('request_index')) {
         assertionRows += answer.rows.length;
         // Count the IDs submitted to the producer's assertion batches, including support carried by witnesses.
@@ -169,8 +174,44 @@ function recordingOwner(owner: DatabaseOwner) {
   return {
     owner: new Proxy(owner, { get: (target, property, receiver) => property === 'transaction' ? transaction : Reflect.get(target, property, receiver) }),
     queries, candidateRows: () => candidates, referenceRows: () => references, assertionRows: () => assertionRows, assertionCandidates: () => assertionCandidates,
+    edgeSequenceCandidates: () => edgeSequenceCandidates,
   };
 }
+
+test('an edge range submits only its own subjects for assertions and revisions', async () => {
+  const owner = await createTestDatabaseOwner({ graphContract: contract });
+  try {
+    const names = ['anchor', 'Ａ', '𐐀'];
+    await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, contract);
+      await publishGraphDrafts(tx, contract, {
+        vertices: [
+          { kind: 'fixture.snapshot', key: { digest }, values: { content: retained }, producer: 'reader', producerVersion: '1' },
+          ...names.map(name => item(name, name)),
+        ],
+        removals: [],
+        edges: Array.from({ length: 20 }, (_, line) => names.slice(1).map(name => ({
+          kind: 'fixture.link', from: ref('anchor'), to: ref(name), discriminator: String(line + 1),
+          values: { text: name }, producer: 'reader', producerVersion: '1', evidence,
+        }))).flat(),
+      });
+    });
+    const measured = recordingOwner(owner);
+    const position = (name: string) => canonicalJson(['0000000000000010', ref('anchor'), ref(name)]);
+    const facts = await producerFacts(measured.owner, contract, TEST_SOURCE_UID, [], ['fixture.link'], {
+      kind: 'fixture.item', edgeOnly: true, keys: [{ name: 'anchor' }],
+      ownedEdges: [{ kind: 'fixture.link', from: 'fixture.item', to: 'fixture.item', partitionBy: 'from' }],
+      edgeRange: { lineOrder: true, start: position('Ａ'), end: position('𐐀') },
+    });
+    expect(measured.candidateRows()).toBe(2);
+    expect(measured.assertionCandidates()).toBe(1);
+    expect(measured.edgeSequenceCandidates()).toBe(1);
+    expect(facts.edges.map(edge => [edge.discriminator, edge.to.key['name'], edge.evidence?.path])).toEqual([['10', 'Ａ', 'src/items.ts']]);
+    expect(facts.revisions.map(revision => revision.subject)).toEqual([{
+      sort: 'edge', kind: 'fixture.link', from: ref('anchor'), to: ref('Ａ'), discriminator: '10',
+    }]);
+  } finally { await owner.close(); }
+});
 
 test('producer fact queries stay bounded and a pack stays unchanged among ten and two hundred files', async () => {
   const owner = await createTestDatabaseOwner({ graphContract: partitionContract });

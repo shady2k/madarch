@@ -2,6 +2,8 @@ import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { extract, planOutput } from '../plugins/glossary/main.js';
 import type { EntityRef, ExtractContext } from '../src/plugin-sdk.js';
+import { canonicalJson } from '../src/model/canonical.js';
+import { edgeInPartitionRange } from '../src/plugin/results.js';
 import { byUsagePlace, lineStartsOf, usageMatcher } from '../plugins/glossary/usages.js';
 
 test('glossary mentions keep line counts, Unicode boundaries and definition exclusions', () => {
@@ -12,7 +14,8 @@ test('glossary mentions keep line counts, Unicode boundaries and definition excl
     source('z.md', 'GRAPH contract, GraphReader, graph\nFrench égraph, graph2, _graph, graph$\nacross\nlines\nGRAPH\n'),
     source('a.md', 'Graph definition\nA graph contract uses GRAPH.\n', [{ lineStart: 1, lineEnd: 1 }]),
   ];
-  expect(files.flatMap(usageMatcher(term)).sort(byUsagePlace)).toEqual([
+  const match = usageMatcher(term);
+  expect(files.flatMap(file => [...match(file)]).sort(byUsagePlace)).toEqual([
     { repository: 'repo', path: 'a.md', lineStart: 2, lineEnd: 2, count: 2 },
     { repository: 'repo', path: 'z.md', lineStart: 1, lineEnd: 1, count: 3 },
     { repository: 'repo', path: 'z.md', lineStart: 5, lineEnd: 5, count: 1 },
@@ -51,14 +54,31 @@ function glossaryContext(definitions: string[], texts: Record<string, string>) {
       async removedEnds() { throw new Error('unexpected consistency read'); },
       async unevidenced() { throw new Error('unexpected consistency read'); },
     },
-    async read({ blob }) {
+    async read({ blob, from, to }) {
       reads.push(blob);
       const text = texts[blob]!;
-      return { text, binary: false, lines: text.split('\n').length, bytes: Buffer.byteLength(text) };
+      const lines = text.split('\n');
+      return { text: lines.slice((from ?? 1) - 1, to).join('\n'), binary: false, lines: lines.length, bytes: Buffer.byteLength(text) };
     },
   };
   return { context, calls, reads, scans };
 }
+
+test('a shared line includes the lower Unicode boundary and excludes the upper one', async () => {
+  const { context } = glossaryContext(['glossary.md'], {
+    'glossary.md': '- **Ａ** — A fullwidth letter.\n- **𐐀** — A Deseret letter.\n',
+    'usage.md': 'Ａ 𐐀\nＡ 𐐀\nＡ 𐐀\n',
+  });
+  const makePosition = (name: string) => canonicalJson(['0000000000000002', { kind: 'doc.term', key: { name } }, graphFile('usage.md')]);
+  const range = { lineOrder: true as const, start: makePosition('Ａ'), end: makePosition('𐐀') };
+  const usage = { ...unit, kind: 'code.file', inputs: { keys: [{ path: 'usage.md' }] } };
+  const all = await extract(usage, context);
+  const subset = await extract({ ...usage, inputs: { ...usage.inputs, partitionEdgeRange: range } }, context);
+  const expected = all.edges?.filter(edge => edge.from.key['name'] === 'Ａ' && edge.discriminator === '2');
+  expect(expected).toHaveLength(1);
+  expect(subset.edges).toEqual(expected);
+  expect(all.edges?.filter(edge => edgeInPartitionRange(range, edge))).toEqual(expected);
+});
 
 test('a glossary without declarations leaves the corpus unread', async () => {
   const { context, calls, reads } = glossaryContext(['glossary.md'], {
@@ -98,7 +118,7 @@ test('a term unit reads definitions and each usage unit scans only its own files
 });
 
 test('15,000 usage lines are distributed over file partitions and leave the term compact', async () => {
-  const corpus = Object.fromEntries(Array.from({ length: 150 }, (_, at) => [`src/feature-${at}.md`, 'Graph\n'.repeat(100)]));
+  const corpus = Object.fromEntries(Array.from({ length: 150 }, (_, at) => [`src/feature-${at}.md`, `Graph ${'x'.repeat(96)}\n`.repeat(100)]));
   const { context } = glossaryContext(['glossary.md'], { 'glossary.md': '- **Graph** — The model.\n', ...corpus });
   const term = await extract(unit, context);
   const vertex = term.vertices?.find(candidate => candidate.kind === 'doc.term');
@@ -107,7 +127,7 @@ test('15,000 usage lines are distributed over file partitions and leave the term
 
   const definition = { ...unit, kind: 'code.file' };
   const { partitions } = await planOutput(definition, context);
-  expect(partitions.length).toBeGreaterThan(1);
+  expect(partitions.length).toBe(2);
   const held = new Map<string, number>();
   for (const { keys } of partitions) {
     const usage = await extract({ ...definition, inputs: { keys } }, context);

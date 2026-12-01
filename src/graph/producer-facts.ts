@@ -3,8 +3,8 @@ import { SQL_TRANSACTION_KINDS } from '../sql-driver.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import type { DatabaseOwner } from '../adapters/database-owner.js';
 import type { GraphContract } from './contract.js';
-import type { PluginVertexResult, PluginEdgeResult, PluginEvidence, PluginKeyValues, PluginSubjectRevision, PluginReconciliationCoverage } from '../plugin/protocol.js';
-import { canonicalKey } from '../plugin/results.js';
+import type { PluginVertexResult, PluginEdgeResult, PluginEdgeRange, PluginEvidence, PluginKeyValues, PluginSubjectRevision, PluginReconciliationCoverage } from '../plugin/protocol.js';
+import { canonicalKey, edgeInPartitionRange, edgePositionDiscriminator } from '../plugin/results.js';
 import { canonicalAssertionValue } from './assertion-selection.js';
 import { withSpan } from '../obs/trace.js';
 import { loadAssertionsBatch, type StoredAssertion } from './assertion-read.js';
@@ -74,6 +74,7 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
   readonly keys?: readonly PluginKeyValues[];
   readonly supportKeys?: boolean;
   readonly paths?: readonly string[];
+  readonly edgeRange?: PluginEdgeRange;
 }): Promise<{ vertices: PluginVertexResult[]; edges: PluginEdgeResult[]; revisions: PluginSubjectRevision[]; coverage: PluginReconciliationCoverage }> {
   return await withSpan('graph.producer-facts', { sourceUid }, async () => await owner.transaction(SQL_TRANSACTION_KINDS.snapshot, async tx => {
     const now = new Date((await tx.query<{ now: string | Date }>('SELECT transaction_timestamp() AS now')).rows[0]!.now).toISOString();
@@ -84,14 +85,19 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
       const fields = kind.fields.filter(field => sort === 'edge' || !('key' in kind && kind.key.includes(field.name))).map(field => field.name);
       return { sort, name, fields };
     }));
-    // Start with partition keys and owned edges. Selected facts can witness additional vertices below.
-    const identities = requested.length === 0 ? [] : scope?.keys === undefined ? (await tx.query<IdentityRow>(
+    // Restrict edge identities to the line window before fetching assertions, evidence or revision streams.
+    const range = scope?.edgeRange;
+    const start = range?.lineOrder === true ? edgePositionDiscriminator(range.start) : undefined;
+    const end = range?.lineOrder === true ? edgePositionDiscriminator(range.end) : undefined;
+    let identities = requested.length === 0 ? [] : scope?.keys === undefined ? (await tx.query<IdentityRow>(
       `SELECT 'vertex' AS sort,k.name,n.id,n.key,NULL::bigint AS from_node,NULL::bigint AS to_node,NULL::text AS discriminator,n.uid
        FROM node n JOIN entity k ON k.id=n.entity_id WHERE k.name=ANY($1::text[])
        UNION ALL
        SELECT 'edge' AS sort,k.name,n.id,NULL::jsonb AS key,n.from_node,n.to_node,n.discriminator,n.uid
        FROM edge n JOIN entity k ON k.id=n.entity_id WHERE k.name=ANY($2::text[])
-       ORDER BY uid`, [kinds, edgeKinds])).rows : (await tx.query<IdentityRow>(
+         AND ($3::text IS NULL OR lpad(n.discriminator,16,'0') COLLATE "C" >= $3)
+         AND ($4::text IS NULL OR lpad(n.discriminator,16,'0') COLLATE "C" <= $4)
+       ORDER BY uid`, [kinds, edgeKinds, start ?? null, end ?? null])).rows : (await tx.query<IdentityRow>(
       `WITH keys AS (SELECT value FROM jsonb_array_elements($4::jsonb)),
        owned_edges AS (SELECT * FROM jsonb_to_recordset($5::jsonb) AS owned(kind text, "from" text, "to" text, "partitionBy" text))
        SELECT 'vertex' AS sort,k.name,n.id,n.key,NULL::bigint AS from_node,NULL::bigint AS to_node,NULL::text AS discriminator,n.uid
@@ -105,11 +111,38 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
        JOIN node f ON f.id=e.from_node JOIN entity fk ON fk.id=f.entity_id
        JOIN node t ON t.id=e.to_node JOIN entity tk ON tk.id=t.entity_id
        WHERE k.name=ANY($2::text[])
+         AND ($6::text IS NULL OR lpad(e.discriminator,16,'0') COLLATE "C" >= $6)
+         AND ($7::text IS NULL OR lpad(e.discriminator,16,'0') COLLATE "C" <= $7)
          AND EXISTS (SELECT 1 FROM owned_edges owned
            WHERE owned.kind=k.name AND owned."from"=fk.name AND owned."to"=tk.name
              AND (CASE WHEN COALESCE(owned."partitionBy", CASE WHEN fk.name=$3 THEN 'from' ELSE 'to' END)='from'
                THEN f.key ELSE t.key END) IN (SELECT value FROM keys))
-       ORDER BY uid`, [kinds, edgeKinds, scope.kind, JSON.stringify(scope.keys), JSON.stringify(scope.ownedEdges ?? [])])).rows;
+       ORDER BY uid`, [kinds, edgeKinds, scope.kind, JSON.stringify(scope.keys), JSON.stringify(scope.ownedEdges ?? []), start ?? null, end ?? null])).rows;
+    if (range !== undefined) {
+      // Only same-line ties need endpoint resolution for line-ordered ranges. Older ranges order whole edge identities.
+      const boundary = identities.filter(row => row.sort === 'edge' && (range.lineOrder !== true ||
+        row.discriminator?.padStart(16, '0') === start || row.discriminator?.padStart(16, '0') === end));
+      const ids = [...new Set(boundary.flatMap(row => [Number(row.from_node), Number(row.to_node)]))];
+      const roots = new Map<string, number[]>();
+      if (ids.length > 0) {
+        const ends = (await tx.query<{ id: number; kind: string }>(
+          'SELECT n.id,k.name AS kind FROM node n JOIN entity k ON k.id=n.entity_id WHERE n.id=ANY($1::bigint[])', [ids])).rows;
+        for (const { id, kind } of ends) {
+          const group = roots.get(kind) ?? [];
+          group.push(Number(id));
+          roots.set(kind, group);
+        }
+      }
+      const references = await referencesByKind(tx, contract, roots, selector, { stored: true });
+      const refs = new Map([...references.values()].flatMap(group => [...group].map(([id, ref]) => [id, sdkReference(ref)] as const)));
+      const excluded = new Set(boundary.filter(row => {
+        const from = refs.get(Number(row.from_node));
+        const to = refs.get(Number(row.to_node));
+        if (from === undefined || to === undefined) throw new Error(`${import.meta.path}:1: reconciliation edge ${row.uid} has a missing endpoint`);
+        return !edgeInPartitionRange(range, { from, to, ...(row.discriminator === undefined ? {} : { discriminator: row.discriminator }) });
+      }).map(row => Number(row.id)));
+      identities = identities.filter(row => row.sort !== 'edge' || !excluded.has(Number(row.id)));
+    }
     const identitiesByKind = new Map<string, IdentityRow[]>();
     // `node.id` and `edge.id` are independent sequences, so one number may name both a vertex and an edge. A subject's
     // own sort decides which row answers for it: a map keyed by the bare id answers one sort with the other's row, and

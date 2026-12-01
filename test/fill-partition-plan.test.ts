@@ -1,5 +1,12 @@
 import { expect, test } from 'bun:test';
 import { partitionChildren, planLevels } from '../src/fill/plugin-turns.js';
+import { generatedTableName, type GraphContract } from '../src/graph/contract.js';
+import { sealSplitIn, writeOrchestration } from '../src/graph/fill-orchestration.js';
+import { advanceUnitIn, createRun, createUnitIn, readUnitGraphUidIn } from '../src/graph/fill-state.js';
+import { pluginPartitionOutcome } from '../src/graph/plugin-turns.js';
+import { bindWriteCapability, publishGraphDrafts } from '../src/graph/write.js';
+import { createTestDatabaseOwner } from './test-database.js';
+import { bindTestWriteCapability } from './write-capability-fixture.js';
 
 // ---------------------------------------------------------------------------------------------
 // The plan of a partitioned kind: it reaches one partition per leaf, at the depth its own size
@@ -85,4 +92,54 @@ test('the levels a list needs are the ones its own size asks for', () => {
   expect(planLevels(10_001, 8)).toBe(5);
   // A fan-out of one cannot descend: the size never becomes smaller than itself.
   expect(planLevels(2, 1)).toBe(Number.POSITIVE_INFINITY);
+});
+
+test('joining a nested split counts each published subject once', async () => {
+  const kind = 'fixture.item';
+  const link = 'fixture.link';
+  const contract: GraphContract = {
+    vertex: [{ name: kind, table: generatedTableName(kind, 'vertex'), key: ['name'], capability: 'reader', fields: [{ name: 'name', type: 'text' }] }],
+    edge: [{ name: link, table: generatedTableName(link, 'edge'), from: [kind], to: [kind],
+      capability: 'reader', repeats: false, cardinality: { from: 'many', to: 'many' },
+      labels: { en: { out: 'links', in: 'linked by' }, ru: { out: 'связывает', in: 'связан' } }, fields: [] }],
+    dictionary: [],
+  };
+  const owner = await createTestDatabaseOwner({ graphContract: contract });
+  try {
+    const runId = 'nested-plan';
+    const product = 'fixture';
+    const at = 1_700_000_000_000;
+    await createRun(owner, { runId, product, at });
+    const generation = 1;
+    await writeOrchestration(owner, async tx => {
+      for (const unitId of ['root', 'part', 'middle', 'left', 'right', 'unrelated']) {
+        await createUnitIn(tx, { unitId, runId, product, stageId: 'usage', scopeKey: unitId, inputsDigest: 'fixture', retries: 0, at });
+      }
+      for (const [parentUnitId, children] of [['root', ['part']], ['part', ['middle']], ['middle', ['left', 'right']]] as const) {
+        await sealSplitIn(tx, { parentUnitId, parentGeneration: generation, children: children.map(unitId => ({ unitId, generation })), at });
+      }
+    });
+    for (const [unitId, names] of [['left', ['shared']], ['right', ['shared', 'other']], ['unrelated', ['outside']]] as const) {
+      await owner.transaction('write', async tx => {
+        const unitUid = (await readUnitGraphUidIn(tx, unitId, generation))!;
+        const binding = await bindTestWriteCapability(tx, contract);
+        bindWriteCapability(tx, { ...binding, unitUid });
+        const shared = { kind, key: { name: 'shared' } };
+        await publishGraphDrafts(tx, contract, {
+          vertices: names.map(name => ({ kind, key: { name }, values: {}, producer: 'fixture', producerVersion: '1' })),
+          edges: unitId === 'unrelated' ? [] : [{ kind: link, from: shared, to: shared, producer: 'fixture', producerVersion: '1' }],
+          removals: [],
+        });
+      });
+    }
+    for (const unitId of ['left', 'right', 'middle', 'part']) {
+      await writeOrchestration(owner, async tx => {
+        expect((await advanceUnitIn(tx, { unitId, event: { type: 'admit', at: at + 1, generation } })).ok).toBe(true);
+        expect((await advanceUnitIn(tx, { unitId, event: { type: 'start', at: at + 2, generation, fence: 1 } })).ok).toBe(true);
+        expect((await advanceUnitIn(tx, { unitId, event: { type: 'complete', at: at + 3, generation, fence: 1 } })).ok).toBe(true);
+      });
+    }
+    const outcome = await pluginPartitionOutcome(owner, [{ runId, unitId: 'part', generation }]);
+    expect(outcome).toMatchObject({ complete: true, produced: 3, problems: 0 });
+  } finally { await owner.close(); }
 });

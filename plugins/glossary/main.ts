@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
  * no positions. Nothing is guessed: a block that does not open with a bold term
  * is no term, and a term whose definition is empty is answered as it stands.
  */
-import { fileInOutputScope, graphFileBlobs, planFileOutput, type ExtractContext, type Unit, type UnitResult, type EdgeResult, type Evidence, type GraphVertex, type VertexResult } from 'madarch-plugin-sdk';
+import { codePointOrder, fileInOutputScope, graphFileBlobs, planFileOutput, reconcileFacts, reconciliationBatches, type ContractDeclaration, type ExtractContext, type Unit, type UnitResult, type EdgeResult, type Evidence, type FactsOperation, type GraphVertex, type OwnFacts, type Precondition, type SubjectRef, type VertexResult } from 'madarch-plugin-sdk';
 import { lineStartsOf, usageMatcher } from './usages.js';
 
 /** The kind the plugin fills. */
@@ -194,6 +194,14 @@ interface GlossaryInputs {
   readonly companionSelection?: string;
   readonly vertexSelection?: string;
   readonly incompleteFiles?: boolean;
+  readonly partitionEdgeRange?: EdgeRange;
+  readonly contract?: ContractDeclaration;
+}
+
+interface EdgeRange {
+  readonly start?: string;
+  readonly end?: string;
+  readonly lineOrder?: true;
 }
 
 /** The pattern the plugin reads when the host names none: a glossary document in any folder. */
@@ -202,13 +210,14 @@ const DEFAULT_PATTERN = '**/glossary*.md';
 /** The maximum number of file-content reads in flight. */
 const CONTENT_READ_CONCURRENCY = 8;
 
-type GlossarySource = { readonly repository: string; readonly path: string; readonly text: string };
+type GlossarySource = { readonly repository: string; readonly path: string; readonly text: string; readonly lastLine?: number };
+type LineRange = { readonly from?: number; readonly to?: number };
 
-function locationOf(file: GraphVertex): Omit<GlossarySource, 'text'> {
+function locationOf(file: GraphVertex): Pick<GlossarySource, 'repository' | 'path'> {
   return { repository: String(file.keyEdges?.['code.file-repository']?.key['name'] ?? ''), path: String(file.key['path'] ?? '') };
 }
 
-function sourceKey({ repository, path }: Omit<GlossarySource, 'text'>): string {
+function sourceKey({ repository, path }: Pick<GlossarySource, 'repository' | 'path'>): string {
   return JSON.stringify([repository, path]);
 }
 
@@ -216,6 +225,7 @@ async function scanFiles(
   files: readonly GraphVertex[], context: ExtractContext, note: string,
   problems: NonNullable<UnitResult['problems']>[number][],
   scan: (file: GraphVertex, source: GlossarySource) => Promise<void>,
+  lines: LineRange = {},
 ): Promise<void> {
   const blobs = await graphFileBlobs(context.graph, files);
   let done = 0;
@@ -230,8 +240,8 @@ async function scanFiles(
         return;
       }
       try {
-        const read = await context.read({ repository: location.repository, blob });
-        if (!read.binary) return { ...location, text: read.text };
+        const read = await context.read({ repository: location.repository, blob, ...lines });
+        if (!read.binary) return { ...location, text: read.text, lastLine: read.lines };
       } catch (error) {
         context.signal.throwIfAborted();
         problems.push({ ...location, line: 1, message: error instanceof Error ? error.message : String(error) });
@@ -247,15 +257,131 @@ async function scanFiles(
 }
 
 const USAGE_KIND = 'doc.term-usage';
-const USAGE_PARTITION_BYTES = 48 * 1024;
+const USAGE_PARTITION_BYTES = 1024 * 1024;
+export const USAGE_OUTPUT_BYTES = 4 * 1024 * 1024;
+// Leave space for the completion, progress messages and heartbeats counted by the host.
+const USAGE_OPERATION_BYTES = USAGE_OUTPUT_BYTES - 64 * 1024;
+
+class UsagePreviewFull extends Error {
+  constructor(readonly edges: readonly EdgeResult[], readonly middleLine?: number) {
+    super('glossary usage output needs a smaller partition');
+  }
+}
+
+/** The host checks and runs a leaf in the same session. Reuse the checked extraction once. */
+let checked: { id: string; result: UnitResult } | undefined;
 
 export async function planOutput(unit: Unit, context: ExtractContext, cursor?: string) {
-  const { paths } = (unit.inputs ?? {}) as GlossaryInputs;
+  checked = undefined;
+  const { paths, keys } = (unit.inputs ?? {}) as GlossaryInputs;
+  if (keys !== undefined) {
+    let result: UnitResult;
+    try {
+      result = await readUnit(unit, context, USAGE_OPERATION_BYTES);
+    } catch (error) {
+      if (!(error instanceof UsagePreviewFull)) throw error;
+      return splitUsage(unit.inputs as GlossaryInputs, error.edges, error.middleLine);
+    }
+    const plan = await refineUsageOutput(unit, context, result);
+    if (plan.partitions.length === 0) checked = { id: unit.unitId, result };
+    return plan;
+  }
   const files = (await context.graph.files('**/*')).filter(file => fileInOutputScope(locationOf(file).path, paths));
-  return await planFileOutput(files, context.graph, USAGE_PARTITION_BYTES, cursor);
+  return { ...await planFileOutput(files, context.graph, USAGE_PARTITION_BYTES, cursor), refine: true as const };
+}
+
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+  const record = value as Record<string, unknown>;
+  const fields = Object.keys(record).filter(key => record[key] !== undefined).sort(codePointOrder);
+  return `{${fields.map(key => `${JSON.stringify(key)}:${canonical(record[key])}`).join(',')}}`;
+}
+
+/** Canonical JSON of the edge endpoints and discriminator, using the host's range ordering. */
+function edgePosition(edge: EdgeResult, lineOrder?: true): string {
+  const line = edge.discriminator ?? '';
+  return canonical([lineOrder ? line.padStart(16, '0') : line, edge.from, edge.to]);
+}
+
+function splitUsage({ keys, partitionEdgeRange }: GlossaryInputs, edges: readonly EdgeResult[], middleLine?: number) {
+  if (keys === undefined) throw new Error('a glossary partition needs keys');
+  if (keys.length > 1) {
+    const ordered = [...keys].sort((left, right) => codePointOrder(left.path, right.path));
+    const middle = Math.floor(ordered.length / 2);
+    return { partitions: [{ keys: ordered.slice(0, middle) }, { keys: ordered.slice(middle) }] };
+  }
+  const range = partitionEdgeRange ?? { lineOrder: true as const };
+  let cut: string | undefined;
+  if (middleLine !== undefined && range.lineOrder === true) {
+    // The line prefix followed by a closing bracket sorts after every complete position on that line.
+    const middle = canonical([String(middleLine).padStart(16, '0')]);
+    if ((range.start === undefined || codePointOrder(range.start, middle) < 0) &&
+      (range.end === undefined || codePointOrder(middle, range.end) < 0)) cut = middle;
+  }
+  if (cut === undefined) {
+    const positions = [...new Set(edges.map(edge => edgePosition(edge, range.lineOrder)))].sort(codePointOrder);
+    if (positions.length < 2) throw new Error('one glossary edge exceeds the unit output budget');
+    cut = positions[Math.floor(positions.length / 2)]!;
+  }
+  return { partitions: [
+    { keys, edgeRange: { ...range, end: cut } },
+    { keys, edgeRange: { ...range, start: cut } },
+  ] };
+}
+
+/** Index the current usage revisions once, using the SDK's edge precondition identity and ordering. */
+function usagePreconditions(current: OwnFacts): (operation: FactsOperation) => Precondition[] {
+  const known = new Map((current.revisions ?? []).map(({ subject, recordedSequence }) => [canonical(subject), recordedSequence]));
+  const covered = new Set(current.coverage?.edges);
+  return (operation) => {
+    const conditions = new Map<string, Precondition>();
+    for (const { kind, from, to, discriminator } of [...(operation.edgeRemovals ?? []), ...(operation.edges ?? [])]) {
+      const subject: SubjectRef = { sort: 'edge', kind, from, to, ...(discriminator ? { discriminator } : {}) };
+      const identity = canonical(subject);
+      const recordedSequence = known.get(identity);
+      if (recordedSequence !== undefined) conditions.set(identity, { subject, recordedSequence });
+      else if (covered.has(kind)) conditions.set(identity, { subject });
+    }
+    return [...conditions].sort(([left], [right]) => codePointOrder(left, right)).map(([, condition]) => condition);
+  };
+}
+
+/** Preview the SDK's immediate reconciliation, including current facts that this leaf must retire. */
+async function refineUsageOutput(unit: Unit, context: ExtractContext, desired: UnitResult) {
+  const { keys, contract } = unit.inputs as GlossaryInputs;
+  if (keys === undefined || contract === undefined) throw new Error('a glossary leaf needs keys and its output contract');
+  const current = await context.graph.ownFacts({});
+  const writes = reconcileFacts(desired, current, {}, { kind: unit.kind, keys });
+  const terms = usagePreconditions(current);
+  let bytes = 0;
+  for (const operation of reconciliationBatches(writes, contract, unit, terms)) {
+    const preconditions = terms(operation);
+    bytes += Buffer.byteLength(JSON.stringify({ jsonrpc: '2.0', id: 'plugin-9007199254740991', method: 'facts.apply', params: {
+      unitId: unit.unitId, key: `reconcile-${'0'.repeat(64)}`, operation, ...(preconditions.length === 0 ? {} : { preconditions }),
+    } }));
+    if (bytes > USAGE_OPERATION_BYTES) {
+      return splitUsage(unit.inputs as GlossaryInputs, writes.flatMap(write => write.edge === undefined ? [] : [write.edge]));
+    }
+  }
+  return { partitions: [] };
 }
 
 export async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult> {
+  const prepared = checked;
+  checked = undefined;
+  return prepared?.id === unit.unitId ? prepared.result : await readUnit(unit, context);
+}
+
+function linesOf(range?: EdgeRange): LineRange {
+  if (range?.lineOrder !== true) return {};
+  return {
+    ...(range.start === undefined ? {} : { from: Number(JSON.parse(range.start)[0]) }),
+    ...(range.end === undefined ? {} : { to: Number(JSON.parse(range.end)[0]) }),
+  };
+}
+
+async function readUnit(unit: Unit, context: ExtractContext, previewBudget?: number): Promise<UnitResult> {
   const inputs = (unit.inputs ?? {}) as GlossaryInputs;
   const usageOutput = unit.kind === 'code.file';
   if (usageOutput && inputs.edgeOutputs !== undefined && !inputs.edgeOutputs.some(edge => edge.kind === USAGE_KIND)) {
@@ -304,26 +430,47 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
       ranges.set(term.name, byFile);
     }
     let yieldAt = performance.now() + 100;
+    let previewBytes = 0;
+    const lines = linesOf(inputs.partitionEdgeRange);
     const scan = async (file: GraphVertex, source: GlossarySource): Promise<void> => {
       const key = sourceKey(source);
       const lineStarts = lineStartsOf(source.text);
+      const first = lines.from ?? 1;
+      const last = Math.min(lines.to ?? Infinity, source.lastLine ?? first + lineStarts.length - 1);
+      const middleLine = first < last ? Math.floor((first + last) / 2) : undefined;
       for (const { term, ref, evidence, match } of declared) {
         const definitions = ranges.get(term.name)?.get(key) ?? [];
-        for (const usage of match({ ...source, lineStarts, definitions })) {
-          edges.push({ kind: USAGE_KIND, from: ref, to: file, discriminator: String(usage.lineStart),
-            values: { line_start: usage.lineStart, line_end: usage.lineEnd, count: usage.count }, evidence });
-        }
-        if (performance.now() >= yieldAt) {
-          context.signal.throwIfAborted();
-          await new Promise<void>(resolve => setImmediate(resolve));
-          yieldAt = performance.now() + 100;
+        for (const usage of match({ ...source, lineStarts, definitions, ...(lines.from === undefined ? {} : { firstLine: lines.from }) })) {
+          const edge = { kind: USAGE_KIND, from: ref, to: file, discriminator: String(usage.lineStart),
+            values: { line_start: usage.lineStart, line_end: usage.lineEnd, count: usage.count }, evidence };
+          if (inputs.partitionEdgeRange !== undefined) {
+            const { start, end, lineOrder } = inputs.partitionEdgeRange;
+            const position = edgePosition(edge, lineOrder);
+            if ((start !== undefined && codePointOrder(position, start) < 0) || (end !== undefined && codePointOrder(position, end) >= 0)) continue;
+          }
+          edges.push(edge);
+          if (previewBudget !== undefined) {
+            previewBytes += Buffer.byteLength(JSON.stringify(edge));
+            if (previewBytes > previewBudget) throw new UsagePreviewFull(edges, middleLine);
+          }
+          if (performance.now() >= yieldAt) {
+            context.signal.throwIfAborted();
+            await new Promise<void>(resolve => setImmediate(resolve));
+            yieldAt = performance.now() + 100;
+          }
         }
       }
     };
     const definitionFiles = new Set(files.map(file => sourceKey(locationOf(file))));
-    for (const { file, source } of definitions.values()) if (inPartition(file)) await scan(file, source);
+    for (const { file, source } of definitions.values()) {
+      if (!inPartition(file)) continue;
+      const starts = lineStartsOf(source.text);
+      const text = source.text.slice(starts[(lines.from ?? 1) - 1] ?? source.text.length,
+        lines.to === undefined ? undefined : starts[lines.to]);
+      await scan(file, { ...source, text });
+    }
     const sources = (await context.graph.files('**/*', paths === undefined ? undefined : [...paths])).filter(file => inPartition(file) && !definitionFiles.has(sourceKey(locationOf(file))));
-    await scanFiles(sources, context, 'finding glossary usages', problems, scan);
+    await scanFiles(sources, context, 'finding glossary usages', problems, scan, lines);
   }
   const partial = problems.length > 0 || inputs.incompleteFiles || inputs.paths !== undefined || selectedTerm !== undefined;
   return { vertices: [...blobs.values(), ...vertices], edges, problems,

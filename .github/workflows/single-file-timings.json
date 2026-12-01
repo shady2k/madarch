@@ -561,6 +561,7 @@
     "test/writer-journal.test.ts": 5800,
     "test/writer-russian.test.ts": 8400,
     "test/writer-set-based.test.ts": 4349,
-    "test/yaml-position.test.ts": 6700
+    "test/yaml-position.test.ts": 6700,
+    "test/glossary-output-budget.test.ts": 8788
   }
 }

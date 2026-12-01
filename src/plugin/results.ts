@@ -7,11 +7,13 @@
  * the record says why.
  */
 import { byCodePoint } from '../model/order.js';
+import { canonicalJson } from '../model/canonical.js';
 import { Value } from 'typebox/value';
 import { PluginEvidence, PluginUnitEnd } from './protocol.js';
 import type {
   PluginContractDeclaration,
   PluginEdgeKindDeclaration,
+  PluginEdgeRange,
   PluginEdgeResult,
   PluginEntityRef,
   PluginKeyValues,
@@ -19,6 +21,25 @@ import type {
   PluginVertexKindDeclaration,
   PluginVertexResult,
 } from './protocol.js';
+
+/** Serialized JSON positions order by Unicode scalar value in UTF-8. */
+export function compareEdgePositions(left: string, right: string): number {
+  return Buffer.compare(Buffer.from(left), Buffer.from(right));
+}
+
+export function edgePositionDiscriminator(position: string | undefined): string | undefined {
+  if (position === undefined) return undefined;
+  const value: unknown = JSON.parse(position);
+  if (!Array.isArray(value) || typeof value[0] !== 'string') throw new Error('an edge range boundary requires a discriminator');
+  return value[0];
+}
+
+export function edgeInPartitionRange(range: PluginEdgeRange, edge: Pick<PluginEdgeResult, 'discriminator' | 'from' | 'to'>): boolean {
+  const discriminator = edge.discriminator ?? '';
+  const position = canonicalJson([range.lineOrder === true ? discriminator.padStart(16, '0') : discriminator, edge.from, edge.to]);
+  return (range.start === undefined || compareEdgePositions(position, range.start) >= 0)
+    && (range.end === undefined || compareEdgePositions(position, range.end) < 0);
+}
 
 /** One entity's key, rendered one way everywhere: fields in code point order, their values beside them. */
 export function canonicalKey(key: PluginKeyValues): string {

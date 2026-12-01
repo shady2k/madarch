@@ -5,11 +5,11 @@
  */
 import { afterAll, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { boundFileText, FILE_TEXT_MAX_BYTES } from '../src/knowledge/file-text-shape.js';
-import { readBlobThroughPlugin } from '../src/plugin/file-reads.js';
+import { closeFileTextSessions, readBlobThroughPlugin } from '../src/plugin/file-reads.js';
 import { closureOf } from '../src/plugin/closure.js';
 
 const IDENTITY = { GIT_AUTHOR_NAME: 'Fixture', GIT_AUTHOR_EMAIL: 'fixture@example.test', GIT_COMMITTER_NAME: 'Fixture', GIT_COMMITTER_EMAIL: 'fixture@example.test' };
@@ -17,7 +17,10 @@ const git = (root: string, ...args: string[]): string => execFileSync('git', arg
 const REPO = join(import.meta.dir, '..');
 
 const root = mkdtempSync(join(tmpdir(), 'madarch-file-bound-'));
-afterAll(() => { rmSync(root, { recursive: true, force: true }); });
+afterAll(async () => {
+  await closeFileTextSessions();
+  rmSync(root, { recursive: true, force: true });
+});
 
 /** A product whose own repository is its folder, with the release's git plugin locked in it. */
 function product(): { folder: string } {
@@ -79,4 +82,33 @@ test('a blob that is one long line is cut inside that line, and the next range r
   const rest = await readBlobThroughPlugin({ product: folder, plugin: join('plugins', 'git'), repository: 'sample', root: folder, blob, from: head.next!.line, fromColumn: head.next!.column });
   expect(rest.text.startsWith('x')).toBe(true);
   expect(head.text.length + rest.text.trimEnd().length).toBeGreaterThan(head.text.length);
+}, 60_000);
+
+test('sibling ranges of a pinned file use one real git cat-file call', async () => {
+  const { folder } = product();
+  const blob = blobOf(folder, 'many.txt');
+  const tools = join(folder, 'trace-tools');
+  mkdirSync(tools);
+  const executable = Bun.which('git');
+  if (executable === null) throw new Error('git is required for the range fixture');
+  const quote = (value: string) => `'${value.replaceAll("'", "'\"'\"'")}'`;
+  const calls = join(tools, 'reads.log');
+  // The wrapper counts invocations and then execs system Git with its original arguments.
+  writeFileSync(join(tools, 'git'), `#!/bin/sh
+if [ "$1" = cat-file ] && [ "$2" = blob ]; then
+  printf '%s\\n' "$3" >> ${quote(calls)}
+fi
+exec ${quote(executable)} "$@"
+`, { mode: 0o755 });
+  const options = { pinnedRoot: folder, unconfined: true, env: { ...process.env, PATH: [tools, process.env['PATH']].join(delimiter) } };
+  const read = { product: folder, plugin: join('plugins', 'git'), repository: 'sample', root: folder, blob };
+  const slices = await Promise.all(Array.from({ length: 8 }, (_, index) => {
+    const from = 1 + index * 750;
+    return readBlobThroughPlugin({ ...read, from, to: from + 749 }, options);
+  }));
+  const full = readFileSync(join(folder, 'many.txt'), 'utf8');
+  expect(slices.every(slice => slice.complete && slice.lines === 6_000)).toBe(true);
+  expect(slices.map(slice => slice.text).join('')).toBe(full);
+  expect((await readBlobThroughPlugin({ ...read, from: 6_000, to: 6_000 }, options)).text).toBe(`line 6000 ${'.'.repeat(60)}\n`);
+  expect(readFileSync(calls, 'utf8')).toBe(`${blob}\n`);
 }, 60_000);
