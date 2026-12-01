@@ -252,7 +252,7 @@
     "test/immediate-orchestrator.test.ts": 6152,
     "test/immutable-lookups.test.ts": 2146,
     "test/imports-heartbeat.test.ts": 8000,
-    "test/imports-path.test.ts": 152152,
+    "test/imports-path.test.ts": 447763,
     "test/imports-read.test.ts": 4148,
     "test/init-checkout.test.ts": 11500,
     "test/init-language.test.ts": 24600,

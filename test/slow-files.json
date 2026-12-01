@@ -357,11 +357,11 @@
     },
     {
       "path": "test/imports-path.test.ts",
-      "seconds": 152.152,
+      "seconds": 447.763,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-64o5.176",
-      "defect": "Six cases pass under confinement. The fixture publishes a two-repository baseline and two subsequent fills to check same-path identity, cross-partition imports, GraphQL glossary places and final-use package retirement. The confined ALX-2285 single-file run measured 152.152 seconds.",
+      "defect": "Six cases pass under confinement. The fixture publishes a two-repository baseline, including a linked Git worktree, and two subsequent fills to check same-path identity, cross-partition imports, GraphQL glossary places and final-use package retirement. The confined ALX-2310 single-file run measured 447.763 seconds.",
       "replacement": "Keep the shared baseline and both subsequent fills. They observe the edge removal and the last-use package retirement at separate graph revisions. The existing required slow-files job runs this fixture.",
       "exit": "Remove this entry only after a green complete-file runner measurement of test/imports-path.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the explicit required invocation in .github/workflows/ci.yml stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
