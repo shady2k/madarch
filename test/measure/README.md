@@ -75,7 +75,7 @@ today, by file and line.
 | 80 related kinds render within 200 ms warm | `test/catalogue-diagram.test.ts:99` (reading at `:91`) | — |
 | the file catalogue's diagram within 200 ms | `test/catalogue-kind-relations.test.ts:161` (`:133`), gated by `MADARCH_SKIP_PERF` | — |
 | a child stops within 10 s of SIGTERM; one ignoring SIGTERM stops within 10 s; one holding its output stops within 5 s | `test/child-stop.test.ts:20`, `:34`, `:48` | — |
-| diagram fold under 5 ms, fold and layout under 400 ms | `test/diagram-budget.test.ts`, gated by `MADARCH_SKIP_PERF=1` | — |
+| diagram fold under 5 ms, fold and layout under 400 ms | `test/measure/diagram-budget.test.ts`, opt in with `MADARCH_MEASURE_DIAGRAM=1` (and leave `MADARCH_SKIP_PERF` unset) | — |
 | another diagram answers under 650 ms while a CPU-looping renderer runs, and the looping one's timeout is answered under 1 500 ms | `test/diagram-route.test.ts:255`, `:258` | — |
 | the static fill's peak per 100 files varies at most 25 % between 100, 200 and 400 files (memory) | `test/fill-static-heap.test.ts:77`, `:78`; `MADARCH_SKIP_PERF` at `:39` | — |
 | `graphql-executor`: a diagram read over 1 324 children, bounded to its sample, under 2 s | `test/graphql-executor.test.ts:653` (reading at `:639`) | — |
@@ -101,7 +101,9 @@ assertions are gated (P2, `madarch-x9a7.6`) because the bounds are the GitHub
 `ubuntu-24.04`, 4 vCPU runner's shape, and each names its source, or says that
 no user requirement was found for it, and `graph-mentions-perf`, which skips its
 case as a whole. `diagram-budget` keeps the fold's result in the blocking suite
-and skips its wall-clock case when `MADARCH_SKIP_PERF=1`. `fill-static-heap` and `history`
+and runs its wall-clock case only with `MADARCH_MEASURE_DIAGRAM=1`, unless
+`MADARCH_SKIP_PERF=1`. Run it separately with `MADARCH_MEASURE_DIAGRAM=1 bun test test/measure/`.
+`fill-static-heap` and `history`
 read the variable as `!== undefined` (`test/fill-static-heap.test.ts:39`,
 `test/history.test.ts:553`), `roles-two-and-two` as `=== '1'`
 (`test/roles-two-and-two.test.ts:19`) and the P2 files as `!== undefined`; A8
