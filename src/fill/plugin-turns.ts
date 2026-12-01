@@ -51,6 +51,7 @@ import { SubmissionRefused, createAgentSubmission } from './agent-submit.js';
 import { agentSourceReads } from '../plugin/agent-source.js';
 import { UnitBoundStop } from './unit-bound.js';
 import { TurnBreaker, breakerLimitsOf } from './turn-breaker.js';
+import { AgentJournalRecorder } from './agent-journal.js';
 import type { RunBudgetPause } from './run-budget-pause.js';
 import type { PluginContractDeclaration, PluginEdgeRange, PluginEdgeResult } from '../plugin/protocol.js';
 import type { OperationPrecondition } from '../graph/operation-host.js';
@@ -132,6 +133,8 @@ export interface PluginTurnWiring {
     readonly budget?: AgentRunBudget;
     readonly operationAttempt?: { readonly generation: number; readonly attempt: number };
     readonly write?: StageContext['writeAgentUsage'];
+    /** The turn's normalized journal, admitted as a best effort of its own (madarch-47vw.1). */
+    readonly writeJournal?: StageContext['writeAgentJournal'];
   };
 }
 
@@ -1083,11 +1086,21 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   // The agent's session is given madarch's own graph server (owner's decision, 2026-11-15): the agent reads what it
   // needs of the same graph the fill writes, and the task names only the kind it fills. `submit_result` stands beside
   // the reads because the submission above is its writer.
+  // The turn's own journal (madarch-47vw.1): kept here while the agent works, and admitted as a best effort when the turn
+  // is over. A unit whose plugin has no agent part, or a run that states no journal writer, keeps none.
+  const journal = wiring.agentUsage?.writeJournal === undefined || wiring.agent === undefined || unit.plugin.contract?.agent === undefined
+    ? undefined : new AgentJournalRecorder();
+  /** The calls the graph server answered, counted so two calls of one tool are two cards. */
+  let journalCalls = 0;
   const agentGraph = submission === undefined || wiring.agent === undefined
     ? undefined
     : startAgentGraphMcp({ owner: wiring.owner, manifest: wiring.manifest, contract: wiring.contract, folder: wiring.productFolder, ...(agentReads === undefined ? {} : { reads: agentReads }) }, {
         notice: () => [meter?.wrapNotice(), wiring.pause?.takeNotice()].filter((one) => one !== undefined).join('\n\n') || undefined,
         submit: async (input) => await submission.submit(input),
+        ...(journal === undefined ? {} : { onToolCall: (tool: string, isError: boolean) => {
+          journalCalls += 1;
+          journal.toolCall(`${tool}#${String(journalCalls)}`, tool, isError ? 'failed' : 'completed');
+        } }),
         ...(breaker === undefined ? {} : { breaker, onTrip }),
       });
   const attempt = wiring.agentUsage?.operationAttempt;
@@ -1103,6 +1116,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       ...(meter === undefined ? {} : { meter }),
       ...(exchange === undefined ? {} : { exchange }),
       ...(breaker === undefined ? {} : { breaker }),
+      ...(journal === undefined ? {} : { journal }),
       ...(wiring.pause === undefined ? {} : { notice: () => wiring.pause?.takeNotice() }),
       onSession: (report: PluginAgentReport) => { agentReport = report; wiring.agent?.onSession?.(report); },
     } }),
@@ -1338,6 +1352,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       // unread, and both facts are recorded so nothing downstream infers completeness from the reason's words.
       completeOutcome( { plugin: unit.plugin.id, kind: unit.kind.name, producerVersion, outcome: producedEntries > 0 ? 'completed' : priorFactCount > retired ? 'unchanged' : 'empty', produced: producedEntries, end: partialReason === undefined ? 'complete' : 'partial', problems: problems.length, ...(wholeProduct ? { wholeProduct } : {}), ...(partialReason === undefined ? (problemsText === undefined ? {} : { reason: problemsText }) : { reason: partialReason }), ...(deferredRefs.length === 0 ? {} : { deferred: deferredRefs }) });
     } finally {
+      // The best effort comes before the claim is released and before the session is closed: a journal that cannot be
+      // written rolls back its own transaction alone and never changes what this turn answered.
+      if (journal !== undefined) await wiring.agentUsage?.writeJournal?.(journal.snapshot());
       signal?.removeEventListener('abort', cancel);
       const stderr = session.stderr();
       if (stderr.file !== '') pluginStderr = stderr.file;
@@ -1533,6 +1550,7 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
           ...wiring.agentUsage, run: context.runId ?? wiring.agentUsage.run,
           ...(context.operationAttempt === undefined ? {} : { operationAttempt: context.operationAttempt }),
           ...(context.writeAgentUsage === undefined ? {} : { write: context.writeAgentUsage }),
+          ...(context.writeAgentJournal === undefined ? {} : { writeJournal: context.writeAgentJournal }),
         } }),
         sourceUid: context.operationSourceUid,
         executeOperation: context.executeOperation === undefined ? undefined : (_unit, key, request, apply, preconditions) => context.executeOperation!(key, request, apply, preconditions),

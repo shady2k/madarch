@@ -1,5 +1,6 @@
 /** Immediate checked writes and graph receipts, decision 0039 item 24. */
 import { AGENT_USAGE, AGENT_USAGE_RUN, AGENT_USAGE_UNIT } from './system-contract.js';
+import { AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_ATTEMPT_OPERATION, AGENT_JOURNAL_ATTEMPT_UNIT, agentJournalAttemptUid, agentJournalAttemptValues, publishAgentJournal, AGENT_JOURNAL_PERMISSIONS, type AgentJournalEntry } from './agent-journal.js';
 import { publishAgentUsage, type AgentUsageRecord } from './agent-usage.js';
 import { assertOutcomeApplicability } from './applicability.js';
 import {withFillStateIn,readRunGraphUidIn,readUnitGraphUidIn,readUnitGenerationIn,edgeRowsIn,fillStateSelection,type GraphWriteContext} from './fill-state.js';
@@ -75,6 +76,12 @@ export interface OperationHost {
   fail(reason:string,apply?:(tx:OuterTransaction,context:OperationWriteContext)=>Promise<void>):Promise<boolean>;
   execute<Result>(request:OperationRequest,apply:(tx:OuterTransaction,context:OperationWriteContext)=>Promise<Result>):Promise<Result>;
   writeAgentUsage(records: readonly AgentUsageRecord[]): Promise<void>;
+  /**
+   * The turn's normalized journal, as a best effort of its own (madarch-47vw.1, rule 3): it is admitted only while the
+   * claim still holds the unit, and a lost claim or a refused write leaves the unit's facts, counters, outcome and loop
+   * breaker exactly as they stood. The caller's own turn never fails on it.
+   */
+  writeAgentJournal(journal: { readonly entries: readonly AgentJournalEntry[]; readonly dropped: number }): Promise<void>;
 }
 
 const usagePermissions = [AGENT_USAGE, AGENT_USAGE_RUN, AGENT_USAGE_UNIT].map(kind => ({
@@ -83,6 +90,7 @@ const usagePermissions = [AGENT_USAGE, AGENT_USAGE_RUN, AGENT_USAGE_UNIT].map(ki
 const systemPermissions = [
   ...['system.run','system.unit'].map(kind=>({kind,properties:Object.keys({committed_operations:true,last_progress:true,reason:true,outcome:true,produced_kind:true,producer:true,produced:true,producer_version:true,end_state:true,problems:true,confirmed_deferred:true,plan_scope:true,$exists:true}),assert:true,retractOwn:true})),
   ...['system.operation','system.operation-unit','system.operation-author','system.kind-applicability','system.applicability-kind','system.applicability-product'].map(kind=>({kind,properties:['*'],assert:true,retractOwn:true})),
+  ...AGENT_JOURNAL_PERMISSIONS,
 ];
 function trusted(binding:WriteCapability,operationUid:string,unitUid:string):WriteCapability {
   return {...binding,operationUid,unitUid,permissions:[...binding.permissions,...systemPermissions]};
@@ -324,6 +332,38 @@ export function createOperationHost(options:OperationHostOptions):OperationHost 
       });
     });
   },
+  async writeAgentJournal(journal) {
+    if (journal.entries.length === 0 && journal.dropped === 0) return;
+    await withSpan('fill.agent-journal.publish', { 'madarch.unit': options.unitUid, 'madarch.entries': journal.entries.length }, async () => {
+      try {
+        await options.owner.transaction('write', async tx => {
+          await acquireGraphWriteLock(tx);
+          // The attempt must still be the one holding the unit: a lost claim writes no journal and is told nothing, because
+          // the turn it belonged to is over and its own outcome is already decided elsewhere.
+          if (!await options.queue.isActive(options.job, tx)) return;
+          const scope = await operationPreflight(tx, options);
+          if (scope.runId === null || scope.unitId === null) return;
+          const [run, unit] = await selectedFieldBatch(tx, [
+            { kind: 'system.run', id: scope.runId, properties: ['run_name'] },
+            { kind: 'system.unit', id: scope.unitId, properties: ['generation', 'unit_name'] },
+          ], context);
+          const binding = { ...options.capability, unitUid: options.unitUid, permissions: AGENT_JOURNAL_PERMISSIONS };
+          bindWriteCapability(tx, binding);
+          await publishAgentJournal(tx, options.contract, binding, {
+            attempt: { unitGeneration: Number(unit!.generation ?? 0), job: options.job.id, jobAttempt: options.job.attempt },
+            scope: { unitUid: options.unitUid, unitName: String(unit!.unit_name), runUid: options.runUid,
+              ...(typeof run!.run_name === 'string' ? { runName: run!.run_name } : {}), dropped: journal.dropped },
+            entries: journal.entries,
+          });
+          await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
+          if (!await options.queue.fence(options.job, tx)) throw new AttemptStaleError(`${WHERE}:340: ATTEMPT_STALE agent journal ${options.unitUid}`);
+        });
+      } catch {
+        // The journal is a record of the attempt, not part of what the attempt owed: a refused write rolls back this
+        // transaction alone, and the facts the turn already committed, its counters and its outcome stand as they were.
+      }
+    });
+  },
   fail:async(reason,apply)=>await withSpan('fill.operation.failure',{'madarch.unit':options.unitUid},async()=>await options.owner.transaction('write',async tx=>{
     await acquireGraphWriteLock(tx);
     if(!await options.queue.isActive(options.job,tx))return false;
@@ -373,7 +413,7 @@ export function createOperationHost(options:OperationHostOptions):OperationHost 
         const preflight=await operationPreflight(tx,options);
         // The states this operation may write are read as one batch, and only they: the counter it raises and the
         // scope an outcome is cited from are read after `apply`, which may state both itself (madarch-64o5.176).
-        const fields=await selectedFieldBatch(tx,[{kind:'system.run',id:preflight.runId??'0',properties:['state']},{kind:'system.unit',id:preflight.unitId??'0',properties:['state']}],context);
+        const fields=await selectedFieldBatch(tx,[{kind:'system.run',id:preflight.runId??'0',properties:['state','run_name']},{kind:'system.unit',id:preflight.unitId??'0',properties:['state','generation','unit_name']}],context);
         const uids=[...new Set([options.runUid,options.unitUid])].sort(byCodePoint);
         const runState=fields[0]!.state,unitState=fields[1]!.state;
         if(preflight.locked.length!==uids.length || runState!=='running' || unitState!=='running')throw new Error(`${WHERE}:87: RUN_NOT_WRITABLE run ${String(runState)} unit ${String(unitState)}`);
@@ -386,9 +426,18 @@ export function createOperationHost(options:OperationHostOptions):OperationHost 
         // The operation and its two links are stated before anything writes under it: a producer inside `apply`
         // may name this operation (a mention of the operation it writes under) and the validator reads that
         // target as active then, not only after the receipt arrives. One admission carries the three.
+        // The attempt stands with it (madarch-47vw.1): a new operation is written by the claim that holds the unit now,
+        // so the operation names its attempt and the attempt names the unit generation it runs. A returned receipt
+        // steps out above before this line, so a repeat never re-attributes an operation to the claim that found it.
+        // A unit the fill admitted with a generation is attempt-identified by it; a unit whose admission recorded none is the
+        // generation zero of its own identity, never an attempt keyed by whatever the reader last happened to know.
+        const generation=Number(fields[1]!.generation??0);
+        const attempt={unitGeneration:Number.isFinite(generation)?generation:0,job:options.job.id,jobAttempt:options.job.attempt};
+        const attemptUid=agentJournalAttemptUid(attempt);
         await publishGraphDrafts(tx,options.contract,{vertices:[
           {kind:'system.operation',uid:operationUid,key:{},values:{},producer:options.capability.sourceUid,producerVersion:options.capability.contractVersion??'system'},
-        ],removals:[],edges:[{kind:'system.operation-unit',from:{kind:'system.operation',uid:operationUid,key:{}},to:{kind:'system.unit',uid:options.unitUid,key:{}},producer:options.capability.sourceUid,producerVersion:options.capability.contractVersion??'system'},{kind:'system.operation-author',from:{kind:'system.operation',uid:operationUid,key:{}},to:{kind:principal.kind,uid:options.capability.principalUid,key:{}},producer:options.capability.sourceUid,producerVersion:options.capability.contractVersion??'system'}]},context);
+          {kind:AGENT_JOURNAL_ATTEMPT,uid:attemptUid,key:{},values:agentJournalAttemptValues(attempt,{unitUid:options.unitUid,unitName:String(fields[1]!.unit_name),runUid:options.runUid,...(typeof fields[0]!.run_name==='string'?{runName:fields[0]!.run_name}:{})}),producer:options.capability.sourceUid,producerVersion:options.capability.contractVersion??'system'},
+        ],removals:[],edges:[{kind:'system.operation-unit',from:{kind:'system.operation',uid:operationUid,key:{}},to:{kind:'system.unit',uid:options.unitUid,key:{}},producer:options.capability.sourceUid,producerVersion:options.capability.contractVersion??'system'},{kind:'system.operation-author',from:{kind:'system.operation',uid:operationUid,key:{}},to:{kind:principal.kind,uid:options.capability.principalUid,key:{}},producer:options.capability.sourceUid,producerVersion:options.capability.contractVersion??'system'},{kind:AGENT_JOURNAL_ATTEMPT_OPERATION,from:{kind:'system.operation',uid:operationUid,key:{}},to:{kind:AGENT_JOURNAL_ATTEMPT,uid:attemptUid,key:{}},producer:options.capability.sourceUid,producerVersion:options.capability.contractVersion??'system'},{kind:AGENT_JOURNAL_ATTEMPT_UNIT,from:{kind:AGENT_JOURNAL_ATTEMPT,uid:attemptUid,key:{}},to:{kind:'system.unit',uid:options.unitUid,key:{}},producer:options.capability.sourceUid,producerVersion:options.capability.contractVersion??'system'}]},context);
         const result=await apply(tx,writeContext(tx,options,operationUid,context));
         bindWriteCapability(tx,trusted(options.capability,operationUid,options.unitUid));
         const canonicalResult = result === undefined ? undefined : canonicalJson(result);
@@ -467,6 +516,14 @@ interface DeferredGroupRecord { readonly key:string; readonly operation:import('
 interface RecordedBatchSource { readonly source?:import('./graph-writes.js').RecordedOperationSource }
 interface DeferredGroupAnswer { readonly key:string; readonly status:string }
 
+/** The attempt that wrote one operation, as the relation records it; undefined for an operation older than the journal. */
+async function operationAttemptOf(tx:OuterTransaction,operationUid:string):Promise<string|undefined>{
+  const row=(await withSpan('graph.agent-journal.attempt', {}, async () => await tx.query<{uid:string}>(`SELECT attempt.uid::text AS uid FROM edge e JOIN node attempt ON attempt.id=e.to_node
+    JOIN entity kind ON kind.id=attempt.entity_id
+    WHERE kind.name=$1 AND e.entity_id=(SELECT id FROM entity WHERE name=$2) AND e.from_node=(SELECT id FROM node WHERE uid=$3::uuid)`,
+    [AGENT_JOURNAL_ATTEMPT,AGENT_JOURNAL_ATTEMPT_OPERATION,operationUid]))).rows[0];
+  return row?.uid;
+}
 /**
  * Replays one atomic group a published producer recorded `deferred` (decision 0027, the stage barrier). The
  * caller hands over a reference only: the group's immutable body and preconditions are read from the original
@@ -604,9 +661,13 @@ export async function replayDeferredOperation(options:DeferredReplayOptions,ref:
       throw new Error(`${WHERE}:${REPLAY_LINE.NO_SOURCE}: TARGET_MISSING receipt ${ref.operationKey} of ${ref.unitId} records no producer to replay its group under`);
     await bootstrapWriteIdentity(tx,'system.operation',operationUid,capability.productUid,context);
     bindWriteCapability(tx,trusted(capability,operationUid,unitUid));
+    // The replayed operation keeps the attempt that wrote the receipt, not the claim replaying it (madarch-47vw.1): a
+    // replay is the barrier's own write, so a reader that asks where a fact came from is answered with the attempt that
+    // produced it. A receipt whose operation predates the journal answers nothing, and the replay is simply unattributed.
+    const originalAttempt=await operationAttemptOf(tx,receipt.uid);
     await publishGraphDrafts(tx,options.contract,{vertices:[
       {kind:'system.operation',uid:operationUid,key:{},values:{},producer:capability.sourceUid,producerVersion:capability.contractVersion??'system'},
-    ],removals:[],edges:[{kind:'system.operation-unit',from:{kind:'system.operation',uid:operationUid,key:{}},to:{kind:'system.unit',uid:unitUid,key:{}},producer:capability.sourceUid,producerVersion:capability.contractVersion??'system'},{kind:'system.operation-author',from:{kind:'system.operation',uid:operationUid,key:{}},to:{kind:principal.kind,uid:capability.principalUid,key:{}},producer:capability.sourceUid,producerVersion:capability.contractVersion??'system'}]},context);
+    ],removals:[],edges:[{kind:'system.operation-unit',from:{kind:'system.operation',uid:operationUid,key:{}},to:{kind:'system.unit',uid:unitUid,key:{}},producer:capability.sourceUid,producerVersion:capability.contractVersion??'system'},{kind:'system.operation-author',from:{kind:'system.operation',uid:operationUid,key:{}},to:{kind:principal.kind,uid:capability.principalUid,key:{}},producer:capability.sourceUid,producerVersion:capability.contractVersion??'system'},...(originalAttempt===undefined?[]:[{kind:AGENT_JOURNAL_ATTEMPT_OPERATION,from:{kind:'system.operation',uid:operationUid,key:{}},to:{kind:AGENT_JOURNAL_ATTEMPT,uid:originalAttempt,key:{}},producer:capability.sourceUid,producerVersion:capability.contractVersion??'system'}])]},context);
     // The recorded body runs under the producer's own grant: the host's bookkeeping rights are not lent to it, so a
     // receipt that named `committed_operations` or any other host property is refused by the writer itself.
     bindWriteCapability(tx,producerGrant);

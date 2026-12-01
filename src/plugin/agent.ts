@@ -106,6 +106,11 @@ export interface PluginAgentOptions {
    * folder. Left out, the unit runs as before and madarch keeps no exchange of its own.
    */
   readonly exchange?: { readonly run: string; readonly traces: string; readonly generation?: number; readonly attempt?: number };
+  /**
+   * The turn's own normalized journal (madarch-47vw.1): the plan the agent states and the calls the host confirms. What it
+   * keeps is the host's own vocabulary — a static plan category, a tool madarch answered — never the agent's words.
+   */
+  readonly journal?: import('../fill/agent-journal.js').AgentJournalRecorder;
 }
 
 type AgentPart = NonNullable<PluginManifest['agent']>;
@@ -234,6 +239,9 @@ export class PluginAgentBridge {
             this.options.onActivity?.(unitId);
             log.debug('plugin agent update', { unitId, kind: update.kind });
             exchange?.step(update);
+            // The agent's last complete plan replaces the previous one; its words never enter the journal, only the
+            // position, the state and — when they match exactly — one of the engine's own static categories.
+            if (update.kind === 'plan') this.options.journal?.planOf((update.raw as { entries?: unknown } | null)?.entries);
             // The breaker may trip on a tool answer the agent has already seen: the turn ends now rather than after the
             // agent's next answer, and its abort is the same bounded cancel an aborted turn takes.
             if (this.options.breaker?.stop() !== undefined && !controller.signal.aborted) controller.abort();

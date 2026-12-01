@@ -39,6 +39,11 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
   readonly submit?: AgentGraphSubmit;
   readonly breaker?: TurnBreaker;
   readonly onTrip?: (stop: TurnBreakerStop) => void;
+  /**
+   * A call this server answered, told to the turn's journal (madarch-47vw.1): the tool is the name of a tool madarch
+   * itself offers, never the agent's own title for the call, and `isError` is the refusal the host read from the answer.
+   */
+  readonly onToolCall?: (tool: string, isError: boolean) => void;
 } = {}): { readonly server: Extract<AcpMcpServer, { url: string }>; close(): Promise<void> } {
   // The tool list is the reads, and `submit_result` when the unit's own writer stands behind it: a server given no
   // submission offers none, so an agent is never told of a tool this turn cannot answer.
@@ -90,6 +95,7 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
             if (answer !== undefined && !answer.allowed) options.onTrip?.(answer.stop!);
             throw error;
           }
+          options.onToolCall?.(tool, held.isError);
           const message = refusalWordsOf(held.answer);
           const answer = breaker?.afterToolCall(tool, args, { isError: held.isError, ...(message === undefined ? {} : { message }) });
           if (answer !== undefined && !answer.allowed) {
