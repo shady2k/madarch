@@ -443,11 +443,18 @@ class PgBossQueue implements QueueService {
 
   async heartbeat(queue: string, job: ClaimedJob): Promise<boolean> {
     const attempt = this.jobOf(queue, job);
-    return await this.owner.transaction('write', async tx => {
-      // pg-boss checks the attempt number, but a late touch could revive an expired claim between recovery passes.
+    return await withSpan('queue.heartbeat', { 'madarch.queue': queue, 'madarch.attempt': job.attempt }, async () => await this.owner.transaction('write', async tx => {
+      // Keep the claim locked through refresh. pg-boss touch uses the transaction's start time, which can precede
+      // a row-lock wait. Renew from the database clock after the lock and liveness check.
       if (!await this.fence(job, tx)) return false;
-      return settled(await this.boss.touch(queue, attempt, { db: transactionDatabase(tx) }));
-    });
+      const updated = await tx.query<{ id: string }>(
+        `UPDATE ${this.schema}.job SET heartbeat_on = clock_timestamp()
+         WHERE name = $1 AND id = $2::uuid AND state = 'active' AND retry_count = $3
+         RETURNING id`,
+        [queue, attempt.id, attempt.retryCount],
+      );
+      return updated.rows.length > 0;
+    }));
   }
 
   async complete(queue: string, job: ClaimedJob, output?: object, transaction?: OuterTransaction): Promise<boolean> {

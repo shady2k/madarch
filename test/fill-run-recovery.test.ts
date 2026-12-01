@@ -874,7 +874,14 @@ test('a lapsed attempt writes none of the cleanup, and the same role carries the
     await tx.query(`UPDATE pgboss.queue SET monitor_claim_on = clock_timestamp() - interval '60 seconds' WHERE name = $1`, [FILL_RUN_QUEUE]);
   });
   await queue.recover(FILL_RUN_QUEUE);
-  expect(await queue.job(FILL_RUN_QUEUE, attempt0.id)).toMatchObject({ state: 'retry' });
+  // The press can claim the same monitor pass and still be applying expiry when this call returns.
+  const recoveryDeadline = performance.now() + 30_000;
+  let state = (await queue.job(FILL_RUN_QUEUE, attempt0.id))?.state;
+  while (state === 'active' && performance.now() < recoveryDeadline) {
+    await Bun.sleep(50);
+    state = (await queue.job(FILL_RUN_QUEUE, attempt0.id))?.state;
+  }
+  expect(state).toBe('retry');
 
   // The same role — one process, one store — claims Attempt 1 and carries the run to its own end.
   let roleDone = false;
