@@ -6,6 +6,7 @@
 import { afterAll, beforeEach, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
+import { parse } from 'yaml';
 
 GlobalRegistrator.register({ url: 'http://localhost/' });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -462,14 +463,18 @@ test('the sidebar\'s «Ждёт вас» count is the problems listing\'s open t
 });
 
 test('a direct repository page shows loading until its GraphQL content is ready', async () => {
-  window.history.pushState({}, '', `/products/shop/e/code.repository/${ID}`);
+  const readTemplate = (name: string) => ({
+    name, body: readFileSync(new URL(`../../../catalog/templates/pages/${name}.yaml`, import.meta.url), 'utf8'),
+  });
+  const templates = ['entity', 'code-repository'].map(readTemplate);
+  const recordKind = (body: string) => (parse(body) as { records: string[] }).records[0]!;
+  const repositoryKind = recordKind(templates[1]!.body);
+  const fileKind = recordKind(readTemplate('code-file').body);
+  window.history.pushState({}, '', `/products/shop/e/${repositoryKind}/${ID}`);
   const originalFetch = globalThis.fetch;
   const pendingBootstrap = Promise.withResolvers<Response>();
   const pendingPage = Promise.withResolvers<Response>();
   const consoleError = spyOn(console, 'error');
-  const templates = ['entity', 'code-repository'].map(name => ({
-    name, body: readFileSync(new URL(`../../../catalog/templates/pages/${name}.yaml`, import.meta.url), 'utf8'),
-  }));
   globalThis.fetch = (async (url: string, init?: { body?: string }) => {
     if (url.endsWith('/graphql')) {
       const { query } = JSON.parse(init?.body ?? '{}') as { query: string };
@@ -485,15 +490,15 @@ test('a direct repository page shows loading until its GraphQL content is ready'
   try {
     expect(loading()?.textContent).toBe('Loading…');
     await act(async () => { pendingBootstrap.resolve(answer({
-      bootstrap: { ...bootstrap, templates, recordTemplates: [{ kind: 'code.repository', template: 'code-repository' }] },
+      bootstrap: { ...bootstrap, templates, recordTemplates: [{ kind: repositoryKind, template: 'code-repository' }] },
       navigation,
     })); });
     await settle();
     expect(loading()?.textContent).toBe('Loading…');
 
-    const file = { id: 'file-id', kind: 'code.file', label: 'src/main.ts', path: 'src/main.ts', language: 'TypeScript', lines: 12, bytes: 42, commitCount: 1, lastChange: '2026-11-12T06:53:01.000Z' };
+    const file = { id: 'file-id', kind: fileKind, label: 'src/main.ts', path: 'src/main.ts', language: 'TypeScript', lines: 12, bytes: 42, commitCount: 1, lastChange: '2026-11-12T06:53:01.000Z' };
     await act(async () => { pendingPage.resolve(answer({
-      s_header: { id: ID, kind: 'code.repository', label: 'Example repository', template: 'code-repository', origin: 'fixture-commit', trail: [] },
+      s_header: { id: ID, kind: repositoryKind, label: 'Example repository', template: 'code-repository', origin: 'fixture-commit', trail: [] },
       s_facts: { url: 'https://example.com/repo', defaultBranch: 'main', historyShallow: false, contested: [] },
       s_files: { edges: [{ node: file }], pageInfo: { hasNextPage: true, endCursor: 'fixture-cursor' }, totalCount: 1238 },
     })); });
