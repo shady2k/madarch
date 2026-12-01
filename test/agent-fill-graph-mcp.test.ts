@@ -174,6 +174,13 @@ function fixture() {
   const relations = ['domain.covers-folder', 'domain.covers', 'module.depends-on', 'code.module-folder'];
   metadata.edges = [...metadata.edges.filter((edge: { name: string }) => !relations.includes(edge.name) && !['domain.contains', 'code.module.contains', 'class-diagram-module', 'component.implemented-by'].includes(edge.name)),
     ...catalogue.edges.filter((edge: { name: string }) => relations.includes(edge.name))];
+  const moduleEdges = metadata['semantic-bindings']?.['development.module']?.edges as Record<string, { kind: string }> | undefined;
+  const keptEdges = new Set(metadata.edges.map((edge: { name: string }) => edge.name));
+  if (moduleEdges !== undefined) {
+    for (const [slot, edge] of Object.entries(moduleEdges)) {
+      if (!keptEdges.has(edge.kind)) delete moduleEdges[slot];
+    }
+  }
   writeFileSync(metadataPath, stringify(metadata));
   const domainPath = join(product, 'madarch/kinds/strategy/product/domain.yaml');
   const domain = parse(readFileSync(domainPath, 'utf8'));

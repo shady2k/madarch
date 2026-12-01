@@ -73,6 +73,7 @@
     "test/db-schema-path.test.ts": 82530,
     "test/db-schema-reads.test.ts": 3426,
     "test/deferred-checks.test.ts": 12856,
+    "test/development-read.test.ts": 3159,
     "test/describe-repos.test.ts": 10500,
     "test/diagram-budget.test.ts": 8600,
     "test/diagram-language.test.ts": 6300,

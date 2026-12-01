@@ -13,7 +13,7 @@ import { productsHome, type DraftEnv } from '../product/home.js';
 import { WriteRefusal, evidenceOf, type WriteSource } from '../graph/graph-writes.js';
 import type { ProducerBinding } from '../graph/producer-binding.js';
 import type { GraphContract } from '../graph/contract.js';
-import { catalogueRequests, readRequests, inputSchema, parseRequest, resolveDisputeRequest } from '../graph/door-contract.js';
+import { catalogueRequests, developmentRequests, isDevelopmentTool, parseDevelopmentRequest, readRequests, inputSchema, parseRequest, resolveDisputeRequest, type DevelopmentTool } from '../graph/door-contract.js';
 import { GraphRefusal } from '../graph/validation.js';
 import { renderDiagram } from '../render/diagram-render.js';
 import { schemaSummary } from '../graph/schema-summary.js';
@@ -45,16 +45,31 @@ const TOOL_DESCRIPTIONS = {
   graph_resolve_dispute: 'Record an authenticated person’s decision pinned to exact candidate assertions. Changed candidates are refused; operationKey replay returns the original receipt.',
 };
 
+const DEVELOPMENT_DESCRIPTIONS: Record<DevelopmentTool, string> = {
+  impact: 'Find transitive dependants of a file, directory, module or component within depth and node limits.',
+  owner: 'Find the closest declared modules and components that own a file.',
+  dependencies: 'Read declared dependencies (out) or dependants (in), directly or to a bounded depth.',
+  search: 'Search declared names and synonyms, with kind labels and assertion provenance.',
+};
+
 /** Advertised and executed contracts are generated from the same published catalogue. */
-export function productTools(contract: GraphContract): readonly McpToolDefinition[] {
+export function productTools(contract: GraphContract, revision?: string): readonly McpToolDefinition[] {
   const requests = { ...readRequests, ...catalogueRequests(contract), graph_resolve_dispute: resolveDisputeRequest };
-  return Object.entries(TOOL_DESCRIPTIONS).map(([name, description]) => ({ name, description, inputSchema: inputSchema(requests[name as keyof typeof TOOL_DESCRIPTIONS]) }));
+  const tools = Object.entries(TOOL_DESCRIPTIONS).map(([name, description]) => ({ name, description, inputSchema: inputSchema(requests[name as keyof typeof TOOL_DESCRIPTIONS]) }));
+  if (revision === undefined) return tools;
+  const reads = developmentRequests(revision);
+  return [...tools, ...(Object.keys(reads) as DevelopmentTool[]).map(name =>
+    ({ name, description: DEVELOPMENT_DESCRIPTIONS[name], inputSchema: inputSchema(reads[name]) }))];
 }
 
 /** One tool call of the product session, its refusal answered as the tool's own content. */
 export async function callProductTool(product: KnowledgeProduct, source: WriteSource, name: string, input: unknown, hostBinding?: ProducerBinding): Promise<UnitToolAnswer> {
   return await withSpan('mcp.product', { 'mcp.tool': name, 'mcp.producer': source.producer }, async () => {
     try {
+      if (isDevelopmentTool(name)) {
+        const answer = await product.developmentRead(parseDevelopmentRequest(name, input));
+        return { answer, isError: false };
+      }
       if (!Object.hasOwn(TOOL_DESCRIPTIONS, name)) throw new GraphRefusal('/tool', Object.keys(TOOL_DESCRIPTIONS).join(', '), name);
       const requests = { ...(Object.hasOwn(readRequests, name) || name === 'graph_resolve_dispute' ? readRequests : catalogueRequests(await product.requestContract())), graph_resolve_dispute: resolveDisputeRequest };
       const args = parseRequest(requests[name as keyof typeof requests], input) as Record<string, unknown>;
@@ -135,7 +150,7 @@ export async function callProductTool(product: KnowledgeProduct, source: WriteSo
       if (error instanceof GraphRefusal) return { answer: { error: error.toJSON() }, isError: true };
       const message = error instanceof Error ? error.message : String(error);
       const named = /^\/.+:\d+:/u.test(message) ? message : `${import.meta.path}:1: ${message}`;
-      return { answer: { error: { code: 'write-failed', message: named } }, isError: true };
+      return { answer: { error: { code: isDevelopmentTool(name) ? 'read-failed' : 'write-failed', message: named } }, isError: true };
     }
   });
 }
@@ -154,8 +169,9 @@ export async function serveProductMcp(options: {
   try {
     let agent: ProducerBinding | undefined;
     const resolver = options.resolverBinding;
+    const { contract, revision } = await product.requestCatalogue();
     await serveUnitMcp({
-      tools: productTools(await product.requestContract()),
+      tools: productTools(contract, revision),
       info: { name: 'madarch', version: runningVersion() },
       onClientInfo: (info) => { client = info.name; },
       call: async (name, args, requestId) => {

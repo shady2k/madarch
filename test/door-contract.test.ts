@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { catalogueRequests, parseRequest } from '../src/graph/door-contract.js';
+import { catalogueRequests, developmentRequests, parseRequest } from '../src/graph/door-contract.js';
 import { productTools, callProductTool } from '../src/mcp/authored.js';
 import type { GraphContract } from '../src/graph/contract.js';
 import type { KnowledgeProduct } from '../src/knowledge/product.js';
@@ -29,6 +29,25 @@ test('advertised tool schemas contain closed per-kind values and typed recursive
   expect(json).toContain('required');
   expect(json).toContain('anyOf');
   expect(tools.map(tool => tool.name)).toEqual(['graph_schema', 'graph_query', 'render_diagram', 'put_entity', 'put_edge', 'retract', 'graph_resolve_dispute']);
+});
+
+test('development tool schemas bind the publication revision and advertise the request defaults', () => {
+  const revision = 'published-catalogue';
+  const tools = new Map(productTools(contract, revision).map(tool => [tool.name, tool.inputSchema]));
+  for (const name of ['impact', 'owner', 'dependencies', 'search']) {
+    expect(tools.get(name)?.['required']).toContain('contractVersion');
+    expect(tools.get(name)).toMatchObject({
+      additionalProperties: false,
+      properties: { contractVersion: { const: revision }, limit: { minimum: 1, maximum: 200, default: 50 } },
+    });
+  }
+  expect(tools.get('dependencies')).toMatchObject({ properties: { direction: { enum: ['out', 'in'] }, depth: { default: 1 } } });
+  expect(tools.get('impact')?.['required']).toContain('entity');
+  expect(tools.get('impact')?.['required']).toContain('depth');
+  const read = developmentRequests();
+  const entity = '019a0000-0000-7000-8000-000000000001';
+  expect(parseRequest(read.dependencies, { entity, direction: 'out', contractVersion: revision })).toMatchObject({ depth: 1, limit: 50 });
+  expect(() => parseRequest(read.impact, { entity, depth: 51, contractVersion: revision })).toThrow('/depth');
 });
 
 test('catalogue types, ranges, keys and closed values are refused before product writes', async () => {

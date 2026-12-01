@@ -2,7 +2,7 @@
 import type { FieldContract } from './contract.js';
 
 export interface GraphRefusalBody {
-  readonly code: 'SCHEMA_INVALID';
+  readonly code: 'SCHEMA_INVALID' | 'TARGET_MISSING' | 'END_KIND_INVALID' | 'CONTRACT_CONFLICT';
   readonly path: string;
   readonly expected: string;
   readonly actual: unknown;
@@ -10,9 +10,8 @@ export interface GraphRefusalBody {
 }
 
 export class GraphRefusal extends Error implements GraphRefusalBody {
-  readonly code = 'SCHEMA_INVALID';
   readonly retryable = false;
-  constructor(readonly path: string, readonly expected: string, readonly actual: unknown) {
+  constructor(readonly path: string, readonly expected: string, readonly actual: unknown, readonly code: GraphRefusalBody['code'] = 'SCHEMA_INVALID') {
     super(`${import.meta.path}:1: ${path}: expected ${expected}, got ${JSON.stringify(actual)}`);
   }
   toJSON(): GraphRefusalBody {

@@ -19,7 +19,8 @@ import { z } from 'zod';
 import { fits, GraphRefusal } from './validation.js';
 import type { OuterTransaction } from '../adapters/database-owner.js';
 import { entityKindNames, assertionValueTableName, type FieldType } from '../graph/contract.js';
-import { activeExistenceSql, activeSubjectsSql, assertionRevision, loadAssertions, loadAssertionsBatch, type StoredAssertion } from './assertion-read.js';
+import { activeExistenceSql, activeSubjectsSql, assertionRevision, assertionSelectionSql, loadAssertions, loadAssertionsBatch, type StoredAssertion } from './assertion-read.js';
+import type { DevelopmentLinkProof } from './door-contract.js';
 import { listDisputeSlots, loadResolutionAssertion, type DisputeSlot } from './dispute-read.js';
 import { contextLayers } from './context.js';
 import { evidenceSupportRoles } from './evidence-support.js';
@@ -31,7 +32,7 @@ import { byCodePoint } from '../model/order.js';
 import { fileTextKind, homeKind, isPersonAuthored, type KindsManifest } from '../product/manifest/kinds.js';
 import { fieldNameOf, kindTypeNameOf, typeNameOf } from '../graphql/names.js';
 import { publishedRelationWords, type PublishedEdge, type PublishedField, type PublishedKind, type PublishedManifest } from '../graphql/manifest.js';
-import type { ProductTemplates } from './product-templates.js';
+import { templatesOf, type ProductTemplates } from './product-templates.js';
 import { withManifestContract, MANIFEST_DEPENDS_ON, MANIFEST_RELATION_EDGE } from './manifest-contract.js';
 import { join } from 'node:path';
 import { catalogueFileTextRole, fileTextExclusions } from '../knowledge/file-text-kind.js';
@@ -40,6 +41,38 @@ import { publishedSourceText } from './manifest-publication.js';
 import { checkProductTemplates } from './template-check.js';
 import type { TemplateFile } from '../page-contract/template.js';
 import type { TemplateFinding } from '../page-contract/validate.js';
+
+export interface DevelopmentNode {
+  readonly id: string;
+  readonly uid: string;
+  readonly kind: string;
+}
+
+export interface DevelopmentLink extends DevelopmentNode {
+  readonly from: string;
+  readonly to: string;
+  readonly projectedEnds?: DevelopmentLinkProof['projectedEnds'];
+}
+
+export interface DevelopmentStep {
+  readonly near: string;
+  readonly edge: string;
+  readonly side: 'from' | 'to';
+  readonly kinds: readonly string[];
+  readonly phase: string;
+}
+
+interface DevelopmentMatch {
+  readonly node: DevelopmentNode;
+  readonly label: string;
+  readonly labelAssertion: string | null;
+  readonly matchAssertion: string;
+  readonly match: { readonly field: string; readonly value: string };
+}
+
+function developmentAssertion(row: StoredAssertion) {
+  return { uid: row.id, property: row.property, source: row.source, recordedAt: row.recordedAt, validFrom: row.validFrom };
+}
 
 /** One entity the schema answers: a graph vertex, its kind, its key and the concrete GraphQL type it completes as. */
 export interface EntityValue {
@@ -243,6 +276,10 @@ export interface DiagramNeighbourhood {
 
 /** The read one operation makes: the transaction, the manifest and the batches it queues. */
 export class ReadContext {
+  static forDevelopment(tx: OuterTransaction, manifest: KindsManifest, published: PublishedManifest, folder: string, lang: string | undefined): ReadContext {
+    return new ReadContext(tx, manifest, published, folder, lang, '', templatesOf([], new Map()));
+  }
+
   readonly published: PublishedManifest;
   private readonly kindByType = new Map<string, PublishedKind>();
   private readonly kindByRoot = new Map<string, PublishedKind>();
@@ -570,6 +607,234 @@ export class ReadContext {
   /** A merged read answers only the entities that are their own canonical target, exactly as `active` states it. */
   private canonicalAlias(alias: string): string {
     return this.hasMerges ? ` AND ${this.canonicalNode(alias+'.id')}=${alias}.id` : '';
+  }
+
+  /** Resolve a requested UUID with the same snapshot and merge selection as the GraphQL entity read. */
+  async developmentSubject(uid: string): Promise<DevelopmentNode | undefined> {
+    await this.developmentSnapshot();
+    const row = await this.metadataEntityRow(uid);
+    return row === null ? undefined : { id: String(row['node_id']), uid: String(row['uid']), kind: String(row['entity']) };
+  }
+
+  private async developmentSnapshot(): Promise<void> {
+    this.layersReady ??= this.contextLayers();
+    await this.layersReady;
+  }
+
+  /** Read one layer, matching the catalogue routes on both ends before selecting representative edges. */
+  async developmentAdjacency(
+    steps: readonly DevelopmentStep[], subject: string, retained: readonly string[], remaining: number,
+  ): Promise<readonly { step: number; node: DevelopmentNode; link: DevelopmentLink }[]> {
+    if (steps.length === 0) return [];
+    const edgeKinds = new Set(steps.map(step => step.edge));
+    const otherKinds = new Set(steps.flatMap(step => step.kinds));
+    const side = (side: 'from' | 'to') => {
+      const other = side === 'from' ? 'to' : 'from';
+      return `SELECT s.step, s.phase, e.id, e.uid, en.name AS kind, e.${other}_node AS other_id, s.kinds,
+          e.from_node AS projected_from, e.to_node AS projected_to
+        FROM steps s JOIN entity en ON en.name=s.edge
+        JOIN ${this.effectiveEdges()} e ON e.entity_id=en.id AND e.${side}_node=s.near
+        WHERE s.side='${side}' AND ${this.active('edge', 'e', edgeKinds)}`;
+    };
+    const { rows } = await withSpan('graph.development.adjacency', {}, async () => await this.tx.query<{
+      step: number; edge_id: string; edge_uid: string; edge_kind: string; from_uid: string; to_uid: string;
+      projected_from_uid: string; projected_to_uid: string; node_id: string; uid: string; kind: string;
+    }>(`WITH steps AS (
+      SELECT * FROM jsonb_to_recordset($1::jsonb) AS s(step int, near bigint, edge text, side text, kinds text[], phase text)
+    ), adjacent AS (${side('from')} UNION ALL ${side('to')}),
+    chosen AS (
+      SELECT DISTINCT ON (s.phase, n.id) s.step, s.id, s.uid AS edge_uid, s.kind AS edge_kind, n.id AS node_id, n.uid, en.name AS kind,
+        n.id=ANY($3::bigint[]) AS retained, s.projected_from, s.projected_to
+      FROM adjacent s JOIN node n ON n.id=s.other_id JOIN entity en ON en.id=n.entity_id AND en.name=ANY(s.kinds)
+      WHERE n.id<>$2::bigint AND ${this.active('vertex', 'n', otherKinds)}
+      ORDER BY s.phase, n.id, s.kind COLLATE "C", s.uid, s.step
+    ), ranked AS (
+      SELECT *, dense_rank() OVER (PARTITION BY retained ORDER BY kind COLLATE "C", uid) AS target_rank FROM chosen
+    )
+    SELECT c.step, c.id::text AS edge_id, c.edge_uid::text, c.edge_kind, src.uid::text AS from_uid, dst.uid::text AS to_uid,
+      projected_src.uid::text AS projected_from_uid, projected_dst.uid::text AS projected_to_uid, c.node_id::text, c.uid::text, c.kind
+    FROM ranked c JOIN edge e ON e.id=c.id JOIN node src ON src.id=e.from_node JOIN node dst ON dst.id=e.to_node
+    JOIN node projected_src ON projected_src.id=c.projected_from JOIN node projected_dst ON projected_dst.id=c.projected_to
+    WHERE c.retained OR c.target_rank<=$4::int`,
+    [JSON.stringify(steps.map((step, index) => ({ ...step, step: index }))), subject, retained, remaining + 1]));
+    return rows.map(row => ({
+      step: row.step, node: { id: row.node_id, uid: row.uid, kind: row.kind },
+      link: { id: row.edge_id, uid: row.edge_uid, kind: row.edge_kind, from: row.from_uid, to: row.to_uid,
+        ...(row.from_uid === row.projected_from_uid && row.to_uid === row.projected_to_uid ? {} : {
+          projectedEnds: { from: row.projected_from_uid, to: row.projected_to_uid },
+        }) },
+    }));
+  }
+
+  private developmentNames(kind: PublishedKind): { labels: readonly PublishedField[]; synonyms?: PublishedField } {
+    const declared = this.manifest.kinds.get(kind.name);
+    const naming = declared?.naming;
+    const field = (name: string | undefined) => kind.fields.find(field => field.name === name);
+    const labels = naming === undefined
+      ? [...new Set([field(declared?.title), ...kind.key.map(field).filter(key => key?.type === 'text')])]
+      : [field(naming.label)];
+    return { labels: labels.filter(label => label !== undefined), synonyms: field(naming?.synonyms) };
+  }
+
+  /** Filter and order visible names in SQL. Only the requested page and one overflow row leave PostgreSQL. */
+  async developmentMatches(text: string, wanted: readonly string[] | undefined, limit: number): Promise<readonly DevelopmentMatch[]> {
+    await this.developmentSnapshot();
+    const available = new Map(this.published.kinds.map(kind => [kind.name, kind]));
+    for (const [index, kind] of (wanted ?? []).entries()) {
+      if (!available.has(kind)) throw new GraphRefusal(`/kinds/${index}`, 'declared kind', kind);
+    }
+    const sql = new Sql();
+    const needle = sql.param(text, '::text');
+    const contains = (value: string) => `strpos(casefold(${value} COLLATE pg_catalog.pg_unicode_fast), casefold(${needle} COLLATE pg_catalog.pg_unicode_fast)) > 0`;
+    const fields = [...new Set(wanted ?? available.keys())].flatMap(name => {
+      const kind = available.get(name)!;
+      const { labels, synonyms } = this.developmentNames(kind);
+      const fieldOf = (field: PublishedField, priority: number | null) => ({
+        kind: name, property: field.name, priority, is_key: kind.key.includes(field.name), localized: field.type === 'text',
+      });
+      return [...labels.map(fieldOf), ...(synonyms === undefined ? [] : [fieldOf(synonyms, null)])];
+    });
+    if (fields.length === 0) return [];
+    const names = new Set(fields.map(field => field.kind));
+    const kinds = sql.param([...names], '::text[]');
+    const properties = sql.param(JSON.stringify(fields), '::jsonb');
+    const lang = sql.param(this.lang, '::text');
+    const fallback = sql.param(this.fallbackLang, '::text');
+    const selector = { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts,
+      contextRecordedThrough: this.contextRecordedThrough, projectMergedSubjects: this.hasMerges, resolvedAssertionIds: this.resolutionAssertionIds, currentValues: true };
+    const context = sql.param(this.contexts, '::bigint[]');
+    const recorded = sql.param(this.recordedAt, '::timestamptz');
+    // Project each relevant assertion once, before the active-candidate join. Natural keys belong to their stored node.
+    const subject = this.hasMerges
+      ? `CASE WHEN f.is_key THEN n.id ELSE graph_assertion_target(n.id, a.assertion_id, ${sql.param(this.contexts[0], '::bigint')}, ${sql.param(this.validAt, '::timestamptz')}, ${recorded}) END`
+      : 'n.id';
+    const selection = assertionSelectionSql(
+      'SELECT p.* FROM projected p JOIN active_vertices n ON n.id=p.subject_id', selector, value => sql.param(value, ''),
+    );
+    const values = fields.map(field => {
+      const table = assertionValueTableName(field.kind, 'vertex', field.property);
+      const typed = field.priority === null ? 'NULL::text AS label, v.value::jsonb AS synonyms' : "NULLIF(v.value::text, '') AS label, NULL::jsonb AS synonyms";
+      return `SELECT p.subject_id, p.property, p.id, p.priority, ${typed}
+        FROM preferred p JOIN "${table}" v USING (assertion_id)
+        WHERE p.kind=${sql.param(field.kind, '::text')} AND p.property=${sql.param(field.property, '::text')}`;
+    });
+    const bound = sql.param(limit, '::int');
+    const { rows } = await withSpan('graph.development.search', {}, async () => await this.tx.query<{
+      id: string; uid: string; kind: string; label: string; label_assertion: string | null;
+      match_assertion: string; match_field: string; match_value: string;
+    }>(`WITH active_vertices AS MATERIALIZED (
+      SELECT n.id, n.uid, en.name AS kind FROM node n JOIN entity en ON en.id=n.entity_id
+      JOIN (${this.activeSet('vertex', names)}) active ON active.subject_id=n.id
+      WHERE en.name=ANY(${kinds})${this.canonicalAlias('n')}
+    ), projected AS MATERIALIZED (
+      SELECT 0 AS request_index, a.assertion_id, statement.uid::text AS id, n.id AS original_subject_id, ${subject} AS subject_id,
+        f.kind, f.priority, a.property, a.context_id, a.language, a.operation, a.valid_from, a.valid_to, a.recorded_at, a.recorded_sequence,
+        source.to_node AS source,
+        CASE WHEN NOT f.localized OR a.language=${lang} THEN 0 WHEN a.language=${fallback} THEN 1 ELSE 2 END AS language_rank
+      FROM jsonb_to_recordset(${properties}) AS f(kind text, property text, priority int, is_key boolean, localized boolean)
+      JOIN entity en ON en.name=f.kind JOIN node n ON n.entity_id=en.id
+      JOIN edge subject_edge ON subject_edge.to_node=n.id AND subject_edge.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
+      JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=subject_edge.id
+      JOIN assertion a ON a.assertion_id=attachment.assertion_id AND a.property=f.property
+      JOIN node statement ON statement.id=a.assertion_id
+      JOIN edge source ON source.from_node=a.assertion_id AND source.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
+      WHERE a.context_id=ANY(${context}) AND a.recorded_at<=${recorded}
+        AND (NOT f.localized OR a.language IS NULL OR a.language IN (${lang}, ${fallback}))
+    ), preferred AS MATERIALIZED (
+      SELECT DISTINCT ON (subject_id, property) subject_id, property, assertion_id, id, kind, priority
+      FROM (${selection}) selected WHERE selected.selected
+      ORDER BY subject_id, property, language_rank, valid_from DESC, recorded_sequence DESC, id COLLATE "C" DESC
+    ), field_values AS MATERIALIZED (
+      ${values.join(' UNION ALL ')}
+    ), labels AS (
+      SELECT DISTINCT ON (subject_id) subject_id, property, id, label, ${contains('label')} AS matches
+      FROM field_values WHERE label IS NOT NULL ORDER BY subject_id, priority
+    ), aliases AS (
+      SELECT DISTINCT ON (v.subject_id) v.subject_id, v.property, v.id, s.value
+      FROM field_values v
+      CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(v.synonyms)='array' THEN v.synonyms END)
+        WITH ORDINALITY s(value, position)
+      WHERE ${contains('s.value')} ORDER BY v.subject_id, s.position
+    ), hits AS (
+      SELECT n.id, n.uid, n.kind, coalesce(l.label, n.uid::text) AS label, l.id AS label_assertion,
+        CASE WHEN l.matches THEN l.id ELSE s.id END AS match_assertion,
+        CASE WHEN l.matches THEN l.property ELSE s.property END AS match_field,
+        CASE WHEN l.matches THEN l.label ELSE s.value END AS match_value
+      FROM active_vertices n LEFT JOIN labels l ON l.subject_id=n.id LEFT JOIN aliases s ON s.subject_id=n.id
+      WHERE l.matches OR s.id IS NOT NULL
+    )
+    SELECT id::text, uid::text, kind, label, label_assertion, match_assertion, match_field, match_value FROM hits
+    ORDER BY kind COLLATE "C", label COLLATE "C", uid LIMIT ${bound}`, sql.params));
+    return rows.map(row => ({
+      node: { id: row.id, uid: row.uid, kind: row.kind }, label: row.label,
+      labelAssertion: row.label_assertion, matchAssertion: row.match_assertion,
+      match: { field: row.match_field, value: row.match_value },
+    }));
+  }
+
+  /** Hydrate the retained graph and its selected proof in one assertion batch. */
+  async developmentProof(nodes: readonly DevelopmentNode[], links: readonly DevelopmentLink[], matches: readonly DevelopmentMatch[] = []) {
+    const kindMap = new Map(this.published.kinds.map(kind => [kind.name, kind]));
+    const groups = new Map<string, { sort: 'vertex' | 'edge'; kind: string; subjectIds: number[]; properties: Set<string> }>();
+    for (const [sort, subjects] of [['vertex', nodes], ['edge', links]] as const) {
+      for (const subject of subjects) {
+        const key = `${sort}/${subject.kind}`;
+        const group = groups.get(key) ?? { sort, kind: subject.kind, subjectIds: [], properties: new Set(['$exists']) };
+        group.subjectIds.push(Number(subject.id));
+        if (sort === 'vertex') {
+          const kind = kindMap.get(subject.kind)!;
+          const { labels, synonyms } = this.developmentNames(kind);
+          for (const field of labels) group.properties.add(field.name);
+          if (matches.length > 0 && synonyms !== undefined) group.properties.add(synonyms.name);
+        }
+        groups.set(key, group);
+      }
+    }
+    const requests = [...groups.values()].map(group => ({
+      ...group, properties: [...group.properties], unprojectedProperties: kindMap.get(group.kind)?.key ?? [],
+    }));
+    const loaded = await loadAssertionsBatch(this.tx, requests, {
+      validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough,
+      projectMergedSubjects: this.hasMerges, resolvedAssertionIds: this.resolutionAssertionIds,
+    });
+    const bySubject = new Map<string, StoredAssertion[]>();
+    for (const [index, request] of requests.entries()) {
+      for (const row of loaded[index]!) {
+        const key = `${request.sort}/${row.subjectId}`;
+        const rows = bySubject.get(key) ?? [];
+        rows.push(row);
+        bySubject.set(key, rows);
+      }
+    }
+    const matched = new Map(matches.map(hit => [hit.node.id, hit]));
+    return {
+      nodes: nodes.map(node => {
+        const rows = bySubject.get(`vertex/${node.id}`) ?? [];
+        const kind = kindMap.get(node.kind)!;
+        const { labels } = this.developmentNames(kind);
+        const selected = (property: string) => {
+          const type = kind.fields.find(field => field.name === property)?.type;
+          const relevant = rows.filter(row => row.property === property);
+          return this.selection(type === undefined ? relevant : this.languageAssertions(relevant, type, this.lang)).selected;
+        };
+        const hit = matched.get(node.id);
+        const name = hit === undefined
+          ? labels.map(field => selected(field.name)).find(row => row !== null && row.value != null && row.value !== '')
+          : rows.find(row => row.id === hit.labelAssertion);
+        const assertions = new Map<string, StoredAssertion>();
+        for (const row of [selected('$exists'), name, rows.find(row => row.id === hit?.matchAssertion)]) {
+          if (row != null) assertions.set(row.id, row);
+        }
+        const words = this.manifest.kinds.get(node.kind)?.labels;
+        return { uid: node.uid, kind: node.kind, kindLabel: words?.[this.lang]?.one ?? words?.[this.fallbackLang]?.one ?? node.kind,
+          label: hit?.label ?? (name == null ? node.uid : String(name.value)), assertions: [...assertions.values()].map(developmentAssertion) };
+      }),
+      links: links.map((link): DevelopmentLinkProof => {
+        const row = this.selection(bySubject.get(`edge/${link.id}`) ?? []).selected;
+        const { uid, kind, from, to, projectedEnds } = link;
+        return { uid, kind, from, to, ...(projectedEnds === undefined ? {} : { projectedEnds }), assertions: row === null ? [] : [developmentAssertion(row)] };
+      }),
+    };
   }
 
   private selection(rows: readonly StoredAssertion[]) {
