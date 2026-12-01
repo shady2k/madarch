@@ -15,4 +15,4 @@ test.skipIf(process.env['MADARCH_MEASURE_DIAGRAM'] !== '1' || process.env['MADAR
   console.log(`diagram budget: fold ${folded.toFixed(1)} ms, layout ${layout.toFixed(0)} ms, nodes ${String(graph.nodes.length)}`);
   expect(folded).toBeLessThan(5);
   expect(folded + layout).toBeLessThan(400);
-}, 120_000);
+});
