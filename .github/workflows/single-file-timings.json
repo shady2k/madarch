@@ -7,6 +7,8 @@
     "test/agent-fill-e2e.test.ts": 35760,
     "test/agent-fill-graph-mcp.test.ts": 163304,
     "test/agent-graph-reads.test.ts": 10940,
+    "test/agent-journal-collector.test.ts": 9349,
+    "test/agent-journal-recording.test.ts": 12246,
     "test/agent-meter.test.ts": 14800,
     "test/agent-source.test.ts": 10564,
     "test/agent-submit-result.test.ts": 8731,
@@ -74,8 +76,8 @@
     "test/db-schema-path.test.ts": 82530,
     "test/db-schema-reads.test.ts": 3426,
     "test/deferred-checks.test.ts": 12856,
-    "test/development-read.test.ts": 3159,
     "test/describe-repos.test.ts": 10500,
+    "test/development-read.test.ts": 3159,
     "test/diagram-budget.test.ts": 8600,
     "test/diagram-language.test.ts": 6300,
     "test/diagram-route.test.ts": 20800,
@@ -96,6 +98,7 @@
     "test/e2e/check-slow-tests.test.ts": 5883,
     "test/e2e/run-tests.test.ts": 2605,
     "test/e2e/summarize-slow-tests.test.ts": 5303,
+    "test/edge-kind-presence.test.ts": 11674,
     "test/empty-publication-phases.test.ts": 1604,
     "test/enabled-plugins-fixture.test.ts": 26400,
     "test/entity-cli-daemon.test.ts": 8495,
@@ -184,6 +187,7 @@
     "test/git-partition-pin.test.ts": 3267,
     "test/git-unit-output.test.ts": 4666,
     "test/git-version.test.ts": 6500,
+    "test/glossary-output-budget.test.ts": 8788,
     "test/glossary-usages.test.ts": 4463,
     "test/graph-assertion-storage.test.ts": 11892,
     "test/graph-blocked-retirements.test.ts": 8519,
@@ -562,8 +566,6 @@
     "test/writer-journal.test.ts": 5800,
     "test/writer-russian.test.ts": 8400,
     "test/writer-set-based.test.ts": 4349,
-    "test/yaml-position.test.ts": 6700,
-    "test/glossary-output-budget.test.ts": 8788,
-    "test/edge-kind-presence.test.ts": 11674
+    "test/yaml-position.test.ts": 6700
   }
 }
