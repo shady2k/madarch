@@ -184,7 +184,7 @@ return {partitions:[]};
   }, 30_000);
 }
 
-test('support expansion retains path filtering and batches candidate and assertion reads', async () => {
+test('support expansion retains path filtering and reads support in one extra assertion batch', async () => {
   const pathContract: GraphContract = { ...contract, vertex: [{ ...contract.vertex[0]!, key: ['path'], fields: [{ name: 'path', type: 'text' }] }] };
   const pathRef = (path: string) => ({ kind: 'Fixture.node', key: { path } });
   const owner = await createTestDatabaseOwner({ graphContract: pathContract });
@@ -210,7 +210,7 @@ test('support expansion retains path filtering and batches candidate and asserti
     const expanded = await read(true);
     expect(expanded.vertices.map(vertex => vertex.key.path).sort()).toEqual(['src/a', 'src/b']);
     expect(expanded.edges.map(edge => edge.to.key.path).sort()).toEqual(['outside/c', 'src/b']);
-    expect(queries).toBe(baseline + 2);
+    expect(queries).toBe(baseline + 1);
   } finally { await owner.close(); }
 }, 30_000);
 }

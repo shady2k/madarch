@@ -21,8 +21,8 @@ type IdentityRow = {
   readonly to_node?: number;
   readonly discriminator?: string;
 };
-type EvidenceLink = { origin: string; id: number; kind: string; discriminator: string };
-type HeldFact = { sort: IdentityRow['sort']; name: string; row: IdentityRow; own: StoredAssertion[]; link?: EvidenceLink };
+type HeldFact = { sort: IdentityRow['sort']; name: string; row: IdentityRow; own: StoredAssertion[]; link?: StoredAssertion['firstEvidenceLink'] };
+type VertexIdentity = { readonly id: number | string; readonly uid: string; readonly kind: string; readonly key: Record<string, unknown> };
 
 /** The sequence one subject holds in the source's stream: its id and the last recorded sequence of that statement. */
 type SubjectSequence = { readonly id: number; readonly recordedSequence: string };
@@ -128,7 +128,7 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
       const held: HeldFact[] = [];
       const batches = await loadAssertionsBatch(tx, reads.map(({ sort, name, fields, rows }) => ({
         sort, kind: name, properties: ['$exists', ...fields], subjectIds: rows.map(row => Number(row.id)),
-      })), { ...selector, sourceUids: [sourceUid], currentValues: true });
+      })), { ...selector, sourceUids: [sourceUid], currentValues: true, includeEvidence: false, firstEvidenceLink: true });
       for (const [index, { sort, name, rows }] of reads.entries()) {
         const bySubject = new Map<number, StoredAssertion[]>();
         for (const assertion of batches[index]!) if (assertion.source === sourceUid && assertion.language === null && assertion.selected) {
@@ -137,20 +137,12 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
         }
         for (const row of rows) {
           const own = bySubject.get(Number(row.id)) ?? [];
-          if (own.some(assertion => assertion.property === '$exists' && assertion.value === true)) held.push({ sort, name, row, own });
+          if (!own.some(assertion => assertion.property === '$exists' && assertion.value === true)) continue;
+          // The assertion with the lowest UID carrying evidence supplies the fact's first link.
+          const origin = own.reduce<StoredAssertion | undefined>((first, assertion) =>
+            assertion.firstEvidenceLink !== undefined && (first === undefined || assertion.id < first.id) ? assertion : first, undefined);
+          held.push({ sort, name, row, own, link: origin?.firstEvidenceLink });
         }
-      }
-      const withEvidence = held.filter(item => item.own.some(assertion => assertion.evidence.length > 0));
-      const assertionIds = withEvidence.flatMap(item => item.own.map(assertion => assertion.id));
-      const links = assertionIds.length === 0 ? [] : (await withSpan('graph.producer-facts.evidence', {}, () => tx.query<EvidenceLink>(
-        `SELECT DISTINCT ON (origin.uid) origin.uid::text AS origin,target.id,k.name AS kind,e.discriminator
-         FROM edge e JOIN entity ek ON ek.id=e.entity_id JOIN node origin ON origin.id=e.from_node
-         JOIN node target ON target.id=e.to_node JOIN entity k ON k.id=target.entity_id
-         WHERE ek.name='system.assertion-evidence' AND origin.uid=ANY($1::uuid[])
-         ORDER BY origin.uid,e.discriminator,e.uid`, [assertionIds]))).rows;
-      const byAssertion = new Map(links.map(link => [link.origin, link]));
-      for (const item of withEvidence) {
-        item.link = item.own.map(assertion => assertion.id).sort().map(id => byAssertion.get(id)).find(link => link !== undefined);
       }
       return held;
     }
@@ -160,8 +152,8 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
       ...held.filter(item => item.sort === 'edge').flatMap(item => [Number(item.row.from_node), Number(item.row.to_node)]),
       ...edgeSequences.flatMap(sequence => { const row = identityOf('edge', sequence); return [Number(row.from_node), Number(row.to_node)]; }),
     ])];
-    const ends = endIds.length === 0 ? [] : (await tx.query<{ id: number; kind: string; key: PluginKeyValues }>(
-      'SELECT n.id,k.name AS kind,n.key FROM node n JOIN entity k ON k.id=n.entity_id WHERE n.id=ANY($1::bigint[])', [endIds])).rows;
+    const ends = endIds.length === 0 ? [] : (await tx.query<VertexIdentity & { key: PluginKeyValues }>(
+      'SELECT n.id,n.uid::text,k.name AS kind,n.key FROM node n JOIN entity k ON k.id=n.entity_id WHERE n.id=ANY($1::bigint[])', [endIds])).rows;
     const byEnd = new Map(ends.map(end => [Number(end.id), end]));
     const keys = scope?.keys === undefined ? undefined : new Set(scope.keys.map(canonicalKey));
     const inScope = (item: HeldFact, supportKey = false): boolean => {
@@ -186,22 +178,23 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
       return scope.paths === undefined || (typeof path === 'string' && scope.paths.some(prefix => path === prefix || path.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`)));
     };
     const scoped = held.filter(item => inScope(item));
-    const supportIds = new Set<number>();
+    const supportCandidates = new Map<number, IdentityRow>();
+    const addSupport = (candidate: VertexIdentity) => {
+      const id = Number(candidate.id);
+      if (candidate.kind !== scope?.kind || vertexIdentityById.has(id)) return;
+      supportCandidates.set(id, { sort: 'vertex', name: candidate.kind, id, uid: candidate.uid, key: candidate.key as PluginKeyValues });
+    };
     if (scope?.supportKeys === true && keys !== undefined) for (const item of scoped) {
-      if (item.link?.kind === scope.kind) supportIds.add(Number(item.link.id));
+      if (item.link !== undefined) addSupport(item.link);
       if (item.sort !== 'edge') continue;
       const from = byEnd.get(Number(item.row.from_node))!;
       const to = byEnd.get(Number(item.row.to_node))!;
-      if (from.kind === scope.kind && to.kind === scope.kind && keys.has(canonicalKey(from.key))) supportIds.add(Number(to.id));
+      if (from.kind === scope.kind && keys.has(canonicalKey(from.key))) addSupport(to);
     }
     const supportRead = requested.find(read => read.sort === 'vertex' && read.name === scope?.kind);
-    const unseenSupportIds = [...supportIds].filter(id => !vertexIdentityById.has(id));
-    const supportRows = supportRead === undefined || unseenSupportIds.length === 0 ? [] : (await tx.query<IdentityRow>(
-      `SELECT 'vertex' AS sort,k.name,n.id,n.key,n.uid
-       FROM node n JOIN entity k ON k.id=n.entity_id WHERE n.id=ANY($1::bigint[]) AND k.name=$2`,
-      [unseenSupportIds, supportRead.name])).rows;
-    const support = supportRead === undefined || supportRows.length === 0 ? [] :
-      (await readHeld([{ ...supportRead, rows: supportRows }])).filter(item => inScope(item, true));
+    // Witnesses already carry the target identity. Only their assertions need a second batch.
+    const support = supportRead === undefined || supportCandidates.size === 0 ? [] :
+      (await readHeld([{ ...supportRead, rows: [...supportCandidates.values()] }])).filter(item => inScope(item, true));
     for (const item of support) vertexIdentityById.set(Number(item.row.id), item.row);
     // All vertices of a keyed read have the same kind. Merge them back into the original UID order.
     const selected = support.length === 0 ? scoped : [

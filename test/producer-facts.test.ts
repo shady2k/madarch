@@ -143,6 +143,7 @@ function recordingOwner(owner: DatabaseOwner) {
   let candidates = 0;
   let references = 0;
   let assertionRows = 0;
+  let assertionCandidates = 0;
   const transaction: DatabaseOwner['transaction'] = (kind, work) => owner.transaction(kind, tx => {
     const query: SqlExecutor['query'] = async <Row extends object>(sql: string, values?: readonly unknown[]) => {
       queries.push(sql);
@@ -150,12 +151,25 @@ function recordingOwner(owner: DatabaseOwner) {
       // Count the identity rows fed to the assertion reader, not the later reference resolution.
       if (sql.includes("'vertex' AS sort")) candidates += answer.rows.length;
       if (sql.includes('n.uid::text,n.key,k.name AS kind')) references += answer.rows.length;
-      if (sql.includes('evidence_attachments') && sql.includes('request_index')) assertionRows += answer.rows.length;
+      if (sql.includes('evidence_attachments') && sql.includes('request_index')) {
+        assertionRows += answer.rows.length;
+        // Count the IDs submitted to the producer's assertion batches, including support carried by witnesses.
+        if (values?.some(value => Array.isArray(value) && value.includes(TEST_SOURCE_UID))) {
+          for (const [, parameter] of sql.matchAll(/AND \(subject\.id\)=ANY\(\$(\d+)::bigint\[\]\)/gu)) {
+            const ids = values[Number(parameter) - 1];
+            if (!Array.isArray(ids)) throw new Error('expected an array of assertion subject IDs');
+            assertionCandidates += ids.length;
+          }
+        }
+      }
       return answer;
     };
     return work(new Proxy(tx, { get: (target, property, receiver) => property === 'query' ? query : Reflect.get(target, property, receiver) }));
   });
-  return { owner: new Proxy(owner, { get: (target, property, receiver) => property === 'transaction' ? transaction : Reflect.get(target, property, receiver) }), queries, candidateRows: () => candidates, referenceRows: () => references, assertionRows: () => assertionRows };
+  return {
+    owner: new Proxy(owner, { get: (target, property, receiver) => property === 'transaction' ? transaction : Reflect.get(target, property, receiver) }),
+    queries, candidateRows: () => candidates, referenceRows: () => references, assertionRows: () => assertionRows, assertionCandidates: () => assertionCandidates,
+  };
 }
 
 test('producer fact queries stay bounded and a pack stays unchanged among ten and two hundred files', async () => {
@@ -216,7 +230,7 @@ test('batched producer facts are byte-identical to the old reader for key edges,
         vertices: [
           { ...fileRef('src/a.ts'), values: { text: 'overwritten' }, producer: 'reader', producerVersion: '1', evidence: fileEvidence('src/a.ts') },
           { ...anotherRepository, values: {}, producer: 'reader', producerVersion: '1' },
-          { ...anotherFile, values: { text: 'same path, separate repository' }, producer: 'reader', producerVersion: '1', evidence: fileEvidence('src/a.ts') },
+          { ...anotherFile, values: { text: 'same path, separate repository' }, producer: 'reader', producerVersion: '1', evidence: [...fileEvidence('src/z.ts'), ...fileEvidence('src/a.ts')] },
         ],
         removals: [{ ...fileRef('src/retired.ts'), producer: 'reader', evidence: fileEvidence('src/retired.ts') }],
         edges: [
@@ -237,6 +251,7 @@ test('batched producer facts are byte-identical to the old reader for key edges,
     expect(expected.vertices).toHaveLength(4);
     expect(expected.edges).toHaveLength(6);
     expect(expected.vertices.every(vertex => vertex.keyEdges?.repository?.kind === 'code.repository' && vertex.evidence?.commit === 'fixture-commit')).toBe(true);
+    expect(expected.vertices.find(vertex => vertex.keyEdges?.repository?.key.name === 'another')?.evidence?.path).toBe('src/z.ts');
     const actual = await producerFacts(owner, partitionContract, TEST_SOURCE_UID, kinds, edgeKinds);
     const { revisions: _revisions, coverage: _coverage, ...held } = actual;
     expect(JSON.stringify(held)).toBe(JSON.stringify(expected));
@@ -384,7 +399,7 @@ test('a commit partition reads only its keys and directly witnessed own-kind sup
     expect(facts.revisions.flatMap(({ subject }) => subject.sort === 'vertex' ? [subject.key.hash] : []).sort()).toEqual(['evidence', 'parent', 'selected']);
     expect(facts.vertices.find(vertex => vertex.key.hash === 'selected')?.evidence?.target).toEqual(commit('evidence'));
     expect(facts.edges.map(edge => [edge.from.key.hash, edge.to.key.hash])).toEqual([['selected', 'parent']]);
-    return { facts, candidates: measured.candidateRows(), assertions: measured.assertionRows(), statements: measured.queries.length };
+    return { facts, candidates: measured.assertionCandidates(), initialRows: measured.candidateRows(), assertions: measured.assertionRows(), statements: measured.queries.length };
   }
   try {
     await publish(['parent', 'evidence', 'grandparent']);
@@ -393,6 +408,7 @@ test('a commit partition reads only its keys and directly witnessed own-kind sup
     await publish(Array.from({ length: 200 }, (_, index) => `unrelated-${index}`));
     const large = await measure();
     expect(small.candidates).toBe(4);
+    expect(small.initialRows).toBe(2);
     expect(large.candidates).toBe(small.candidates);
     expect(large.assertions).toBeGreaterThan(0);
     expect(large).toEqual(small);
