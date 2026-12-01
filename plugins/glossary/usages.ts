@@ -4,6 +4,7 @@ export interface UsageSource {
   readonly path: string;
   readonly text: string;
   readonly lineStarts: readonly number[];
+  readonly firstLine?: number;
   readonly definitions: readonly { lineStart: number; lineEnd: number }[];
 }
 
@@ -32,30 +33,29 @@ export function byUsagePlace(left: Usage, right: Usage): number {
   return compare(left.repository, right.repository) || compare(left.path, right.path) || left.lineStart - right.lineStart;
 }
 
-export function usageMatcher(term: { name: string; synonyms: readonly string[]; code: readonly string[] }): (source: UsageSource) => Usage[] {
+export function usageMatcher(term: { name: string; synonyms: readonly string[]; code: readonly string[] }): (source: UsageSource) => Iterable<Usage> {
   // Longer alternatives win, so a synonym containing the term counts as one mention, not two.
   const names = [...new Set([term.name, ...term.synonyms, ...term.code].filter((name) => name !== '' && !name.includes('\n')))]
     .sort((left, right) => right.length - left.length || compare(left, right));
   if (names.length === 0) return () => [];
   const escaped = names.map((name) => name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'));
   const mentions = new RegExp(`(?<![\\p{L}\\p{N}_$])(?:${escaped.join('|')})(?![\\p{L}\\p{N}_$])`, 'giu');
-  return (source) => {
-    const usages: Usage[] = [];
+  return function* (source) {
     let line = 0;
-    let usage: (typeof usages)[number] | undefined;
+    let usage: Usage | undefined;
     for (const match of source.text.matchAll(mentions)) {
       const position = match.index ?? 0;
       while ((source.lineStarts[line + 1] ?? Infinity) <= position) line += 1;
-      const lineStart = line + 1;
+      const lineStart = line + (source.firstLine ?? 1);
       if (source.definitions.some((range) => lineStart >= range.lineStart && lineStart <= range.lineEnd)) continue;
       if (usage?.lineStart === lineStart) {
         usage.count += 1;
       } else {
+        if (usage !== undefined) yield usage;
         usage = { repository: source.repository, path: source.path, lineStart, lineEnd: lineStart, count: 1 };
-        usages.push(usage);
       }
     }
-    return usages;
+    if (usage !== undefined) yield usage;
   };
 }
 

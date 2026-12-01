@@ -399,9 +399,18 @@ export async function pluginSnapshotVertices(owner: DatabaseOwner, snapshot: Plu
 export async function pluginPartitionOutcome(owner: DatabaseOwner, refs: readonly PartitionReference[]): Promise<{ complete: boolean; produced: number; end: ProducerEnd; problems: number }> {
   return await withSpan('graph.pluginPartitionOutcome', {}, () => owner.transaction('snapshot', async tx => {
     const snapshots = await Promise.all(refs.map(ref => completedSnapshot(tx, ref.runId, ref.unitId, ref.generation)));
-    const rows = await tx.query<{ produced: string }>(`SELECT count(*)::text AS produced FROM (
-      SELECT DISTINCT 'vertex' AS sort,subject.to_node AS id FROM assertion a JOIN edge lineage ON lineage.from_node=a.assertion_id JOIN entity k ON k.id=lineage.entity_id JOIN node u ON u.id=lineage.to_node JOIN assertion_vertex_subject attachment ON attachment.assertion_id=a.assertion_id JOIN edge subject ON subject.id=attachment.subject_edge_id JOIN node target ON target.id=subject.to_node JOIN entity target_kind ON target_kind.id=target.entity_id WHERE k.name='system.assertion-unit' AND u.uid=ANY($1::uuid[]) AND a.property='$exists' AND a.operation='assert' AND target_kind.name NOT LIKE 'system.%'
-      UNION SELECT DISTINCT 'edge',attachment.edge_id FROM assertion a JOIN edge lineage ON lineage.from_node=a.assertion_id JOIN entity k ON k.id=lineage.entity_id JOIN node u ON u.id=lineage.to_node JOIN assertion_edge_subject attachment ON attachment.assertion_id=a.assertion_id JOIN edge target ON target.id=attachment.edge_id JOIN entity target_kind ON target_kind.id=target.entity_id WHERE k.name='system.assertion-unit' AND u.uid=ANY($1::uuid[]) AND a.property='$exists' AND a.operation='assert' AND target_kind.name NOT LIKE 'system.%'
+    const instant = snapshots[0];
+    if (instant === undefined) return { complete: true, produced: 0, end: 'complete', problems: 0 };
+    const standing = activeExistenceSql('edge', 'e', ['system.unit-parent'], { validAt: instant.validAt, recordedAt: instant.recordedAt, contexts: [1] });
+    const rows = await tx.query<{ produced: string }>(`WITH RECURSIVE generations(id) AS (
+      SELECT id FROM node WHERE uid=ANY($1::uuid[])
+      UNION
+      SELECT e.from_node FROM generations parent JOIN edge e ON e.to_node=parent.id
+      JOIN entity kind ON kind.id=e.entity_id AND kind.name='system.unit-parent'
+      WHERE ${standing}
+    ) SELECT count(*)::text AS produced FROM (
+      SELECT 'vertex' AS sort,subject.to_node AS id FROM assertion a JOIN edge lineage ON lineage.from_node=a.assertion_id JOIN entity k ON k.id=lineage.entity_id JOIN generations unit ON unit.id=lineage.to_node JOIN assertion_vertex_subject attachment ON attachment.assertion_id=a.assertion_id JOIN edge subject ON subject.id=attachment.subject_edge_id JOIN node target ON target.id=subject.to_node JOIN entity target_kind ON target_kind.id=target.entity_id WHERE k.name='system.assertion-unit' AND a.property='$exists' AND a.operation='assert' AND target_kind.name NOT LIKE 'system.%'
+      UNION SELECT 'edge',attachment.edge_id FROM assertion a JOIN edge lineage ON lineage.from_node=a.assertion_id JOIN entity k ON k.id=lineage.entity_id JOIN generations unit ON unit.id=lineage.to_node JOIN assertion_edge_subject attachment ON attachment.assertion_id=a.assertion_id JOIN edge target ON target.id=attachment.edge_id JOIN entity target_kind ON target_kind.id=target.entity_id WHERE k.name='system.assertion-unit' AND a.property='$exists' AND a.operation='assert' AND target_kind.name NOT LIKE 'system.%'
     ) subjects`, [snapshots.map(snapshot => snapshot.unitUid)]);
     // A join answers for its parts (ALX-2106): a part whose turn ended partially or did not succeed makes the joined
     // completion partial, and the places its parts could not read are counted beside it. The joined parent still

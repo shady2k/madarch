@@ -41,6 +41,14 @@ export const SUPERSEDED_CLOSURE_HASHES: readonly string[] = [
   'fde70f874b509762b552177fac6ba18e2a23ea05d4be8d291b961ea37cc25e9d',
   // Disk as seeded by 917462379. Keep existing products' locks valid after upgrading the engine alone.
   '7abee31058fbdc0b901dd1470fb9332169bee33dd4f7442fe64527362944955f',
+  // Glossary as seeded by 917462379. Keep existing products' locks valid after upgrading the engine alone.
+  '4dbc8bb019c0139d5cf36bed22ba7b3abddcb6e8fb33879fc6a1430d976503fe',
+  // The one MiB Glossary build used for the previous benchmark.
+  '73318377b4ccd70a6c21da84e0d7dc4f1d97ced60f0ffc7dd7ae0d3dc409302d',
+  // Glossary with the first output-budget refinement (a33bc9fb5).
+  '6b374befdfda36d7b2a2a473d86d0e5f2643e69316bd72d4991313af0f27ee0c',
+  // Git as seeded by 917462379, before caching parsed blob reads.
+  '81105057989f09f45dbd98b5e846962354382419129d386a0fca50ad519c7586',
 ];
 
 /** Every closure this release trusts: its own, and the closures of the release it supersedes. */

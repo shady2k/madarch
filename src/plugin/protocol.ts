@@ -503,8 +503,21 @@ export const PluginRpcError = Type.Object(
 /** One request either side makes, with its own params: the shapes above, one message each. */
 const IntroduceRequest = Type.Object({ jsonrpc: Type.Literal('2.0'), id: RpcId, method: Type.Literal('introduce'), params: PluginIntroduce }, { additionalProperties: false, description: 'The plugin introduces itself: protocol, name, version, rights, limits and outputs.' });
 const UnitRequestMessage = Type.Object({ jsonrpc: Type.Literal('2.0'), id: RpcId, method: Type.Literal('unit'), params: Type.Object({ unit: PluginUnitRequest }, { additionalProperties: false }) }, { additionalProperties: false, description: 'The host hands the plugin one unit.' });
+/** Bounds on canonical JSON [discriminator, from, to], in code point order. Line ranges pad decimal discriminators. */
+export const PluginEdgeRange = Type.Object({
+  start: Type.Optional(Type.String({ minLength: 1 })),
+  end: Type.Optional(Type.String({ minLength: 1 })),
+  lineOrder: Type.Optional(Type.Literal(true)),
+}, { additionalProperties: false });
+export type PluginEdgeRange = Static<typeof PluginEdgeRange>;
 export const PluginOutputPlan = Type.Object({
-  partitions: Type.Array(Type.Object({ keys: Type.Array(PluginKeyValues, { minItems: 1 }), data: Type.Optional(Type.Unknown()) }, { additionalProperties: false })),
+  partitions: Type.Array(Type.Object({
+    keys: Type.Array(PluginKeyValues, { minItems: 1 }),
+    data: Type.Optional(Type.Unknown()),
+    edgeRange: Type.Optional(PluginEdgeRange),
+  }, { additionalProperties: false })),
+  /** Ask the planner to check each leaf before any facts from that leaf are written. */
+  refine: Type.Optional(Type.Literal(true)),
   next: Type.Optional(Type.String({ minLength: 1 })),
 }, { additionalProperties: false });
 const PlanOutputMessage = Type.Object({ jsonrpc: Type.Literal('2.0'), id: RpcId, method: Type.Literal('planOutput'), params: Type.Object({ unit: PluginUnitRequest, cursor: Type.Optional(Type.String({ minLength: 1 })) }, { additionalProperties: false }) }, { additionalProperties: false });

@@ -40,7 +40,7 @@ import { pluginLogFolder, recordFileName } from './run-records.js';
 import { planManifestFill } from '../plugin/fill-declarations.js';
 import { pluginInvocationAccess } from '../plugin/fill-access.js';
 import type { GraphAnswerer, PluginValueRead, RequestLog } from '../plugin/host.js';
-import { validateUnitResult, canonicalKey, canonicalEntity } from '../plugin/results.js';
+import { validateUnitResult, canonicalKey, canonicalEntity, compareEdgePositions, edgeInPartitionRange, edgePositionDiscriminator } from '../plugin/results.js';
 import { canonicalJson, canonicalJsonDigest } from '../model/canonical.js';
 import type { PluginLockEntry } from '../plugin/lock.js';
 import type { SnapshotSource } from '../plugin/repository-snapshot.js';
@@ -52,7 +52,7 @@ import { agentSourceReads } from '../plugin/agent-source.js';
 import { UnitBoundStop } from './unit-bound.js';
 import { TurnBreaker, breakerLimitsOf } from './turn-breaker.js';
 import type { RunBudgetPause } from './run-budget-pause.js';
-import type { PluginContractDeclaration } from '../plugin/protocol.js';
+import type { PluginContractDeclaration, PluginEdgeRange, PluginEdgeResult } from '../plugin/protocol.js';
 import type { OperationPrecondition } from '../graph/operation-host.js';
 
 /** The store one turn reads and writes, as the graph's own reads name it: the process's one owner, never a second. */
@@ -711,7 +711,7 @@ function pinnedTreeFiles(source: PluginTurnWiring['snapshots'], pins: Awaited<Re
   return files;
 }
 
-export async function runPluginTurn(wiring: PluginTurnWiring, id: string, completeOutcome: (outcome: import('./producer-outcomes.js').ProducerOutcomeDraft) => void, progress?: (note: string, fraction?: number) => void, signal?: AbortSignal, graph?: GraphAnswerer, runId?: string, partition?: Partial<KeyPartition> & { readonly plan?: (partitions: readonly KeyPartition[], incomplete: boolean) => void }): Promise<void> {
+export async function runPluginTurn(wiring: PluginTurnWiring, id: string, completeOutcome: (outcome: import('./producer-outcomes.js').ProducerOutcomeDraft) => void, progress?: (note: string, fraction?: number) => void, signal?: AbortSignal, graph?: GraphAnswerer, runId?: string, partition?: Partial<KeyPartition> & { readonly plan?: (partitions: readonly KeyPartition[], incomplete: boolean, refine: boolean) => void; readonly refinement?: (partitions: readonly KeyPartition[]) => void }): Promise<void> {
   const { PluginHost, RequestLog: PluginRequestLog } = await import('../plugin/host.js');
   const { RELEASE_CLOSURE_HASHES } = await import('../plugin/release-closures.js');
   const unit = unitOf(wiring, id);
@@ -804,6 +804,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const companionSelection = companion === undefined ? undefined : selectedVertex(wiring, companion);
   const selectedEdge = (edge: { readonly from: import('../plugin/protocol.js').PluginEntityRef; readonly to: import('../plugin/protocol.js').PluginEntityRef }): boolean =>
     companionSelection === undefined || [edge.from, edge.to].some(end => entityIdOf(wiring, end.kind, end.key) === companionSelection);
+  const edgeRange = partition?.edgeRange;
+  const insideEdgeRange = (edge: Pick<PluginEdgeResult, 'discriminator' | 'from' | 'to'>): boolean =>
+    edgeRange === undefined || edgeInPartitionRange(edgeRange, edge);
   const incompleteFiles = [...snapshots].some(([field, snapshot]) =>
     (field === 'code.file' || field.startsWith('code.file.')) && (snapshot.end === 'partial' || (snapshot.problems ?? 0) > 0));
   const vertexSelection = selectedVertex(wiring, unit.kind.name);
@@ -844,6 +847,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       // Prior output is reconciliation state, never a dependency on this turn's own publication.
       const facts = await producerOwnFacts(wiring, query, { kind: unit.kind.name, ownedEdges, edgeOnly, supportKeys: support.ownKindSupport,
         ...(partition?.keys === undefined ? {} : { keys: partition.keys }),
+        ...(edgeRange === undefined ? {} : { edgeRange }),
         ...(wiring.paths === undefined ? {} : { paths: wiring.paths }),
       });
       const inScope = (ref: import('../plugin/protocol.js').PluginEntityRef, evidence?: import('../plugin/protocol.js').PluginEvidence, supportKey = false): boolean => {
@@ -960,6 +964,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     }
     for (const edge of checked.unit.edges) {
       if (matchingEdgePair(edgeOutputs, edge) === undefined || !selectedEdge(edge)) throw new Error(`${location}: write of unselected edge endpoints ${edge.kind}`);
+      if (!insideEdgeRange(edge)) throw new Error(`${location}: edge writes outside selected partition range`);
     }
     return checked as { unit: CheckedOperation };
   };
@@ -1170,21 +1175,32 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       const request = { unitId: id, kind: unit.kind.name, key: { pattern: patterns[0] ?? '' }, inputs: catalogueAgent && agentInputs !== undefined ? agentInputs : { ...(agentInputs ?? { ...(patterns[0] === undefined ? {} : { pattern: patterns[0] }), patterns: [...patterns] }), ...(companionSelection === undefined ? {} : { companionSelection }),
         ...(vertexSelection === undefined ? {} : { vertexSelection }),
         ...(inventoryDigests === undefined ? {} : { inventoryDigests }),
-        ...(incompleteFiles ? { incompleteFiles } : {}), contract: outputs, edgeOutputs, outputKinds: outputOrder, declaredKeyEdges, repositories: repositoryInputs.repositories, ...(product === undefined ? {} : { product: { kind: product.kind, key: product.key } }), ...(unit.kind.classes === undefined ? {} : { classRules: unit.kind.classes }), ...(exclude === undefined ? {} : { exclude }), ...(wiring.paths === undefined ? {} : { paths: [...wiring.paths] }), ...(partition?.keys === undefined ? {} : { keys: partition.keys }), ...(partition?.data === undefined ? {} : { partitionData: partition.data }), ...(partition?.retired === true ? { partitionRetired: true } : {}), ...(wiring.finalReconciliation === true ? { finalReconciliation: true } : {}) } };
+        ...(incompleteFiles ? { incompleteFiles } : {}), contract: outputs, edgeOutputs, outputKinds: outputOrder, declaredKeyEdges, repositories: repositoryInputs.repositories, ...(product === undefined ? {} : { product: { kind: product.kind, key: product.key } }), ...(unit.kind.classes === undefined ? {} : { classRules: unit.kind.classes }), ...(exclude === undefined ? {} : { exclude }), ...(wiring.paths === undefined ? {} : { paths: [...wiring.paths] }), ...(partition?.keys === undefined ? {} : { keys: partition.keys }), ...(partition?.data === undefined ? {} : { partitionData: partition.data }), ...(edgeRange === undefined ? {} : { partitionEdgeRange: edgeRange }), ...(partition?.retired === true ? { partitionRetired: true } : {}), ...(wiring.finalReconciliation === true ? { finalReconciliation: true } : {}) } };
       if (partition?.plan !== undefined) {
         const partitions: KeyPartition[] = [];
         const cursors = new Set<string>();
         let cursor: string | undefined;
+        let refine = false;
         do {
           const page = await session.planOutput(request, cursor);
           partitions.push(...page.partitions);
+          refine ||= page.refine === true;
           cursor = page.next;
           if (cursor !== undefined && cursors.has(cursor)) throw new Error(`${location}: repeated output planning cursor`);
           if (cursor !== undefined) cursors.add(cursor);
         } while (cursor !== undefined);
         access.assertAllowed();
-        partition.plan(partitions, incompleteFiles || companionSelection !== undefined || wiring.paths !== undefined);
+        partition.plan(partitions, incompleteFiles || companionSelection !== undefined || wiring.paths !== undefined, refine);
         return;
+      }
+      if (partition?.refinement !== undefined) {
+        const { partitions, next } = await session.planOutput(request);
+        if (next !== undefined) throw new Error(`${location}: a leaf refinement must fit in one plan response`);
+        access.assertAllowed();
+        if (partitions.length > 0) {
+          partition.refinement(partitions);
+          return;
+        }
       }
       const outcome = await session.runUnit(request);
       // A bound the host recorded while this turn ran — the run's spend pause, the breaker's stop, an answer the engine
@@ -1308,7 +1324,47 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   }
 }
 
-interface KeyPartition { readonly keys: readonly import('../plugin/protocol.js').PluginKeyValues[]; readonly data?: unknown; readonly retired?: true }
+interface KeyPartition {
+  readonly keys: readonly import('../plugin/protocol.js').PluginKeyValues[];
+  readonly data?: unknown;
+  readonly retired?: true;
+  readonly refine?: true;
+  readonly edgeRange?: PluginEdgeRange;
+}
+
+/** A refinement must cover exactly its parent, including the gaps that can hold stale edge opinions. */
+function refinementsOf(parent: KeyPartition, children: readonly KeyPartition[]): KeyPartition[] {
+  if (children.length < 2) throw new Error('a partition refinement must declare at least two children');
+  if (parent.edgeRange !== undefined || children.some(child => child.edgeRange !== undefined)) {
+    if (parent.keys.length !== 1) throw new Error('edge ranges require one partition key');
+    const lineOrder = (parent.edgeRange ?? children[0]!.edgeRange)?.lineOrder;
+    let start = parent.edgeRange?.start;
+    for (const [index, child] of children.entries()) {
+      const range = child.edgeRange;
+      const last = index === children.length - 1;
+      if (child.keys.length !== 1 || canonicalKey(child.keys[0]!) !== canonicalKey(parent.keys[0]!) ||
+        range === undefined || range.lineOrder !== lineOrder || range.start !== start ||
+        (last ? range.end !== parent.edgeRange?.end : range.end === undefined) ||
+        (range.end !== undefined && start !== undefined && compareEdgePositions(start, range.end) >= 0)) {
+        throw new Error('partition refinement must declare adjacent edge ranges covering its parent');
+      }
+      const discriminator = edgePositionDiscriminator(range.end);
+      const line = discriminator === undefined ? undefined : Number(discriminator);
+      if (lineOrder === true && discriminator !== undefined &&
+        (line === undefined || !Number.isSafeInteger(line) || line < 1 || String(line).padStart(16, '0') !== discriminator)) {
+        throw new Error('a line-ordered partition requires a padded decimal discriminator');
+      }
+      start = range.end;
+    }
+  } else {
+    const remaining = new Set(parent.keys.map(canonicalKey));
+    for (const { keys } of children) for (const key of keys) {
+      if (!remaining.delete(canonicalKey(key))) throw new Error('partition refinement repeats a key or names one outside its parent');
+    }
+    if (remaining.size !== 0) throw new Error('partition refinement omits a key of its parent');
+  }
+  return children.map(child => ({ ...child, refine: true, ...(parent.retired === true ? { retired: true } : {}) }));
+}
 /**
  * What a partitioned unit was handed: its own keys, or the partitions it descends into. `levels` is the depth the
  * plan's tree may reach and `remaining` the levels this branch may still split: both are carried down with the scope,
@@ -1431,13 +1487,6 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
         return { outcome: 'draft' };
       }
       const childScope = unit.id.includes('#') ? JSON.parse(unit.scope) as PartitionScope : undefined;
-      if (childScope !== undefined && 'keys' in childScope) {
-        const scope = childScope;
-        let outcome: import('./producer-outcomes.js').ProducerOutcomeDraft | undefined;
-        await runPluginTurn(scopedWiring, unit.id, value => { outcome = value; context.completeOutcome?.(value); }, context.progress, context.signal, trackedPluginAnswerer(context.graph), context.runId, scope);
-        if (!['completed', 'empty', 'unchanged', ...(edgeOnlyOutput(selected) === undefined ? [] : ['abstained'])].includes(outcome?.outcome ?? '')) throw new Error(`partition ${unit.id} did not complete; earlier accepted operations remain committed`);
-        return { outcome: 'draft' };
-      }
       if (context.sealedChildren !== undefined) {
         if (context.runId === undefined) throw new Error('partition barrier requires a run identity');
         const partitions = context.sealedChildren.map((child) => ({ runId: context.runId!, unitId: child.unitId, generation: child.generation }));
@@ -1447,6 +1496,21 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
         // the joined completion with that same terminal state and problem count. Its facts are published and the run goes
         // on, while the barrier and a deferred replay read the decorations and refuse the answer (ALX-2106).
         context.completeOutcome?.({ plugin: selected.plugin.id, kind: selected.kind.name, producerVersion: selected.lock.version, outcome: outcome.produced === 0 ? 'empty' : 'completed', produced: outcome.produced, end: outcome.end, problems: outcome.problems });
+        return { outcome: 'draft' };
+      }
+      if (childScope !== undefined && 'keys' in childScope) {
+        let outcome: import('./producer-outcomes.js').ProducerOutcomeDraft | undefined;
+        let refinement: readonly KeyPartition[] | undefined;
+        await runPluginTurn(scopedWiring, unit.id, value => { outcome = value; context.completeOutcome?.(value); }, context.progress, context.signal, trackedPluginAnswerer(context.graph), context.runId, {
+          ...childScope, ...(childScope.refine === true ? { refinement: (partitions) => { refinement = partitions; } } : {}),
+        });
+        if (refinement !== undefined) {
+          if (fanout < 2) return { outcome: 'blocked', reason: 'a partition refinement needs room for at least two children' };
+          const partitions = refinementsOf(childScope, refinement);
+          const levels = unit.id.split('#').length - 1 + planLevels(partitions.length, fanout);
+          return { outcome: 'split', children: partitionChildren(unit.id, context.runId, partitions, fanout, levels), plan: { kind: 'key-plan', levels } };
+        }
+        if (!['completed', 'empty', 'unchanged', ...(edgeOnlyOutput(selected) === undefined ? [] : ['abstained'])].includes(outcome?.outcome ?? '')) throw new Error(`partition ${unit.id} did not complete; earlier accepted operations remain committed`);
         return { outcome: 'draft' };
       }
       if (childScope !== undefined && 'partitions' in childScope) {
@@ -1467,11 +1531,14 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
       }
       let planned: readonly KeyPartition[] = [];
       let incomplete = false;
-      await runPluginTurn(scopedWiring, unit.id, context.completeOutcome ?? (() => { throw new Error(`${import.meta.path}:1: operation outcome authority unavailable`); }), context.progress, context.signal, trackedPluginAnswerer(context.graph), context.runId, { plan: (partitions, partial) => { planned = partitions; incomplete = partial; } });
+      let refine = false;
+      await runPluginTurn(scopedWiring, unit.id, context.completeOutcome ?? (() => { throw new Error(`${import.meta.path}:1: operation outcome authority unavailable`); }), context.progress, context.signal, trackedPluginAnswerer(context.graph), context.runId, { plan: (partitions, partial, refineLeaves) => { planned = partitions; incomplete = partial; refine = refineLeaves; } });
+      if (refine && edgeOnlyOutput(selected) === undefined) throw new Error('partition refinement requires edge-only output');
       const declaredKey = wiring.contract.vertex.find((vertex) => vertex.name === selected.kind.name)?.key ?? [];
       const seen = new Set<string>();
       const partitions = planned.map((partition): KeyPartition => {
         if (partition.keys.length === 0) throw new Error('an output partition must declare at least one key');
+        if (partition.edgeRange !== undefined) throw new Error('edge ranges may only refine a sealed partition');
         const keys = partition.keys.map((key) => {
           if (Object.keys(key).sort(byCodePoint).join('\0') !== [...declaredKey].sort(byCodePoint).join('\0')) throw new Error(`partition key does not match ${selected.kind.name} declared key`);
           const canonical = canonicalKey(key);
@@ -1479,7 +1546,7 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
           seen.add(canonical);
           return key;
         }).filter((key) => selectedVertex(wiring, selected.kind.name) === undefined || entityIdOf(wiring, selected.kind.name, key) === selectedVertex(wiring, selected.kind.name));
-        return { keys, ...(partition.data === undefined ? {} : { data: partition.data }) };
+        return { keys, ...(partition.data === undefined ? {} : { data: partition.data }), ...(refine ? { refine: true as const } : {}) };
       }).filter((partition) => partition.keys.length > 0);
       // Prior identities remain work even when enumeration is empty: missing keys retract only their own scoped fields.
       const priorKeys = edgeOnlyOutput(selected) === undefined
@@ -1488,7 +1555,7 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
       for (const key of priorKeys) {
         if (wiring.paths !== undefined && !wiring.paths.some((path) => typeof key.path === 'string' && (key.path === path || key.path.startsWith(`${path.endsWith('/') ? path.slice(0, -1) : path}/`)))) continue;
         if (selectedVertex(wiring, selected.kind.name) !== undefined && entityIdOf(wiring, selected.kind.name, key) !== selectedVertex(wiring, selected.kind.name)) continue;
-        if (!seen.has(canonicalKey(key))) { seen.add(canonicalKey(key)); partitions.push({ keys: [key], retired: true }); }
+        if (!seen.has(canonicalKey(key))) { seen.add(canonicalKey(key)); partitions.push({ keys: [key], retired: true, ...(refine ? { refine: true } : {}) }); }
       }
       if (partitions.length === 0) {
         context.completeOutcome?.( { plugin: selected.plugin.id, kind: selected.kind.name, producerVersion: selected.lock.version, outcome: incomplete && edgeOnlyOutput(selected) !== undefined ? 'abstained' : 'empty', produced: 0, end: incomplete && edgeOnlyOutput(selected) !== undefined ? 'partial' : 'complete', problems: 0 });
