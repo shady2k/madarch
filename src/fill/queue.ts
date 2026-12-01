@@ -249,8 +249,8 @@ export interface QueueService {
   /**
    * Refreshes the claim of `job` so the queue does not treat it as dead before
    * its lease lapses: true when the claim is this attempt and is still held,
-   * false when the attempt was already handed out again — the worker whose
-   * attempt lapsed learns there that its job is no longer its own.
+   * false when the claim expired or the job was handed out again. A touch
+   * cannot restore an expired claim while it waits for recovery.
    */
   heartbeat(queue: string, job: ClaimedJob): Promise<boolean>;
   /**

@@ -442,8 +442,12 @@ class PgBossQueue implements QueueService {
   }
 
   async heartbeat(queue: string, job: ClaimedJob): Promise<boolean> {
-    const answer = await this.boss.touch(queue, this.jobOf(queue, job));
-    return settled(answer);
+    const attempt = this.jobOf(queue, job);
+    return await this.owner.transaction('write', async tx => {
+      // pg-boss checks the attempt number, but a late touch could revive an expired claim between recovery passes.
+      if (!await this.fence(job, tx)) return false;
+      return settled(await this.boss.touch(queue, attempt, { db: transactionDatabase(tx) }));
+    });
   }
 
   async complete(queue: string, job: ClaimedJob, output?: object, transaction?: OuterTransaction): Promise<boolean> {

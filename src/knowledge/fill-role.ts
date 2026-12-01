@@ -356,7 +356,7 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
     if (cancelled.lapsed) { lapsed(); return true; }
     if (cancelled.run.state !== 'cancelled') {
       const message = `the run ${data.runId} did not reach cancelled: it stands ${cancelled.run.state}`;
-      const settled = await settleFillRun(held.queue, job, { ok: false, message });
+      const settled = await settleFillRun(held.owner, held.queue, job, { ok: false, message });
       if (settled === 'lapsed') lapsed();
       if (settled === 'failed') await endExhausted(held, job, message);
       return true;
@@ -367,7 +367,7 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
       if (end === null || end.state === 'paused') { lapsed(); return true; }
     }
     await clearRunControl(database, data.runId, 'stop', eligible);
-    if (await settleFillRun(held.queue, job, { ok: true }) === 'lapsed') lapsed();
+    if (await settleFillRun(held.owner, held.queue, job, { ok: true }) === 'lapsed') lapsed();
     else log(`madarch fill: ${data.product} run ${data.runId} ended cancelled: the person stopped it`);
     return true;
   };
@@ -377,7 +377,7 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
   // replaces it (owner's decision, 2026-11-30).
   if ((savedEnd === null || savedEnd.state === 'paused') && await settleStopped()) return;
   if (savedEnd !== null && !(savedEnd.state === 'paused' && data.resume !== undefined)) {
-    if (await settleFillRun(held.queue, job, { ok: true }) === 'lapsed') lapsed();
+    if (await settleFillRun(held.owner, held.queue, job, { ok: true }) === 'lapsed') lapsed();
     return;
   }
   const productFolder = data.product;
@@ -388,7 +388,7 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
     // holds the job writes none of it: the end is the job's new holder's answer (ALX-2077).
     const message = `${read.file}:${read.line}: ${read.message}`;
     await writeFillEndIfAbsent(await metadata(held.owner), { runId: data.runId, state: 'failed', message }, eligible);
-    await settleFillRun(held.queue, job, { ok: false, message });
+    await settleFillRun(held.owner, held.queue, job, { ok: false, message });
     return;
   }
   let owner: StoreOwner;
@@ -399,7 +399,7 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
     await owner.ready;
   } catch (error) {
     const message = `the store ${held.storeFolder} could not be opened: ${error instanceof Error ? error.message : String(error)}`;
-    const settled = await settleFillRun(held.queue, job, { ok: false, message });
+    const settled = await settleFillRun(held.owner, held.queue, job, { ok: false, message });
     if (settled === 'failed') await endExhausted(held, job, message).catch(() => undefined);
     return;
   }
@@ -459,7 +459,7 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
     if ((end === null || end.state === 'paused') && await settleStopped()) return;
     const ended = end !== null;
     const outcome = result.retryable === true || !ended ? { ok: false, ...(result.message === undefined ? {} : { message: result.message }) } : { ok: true };
-    const settled = await settleFillRun(held.queue, job, outcome);
+    const settled = await settleFillRun(held.owner, held.queue, job, outcome);
     // A claim that lapsed settles nothing: the job, the run and its end are the attempt that holds it now (ALX-2077).
     if (settled === 'lapsed') {
       log(`madarch fill: ${data.product} run ${data.runId} is another attempt's now: nothing was settled`);
@@ -471,7 +471,7 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
     await run?.close().catch(() => undefined);
     await owner.close().catch(() => undefined);
     const message = error instanceof Error ? error.message : String(error);
-    const settled = await settleFillRun(held.queue, job, { ok: false, message });
+    const settled = await settleFillRun(held.owner, held.queue, job, { ok: false, message });
     if (settled === 'failed') await endExhausted(held, job, message).catch(() => undefined);
   }
 }

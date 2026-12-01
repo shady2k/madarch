@@ -841,14 +841,15 @@ test('a lapsed attempt writes none of the cleanup, and the same role carries the
   const seeded = await pressedRunWithUnits('claim-lapse');
   const { place, owner, database, queue, press, runId, unfinished } = seeded;
 
-  // Attempt 0 is the role's claim, and its claim lapses while it is cleaning up: the queue's sweep hands the job to its
-  // retry, which is what ALX-2025 measured when the cleanup outlived the 30 s a claim lives untold.
+  // Attempt 0 lapses between monitor passes while it is cleaning up, so pg-boss still has an active row for it.
   const attempt0 = await claimFillRun(queue);
   if (attempt0 === null) throw new Error('the fixture job was not claimed');
   await owner.transaction('write', async (tx) => {
     await tx.query(`UPDATE pgboss.job SET heartbeat_on = clock_timestamp() - interval '60 seconds' WHERE id = $1::uuid`, [attempt0.id]);
+    await tx.query(`UPDATE pgboss.queue SET monitor_claim_on = clock_timestamp() + interval '1 hour' WHERE name = $1`, [FILL_RUN_QUEUE]);
   });
   await queue.recover(FILL_RUN_QUEUE);
+  expect(await queue.job(FILL_RUN_QUEUE, attempt0.id)).toMatchObject({ state: 'active' });
 
   // The cleanup the stale attempt asks for is fenced out: no unit is skipped, the run and its chain stand, no end appears.
   const stale = await failAndSettleRun({ database, product: place.name, clock: Date.now }, {
@@ -863,7 +864,17 @@ test('a lapsed attempt writes none of the cleanup, and the same role carries the
   expect(await readFillEnd(owner, runId)).toBeNull();
   // The settlement of a lapsed attempt is a normal answer, not the crash that ended `--role fill`: the queue refuses it
   // and nothing of the job is written.
-  expect(await settleFillRun(queue, attempt0, { ok: false, message: 'the fixture attempt lost its claim' })).toBe('lapsed');
+  expect(await settleFillRun(owner, queue, attempt0, { ok: false, message: 'the fixture attempt lost its claim' })).toBe('lapsed');
+  expect(await settleFillRun(owner, queue, attempt0, { ok: true })).toBe('lapsed');
+  expect(await queue.heartbeat(FILL_RUN_QUEUE, attempt0)).toBe(false);
+  expect(await queue.job(FILL_RUN_QUEUE, attempt0.id)).toMatchObject({ state: 'active' });
+
+  // Make the next monitor pass due without sleeping through its interval. Recovery, not the expired worker, moves the job.
+  await owner.transaction('write', async tx => {
+    await tx.query(`UPDATE pgboss.queue SET monitor_claim_on = clock_timestamp() - interval '60 seconds' WHERE name = $1`, [FILL_RUN_QUEUE]);
+  });
+  await queue.recover(FILL_RUN_QUEUE);
+  expect(await queue.job(FILL_RUN_QUEUE, attempt0.id)).toMatchObject({ state: 'retry' });
 
   // The same role — one process, one store — claims Attempt 1 and carries the run to its own end.
   let roleDone = false;
@@ -892,7 +903,10 @@ test('a lapsed attempt writes none of the cleanup, and the same role carries the
     const again = await press.startFill({ pluginsOnly: true });
     if (!again.started) throw new Error(`the product refused a fresh fill after the lapsed attempt: ${again.message}`);
     await press.settled();
-    expect((await readFillEnd(owner, again.runId))?.state).toBe('succeeded');
+    const freshEnd = await readFillEnd(owner, again.runId);
+    if (freshEnd?.state !== 'succeeded') {
+      throw new Error(`the fresh fill ended ${JSON.stringify(freshEnd)}; the recovered job stands ${JSON.stringify(await queue.job(FILL_RUN_QUEUE, attempt0.id))}; the fill role says: ${roleLog.slice(-6).join(' | ')}`);
+    }
   } finally {
     roleDone = true;
     await press.settled().catch(() => undefined);
