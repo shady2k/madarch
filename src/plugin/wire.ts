@@ -7,6 +7,7 @@
 import { PluginProtocolMessage, type PluginErrorReport, type PluginHeartbeat, type PluginProgress } from './protocol.js';
 import { Compile } from 'typebox/compile';
 import { Value } from 'typebox/value';
+import { inspect } from 'node:util';
 
 const protocolMessage = Compile(PluginProtocolMessage);
 
@@ -105,6 +106,20 @@ export function notificationText(method: string, params?: unknown): string {
 /** The answer to a request that succeeded. */
 export function successText(id: number | string, result: unknown): string {
   return `${JSON.stringify({ jsonrpc: '2.0', id, result })}\n`;
+}
+
+/** Preserve the diagnostic a blob reader threw, including structured RPC failures. */
+export function describeReadFailure(error: unknown): string {
+  if (error === null || typeof error !== 'object') return String(error);
+  const options = { breakLength: Infinity, customInspect: false, depth: 3, maxArrayLength: 20 };
+  const { message, code, file, line, cause, ...details } = error as Record<string, unknown>;
+  if (typeof message !== 'string') return inspect(error, options);
+  const location = typeof file === 'string' ? `${file}:${typeof line === 'number' ? line : 1}:` : '';
+  const place = location !== '' && !message.startsWith(location) ? `${location} ` : '';
+  const tag = typeof code === 'string' || typeof code === 'number' ? `[${code}] ` : '';
+  const context = cause === undefined ? details : { ...details, cause };
+  const extra = Object.keys(context).length === 0 ? '' : ` ${inspect(context, options)}`;
+  return `${place}${tag}${message}${extra}`;
 }
 
 /** The answer to a request that failed, with the cause in its data. */

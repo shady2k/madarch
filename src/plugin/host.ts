@@ -31,7 +31,7 @@ import { capabilityProblem, declarationOf, environmentOf, type PluginEnvironment
 import { closureTrustProblem, snapshotClosure, type ClosureTrust } from './snapshot.js';
 import { closureOptionsFor } from './dependency-store.js';
 import { startPluginProcess, type SandboxProcess, type SandboxSpec, type StderrLog } from './sandbox.js';
-import { errorReportOf, failureText, heartbeatOf, isNotification, isRequest, isResponse, lineReader, notificationText, progressOf, protocolMessageProblem, requestText, RPC_INVALID_PARAMS, RPC_INVALID_REQUEST, RPC_METHOD_NOT_FOUND, RPC_PARSE_ERROR, successText } from './wire.js';
+import { describeReadFailure, errorReportOf, failureText, heartbeatOf, isNotification, isRequest, isResponse, lineReader, notificationText, progressOf, protocolMessageProblem, requestText, RPC_INVALID_PARAMS, RPC_INVALID_REQUEST, RPC_METHOD_NOT_FOUND, RPC_PARSE_ERROR, successText } from './wire.js';
 
 import { DEFAULT_HOST_LIMITS, type HostLimits } from './host-limits.js';
 import { UnitBoundStop } from '../fill/unit-bound.js';
@@ -222,6 +222,8 @@ export interface PluginHostOptions {
   readonly platform?: string;
   /** `journal.debug`: where the host records every request the plugin makes, refused and abandoned ones included. */
   readonly requests?: RequestLog;
+  /** The run's isolated Git object store for a repository it pinned. */
+  readonly pinnedBlobRepository?: (repository: string) => Promise<string>;
   /**
    * The one reader of outside file bytes, when the caller has one (decision 0037, decision 0038): a fill role answers a
    * plugin's `file.read` and an agent's file read through it; left out, the host opens the git core plugin in the product's
@@ -241,6 +243,8 @@ export interface PluginSession {
   planOutput(unit: PluginUnitRequest, cursor?: string): Promise<PluginOutputPlan>;
   /** One blob read, by the repository the sandbox binds and the blob id the graph holds (decision 0037). */
   readBlob(request: PluginReadRequest): Promise<PluginReadResult>;
+  /** Whether this session has stopped accepting requests. */
+  isClosed(): boolean;
   runUnit(unit: PluginUnitRequest): Promise<UnitOutcome>;
   agentReports(): ReadonlyMap<string, PluginAgentReport>;
   /** The plugin's standard error, kept as a bounded log in the session's work folder; its file is written when it is asked. */
@@ -442,6 +446,7 @@ ${text === '' ? '(empty)' : text}` };
       workFolder,
       planOutput: async (unit, cursor) => await this.planOutput(unit, cursor),
       readBlob: async (request) => await this.readBlob(request),
+      isClosed: () => this.closeRequested,
       runUnit: async (unit) => await this.runUnit(unit),
       agentReports: () => new Map(this.reports),
       stderr: () => this.sandbox?.stderr() ?? { file: '', totalBytes: 0, truncated: false },
@@ -668,7 +673,7 @@ ${text === '' ? '(empty)' : text}` };
       this.write(successText(id, { text, lines, bytes, binary }));
       return { outcome: 'answered', size: text.length };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = describeReadFailure(error);
       this.write(failureText(id, RPC_INVALID_PARAMS, `${WHERE}:1: the read of blob ${JSON.stringify(params.blob)} of ${JSON.stringify(params.repository)} for the plugin ${JSON.stringify(name)} failed: ${message}`, { cause: 'read-failed' }));
       return { outcome: 'failed', size: 0, cause: 'read-failed' };
     }
@@ -685,6 +690,7 @@ ${text === '' ? '(empty)' : text}` };
     // A connected repository lies under the product's repos/; the product's own repository is the product's folder.
     const connected = join(this.options.repository, 'repos', ask.repository);
     const root = existsSync(connected) || ask.repository !== basename(resolve(this.options.repository)) ? connected : this.options.repository;
+    const pinnedRoot = await this.options.pinnedBlobRepository?.(ask.repository);
     return await readBlobThroughPlugin({
       product: this.options.repository,
       plugin: join('plugins', 'git'),
@@ -695,6 +701,7 @@ ${text === '' ? '(empty)' : text}` };
       ...(ask.fromColumn === undefined ? {} : { fromColumn: ask.fromColumn }),
       ...(ask.to === undefined ? {} : { to: ask.to }),
     }, {
+      ...(pinnedRoot === undefined ? {} : { pinnedRoot }),
       // The reader runs the way this host runs its own plugins (madarch-64o5.178): an unconfined fill whose plugin reads
       // a file gets an unconfined reader, and its environment is this host's, never that of the process beside it.
       ...(this.options.env === undefined ? {} : { env: this.options.env }),
@@ -1064,7 +1071,7 @@ ${text === '' ? '(empty)' : text}` };
     }
     if (this.declared?.read !== true) throw { code: 'read-unsupported', message: `${WHERE}:1: the plugin ${this.declared?.name ?? 'unknown'} declares no read, and a blob is read through the plugin that holds the repository` };
     if (this.failure !== undefined) throw this.failure.cause;
-    if (this.sandbox === undefined) throw { code: 'plugin-exited', message: `${WHERE}:1: the plugin's process is gone, so it cannot read a blob` };
+    if (this.closeRequested || this.sandbox === undefined) throw { code: 'session-closed', message: `${WHERE}:1: the plugin's session is closed, so it cannot read a blob` };
     const id = `read-${String(this.nextId++)}`;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_resolve, reject) => {

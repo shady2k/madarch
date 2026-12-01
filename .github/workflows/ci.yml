@@ -291,7 +291,7 @@ jobs:
           - { file: test/owner-fill-path.test.ts, cases: 1 }
           - { file: test/ordinary-plugin-partition.test.ts, cases: 16 }
           - { file: test/plugin-agent-edge-order.test.ts, cases: 1 }
-          - { file: test/imports-path.test.ts, cases: 5 }
+          - { file: test/imports-path.test.ts, cases: 6 }
           - { file: test/roles-two-and-two.test.ts, cases: 1 }
           - { file: test/status-work.test.ts, cases: 2 }
           - { file: test/source-follows-fill.test.ts, cases: 4 }

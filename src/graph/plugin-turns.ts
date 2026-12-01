@@ -233,6 +233,42 @@ export async function producerEntities(owner: DatabaseOwner, contract: GraphCont
   }));
 }
 
+/** Immutable evidence keys for the pinned revision of each live repository asserted by this producer. */
+export async function producerRepositoryEvidence(owner: DatabaseOwner, contract: GraphContract, sourceUid: string, kind: string, nameField: string, pins: ReadonlyMap<string, string>, supportKinds: readonly string[]): Promise<Record<string, string>> {
+  if (pins.size === 0) return {};
+  return await withSpan('graph.producer-repository-evidence', {}, async () => await owner.transaction('snapshot', async tx => {
+    const repositories = await readKindAssertions(tx, 'vertex', kind, [], {
+      contract, currentValues: true, includeEvidence: false,
+      matchIdentity: ({ key }) => typeof key[nameField] === 'string' && pins.has(key[nameField]),
+    });
+    const pinnedAssertions = repositories.flatMap(repository => {
+      const name = repository.key[nameField];
+      const commit = typeof name === 'string' ? pins.get(name) : undefined;
+      return commit === undefined ? [] : repository.assertions.flatMap(assertion =>
+        assertion.source === sourceUid && assertion.active && assertion.property === '$exists' && assertion.value === true
+          ? [{ id: assertion.id, name, commit }] : []);
+    });
+    if (pinnedAssertions.length === 0) return {};
+    // Reasserting existence can attach evidence for a new pin to the same assertion.
+    const { rows } = await tx.query<{ repository: string; digest: string }>(`
+      WITH links AS MATERIALIZED (
+        SELECT pin.name AS repository, pin.commit, evidence.id, evidence.discriminator, target.key->>'digest' AS digest
+        FROM jsonb_to_recordset($1::jsonb) AS pin(id uuid, name text, commit text)
+        JOIN node assertion ON assertion.uid=pin.id
+        JOIN edge evidence ON evidence.from_node=assertion.id
+        JOIN entity relation ON relation.id=evidence.entity_id AND relation.name='system.assertion-evidence' AND relation.sort='edge'
+        JOIN node target ON target.id=evidence.to_node
+        JOIN entity support ON support.id=target.entity_id AND support.name=ANY($2::text[])
+        WHERE target.key ? 'digest'
+      )
+      SELECT DISTINCT ON (repository) repository, digest FROM links
+      WHERE discriminator::jsonb->'locator'->>'commit'=commit
+      ORDER BY repository, id DESC
+    `, [JSON.stringify(pinnedAssertions), supportKinds]);
+    return Object.fromEntries(rows.map(({ repository, digest }) => [repository, digest]));
+  }));
+}
+
 
 /** File keys that still carry this source's edges, even if the file vertex was already removed. */
 export async function producerEdgeKeys(owner: DatabaseOwner, sourceUid: string, pairs: readonly import('./producer-facts.js').OwnedEdgePair[]): Promise<readonly import('../plugin/protocol.js').PluginKeyValues[]> {

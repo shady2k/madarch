@@ -9,6 +9,7 @@
  */
 import type { ClaimedJob, QueueService } from '../fill/queue.js';
 import { readBlobThroughPlugin } from '../plugin/file-reads.js';
+import { describeReadFailure } from '../plugin/wire.js';
 import type { FileTextResult } from './file-text-shape.js';
 
 
@@ -90,7 +91,7 @@ export async function readFileTextByBlob(queue: QueueService, ask: { readonly pr
 
 /** The words one failed read answers with: the refusal's own, or the failure's, never a bare exception. */
 function failureOf(error: unknown): string {
-  return error instanceof Error ? `${WHERE}:1: ${error.message}` : `${WHERE}:1: the read failed: ${String(error)}`;
+  return `${WHERE}:1: ${describeReadFailure(error)}`;
 }
 
 /** Answers the reads waiting on the queue: the api role's pages wait on these jobs. Answers how many were served. */
@@ -101,8 +102,9 @@ export async function serveFileTexts(queue: QueueService, options: { readonly re
       const answer = await readBlobThroughPlugin({ product: job.data.product, plugin: job.data.plugin, repository: job.data.repository, root: job.data.root, blob: job.data.blob, from: job.data.from, ...(job.data.fromColumn === null ? {} : { fromColumn: job.data.fromColumn }), ...(job.data.to === null ? {} : { to: job.data.to }) }, options);
       await settleFileText(queue, job, answer);
     } catch (error) {
-      options.log?.(`madarch file read: ${failureOf(error)}`);
-      await settleFileText(queue, job, { error: failureOf(error) });
+      const message = failureOf(error);
+      options.log?.(`madarch file read: ${message}`);
+      await settleFileText(queue, job, { error: message });
     }
   }
   return jobs.length;

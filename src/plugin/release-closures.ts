@@ -39,6 +39,8 @@ export const SUPERSEDED_CLOSURE_HASHES: readonly string[] = [
   // SDK this build hands every plugin, which is exactly what the product's unchanged folder hashes to now
   // (test/plugin-release-upgrade.test.ts).
   'fde70f874b509762b552177fac6ba18e2a23ea05d4be8d291b961ea37cc25e9d',
+  // Disk as seeded by 917462379. Keep existing products' locks valid after upgrading the engine alone.
+  '7abee31058fbdc0b901dd1470fb9332169bee33dd4f7442fe64527362944955f',
 ];
 
 /** Every closure this release trusts: its own, and the closures of the release it supersedes. */

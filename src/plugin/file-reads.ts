@@ -5,7 +5,7 @@
  * queue's side of a read lives in src/knowledge/file-texts.ts.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { startSpan } from '../obs/trace.js';
@@ -15,6 +15,7 @@ import { type Closure } from './closure.js';
 import { lockedClosureOf } from './dependency-store.js';
 import { parsePluginLock, PLUGINS_LOCK_FILE } from './lock.js';
 import { sandboxRepositoryPath } from './sandbox.js';
+import { createBlobObjectStore } from './repository-input.js';
 import { readProduct } from '../product/manifest.js';
 import { RELEASE_CLOSURE_HASHES } from './release-closures.js';
 import { boundFileText, type FileTextResult } from '../knowledge/file-text-shape.js';
@@ -105,14 +106,16 @@ export function verifyBlobRead(read: BlobRead, store?: string): { pluginFolder: 
 
 /** One open reader: the plugin session that answers a repository's reads, its scratch folder, and when it last answered. */
 interface Reader {
-  /** The map's key: the plugin folder and the repository root. */
-  readonly key: string;
-  readonly host: PluginHost;
+  readonly evict: () => void;
   readonly session: Awaited<ReturnType<PluginHost['open']>>;
   readonly workRoot: string;
+  readonly repositoryRoot: string;
+  readonly stageBlob?: (blob: string) => Promise<void>;
+  active: number;
   lastUsed: number;
   /** The idle timer that ends this reader: it does not keep the process alive, and it closes the plugin when it fires. */
   idle?: ReturnType<typeof setTimeout>;
+  closing?: Promise<void>;
 }
 
 /**
@@ -126,10 +129,12 @@ export interface BlobReadOptions {
   readonly unconfined?: boolean;
   /** The machine store the reader's dependencies are restored from when its folder carries no `node_modules` (madarch-64o5.72). */
   readonly store?: string;
+  /** A private bare object store the caller already prepared for this run's repository pin. */
+  readonly pinnedRoot?: string;
 }
 
 /** The readers this process holds, by plugin folder, repository and the way the reader runs: a page's tab asks several ranges of one file. */
-const READERS = new Map<string, Reader>();
+const READERS = new Map<string, Promise<Reader>>();
 /** How long a reader stands idle before its sandbox is ended. */
 const READER_IDLE_MS = 30_000;
 
@@ -141,13 +146,18 @@ function removeWorkRoot(folder: string): void {
 
 /** Ends every reader this process holds: the fill role calls this as it gives its stores up. */
 export async function closeFileTextSessions(): Promise<void> {
-  // Each session is closed as its own span: the sandbox's end and its folder's removal.
-  for (const [key, held] of [...READERS]) {
-    READERS.delete(key);
-    if (held.idle !== undefined) clearTimeout(held.idle);
-    await held.session.close().catch(() => undefined);
-    removeWorkRoot(held.workRoot);
-  }
+  const readers = [...READERS.values()];
+  READERS.clear();
+  await Promise.all(readers.map(async opening => {
+    const reader = await opening.catch(() => undefined);
+    if (reader !== undefined) await closeReader(reader);
+  }));
+}
+
+function closeReader(reader: Reader): Promise<void> {
+  reader.evict();
+  if (reader.idle !== undefined) clearTimeout(reader.idle);
+  return reader.closing ??= reader.session.close().catch(() => undefined).finally(() => removeWorkRoot(reader.workRoot));
 }
 
 /** The settings a reader's process runs with, digested: two calls whose environments differ never share a reader (madarch-64o5.178). */
@@ -169,28 +179,47 @@ async function readerFor(verified: { pluginFolder: string; repositoryRoot: strin
   const mode = env['MADARCH_PLUGIN_SANDBOX'] === 'off' || options.unconfined === true ? 'unconfined' : 'confined';
   const key = `${verified.pluginFolder}\u0000${verified.repositoryRoot}\u0000${mode}\u0000${environmentKey(env)}`;
   const held = READERS.get(key);
-  if (held !== undefined && Date.now() - held.lastUsed < READER_IDLE_MS) { held.lastUsed = Date.now(); return held; }
   if (held !== undefined) {
-    READERS.delete(key);
-    if (held.idle !== undefined) clearTimeout(held.idle);
-    await held.session.close().catch(() => undefined);
-    removeWorkRoot(held.workRoot);
+    const reader = await held;
+    if (!reader.session.isClosed()) return reader;
+    void closeReader(reader);
+    return await readerFor(verified, options);
   }
-  const workRoot = mkdtempSync(join(tmpdir(), 'madarch-file-read-'));
-  const host = new PluginHost({
-    pluginFolder: verified.pluginFolder,
-    closure: verified.closure,
-    repository: verified.repositoryRoot,
-    workRoot,
-    trust: 'production',
-    releaseHashes: options.releaseHashes ?? RELEASE_CLOSURE_HASHES,
-    ...(options.env === undefined ? {} : { env: options.env }),
-    ...(options.unconfined === true ? { unconfined: true } : {}),
+  const opening: Promise<Reader> = openReader(verified, options, () => {
+    if (READERS.get(key) === opening) READERS.delete(key);
   });
+  READERS.set(key, opening);
+  try { return await opening; }
+  catch (error) {
+    if (READERS.get(key) === opening) READERS.delete(key);
+    throw error;
+  }
+}
+
+async function openReader(verified: { pluginFolder: string; repositoryRoot: string; closure: Closure }, options: BlobReadOptions, evict: () => void): Promise<Reader> {
+  const workRoot = mkdtempSync(join(tmpdir(), 'madarch-file-read-'));
   try {
+    const root = verified.repositoryRoot;
+    const dotGit = join(root, '.git');
+    const gitDir = existsSync(dotGit) ? dotGit : root;
+    // Worktrees and shared clones point outside the mounted checkout. Give the isolated reader a private bare store
+    // to read the requested object from. A fill already has a private store for its pinned commit.
+    const indirect = options.pinnedRoot === undefined && (options.env ?? process.env)['MADARCH_PLUGIN_SANDBOX'] !== 'off'
+      && ((gitDir === dotGit && !lstatSync(dotGit).isDirectory()) || existsSync(join(gitDir, 'objects', 'info', 'alternates')));
+    const repositoryRoot = indirect ? join(workRoot, 'objects.git') : root;
+    const stageBlob = indirect ? await createBlobObjectStore(root, repositoryRoot) : undefined;
+    const host = new PluginHost({
+      pluginFolder: verified.pluginFolder,
+      closure: verified.closure,
+      repository: repositoryRoot,
+      workRoot,
+      trust: 'production',
+      releaseHashes: options.releaseHashes ?? RELEASE_CLOSURE_HASHES,
+      ...(options.env === undefined ? {} : { env: options.env }),
+      ...(options.unconfined === true ? { unconfined: true } : {}),
+    });
     const session = await host.open();
-    const reader: Reader = { key, host, session, workRoot, lastUsed: Date.now() };
-    READERS.set(key, reader);
+    const reader: Reader = { evict, session, workRoot, repositoryRoot, ...(stageBlob === undefined ? {} : { stageBlob }), active: 0, lastUsed: Date.now() };
     return reader;
   } catch (error) {
     removeWorkRoot(workRoot);
@@ -206,10 +235,8 @@ async function readerFor(verified: { pluginFolder: string; repositoryRoot: strin
 function armIdle(reader: Reader): void {
   if (reader.idle !== undefined) clearTimeout(reader.idle);
   reader.idle = setTimeout(() => {
-    if (Date.now() - reader.lastUsed < READER_IDLE_MS) { armIdle(reader); return; }
-    READERS.delete(reader.key);
-    void reader.session.close().catch(() => undefined);
-    removeWorkRoot(reader.workRoot);
+    if (reader.active > 0 || Date.now() - reader.lastUsed < READER_IDLE_MS) { armIdle(reader); return; }
+    void closeReader(reader);
   }, READER_IDLE_MS + 50);
   reader.idle.unref?.();
 }
@@ -222,14 +249,27 @@ function armIdle(reader: Reader): void {
  */
 export async function readBlobThroughPlugin(read: BlobRead, options: BlobReadOptions = {}): Promise<FileTextResult> {
   const verified = verifyBlobRead(read, options.store);
+  const repositoryRoot = options.pinnedRoot ?? verified.repositoryRoot;
   // The reader runs the way the host that asks for the text runs its own plugins (madarch-64o5.178): a host that chose no
   // isolation opens its reader without isolation too, and the reader is then told the repository's own path, as a child
   // without a sandbox reads it. The choice is made in a copy — the caller's environment is never changed.
   const env = options.unconfined === true ? { ...(options.env ?? process.env), MADARCH_PLUGIN_SANDBOX: 'off' } : options.env ?? process.env;
-  const reader = await readerFor(verified, { ...options, env });
-  const answer = await reader.session.readBlob({ repository: sandboxRepositoryPath(verified.repositoryRoot, env), blob: read.blob, ...(read.from === undefined ? {} : { from: read.from }), ...(read.to === undefined ? {} : { to: read.to }) });
-  reader.lastUsed = Date.now();
-  armIdle(reader);
+  const reader = await readerFor({ ...verified, repositoryRoot }, { ...options, env });
+  const answer = await (async () => {
+    reader.active++;
+    try {
+      await reader.stageBlob?.(read.blob);
+      return await reader.session.readBlob({ repository: sandboxRepositoryPath(reader.repositoryRoot, env), blob: read.blob, ...(read.from === undefined ? {} : { from: read.from }), ...(read.to === undefined ? {} : { to: read.to }) });
+    } finally {
+      reader.active--;
+      if (reader.session.isClosed()) {
+        void closeReader(reader);
+      } else {
+        reader.lastUsed = Date.now();
+        armIdle(reader);
+      }
+    }
+  })();
   const firstLine = Math.max(1, Math.trunc(read.from ?? 1));
   const firstColumn = Math.max(1, Math.trunc(read.fromColumn ?? 1));
   // A range that starts inside a line drops that line's part before the column: the plugin answers whole lines.

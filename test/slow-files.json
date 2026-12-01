@@ -357,11 +357,11 @@
     },
     {
       "path": "test/imports-path.test.ts",
-      "seconds": 152.152,
+      "seconds": 447.763,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-64o5.176",
-      "defect": "Six cases pass under confinement. The fixture publishes a two-repository baseline and two subsequent fills to check same-path identity, cross-partition imports, GraphQL glossary places and final-use package retirement. The confined ALX-2285 single-file run measured 152.152 seconds.",
+      "defect": "Six cases pass under confinement. The fixture publishes a two-repository baseline, including a linked Git worktree, and two subsequent fills to check same-path identity, cross-partition imports, GraphQL glossary places and final-use package retirement. The confined ALX-2310 single-file run measured 447.763 seconds.",
       "replacement": "Keep the shared baseline and both subsequent fills. They observe the edge removal and the last-use package retirement at separate graph revisions. The existing required slow-files job runs this fixture.",
       "exit": "Remove this entry only after a green complete-file runner measurement of test/imports-path.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the explicit required invocation in .github/workflows/ci.yml stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
@@ -464,16 +464,6 @@
       "defect": "The narrowed-pattern, widened-pattern and no-change cases throw prepared fixture manifest missing before checking invalidation or retained terms.",
       "replacement": "Publish the fixture manifest through the preparation owner, change only the declared pattern and assert narrowed terms retract, widened terms appear and unchanged declarations execute no unit again.",
       "exit": "Rewrite test/plugin-declaration-change.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
-    },
-    {
-      "path": "test/plugin-file-read.test.ts",
-      "seconds": 127.3,
-      "reason": "red-defect",
-      "result": "red",
-      "owner": "madarch-x9a7",
-      "defect": "The continued-range and linked-out-repository cases time out after rights-mismatch rejects graph read rights absent from the contract, before checking byte continuation and confinement refusal.",
-      "replacement": "Complete the plugin handshake before requests, then assert successive bounded byte ranges reconstruct the file and an out-of-product repository link is refused with its name.",
-      "exit": "Rewrite test/plugin-file-read.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
     },
     {
       "path": "test/plugin-host.test.ts",
