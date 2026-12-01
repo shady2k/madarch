@@ -20,7 +20,7 @@ function fileContract(columns: readonly string[], repositoryEdge: boolean): Grap
     vertex: [
       { name: GIT_KINDS.repository, table: 'ordinary_repository', capability: 'disk', key: ['name'], fields: [{ name: 'name', type: 'text' }] },
       { name: file.kind, table: file.table, capability: 'disk', key: file.key,
-        fields: columns.map(name => ({ name, type: name === 'lines' ? 'integer' : 'text' })) },
+        fields: columns.map(name => ({ name, type: name === 'lines' || name === 'bytes' ? 'integer' : 'text' })) },
     ],
     edge: repositoryEdge ? [{ name: 'fixture.file-repository', capability: 'disk', from: [GIT_KINDS.file], to: [GIT_KINDS.repository], fields: [], repeats: false,
       cardinality: { from: 'one', to: 'many' }, labels: { en: { out: 'repository', in: 'files' }, ru: { out: 'repository', in: 'files' } } }] : [],
@@ -28,7 +28,7 @@ function fileContract(columns: readonly string[], repositoryEdge: boolean): Grap
   });
 }
 
-const fixtureContract = fileContract(['path', 'repository', 'lines', 'class'], true);
+const fixtureContract = fileContract(['path', 'repository', 'lines', 'class', 'bytes'], true);
 let fileOwner: Awaited<ReturnType<typeof createTestDatabaseOwner>>;
 // These cases only read. Install and seed the physical superset once; each reader still receives its own contract.
 beforeAll(async () => {
@@ -40,7 +40,7 @@ beforeAll(async () => {
     await publishGraphDrafts(tx, fixtureContract, {
       vertices: [
         { ...repository, values: {}, producer: 'fixture', producerVersion: '1' },
-        { ...target, values: { lines: 700, class: 'generated' }, producer: 'fixture', producerVersion: '1' },
+        { ...target, values: { lines: 700, class: 'generated', bytes: 3100 }, producer: 'fixture', producerVersion: '1' },
         { ...other, values: { lines: 12, class: 'handwritten' }, producer: 'fixture', producerVersion: '1' },
       ],
       edges: [{ kind: 'fixture.file-repository', from: target, to: repository, values: {}, producer: 'fixture', producerVersion: '1' }],
@@ -94,10 +94,11 @@ test('a file kind with no declared repository edge leaves repository and scope e
 }, 30_000);
 
 test('a file kind with a class reads that column', async () => {
-  await withFileReader(['path', 'repository', 'lines', 'class'], true, async held => {
-    const facts = await held.reader.fileFacts('src/a.ts', 10);
-    expect(facts).toEqual({ total: 1, rows: [{ key: `${GIT_KINDS.file}:repo/src/a.ts`, node: held.fileUid, path: 'src/a.ts', repository: 'repo', scope: held.repositoryUid, class: 'generated', lines: 700 }] });
+  await withFileReader(['path', 'repository', 'lines', 'class', 'bytes'], true, async held => {
+    const facts = await held.reader.fileFacts('src/', 1);
+    expect(facts).toEqual({ total: 2, rows: [{ key: `${GIT_KINDS.file}:repo/src/a.ts`, node: held.fileUid, path: 'src/a.ts', repository: 'repo', scope: held.repositoryUid, class: 'generated', lines: 700 }] });
     expect(held.queries.join('\n')).toContain(assertionValueTableName(GIT_KINDS.file, 'vertex', 'class'));
+    expect(held.queries.join('\n')).not.toContain(assertionValueTableName(GIT_KINDS.file, 'vertex', 'bytes'));
   });
 }, 30_000);
 

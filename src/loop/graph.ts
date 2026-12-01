@@ -135,11 +135,12 @@ export async function graphCorrections(graph: SemanticGraph, manifest: Pick<Kind
 export async function graphProblemTasks(
   graph: SemanticGraph & Pick<GraphReader, 'find'>,
   manifest: Pick<KindsManifest, 'file' | 'semanticBindings'>,
-  listed: readonly { readonly id: string; readonly rule: string; readonly fingerprint: string }[],
+  listed: () => Promise<readonly { readonly id: string; readonly rule: string; readonly fingerprint: string }[]>,
 ): Promise<Map<string, ProblemTaskLink>> {
   const found = new Map<string, ProblemTaskLink>();
   const tasks = await semanticEntities(graph, manifest, 'problem-task');
-  const wanted = new Map(listed.map((problem) => [`${problem.rule}\0${problem.fingerprint}`, problem.id]));
+  if (tasks.length === 0) return found;
+  let wanted: Map<string, string> | undefined;
   for (const task of tasks) {
     if (task.uid === undefined) return invalid(task, 'problems', 'requires the task graph UID');
     for (const uid of keys(task, 'problems')) {
@@ -148,6 +149,7 @@ export async function graphProblemTasks(
       const problem = problems[0]!;
       const rule = requiredText(problem, 'rule');
       const fingerprint = requiredText(problem, 'fingerprint');
+      wanted ??= new Map((await listed()).map(problem => [`${problem.rule}\0${problem.fingerprint}`, problem.id]));
       const id = wanted.get(`${rule}\0${fingerprint}`);
       if (id === undefined) continue;
       const prior = found.get(id);

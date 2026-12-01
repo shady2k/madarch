@@ -82,7 +82,7 @@ async function readEvidenceProblems(input: CollectInput): Promise<{ drafts: Prob
     const contract = graphContractOf(input.manifest);
     let after: string | undefined;
     do {
-      const page = await vanishedCurrentEvidence(input.owner, contract, { manifest: input.manifest, ...(after === undefined ? {} : { after }) });
+      const page = await vanishedCurrentEvidence(input.owner, contract, { manifest: input.manifest, limit: 1000, ...(after === undefined ? {} : { after }) });
       for (const finding of page.rows) {
         const path = typeof finding.evidence.locator?.['path'] === 'string' ? finding.evidence.locator['path'] : '';
         const line = typeof finding.evidence.locator?.['lineStart'] === 'number' ? finding.evidence.locator['lineStart'] : 1;
@@ -159,12 +159,11 @@ export async function collectProblems(input: CollectInput): Promise<Awaited<Retu
   });
   // «Создать задачу» already opened a task for some of these problems: each row links to its task instead of offering a
   // second one (madarch-64o5.104). A task of a problem the page no longer lists is not linked, and is not judged here.
-  const taskProblems = await Promise.all(listing.problems.map(async (problem) => {
+  const tasks = await graphProblemTasks(input.graph, input.manifest, async () => await Promise.all(listing.problems.map(async (problem) => {
     const targets = typeof problem.entity?.key !== 'string' ? [] : await input.graph.find(problem.entity.key);
     if (targets.length > 1 || (targets[0] !== undefined && targets[0].uid === undefined)) throw new Error(`${input.manifest.file}:1: problem ${problem.rule} requires an unambiguous graph target UID`);
     return { id: problem.id, rule: problem.rule, fingerprint: problemFingerprint(problem, targets[0]?.uid ?? null) };
-  }));
-  const tasks = await graphProblemTasks(input.graph, input.manifest, taskProblems);
+  })));
   const problems = tasks.size === 0 ? listing.problems : listing.problems.map((problem) => {
     const task = tasks.get(problem.id);
     return task === undefined ? problem : { ...problem, task: { label: task.title, href: task.href, key: `task:${task.uid}` } };
