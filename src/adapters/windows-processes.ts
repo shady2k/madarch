@@ -67,12 +67,13 @@ interface SpawnResult {
 type SpawnRunner = (
   command: string,
   args: readonly string[],
-  options: { encoding: 'utf8'; timeout: number },
+  options: { encoding: 'utf8'; timeout: number; maxBuffer: number },
 ) => SpawnResult;
 
 function didNotStart(result: SpawnResult): boolean {
   if (!result.error) return false;
-  if ((result.error as NodeJS.ErrnoException).code === 'ETIMEDOUT') return false;
+  const code = (result.error as NodeJS.ErrnoException).code;
+  if (code === 'ETIMEDOUT' || code === 'ENOBUFS') return false;
   return result.status === null || result.status === undefined;
 }
 
@@ -85,7 +86,7 @@ function runPowerShell<T>(
   for (const program of ['powershell', 'pwsh']) {
     const args = ['-NoProfile', '-NonInteractive', '-Command', script];
     const result = withSpanSync('process.run', { 'process.command': program, 'process.args': args }, (span) => {
-      const answer = run(program, args, { encoding: 'utf8', timeout: 15_000 });
+      const answer = run(program, args, { encoding: 'utf8', timeout: 15_000, maxBuffer: 16 * 1024 * 1024 });
       span.setAttribute('process.exit_code', answer.status ?? -1);
       span.setAttribute('process.stdout.bytes', Buffer.byteLength(answer.stdout ?? ''));
       span.setAttribute('process.stderr.bytes', Buffer.byteLength(answer.stderr ?? ''));
