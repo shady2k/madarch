@@ -142,18 +142,20 @@ function recordingOwner(owner: DatabaseOwner) {
   const queries: string[] = [];
   let candidates = 0;
   let references = 0;
+  let assertionRows = 0;
   const transaction: DatabaseOwner['transaction'] = (kind, work) => owner.transaction(kind, tx => {
     const query: SqlExecutor['query'] = async <Row extends object>(sql: string, values?: readonly unknown[]) => {
       queries.push(sql);
       const answer = await tx.query<Row>(sql, values);
       // Count the identity rows fed to the assertion reader, not the later reference resolution.
-      if (sql.includes("'vertex' AS sort") && sql.includes("'edge' AS sort")) candidates += answer.rows.length;
+      if (sql.includes("'vertex' AS sort")) candidates += answer.rows.length;
       if (sql.includes('n.uid::text,n.key,k.name AS kind')) references += answer.rows.length;
+      if (sql.includes('evidence_attachments') && sql.includes('request_index')) assertionRows += answer.rows.length;
       return answer;
     };
     return work(new Proxy(tx, { get: (target, property, receiver) => property === 'query' ? query : Reflect.get(target, property, receiver) }));
   });
-  return { owner: new Proxy(owner, { get: (target, property, receiver) => property === 'transaction' ? transaction : Reflect.get(target, property, receiver) }), queries, candidateRows: () => candidates, referenceRows: () => references };
+  return { owner: new Proxy(owner, { get: (target, property, receiver) => property === 'transaction' ? transaction : Reflect.get(target, property, receiver) }), queries, candidateRows: () => candidates, referenceRows: () => references, assertionRows: () => assertionRows };
 }
 
 test('producer fact queries stay bounded and a pack stays unchanged among ten and two hundred files', async () => {
@@ -346,6 +348,54 @@ test('a read of one partition names the position of an own-kind support it resol
     expect(batchPreconditions({ vertices: [fileRef('src/a.ts')] }, 'code.file', read)).toEqual([
       { subject: { sort: 'vertex', kind: 'code.file', key: { path: 'src/a.ts' }, keyEdges: { repository } }, recordedSequence: positions.find(([path]) => path === 'src/a.ts')![1] },
     ]);
+  } finally { await owner.close(); }
+}, 30_000);
+
+test('a commit partition reads only its keys and directly witnessed own-kind support', async () => {
+  const kind = 'code.commit';
+  const relation = 'code.parent';
+  const commitContract: GraphContract = {
+    vertex: [{
+      name: kind, table: generatedTableName(kind, 'vertex'), capability: 'reader', key: ['hash'],
+      fields: [{ name: 'hash', type: 'text' }, { name: 'text', type: 'text' }],
+      evidence: { immutable: true, digestField: 'hash' },
+    }],
+    edge: [{ ...contract.edge[0]!, name: relation, from: [kind], to: [kind], fields: [] }],
+    dictionary: [],
+  };
+  const owner = await createTestDatabaseOwner({ graphContract: commitContract });
+  const commit = (hash: string) => ({ kind, key: { hash } });
+  const parent = (from: string, to: string) => ({ kind: relation, from: commit(from), to: commit(to), producer: 'reader', producerVersion: '1' });
+  const publish = (hashes: string[], edges: ReturnType<typeof parent>[] = []) => owner.transaction('write', async tx => {
+    await bindTestWriteCapability(tx, commitContract);
+    await publishGraphDrafts(tx, commitContract, {
+      vertices: hashes.map(hash => ({
+        ...commit(hash), values: { text: hash }, producer: 'reader', producerVersion: '1',
+        ...(hash === 'selected' ? { evidence: [{ target: commit('evidence'), locator: { commit: 'evidence' } }] } : {}),
+      })),
+      edges, removals: [],
+    }, 1);
+  });
+  const scope = { kind, keys: [commit('selected').key], ownedEdges: [{ kind: relation, from: kind, to: kind }], supportKeys: true };
+  async function measure() {
+    const measured = recordingOwner(owner);
+    const facts = await producerFacts(measured.owner, commitContract, TEST_SOURCE_UID, [kind], [relation], scope);
+    expect(facts.vertices.map(vertex => vertex.key.hash).sort()).toEqual(['evidence', 'parent', 'selected']);
+    expect(facts.revisions.flatMap(({ subject }) => subject.sort === 'vertex' ? [subject.key.hash] : []).sort()).toEqual(['evidence', 'parent', 'selected']);
+    expect(facts.vertices.find(vertex => vertex.key.hash === 'selected')?.evidence?.target).toEqual(commit('evidence'));
+    expect(facts.edges.map(edge => [edge.from.key.hash, edge.to.key.hash])).toEqual([['selected', 'parent']]);
+    return { facts, candidates: measured.candidateRows(), assertions: measured.assertionRows(), statements: measured.queries.length };
+  }
+  try {
+    await publish(['parent', 'evidence', 'grandparent']);
+    await publish(['selected'], [parent('selected', 'parent'), parent('parent', 'grandparent')]);
+    const small = await measure();
+    await publish(Array.from({ length: 200 }, (_, index) => `unrelated-${index}`));
+    const large = await measure();
+    expect(small.candidates).toBe(4);
+    expect(large.candidates).toBe(small.candidates);
+    expect(large.assertions).toBeGreaterThan(0);
+    expect(large).toEqual(small);
   } finally { await owner.close(); }
 }, 30_000);
 
