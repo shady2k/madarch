@@ -872,10 +872,13 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   // The turn's hard breaker stands before its tool boundary: the graph server and the bridge both count through it.
   const breaker = pluginUnitBreaker(unit, outputs, reads.length);
   const workRoot = withSpanSync('plugin.workspace', {}, () => mkdtempSync(join(tmpdir(), 'madarch-plugin-turn-')));
+  let preparedInputs: ReturnType<typeof prepareRepositoryInputs> | undefined;
+  const prepareInputs = () => preparedInputs ??= withSpan('plugin.repositories', {}, async () =>
+    await (wiring.prepareRepositoryInputs ?? prepareRepositoryInputs)(codePins, workRoot, { ...(wiring.unconfined === true ? { unconfined: true } : {}) }));
   const repositoryInputs = await (async () => {
     try {
       return pluginRightsOf(closure).filesystem === true
-        ? await withSpan('plugin.repositories', {}, async () => await (wiring.prepareRepositoryInputs ?? prepareRepositoryInputs)(codePins, workRoot, { ...(wiring.unconfined === true ? { unconfined: true } : {}) }))
+        ? await prepareInputs()
         : { filesystemInputs: [], repositories: codePins.map((pin) => ({ repository: pin.id, commit: pin.commit })) };
     } catch (error) {
       withSpanSync('plugin.cleanup', {}, () => rmSync(workRoot, { recursive: true, force: true }));
@@ -1022,6 +1025,11 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     // (madarch-64o5.72): the product's repository carries none of them.
     ...(wiring.store === undefined ? {} : { store: wiring.store }),
     repository: wiring.productFolder,
+    pinnedBlobRepository: async repository => {
+      const index = codePins.findIndex(pin => pin.id === repository);
+      if (index < 0) throw new Error(`${location}: the fill did not pin repository ${JSON.stringify(repository)}`);
+      return (await prepareInputs()).filesystemInputs[index]!.folder;
+    },
     graph: access.graph,
     operations: {
       apply: async (unitId, key, operation, preconditions, contractVersion) => {

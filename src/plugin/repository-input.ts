@@ -21,6 +21,29 @@ function git(args: readonly string[]): Promise<string> {
   });
 }
 
+/** Stage only the requested object when a checkout relies on Git metadata outside its sandbox mount. */
+export async function createBlobObjectStore(root: string, folder: string): Promise<(blob: string) => Promise<void>> {
+  const format = await git(['-C', root, 'rev-parse', '--show-object-format']);
+  await git(['init', '--bare', `--object-format=${format}`, '--', folder]);
+  const fetched = new Map<string, Promise<void>>();
+  return async blob => {
+    const length = format === 'sha256' ? 64 : 40;
+    if (blob.length !== length || [...blob].some(character => !'0123456789abcdef'.includes(character))) {
+      throw new Error(`src/plugin/repository-input.ts:1: ${JSON.stringify(blob)} is no ${format} object ID of ${root}`);
+    }
+    let transfer = fetched.get(blob);
+    if (transfer === undefined) {
+      transfer = git(['--git-dir', folder, 'fetch', '--no-tags', '--no-write-fetch-head', '--', root, blob]).then(() => undefined);
+      fetched.set(blob, transfer);
+    }
+    try { await transfer; }
+    catch (error) {
+      if (fetched.get(blob) === transfer) fetched.delete(blob);
+      throw new Error(`src/plugin/repository-input.ts:1: Git could not stage blob ${blob} from ${root}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+}
+
 /** Credentials in an origin URL are transport secrets, never repository metadata. */
 export function sanitizeRepositoryUrl(remote: string): string {
   try {

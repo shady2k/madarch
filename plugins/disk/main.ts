@@ -37,7 +37,12 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
     const repository = { kind: 'code.repository', key: { name: pin.repository } };
     const inventory = tree.inventory;
     const treeSnapshot = tree.gaps.length === 0 && inputs.keys === undefined && inputs.paths === undefined ? createHash('sha256').update(JSON.stringify(inventory)).digest('hex') : undefined;
-    const inventoryContent = JSON.stringify(inventory);
+    // File relations and files without text cite the inventory that the repository turn supports.
+    // Partition keys narrow file reads, but their partial inventory cannot serve as that evidence.
+    const evidenceInventory = wanted !== undefined && tree.files.length > 0
+      ? (await readRepositoryTree(pin, { fileFacts: false })).inventory
+      : inventory;
+    const inventoryContent = JSON.stringify(evidenceInventory);
     const inventoryDigest = createHash('sha256').update(inventoryContent).digest('hex');
     const inventoryTarget = { kind: 'code.blob', key: { digest: inventoryDigest } };
     snapshots.push({ digest: inventoryDigest, content: inventoryContent, about: [repository] });

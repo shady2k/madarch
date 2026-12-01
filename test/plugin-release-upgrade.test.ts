@@ -46,11 +46,19 @@ function previousDiskMain(current: string): string {
   // input with that field, and the field left with the exception.
   const typedNow = "product?: { kind: string; key: Record<string, string | number | boolean> } };";
   const typedThen = "product?: { kind: string; key: Record<string, string | number | boolean> }; productRepository?: string };";
-  if (!current.includes(now) || !current.includes(typedNow)) throw new Error(`${join(repository, 'plugins/disk/main.ts')}:1: this test rebuilds the previous disk plugin from the two edits this release carries, and the file no longer holds them`);
-  return current.replace(now, then).replace(typedNow, typedThen);
+  const inventoryNow = [
+    '    // File relations and files without text cite the inventory that the repository turn supports.',
+    '    // Partition keys narrow file reads, but their partial inventory cannot serve as that evidence.',
+    '    const evidenceInventory = wanted !== undefined && tree.files.length > 0',
+    '      ? (await readRepositoryTree(pin, { fileFacts: false })).inventory',
+    '      : inventory;',
+    '    const inventoryContent = JSON.stringify(evidenceInventory);',
+  ].join('\n');
+  if (![now, typedNow, inventoryNow].every(part => current.includes(part))) throw new Error(`${join(repository, 'plugins/disk/main.ts')}:1: this test rebuilds the previous disk plugin from the edits this release carries, and the file no longer holds them`);
+  return current.replace(now, then).replace(typedNow, typedThen).replace(inventoryNow, '    const inventoryContent = JSON.stringify(inventory);');
 }
 
-/** The previous release's disk plugin folder, rebuilt from the two edits this release carries. */
+/** The previous release's disk plugin folder, rebuilt from the edits this release carries. */
 function previousDiskFolder(): string {
   const root = mkdtempSync(join(tmpdir(), 'madarch-release-upgrade-'));
   roots.push(root);

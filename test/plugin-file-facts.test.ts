@@ -84,6 +84,30 @@ test('disk publishes repository parents and directory edges, never relation fiel
   });
 }, 60_000);
 
+test('partitioned files and their containment cite the inventory supported by their repository', async () => {
+  await fixture(async ({ root, commit }) => {
+    mkdirSync(join(root, 'docs'));
+    writeFileSync(join(root, 'icon.bin'), Buffer.from([0, 1, 2]));
+    writeFileSync(join(root, 'docs/readme.md'), 'A second entry in the repository inventory\n');
+    const pin = commit('Add binary and text files', '2026-01-01T00:00:00Z');
+    const asked = unit(root, pin, diskContract.outputs);
+    const repository = await diskExtract({ ...asked, kind: 'code.repository' }, context());
+    const supports = repository.edges?.filter(edge => edge.kind === 'code.blob-about' && edge.to.kind === 'code.repository');
+    expect(supports).toHaveLength(1);
+
+    const leaf = await diskExtract({ ...asked, inputs: { ...asked.inputs as object, keys: [{ path: 'icon.bin' }] } }, context());
+    const binary = leaf.vertices?.find(vertex => vertex.kind === 'code.file');
+    expect(binary?.key).toEqual({ path: 'icon.bin' });
+    expect(binary?.values?.['form']).toBe('binary');
+    expect(binary?.evidence?.target).toEqual(supports![0]!.from);
+
+    const textLeaf = await diskExtract({ ...asked, inputs: { ...asked.inputs as object, keys: [{ path: 'docs/readme.md' }] } }, context());
+    const containment = textLeaf.edges?.find(edge => edge.kind === 'code.file-directory');
+    expect(containment?.from.key).toEqual({ path: 'docs/readme.md' });
+    expect(containment?.evidence?.target).toEqual(supports![0]!.from);
+  });
+}, 60_000);
+
 test('git file facts count the commits the touched edges hold, merge commits included', async () => {
   await fixture(async ({ root, git, commit }) => {
     mkdirSync(join(root, 'src'));

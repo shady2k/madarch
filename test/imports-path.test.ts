@@ -242,13 +242,18 @@ describe.skipIf(sandboxProblem !== undefined)('a product repository filled with 
     const draft = createDraft({ home: join(work, 'home'), name: 'imports-shop', template: 'extracted-glossary', gitEnv: gitEnv(IDENTITY) });
     if (draft.outcome !== 'created') throw new Error(`the draft product was not made: ${JSON.stringify(draft)}`);
     folder = draft.folder;
+    const source = join(work, 'app-source');
     const code = join(folder, 'repos', 'app');
     for (const [path, text] of Object.entries(FILES)) {
-      mkdirSync(join(code, path.slice(0, path.lastIndexOf('/'))), { recursive: true });
-      writeFileSync(join(code, path), text);
+      mkdirSync(join(source, path.slice(0, path.lastIndexOf('/'))), { recursive: true });
+      writeFileSync(join(source, path), text);
     }
-    execFileSync('git', ['init', '--quiet', '--initial-branch=main'], { cwd: code, env: gitEnv(IDENTITY) });
-    commitCode(code, 'First commit');
+    execFileSync('git', ['init', '--quiet', '--initial-branch=main'], { cwd: source, env: gitEnv(IDENTITY) });
+    commitCode(source, 'First commit');
+    // The linked checkout's .git file points outside its folder. A sandbox with only that checkout bound at /repo
+    // cannot follow it, while the fill's isolated pinned object store contains the blobs for both ordinary plugins.
+    mkdirSync(join(folder, 'repos'), { recursive: true });
+    execFileSync('git', ['worktree', 'add', '--quiet', '-b', 'app', code], { cwd: source, env: gitEnv(IDENTITY) });
     const tools = join(folder, 'repos', 'tools');
     mkdirSync(join(tools, 'src', 'graph'), { recursive: true });
     // The two paths exceed the import weight budget together; the two repositories sharing one path stay paired.

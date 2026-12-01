@@ -467,13 +467,13 @@
     },
     {
       "path": "test/plugin-file-read.test.ts",
-      "seconds": 127.3,
-      "reason": "red-defect",
-      "result": "red",
+      "seconds": 58.521,
+      "reason": "green-slow",
+      "result": "green",
       "owner": "madarch-x9a7",
-      "defect": "The continued-range and linked-out-repository cases time out after rights-mismatch rejects graph read rights absent from the contract, before checking byte continuation and confinement refusal.",
-      "replacement": "Complete the plugin handshake before requests, then assert successive bounded byte ranges reconstruct the file and an out-of-product repository link is refused with its name.",
-      "exit": "Rewrite test/plugin-file-read.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
+      "defect": "The six confined and unconfined transport cases passed in the ALX-2310 single-file run. Including the compiled host and PostgreSQL test preload, the runner measured 58.521 seconds.",
+      "replacement": "Retain the confined compiled worktree and shared-clone cases, byte continuation and structured failures when reducing the file runtime.",
+      "exit": "Remove this entry after two green single-file runner measurements at or below 30 seconds and verified required-shard coverage."
     },
     {
       "path": "test/plugin-host.test.ts",

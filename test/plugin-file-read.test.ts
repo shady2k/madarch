@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { closureOf } from '../src/plugin/closure.js';
 import { PluginHost } from '../src/plugin/host.js';
 import { closeFileTextSessions, readBlobThroughPlugin } from '../src/plugin/file-reads.js';
+import { sandboxSetupProblem } from '../src/plugin/sandbox.js';
 import type { FactsOperation } from '../src/plugin-sdk.js';
 
 const roots: string[] = [];
@@ -73,13 +74,14 @@ await definePlugin({ name: 'reader', version: '1.0.0', contract: ${JSON.stringif
 }
 
 /** Runs one unit of the reader plugin: the host answers its file read through the one path. */
-async function run(fixture: ReturnType<typeof product>): Promise<{ state: string; length?: number; cause?: string }> {
+async function run(fixture: ReturnType<typeof product>, readBlob?: ConstructorParameters<typeof PluginHost>[0]['readBlob']): Promise<{ state: string; length?: number; cause?: string }> {
   const operations: FactsOperation[] = [];
   // The host's own environment carries the choice, never the test process's: a leaked variable would run every later
   // plugin of the run unconfined.
   const host = new PluginHost({
     pluginFolder: fixture.reader, repository: fixture.folder, workRoot: mkdtempSync(join(tmpdir(), 'madarch-plugin-file-read-work-')),
     trust: 'production', releaseHashes: [closureOf(fixture.reader).hash],
+    ...(readBlob === undefined ? {} : { readBlob }),
     operations: { async apply(_unitId, _key, operation) { operations.push(operation as FactsOperation); return { accepted: true }; } },
     env: { ...process.env, MADARCH_PLUGIN_SANDBOX: 'off' },
     // The reader reconciles what it produced before (decision 0039): the host answers the unit's own facts, none here.
@@ -100,6 +102,56 @@ test('a plugin reads a file through the host, and a range past the byte bound is
   expect(answer.state).toBe('complete');
   // The whole 400 001-character text, though each read the host made was bounded in bytes.
   expect(answer.length).toBe(fixture.bytes);
+}, 60_000);
+
+test('a structured failure from the blob reader keeps its code, location and details through file.read', async () => {
+  const fixture = product();
+  const file = join(fixture.folder, 'repos', 'sample', 'long.txt');
+  const answer = await run(fixture, async () => {
+    throw { code: 'missing-blob', message: 'the pinned object is absent', file, line: 7, details: { object: fixture.blob } };
+  });
+  expect(answer.state).toBe('partial');
+  expect(answer.cause).toContain(`${file}:7: [missing-blob] the pinned object is absent`);
+  expect(answer.cause).toContain(`object: '${fixture.blob}'`);
+}, 60_000);
+
+const confinedReader = process.platform === 'linux' && await sandboxSetupProblem() === undefined;
+
+test.skipIf(!confinedReader)('a compiled host reads a declared linked worktree and shared clone under confinement', async () => {
+  const source = product();
+  const checkout = join(source.folder, 'repos', 'sample');
+  const work = mkdtempSync(join(tmpdir(), 'madarch-compiled-file-read-'));
+  roots.push(work);
+  const entry = join(work, 'reader.ts');
+  const executable = join(work, 'compiled-reader');
+  writeFileSync(entry, `
+    import { closeFileTextSessions, readBlobThroughPlugin } from ${JSON.stringify(fileURLToPath(new URL('../src/plugin/file-reads.ts', import.meta.url)))};
+    process.argv[1] = process.execPath;
+    if (process.argv[2] === '--plugin-entry') {
+      await import(process.argv[3]!);
+    } else {
+      const [product, root, blob] = process.argv.slice(2);
+      try {
+        const result = await readBlobThroughPlugin({ product, root, blob, plugin: 'plugins/git', repository: 'sample', from: 1, to: 1 });
+        console.log(JSON.stringify({ bytes: result.bytes, line: result.next?.line, binary: result.binary }));
+      } finally { await closeFileTextSessions(); }
+    }
+  `);
+  const built = Bun.spawnSync([process.execPath, 'build', '--compile', entry, '--outfile', executable], { cwd: REPO, stdout: 'pipe', stderr: 'pipe' });
+  expect(built.exitCode, built.stderr.toString()).toBe(0);
+  for (const kind of ['worktree', 'shared']) {
+    const outside = join(work, kind);
+    if (kind === 'worktree') git(checkout, 'worktree', 'add', '--quiet', '--detach', outside);
+    else git(checkout, 'clone', '--quiet', '--shared', checkout, outside);
+    const linked = product({ link: outside });
+    writeFileSync(join(linked.folder, 'workspace.yaml'), 'schemaVersion: 1\nid: sample\nname: sample\nrepos:\n  - name: sample\n    linked: true\n');
+    const root = join(linked.folder, 'repos', 'sample');
+    const env = { ...process.env };
+    delete env['MADARCH_PLUGIN_SANDBOX'];
+    const actual = Bun.spawnSync([executable, linked.folder, root, source.blob], { env, stdout: 'pipe', stderr: 'pipe' });
+    expect(actual.exitCode, actual.stderr.toString()).toBe(0);
+    expect(JSON.parse(actual.stdout.toString())).toEqual({ bytes: source.bytes, line: 1, binary: false });
+  }
 }, 60_000);
 
 test('an unconfined host reads a blob through its core reader where nothing confines a plugin', async () => {
