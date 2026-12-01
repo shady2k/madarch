@@ -103,7 +103,6 @@ async function repositoryFixture(
     await prepareTestStore(owner, { contract });
     const fill = async (runId: string) => await runFill({
       product, database: owner, home, runId,
-      workers: 1,
       steps: ['plugin-turns'],
       targets: { kinds: [...kinds], pluginsOnly: true },
       prepareContract: async contract => { await prepareTestStore(owner, { contract }); },
