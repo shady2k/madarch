@@ -296,7 +296,7 @@
     "test/manifest-parent-edges.test.ts": 1967,
     "test/manifest-protected-contract.test.ts": 2030,
     "test/manifest-publication-state.test.ts": 7600,
-    "test/manifest-publication.test.ts": 27064,
+    "test/manifest-publication.test.ts": 32463,
     "test/manifest-relation-projection.test.ts": 8600,
     "test/manifest-start.test.ts": 27519,
     "test/manual-operation.test.ts": 13505,

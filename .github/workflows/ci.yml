@@ -223,7 +223,7 @@ jobs:
             exit 1
           fi
 
-  # The sixteen green-slow files test/slow-files.json lists that this matrix runs,
+  # The seventeen green-slow files test/slow-files.json lists that this matrix runs,
   # measured over 30 seconds alone (on a runner, or on a box for the newest entry),
   # run here one job each. Nine are the
   # speed-up stream's: they measured alone in three samples of the F4 tree (runs
@@ -266,9 +266,16 @@ jobs:
   # 46108978562 (the reviewed head eac39521e).
   # test/status-work.test.ts runs its two active cases here, the third being in the
   # repository's case-level quarantine (madarch-stm0.13, docs/quarantine.md).
+  # test/manifest-publication.test.ts is madarch-mmzn's own and joined on 2026-12-01:
+  # its 42 cases sit at the bound on a runner, 32 463 ms alone and 30 785 ms in
+  # shard 3 in job 142752743479 of PR #441 against the 27 064 ms committed, so it
+  # moves here instead of hiding behind the gate, and this job is its blocking
+  # coverage; on box alx1717-manifest-slow (2 vCPU, arm64) the complete file is
+  # 12.66-12.77 s, and PR #441 did not change it (its base 3d3317746 measures
+  # 12.69 s there).
   # The shards leave out every file the
   # list names (the shard step here and scripts/run-tests.ts), so this required
-  # matrix is the blocking coverage of these sixteen. Four fixtures of the list run in
+  # matrix is the blocking coverage of these seventeen. Four fixtures of the list run in
   # partition-bootstrap, not in `checks`: git-partition-bootstrap,
   # h3-real-reconciliation, disk-support-ownership and agent-fill-graph-mcp. Every
   # other green-slow entry runs only in the nightly slow-tests.yml, as do main's
@@ -300,6 +307,7 @@ jobs:
           - { file: test/fill-run-recovery.test.ts, cases: 14 }
           - { file: test/fill-role-service.test.ts, cases: 1 }
           - { file: test/graph-mentions-fill.test.ts, cases: 1 }
+          - { file: test/manifest-publication.test.ts, cases: 42 }
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
