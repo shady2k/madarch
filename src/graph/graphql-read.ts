@@ -1927,14 +1927,14 @@ export class ReadContext {
     const property = sql.param(field.name, '::text');
     const { validAt, recordedAt, contexts, contextRecordedThrough, resolutionAssertionIds } = this;
     const projected = this.hasMerges && !kind.key.includes(field.name);
+    const recorded = sql.param(recordedAt, '::timestamptz');
     const subject = projected
-      ? `graph_assertion_target(link.to_node,a.assertion_id,${contexts[0]},'${validAt}'::timestamptz,'${recordedAt}'::timestamptz)`
+      ? `graph_assertion_target(link.to_node,a.assertion_id,${sql.param(contexts[0], '::bigint')},${sql.param(validAt, '::timestamptz')},${recorded})`
       : 'link.to_node';
     const localized = field.type === 'text';
     const primary = localized ? sql.param(lang ?? this.lang, '::text') : '';
     const fallback = localized ? sql.param(this.fallbackLang, '::text') : '';
     // Assertions have exactly one typed value. Retractions have none and must still compete in their stream.
-    const recorded = sql.param(recordedAt, '::timestamptz');
     const visibleContexts = sql.param(contexts, '::bigint[]');
     const kindName = sql.param(kind.name, '::text');
     const selected = assertionSelectionSql(`
