@@ -43,6 +43,7 @@ export interface AssertionRecordSelector {
    * /`activeSources` may ask for it; a reader of opinions or evidence stays on the default history read.
    */
   readonly currentValues?: boolean;
+  readonly includeEvidence?: boolean;
 }
 
 /** The subjects of one batch, per sort: dispute judgement is asked for these and for no others (madarch-47vw.8). */
@@ -320,10 +321,26 @@ async function evidencePosition(tx: SqlExecutor, cursor: string): Promise<Eviden
   });
 }
 
-async function currentEvidenceLinks(tx: SqlExecutor, after: EvidencePosition | undefined, limit: number, now: string): Promise<CurrentEvidenceLink[]> {
+const currentEvidenceAssertion = `operation='assert' AND recorded_at<=$1::timestamptz
+  AND valid_from<=$1::timestamptz AND (valid_to IS NULL OR valid_to>$1::timestamptz)`;
+
+async function currentEvidenceTargets(tx: SqlExecutor, now: string): Promise<{ id: string; uid: string; kind: string }[]> {
+  return (await tx.query<{ id: string; uid: string; kind: string }>(`
+    WITH targets AS MATERIALIZED (
+      SELECT DISTINCT e.to_node
+      FROM edge e JOIN assertion a ON a.assertion_id=e.from_node
+      WHERE e.entity_id=(SELECT id FROM entity WHERE name='system.assertion-evidence')
+        AND ${currentEvidenceAssertion}
+    )
+    SELECT n.id::text,n.uid::text,k.name AS kind
+    FROM targets JOIN node n ON n.id=targets.to_node JOIN entity k ON k.id=n.entity_id`, [now])).rows;
+}
+
+async function currentEvidenceLinks(tx: SqlExecutor, after: EvidencePosition | undefined, limit: number, now: string, targets?: readonly string[]): Promise<CurrentEvidenceLink[]> {
   const seek = after === undefined ? '' : `
         AND (e.from_node,e.to_node,e.discriminator,e.context_id)>($3::bigint,$4::bigint,$5::text,$6::bigint)`;
-  const params = after === undefined ? [now, limit] : [now, limit, after.from_node, after.to_node, after.discriminator, after.context_id];
+  const params: unknown[] = after === undefined ? [now, limit] : [now, limit, after.from_node, after.to_node, after.discriminator, after.context_id];
+  const forTargets = targets === undefined ? '' : `AND e.to_node=ANY($${params.push(targets)}::bigint[])`;
   return await withSpan('graph.currentEvidence.links', {}, async span => {
     const { rows } = await tx.query<CurrentEvidenceLink>(`
     WITH links AS MATERIALIZED (
@@ -331,11 +348,10 @@ async function currentEvidenceLinks(tx: SqlExecutor, after: EvidencePosition | u
       FROM edge e
       CROSS JOIN LATERAL (
         SELECT property FROM assertion
-        WHERE assertion_id=e.from_node AND operation='assert' AND recorded_at<=$1::timestamptz
-          AND valid_from<=$1::timestamptz AND (valid_to IS NULL OR valid_to>$1::timestamptz)
+        WHERE assertion_id=e.from_node AND ${currentEvidenceAssertion}
         OFFSET 0
       ) a
-      WHERE e.entity_id=(SELECT id FROM entity WHERE name='system.assertion-evidence')${seek}
+      WHERE e.entity_id=(SELECT id FROM entity WHERE name='system.assertion-evidence')${seek} ${forTargets}
       ORDER BY e.from_node,e.to_node,e.discriminator,e.context_id LIMIT $2
     )
     SELECT origin.uid::text || ':' || links.uid::text AS cursor,origin.uid::text AS assertion_uid,
@@ -379,7 +395,18 @@ export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: Gr
     const readSupport = async () => evidenceSupportRoles((query.manifest ?? await readPublishedManifest(tx))?.semanticBindings);
     const support = allFindings ? await readSupport() : undefined;
     const evidenceContract = withAssertionContract(contract);
-    const soundTargets = new Map<string, boolean>();
+    let possibleTargets: string[] | undefined;
+    if (allFindings) {
+      const targets = await currentEvidenceTargets(tx, now);
+      // Current links already passed the time and operation check. Availability and applicability of an open
+      // assertion depend only on its target. Historical proof and locator validation still run for reported rows.
+      const states = await readEvidenceStates(tx, evidenceContract, targets.map(target => ({
+        targetUid: target.uid, locator: null, assertion: { operation: 'assert', validTo: null },
+      })), selector, support);
+      possibleTargets = targets.flatMap((target, index) =>
+        evidenceApplicability(states[index]!, target.kind, support?.kind) === undefined ? [] : [target.id]);
+      if (possibleTargets.length === 0) return { rows: [] };
+    }
     const declarations = {
       vertex: new Map(contract.vertex.map(kind => [kind.name, new Set(['$exists', ...kind.fields.map(field => field.name).filter(field => !kind.key.includes(field))])])),
       edge: new Map(contract.edge.map(kind => [kind.name, new Set(['$exists', ...kind.fields.map(field => field.name)])])),
@@ -389,20 +416,8 @@ export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: Gr
     let after = query.after ? await evidencePosition(tx, query.after) : undefined;
     // Ordinary cursor pages count all current attachments. The Problems listing only needs possible findings.
     while (candidates.length <= pageLimit) {
-      const links = await currentEvidenceLinks(tx, after, batchSize, now);
-      const declared = links.filter(link => declarations[link.sort].get(link.kind)?.has(link.property));
-      if (allFindings) {
-        const unseen = [...new Map(declared.filter(link => !soundTargets.has(link.target)).map(link => [link.target, link.target_kind]))];
-        // Current links already passed the time and operation check. Availability and applicability of an open
-        // assertion depend only on its target. Historical proof and locator validation still run for reported rows.
-        const states = await readEvidenceStates(tx, evidenceContract, unseen.map(([targetUid]) => ({
-          targetUid, locator: null, assertion: { operation: 'assert', validTo: null },
-        })), selector, support);
-        for (const [index, [target, kind]] of unseen.entries()) {
-          soundTargets.set(target, evidenceApplicability(states[index]!, kind, support?.kind) === undefined);
-        }
-      }
-      const possible = declared.filter(link => soundTargets.get(link.target) !== true);
+      const links = await currentEvidenceLinks(tx, after, batchSize, now, possibleTargets);
+      const possible = links.filter(link => declarations[link.sort].get(link.kind)?.has(link.property));
       const requested = new Map<string, { sort: CurrentEvidenceLink['sort']; kind: string; fields: Set<string>; subjectIds: Set<number> }>();
       for (const link of possible) {
         const requestKey = `${link.sort}:${link.kind}`;
@@ -415,7 +430,9 @@ export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: Gr
         request.subjectIds.add(link.subject_id);
       }
       const requests = [...requested.values()].map(request => ({ ...request, fields: [...request.fields], subjectIds: [...request.subjectIds] }));
-      const batches = requests.length === 0 ? [] : await readKindsAssertions(tx, requests, { contract, ...selector, currentValues: true });
+      const batches = requests.length === 0 ? [] : await readKindsAssertions(tx, requests, {
+        contract, ...selector, currentValues: true, includeEvidence: false,
+      });
       const active = new Map<string, { key: Record<string, unknown>; assertion: StoredAssertion }>();
       for (const [index, records] of batches.entries()) for (const record of records) {
         const key = requests[index]!.sort === 'vertex' ? record.key : { from: record.from, to: record.to, discriminator: record.discriminator };
