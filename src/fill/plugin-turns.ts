@@ -53,7 +53,7 @@ import { UnitBoundStop } from './unit-bound.js';
 import { TurnBreaker, breakerLimitsOf } from './turn-breaker.js';
 import type { RunBudgetPause } from './run-budget-pause.js';
 import type { PluginContractDeclaration, PluginEdgeRange, PluginEdgeResult } from '../plugin/protocol.js';
-import type { OperationPrecondition } from '../graph/operation-host.js';
+import { readUnitOperationFacts, type OperationPrecondition } from '../graph/operation-host.js';
 
 /** The store one turn reads and writes, as the graph's own reads name it: the process's one owner, never a second. */
 export type GraphOwner = Parameters<typeof producerEntities>[0];
@@ -70,6 +70,13 @@ export interface PluginTurnWiring {
   readonly finalReconciliation?: boolean;
   /** The runtime binds run, unit and principal; producers cannot choose authority. */
   readonly executeOperation?: <Result>(unit: string, key: string, request: unknown, apply: (tx: import('../history-types.js').OuterTransaction, context: import('../graph/operation-host.js').OperationWriteContext) => Promise<Result>, preconditions?: readonly OperationPrecondition[]) => Promise<Result>;
+  /**
+   * This unit generation's graph identity: the subject its operation receipts stand under (madarch-47vw.11). The turn
+   * counts the facts those receipts admitted, so a retry of a generation whose first attempt wrote its answer and ended
+   * before its outcome reports the work the graph holds instead of nothing. Absent in a wiring with no graph identity (a
+   * conformance probe, a fixture), where the turn reports what its own attempt wrote.
+   */
+  readonly operationUnitUid?: string;
   /** Host-owned adapter configuration, present only for a pressed agent fill. */
   readonly agent?: PluginAgentOptions;
   readonly productFolder: string;
@@ -768,6 +775,18 @@ function pinnedTreeFiles(source: PluginTurnWiring['snapshots'], pins: Awaited<Re
   return files;
 }
 
+/**
+ * The facts this unit's generation already admitted (madarch-47vw.11), read once from its operation receipts: the unit's
+ * outcome states what the graph holds under its identity, so a retry that finds its work recorded reports that work
+ * rather than nothing, and a turn that wrote part of an answer before it stopped reports the whole. A wiring with no
+ * graph identity keeps this attempt's own count.
+ */
+async function admittedUnitFacts(wiring: PluginTurnWiring, attempt: number): Promise<number> {
+  const unitUid = wiring.operationUnitUid;
+  if (unitUid === undefined) return attempt;
+  return await readUnitOperationFacts(wiring.owner, unitUid);
+}
+
 export async function runPluginTurn(wiring: PluginTurnWiring, id: string, completeOutcome: (outcome: import('./producer-outcomes.js').ProducerOutcomeDraft) => void, progress?: (note: string, fraction?: number) => void, signal?: AbortSignal, graph?: GraphAnswerer, runId?: string, partition?: Partial<KeyPartition> & { readonly plan?: (partitions: readonly KeyPartition[], incomplete: boolean, refine: boolean) => void; readonly refinement?: (partitions: readonly KeyPartition[]) => void }): Promise<void> {
   const { PluginHost, RequestLog: PluginRequestLog } = await import('../plugin/host.js');
   const { RELEASE_CLOSURE_HASHES } = await import('../plugin/release-closures.js');
@@ -1281,7 +1300,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       }
       if (outcome.result.end.state === 'inapplicable') {
         if (edgeOnly) throw new Error(`${location}: an edge-only output cannot mark vertex applicability`);
-        if (asserted !== 0) throw new Error(`${location}: inapplicable result cannot contain instances`);
+        if (await admittedUnitFacts(wiring, asserted) !== 0) throw new Error(`${location}: inapplicable result cannot contain instances`);
         const execute = wiring.executeOperation;
         if (execute === undefined) throw new Error(`${location}: applicability operation authority is unavailable`);
         if (wholeProduct) await execute(id,'applicability',outcome.result.end,async tx => {
@@ -1293,7 +1312,6 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         completeOutcome({plugin:unit.plugin.id,kind:unit.kind.name,outcome:'inapplicable',produced:0,end:'inapplicable',problems:0,reason:outcome.result.end.searched});
         return;
       }
-      producedCount = asserted;
       // The places the unit could not read are its problems, with their file, line and cause: one unreadable file never
       // makes the rest of the answer a silence, and the reason is where a person finds what was left out. A partial unit
       // keeps its cause and its places alike, so a file-specific problem is never hidden under the general cause.
@@ -1305,7 +1323,8 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       const partialReason = outcome.result.end.state === 'partial'
         ? (problemsText === undefined ? outcome.result.end.cause : `${outcome.result.end.cause}; ${problemsText}`)
         : undefined;
-      const producedEntries = asserted;
+      const producedEntries = await admittedUnitFacts(wiring, asserted);
+      producedCount = producedEntries;
       if (!edgeOnly && producedEntries > 0) {
         const execute = wiring.executeOperation;
         if (execute === undefined || wiring.sourceUid === undefined) throw new Error(`${location}: applicability operation authority is unavailable`);
@@ -1535,6 +1554,7 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
           ...(context.writeAgentUsage === undefined ? {} : { write: context.writeAgentUsage }),
         } }),
         sourceUid: context.operationSourceUid,
+        ...(context.operationUnitUid === undefined ? {} : { operationUnitUid: context.operationUnitUid }),
         executeOperation: context.executeOperation === undefined ? undefined : (_unit, key, request, apply, preconditions) => context.executeOperation!(key, request, apply, preconditions),
       };
       /** The fan-out one split of this run may seal: the run's own effective limit, never the stage's default. */
