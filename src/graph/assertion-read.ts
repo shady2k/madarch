@@ -83,7 +83,7 @@ export function assertionSelectionSql(raw: string, selector: AssertionSqlSelecto
     FROM raw r LEFT JOIN context_path p ON p.id=r.context_id
   ), layers AS (
     SELECT eligible.*,min(layer) FILTER (WHERE eligible) OVER (
-      PARTITION BY (raw_row).request_index,stream_subject_id,(raw_row).property,(raw_row).language,(raw_row).source) AS nearest
+      PARTITION BY (raw_row).request_index,(raw_row).subject_id,stream_subject_id,(raw_row).property,(raw_row).language,(raw_row).source) AS nearest
     FROM eligible
   ), candidates AS (
     SELECT layers.*,coalesce(eligible AND layer=nearest AND ${validStarted}
@@ -91,7 +91,7 @@ export function assertionSelectionSql(raw: string, selector: AssertionSqlSelecto
   )${narrowedRows ? `, picked AS MATERIALIZED (
     SELECT * FROM candidates WHERE stream_candidate)` : ''}, streams AS (
     SELECT ${narrowedRows ? 'picked' : 'candidates'}.*,stream_candidate AND row_number() OVER (
-      PARTITION BY (raw_row).request_index,stream_subject_id,(raw_row).property,(raw_row).language,(raw_row).source,stream_candidate
+      PARTITION BY (raw_row).request_index,(raw_row).subject_id,stream_subject_id,(raw_row).property,(raw_row).language,(raw_row).source,stream_candidate
       ORDER BY (raw_row).recorded_sequence::bigint DESC,(raw_row).id COLLATE "C" DESC)=1 AS stream_pick
     FROM ${narrowedRows ? 'picked' : 'candidates'}
   ), active AS (

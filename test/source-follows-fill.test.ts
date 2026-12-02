@@ -177,6 +177,19 @@ test('the fixture fill stays within its measured query budget', () => {
   expect(fillBudget.transactions).toBeLessThanOrEqual(510);
 });
 
+test('the first sources request after restart reports the filled repository', async () => {
+  const appFolder = join(work, 'sources-app');
+  mkdirSync(appFolder, { recursive: true });
+  writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Sources</title>');
+  const server = await startPreparedServer({ productFolder: folder, knowledgeRoot: knowledgeRootOf(home), appFolder, port: 0 });
+  try {
+    const response = await fetch(`${server.url}/api/sources`);
+    expect(response.status).toBe(200);
+    const body = await response.json() as { repositories: { name: string | null; filled: boolean }[] };
+    expect(body.repositories.find(repository => repository.name === 'code')?.filled).toBe(true);
+  } finally { await server.stop(); }
+}, 60_000);
+
 test('a page query answers a source read through the read worker, not inside its snapshot', async () => {
   await publishBlob('src/a.ts', blobOf('src/a.ts'));
   const api = new KnowledgeProduct({ productFolder: folder, storeRoot: knowledgeRootOf(home) });

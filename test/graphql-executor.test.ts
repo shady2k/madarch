@@ -1184,6 +1184,34 @@ test('0039.20/32 merged member ids resolve to the survivor in one metadata batch
   } finally { await database.close(); }
 }, 60000);
 
+test('aggregates retain both allocated streams after an unmerge', async () => {
+  const { fixture, contract } = await import('./dispute-merge-fixture.js');
+  const { resolveDuplicate, unmerge } = await import('../src/graph/merges.js');
+  const { loadAssertions } = await import('../src/graph/assertion-read.js');
+  const f = await fixture();
+  try {
+    const [survivor, alias] = [...f.rows].sort((a, b) => a.id - b.id) as [typeof f.rows[number], typeof f.rows[number]];
+    const merged = await f.execute(f.r, tx => resolveDuplicate(tx, contract, f.r, f.input));
+    await f.execute(f.a, tx => writeAssertion(tx, contract, { sort: 'vertex', kind: 'sample', subjectId: String(survivor.id), property: 'note', value: 'new', operation: 'assert' }));
+    const edits = await f.owner.transaction(SQL_TRANSACTION_KINDS.snapshot, tx => loadAssertions(tx, 'vertex', 'sample', ['note'], [survivor.id]));
+    const latest = edits.find(row => row.value === 'new')!;
+    expect((await f.execute(f.r, tx => unmerge(tx, contract, f.r, { mergeUid: merged.uid, reason: 'Allocate later edit', evidence: f.input.evidence, allocations: [{ assertionUid: latest.id, memberUid: alias.uid }] }))).kind).toBe('system.merge');
+    const base = manifest as KindsManifest;
+    const sample = { ...base.kinds.get('demo.repository')!, name: 'sample', key: ['name'], fields: [{ name: 'name', type: 'text' as const }, { name: 'note', type: 'text' as const, nullable: true }] };
+    const sampleManifest = { ...base, kinds: new Map([['sample', sample]]), edges: new Map() };
+    const answer = await executeGraphql(f.owner, { manifest: sampleManifest, folder }, { query: `{
+      allSample { edges { node { name note } } }
+      old: allSampleAggregate(where: {note: {_eq: "one"}}) { count }
+      allSampleAggregate { groupBy(field: "note") { key count } }
+    }` });
+    expect(answer.body.errors).toBeUndefined();
+    expect(answer.body.data).toMatchObject({
+      allSample: { edges: expect.arrayContaining([{ node: { name: 'one', note: 'one' } }, { node: { name: 'two', note: 'new' } }]) },
+      old: { count: 1 }, allSampleAggregate: { groupBy: expect.arrayContaining([{ key: 'one', count: 1 }, { key: 'new', count: 1 }]) },
+    });
+  } finally { await f.owner.close(); }
+}, 60000);
+
 test('navigation counts use one aggregate over active vertices, not one graph selector per kind', async () => {
   const held = manifest as KindsManifest;
   const navigationManifest = { ...held, kinds: new Map(held.kinds) };

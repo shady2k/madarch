@@ -3235,6 +3235,7 @@ export class KnowledgeProduct {
   async sources(): Promise<SourcesListing> {
     const product = this.product();
     if ('message' in product) throw new WikiReadError(product.message);
+    await this.open();
     const repositories: SourceRepository[] = [
       { name: null, present: headCommitOf(product.folder) !== undefined, filled: this.pins.size > 0 },
       ...this.repositories().map((repository) => ({ name: repository.name, present: repository.present, filled: this.pins.has(repository.name) })),
