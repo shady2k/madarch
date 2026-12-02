@@ -6,7 +6,7 @@ import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { publishAgentJournal, type AgentJournalEntry } from '../src/graph/agent-journal.js';
 import { loadAssertions } from '../src/graph/assertion-read.js';
-import { assertionValueTableName } from '../src/graph/contract.js';
+import { assertionValueTableName, type EdgeDraft } from '../src/graph/contract.js';
 import { pinContext } from '../src/graph/context.js';
 import { executeGraphql } from '../src/graph/graphql-execute.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
@@ -304,20 +304,23 @@ test('a merged page reads the alias’s fact and compares it with a later fact o
   ]);
 });
 
-test('a visible outgoing relation belongs to the source page’s journal', async () => {
-  const runUid = newUid(), unitUid = newUid();
+async function recordRelations(runName: string, edges: readonly EdgeDraft[]) {
+  const unitUid = newUid();
   await owner.transaction('write', async tx => {
     const { binding } = await startupBinding(tx, contract, source.producer);
-    await initializeOperationScope(tx, contract, binding, runUid, unitUid);
+    await initializeOperationScope(tx, contract, binding, newUid(), unitUid);
     bindWriteCapability(tx, binding);
-    await publishGraphDrafts(tx, contract, { vertices: [], removals: [],
-      edges: [{ kind: 'demo.references', from: page('first'), to: page('second'), ...source }] });
+    await publishGraphDrafts(tx, contract, { vertices: [], removals: [], edges });
     await publishAgentJournal(tx, contract, binding, {
       attempt: { job: newUid(), jobAttempt: 1, unitGeneration: 0 },
-      scope: { runName: 'run-relations', unitName: 'relate-pages', unitUid },
+      scope: { runName, unitName: 'relate-pages', unitUid, dropped: 0 },
       operationUid: binding.operationUid, entries: [],
     });
   });
+}
+
+test('a visible outgoing relation belongs to the source page’s journal', async () => {
+  await recordRelations('run-relations', [{ kind: 'demo.references', from: page('first'), to: page('second'), ...source }]);
   const first = await executeGraphql(owner, { manifest, folder }, {
     query: 'query Journal($id: ID!) { pageJournal(id: $id) { selectedRun attempts { changes { relation field after } } } }',
     variables: { id: firstPage },
@@ -328,6 +331,34 @@ test('a visible outgoing relation belongs to the source page’s journal', async
   expect((await journal(secondPage)).page.selectedRun).toBeNull();
 });
 
+test('the journal and entity lookup agree after an existence retraction in another language', async () => {
+  const relation = { kind: 'demo.references', from: page('question-only'), to: page('second'), ...source };
+  await recordRelations('run-localized-retraction', [relation]);
+  await owner.transaction('write', async tx => {
+    await startupBinding(tx, contract, source.producer);
+    await publishGraphDrafts(tx, contract, { vertices: [], removals: [], edgeRemovals: [relation] });
+  });
+  const read = async () => {
+    const reply = await executeGraphql(owner, { manifest, folder }, {
+      query: `query Visibility($source: ID!, $target: ID!) {
+        entity(id: $target) { id }
+        pageJournal(id: $source) { runs }
+      }`,
+      variables: { source: questionOnly, target: secondPage },
+    });
+    expect(reply.body.errors).toBeUndefined();
+    return reply.body.data;
+  };
+  expect(await read()).toMatchObject({ entity: { id: secondPage }, pageJournal: { runs: ['run-localized-retraction'] } });
+  await owner.transaction('write', async tx => {
+    const { rows } = await tx.query<{ id: string }>('SELECT id::text FROM node WHERE uid=$1::uuid', [secondPage]);
+    await startupBinding(tx, contract, source.producer);
+    await writeAssertion(tx, contract, { sort: 'vertex', kind: 'demo.page', subjectId: rows[0]!.id,
+      property: '$exists', operation: 'retract', language: 'ru' });
+  });
+  expect(await read()).toMatchObject({ entity: null, pageJournal: { runs: [] } });
+});
+
 test('outgoing relation visibility uses one indexed batch for targets and their merge aliases', async () => {
   const targets = Array.from({ length: 120 }, (_, index) => `target-${String(index).padStart(3, '0')}`);
   const hidden = 'hidden-target';
@@ -336,20 +367,6 @@ test('outgoing relation visibility uses one indexed batch for targets and their 
   const aliasRelation = relation(page('second'), 'merged alias');
   const hiddenRelation = relation(page(hidden), 'hidden');
   const fileRelation = relation(file('public.ts'), 'file target');
-  const addRelations = async (runName: string, edges: ReturnType<typeof relation>[]) => {
-    const unitUid = newUid();
-    await owner.transaction('write', async tx => {
-      const { binding } = await startupBinding(tx, contract, source.producer);
-      await initializeOperationScope(tx, contract, binding, newUid(), unitUid);
-      bindWriteCapability(tx, binding);
-      await publishGraphDrafts(tx, contract, { vertices: [], edges, removals: [] });
-      await publishAgentJournal(tx, contract, binding, {
-        attempt: { job: newUid(), jobAttempt: 1, unitGeneration: 0 },
-        scope: { runName, unitName: 'relate-pages', unitUid, dropped: 0 },
-        operationUid: binding.operationUid, entries: [],
-      });
-    });
-  };
   const notes = (read: Awaited<ReturnType<typeof journal>>) => read.page.attempts[0]?.changes
     .filter(change => change.field === 'note').map(change => change.after).sort();
 
@@ -359,7 +376,7 @@ test('outgoing relation visibility uses one indexed batch for targets and their 
       vertices: [...targets, hidden].map(name => ({ ...page(name), ...source, values: {} })), removals: [],
     });
   });
-  await addRelations('run-small', [aliasRelation]);
+  await recordRelations('run-small', [aliasRelation]);
   await mergePages();
   const survivor = await owner.transaction('write', async tx => {
     const { rows } = await tx.query<{ id: string }>('SELECT id::text FROM node WHERE uid=$1::uuid', [firstPage]);
@@ -372,7 +389,7 @@ test('outgoing relation visibility uses one indexed batch for targets and their 
   const small = await journal(questionOnly);
   expect(notes(small)).toEqual(['merged alias']);
 
-  await addRelations('run-large', [...targets.map(name => relation(page(name), name)), hiddenRelation, fileRelation]);
+  await recordRelations('run-large', [...targets.map(name => relation(page(name), name)), hiddenRelation, fileRelation]);
   await owner.transaction('write', async tx => {
     await startupBinding(tx, contract, source.producer);
     await publishGraphDrafts(tx, contract, {
@@ -389,9 +406,9 @@ test('outgoing relation visibility uses one indexed batch for targets and their 
   expect(notes(await journal(questionOnly, { run: 'run-small' }))).toEqual(['merged alias']);
   expect(large.queries).toBe(small.queries);
   expect(large.plans.some(node => node['Subplan Name'] === 'CTE target_assertions')).toBe(false);
-  // The page-kind branch probes the attachment index for every target, including the survivor, alias and hidden target.
+  // The batch probes the attachment index for every target and the alias.
   expect(large.plans.some(node => node['Relation Name'] === 'edge' &&
-    node['Index Cond']?.includes('to_node') && node['Actual Loops'] === targets.length + 3)).toBe(true);
+    node['Index Cond']?.includes('to_node') && node['Actual Loops'] === targets.length + 4)).toBe(true);
 });
 
 test('a Git removal hides the path while the file entity and read card remain', async () => {

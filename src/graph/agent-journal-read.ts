@@ -4,6 +4,7 @@ import type { SqlExecutor } from '../sql-driver.js';
 import type { PublishedEdge, PublishedKind } from '../graphql/manifest.js';
 import { visibleSourcePath } from '../knowledge/product-pinned-source.js';
 import { activeExistenceSql, loadAssertions, loadAssertionsBatch, type AssertionReadRequest, type AssertionSqlSelector, type StoredAssertion } from './assertion-read.js';
+import { assertionValueTableName } from './contract.js';
 import {
   AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_ATTEMPT_OPERATION, AGENT_JOURNAL_ENTRY,
   AGENT_JOURNAL_ENTRY_ASSERTION, AGENT_JOURNAL_ENTRY_ATTEMPT,
@@ -279,7 +280,8 @@ async function visibleRelationTargets(
   { tx, snapshot }: JournalSnapshot, rows: readonly { target: string; target_kind: string }[],
 ): Promise<ReadonlySet<number>> {
   const visible = new Set<number>();
-  const byKind = new Map<string, Set<number>>();
+  const targets = new Set<number>();
+  const kinds = new Set<string>();
   for (const row of rows) {
     const id = Number(row.target);
     if (row.target_kind === 'system.assertion') {
@@ -287,18 +289,61 @@ async function visibleRelationTargets(
       visible.add(id);
       continue;
     }
-    const ids = byKind.get(row.target_kind) ?? new Set<number>();
-    ids.add(id);
-    byKind.set(row.target_kind, ids);
+    targets.add(id);
+    kinds.add(row.target_kind);
   }
-  if (byKind.size === 0) return visible;
-  const members = await journalMembers(tx, [...byKind.values()].flatMap(ids => [...ids]), snapshot.projectMergedSubjects === true);
-  const values = await loadAssertionsBatch(tx, [...byKind].map(([kind, ids]) => ({
-    sort: 'vertex', kind, properties: ['$exists'], subjectIds: [...ids], originalSubjectIds: members,
-  })), { ...snapshot, currentValues: true });
-  for (const batch of values) {
-    for (const row of batch) if (row.selected && row.value === true) visible.add(row.subjectId);
-  }
+  if (targets.size === 0) return visible;
+  const merged = snapshot.projectMergedSubjects === true;
+  const members = await journalMembers(tx, [...targets], merged);
+  const params: unknown[] = [members, snapshot.contexts, snapshot.validAt, snapshot.recordedAt, [...targets], merged,
+    JSON.stringify(snapshot.contextRecordedThrough ?? {}), snapshot.resolvedAssertionIds ?? []];
+  const values = [...kinds].map(kind => `SELECT 1 FROM "${assertionValueTableName(kind, 'vertex', '$exists')}"
+    WHERE selected.kind=$${params.push(kind)}::text AND assertion_id=selected.assertion_id AND value=TRUE`);
+  // Match activeExistenceSql: a source keeps one existence stream per original subject.
+  // Use the surviving assertions' languages only when choosing between sources.
+  const { rows: active } = await journalQuery<{ id: string }>(tx, 'relation-visibility', `
+    WITH eligible AS MATERIALIZED (
+      SELECT a.assertion_id,a.language,a.operation,a.valid_from,a.valid_to,a.recorded_sequence,
+        statement.uid,kind.name AS kind,source.to_node AS source_id,member.id AS original_subject,
+        array_position($2::bigint[],a.context_id) AS layer,
+        CASE WHEN $6::boolean THEN graph_assertion_target(member.id,a.assertion_id,($2::bigint[])[1],$3::timestamptz,$4::timestamptz)
+             ELSE member.id END AS subject_id
+      FROM unnest($1::bigint[]) member(id)
+      CROSS JOIN LATERAL (
+        SELECT id FROM edge WHERE to_node=member.id AND entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject') OFFSET 0
+      ) link
+      CROSS JOIN LATERAL (
+        SELECT assertion_id FROM assertion_vertex_subject WHERE subject_edge_id=link.id OFFSET 0
+      ) attached
+      CROSS JOIN LATERAL (
+        SELECT * FROM assertion WHERE assertion_id=attached.assertion_id AND property='$exists' OFFSET 0
+      ) a
+      JOIN node statement ON statement.id=a.assertion_id
+      CROSS JOIN LATERAL (
+        SELECT to_node FROM edge WHERE from_node=a.assertion_id AND entity_id=(SELECT id FROM entity WHERE name='system.assertion-source') OFFSET 0
+      ) source
+      JOIN node original ON original.id=member.id
+      JOIN entity kind ON kind.id=original.entity_id
+      WHERE a.context_id=ANY($2::bigint[]) AND a.recorded_at<=$4::timestamptz
+        AND NOT EXISTS (
+          SELECT 1 FROM jsonb_each_text($7::jsonb) fence
+          WHERE a.context_id=fence.key::bigint AND a.recorded_sequence>fence.value::bigint
+        )
+    ), layers AS (
+      SELECT eligible.*,min(layer) OVER (PARTITION BY subject_id,original_subject,source_id) AS nearest
+      FROM eligible WHERE subject_id=ANY($5::bigint[])
+    ), streams AS (
+      SELECT DISTINCT ON (subject_id,original_subject,source_id) *
+      FROM layers WHERE layer=nearest AND valid_from<=$3::timestamptz AND (valid_to IS NULL OR valid_to>$3::timestamptz)
+      ORDER BY subject_id,original_subject,source_id,recorded_sequence DESC
+    ), selected AS (
+      SELECT DISTINCT ON (subject_id,language) subject_id,assertion_id,kind
+      FROM streams WHERE operation='assert'
+      ORDER BY subject_id,language,(uid=ANY($8::uuid[])) DESC,valid_from DESC,recorded_sequence DESC,uid::text COLLATE "C" DESC
+    )
+    SELECT DISTINCT subject_id::text AS id FROM selected WHERE EXISTS (${values.join(' UNION ALL ')})
+  `, params);
+  for (const row of active) visible.add(Number(row.id));
   return visible;
 }
 
