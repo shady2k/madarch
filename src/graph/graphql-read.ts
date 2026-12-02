@@ -1686,7 +1686,7 @@ export class ReadContext {
     const present = await this.kindsWithNodes(kinds.map(({ name }) => name));
     const sql = new Sql();
     const pattern = sql.param(`%${text}%`, '::text');
-    const prefix = sql.param(`${text}%`, '::text');
+    let prefix: string | undefined;
     const parts: string[] = [];
     const names = new Set<string>();
     for (const kind of kinds) {
@@ -1701,7 +1701,7 @@ export class ReadContext {
       for (const field of searched) {
         const expr = this.fieldExpr(kind, field, 'n', sql, lang);
         // A label match ranks above a text match: the entity whose own name holds the words is what a reader means.
-        const rank = field.name === title ? `CASE WHEN (${expr}) ILIKE ${prefix} THEN 0 ELSE 1 END` : '3';
+        const rank = field.name === title ? `CASE WHEN (${expr}) ILIKE ${prefix ??= sql.param(`${text}%`, '::text')} THEN 0 ELSE 1 END` : '3';
         // Filtering the CTE row by kind lets PostgreSQL skip this field's subquery for other kinds' vertices.
         parts.push(`SELECT n.id::text AS node_id, n.uid::text AS uid, n.key, n.search_kind AS entity, ${kindParam} AS kind,
             (${expr})::text AS value, ${rank} AS rank

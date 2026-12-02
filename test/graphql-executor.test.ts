@@ -785,6 +785,12 @@ describe('the GraphQL executor', () => {
   }, 60_000);
 });
 
+test('search accepts a kind filter when the selected kind has no declared title field', async () => {
+  expect(await graphql('{ search(text: "sample.ts", kinds: ["demo.source"], first: 10) { totalCount } }')).toEqual({
+    search: { totalCount: 1 },
+  });
+});
+
 test('search transfers only requested SQL rows while keeping exact distinct totals', async () => {
   const repository = { kind: 'demo.repository', key: { name: 'search-bound' } };
   await owner.transaction('write', async (tx) => { await bindTestWriteCapability(tx, contract); return await publishGraphDrafts(tx, contract, {
