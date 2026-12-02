@@ -154,20 +154,25 @@ export function selectedVertexValuesSql(
 ): string {
   const fields = parameter(properties);
   const selector = typeof read === 'boolean' ? { currentStatement: read } : read;
-  const raw = `
-    SELECT 0 AS request_index, subject.id AS subject_id, a.assertion_id,
-      a.property, a.context_id, a.language, a.operation, a.valid_from, a.valid_to, a.recorded_at, a.recorded_sequence,
-      (SELECT lineage.to_node FROM edge lineage WHERE lineage.from_node=a.assertion_id
-       AND lineage.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')) AS source
-    FROM (${subjects}) subject
-    CROSS JOIN LATERAL (
+  const attachments = selector.currentFillState === true
+    ? `CROSS JOIN LATERAL (
       SELECT header.* FROM edge link
       JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=link.id
       JOIN assertion header ON header.assertion_id=attachment.assertion_id
       WHERE link.to_node=subject.id AND link.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
         AND header.property=ANY(${fields}::text[])
       OFFSET 0
-    ) a`;
+    ) a`
+    : `JOIN edge link ON link.to_node=subject.id AND link.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
+    JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=link.id
+    JOIN assertion a ON a.assertion_id=attachment.assertion_id AND a.property=ANY(${fields}::text[])`;
+  const raw = `
+    SELECT 0 AS request_index, subject.id AS subject_id, a.assertion_id,
+      a.property, a.context_id, a.language, a.operation, a.valid_from, a.valid_to, a.recorded_at, a.recorded_sequence,
+      (SELECT lineage.to_node FROM edge lineage WHERE lineage.from_node=a.assertion_id
+       AND lineage.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')) AS source
+    FROM (${subjects}) subject
+    ${attachments}`;
   // Fill control reads the database's root context at statement time. The sequence is unique across the graph.
   const selected = selector.currentFillState === true ? `
     WITH streams AS (

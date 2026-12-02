@@ -1403,6 +1403,7 @@ export class ReadContext {
     // A folded group's link only needs the catalogue entry's UID.
     const hasFold = [...sample.values()].some(rows => Number(rows[0]?.['total'] ?? 0) > first);
     const catalogue = hasFold ? new Map((await this.catalogueKinds().catch(() => [])).map(entry => [entry.name, entry.uid])) : undefined;
+    if (found.rows.some(row => row['kind'] === 'manifest.kind')) await this.catalogueData();
     for (const [key, rows] of sample) {
       const [side, relation, kind] = key.split('\u0000') as ['in' | 'out', string, string];
       const total = Number(rows[0]?.['total'] ?? rows.length);
