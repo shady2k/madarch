@@ -145,7 +145,8 @@ export class PluginAgentBridge {
     if (this.closed) throw new Error(`${WHERE}: the plugin agent bridge is closed`);
     if (this.activeUnits.has(unitId)) throw new Error(`${WHERE}: unit ${unitId} already has an agent turn`);
     return await withSpan('plugin.agent.run', { 'madarch.plugin.unit': unitId, 'madarch.agent': this.options.adapter.id }, async (span) => {
-      const files = await this.graph.files('**/*');
+      const acpReadFiles = this.part.acpReadFiles === true;
+      const files = acpReadFiles ? await this.graph.files('**/*') : [];
       const byPath = new Map<string, (typeof files)[number]>();
       for (const file of files) {
         const repository = file.keyEdges?.['code.file-repository']?.key['name'];
@@ -180,13 +181,12 @@ export class PluginAgentBridge {
         if (sessionId === undefined || id !== sessionId || this.closed) throw new Error(`${WHERE}: file request names no active agent session`);
       };
       try {
-        // No workspace and no file tools (owner's decision, 2026-11-15; decision 0038): the agent runs in an empty scratch
-        // folder, writes nothing, and its one file read is a blob the graph names, answered by the host. A path that is no
-        // graph file, a write and a terminal are refused by the client.
+        // The agent runs in an empty scratch folder. File reads use MCP unless the plugin explicitly requests graph file
+        // reads through ACP, in which case only blobs under its virtual roots are available.
         workspace = mkdtempSync(join(tmpdir(), 'madarch-agent-session-'));
         connection = await this.options.connect(this.options.adapter, {
           cwd: workspace, env: this.options.environment,
-          files: {
+          ...(acpReadFiles ? { files: {
             readTextFile: async (params) => {
               this.options.onActivity?.(unitId);
               // The file read is a tool call of the turn, counted before it runs: a turn that reads without ever
@@ -225,12 +225,12 @@ export class PluginAgentBridge {
               });
               return { content };
             },
-          },
+          } } : {}),
           onRefused: (refusal) => {
             this.options.onActivity?.(unitId);
             // The bridge counted this read when it ran it, and counted its refusal too: the ACP layer's report of the same
             // refusal is not a second failure (review ALX-2214).
-            if (refusal.method === 'fs/read_text_file') {
+            if (acpReadFiles && refusal.method === 'fs/read_text_file') {
               log.warn('plugin agent tool refused', { unitId, method: refusal.method });
               return;
             }

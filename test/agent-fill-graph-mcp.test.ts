@@ -60,6 +60,7 @@ let sequence = 0;
 const pending = new Map();
 const ask = (method, params) => new Promise((resolve) => { const id = 'fake-' + ++sequence; pending.set(id, resolve); send({ id, method, params }); });
 let servers = [];
+let clientCapabilities;
 const post = async (body) => {
   const server = servers.find((one) => typeof one.url === 'string');
   if (server === undefined) throw new Error('the session was given no MCP server: ' + JSON.stringify(servers));
@@ -80,7 +81,11 @@ const capitalised = (word) => word.slice(0, 1).toUpperCase() + word.slice(1);
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
   if (!m.method) { pending.get(m.id)?.(m); pending.delete(m.id); return; }
-  if (m.method === 'initialize') { send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true, sse: true } } } }); return; }
+  if (m.method === 'initialize') {
+    clientCapabilities = m.params.clientCapabilities;
+    send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true, sse: true } } } });
+    return;
+  }
   if (m.method === 'session/new') {
     servers = m.params.mcpServers ?? [];
     send({ id: m.id, result: { sessionId: 'graph-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
@@ -93,6 +98,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   let tools;
   let source;
   let journal;
+  let fileRead;
   try {
     const initialized = await post({ jsonrpc: '2.0', id: ++sequence, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fixture-agent', version: '1.0.0' } } });
     if (initialized.error !== undefined) throw new Error('initialize refused: ' + JSON.stringify(initialized.error));
@@ -137,8 +143,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       ? { vertices: domains, edges, end: { state: 'complete' } }
       : { vertices: modules, edges: modules.map((module, index) => ({ kind: 'code.module-folder', from: { kind: module.kind, key: module.key }, to: directoryOf(areas[index]), evidence: module.evidence })), end: { state: 'complete' } };
     if (process.argv[3] === 'journal' && task.kind === 'domain') {
-      const file = await ask('fs/read_text_file', { sessionId: m.params.sessionId, path: '/app/' + first.path, line: 1, limit: 1 });
-      if (!file.result?.content?.includes('createOrder')) throw new Error('the host did not answer readTextFile: ' + JSON.stringify(file));
+      fileRead = await ask('fs/read_text_file', { sessionId: m.params.sessionId, path: '/app/' + first.path, line: 1, limit: 1 });
       const outside = await tool('open_question', { targetUid: first.id, reason: 'confirm_fact' });
       if (outside.error?.code !== 'refused') throw new Error('question accepted a target outside the output kind');
       await tool('submit_result', { vertices: domains, edges });
@@ -176,7 +181,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   // The facts and the final marker go through the typed tool (ALX-2178, PR 1, sections 3 and 4): the chat text is no
   // channel for either, so a remark beside the work is read by nobody and the facts are acknowledged one batch at a time.
   const submitted = await tool('submit_result', answer);
-  appendFileSync(recordPath, JSON.stringify({ prompt, task, servers, tools, calls, answer, submitted, source, journal }) + '\\n');
+  appendFileSync(recordPath, JSON.stringify({ prompt, task, servers, tools, calls, answer, submitted, source, journal, clientCapabilities, fileRead }) + '\\n');
   send({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted ' + String(answer.vertices?.length ?? 0) + ' vertices and ' + String(answer.edges?.length ?? 0) + ' edges: ' + JSON.stringify(submitted).slice(0, 200) } } } });
   // What one turn spent, as an agent that re-sends its prompt from the cache reports it: the cache reads are huge,
   // and the tokens a cap counts — input, output and cache writes — are the 460 beside them (owner's decision,
@@ -269,12 +274,17 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
         prompt: string; task: { kind: string; what: string; fields: { name: string; meaning: string }[]; relations: { kind: string }[] };
         tools: string[]; calls: { tool: string; arguments: unknown; isError: boolean; answer: string }[]; answer: { vertices: unknown[]; edges: unknown[]; end: { state: string } };
         source: unknown;
+        clientCapabilities: unknown;
+        fileRead?: { error?: { message: string }; result?: unknown };
         journal?: { targetUid: string; opened: { uid: string }; data: { allQuestion: { totalCount: number } } };
       });
       const domainTurn = turns.find((turn) => turn.task.kind === 'domain');
       const moduleTurn = turns.find((turn) => turn.task.kind === 'code.module');
       if (domainTurn === undefined || moduleTurn === undefined) throw new Error(`the fill ran no turn for both kinds: ${JSON.stringify(turns.map((turn) => turn.task.kind))}`);
+      expect(domainTurn.fileRead?.result).toBeUndefined();
+      expect(JSON.stringify(domainTurn.fileRead?.error)).toContain('code is read through the session\'s MCP server');
       for (const turn of [domainTurn, moduleTurn]) {
+        expect(turn.clientCapabilities).toMatchObject({ fs: { readTextFile: false, writeTextFile: false }, terminal: false });
         // English only, no path and no list of files: the prompt is the role, the tools and the task.
         expect(turn.prompt).not.toContain('Files available');
         expect(turn.prompt).not.toContain('Output contract');
@@ -288,7 +298,8 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
         expect(turn.calls.at(-1)?.tool).toBe('submit_result');
         expect(turn.calls.some((call) => call.answer.includes('src/orders'))).toBe(true);
         expect(turn.calls.some((call) => call.answer.includes('createOrder'))).toBe(true);
-        expect(turn.calls.filter(call => call.isError).map(call => call.tool)).toEqual(turn === domainTurn ? ['open_question', 'open_question'] : []);
+        const failedCalls = turn.calls.filter(call => call.isError);
+        expect(failedCalls.map(call => call.tool), JSON.stringify(failedCalls)).toEqual(turn === domainTurn ? ['open_question', 'open_question'] : []);
         // Query.source answered the file's own bytes from the pinned commit, not from a working copy.
         const read = turn.source as { data: { source: { text: string; lines: number; blob: string } } };
         expect(read.data.source.text).toContain('export function');
@@ -329,7 +340,7 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
           JOIN node author ON author.id=e.to_node JOIN entity kind ON kind.id=author.entity_id WHERE q.uid=$1::uuid`,
           [domainTurn.journal?.opened.uid]);
         const reads = await tx.query<{ path: string; property: string; uid: string }>(`
-          SELECT file.key->>'path' AS path, a.property, target.uid::text AS uid FROM edge entry
+          SELECT DISTINCT file.key->>'path' AS path, a.property, target.uid::text AS uid FROM edge entry
           JOIN entity ek ON ek.id=entry.entity_id AND ek.name='system.agent-journal-entry-assertion'
           JOIN node target ON target.id=entry.to_node
           JOIN assertion a ON a.assertion_id=entry.to_node JOIN assertion_vertex_subject s ON s.assertion_id=a.assertion_id

@@ -34,20 +34,17 @@ const DECISIONS = [
   { path: 'docs/decisions/0002-split-billing.md', id: 'ADR-0002', title: 'Split billing out', body: 'Billing becomes a service of its own.' },
 ];
 
-/** A scripted ACP peer: it reads both decisions through the host's file reads and answers them with evidence. */
+/** A scripted ACP peer: it reads both decisions through the graph and answers them with evidence. */
 const FAKE = `import { createInterface } from 'node:readline';
 import { createHash } from 'node:crypto';
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
 let sequence = 0;
-const pending = new Map();
-const ask = (method, params) => new Promise((resolve) => { const id = 'fake-' + ++sequence; pending.set(id, resolve); send({ id, method, params }); });
 let servers = [];
-/** The unit's typed submission (ALX-2178, PR 1): the one way its facts and its final marker are stated. */
-const submit = async (answer) => {
+const tool = async (name, args) => {
   const server = servers.find((one) => typeof one.url === 'string');
   if (server === undefined) throw new Error('the session was given no MCP server: ' + JSON.stringify(servers));
   const headers = Object.fromEntries((server.headers ?? []).map((each) => [each.name, each.value]));
-  const response = await fetch(server.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name: 'submit_result', arguments: answer } }) });
+  const response = await fetch(server.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name, arguments: args } }) });
   if (!response.ok) throw new Error('the MCP server answered HTTP ' + response.status + ': ' + await response.text());
   const reply = await response.json();
   return JSON.parse(((reply.result ?? {}).content ?? []).map((block) => block.text ?? '').join(''));
@@ -55,7 +52,6 @@ const submit = async (answer) => {
 const files = ${JSON.stringify(DECISIONS)};
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
-  if (!m.method) { pending.get(m.id)?.(m); pending.delete(m.id); return; }
   if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true, sse: true } } } });
   if (m.method === 'session/new') {
     servers = m.params.mcpServers ?? [];
@@ -64,14 +60,14 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   if (m.method === 'session/prompt') {
     const sessionId = m.params.sessionId;
     const read = [];
-    for (const file of files) read.push(await ask('fs/read_text_file', { sessionId, path: '/' + 'app/' + file.path }));
-    const readable = read.every((answer) => typeof answer.result?.content === 'string');
+    for (const file of files) read.push(await tool('graph_query', { query: '{ source(repository: "app", path: ' + JSON.stringify(file.path) + ') { text } }' }));
+    const readable = read.every((answer) => typeof answer.data?.source?.text === 'string');
     const result = readable
-      ? { vertices: files.map((file, at) => ({ kind: 'doc.decision', key: { legacy_id: file.id }, values: { title: file.title, body: file.body }, evidence: { target: { kind: 'code.blob', key: { digest: createHash('sha256').update(read[at].result.content).digest('hex') } }, path: file.path, lineStart: 1, lineEnd: 3 } })), end: { state: 'complete' } }
+      ? { vertices: files.map((file, at) => ({ kind: 'doc.decision', key: { legacy_id: file.id }, values: { title: file.title, body: file.body }, evidence: { target: { kind: 'code.blob', key: { digest: createHash('sha256').update(read[at].data.source.text).digest('hex') } }, path: file.path, lineStart: 1, lineEnd: 3 } })), end: { state: 'complete' } }
       : { vertices: [], end: { state: 'partial', cause: 'a decision file could not be read: ' + JSON.stringify(read) } };
     // The chat text is no channel for facts: the batch and the final marker go through the typed tool, and its answer
     // is the one thing that says whether the unit's facts stand.
-    await submit(result);
+    await tool('submit_result', result);
     send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted the decisions of ' + String(files.length) + ' files.' } } } });
     send({ id: m.id, result: { stopReason: 'end_turn', usage: { totalTokens: 120, inputTokens: 100, outputTokens: 20 } } });
   }

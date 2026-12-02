@@ -113,6 +113,7 @@ export const PluginManifest = Type.Object(
     agent: Type.Optional(Type.Object({
       prompt: Type.String({ minLength: 1 }),
       catalogue: Type.Optional(Type.Boolean()),
+      acpReadFiles: Type.Optional(Type.Boolean({ description: 'Offer ACP readTextFile for graph files under the declared roots.' })),
       roots: Type.Array(Type.String({ minLength: 1 })),
       writeRoots: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
     }, { additionalProperties: false, description: 'Agent instructions and virtual repository/path roots; no adapter or credentials.' })),

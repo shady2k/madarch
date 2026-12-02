@@ -55,8 +55,8 @@ const mcp = async (method, params) => {
   return await response.json();
 };
 /** The unit's typed submission (ALX-2178, PR 1): its facts and its final marker, never the chat text. */
-const submit = async (answer) => {
-  const reply = await mcp('tools/call', { name: 'submit_result', arguments: answer });
+const tool = async (name, args) => {
+  const reply = await mcp('tools/call', { name, arguments: args });
   return JSON.parse(((reply.result ?? {}).content ?? []).map((block) => block.text ?? '').join(''));
 };
 createInterface({ input: process.stdin }).on('line', async (line) => {
@@ -69,11 +69,16 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   }
   if (m.method === 'session/prompt') {
     const sessionId = m.params.sessionId;
-    const a = await ask('fs/read_text_file', { sessionId, path: '/repo/docs/a.md' });
-    const b = await ask('fs/read_text_file', { sessionId, path: '/repo/docs/b.md' });
-    const outside = await ask('fs/read_text_file', { sessionId, path: '/repo/absent.md' });
+    const read = async (path) => {
+      if (process.argv[2] !== 'graph') return await ask('fs/read_text_file', { sessionId, path: '/repo/' + path });
+      const answer = await tool('graph_query', { query: '{ source(repository: "repo", path: ' + JSON.stringify(path) + ') { text } }' });
+      return { result: { content: answer.data?.source?.text }, error: answer.errors };
+    };
+    const a = await read('docs/a.md');
+    const b = await read('docs/b.md');
+    const outside = process.argv[2] === 'graph' ? undefined : await read('absent.md');
     const write = await ask('fs/write_text_file', { sessionId, path: '/repo/docs/a.md', content: 'changed' });
-    const ok = a.result?.content === 'Alpha\\n' && b.result?.content === 'Beta\\n' && outside.error && write.error;
+    const ok = a.result?.content === 'Alpha\\n' && b.result?.content === 'Beta\\n' && (outside === undefined || outside.error) && write.error;
     // The agent's task names its kind, its fields and the edges it may state (the prompt carries no dump): a plugin's
     // own agent part answers its contract, and madarch's catalogue agent its task.
     const text = m.params.prompt[0].text;
@@ -96,7 +101,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const edges = contract.edges.filter((edge) => edge.kind.startsWith('probe.')).map((edge) => ({ kind: edge.kind, from: { kind: edge.from, key: keyOf(edge.from) }, to: { kind: edge.to, key: keyOf(edge.to) }, evidence: vertex.evidence }));
     const result = ok ? { vertices: [vertex], edges, end: { state: 'complete' } } : { end: { state: 'partial', cause: JSON.stringify({ kind, a, b, outside, write }) } };
     send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'usage_update', used: 31, size: 1000 } } });
-    const submitted = await submit(result);
+    const submitted = await tool('submit_result', result);
     if (process.argv[2] === 'third-party-questions') {
       if (!submitted.receipt) throw new Error('fixture submission was refused: ' + JSON.stringify(submitted));
       const listed = await mcp('tools/list', {});
@@ -127,7 +132,7 @@ function fixture(agent: boolean, questions = false) {
   const product = makeProduct(home, 'agent-fixture', repo, 'repo');
   const folder = join(product, 'plugins/probe-summary');
   mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ name: 'probe-summary', version: '1.0.0', entry: 'main.ts', produces: [{ kind: 'probe.summary', fields: '*', reads: ['code.file'] }], runtime: { name: 'bun', version: Bun.version }, ...(agent ? { capabilities: ['agents'], agent: { prompt: 'prompt.md', roots: ['repo/docs'] } } : {}) }));
+  writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ name: 'probe-summary', version: '1.0.0', entry: 'main.ts', produces: [{ kind: 'probe.summary', fields: '*', reads: ['code.file'] }], runtime: { name: 'bun', version: Bun.version }, ...(agent ? { capabilities: ['agents'], agent: { prompt: 'prompt.md', acpReadFiles: true, roots: ['repo/docs'] } } : {}) }));
   writeFileSync(join(folder, 'prompt.md'), 'Read both allowed documents and state one evidenced summary.');
   writeFileSync(join(folder, 'contract.json'), JSON.stringify({ id: 'probe-summary', version: '1.0.0', outputs, rights: { network: 'none', graph: true, graphReads: ['files', 'value', 'ownFacts'] } }));
   writeFileSync(join(folder, 'main.ts'), `import { definePlugin } from 'madarch-plugin-sdk';\nawait definePlugin({name:'probe-summary',version:'1.0.0',graph:true,contract:${JSON.stringify(outputs)},extract:async(unit,context)=>${agent ? 'await context.agent(unit.inputs)' : `(${JSON.stringify(answer)})`}});\n`);
@@ -259,7 +264,7 @@ describe.skipIf(sandboxProblem !== undefined)('catalogue agent dependency edges'
         await publishGraphDrafts(tx, contract, { vertices: [{ kind: 'system.content-snapshot', key: { digest: alphaDigest }, values: { content: alphaContent }, producer: 'fixture', producerVersion: '1' }], removals: [] });
       });
       const run = await runFill({ sink: (event) => { if (event.kind === 'unit-failed' || event.kind === 'unit-blocked') console.error(event.summary); }, product: f.product, tokenCap: 1000, database: owner, prepareContract: async (contract) => { await prepareStore(owner, { contract }); }, home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, closure], steps: ['plugin-turns'], pluginAgent: {
-        adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake] },
+        adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'graph'] },
         connect: connectAcpAgent,
         onSession: (report) => sessions.push(report),
       } });

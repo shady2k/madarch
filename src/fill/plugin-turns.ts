@@ -1183,17 +1183,6 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           matchingKeys.filter(withinPathsAndRepositories).length === 1;
       },
     };
-  const agentGraph = submission === undefined || wiring.agent === undefined
-    ? undefined
-    : startAgentGraphMcp({ owner: wiring.owner, manifest: wiring.manifest, contract: wiring.contract, folder: wiring.productFolder, ...(agentReads === undefined ? {} : { reads: agentReads }) }, {
-        notice: () => [meter?.wrapNotice(), wiring.pause?.takeNotice()].filter((one) => one !== undefined).join('\n\n') || undefined,
-        submit: async (input) => await submission.submit(input),
-        ...(questionScope === undefined ? {} : { openQuestion: (targetUid, reason) => wiring.openAgentQuestion!(targetUid, reason, questionScope) }),
-        ...(journal === undefined ? {} : { onToolCall: (tool: string, isError: boolean) => {
-          journal.toolResult(tool, isError ? 'failed' : 'completed');
-        } }),
-        ...(breaker === undefined ? {} : { breaker, onTrip }),
-      });
   const attempt = wiring.agentUsage?.operationAttempt;
   const exchange = wiring.traces === undefined || runId === undefined || attempt === undefined
     ? wiring.agent?.exchange : { run: runId, traces: wiring.traces, ...attempt };
@@ -1207,6 +1196,39 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       return fact;
     },
   }, invocationScope);
+  const fileKind = fileTextKind(wiring.manifest);
+  const filePath = fileKind?.fileText?.['path'];
+  const fileBlob = fileKind?.fileText?.['blob'];
+  const fileRepository = fileKind?.fileText?.['repository'];
+  const repositoryRole = wiring.manifest.semanticBindings?.get('repository');
+  const repositoryName = repositoryRole?.fields['name'];
+  const recordMcpSource = agentReads === undefined || journal === undefined || journalFileAccess === undefined ||
+    unit.plugin.declaration?.agent?.acpReadFiles === true ||
+    fileKind === undefined || filePath === undefined || fileBlob === undefined || fileRepository === undefined ||
+    repositoryRole === undefined || repositoryName === undefined ||
+    !reads.some(read => (typeof read === 'string' ? read : read.kind) === fileKind.name)
+    ? undefined : async (ask: Parameters<typeof agentReads.readText>[0]) => {
+      const fact = await journalFileAccess.graph.value(fileKind.name, { [filePath]: ask.path }, fileBlob, {
+        [fileRepository]: { kind: repositoryRole.kind, key: { [repositoryName]: ask.repository } },
+      }) as ValueWithAssertion;
+      // A retained reference must describe the same blob the graph source query served at the pinned commit.
+      if (fact.value === ask.blob && fact.assertionUid !== undefined) journal.toolResult('read_file', 'completed', fact.assertionUid);
+    };
+  const agentGraph = submission === undefined || wiring.agent === undefined
+    ? undefined
+    : startAgentGraphMcp({
+        owner: wiring.owner, manifest: wiring.manifest, contract: wiring.contract, folder: wiring.productFolder,
+        ...(agentReads === undefined ? {} : { reads: agentReads }),
+        ...(recordMcpSource === undefined ? {} : { onSourceRead: recordMcpSource }),
+      }, {
+        notice: () => [meter?.wrapNotice(), wiring.pause?.takeNotice()].filter((one) => one !== undefined).join('\n\n') || undefined,
+        submit: async (input) => await submission.submit(input),
+        ...(questionScope === undefined ? {} : { openQuestion: (targetUid, reason) => wiring.openAgentQuestion!(targetUid, reason, questionScope) }),
+        ...(journal === undefined ? {} : { onToolCall: (tool: string, isError: boolean) => {
+          journal.toolResult(tool, isError ? 'failed' : 'completed');
+        } }),
+        ...(breaker === undefined ? {} : { breaker, onTrip }),
+      });
   const host = new PluginHost({
     ...(wiring.agent === undefined ? {} : { agent: {
       ...wiring.agent,

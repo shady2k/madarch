@@ -23,6 +23,7 @@ relation-constraints:
   - task.contains
 template-policy: page
 source: graph
+title: title
 origin: person
 details:
 - status

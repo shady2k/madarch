@@ -53,11 +53,11 @@ const pending = new Map();
 const ask = (method, params) => new Promise((resolve) => { const id = 'fake-' + ++sequence; pending.set(id, resolve); send({id, method, params}); });
 let servers = [];
 /** The unit's typed submission (ALX-2178, PR 1): its facts and its final marker, never the chat text. */
-const submit = async (body) => {
+const tool = async (name, args) => {
   const server = servers.find((one) => typeof one.url === 'string');
   if (server === undefined) throw new Error('the session was given no MCP server: ' + JSON.stringify(servers));
   const headers = Object.fromEntries((server.headers ?? []).map((each) => [each.name, each.value]));
-  const response = await fetch(server.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name: 'submit_result', arguments: body } }) });
+  const response = await fetch(server.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name, arguments: args } }) });
   if (!response.ok) throw new Error('the MCP server answered HTTP ' + response.status + ': ' + await response.text());
   const reply = await response.json();
   return JSON.parse(((reply.result ?? {}).content ?? []).map((block) => block.text ?? '').join(''));
@@ -73,16 +73,21 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   if (m.method === 'session/prompt') {
     const sessionId = m.params.sessionId;
     if (process.env.PROMPT_FILE !== undefined) writeFileSync(process.env.PROMPT_FILE, m.params.prompt[0].text);
-    const a = await ask('fs/read_text_file', { sessionId, path: '/repo/docs/a.md' });
-    const b = await ask('fs/read_text_file', { sessionId, path: '/repo/docs/b.md' });
-    const outside = await ask('fs/read_text_file', { sessionId, path: '/repo/private.md' });
+    const read = async (path) => {
+      if (process.argv[2] !== 'graph') return await ask('fs/read_text_file', { sessionId, path: '/repo/' + path });
+      const answer = await tool('graph_query', { query: '{ source(repository: "repo", path: ' + JSON.stringify(path) + ') { text } }' });
+      return { result: { content: answer.data?.source?.text }, error: answer.errors };
+    };
+    const a = await read('docs/a.md');
+    const b = await read('docs/b.md');
+    const outside = process.argv[2] === 'graph' ? undefined : await read('private.md');
     const write = await ask('fs/write_text_file', { sessionId, path: '/repo/docs/a.md', content: 'changed' });
     // No shell: the agent asks for a terminal, and the client offers none (owner's decision, 2026-11-15; decision 0038).
     const shell = await ask('terminal/create', { sessionId, command: 'cat /etc/hostname', args: [] });
-    const ok = a.result?.content === 'Alpha\\n' && b.result?.content === 'Beta\\n' && outside.error && write.error && shell.error;
+    const ok = a.result?.content === 'Alpha\\n' && b.result?.content === 'Beta\\n' && (outside === undefined || outside.error) && write.error && shell.error;
     const result = ok ? ${JSON.stringify(answer)} : { vertices: [{ kind: 'fixture-read-refusal', key: {}, values: { detail: JSON.stringify({ a, b, outside, write, shell }) } }], end: { state: 'complete' } };
     send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'usage_update', used: 31, size: 1000 } } });
-    const submitted = await submit(result);
+    const submitted = await tool('submit_result', result);
     send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted the summary: ' + JSON.stringify(submitted).slice(0, 200) } } } });
     send({ id: m.id, result: { stopReason: 'end_turn' } });
   }
@@ -106,7 +111,7 @@ function fixture(agent: boolean) {
   const product = makeProduct(home, 'agent-fixture', repo, 'repo');
   const folder = join(product, 'plugins/probe-summary');
   mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ name: 'probe-summary', version: '1.0.0', tier: 'ordinary', capabilities: ['agents'], entry: 'main.ts', runtime: { name: 'bun', version: Bun.version }, produces: [{ kind: 'probe.summary', fields: '*', reads: ['code.file', 'code.blob'] }], ...(agent ? { agent: { prompt: 'prompt.md', roots: ['repo/docs'] } } : {}) }));
+  writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ name: 'probe-summary', version: '1.0.0', tier: 'ordinary', capabilities: ['agents'], entry: 'main.ts', runtime: { name: 'bun', version: Bun.version }, produces: [{ kind: 'probe.summary', fields: '*', reads: ['code.file', 'code.blob'] }], ...(agent ? { agent: { prompt: 'prompt.md', acpReadFiles: true, roots: ['repo/docs'] } } : {}) }));
   writeFileSync(join(folder, 'prompt.md'), 'Read both allowed documents and state one evidenced summary.');
   writeFileSync(join(folder, 'contract.json'), JSON.stringify({ id: 'probe-summary', version: '1.0.0', outputs, rights: { network: 'none', graph: true, graphReads: ['files', 'value', 'ownFacts'] } }));
   writeFileSync(join(folder, 'main.ts'), `import { definePlugin } from 'madarch-plugin-sdk';\nawait definePlugin({name:'probe-summary',version:'1.0.0',graph:true,contract:${JSON.stringify(outputs)},extract:async(unit,context)=>${agent ? 'await context.agent(unit.inputs)' : `(${JSON.stringify(answer)})`}});\n`);
@@ -348,7 +353,6 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
 
   test('the bundled general agent refines a declared kind already filled by another plugin', async () => {
     const f = fixture(true);
-    writeFileSync(f.fake, FAKE.replace('/repo/private.md', '/repo/absent.md'));
     const manifest = parseDocument(readFolderManifestText(f.product));
     manifest.setIn(['plugins'], [...(manifest.getIn(['plugins']) as import('yaml').YAMLSeq).toJSON(), { id: 'agent-fill', version: 1, path: 'plugins/agent-fill', inputs: [], outputs: [], closure: ['plugins/agent-fill/contract.json', 'plugins/agent-fill/main.ts', 'plugins/agent-fill/plugin.json', 'plugins/agent-fill/prompt.md'] }]);
     manifest.setIn(['kinds', 'probe.summary', 'agent'], { plugin: 'agent-fill', fields: '*', refines: ['probe-summary'] });
@@ -374,7 +378,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
     const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
     try {
       const run = await runFill({ sink: (event) => { if (event.kind === 'unit-failed' || event.kind === 'unit-blocked') console.error(event.summary); }, product: f.product, targets: { kinds: ['probe.summary'] }, tokenCap: 1000, database: owner, prepareContract: async (contract) => { await prepareStore(owner, { contract }); }, home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, closure, probeClosure], steps: ['plugin-turns'], pluginAgent: {
-        adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake] },
+        adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'graph'] },
         connect: connectAcpAgent,
       } });
       expect(run.ok).toBe(true);
@@ -387,7 +391,6 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
 
   test('the packaged agent fills a novel unbound declared kind', async () => {
     const f = fixture(true);
-    writeFileSync(f.fake, FAKE.replace('/repo/private.md', '/repo/absent.md'));
     const manifest = parseDocument(readFolderManifestText(f.product));
     manifest.setIn(['plugins'], [{ id: 'agent-fill', version: 1, path: 'plugins/agent-fill', inputs: [], outputs: [], closure: ['plugins/agent-fill/contract.json', 'plugins/agent-fill/main.ts', 'plugins/agent-fill/plugin.json', 'plugins/agent-fill/prompt.md'] }]);
     manifest.setIn(['kinds', 'probe.summary', 'fields'], [{ name: 'id', type: 'text' }, { name: 'title', type: 'text' }]);
@@ -408,7 +411,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
     const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
     try {
       const run = await runFill({ sink: (event) => { if (event.kind === 'unit-failed' || event.kind === 'unit-blocked') console.error(event.summary); }, product: f.product, targets: { kinds: ['probe.summary'] }, tokenCap: 1000, database: owner, prepareContract: async (contract) => { await prepareStore(owner, { contract }); }, home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, closure], steps: ['plugin-turns'], pluginAgent: {
-        adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake] },
+        adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'graph'] },
         connect: connectAcpAgent,
       } });
       expect(run.ok).toBe(true);
