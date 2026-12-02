@@ -9,7 +9,7 @@ import { readProgress } from '../src/graph/fill-orchestration.js';
 import { fixtureOperations } from './fill-operation-fixture.js';
 import { createTestDatabaseOwner } from './test-database.js';
 
-test('the host keeps driving a ready unit whose job becomes claimable after an empty pass', async () => {
+async function driveWithDelayedJob(releaseJob: boolean) {
   const owner = await createTestDatabaseOwner();
   const queueName = 'fill-units';
   const run = { runId: 'ready-visibility' };
@@ -22,6 +22,7 @@ test('the host keeps driving a ready unit whose job becomes claimable after an e
       plan: () => ({ units: [{ id: 'one', scope: 'one' }], coverage: 'planned' }),
       execute: () => ({ outcome: 'draft' }),
     });
+    let waitingEvents = 0;
     const orchestrator = createOrchestrator({
       database: owner, registry, queue, queueName, product: 'ready-product',
       configuration: () => undefined,
@@ -30,6 +31,9 @@ test('the host keeps driving a ready unit whose job becomes claimable after an e
       clock: () => 10, limits: { retryDelayMs: 0 },
       sink: async (event) => {
         if (event.kind !== 'run-waiting') return;
+        // Fail on an extra pass instead of letting an unbounded driver wait for its full budget.
+        expect(++waitingEvents).toBeLessThanOrEqual(4);
+        if (!releaseJob) return;
         // The first claim sees a future start time. Make it due at the pass boundary.
         await owner.run(tx => tx.query(
           `UPDATE ${DEFAULT_QUEUE_SCHEMA}.job SET start_after = '-infinity' WHERE name = $1 AND singleton_key = $2`,
@@ -47,15 +51,30 @@ test('the host keeps driving a ready unit whose job becomes claimable after an e
       await owner.run(tx => tx.query(`UPDATE ${DEFAULT_QUEUE_SCHEMA}.job SET start_after = 'infinity' WHERE id = $1`, [jobId]));
 
       const driven = await driveFor(orchestrator, run);
-
-      expect(driven.run.state).toBe('succeeded');
-      expect(driven.settled).toBe(true);
-      expect(driven.work).toBe(1);
-      expect((await readProgress(owner, run.runId)).filter(event => event.kind === 'run-waiting')).toHaveLength(1);
+      const waiting = (await readProgress(owner, run.runId)).filter(event => event.kind === 'run-waiting');
+      return { driven, waiting };
     } finally {
       stopHeartbeat(orchestrator);
     }
   } finally {
     await owner.close();
   }
+}
+
+test('the host keeps driving a ready unit whose job becomes claimable after an empty pass', async () => {
+  const { driven, waiting } = await driveWithDelayedJob(true);
+  expect(driven.run.state).toBe('succeeded');
+  expect(driven.settled).toBe(true);
+  expect(driven.work).toBe(1);
+  expect(waiting).toHaveLength(1);
+});
+
+test('the host stops after three rechecks of a ready job that stays unclaimable', async () => {
+  const { driven, waiting } = await driveWithDelayedJob(false);
+  expect(driven.run.state).toBe('running');
+  expect(driven.settled).toBe(false);
+  expect(driven.work).toBe(0);
+  expect(driven.passes).toBe(4);
+  expect(waiting).toHaveLength(4);
+  expect(driven.stoppedBecause).toContain('fixture/one stands ready');
 });

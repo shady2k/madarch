@@ -26,9 +26,13 @@ respective `run-waiting` event. In both cases the progress sequence put
 `run-waiting` after the event that made the unit ready, even though its
 timestamp went backwards. Both units reported a null retry deadline.
 
-After an empty pass, the host now polls again while a unit is ready, using the
-existing short polling interval and wait budget. Admission, joining, and
-claiming use the same queue and transitions.
+After an empty pass, the host gives ready jobs up to three rechecks, pausing
+50 ms before each one. A claim resets this allowance. A job that remains held
+or unclaimable consumes at most four consecutive idle passes and progress
+events when only ready work can move. The host reports the ready unit in the
+unsettled result. Running units and scheduled retries can still use the
+existing 60-second budget. The host measures that budget and its reported
+wait time with a monotonic clock.
 
 The two older graph errors concern assertion visibility. PR #452 changed the
 operation's writable-state check and the exact generation lookup to read
@@ -51,5 +55,7 @@ Kind: command
 Place: `bun test test/fill-ready-visibility.test.ts`
 
 1. Admit one unit into the real queue and set its job's start time in the future.
-2. Make the job claimable at the first `run-waiting` event.
-3. Drive the run through one attempt to `succeeded`.
+2. Make the job claimable at the first `run-waiting` event and check that
+   the run succeeds after one attempt.
+3. In a second run keep the job unclaimable. Check that the host returns
+   after four idle passes and names the still-ready unit in its result.

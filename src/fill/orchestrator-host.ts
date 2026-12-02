@@ -170,11 +170,14 @@ export interface FillOrchestratorServiceOptions {
 /** The unit states a run is finished with: nothing waits on them any longer. */
 const TERMINAL_UNIT_STATES: readonly (UnitState | 'superseded')[] = ['published', 'superseded', 'failed', 'cancelled', 'stale', 'skipped'];
 
-/** The most wall-clock time a host spends waiting for a run's queue work before it reports the run as it stands. */
+/** The elapsed-time budget for waiting for a run's queue work. */
 const RETRY_WAIT_BUDGET_MS = 60_000;
 
 /** Polling interval after a pass whose queue can still move work. */
 const RETRY_POLL_MS = 50;
+
+/** At most three short waits for a ready job before a worker claims more work. */
+const READY_RECHECK_LIMIT = 3;
 
 /** Applies an empty draft set: this step's stages publish through the record store, not a fact store. */
 
@@ -184,37 +187,40 @@ const RETRY_POLL_MS = 50;
  */
 export async function driveFor(orchestrator: FillOrchestrator, request: { readonly runId: string; readonly workers?: number; readonly maxPasses?: number; readonly eligible?: RunControlEligibility }): Promise<Awaited<ReturnType<typeof driveRun>> & { readonly retryWaitMs: number }> {
   let driven = await driveRun(orchestrator, request);
-  const startedWaiting = Date.now();
+  const startedWaiting = performance.now();
   let waited = 0;
+  let readyRechecks = 0;
   const liveUnits = async () => {
     const status = await runStatus(orchestrator, request.runId);
     return status === null ? [] : status.units.filter((unit) => !TERMINAL_UNIT_STATES.some((state) => state === unit.state));
   };
-  while (!driven.settled && driven.stoppedBecause === 'a pass and its claims together changed nothing' && Date.now() - startedWaiting < RETRY_WAIT_BUDGET_MS) {
+  while (!driven.settled && driven.stoppedBecause === 'a pass and its claims together changed nothing' && performance.now() - startedWaiting < RETRY_WAIT_BUDGET_MS) {
     const live = await liveUnits();
     if (live.length === 0) break;
     const due = live.flatMap((unit) => (unit.retryAt === null ? [] : [unit.retryAt]));
-    // A ready unit's job can briefly remain unclaimable if the database clock moves behind its start time.
+    // A ready job can briefly be ahead of the database clock or held by a worker that never started the unit.
     // A running unit can move once queue maintenance releases an abandoned attempt (madarch-vmx9).
-    const ready = live.some((unit) => unit.state === 'ready');
-    if (due.length === 0 && !ready && !live.some((unit) => unit.state === 'running')) break;
+    const recheckReady = readyRechecks < READY_RECHECK_LIMIT && live.some((unit) => unit.state === 'ready');
+    if (!recheckReady && due.length === 0 && !live.some((unit) => unit.state === 'running')) break;
+    if (recheckReady) readyRechecks += 1;
     const now = orchestrator.clock();
-    const pause = ready
+    const pause = recheckReady
       ? RETRY_POLL_MS
       : due.length === 0
         ? Math.max(RETRY_POLL_MS, orchestrator.limits.retryDelayMs)
         : Math.min(orchestrator.limits.retryDelayMs, Math.max(RETRY_POLL_MS, Math.min(...due) - now));
-    const before = Date.now();
+    const before = performance.now();
     await new Promise<void>((resolve) => setTimeout(resolve, pause));
-    waited += Math.max(0, Date.now() - before);
+    waited += performance.now() - before;
     const again = await driveRun(orchestrator, request);
+    if (again.work > 0) readyRechecks = 0;
     driven = { ...again, passes: driven.passes + again.passes, work: driven.work + again.work, reused: [...driven.reused, ...again.reused], foundNothing: [...driven.foundNothing, ...again.foundNothing], refused: [...driven.refused, ...again.refused] };
   }
   // A run that stopped without settling names what still holds it — the units and the states they stand in —
   // so its report says why instead of leaving the reader with a driver that gave up (madarch-vmx9).
   const standing = driven.settled ? [] : await liveUnits();
   const named = standing.length === 0 ? {} : { stoppedBecause: `${driven.stoppedBecause ?? 'the run stopped without settling'}: ${standing.map((unit) => `${unit.unitId} stands ${unit.state}`).sort(byCodePoint).join(', ')}` };
-  return { ...driven, ...named, retryWaitMs: waited };
+  return { ...driven, ...named, retryWaitMs: Math.round(waited) };
 }
 
 export async function openFillDatabase(store: string): Promise<DatabaseOwner> {
