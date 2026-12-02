@@ -28,6 +28,7 @@ const spend: AgentUsageRecord = {
 };
 
 let root: string;
+let storeRoot: string;
 let storeFolder: string;
 let reader: KnowledgeProduct;
 let owner: DatabaseOwner;
@@ -35,7 +36,8 @@ let release: () => Promise<void>;
 let database: import('../src/graph/fill-state.js').FillStateDatabase;
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'madarch-fill-poll-'));
-  const home = join(root, 'products'), storeRoot = join(root, 'stores');
+  const home = join(root, 'products');
+  storeRoot = join(root, 'stores');
   const draft = createDraft({ home, name: 'poll', gitEnv: gitEnv(SAMPLE_IDENTITY) });
   if (draft.outcome !== 'created') throw new Error(JSON.stringify(draft));
   release = await prepareTestProduct(draft.folder, home, storeRoot);
@@ -349,17 +351,20 @@ test('a page that listens keeps the reader, and the reader and its observation e
 test('a page that opens while the catalogue is publishing hears the store once it can be read', async () => {
   const { setManifestPublicationState } = await import('../src/product/manifest-publication-state.js');
   const notices: ChangeNotice[] = [];
-  setManifestPublicationState(reader.folder, { status: 'pending' });
-  const unsubscribe = reader.changes.subscribe(notice => notices.push(notice));
+  const coldReader = new KnowledgeProduct({ productFolder: reader.folder, storeRoot });
+  setManifestPublicationState(coldReader.folder, { status: 'pending' });
+  const unsubscribe = coldReader.changes.subscribe(notice => notices.push(notice));
   try {
-    // The store refuses to open while the catalogue publishes; the stream is already open, and the wake is asked for again
-    // rather than left standing with nothing behind it (the review of ALX-2200, finding 2).
-    await reader.changes.watch();
-    setManifestPublicationState(reader.folder, { status: 'published' });
+    await coldReader.changes.watch();
+    expect(notices).toEqual([]);
+    // Keep the reader out until the stamp has moved and the commit's wake has already been sent.
     await createRun(database, { runId: 'after-publishing', product: 'poll', at: 5_000 });
-    expect(await until(() => notices.some(notice => notice.run !== undefined))).toBe(true);
+    setManifestPublicationState(coldReader.folder, { status: 'published' });
+    expect(await until(() => notices.some(notice => notice.run !== undefined && notice.catalogue !== undefined && notice.fact !== undefined))).toBe(true);
+    expect((await coldReader.status()).fill.run?.runId).toBe('after-publishing');
   } finally {
     unsubscribe();
-    setManifestPublicationState(reader.folder, { status: 'published' });
+    setManifestPublicationState(coldReader.folder, { status: 'published' });
+    await coldReader.close();
   }
 }, 60_000);

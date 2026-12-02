@@ -14,6 +14,22 @@ import { createOneGraphSchema } from '../src/graph/one-graph.js';
 import { closeTrace, openTrace, runInTrace } from '../src/obs/trace.js';
 import { publishStoreOwner, requestHistoryPreparation, requestStorePreparation, withStorePreparationOwner } from '../src/product/store-preparation.js';
 
+test('the owner closes the connection after answering a preparation request', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'madarch-owner-connection-'));
+  try {
+    await withStorePreparationOwner(async () => {
+      const url = process.env.MADARCH_STORE_OWNER_URL!;
+      const reply = await fetch(url, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${process.env.MADARCH_STORE_OWNER_TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ store: join(folder, 'graph') }),
+      });
+      expect(reply.status).toBe(204);
+      expect(reply.headers.get('connection')).toBe('close');
+    });
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+});
+
 test('owner prepares pinned contracts and new source databases for attach-only roles', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'madarch-owner-ipc-'));
   try {
