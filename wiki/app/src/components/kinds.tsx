@@ -1,14 +1,13 @@
 /**
  * What the graph holds of each kind (decision 0036, section 7): the product's kinds with the number of entities each
- * holds, the fullest first, each row opening the kind's catalogue page. The words and the counts are the graph's, read
+ * holds, the fullest first, each row opening the kind's records. The words and the counts are the graph's, read
  * by the frame's one navigation query — the home page shows the product, not the catalogue.
  */
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Paragraph, Text, TextLink } from './ui/typography.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.js';
-import { CATALOGUE_KIND } from '../../../../src/page-contract/index.js';
-import { entityAddress } from '../address.js';
+import { kindRecordsAddress } from '../address.js';
 import { follow } from './relations.js';
 import { formatValue } from './format.js';
 import { edgesOf } from './connection.js';
@@ -40,7 +39,7 @@ export function KindsSection({ context }: { readonly context: SectionContext }):
       </TableHeader>
       <TableBody>
         {rows.map((row, at) => {
-          const address = typeof row.entryId === 'string' ? entityAddress(CATALOGUE_KIND, row.entryId) : undefined;
+          const address = typeof row.entryId === 'string' ? kindRecordsAddress(row.entryId) : undefined;
           return (
             <TableRow key={`${String(row.many)}-${String(at)}`} data-changed={context.changedKinds?.has(String(row.kind)) ? 'true' : undefined}>
               <TableCell>

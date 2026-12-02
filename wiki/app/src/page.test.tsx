@@ -71,7 +71,7 @@ test('the header trails the kind, linked to its page, then the path and the titl
   try {
     const kind = page.container.querySelector('[data-testid="trail"] a');
     expect(kind?.textContent).toBe('As');
-    expect(kind?.getAttribute('href')).toBe(`/e/catalogue/${ID}`);
+    expect(kind?.getAttribute('href')).toBe(`/e/catalogue/${ID}?view=records`);
     const trail = page.container.querySelector('[data-testid="trail"]')?.textContent ?? '';
     expect(trail).toContain('madarch');
     expect(trail.endsWith('src')).toBe(true);

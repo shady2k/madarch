@@ -2,8 +2,7 @@
  * The product's frame (decision 0029, kept by decision 0036, sections 6 and 7): the product's card, the sections every
  * reader opens, the purposes the product gives its kinds and the groups of the kinds the graph holds in the sidebar; the
  * breadcrumb, the search and the reader's own controls in the top bar. Everything it draws comes from the one navigation
- * answer and the app's own words: the sidebar knows no kind of its own, and a row opens the catalogue entry of its kind,
- * whose page the product's templates draw.
+ * answer and the app's own words: a kind row opens the records of that kind using the product's template.
  */
 import { useEffect, useRef, useState, type AnchorHTMLAttributes, type MouseEvent, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -32,8 +31,8 @@ import { askSearch, GroupsOf, rowsOf, type SearchGroup } from './components/sear
 import { Sheet, SheetTrigger } from './components/ui/sheet.js';
 import { FillControl, type LiveRun } from './components/run-indicator.js';
 import { PageHeader, PageTitle, Paragraph, TextLink } from './components/ui/typography.js';
-import { CATALOGUE_KIND, EVERY_ROLE } from '../../../src/page-contract/index.js';
-import { entityAddress, PAGE_ADDRESSES, RUNS_PAGE, type FramePage, type OpenPage } from './address.js';
+import { EVERY_ROLE } from '../../../src/page-contract/index.js';
+import { kindRecordsAddress, PAGE_ADDRESSES, RUNS_PAGE, type FramePage, type OpenPage } from './address.js';
 import type { Navigation, NavigationGroup as NavGroup, NavigationKind, NavigationPurpose, ProductChoice } from './client.js';
 
 const TOOLBAR_PLACEMENT = {
@@ -151,9 +150,9 @@ export function FrameNavigation({ navigation, base, path, open, tasks, role, pro
     event.preventDefault();
     open(address, { newTab: event.ctrlKey || event.metaKey });
   };
-  const here = (address: string): boolean => path === address;
+  const here = (address: string): boolean => path === address.split('?')[0];
   const link = (address: string) => ({ href: base + address, onClick: follow(address), onAuxClick: (event: MouseEvent<HTMLAnchorElement>) => { if (event.button === 1) { event.preventDefault(); open(address, { newTab: true }); } } });
-  const kindAddress = (kind: NavigationKind): string => kind.entryId === null ? PAGE_ADDRESSES.catalogue : entityAddress(CATALOGUE_KIND, kind.entryId);
+  const kindAddress = (kind: NavigationKind): string => kind.entryId === null ? PAGE_ADDRESSES.catalogue : kindRecordsAddress(kind.entryId);
   const left = (kind: NavigationKind): number => pending?.[kind.kind] ?? 0;
   const kindLink = (kind: NavigationKind, depth: 0 | 1 | 2): ReactElement => {
     const address = kindAddress(kind);

@@ -394,6 +394,9 @@
       "title": "Dependency graph",
       "intro": "The entities that take part in a dependency, one column per depth in the dependency order their declarations give: an entity stands after the entities it needs. The state is what the last fill left: filled, partial, or never filled. The entities that take part in no dependency are grouped by section below.",
       "count": "{{kinds}} entities in {{layers}} columns.",
+      "previous": "Previous diagram",
+      "next": "Next diagram",
+      "page": "{{page}} of {{pages}}",
       "independent": "Entities with no dependencies",
       "independentNote": "Taking part in no dependency: {{count}}.",
       "stateCounts": {
@@ -413,6 +416,7 @@
       "failedAt": "The last fill failed: {{message}} ({{file}}:{{line}})",
       "none": "No kind declares a dependency yet."
     },
+    "aboutKind": "About the kind",
     "files": {
       "area": "Area",
       "lines": "Lines",
