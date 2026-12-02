@@ -18,7 +18,7 @@ import { withAssertionContract } from './system-contract.js';
 import { withManifestContract } from './manifest-contract.js';
 import { publishGraphDrafts, acquireGraphWriteLock, bindWriteCapability, type WriteCapability } from './write.js';
 import { newUid } from './uid.js';
-import { assertionSelectionSql, selectedVertexValuesSql } from './assertion-read.js';
+import { activeFillSubjectsSql, assertionSelectionSql, selectedVertexValuesSql } from './assertion-read.js';
 import { assertionValueTableName } from './contract.js';
 import { readProducerOutcomesIn } from './producer-outcomes.js';
 import { producerClean } from '../fill/producer-outcomes.js';
@@ -1043,7 +1043,18 @@ async function configurationIn(tx:SqlExecutor,runId:string):Promise<RunConfigura
   'target_vertex','target_plugins_only','targets_present',
  ],{...fillStateSelection,identities:[identity]});
  const v=run?.values;if(!v||v.configuration_digest===undefined)return null;
- const targets=await related(tx,'system.run-target','system.run-target-run',uid);
+ const params: unknown[] = [identity.id];
+ const param = (value: unknown) => `$${params.push(value)}`;
+ const active = activeFillSubjectsSql('edge', 'system.run-target-run', 'SELECT id FROM links', 1);
+ const selected = selectedVertexValuesSql('system.run-target', ['$exists','role','name','position'],
+   'SELECT DISTINCT from_node AS id FROM links JOIN active USING(id) ORDER BY id', param, fillStateSelection);
+ const {rows:targets}=await withSpan('graph.orchestration.configurationTargets',{},()=>tx.query<{values: Record<string, unknown>}>(`
+   WITH links AS MATERIALIZED (
+     SELECT id,from_node FROM edge WHERE to_node=$1::bigint
+       AND entity_id=(SELECT id FROM entity WHERE name='system.run-target-run')
+   ), active AS MATERIALIZED (${active})
+   SELECT properties AS values FROM (${selected}) target
+   WHERE properties->'$exists'='true'::jsonb ORDER BY id`,params));
  const names=(role:string)=>targets.filter(row=>row.values.role===role).sort((a,b)=>Number(a.values.position)-Number(b.values.position)).map(row=>String(row.values.name));
  // The press the run was asked with (review ALX-2214): one row holds it as JSON, so a resume continues the same agent,
  // model, language and cap instead of today's settings. A row that does not read is no press, never a refused run.
@@ -1125,8 +1136,8 @@ export async function readRunListFacts(database: FillStateSnapshotDatabase, runI
     if (unitIds.length === 0) return { units: [], publications: { units: 0, facts: 0 } };
     const params: unknown[] = [unitIds];
     const param = (value: unknown) => { params.push(value); return `$${params.length}`; };
-    const units = selectedVertexValuesSql('system.unit', ['$exists', 'state', 'planned_at', 'plan_stage_unit_name', 'produced'], 'SELECT DISTINCT unnest($1::bigint[]) AS id', param, fillStateSelection);
-    const operations = selectedVertexValuesSql('system.operation', ['$exists', 'key'], 'SELECT DISTINCT operation_id AS id FROM links', param, fillStateSelection);
+    const units = selectedVertexValuesSql('system.unit', ['$exists', 'state', 'planned_at', 'plan_stage_unit_name', 'produced'], 'SELECT DISTINCT unnest($1::bigint[]) AS id ORDER BY id', param, fillStateSelection);
+    const operations = selectedVertexValuesSql('system.operation', ['$exists', 'key'], 'SELECT DISTINCT operation_id AS id FROM links ORDER BY id', param, fillStateSelection);
     const { rows } = await withSpan('graph.orchestration.runListFacts', { 'db.system': 'postgres' }, () =>
       tx.query<{ state: string | null; group_id: string | null; uid: string; count: string; published: string; facts: string }>(`
       WITH units AS MATERIALIZED (
@@ -1134,15 +1145,27 @@ export async function readRunListFacts(database: FillStateSnapshotDatabase, runI
           CASE WHEN properties ? 'planned_at' THEN coalesce(properties->>'plan_stage_unit_name', 'undefined') END AS group_id,
           coalesce((properties->>'produced')::numeric, 0) AS produced
         FROM (${units}) selected WHERE properties->'$exists'='true'::jsonb
+      ), complete_candidates AS MATERIALIZED (
+        -- A completion must have stated this key at least once. The current-value
+        -- selection below still decides whether that statement stands.
+        SELECT DISTINCT subject.to_node AS operation_id
+        FROM "${assertionValueTableName('system.operation', 'vertex', 'key')}" key
+        JOIN assertion_vertex_subject attachment USING (assertion_id)
+        JOIN edge subject ON subject.id=attachment.subject_edge_id
+        WHERE key.value='complete'
       ), links AS MATERIALIZED (
         SELECT units.id AS unit_id, operation.from_node AS operation_id
         FROM units CROSS JOIN LATERAL (
           SELECT from_node FROM edge WHERE to_node=units.id
             AND entity_id=(SELECT id FROM entity WHERE name='system.operation-unit') OFFSET 0
-        ) operation WHERE units.state='published'
-      ), published AS (
-        SELECT DISTINCT links.unit_id FROM links JOIN (${operations}) operation ON operation.id=links.operation_id
+        ) operation
+        JOIN complete_candidates candidate ON candidate.operation_id=operation.from_node
+        WHERE units.state='published'
+      ), completions AS MATERIALIZED (
+        SELECT id FROM (${operations}) operation
         WHERE operation.properties->'$exists'='true'::jsonb AND operation.properties->>'key'='complete'
+      ), published AS (
+        SELECT DISTINCT links.unit_id FROM links JOIN completions ON completions.id=links.operation_id
       )
       SELECT units.state, units.group_id, min(node.uid::text) AS uid, count(*)::text AS count,
         count(published.unit_id)::text AS published,

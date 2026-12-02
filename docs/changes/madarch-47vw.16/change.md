@@ -17,6 +17,10 @@ New page sections, diagram controls and graph write behavior.
 
 GraphQL aggregates over the same kind, filter and language share the filtered rows in one read snapshot. Plain service queries leave the graph workers available for pages and diagrams. Diagram reads reuse the resolved root and retrieve the labels and relations needed to draw the picture.
 
+A records page resolves the catalogue declaration and fields of its own kind. Connections, facets and counts share small membership sets inside the same read snapshot. Typed existence values and indexed retractions supply the candidates for active membership. The same temporal and source selection applies.
+
+The run history bounds configuration, unit and completion reads to recorded candidates. A historical completion key is only a candidate. Current assertion selection still checks that the completion stands before the unit contributes to the count.
+
 ## Preserved contracts
 
 - product-wiki/app: Home shows the same counts, charts and rankings, and the diagram keeps its node links.

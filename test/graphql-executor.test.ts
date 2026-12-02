@@ -445,6 +445,23 @@ describe('the GraphQL executor', () => {
     expect(repository['description']).toBe('Hello');
   });
 
+  test('relation counts agree with the same connection when it returns a page', async () => {
+    const answer = await graphql(`{
+      allDemoFileAggregate { count }
+      allDemoRepository(where: { name: { _eq: "r1" } }) {
+        edges { node {
+          countOnly: demoFileRepositoryOf(first: 1) { n: totalCount }
+          connection: demoFileRepositoryOf(first: 1) { totalCount edges { cursor } }
+        } }
+      }
+    }`);
+    const node = (answer.allDemoRepository as { edges: { node: unknown }[] }).edges[0]?.node;
+    expect(node).toMatchObject({
+      countOnly: { n: 3 },
+      connection: { totalCount: 3, edges: [{ cursor: expect.any(String) }] },
+    });
+  });
+
   test('a key reference answers its inverse, and an agreed non-key reference answers it once (#2, #5)', async () => {
     const keyed = await graphql(`{ allDemoRepository(where: { name: { _eq: "r1" } }) { edges { node { demoFileRepositoryOf(first: 10) { totalCount edges { node { node { ... on KindDemoFile { path } } } } } } } } }`);
     const repository = (keyed['allDemoRepository'] as Record<string, any>).edges[0].node;

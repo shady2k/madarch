@@ -14,7 +14,7 @@ import { productEntityOf } from '../product/manifest.js';
  * catalogue entity, taken or not; its fields, the plugins that fill it, whether the product takes it and its
  * derivation relations come from those vertices, the manifest's field vertices and real dependency edges.
  */
-import type { GraphQLFieldResolver } from 'graphql';
+import { Kind, type GraphQLFieldResolver } from 'graphql';
 import { z } from 'zod';
 import { fits, GraphRefusal } from './validation.js';
 import type { OuterTransaction } from '../adapters/database-owner.js';
@@ -320,7 +320,7 @@ export class ReadContext {
   private fieldFlush: Promise<void> | undefined;
 
   private readonly edgeCache = new Map<string, Map<string, EdgeBatch>>();
-  private edgeQueue: Map<string, { edge: PublishedEdge; side: 'from' | 'to'; ids: Set<string>; args: ConnectionArgs; lang?: string }> | undefined;
+  private edgeQueue: Map<string, { edge: PublishedEdge; side: 'from' | 'to'; ids: Set<string>; args: ConnectionArgs; countsOnly: boolean; lang?: string }> | undefined;
   private edgeFlush: Promise<void> | undefined;
   private readonly edgeAssertions = new Map<string, StoredAssertion[]>();
 
@@ -435,7 +435,8 @@ export class ReadContext {
       const entity = entityOf(source);
       const edge = edgeOf(source);
       if (aggregate !== undefined) value = await this.aggregateField(aggregate, info.fieldName, args as Record<string, unknown>);
-      else if (entity !== undefined) value = await this.entityField(entity, info.fieldName, args as ConnectionArgs);
+      else if (entity !== undefined) value = await this.entityField(entity, info.fieldName, args as ConnectionArgs, info.fieldNodes?.every(node =>
+        node.selectionSet?.selections.every(field => field.kind === Kind.FIELD && field.name.value === 'totalCount')));
       else if (edge !== undefined) value = await this.edgeField(edge, info.fieldName);
       else if (source !== null && typeof source === 'object') value = (source as Record<string, unknown>)[info.fieldName] ?? null;
       else value = null;
@@ -454,7 +455,7 @@ export class ReadContext {
 
   // ---- fields ------------------------------------------------------------------------------------------------
 
-  private async entityField(entity: EntityValue, name: string, args: ConnectionArgs): Promise<unknown> {
+  private async entityField(entity: EntityValue, name: string, args: ConnectionArgs, countsOnly = false): Promise<unknown> {
     if (entity.catalogue !== undefined) return this.catalogueField(entity.catalogue, name, args, entity.lang);
     if (name === 'id') return entity.uid;
     if (name === 'kind') return entity.kind;
@@ -478,7 +479,7 @@ export class ReadContext {
       if (held !== undefined) return await this.fieldAssertions(entity, held);
     }
     const relation = this.relationByType.get(entity.typeName)?.get(name);
-    if (relation !== undefined) return this.relation(entity, relation.edge, relation.side, args);
+    if (relation !== undefined) return this.relation(entity, relation.edge, relation.side, args, countsOnly);
     return null;
   }
 
@@ -625,6 +626,34 @@ export class ReadContext {
     const names = this.readContract[sort].map(kind => kind.name).filter(name => kinds === undefined || kinds.has(name));
     return activeSubjectsSql(sort, names, { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, resolvedAssertionIds: this.resolutionAssertionIds, projectMergedSubjects: this.hasMerges, structuralSubjects }, sort === 'edge' ? this.structuralRelations : []);
   }
+  private readonly memberIds = new Map<string, Promise<readonly string[] | undefined>>();
+
+  /** Share small membership sets among a connection, its facets and counts in this read snapshot. */
+  private async memberSet(kind: string, sql: Sql): Promise<string> {
+    const active = this.activeSet('vertex', new Set([kind]));
+    if (this.hasMerges) return active;
+    const limit = 8192;
+    let pending = this.memberIds.get(kind);
+    if (pending === undefined) {
+      pending = withSpan('graph.membership', {}, async () => {
+        const { rows } = await this.tx.query<{ fits: boolean; id: string | null }>(`
+          WITH size AS MATERIALIZED (
+            SELECT NOT EXISTS (
+              SELECT 1 FROM node WHERE entity_id=(SELECT id FROM entity WHERE name=$1)
+              OFFSET ${limit} LIMIT 1
+            ) AS fits
+          )
+          SELECT size.fits, member.id FROM size LEFT JOIN LATERAL (
+            SELECT subject_id::text AS id FROM (${active}) active WHERE size.fits OFFSET 0
+          ) member ON TRUE`, [kind]);
+        return rows[0]?.fits ? rows.flatMap(row => row.id === null ? [] : [row.id]) : undefined;
+      });
+      this.memberIds.set(kind, pending);
+    }
+    const ids = await pending;
+    return ids === undefined ? active : `SELECT unnest(${sql.param(ids, '::bigint[]')}) AS subject_id`;
+  }
+
   /** A merged read answers only the entities that are their own canonical target, exactly as `active` states it. */
   private canonicalAlias(alias: string): string {
     return this.hasMerges ? ` AND ${this.canonicalNode(alias+'.id')}=${alias}.id` : '';
@@ -1086,10 +1115,10 @@ export class ReadContext {
     FROM occurrences o JOIN (${assertions}) a USING (assertion_id) WHERE a.active`;
   }
 
-  private async relation(parent: EntityValue, edge: PublishedEdge, side: 'from' | 'to', args: ConnectionArgs): Promise<unknown> {
-    const key = `${edge.name}\u0000${side}\u0000${JSON.stringify(args)}\u0000${parent.lang ?? ''}`;
+  private async relation(parent: EntityValue, edge: PublishedEdge, side: 'from' | 'to', args: ConnectionArgs, countsOnly = false): Promise<unknown> {
+    const key = `${edge.name}\u0000${side}\u0000${JSON.stringify(args)}\u0000${parent.lang ?? ''}\u0000${countsOnly}`;
     this.edgeQueue ??= new Map();
-    const held = this.edgeQueue.get(key) ?? { edge, side, ids: new Set<string>(), args, lang: parent.lang };
+    const held = this.edgeQueue.get(key) ?? { edge, side, ids: new Set<string>(), args, countsOnly, lang: parent.lang };
     held.ids.add(parent.nodeId);
     this.edgeQueue.set(key, held);
     this.edgeFlush ??= scheduled(() => this.flushEdges());
@@ -1122,6 +1151,29 @@ export class ReadContext {
       const kindName = sql.param(edge.name, '::text');
       const ends = side === 'from' ? edge.to : edge.from;
       const unrestricted = this.active('vertex', 'n2');
+      const sharedMembers = held.countsOnly && args.where == null && !this.hasMerges && edge.name !== 'mentions' && ends.length === 1
+        ? await this.memberIds.get(ends[0]!)
+        : undefined;
+      if (sharedMembers !== undefined) {
+        // A requested aggregate already selected these endpoints. A records connection reads its own page and opinions.
+        // Historical edges outside the current declaration keep the generic existence test.
+        const matchingKinds = sql.param(ends, '::text[]');
+        const activeOther = sql.param(sharedMembers, '::bigint[]');
+        const result = await withSpan('graph.edge.count', {}, () => this.tx.query<{ parent: string; total: string }>(`
+          WITH active_edge AS MATERIALIZED (${this.activeSet('edge', new Set([edge.name]))}),
+               active_other AS (SELECT unnest(${activeOther}) AS subject_id)
+          SELECT ${parentColumn}::text AS parent, count(*)::text AS total
+          FROM active_edge JOIN edge e ON e.id=active_edge.subject_id
+          JOIN node n2 ON n2.id=${otherColumn}
+          WHERE e.entity_id=(SELECT id FROM entity WHERE name=${kindName})
+            AND ${parentColumn}=ANY(${parents})
+            AND CASE WHEN n2.entity_id IN (SELECT id FROM entity WHERE name=ANY(${matchingKinds}))
+              THEN (SELECT jsonb_object_agg(subject_id::text,true) FROM active_other) ? n2.id::text
+              ELSE ${unrestricted} END
+          GROUP BY ${parentColumn}`, sql.params));
+        this.edgeCache.set(key, new Map(result.rows.map(row => [row.parent, { rows: [], total: Number(row.total), assertions: new Map() }])));
+        continue;
+      }
       // Edges published under an earlier declaration can still reach other kinds. Use the narrower lookup when the
       // endpoint matches the current declaration and keep the same existence check for older endpoints and wildcards.
       const otherActive = ends.includes('any') || ends.length === 0 ? unrestricted
@@ -1351,6 +1403,7 @@ export class ReadContext {
     // A folded group's link only needs the catalogue entry's UID.
     const hasFold = [...sample.values()].some(rows => Number(rows[0]?.['total'] ?? 0) > first);
     const catalogue = hasFold ? new Map((await this.catalogueKinds().catch(() => [])).map(entry => [entry.name, entry.uid])) : undefined;
+    if (found.rows.some(row => row['kind'] === 'manifest.kind')) await this.catalogueData();
     for (const [key, rows] of sample) {
       const [side, relation, kind] = key.split('\u0000') as ['in' | 'out', string, string];
       const total = Number(rows[0]?.['total'] ?? rows.length);
@@ -1591,7 +1644,12 @@ export class ReadContext {
         if (id === '') return null;
         const row = await this.metadataEntityRow(id);
         if (row === null) return null;
-        if (String(row['entity']) === 'manifest.kind') await this.catalogueData();
+        if (row['entity'] === 'manifest.kind') {
+          const value = await this.catalogueEntry({
+            nodeId: String(row['node_id']), uid: String(row['uid']), name: String((row['key'] as { name: string }).name),
+          });
+          return this.catalogueEntityValue(value, lang);
+        }
         return this.entityFromRow(row, lang) ?? null;
       }
       const kind = this.kindByRoot.get(field);
@@ -1674,11 +1732,15 @@ export class ReadContext {
     const after = this.afterClause(afterKeys, args.after, sql, 'node_id::bigint');
     const pageOrder = [...order.keys.map(one => `"order_${one.at}" ${one.direction} NULLS ${one.nulls}`), 'node_id'].join(', ');
     const answer = await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
-      const statementSql = `WITH filtered AS (
-         SELECT n.id AS node_id${selectOrder === '' ? '' : `, ${selectOrder}`}
-         FROM (${this.activeSet('vertex', new Set([kind.name]))}) active
-         JOIN node n ON n.id=active.subject_id
-         WHERE n.entity_id=(SELECT id FROM entity WHERE name=${kindName})${this.canonicalAlias('n')}${where === '' ? '' : ` AND (${where})`}
+      const share = this.memberIds.has(kind.name)
+        || [...this.aggregateQueue.values()].some(({ aggregate }) => aggregate.kind.name === kind.name);
+      const active = share ? await this.memberSet(kind.name, sql) : this.activeSet('vertex', new Set([kind.name]));
+      const filtered = where === '' && selectOrder === '' && !this.hasMerges
+        ? `SELECT subject_id AS node_id FROM (${active}) active`
+        : `SELECT n.id AS node_id${selectOrder === '' ? '' : `, ${selectOrder}`}
+           FROM (${active}) active JOIN node n ON n.id=active.subject_id
+           WHERE n.entity_id=(SELECT id FROM entity WHERE name=${kindName})${this.canonicalAlias('n')}${where === '' ? '' : ` AND (${where})`}`;
+      const statementSql = `WITH filtered AS (${filtered}
        ), page AS (
          SELECT * FROM filtered${after === '' ? '' : ` WHERE ${after}`}
          ORDER BY ${pageOrder} LIMIT ${sql.param(first + 1, '::int')}
@@ -2010,10 +2072,9 @@ export class ReadContext {
    * The kind's vertices under the aggregate's filter, with one field's agreed value: the one source every aggregate
    * field reads, so the filter is written once and the values are the values a page shows.
    */
-  private aggregateSource(aggregate: AggregateValue, wanted: readonly PublishedField[]) {
+  private async aggregateSource(aggregate: AggregateValue, wanted: readonly PublishedField[]) {
     const sql = new Sql();
     const { kind, lang } = aggregate;
-    const kindName = sql.param(kind.name, '::text');
     const fields = new Map<PublishedField, string>();
     const column = (field: PublishedField) => {
       const alias = fields.get(field) ?? `field_${fields.size}`;
@@ -2034,12 +2095,12 @@ export class ReadContext {
         ${columns.map(([field]) => `UNION ALL SELECT subject_id, false, ${slots(field)} FROM (${this.aggregateValues(kind, field, sql, lang)}) opinions`).join('\n')}
       ) fields GROUP BY node_id HAVING bool_or(member)
     )`;
+    const active = await this.memberSet(kind.name, sql);
+    const members = !this.hasMerges ? `SELECT subject_id AS node_id FROM (${active}) active` : `
+      SELECT n.id AS node_id FROM node n JOIN (${active}) active ON active.subject_id=n.id
+      WHERE n.entity_id=(SELECT id FROM entity WHERE name=${sql.param(kind.name, '::text')})${this.canonicalAlias('n')}`;
     return {
-      sql: `WITH members AS MATERIALIZED (
-              SELECT n.id AS node_id FROM node n
-              JOIN (${this.activeSet('vertex', new Set([kind.name]))}) active ON active.subject_id=n.id
-              WHERE n.entity_id=(SELECT id FROM entity WHERE name=${kindName})${this.canonicalAlias('n')}
-            )
+      sql: `WITH members AS MATERIALIZED (${members})
             SELECT n.* FROM ${rows} n
             ${where === '' ? '' : `WHERE ${where}`}`,
       params: sql.params,
@@ -2061,7 +2122,7 @@ export class ReadContext {
       await Promise.all([...queue.values()].map(async ({ aggregate, reads }) => {
         try {
           // Counts and charts over the same filter share membership and each selected field in this snapshot.
-          const source = this.aggregateSource(aggregate, reads.flatMap(read => read.field === undefined ? [] : [read.field]));
+          const source = await this.aggregateSource(aggregate, reads.flatMap(read => read.field === undefined ? [] : [read.field]));
           const projections = reads.map((read, index) => {
             const select = read.select(read.field === undefined ? '' : source.fields.get(read.field)!);
             return `to_jsonb(ARRAY(SELECT to_jsonb(result) FROM (${select}) result)) AS "r${index}"`;
@@ -2098,14 +2159,21 @@ export class ReadContext {
     // Assertions have exactly one typed value. Retractions have none and must still compete in their stream.
     const visibleContexts = sql.param(contexts, '::bigint[]');
     const kindName = sql.param(kind.name, '::text');
-    const selected = assertionSelectionSql(`
-      SELECT 0 AS request_index, a.assertion_id, statement.uid::text AS id, link.to_node AS original_subject_id,
-             ${subject} AS subject_id, a.property, a.context_id, a.language, a.operation,
-             a.valid_from, a.valid_to, a.recorded_at, a.recorded_sequence, source.to_node AS source,
-             ${localized ? `CASE a.language WHEN ${primary} THEN 0 WHEN ${fallback} THEN 1 ELSE 2 END` : '0'} AS language_rank
+    const valid = sql.param(validAt, '::timestamptz');
+    const fences = Object.entries(contextRecordedThrough).flatMap(([context, sequence]) =>
+      sequence === null ? [] : [`(a.context_id<>${sql.param(Number(context), '::bigint')} OR a.recorded_sequence<=${sql.param(sequence, '::bigint')})`]);
+    const resolved = resolutionAssertionIds.length === 0 ? 'FALSE' : `a.assertion_id IN (
+      SELECT id FROM node WHERE uid=ANY(${sql.param(resolutionAssertionIds, '::uuid[]')}))`;
+    // Select the nearest visible stream before checking the valid instant, the same order as other item 25 reads.
+    // The database assigns a unique recorded sequence, which also gives a total order to these picks.
+    return `WITH eligible AS (
+      SELECT a.assertion_id, link.to_node AS original_subject_id, ${subject} AS subject_id, a.language,
+        candidate.value, a.operation, a.valid_from, a.valid_to, a.recorded_sequence, source.to_node AS source,
+        array_position(${visibleContexts},a.context_id) AS layer, ${resolved} AS resolved,
+        ${localized ? `CASE a.language WHEN ${primary} THEN 0 WHEN ${fallback} THEN 1 ELSE 2 END` : '0'} AS language_rank
       FROM (
-        SELECT assertion_id FROM "${table}"
-        UNION ALL SELECT assertion_id FROM assertion
+        SELECT assertion_id,value FROM "${table}"
+        UNION ALL SELECT assertion_id,NULL${castOf(field.type)} FROM assertion
           WHERE property=${property} AND operation='retract'
             AND context_id=ANY(${visibleContexts}) AND recorded_at<=${recorded}
       ) candidate
@@ -2113,16 +2181,23 @@ export class ReadContext {
       JOIN assertion_vertex_subject attachment USING (assertion_id)
       JOIN edge link ON link.id=attachment.subject_edge_id
       JOIN node original ON original.id=link.to_node AND original.entity_id=(SELECT id FROM entity WHERE name=${kindName})
-      JOIN node statement ON statement.id=a.assertion_id
       JOIN edge source ON source.from_node=a.assertion_id
         AND source.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
-      ${localized ? `WHERE a.language IS NULL OR a.language IN (${primary}, ${fallback})` : ''}`,
-    { validAt, recordedAt, contexts, contextRecordedThrough, resolvedAssertionIds: resolutionAssertionIds, projectMergedSubjects: projected, currentValues: true },
-    value => sql.param(value, ''));
-    return `SELECT DISTINCT ON (opinion.subject_id) opinion.subject_id, typed.value
-      FROM (${selected}) opinion LEFT JOIN "${table}" typed USING (assertion_id)
-      WHERE opinion.selected
-      ORDER BY opinion.subject_id, opinion.language_rank, opinion.valid_from DESC, opinion.recorded_sequence DESC, opinion.id COLLATE "C" DESC`;
+      WHERE a.context_id=ANY(${visibleContexts}) AND a.recorded_at<=${recorded}
+      ${fences.map(fence => `AND ${fence}`).join(' ')}
+      ${localized ? `AND (a.language IS NULL OR a.language IN (${primary}, ${fallback}))` : ''}
+    ), layers AS (
+      SELECT *, min(layer) OVER (PARTITION BY original_subject_id,subject_id,source,language) AS nearest FROM eligible
+    ), streams AS (
+      SELECT DISTINCT ON (original_subject_id,subject_id,source,language) * FROM layers
+      WHERE layer=nearest AND valid_from<=${valid} AND (valid_to IS NULL OR valid_to>${valid})
+      ORDER BY original_subject_id,subject_id,source,language,recorded_sequence DESC
+    ), opinions AS (
+      SELECT DISTINCT ON (subject_id,language) * FROM streams WHERE operation='assert'
+      ORDER BY subject_id,language,resolved DESC,valid_from DESC,recorded_sequence DESC
+    )
+    SELECT DISTINCT ON (subject_id) subject_id,value FROM opinions
+    ORDER BY subject_id,language_rank,valid_from DESC,recorded_sequence DESC`;
   }
 
   /** One field of an aggregate, sharing its kind's filtered rows with the other fields at this level. */
@@ -2381,27 +2456,87 @@ export class ReadContext {
     return this.catalogueKindsPending;
   }
 
+  private async catalogueDeclarations(kind: 'manifest.kind' | 'manifest.field', identities: readonly CatalogueIdentity[]) {
+    const assertions = await loadAssertions(this.tx, 'vertex', kind, ['declaration'], identities.map(row => Number(row.nodeId)), { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, projectMergedSubjects: this.hasMerges, resolvedAssertionIds: this.resolutionAssertionIds, currentValues: true }, 'values');
+    const bySubject = new Map<number, StoredAssertion[]>();
+    for (const assertion of assertions) {
+      const held = bySubject.get(assertion.subjectId);
+      if (held === undefined) bySubject.set(assertion.subjectId, [assertion]);
+      else held.push(assertion);
+    }
+    return identities.map(row => {
+      const value = this.selection(bySubject.get(Number(row.nodeId)) ?? []).selected?.value;
+      return { ...row, declaration: value === undefined ? undefined : JSON.parse(String(value)) };
+    });
+  }
+
+  private catalogueFieldsByKind(rows: readonly { declaration?: Record<string, unknown> }[]) {
+    const fieldsByKind = new Map<string, CatalogueFieldValue[]>();
+    for (const row of rows) {
+      const declaration = row['declaration'] as Record<string, unknown> | undefined;
+      if (declaration === undefined || typeof declaration['kind'] !== 'string') continue;
+      const list = fieldsByKind.get(declaration['kind']) ?? [];
+      list.push({
+        name: String(declaration['name'] ?? ''),
+        type: String(declaration['type'] ?? ''),
+        nullable: declaration['nullable'] === true,
+        producers: Array.isArray(declaration['producers']) ? (declaration['producers'] as unknown[]).filter((one): one is string => typeof one === 'string') : [],
+      });
+      fieldsByKind.set(declaration['kind'], list);
+    }
+    return fieldsByKind;
+  }
+
+  private catalogueValue(
+    row: CatalogueIdentity & { declaration?: Record<string, unknown> },
+    fields: readonly CatalogueFieldValue[],
+    derivesFrom: readonly string[] = [],
+    derivedBy: readonly string[] = [],
+  ): CatalogueValue {
+    const declaration = row.declaration ?? {};
+    return {
+      nodeId: row.nodeId, uid: row.uid, name: row.name,
+      entry: (declaration['catalog'] ?? declaration) as Record<string, unknown>,
+      taken: declaration['taken'] === true,
+      plugins: Array.isArray(declaration['plugins']) ? (declaration['plugins'] as unknown[]).filter((one): one is string => typeof one === 'string') : [],
+      fields: [...fields].sort((left, right) => byCodePoint(left.name, right.name)), derivesFrom, derivedBy,
+    };
+  }
+
+  private readonly catalogueEntries = new Map<string, Promise<CatalogueValue>>();
+
+  /** A kind's records page needs its own declaration and fields within this snapshot. */
+  private catalogueEntry(identity: CatalogueIdentity): Promise<CatalogueValue> {
+    const full = this.catalogueRead?.byId.get(identity.nodeId);
+    if (full !== undefined) return Promise.resolve(full);
+    let pending = this.catalogueEntries.get(identity.nodeId);
+    if (pending === undefined) {
+      pending = this.readCatalogueEntry(identity);
+      this.catalogueEntries.set(identity.nodeId, pending);
+    }
+    return pending;
+  }
+
+  private async readCatalogueEntry(identity: CatalogueIdentity): Promise<CatalogueValue> {
+    const [kind] = await this.catalogueDeclarations('manifest.kind', [identity]);
+    // Publication keys each field with a JSON tuple of its owning kind and field name.
+    const prefix = JSON.stringify([identity.name]).slice(0, -1) + ',';
+    const { rows } = await withSpan('db.query', { 'db.system': 'postgres' }, () => this.tx.query<CatalogueIdentity>(
+      `SELECT n.id::text AS "nodeId", n.uid::text AS uid, n.key->>'name' AS name
+       FROM node n WHERE n.entity_id=(SELECT id FROM entity WHERE name='manifest.field')
+         AND starts_with(n.key->>'name',$1)${this.canonicalAlias('n')}
+         AND ${this.active('vertex', 'n', new Set(['manifest.field']))}`, [prefix]));
+    const fields = await this.catalogueDeclarations('manifest.field', rows);
+    return this.catalogueValue(kind!, this.catalogueFieldsByKind(fields).get(identity.name) ?? []);
+  }
+
   private async readCatalogue(): Promise<{ byName: Map<string, CatalogueValue>; byId: Map<string, CatalogueValue> }> {
     return await withSpan('graph.catalogue.read', {}, async () => {
       if (this.catalogueRead !== undefined) return this.catalogueRead;
       const byName = new Map<string, CatalogueValue>();
       const byId = new Map<string, CatalogueValue>();
-      const declarations = async (kind: 'manifest.kind' | 'manifest.field', identities: readonly CatalogueIdentity[]) => {
-        const assertions = await loadAssertions(this.tx, 'vertex', kind, ['declaration'], identities.map(row => Number(row.nodeId)), { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, projectMergedSubjects: this.hasMerges, resolvedAssertionIds: this.resolutionAssertionIds, currentValues: true }, 'values');
-        const bySubject = new Map<number, StoredAssertion[]>();
-        for (const assertion of assertions) {
-          const held = bySubject.get(assertion.subjectId);
-          if (held === undefined) bySubject.set(assertion.subjectId, [assertion]);
-          else held.push(assertion);
-        }
-        return identities.map(row => {
-          const value = this.selection(bySubject.get(Number(row.nodeId)) ?? []).selected?.value;
-          return { ...row, declaration: value === undefined ? undefined : JSON.parse(String(value)) };
-        });
-      };
-      const kindIdentities = await this.catalogueKinds();
-      const kinds = await declarations('manifest.kind', kindIdentities);
-      const fieldRows = await declarations('manifest.field', await this.catalogueIdentities('manifest.field'));
+      const kinds = await this.catalogueDeclarations('manifest.kind', await this.catalogueKinds());
+      const fieldRows = await this.catalogueDeclarations('manifest.field', await this.catalogueIdentities('manifest.field'));
       const dependencies = await this.tx.query<Record<string, unknown>>(
         // A dependency edge is one kind whose two ends are the same kind, so the sets stay inside those kinds.
         `WITH vertex_active AS (${this.activeSet('vertex', new Set(['manifest.kind']))}), edge_active AS (${this.activeSet('edge', new Set([MANIFEST_DEPENDS_ON]))})
@@ -2414,19 +2549,7 @@ export class ReadContext {
          JOIN edge_active ea ON ea.subject_id = e.id
          ORDER BY dependent, prerequisite`,
       );
-      const fieldsByKind = new Map<string, CatalogueFieldValue[]>();
-      for (const row of fieldRows) {
-        const declaration = row['declaration'] as Record<string, unknown> | undefined;
-        if (declaration === undefined || typeof declaration['kind'] !== 'string') continue;
-        const list = fieldsByKind.get(declaration['kind']) ?? [];
-        list.push({
-          name: String(declaration['name'] ?? ''),
-          type: String(declaration['type'] ?? ''),
-          nullable: declaration['nullable'] === true,
-          producers: Array.isArray(declaration['producers']) ? (declaration['producers'] as unknown[]).filter((one): one is string => typeof one === 'string') : [],
-        });
-        fieldsByKind.set(declaration['kind'], list);
-      }
+      const fieldsByKind = this.catalogueFieldsByKind(fieldRows);
       const derives = new Map<string, string[]>();
       const derivedBy = new Map<string, string[]>();
       const addDependency = (dependent: string, prerequisite: string): void => {
@@ -2442,19 +2565,8 @@ export class ReadContext {
       }
       for (const row of kinds) {
         const name = row.name;
-        const declaration = (row['declaration'] ?? {}) as Record<string, unknown>;
-        const entry = (declaration['catalog'] ?? declaration) as Record<string, unknown>;
-        const value: CatalogueValue = {
-          nodeId: row.nodeId,
-          uid: row.uid,
-          name,
-          entry,
-          taken: declaration['taken'] === true,
-          plugins: Array.isArray(declaration['plugins']) ? (declaration['plugins'] as unknown[]).filter((one): one is string => typeof one === 'string') : [],
-          fields: fieldsByKind.get(name) ?? [],
-          derivesFrom: derives.get(name) ?? [],
-          derivedBy: derivedBy.get(name)?.sort(byCodePoint) ?? [],
-        };
+        const value = this.catalogueValue(row, fieldsByKind.get(name) ?? [],
+          derives.get(name) ?? [], derivedBy.get(name)?.sort(byCodePoint) ?? []);
         byName.set(name, value);
         byId.set(value.nodeId, value);
       }
@@ -2492,8 +2604,10 @@ export class ReadContext {
       if (kind === undefined) return { __aggregate: true, count: 0 };
       return this.aggregateOfKind(kind, args['where'] as Readonly<Record<string, unknown>> | undefined, lang);
     }
-    if (name === 'derivesFrom') return this.catalogueLinks(value.derivesFrom, args, lang);
-    if (name === 'derivedBy') return this.catalogueLinks(value.derivedBy, args, lang);
+    if (name === 'derivesFrom' || name === 'derivedBy') {
+      const entry = (await this.catalogueData()).byName.get(value.name);
+      return this.catalogueLinks(entry?.[name] ?? [], args, lang);
+    }
     const relation = this.relationByType.get('CatalogueEntity')?.get(name);
     if (relation !== undefined) return this.relation({ nodeId: value.nodeId, uid: value.uid, kind: 'catalogue', key: {}, typeName: 'CatalogueEntity', catalogue: value, ...(lang === undefined ? {} : { lang }) }, relation.edge, relation.side, args);
     return null;

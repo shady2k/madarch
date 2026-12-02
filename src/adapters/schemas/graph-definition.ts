@@ -107,6 +107,7 @@ export const SCHEMA: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS assertion_edge_lookup ON assertion_edge_subject(edge_id,assertion_id)`,
   `CREATE INDEX IF NOT EXISTS assertion_slot ON assertion(property,context_id,recorded_sequence)`,
+  `CREATE INDEX IF NOT EXISTS assertion_retraction_slot ON assertion(property,context_id) WHERE operation='retract'`,
   `CREATE OR REPLACE FUNCTION graph_immutable() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
     RAISE EXCEPTION '${import.meta.path}:67: immutable graph assertion history cannot be changed';
   END $$`,

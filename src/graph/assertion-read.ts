@@ -155,27 +155,41 @@ export function selectedVertexValuesSql(
   const fields = parameter(properties);
   const selector = typeof read === 'boolean' ? { currentStatement: read } : read;
   const attachments = selector.currentFillState === true
-    ? `CROSS JOIN LATERAL (SELECT e.id FROM edge e
-        WHERE e.to_node=subject.id AND e.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject') OFFSET 0) link
-      CROSS JOIN LATERAL (SELECT s.assertion_id FROM assertion_vertex_subject s WHERE s.subject_edge_id=link.id OFFSET 0) attachment
-      CROSS JOIN LATERAL (SELECT * FROM assertion header WHERE header.assertion_id=attachment.assertion_id OFFSET 0) a`
-    : `JOIN edge link ON link.to_node=subject.id AND link.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
+    ? `CROSS JOIN LATERAL (
+      SELECT header.* FROM edge link
       JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=link.id
-      JOIN assertion a ON a.assertion_id=attachment.assertion_id`;
-  const selected = assertionSelectionSql(`
-    SELECT 0 AS request_index, subject.id AS subject_id, a.assertion_id, statement.uid::text AS id,
+      JOIN assertion header ON header.assertion_id=attachment.assertion_id
+      WHERE link.to_node=subject.id AND link.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
+        AND header.property=ANY(${fields}::text[])
+      OFFSET 0
+    ) a`
+    : `JOIN edge link ON link.to_node=subject.id AND link.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
+    JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=link.id
+    JOIN assertion a ON a.assertion_id=attachment.assertion_id AND a.property=ANY(${fields}::text[])`;
+  const raw = `
+    SELECT 0 AS request_index, subject.id AS subject_id, a.assertion_id,
       a.property, a.context_id, a.language, a.operation, a.valid_from, a.valid_to, a.recorded_at, a.recorded_sequence,
-      (SELECT lineage.to_node::text FROM edge lineage JOIN entity k ON k.id=lineage.entity_id
-       WHERE lineage.from_node=a.assertion_id AND k.name='system.assertion-source') AS source
+      (SELECT lineage.to_node FROM edge lineage WHERE lineage.from_node=a.assertion_id
+       AND lineage.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')) AS source
     FROM (${subjects}) subject
-    ${attachments}
-    JOIN node statement ON statement.id=a.assertion_id
-    WHERE a.property=ANY(${fields}::text[])`, { ...selector, currentValues: true }, parameter);
+    ${attachments}`;
+  // Fill control reads the database's root context at statement time. The sequence is unique across the graph.
+  const selected = selector.currentFillState === true ? `
+    WITH streams AS (
+      SELECT DISTINCT ON (subject_id,property,language,source) * FROM (${raw}) assertions
+      WHERE context_id=1 AND (valid_to IS NULL OR valid_to>${selector.currentStatement ? 'statement_timestamp()' : 'transaction_timestamp()'})
+      ORDER BY subject_id,property,language,source,recorded_sequence DESC
+    )
+    SELECT DISTINCT ON (subject_id,property,language) *, true AS selected FROM streams WHERE operation='assert'
+    ORDER BY subject_id,property,language,recorded_sequence DESC`
+    : assertionSelectionSql(`SELECT assertions.*,statement.uid::text AS id
+      FROM (${raw}) assertions JOIN node statement ON statement.id=assertions.assertion_id`, { ...selector, currentValues: true }, parameter);
   const values = properties.map(property => `
     SELECT to_jsonb(value) AS value FROM "${assertionValueTableName(kind, 'vertex', property)}"
     WHERE assertion_id=selected.assertion_id AND selected.property=${parameter(property)}`).join(' UNION ALL ');
-  return `SELECT selected.subject_id AS id, jsonb_object_agg(selected.property, typed.value ORDER BY selected.recorded_sequence) AS properties
-    FROM (${selected}) selected
+  return `WITH selected AS MATERIALIZED (${selected})
+    SELECT selected.subject_id AS id, jsonb_object_agg(selected.property, typed.value ORDER BY selected.recorded_sequence) AS properties
+    FROM selected
     JOIN LATERAL (${values}) typed ON TRUE
     WHERE selected.selected
     GROUP BY selected.subject_id`;
@@ -478,20 +492,26 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
   // was split into, so an assertion of the layer that names one of them is never hidden by the other's nearest layer.
   const projected = sort === 'vertex' && options.projectMergedSubjects
     ? `graph_assertion_target(${originalSubject},a.assertion_id,${options.contexts[0]},${quote(options.validAt)}::timestamptz,${quote(options.recordedAt)}::timestamptz)` : originalSubject;
-  const valueCte = values.length === 1 ? '' : `values AS MATERIALIZED (${values.join(' UNION ALL ')}), `;
-  const valueJoin = values.length === 1
-    ? `LEFT JOIN LATERAL (${values[0]} WHERE v.assertion_id=a.assertion_id OFFSET 0) v ON TRUE`
-    : 'LEFT JOIN values v ON v.assertion_id=a.assertion_id';
-  const asserted = `WITH ${valueCte}eligible AS (
-    SELECT a.assertion_id,a.language,a.operation,a.valid_from,a.valid_to,a.recorded_sequence,an.uid,v.value,s.to_node AS source,${originalSubject} AS original_subject,${projected} AS subject_node,array_position(${contexts},a.context_id) AS layer
-    FROM assertion a JOIN node an ON an.id=a.assertion_id ${attachment}
-    ${valueJoin}
+  // The typed tables contain every assert, including false values. Retractions carry no value,
+  // but must enter the same streams so they can supersede older assertions.
+  const candidates = `${values.join(' UNION ALL ')}
+    UNION ALL SELECT assertion_id,NULL::boolean FROM assertion
+    WHERE property='$exists' AND operation='retract' AND context_id=ANY(${contexts})
+      AND recorded_at<=${quote(options.recordedAt)}::timestamptz`;
+  const resolved = options.resolvedAssertionIds?.length
+    ? `SELECT id FROM node WHERE uid=ANY(ARRAY[${options.resolvedAssertionIds.map(quote).join(',')}]::uuid[])`
+    : 'SELECT NULL::bigint WHERE false';
+  const asserted = `WITH eligible AS (
+    SELECT a.assertion_id,a.language,a.operation,a.valid_from,a.valid_to,a.recorded_sequence,a.assertion_id IN (${resolved}) AS resolved,v.value,s.to_node AS source,${originalSubject} AS original_subject,${projected} AS subject_node,array_position(${contexts},a.context_id) AS layer
+    FROM (${candidates}) v
+    CROSS JOIN LATERAL (SELECT * FROM assertion WHERE assertion_id=v.assertion_id AND property='$exists'
+      AND context_id=ANY(${contexts}) AND recorded_at<=${quote(options.recordedAt)}::timestamptz AND ${sequenceFence('assertion')} OFFSET 0) a
+    ${attachment}
     JOIN edge s ON s.from_node=a.assertion_id AND s.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
-    WHERE a.property='$exists' AND a.context_id=ANY(${contexts}) AND a.recorded_at<=${quote(options.recordedAt)}::timestamptz AND ${sequenceFence('a')}
   ), layers AS (SELECT eligible.*,min(layer) OVER (PARTITION BY original_subject,source,subject_node) AS nearest FROM eligible),
   streams AS (SELECT DISTINCT ON (original_subject,source,subject_node) * FROM layers WHERE layer=nearest AND valid_from<=${quote(options.validAt)}::timestamptz AND (valid_to IS NULL OR valid_to>${quote(options.validAt)}::timestamptz) ORDER BY original_subject,source,subject_node,recorded_sequence DESC),
   selected AS (SELECT DISTINCT ON (subject_node,language) * FROM streams WHERE operation='assert'
-    ORDER BY subject_node,language,(uid=ANY(ARRAY[${(options.resolvedAssertionIds ?? []).map(quote).join(',')}]::uuid[])) DESC,valid_from DESC,recorded_sequence DESC,uid::text COLLATE "C" DESC)
+    ORDER BY subject_node,language,resolved DESC,valid_from DESC,recorded_sequence DESC)
   SELECT DISTINCT subject_node AS subject_id FROM selected WHERE value=TRUE`;
   return structuralSet === '' ? asserted : `(${asserted}) UNION (${structuralSet})`;
 }

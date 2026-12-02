@@ -12,7 +12,7 @@ import { startupBinding } from './manifest-publication.js';
 import { publishGraphDrafts, acquireGraphWriteLock, bindWriteCapability, boundWriteCapability, unbindWriteCapability, type GraphDrafts, type WriteCapability } from './write.js';
 import { newUid } from './uid.js';
 import { readKindAssertions as readAssertions, type AssertionRecord, type AssertionRecordSelector } from './records.js';
-import { activeFillSubjectsSql } from './assertion-read.js';
+import { activeFillSubjectsSql, selectedVertexValuesSql } from './assertion-read.js';
 import { transactionMemoryIn, type TransactionMemory } from './store-identity.js';
 import { byCodePoint } from '../model/order.js';
 import { here, raise, withLocation, type Refusal } from '../fill/fsm-core.js';
@@ -376,7 +376,16 @@ async function readChainIn(tx: SqlExecutor, product: string): Promise<{node: Ass
 async function selection(tx: SqlExecutor, run: AssertionRecord): Promise<RunSelection | undefined> {
   if (run.values['has_selection'] !== true) return undefined;
   const edges = await edgeRowsIn(tx, 'system.run-selection-run', 'to', [run.id]);
-  const entries = (await readRecordsIn(tx, 'vertex', 'system.run-selection', ['role','position','name','group_name','plugin_name','stage_unit_name'], edges.map(edge => edge.from))).sort((a,b) => number(a.values['position']) - number(b.values['position']));
+  if (edges.length === 0) return { selected: [], order: [], groups: [] };
+  const params: unknown[] = [edges.map(edge => edge.from), 'system.run-selection'];
+  const param = (value: unknown) => `$${params.push(value)}`;
+  const selected = selectedVertexValuesSql('system.run-selection', [
+    '$exists', 'role', 'position', 'name', 'group_name', 'plugin_name', 'stage_unit_name',
+  ], `SELECT id FROM node WHERE id=ANY($1::bigint[])
+    AND entity_id=(SELECT id FROM entity WHERE name=$2) ORDER BY id`, param, fillStateSelection);
+  const { rows: entries } = await withSpan('graph.fill.selection', {}, () => tx.query<{ values: Record<string, unknown> }>(`
+    SELECT properties AS values FROM (${selected}) entry WHERE properties->'$exists'='true'::jsonb
+    ORDER BY (properties->>'position')::numeric NULLS FIRST,id`, params));
   return {
     selected: entries.filter(row => row.values['role'] === 'selected').map(row => text(row.values['name'])),
     order: entries.filter(row => row.values['role'] === 'order').map(row => text(row.values['name'])),
