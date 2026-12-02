@@ -77,6 +77,31 @@ export const ASSERTION_SCHEMA_SELECTORS: readonly ArgumentDef[] = [
   { name: 'context', type: 'Int' }, { name: 'validAt', type: 'DateTime' }, { name: 'recordedAt', type: 'DateTime' },
 ];
 
+const JOURNAL_TYPES: readonly TypeDef[] = [
+  { name: 'PageJournal', fields: [
+    { name: 'runs', type: '[String!]!' }, { name: 'selectedRun', type: 'String' },
+    { name: 'attempts', type: '[JournalAttempt!]!' }, { name: 'questions', type: '[JournalQuestion!]!' },
+  ] },
+  { name: 'JournalAttempt', fields: [
+    { name: 'id', type: 'ID!' }, { name: 'unit', type: 'String!' }, { name: 'number', type: 'Int!' },
+    { name: 'dropped', type: 'Int!' }, { name: 'entries', type: '[JournalEntry!]!' },
+    { name: 'changes', type: '[JournalChange!]!' },
+  ] },
+  { name: 'JournalEntry', fields: [
+    { name: 'position', type: 'Int!' }, { name: 'kind', type: 'String!' }, { name: 'state', type: 'String' },
+    { name: 'tool', type: 'String' }, { name: 'label', type: 'String' }, { name: 'path', type: 'String' },
+  ] },
+  { name: 'JournalChange', fields: [
+    { name: 'id', type: 'ID!' }, { name: 'field', type: 'String!' }, { name: 'language', type: 'String' },
+    { name: 'relation', type: 'String' },
+    { name: 'operation', type: 'AssertionOperation!' }, { name: 'before', type: 'String' }, { name: 'after', type: 'String' },
+  ] },
+  { name: 'JournalQuestion', fields: [
+    { name: 'id', type: 'ID!' }, { name: 'kind', type: 'String!' }, { name: 'text', type: 'String!' }, { name: 'response', type: 'String' },
+    { name: 'resolvedAt', type: 'DateTime' }, { name: 'answerAuthor', type: 'Entity' },
+  ] },
+];
+
 /** The operators one scalar's filter keeps (the narrowed set of the contract's first step: eq, in, contains, lt and gt). */
 const WHERE_OPERATORS: Readonly<Record<FieldType, readonly string[]>> = {
   text: ['_eq', '_neq', '_in', '_nin', '_contains', '_like', '_lt', '_lte', '_gt', '_gte', '_is_null'],
@@ -180,7 +205,7 @@ class Builder {
       'String', 'Int', 'Boolean', 'ID', 'Float', 'BigInt', 'DateTime', 'JSON']) {
       this.registry.claimGeneratedType(name, `the schema's own type "${name}"`);
     }
-    for (const definition of ASSERTION_SCHEMA_TYPES) {
+    for (const definition of [...ASSERTION_SCHEMA_TYPES, ...JOURNAL_TYPES]) {
       this.registry.claimGeneratedType(definition.name, `the schema's own type "${definition.name}"`);
       this.type(definition.name, definition.fields);
     }
@@ -546,6 +571,7 @@ class Builder {
     this.registry.claimField('Query', 'fillStatus', 'the product fill state the home and the frame read');
     this.registry.claimField('Query', 'fillRuns', 'the product fill runs the catalogue and the home read');
     this.registry.claimField('Query', 'fillPlan', 'the fill plan one selection would run');
+    this.registry.claimField('Query', 'pageJournal', 'the structured journal of an entity');
     // One file's text, by the repository and path the graph names (decision 0037): the one read surface a page uses.
     this.registry.claimField('Query', 'source', 'the source text of one file');
     fields.push(
@@ -553,6 +579,7 @@ class Builder {
       { name: 'allCatalogueEntity', type: 'CatalogueEntityConnection!', args: [...connectionArgs(catalogueWhere, catalogueOrder), { name: 'lang', type: 'String' }] },
       { name: 'entityByKey', type: 'Entity', args: [{ name: 'kind', type: 'String!' }, { name: 'key', type: 'JSON!' }, { name: 'lang', type: 'String' }] },
       { name: 'home', type: 'Entity', args: [{ name: 'lang', type: 'String' }] },
+      { name: 'pageJournal', type: 'PageJournal', args: [{ name: 'id', type: 'ID!' }, { name: 'run', type: 'String' }, { name: 'lang', type: 'String' }] },
       { name: 'search', type: 'EntityConnection!', args: [{ name: 'text', type: 'String!' }, { name: 'kinds', type: '[String!]' }, { name: 'first', type: 'Int' }, { name: 'after', type: 'String' }, { name: 'lang', type: 'String' }] },
       { name: 'bootstrap', type: 'Bootstrap!', args: [{ name: 'lang', type: 'String' }] },
       { name: 'navigation', type: 'Navigation!', args: [{ name: 'lang', type: 'String' }] },
@@ -638,7 +665,7 @@ function renderEnum(enumeration: EnumDef): string {
  * generator never answers with a schema the running code no longer derives. Raise it whenever the SDL this module
  * derives from one catalogue changes.
  */
-export const SCHEMA_GENERATOR_VERSION = 1;
+export const SCHEMA_GENERATOR_VERSION = 2;
 
 /** The SDL of one published manifest; a name it cannot derive throws `SchemaRefusal` naming both declarations. */
 export function graphqlSchemaOf(manifest: PublishedManifest): string {

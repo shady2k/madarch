@@ -293,6 +293,43 @@ type Group {
   count: Int!
 }
 
+type JournalAttempt {
+  id: ID!
+  unit: String!
+  number: Int!
+  dropped: Int!
+  entries: [JournalEntry!]!
+  changes: [JournalChange!]!
+}
+
+type JournalChange {
+  id: ID!
+  field: String!
+  language: String
+  relation: String
+  operation: AssertionOperation!
+  before: String
+  after: String
+}
+
+type JournalEntry {
+  position: Int!
+  kind: String!
+  state: String
+  tool: String
+  label: String
+  path: String
+}
+
+type JournalQuestion {
+  id: ID!
+  kind: String!
+  text: String!
+  response: String
+  resolvedAt: DateTime
+  answerAuthor: Entity
+}
+
 type KindAgent implements Entity {
   id: ID!
   kind: String!
@@ -2369,6 +2406,13 @@ type PageInfo {
   hasNextPage: Boolean!
 }
 
+type PageJournal {
+  runs: [String!]!
+  selectedRun: String
+  attempts: [JournalAttempt!]!
+  questions: [JournalQuestion!]!
+}
+
 type PageTemplate {
   name: String!
   body: String!
@@ -2542,6 +2586,7 @@ type Query {
   allCatalogueEntity(where: CatalogueEntityWhere, orderBy: [CatalogueEntityOrder!], first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): CatalogueEntityConnection!
   entityByKey(kind: String!, key: JSON!, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Entity
   home(lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Entity
+  pageJournal(id: ID!, run: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): PageJournal
   search(text: String!, kinds: [String!], first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): EntityConnection!
   bootstrap(lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Bootstrap!
   navigation(lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Navigation!

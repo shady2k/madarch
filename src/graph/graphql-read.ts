@@ -25,7 +25,7 @@ import { listDisputeSlots, loadResolutionAssertion, type DisputeSlot } from './d
 import { contextLayers } from './context.js';
 import { evidenceSupportRoles } from './evidence-support.js';
 import { readEvidenceStates, type EvidenceState } from './evidence-read.js';
-import { identityDisplayFields, PERSON_DISPLAY_LABEL_VERSION, withAssertionContract, vertexKindPresentSql } from './system-contract.js';
+import { identityDisplayFields, PERSON_DISPLAY_LABEL_VERSION, SYSTEM_QUESTION, withAssertionContract, vertexKindPresentSql } from './system-contract.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
 import { withSpan } from '../obs/trace.js';
 import { byCodePoint } from '../model/order.js';
@@ -41,6 +41,7 @@ import { publishedSourceText } from './manifest-publication.js';
 import { checkProductTemplates } from './template-check.js';
 import type { TemplateFile } from '../page-contract/template.js';
 import type { TemplateFinding } from '../page-contract/validate.js';
+import { readPageJournal } from './agent-journal-read.js';
 
 export interface DevelopmentNode {
   readonly id: string;
@@ -1502,6 +1503,9 @@ export class ReadContext {
   private async root(field: string, args: Record<string, unknown>): Promise<unknown> {
     return await withSpan('graph.root.resolve', {}, async () => {
       const lang = typeof args['lang'] === 'string' ? args['lang'] : undefined;
+      if (field === 'pageJournal') {
+        return await this.pageJournal(String(args['id']), args['run'] as string | null | undefined, lang);
+      }
       if (field === 'entityByKey') {
         const kind = typeof args['kind'] === 'string' ? args['kind'] : '';
         const key = args['key'];
@@ -1551,6 +1555,44 @@ export class ReadContext {
   }
 
   /** One page of a kind's vertices, filtered and ordered in SQL over the agreed values; the total is before the cursor. */
+  private async pageJournal(uid: string, run: string | null | undefined, lang: string | undefined): Promise<unknown> {
+    const row = await this.metadataEntityRow(uid);
+    const page = row === null ? undefined : this.entityFromRow(row, lang);
+    const kind = page === undefined ? undefined : this.kindByType.get(page.typeName);
+    if (page === undefined || kind === undefined) return null;
+
+    const declaredFile = fileTextKind(this.manifest);
+    const fileRole = declaredFile?.fileText ?? catalogueFileTextRole();
+    const fileKind = this.published.kinds.find(one => one.name === (declaredFile?.name ?? fileRole.kind));
+    // Git preserves removed files as historical entities. Older catalogues declare the timestamp without a role.
+    const removalField = declaredFile?.fileText?.['removed-at'] ?? 'removed_at';
+    const removedAt = fileKind?.fields.find(field => field.name === removalField && field.type === 'timestamp')?.name;
+    const exclusions = declaredFile?.exclude ?? fileTextExclusions(this.manifest);
+    const binding = this.manifest.semanticBindings?.get(SYSTEM_QUESTION);
+    const questionText = binding?.fields['questionText'];
+    const question = binding === undefined || questionText === undefined ||
+      !this.published.edges.some(edge => edge.name === 'question-about') ? undefined : {
+        kind: binding.kind, text: questionText, answer: binding.fields['answerText'], resolvedAt: binding.fields['resolvedAt'],
+      };
+    const declaredRelations = graphContractOf(this.manifest).edge;
+    const pageRelations = new Set(declaredRelations.filter(edge => edge.capability !== 'system' &&
+      (edge.from.includes(kind.name) || edge.from.includes('any'))).map(edge => edge.name));
+    return await readPageJournal({
+      tx: this.tx,
+      snapshot: { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts,
+        contextRecordedThrough: this.contextRecordedThrough, projectMergedSubjects: this.hasMerges,
+        resolvedAssertionIds: this.resolutionAssertionIds, includeEvidence: false },
+      question,
+      relations: this.published.edges.filter(edge => pageRelations.has(edge.name)),
+      isVisible: async id => await this.metadataEntityRow(id) !== null,
+      activeQuestionEdge: question === undefined ? 'FALSE' : this.active('edge', 'e', new Set(['question-about'])),
+      author: async id => await this.root('entity', { id, lang }),
+      file: fileKind === undefined || !fileKind.fields.some(field => field.name === fileRole.path) ? undefined : {
+        kind: fileKind, blob: fileRole.blob, path: fileRole.path, removedAt, exclusions,
+      },
+    }, Number(page.nodeId), kind, run, [...new Set([lang ?? this.lang, this.fallbackLang, null])]);
+  }
+
   private async listOfKind(kind: PublishedKind, args: ConnectionArgs, lang: string | undefined): Promise<unknown> {
     const sql = new Sql();
     const kindName = sql.param(kind.name, '::text');

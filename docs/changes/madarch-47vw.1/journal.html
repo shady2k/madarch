@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent journal</title>
+<style>
+  body { margin: 2rem auto; padding: 0 1rem; max-width: 48rem; font: 1rem/1.5 system-ui; color: #222; }
+  article { border: 1px solid #bbb; border-radius: .5rem; padding: 1rem; }
+  h1, h2, h3 { line-height: 1.2; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border-bottom: 1px solid #ddd; text-align: left; padding: .5rem; }
+  small { color: #555; }
+</style>
+<a href="#entity">Entity page</a>
+<h1 id="entity">Delivery service</h1>
+<h2>Agent journal</h2>
+<details>
+  <summary>Run <small>run-example-two</small></summary>
+  <ul><li>Latest run with a fact change</li><li>run-example-one</li></ul>
+</details>
+<article>
+  <h3>Describe the service · attempt 1</h3>
+  <h3>Plan</h3>
+  <ol><li>Read graph <small>Completed</small></li><li>Check evidence <small>Completed</small></li></ol>
+  <h3>Tool calls</h3>
+  <details>
+    <summary>read_file (2 calls)</summary>
+    <ul><li><code>src/dispatch.ts</code></li><li>Path unavailable</li></ul>
+  </details>
+  <h3>Fact changes</h3>
+  <table>
+    <thead><tr><th scope="col">Field</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
+    <tbody><tr><td>description <small>en</small></td><td>Queues deliveries.</td><td>Queues and retries deliveries.</td></tr></tbody>
+  </table>
+</article>
+<h2>Questions and answers</h2>
+<article>
+  <strong>Can you clarify the scope of this entity?</strong> <small>Answered</small>
+  <p>The service handles retries for existing deliveries.</p>
+  <small>Answered by the service maintainer</small>
+</article>

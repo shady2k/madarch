@@ -196,6 +196,8 @@ export interface AssertionReadRequest {
   readonly repositoryKinds?: readonly string[];
   readonly unprojectedProperties?: readonly string[];
   readonly subjectIds?: readonly number[];
+  /** Bound the raw identities before projecting assertions onto a merged subject. */
+  readonly originalSubjectIds?: readonly number[];
   /** Candidates found by an indexed vertex field in the same statement. */
   readonly subjectLookups?: readonly { readonly field: string; readonly values: readonly string[] }[];
 }
@@ -229,8 +231,8 @@ export async function loadAssertionsBatch(executor: SqlExecutor, requests: reado
     /** One unit flag per narrowed row, counted by the statement that narrows it (0039 item 25). */
     const unitFlag = (): string => selector?.unitUids === undefined ? 'TRUE'
       : `EXISTS(SELECT 1 FROM edge unit_edge JOIN entity unit_kind ON unit_kind.id=unit_edge.entity_id AND unit_kind.name='system.assertion-unit' JOIN node unit_node ON unit_node.id=unit_edge.to_node WHERE unit_edge.from_node=a.assertion_id AND unit_node.uid=ANY(${unitParameter ??= `${param(selector.unitUids)}::uuid[]`}))`;
-    for (const [requestIndex, { sort, kind, properties, subjectIds, subjectLookups = [], repositoryKinds = [], unprojectedProperties = [] }] of requests.entries()) {
-      if (properties.length === 0 || subjectIds?.length === 0 || subjectLookups.some(lookup => lookup.values.length === 0)) continue;
+    for (const [requestIndex, { sort, kind, properties, subjectIds, originalSubjectIds, subjectLookups = [], repositoryKinds = [], unprojectedProperties = [] }] of requests.entries()) {
+      if (properties.length === 0 || subjectIds?.length === 0 || originalSubjectIds?.length === 0 || subjectLookups.some(lookup => lookup.values.length === 0)) continue;
       for (const property of properties) {
         const table = assertionValueTableName(kind, sort, property);
         valueBranches.push(`SELECT CASE WHEN pg_typeof(value)::text='bigint' THEN to_jsonb(value::text) ELSE to_jsonb(value) END AS value,pg_typeof(value)::text AS value_type FROM "${table}" WHERE assertion_id=batches.assertion_id AND batches.property=${quote(property)} AND batches.request_index=${requestIndex}`);
@@ -269,6 +271,7 @@ export async function loadAssertionsBatch(executor: SqlExecutor, requests: reado
       const kindParameter = param(kind);
       const propertiesParameter = param(properties);
       const subjectsParameter = subjectIds === undefined ? undefined : param(subjectIds);
+      const originalsParameter = originalSubjectIds === undefined ? undefined : param(originalSubjectIds);
       const lookups = subjectLookups.map(({ field, values }) => `SELECT e.to_node AS id
         FROM "${assertionValueTableName(kind, 'vertex', field)}" v
         JOIN assertion_vertex_subject s USING(assertion_id)
@@ -277,7 +280,8 @@ export async function loadAssertionsBatch(executor: SqlExecutor, requests: reado
       const lookup = lookups.length === 0 ? undefined : `(SELECT DISTINCT id FROM (${lookups.join(' INTERSECT ')}) hits)`;
       const branches = projected ? [{ subject: 'subject.id', guard: `NOT ${mergeExists}` }, { subject: mapped, guard: mergeExists }] : [{ subject: mapped, guard: 'TRUE' }];
       for (const { subject, guard } of branches) {
-        const indexedSubjects = sort === 'vertex' && subject === 'subject.id' && (subjectIds !== undefined || lookup !== undefined);
+        const indexedSubjects = sort === 'vertex' && (originalsParameter !== undefined ||
+          (subject === 'subject.id' && (subjectsParameter !== undefined || lookup !== undefined)));
         // Keep a subject lookup from becoming a scan of every assertion of the kind: the row is followed from
         // its subject's assertion attachment, never pulled up into a scan keyed by the kind (madarch-64o5.176).
         const assertionFrom = indexedSubjects
@@ -293,7 +297,9 @@ export async function loadAssertionsBatch(executor: SqlExecutor, requests: reado
         ${unitFlag()} AS unit_ok,
         (SELECT source_node.uid::text FROM edge source_edge JOIN entity source_kind ON source_kind.id=source_edge.entity_id JOIN node source_node ON source_node.id=source_edge.to_node WHERE source_edge.from_node=a.assertion_id AND source_kind.name='system.assertion-source') AS source
         FROM ${assertionFrom} JOIN node assertion_node ON assertion_node.id=a.assertion_id
-        WHERE ${guard} AND subject_kind.name=${kindParameter} AND a.property=ANY(${propertiesParameter}::text[]) ${subjectsParameter === undefined ? '' : `AND (${subject})=ANY(${subjectsParameter}::bigint[])`}
+        WHERE ${guard} AND subject_kind.name=${kindParameter} AND a.property=ANY(${propertiesParameter}::text[])
+          ${subjectsParameter === undefined ? '' : `AND (${subject})=ANY(${subjectsParameter}::bigint[])`}
+          ${originalsParameter === undefined ? '' : `AND subject.id=ANY(${originalsParameter}::bigint[])`}
         ORDER BY array_position(${propertiesParameter}::text[],a.property),a.recorded_sequence) assertion_rows`);
       }
     }

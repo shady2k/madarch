@@ -22,7 +22,7 @@ export const COMPONENT_NAMES = [
   'header', 'details', 'facts', 'fact', 'text', 'file-text', 'relations', 'table', 'bars', 'treemap', 'diagram', 'source', 'source-page', 'tabs', 'search', 'kinds',
   // Command components (section 7): they call the command API and read what they show from the retained command reads.
   'catalogue', 'dependencies', 'prepare', 'runs', 'first-run', 'fill-kind', 'run', 'problem-actions', 'settings-form', 'sources',
-  'product-overview', 'repositories', 'logs', 'authored',
+  'product-overview', 'repositories', 'logs', 'authored', 'agent-journal',
 ] as const;
 export type ComponentName = (typeof COMPONENT_NAMES)[number];
 
@@ -209,6 +209,7 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, { readonly parame
     parameters: { repoVariable: { type: 'string' }, pathVariable: { type: 'string' }, lineVariable: { type: 'string' } },
     required: [],
   },
+  'agent-journal': { parameters: {}, required: [] },
   tabs: {
     parameters: {
       sections: { type: 'array', items: { type: 'string' } },
