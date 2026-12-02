@@ -27,6 +27,9 @@ that reads the prior facts and makes no changes reports `unchanged / produced: 0
 
 The applicability scenario added in `53b25f69b` presses four fills. It now has its own test file,
 `test/plugin-fill-applicability.test.ts`, so CI runs it and the five remaining plugin scenarios in smaller files.
+GitHub job 143075605750 took 32.455 s in its shard and 39.422 s alone for the combined file. On the same arm64 box,
+the combined file took 15.78–17.71 s on `f84b0a29f` and 16.06–17.22 s with the original PR patch applied to that
+base. The separate files measured 13.212 s for the five scenarios and 7.007 s for applicability with confinement.
 
 ## Rationale
 
