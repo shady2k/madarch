@@ -173,6 +173,7 @@ plugins:
   // (madarch-64o5.74): without the bindings every file read fails at the manifest's first line.
   const semanticRoles = ['file', 'repository', ...(questions ? ['question'] : [])];
   manifest.set('semantic-bindings', Object.fromEntries(semanticRoles.map((role) => [role, starter['semantic-bindings'][role]])));
+  if (questions) manifest.deleteIn(['semantic-bindings', 'question', 'edges', 'resolvedBy']);
   const starterEdges = new Map((starter['edges'] as { name: string }[]).map((edge) => [edge.name, edge]));
   const edges = [...(manifest.toJS() as { edges: Record<string, unknown>[] }).edges, ...['code.file-repository', 'code.renamed-from', 'code.history'].map((name) => starterEdges.get(name))];
   if (questions) edges.push({ ...starterEdges.get('question-about'), to: ['probe.summary'] });
