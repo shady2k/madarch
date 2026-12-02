@@ -121,7 +121,9 @@ test('the existing extracted-glossary product opens the recorded baseline locks 
   // Restore the exact changed plugin sources and lock captured from the baseline release.
   seedStarterSet(folder, 'extracted-glossary');
   writeFileSync(join(folder, 'plugins', 'disk', 'main.ts'), baselineDisk());
-  const gitReaderPath = join(folder, 'plugins', 'git', 'reader.ts');
+  const gitFolder = join(folder, 'plugins', 'git');
+  writeFileSync(join(gitFolder, 'main.ts'), readFileSync(join(baselineFixture, 'git-main.ts.txt')));
+  const gitReaderPath = join(gitFolder, 'reader.ts');
   const gitReader = readFileSync(gitReaderPath, 'utf8');
   const cacheStart = gitReader.indexOf('interface ParsedBlob {');
   expect(cacheStart).toBeGreaterThan(0);
