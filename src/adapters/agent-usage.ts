@@ -41,6 +41,7 @@ function recordOf(values: Record<string, unknown>, uid: string): AgentUsageRecor
     modelRequested: values.model_requested as AgentUsageRecord['model'],
     modelConfirmed: values.model_confirmed as AgentUsageRecord['model'],
     modelReported: values.model_reported as AgentUsageRecord['model'],
+    ...(values.acp_session == null ? {} : { acpSession: values.acp_session as NonNullable<AgentUsageRecord['acpSession']> }),
     generation: values.generation as number | null, attempt: values.attempt as number | null, turn: values.turn as number | null,
     inputTokens: numberOf(values.input_tokens, uid, 'input_tokens'),
     outputTokens: numberOf(values.output_tokens, uid, 'output_tokens'),
@@ -88,7 +89,7 @@ async function readUsageIn(
   const records: AgentUsageRecord[] = [];
   for (const [uid, held] of current) {
     if (held.$exists !== true) continue;
-    const missing = properties.filter(property => !Object.hasOwn(held, property));
+    const missing = properties.filter(property => property !== 'acp_session' && !Object.hasOwn(held, property));
     if (missing.length > 0) throw new Error(`${import.meta.path}:85: agent-usage ${uid} in ${location} has no ${missing.join(', ')}`);
     if (asked.has(held[field] as string) && (unit === undefined || held.unit_name === unit)
       && (recent === undefined || recent.has(held.run_name as string))) records.push(recordOf(held, uid));

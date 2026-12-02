@@ -104,6 +104,8 @@ export interface KnowledgeFillOptions {
   readonly targets?: { readonly kinds: readonly string[]; readonly vertex?: string; readonly requested?: readonly string[]; readonly pluginsOnly?: boolean };
   /** The ACP adapter chosen for this pressed fill; no adapter is started while reading pages. */
   readonly pluginAgent?: PluginAgentOptions | null;
+  /** A queued worker keeps the run's claim after a server restart once it starts an agent turn. */
+  readonly onAgentTurn?: () => void;
   /** Maximum reported tokens shared by every plugin agent in this run. */
   readonly tokenCap?: number;
   /** The optional soft pause of this run, when the run's own record names none (owner's decision, 2026-11-30). */
@@ -329,7 +331,7 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
           workers: options.workers ?? 16,
           ...(options.language === undefined ? {} : { language: options.language }),
           ...(options.targets === undefined ? {} : { targets: options.targets }),
-          ...(pluginAgent === undefined ? {} : { pluginAgent }),
+          ...(pluginAgent === undefined ? {} : { pluginAgent: options.onAgentTurn === undefined ? pluginAgent : { ...pluginAgent, onTurnStarted: options.onAgentTurn } }),
           ...(options.tokenCap === undefined ? {} : { tokenCap: options.tokenCap }),
           ...(pauseSetting.afterTokens === null ? {} : { pauseAfterTokens: pauseSetting.afterTokens }),
           ...(options.resume === undefined ? {} : { resume: options.resume }),

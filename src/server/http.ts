@@ -669,6 +669,9 @@ export interface FillRoleChild {
   readonly exitCode: number | null;
   readonly signalCode: string | null;
   kill(signal?: NodeJS.Signals | number): void;
+  requestStop?(): void;
+  retainsAgentClaim?(): boolean;
+  detach?(): void;
 }
 
 /**
@@ -773,8 +776,7 @@ export function superviseFillRole(options: FillRoleSupervision): { stop: () => P
   }
   return {
     stop: async () => {
-      // A server that stops ends its role and leaves none behind: a replacement it waits for is cancelled, and an exit
-      // racing this stop starts nothing (madarch-47vw.7).
+      // An exit racing this stop starts no replacement. The worker may keep a live agent claim until settlement.
       stopping = true;
       if (pending !== undefined) { timing.cancel(pending); pending = undefined; }
       const role = running;
@@ -784,17 +786,25 @@ export function superviseFillRole(options: FillRoleSupervision): { stop: () => P
       // server's own stop may not wait on its child's work — measured: `madarch init`'s daemon stop took its whole two
       // seconds that way, and the stores a hard stop leaves are the server's own owners' to stop, as the tests' sweep
       // does for a run.
-      try { role.child.kill(); } catch { /* already gone */ }
+      try {
+        if (role.child.requestStop === undefined) role.child.kill();
+        else role.child.requestStop();
+      } catch { /* already gone */ }
       const stopped = await Promise.race([role.child.exited.then(() => true, () => true), Bun.sleep(FILL_STOP_MS).then(() => false)]);
-      if (!stopped) { try { role.child.kill('SIGKILL'); } catch { /* already gone */ } }
+      if (stopped) return;
+      if (role.child.retainsAgentClaim?.() === true) {
+        role.child.detach?.();
+        return;
+      }
+      try { role.child.kill('SIGKILL'); } catch { /* already gone */ }
     },
   };
 }
 
 /**
  * Starts the fill role as a child of this process (madarch-8bdc.9): `madarch --role fill --home <home>`, at nice 10, with
- * its output on this process's error stream, under `superviseFillRole` (madarch-47vw.7). It ends when the api process
- * ends, and `stop()` ends it first.
+ * its output on this process's error stream. The worker handles a stop over IPC and keeps a live agent claim as it
+ * drains. The persisted claim is how the replacement API follows the run.
  */
 function startFillRole(options: { readonly home: string; readonly root: string; readonly log: (line: string) => void }): { stop: () => Promise<void> } | undefined {
   return superviseFillRole({
@@ -802,9 +812,27 @@ function startFillRole(options: { readonly home: string; readonly root: string; 
     start: () => {
       const { command, args } = selfCommand(['--role', 'fill', '--home', options.home]);
       // Its output would mix with the server's own on the same stream: the fill role's log lines are diagnostics of a child.
-      const child = withSpanSync('process.run', { 'process.command': command, 'process.args': args }, () => Bun.spawn([command, ...args], { stdin: 'ignore', stdout: 'ignore', stderr: 'inherit', env: startupChildEnv({ ...process.env, MADARCH_KNOWLEDGE_ROOT: options.root, MADARCH_FILL_PARENT: String(process.pid) }) }));
+      let agentClaim = false;
+      const child = withSpanSync('process.run', { 'process.command': command, 'process.args': args }, () => Bun.spawn([command, ...args], {
+        stdin: 'ignore', stdout: 'ignore', stderr: 'inherit',
+        ipc(message: unknown) {
+          if (typeof message === 'object' && message !== null && 'agentClaim' in message) agentClaim = message.agentClaim === true;
+        },
+        env: startupChildEnv({ ...process.env, MADARCH_KNOWLEDGE_ROOT: options.root, MADARCH_FILL_PARENT: String(process.pid) }),
+      }));
       try { setPriority(child.pid, 10); } catch { /* the platform refuses: the child runs at the priority it has */ }
-      return child;
+      return {
+        pid: child.pid, exited: child.exited,
+        get exitCode() { return child.exitCode; },
+        get signalCode() { return child.signalCode; },
+        kill: (signal) => child.kill(signal),
+        requestStop: () => child.send('shutdown-api'),
+        retainsAgentClaim: () => agentClaim,
+        detach: () => {
+          child.unref();
+          try { child.disconnect(); } catch { /* already disconnected */ }
+        },
+      };
     },
   });
 }

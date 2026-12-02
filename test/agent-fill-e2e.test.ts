@@ -3,9 +3,9 @@ import { readFolderManifestText, writeFolderManifest } from './catalog-folder-fi
 /** End to end with a scripted ACP peer: one fill plans the agent for a kind's fields, runs it, and the graph carries it. */
 import { afterAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { parseDocument, stringify } from 'yaml';
 import { prepareStore } from '../src/adapters/prepare-store.js';
 import { connectAcpAgent } from '../src/fill/acp.js';
@@ -23,6 +23,8 @@ import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/p
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { executeGraphql } from '../src/graph/graphql-execute.js';
 import { makeProduct } from './knowledge-fixture.js';
+import { startServer } from '../src/server/http.js';
+import { activateTestProduct, retainTestStorePreparationOwner } from './prepared-server.js';
 
 const roots: string[] = [];
 afterAll(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }); });
@@ -36,10 +38,13 @@ const DECISIONS = [
 
 /** A scripted ACP peer: it reads both decisions through the graph and answers them with evidence. */
 const FAKE = `import { createInterface } from 'node:readline';
+import { appendFileSync, existsSync } from 'node:fs';
+const gate = process.argv[2];
 import { createHash } from 'node:crypto';
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
 let sequence = 0;
 let servers = [];
+let cancelled = false;
 const tool = async (name, args) => {
   const server = servers.find((one) => typeof one.url === 'string');
   if (server === undefined) throw new Error('the session was given no MCP server: ' + JSON.stringify(servers));
@@ -57,8 +62,20 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     servers = m.params.mcpServers ?? [];
     send({ id: m.id, result: { sessionId: 'decision-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
   }
+  if (m.method === 'session/cancel' && gate !== undefined) {
+    appendFileSync(gate + '.cancelled', JSON.stringify({ pid: process.pid, sessionId: m.params.sessionId }) + '\\n');
+    cancelled = true;
+  }
   if (m.method === 'session/prompt') {
     const sessionId = m.params.sessionId;
+    if (gate !== undefined) {
+      appendFileSync(gate + '.started', JSON.stringify({ pid: process.pid, sessionId }) + '\\n');
+      while (!cancelled && !existsSync(gate)) await Bun.sleep(25);
+      if (cancelled) {
+        send({ id: m.id, result: { stopReason: 'cancelled' } });
+        return;
+      }
+    }
     const read = [];
     for (const file of files) read.push(await tool('graph_query', { query: '{ source(repository: "app", path: ' + JSON.stringify(file.path) + ') { text } }' }));
     const readable = read.every((answer) => typeof answer.data?.source?.text === 'string');
@@ -302,3 +319,121 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
     } finally { await owner.close(); }
   }, 300_000);
 });
+
+async function replaceApiDuringAgentTurn(action: 'complete' | 'stop'): Promise<void> {
+  const f = fixture();
+  const gate = join(f.root, 'finish-prompt');
+  const binary = join(f.root, 'opencode');
+  const shellQuote = (s: string) => `'${s.replaceAll("'", "'\"'\"'")}'`;
+  writeFileSync(binary, `#!/bin/sh\nexec ${[process.execPath, f.fake, gate].map(shellQuote).join(' ')}\n`, { mode: 0o755 });
+
+  const previousPath = process.env.PATH;
+  process.env.PATH = [f.root, previousPath ?? ''].join(delimiter);
+  const keepPreparation = await retainTestStorePreparationOwner();
+  const appFolder = join(f.root, 'wiki-app');
+  mkdirSync(appFolder);
+  writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Fixture wiki</title>');
+  const options = { productFolder: f.product, knowledgeRoot: knowledgeRootOf(f.home), appFolder, port: 0 };
+  const ready = join(f.root, 'original-address');
+  const api = join(f.root, 'serve-fixture.ts');
+  writeFileSync(api, `
+import { writeFileSync } from 'node:fs';
+import { startServer } from ${JSON.stringify(new URL('../src/server/http.ts', import.meta.url).href)};
+const server = await startServer(${JSON.stringify(options)});
+process.once('SIGTERM', () => { void server.stop().catch((error) => { console.error(error); process.exitCode = 1; }); });
+writeFileSync(${JSON.stringify(ready)}, server.url);
+`);
+  let original: Bun.Subprocess | undefined;
+  let replacement: Awaited<ReturnType<typeof startServer>> | undefined;
+  const waitFor = async <T>(what: string, read: () => T | undefined | Promise<T | undefined>): Promise<T> => {
+    const deadline = performance.now() + 20_000;
+    do {
+      const value = await read();
+      if (value !== undefined) return value;
+      await Bun.sleep(50);
+    } while (performance.now() < deadline);
+    throw new Error(`${import.meta.path}: the agent restart fixture did not reach ${what}`);
+  };
+  try {
+    await activateTestProduct(f.product, f.home, options.knowledgeRoot);
+    original = Bun.spawn([process.execPath, api], { env: process.env, stdin: 'ignore', stdout: 'ignore', stderr: 'inherit' });
+    const originalUrl = await waitFor('the original API address', () => {
+      if (original!.exitCode !== null) throw new Error(`${api}: the original API exited with ${original!.exitCode} before listening`);
+      if (!existsSync(ready)) return undefined;
+      return readFileSync(ready, 'utf8') || undefined;
+    });
+    const pressed = await fetch(`${originalUrl}/api/fill-selected`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ selected: ['doc.decision'], agent: 'opencode', tokenCap: 1_000 }),
+    });
+    const body = await pressed.json() as { runId?: string };
+    if (pressed.status !== 202 || body.runId === undefined) {
+      throw new Error(`${import.meta.path}: the fixture fill was refused with HTTP ${pressed.status}: ${JSON.stringify(body)}`);
+    }
+    const started = () => existsSync(gate + '.started') ? readFileSync(gate + '.started', 'utf8').trim().split('\n').map(line => JSON.parse(line)) : undefined;
+    const first = await waitFor('session/prompt', started);
+    const agentPid = first[0].pid;
+    expect(first).toEqual([{ pid: agentPid, sessionId: 'decision-session' }]);
+    original.kill('SIGTERM');
+    expect(await waitFor('the original API to exit while the prompt is active', () => original!.exitCode ?? undefined)).toBe(0);
+    original = undefined;
+    replacement = await startServer(options);
+    const runPath = `${replacement.url}/api/fill-runs?run=${encodeURIComponent(body.runId)}`;
+    const run = async () => {
+      const response = await fetch(runPath);
+      const payload = await response.json() as { run?: { runId: string; state: string } };
+      if (!response.ok || payload.run === undefined) throw new Error(`${import.meta.path}: ${runPath} answered ${response.status}: ${JSON.stringify(payload)}`);
+      return payload.run;
+    };
+    expect(await run()).toMatchObject({ runId: body.runId, state: 'running' });
+    expect(started()).toEqual(first);
+    expect(() => process.kill(agentPid, 0)).not.toThrow();
+    if (action === 'stop') {
+      const stop = await fetch(`${replacement.url}/api/stop?run=${encodeURIComponent(body.runId)}`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: true }),
+      });
+      expect(stop.status).toBe(200);
+      expect(await stop.json()).toMatchObject({ ok: true, runId: body.runId });
+      await waitFor('the original worker to cancel the reattached run', async () => (await run()).state === 'cancelled' ? true : undefined);
+      const notice = await waitFor('session/cancel from the original worker', () => {
+        const file = gate + '.cancelled';
+        return existsSync(file) ? readFileSync(file, 'utf8').trim() || undefined : undefined;
+      });
+      expect(JSON.parse(notice)).toEqual(first[0]);
+      expect(started()).toEqual(first);
+      return;
+    }
+    writeFileSync(gate, '');
+    const finished = await waitFor('run settlement', async () => {
+      const status = await run();
+      return status.state === 'running' ? undefined : status;
+    });
+    if (finished.state !== 'succeeded') {
+      throw new Error(`${import.meta.path}: the reattached run did not succeed: ${JSON.stringify(finished)}`);
+    }
+    const response = await fetch(`${replacement.url}/graphql`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: DECISION_QUERY }),
+    });
+    const result = await response.json() as { data?: { allDocDecision: { edges: { node: { legacyId: string } }[] } } };
+    expect(result.data?.allDocDecision.edges.map(({ node }) => node.legacyId)).toEqual(DECISIONS.map(file => file.id));
+    expect(started()).toEqual(first);
+  } finally {
+    writeFileSync(gate, '');
+    if (original !== undefined) {
+      original.kill('SIGTERM');
+      if (!await Promise.race([original.exited.then(() => true), Bun.sleep(3_000).then(() => false)])) {
+        original.kill('SIGKILL');
+        await original.exited;
+      }
+    }
+    await replacement?.stop();
+    await keepPreparation();
+    if (previousPath === undefined) delete process.env.PATH;
+    else process.env.PATH = previousPath;
+  }
+}
+
+for (const action of ['complete', 'stop'] as const) {
+  test.skipIf(sandboxProblem !== undefined || process.platform === 'win32')(`the replacement API can ${action} the original worker's queued agent turn`,
+    () => replaceApiDuringAgentTurn(action), 60_000);
+}

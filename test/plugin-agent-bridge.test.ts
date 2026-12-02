@@ -35,7 +35,7 @@ function setup(
   extra: Partial<PluginAgentOptions> = {},
   part: Partial<ConstructorParameters<typeof PluginAgentBridge>[0]> = { acpReadFiles: true },
 ) {
-  const state = { closed: 0, frozen: 0, thawed: 0, fileLists: 0 };
+  const state = { opened: 0, closed: 0, frozen: 0, thawed: 0, fileLists: 0 };
   let produced: unknown;
   const submission = (): AgentSubmissionView => viewOf(produced);
   const bridge = new PluginAgentBridge({ prompt: 'extract', roots: ['repo/docs'], writeRoots: [], ...part }, {
@@ -43,6 +43,7 @@ function setup(
     evidenceContracts: [{ name: 'fixture.evidence', evidence: { immutable: true, digestField: 'digest', contentField: 'content', digestAlgorithm: 'sha256' } }],
     readSubmission: () => submission(), ...extra,
     connect: async (spec, options) => {
+      state.opened++;
       expect(spec.env).toEqual({ SECRET: 'must not pass' });
       expect(options.env).toEqual(extra.environment);
       expect(options.exactEnv).toBeUndefined();
@@ -88,13 +89,14 @@ describe('plugin agent graph bridge', () => {
   test('meters the real prompt with host-owned kind and model, and states the unit bound it crossed', async () => {
     const meter = new AgentMeter({ run: 'fill', unit: 'unit', plugin: 'extract', pluginVersion: '1', kind: 'summary', bounds: { tokens: 90 } });
     const { bridge, state } = setup(async () => result, { meter });
-    // The bound is checked before a prompt, never after one: this turn was asked under a fresh meter, crossed the bound
-    // while it worked, and its answer stands; the next prompt under this meter is refused.
+    // A turn admitted under the bound keeps its answer even if it crosses the bound.
+    // Once the meter is over the bound, it refuses another run before it opens an ACP connection.
     const kept = await bridge.run('unit', { kind: 'made-up', field: 'title' });
     expect(kept.vertices).toHaveLength(1);
     expect(meter.rows()).toMatchObject([{ kind: 'summary', field: '', model: 'fake-model', inputTokens: 80, outputTokens: 20, totalTokens: 100, turns: 1, stopped: 'tokens' }]);
     await expect(bridge.run('unit', {})).rejects.toThrow('100 tokens');
-    expect(state.closed).toBe(2);
+    expect(state.opened).toBe(1);
+    expect(state.closed).toBe(1);
   });
 
   test('meters a submission the contract cannot take before refusing it, and does not replace its error', async () => {

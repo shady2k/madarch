@@ -5,12 +5,17 @@ import { join } from 'node:path';
 import { endWindowsProcesses, listWindowsProcesses, parseWindowsProcessRows } from '../src/adapters/windows-processes.js';
 import {
   stopWindowsDaemon,
-  applicationProcessTree,
+  collectProcessTree,
   type WindowsEndResult,
   type WindowsProcess,
 } from '../src/product/windows-daemon-stop.js';
 
 const ROOT_CMD = 'madarch.exe daemon-serve C:\\home --port 4180';
+
+function applicationProcessTree(pid: number, processes: readonly WindowsProcess[]): number[] {
+  const root = processes.find((entry) => entry.pid === pid);
+  return root === undefined ? [] : collectProcessTree([root], processes).map(({ row }) => row.pid);
+}
 
 function row(
   pid: number,
@@ -87,6 +92,47 @@ test('Windows shutdown captures only this daemon tree and leaves PostgreSQL for 
     row(15, 12, 'agent.exe', 250),
     row(20, 5, 'madarch.exe', 260),
   ])).toEqual([10, 11, 12, 15]);
+});
+
+test('Windows daemon replacement leaves the fill worker, its adapter and the occupied store intact', () => {
+  const home = mkdtempSync(join(tmpdir(), 'windows-stop-agent-'));
+  const database = join(home, '.madarch', 'knowledge');
+  const active = join(database, 'active', 'graph', 'pgdata');
+  const idle = join(database, 'idle', 'graph', 'pgdata');
+  const pgCtl = join(home, 'pg_ctl.exe');
+  for (const folder of [active, idle]) mkdirSync(folder, { recursive: true });
+  writeFileSync(join(active, 'postmaster.pid'), '41\n');
+  writeFileSync(join(idle, 'postmaster.pid'), '42\n');
+  writeFileSync(pgCtl, '');
+
+  const machine = fakeWindowsMachine([
+    row(10, 1, 'madarch.exe', 1000, ROOT_CMD),
+    row(11, 10, 'madarch.exe', 1100, 'madarch.exe --role api daemon-serve'),
+    row(12, 11, 'madarch.exe', 1200, `madarch.exe --role fill --home "${home}"`),
+    row(13, 12, 'agent.exe', 1300),
+    row(14, 13, 'agent-helper.exe', 1400),
+    row(15, 11, 'madarch.exe', 1500, 'madarch.exe --role fill --home C:\\other'),
+  ], {
+    afterRound: (round, live) => round === 1 ? [...live, row(16, 12, 'late-agent-helper.exe', 1600)] : live,
+  });
+  const stopped: string[] = [];
+  const stopStore = (_program: string, folder: string): boolean => {
+    stopped.push(folder);
+    rmSync(join(folder, 'postmaster.pid'));
+    return true;
+  };
+  const reads = {
+    processes: machine.processes, end: machine.end, alive: machine.alive, pgCtl, stopStore,
+    withUnusedStore: (folder: string, stop: () => boolean) => folder === active || stop(),
+  };
+  try {
+    expect(stopWindowsDaemon({ pid: 10, home }, line => line === ROOT_CMD, reads)).toBe(true);
+    expect(machine.endCalls.flatMap(call => call.map(({ pid }) => pid))).toEqual([15, 11, 10]);
+    expect(machine.livePids()).toEqual([12, 13, 14, 16]);
+    expect(stopped).toEqual([idle]);
+    expect(stopWindowsDaemon({ pid: 10, home }, 'stores-only', reads)).toBe(true);
+    expect(stopped).toEqual([idle]);
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
 test('Windows shutdown does not include a recycled parent chain or duplicate cyclic process readings', () => {

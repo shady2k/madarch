@@ -51,6 +51,13 @@ export interface AgentUsageReport extends AgentUsageAccuracy {
   readonly stops: readonly { readonly kind: string; readonly field: string; readonly model: string; readonly bound: 'tokens' | 'cost'; readonly scope: 'plugin' | 'run' }[];
 }
 
+/** Raw counters at the last durable point in one ACP session. Spend fields remain deltas. */
+export interface AgentUsageSession {
+  readonly id: string;
+  readonly tokens: Partial<Pick<AgentUsageRecord, 'inputTokens' | 'outputTokens' | 'cachedWriteTokens' | 'cachedReadTokens' | 'totalTokens'>>;
+  readonly costs: readonly AgentUsageAmount[];
+}
+
 /** The figures the meter or a run's API can read from one usage vertex. */
 export interface AgentUsageRecord {
   readonly run: string;
@@ -63,6 +70,7 @@ export interface AgentUsageRecord {
   readonly modelRequested?: string | null;
   readonly modelConfirmed?: string | null;
   readonly modelReported?: string | null;
+  readonly acpSession?: AgentUsageSession;
   readonly generation?: number | null;
   readonly attempt?: number | null;
   readonly turn?: number | null;
@@ -111,7 +119,7 @@ export function agentUsageValues(record: GraphUsageRecord): Record<string, unkno
     kind: record.kind, field: record.field, model_effective: record.model,
     model_requested: record.modelRequested ?? null, model_confirmed: record.modelConfirmed ?? null,
     model_reported: record.modelReported ?? null, generation: record.generation ?? null,
-    attempt: record.attempt ?? null, turn: record.turn ?? null,
+    attempt: record.attempt ?? null, turn: record.turn ?? null, acp_session: record.acpSession ?? null,
     input_tokens: record.inputTokens, output_tokens: record.outputTokens,
     cache_write_tokens: record.cachedWriteTokens, cache_read_tokens: record.cachedReadTokens, total_tokens: record.totalTokens,
     cost: (record.costs ?? (record.cost === null ? [] : [record.cost])).map(({ amount, currency }) => ({

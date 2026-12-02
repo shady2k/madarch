@@ -154,6 +154,8 @@ export interface AcpPromptResult {
 /** One ACP session: one unit's conversation with the agent. */
 export interface AcpSession {
   readonly sessionId: string;
+  /** Whether session/load replayed a user message for this conversation. */
+  readonly replayedPrompt?: boolean;
   /** The mode state `session/new` returned, when it returned one. */
   readonly modes: unknown;
   /** The options the agent says the session has (`configOptions` of `session/new`): the model, the reasoning level, the mode. Empty when it reports none. */
@@ -242,7 +244,9 @@ export interface AcpConnection {
   /** Initialize the connection; the protocol allows it once, before any session. */
   initialize(): Promise<AcpInitializeResult>;
   /** Create a session, handing the agent the MCP servers that carry the unit's tools. */
-  newSession(options: { cwd: string; mcpServers?: readonly AcpMcpServer[] }): Promise<AcpSession>;
+  newSession(options: AcpSessionOptions): Promise<AcpSession>;
+  /** Reload an existing conversation when the initialized agent advertises loadSession. */
+  loadSession?(sessionId: string, options: AcpSessionOptions): Promise<AcpSession>;
   /** The last bytes the agent wrote on standard error, bounded. */
   stderr(): string;
   /** Stop the agent process and close the connection; safe to call twice. */
@@ -250,6 +254,8 @@ export interface AcpConnection {
   /** Resolves when the connection closed, for whatever reason. */
   readonly closed: Promise<void>;
 }
+
+type AcpSessionOptions = { readonly cwd: string; readonly mcpServers?: readonly AcpMcpServer[] };
 
 /** One MCP server to attach to a session, in the shapes the protocol defines. */
 export type AcpMcpServer =
@@ -309,6 +315,11 @@ export class AcpError extends Error {
   }
 }
 
+export class AcpConnectionLost extends AcpError {}
+export class AcpRateLimit extends AcpError {
+  constructor(message: string, readonly retryAfterMs: number | null) { super(message); }
+}
+
 const DEFAULT_TIMEOUT_MS = 30_000;
 /** A session may start the unit's MCP servers before it answers, so it gets longer than `initialize`. */
 const DEFAULT_SESSION_TIMEOUT_MS = 120_000;
@@ -319,6 +330,8 @@ const AUTHENTICATION_REQUIRED = -32000;
 const STDERR_LIMIT = 4_096;
 /** How long the agent has to end after SIGTERM before SIGKILL, in milliseconds. */
 const KILL_GRACE_MS = 2_000;
+/** The cancelled prompt can still settle and report usage during this interval. */
+const CANCEL_GRACE_MS = 1_000;
 
 /**
  * The full path a program resolves to on this machine, or `undefined` when
@@ -480,14 +493,20 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
     child!.once('exit', () => { ended = true; settle(); });
   });
   const signalGroup = (signal: NodeJS.Signals): void => {
-    if (child === undefined) return;
-    try {
-      if (child.pid !== undefined) process.kill(-child.pid, signal);
-    } catch {
-      // No process group of its own (it was not detached) or it is already
-      // gone: signal the process itself instead.
-      try { child.kill(signal); } catch { /* already gone */ }
+    if (child?.pid === undefined) return;
+    if (process.platform === 'win32') {
+      if (ended) return;
+      const root = process.env['SystemRoot'];
+      const command = root === undefined ? 'taskkill.exe' : resolve(root, 'System32', 'taskkill.exe');
+      const args = ['/F', '/T', '/PID', String(child.pid)];
+      const killer = withSpanSync('process.run', { 'process.command': command, 'process.args': args }, () => spawn(command, args, { stdio: 'ignore', windowsHide: true }));
+      const fallback = (): void => { if (!ended) { try { child.kill('SIGKILL'); } catch { /* already gone */ } } };
+      killer.once('error', fallback);
+      killer.once('exit', (code) => { if (code !== 0) fallback(); });
+      return;
     }
+    try { process.kill(-child.pid, signal); }
+    catch { if (!ended) { try { child.kill(signal); } catch { /* already gone */ } } }
   };
 
   interface SessionState {
@@ -505,8 +524,11 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
     requested: string | null;
   }
   const sessions = new Map<string, SessionState>();
-  let settleClosed: () => void = () => undefined;
-  const closedPromise = new Promise<void>((settle) => { settleClosed = settle; });
+  const reloading = new Map<string, { prompt: boolean }>();
+  let disconnected = false;
+  let resolveClosed: () => void = () => undefined;
+  const closedPromise = new Promise<void>((settle) => { resolveClosed = settle; });
+  const settleClosed = (): void => { disconnected = true; resolveClosed(); };
 
   const refused = (method: string, params: unknown, message: string): void => {
     const sessionId = typeof params === 'object' && params !== null && typeof (params as { sessionId?: unknown }).sessionId === 'string' ? (params as { sessionId: string }).sessionId : null;
@@ -522,6 +544,11 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
     .onNotification(acp.methods.client.session.update, (context) => {
       const notification = context.params;
       const update = { ...normalizeUpdate(notification.update), sessionId: notification.sessionId };
+      const replay = reloading.get(notification.sessionId);
+      if (replay !== undefined) {
+        if (update.kind === 'user-message') replay.prompt = true;
+        return;
+      }
       const session = sessions.get(notification.sessionId);
       if (session !== undefined) {
         session.updates.push(update);
@@ -591,7 +618,10 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
    */
   async function request<T>(method: string, params: unknown, bound: number | null): Promise<T> {
     return await withSpan('agent.request', { 'agent.method': method, 'process.command': spec.command }, async () => {
-      const call = client.agent.request(method, params as never) as Promise<T>;
+      const call = Promise.race([
+        client.agent.request(method, params as never) as Promise<T>,
+        closedPromise.then(() => { throw new Error('the ACP connection closed'); }),
+      ]);
       if (bound === null) return await call;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const timed = new Promise<never>((_never, refuse) => {
@@ -627,13 +657,28 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
         : startFailure === undefined ? '' : `; the process could not start: ${startFailure}`;
     const text = (options.transport?.stderr() ?? stderrText).trim();
     const tail = text === '' ? '' : `; its standard error ended with: ${text}`;
-    return new AcpError(`src/fill/acp.ts:${method}: the agent ${spec.id} (${executable}) in ${cwd} failed: ${detail}${code}${end}${tail}`);
+    const message = `src/fill/acp.ts:${method}: the agent ${spec.id} (${executable}) in ${cwd} failed: ${detail}${code}${end}${tail}`;
+    if (error instanceof acp.RequestError) {
+      // OpenCode publishes provider status and retryAfterMs in JSON-RPC error data.
+      const data = error.data as { status?: unknown; errorName?: unknown; errorKind?: unknown; retryAfterMs?: unknown } | null;
+      if (error.code === 429 || data?.status === 429 || data?.errorName === 'provider.rate-limit' || data?.errorKind === 'rate_limit') {
+        const delay = data?.retryAfterMs;
+        return new AcpRateLimit(message, typeof delay === 'number' && Number.isSafeInteger(delay) && delay > 0 ? delay : null);
+      }
+      // The documented ACP unknown-session code and the adapter's reported equivalent.
+      if (method === 'session/prompt' && (error.code === -32002 || error.message === 'Session not found' || (error.data as { details?: unknown } | null)?.details === 'Session not found')) {
+        return new AcpConnectionLost(message);
+      }
+    }
+    return disconnected || ended ? new AcpConnectionLost(message) : new AcpError(message);
   }
 
   let initialized: AcpInitializeResult | undefined;
   /** Set by `close()`: a turn in flight then ends as cancelled, since it was madarch that ended it. */
   let closing = false;
-  let transportClose: Promise<void> | undefined;
+  let closePromise: Promise<void> | undefined;
+  let cancelTimedOut = false;
+  const cancellations = new Set<Promise<void>>();
 
   const connection: AcpConnection = {
     spec,
@@ -671,194 +716,220 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
       initialized = result;
       return result;
     },
-    async newSession(sessionOptions) {
-      if (initialized === undefined) {
-        throw new AcpError(`src/fill/acp.ts:newSession: the connection to ${spec.id} (${executable}) must be initialized before a session is created`);
-      }
-      // The protocol lets a session name its own absolute folder, and this
-      // client does not narrow that: the folder the caller asks for is the one
-      // the agent is sent.
-      const sessionCwd = resolve(sessionOptions.cwd);
-      const mcpServers = toMcpServers(sessionOptions.mcpServers ?? [], searchPath);
-      const capabilities = (initialized.agentCapabilities.mcpCapabilities ?? {}) as { http?: unknown; sse?: unknown };
-      for (const server of mcpServers) {
-        const transport = 'url' in server ? (server.type ?? 'http') : undefined;
-        if (transport === 'http' && capabilities.http !== true) {
-          throw new AcpError(`src/fill/acp.ts:newSession: the agent ${spec.id} (${executable}) did not advertise the http MCP transport, so the MCP server ${JSON.stringify(server.name)} cannot be attached over http`);
+    newSession: (options) => openSession(options),
+    loadSession: (sessionId, options) => openSession(options, sessionId),
+    close() {
+      closePromise ??= (async () => {
+        closing = true;
+        await Promise.all(cancellations);
+        sessions.clear();
+        try { client.close(); } catch { /* already closed */ }
+        if (options.transport !== undefined) {
+          await options.transport.close();
+        } else {
+          // A missing answer earns a hard tree stop. Ordinary shutdown gives the tree a chance to exit.
+          signalGroup(cancelTimedOut ? 'SIGKILL' : 'SIGTERM');
+          if (!cancelTimedOut && process.platform !== 'win32') setTimeout(() => signalGroup('SIGKILL'), KILL_GRACE_MS).unref();
+          if (!ended) await finished;
+          child?.stdin?.destroy();
+          child?.stdout?.destroy();
+          child?.stderr?.destroy();
         }
-        if (transport === 'sse' && capabilities.sse !== true) {
-          throw new AcpError(`src/fill/acp.ts:newSession: the agent ${spec.id} (${executable}) did not advertise the sse MCP transport, so the MCP server ${JSON.stringify(server.name)} cannot be attached over sse`);
-        }
-      }
-      let answer: acp.NewSessionResponse;
-      try {
-        answer = await withSpan('agent.request', { 'agent.method': acp.methods.agent.session.new, 'process.command': spec.command }, async () => await request<acp.NewSessionResponse>(acp.methods.agent.session.new, { cwd: sessionCwd, mcpServers }, sessionTimeoutMs));
-      } catch (error) {
-        throw await wrapped(error, 'session/new');
-      }
-      const sessionId = answer.sessionId;
-      if (typeof sessionId !== 'string' || sessionId === '') {
-        throw await wrapped(new Error('it answered session/new without a session id'), 'session/new');
-      }
-      const state: SessionState = {
-        updates: [], text: [],
-        options: readConfigOptions(answer.configOptions),
-        models: readModels((answer as { models?: unknown }).models),
-        reportedModel: typeof (answer as { models?: { currentModelId?: unknown } }).models?.currentModelId === 'string'
-          ? (answer as { models?: { currentModelId?: string } }).models!.currentModelId! : null,
-        requested: null,
-      };
-      sessions.set(sessionId, state);
-      let turns = 0;
-      let reports = 0;
-      let last: AcpUsageReport | undefined;
-      let inFlight = false;
-      const session: AcpSession = {
-        sessionId,
-        modes: answer.modes,
-        get configOptions() { return state.options; },
-        get models() { return state.models; },
-        get model() { return session.modelState().effective; },
-        modelState() {
-          const option = state.options.find((held) => held.category === 'model' || held.id === 'model');
-          // The current option is the agent's own answer; the earlier form answers only when the current options name no
-          // model at all, and the caller's request never stands in for either.
-          const confirmed = option?.current ?? state.models?.current ?? null;
-          return { requested: state.requested, confirmed, reported: state.reportedModel, effective: confirmed ?? state.reportedModel };
-        },
-        async setConfigOption(configId, value) {
-          // Whether this option is the model is read before the answer replaces the options: the answer is the whole state
-          // and may name the option differently.
-          const wasModel = configId === 'model' || state.options.some((option) => option.id === configId && option.category === 'model');
-          let response: { configOptions?: unknown } | undefined;
-          try {
-            response = await withSpan('agent.request', { 'agent.method': acp.methods.agent.session.setConfigOption, 'process.command': spec.command }, async () => await request<{ configOptions?: unknown } | undefined>(acp.methods.agent.session.setConfigOption, { sessionId, configId, value }, sessionTimeoutMs));
-          } catch (error) {
-            throw await wrapped(error, 'session/set_config_option');
-          }
-          // A readable answer is the whole state after the change. Until the agent sends one,
-          // keep the last state it reported.
-          const whole = readConfigOptions(response?.configOptions);
-          if (whole.length > 0) state.options = whole;
-          // A model option is the model madarch asked for; the request stands beside the agent's answer, never in it.
-          if (wasModel) state.requested = value;
-        },
-        async setModel(modelId) {
-          try {
-            await withSpan('agent.request', { 'agent.method': 'session/set_model', 'process.command': spec.command }, async () => await request('session/set_model', { sessionId, modelId }, sessionTimeoutMs));
-          } catch (error) {
-            throw await wrapped(error, 'session/set_model');
-          }
-          state.requested = modelId;
-          if (state.models !== null) state.models = { ...state.models, current: modelId };
-        },
-        running: () => inFlight,
-        usage() {
-          return { ...(last ?? {}), reported: reports > 0, turns, reports, ...(state.context === undefined ? {} : { context: state.context }) };
-        },
-        async prompt(text, promptOptions) {
-          if (inFlight) throw new AcpError(`src/fill/acp.ts:prompt: session ${sessionId} of ${spec.id} (${executable}) already has a prompt in flight`);
-          if (!text.trim()) throw new AcpError(`src/fill/acp.ts:prompt: the prompt for session ${sessionId} of ${spec.id} (${executable}) is empty`);
-          const signal = promptOptions?.signal;
-          // A turn the caller gave up on before it was sent is no turn: nothing goes to the agent, and the end is the
-          // cancel the caller asked for rather than a failure of an agent that was never asked.
-          if (signal?.aborted === true) return { stopReason: 'cancelled', text: '', updates: [] };
-          inFlight = true;
-          state.updates = [];
-          state.text = [];
-          state.onUpdate = (update) => promptOptions?.onUpdate?.(update);
-          /** Whether the agent ended this turn itself: a bound that passes afterwards has nothing to cancel. */
-          let settled = false;
-          /**
-           * The turn ran: counted once. A turn ended by the caller's bound ran as much as one the agent answered —
-           * what the agent did not report is its usage, not the turn.
-           */
-          let counted = false;
-          const countTurn = (): void => { if (!counted) { counted = true; turns += 1; } };
-          /** The turn as the agent ends it, read the way this module reads an agent's end. */
-          const answered = async (): Promise<AcpPromptResult> => {
-            try {
-              const answer = await withSpan('agent.request', { 'agent.method': acp.methods.agent.session.prompt, 'process.command': spec.command }, async () => await request<acp.PromptResponse>(acp.methods.agent.session.prompt, { sessionId, prompt: [{ type: 'text', text }] }, null));
-              countTurn();
-              const usage = readUsage(answer.usage);
-              if (usage !== undefined) { reports += 1; last = usage; }
-              return { stopReason: String(answer.stopReason), text: state.text.join(''), ...(usage === undefined ? {} : { usage }), updates: [...state.updates] };
-            } catch (error) {
-              // A cancelled turn may end as the protocol's own `-32800` instead
-              // of a `cancelled` stop reason, and a turn cut short by this
-              // client's own close is a cancel too; all three mean the same to a
-              // caller.
-              if (closing || (error instanceof acp.RequestError && error.code === REQUEST_CANCELLED)) {
-                countTurn();
-                return { stopReason: 'cancelled', text: state.text.join(''), updates: [...state.updates] };
-              }
-              throw await wrapped(error, 'session/prompt');
-            } finally {
-              settled = true;
-            }
-          };
-          /** The caller's own end of the turn: the protocol's cancel, and this client's answer without waiting. */
-          const turn = answered();
-          let release: (() => void) | undefined;
-          const ended = signal === undefined ? undefined : new Promise<AcpPromptResult>((settle) => {
-            const onAbort = (): void => {
-              // A turn the agent already ended is no turn to cancel: the bound arrived after the answer.
-              if (settled) return;
-              // `session/cancel` is a notification and an agent may answer it or not — and its write is queued behind
-              // the prompt's own on this connection, which an agent that stopped reading its standard input never
-              // drains. The turn therefore ends here, on the caller's word, and the cancel is sent behind it: a bound
-              // that waited for a pipe would be no bound at all (madarch-tzte.38).
-              void client.agent.notify(acp.methods.agent.session.cancel, { sessionId }).catch(() => undefined);
-              countTurn();
-              settle({
-                stopReason: 'cancelled', text: state.text.join(''), updates: [...state.updates],
-                usageAfterCancel: turn.then((answer) => answer.usage, () => undefined),
-              });
-            };
-            signal.addEventListener('abort', onAbort, { once: true });
-            release = () => signal.removeEventListener('abort', onAbort);
-          });
-          try {
-            return ended === undefined ? await turn : await Promise.race([turn, ended]);
-          } finally {
-            release?.();
-            inFlight = false;
-            state.onUpdate = undefined;
-          }
-        },
-        async cancel() {
-          await client.agent.notify(acp.methods.agent.session.cancel, { sessionId });
-        },
-      };
-      return session;
-    },
-    async close() {
-      closing = true;
-      sessions.clear();
-      try { client.close(); } catch { /* already closed */ }
-      if (options.transport !== undefined) {
-        transportClose ??= options.transport.close();
-        await transportClose;
         settleClosed();
-        return;
-      }
-      // The group is signalled whether or not the agent itself ended: an agent
-      // that crashed or exited on its own can leave the helpers it started
-      // alive, and they hold this connection's pipes. Signalling a group with
-      // no member left throws ESRCH, which the helper swallows.
-      signalGroup('SIGTERM');
-      // The grace timer is left to run: a helper that ignores SIGTERM is
-      // killed two seconds after the close, and the signal finds nothing to
-      // send when the group is empty.
-      setTimeout(() => signalGroup('SIGKILL'), KILL_GRACE_MS).unref();
-      if (!ended) await finished;
-      // This process's own ends of the pipes are dropped as well, so nothing a
-      // helper still holds can keep the event loop alive after close.
-      child?.stdin?.destroy();
-      child?.stdout?.destroy();
-      child?.stderr?.destroy();
-      settleClosed();
+      })();
+      return closePromise;
     },
   };
+
+  async function openSession(sessionOptions: AcpSessionOptions, saved?: string): Promise<AcpSession> {
+    if (initialized === undefined) {
+      throw new AcpError(`src/fill/acp.ts:newSession: the connection to ${spec.id} (${executable}) must be initialized before a session is created`);
+    }
+    // The protocol lets a session name its own absolute folder, and this
+    // client does not narrow that: the folder the caller asks for is the one
+    // the agent is sent.
+    const sessionCwd = resolve(sessionOptions.cwd);
+    const mcpServers = toMcpServers(sessionOptions.mcpServers ?? [], searchPath);
+    const capabilities = (initialized.agentCapabilities.mcpCapabilities ?? {}) as { http?: unknown; sse?: unknown };
+    for (const server of mcpServers) {
+      const transport = 'url' in server ? (server.type ?? 'http') : undefined;
+      if (transport === 'http' && capabilities.http !== true) {
+        throw new AcpError(`src/fill/acp.ts:newSession: the agent ${spec.id} (${executable}) did not advertise the http MCP transport, so the MCP server ${JSON.stringify(server.name)} cannot be attached over http`);
+      }
+      if (transport === 'sse' && capabilities.sse !== true) {
+        throw new AcpError(`src/fill/acp.ts:newSession: the agent ${spec.id} (${executable}) did not advertise the sse MCP transport, so the MCP server ${JSON.stringify(server.name)} cannot be attached over sse`);
+      }
+    }
+    const method = saved === undefined ? acp.methods.agent.session.new : acp.methods.agent.session.load;
+    if (saved !== undefined && initialized.agentCapabilities.loadSession !== true) {
+      throw new AcpError(`src/fill/acp.ts:session/load: the agent ${spec.id} (${executable}) in ${cwd} did not advertise loadSession`);
+    }
+    type SessionAnswer = acp.LoadSessionResponse & { sessionId?: string };
+    let answer: SessionAnswer;
+    const replay = { prompt: false };
+    if (saved !== undefined) reloading.set(saved, replay);
+    try {
+      answer = await request<SessionAnswer>(method, { cwd: sessionCwd, mcpServers, ...(saved === undefined ? {} : { sessionId: saved }) }, sessionTimeoutMs);
+    } catch (error) {
+      throw await wrapped(error, method);
+    } finally {
+      if (saved !== undefined) reloading.delete(saved);
+    }
+    const sessionId = saved ?? answer.sessionId;
+    if (typeof sessionId !== 'string' || sessionId === '') {
+      throw await wrapped(new Error('it answered session/new without a session id'), 'session/new');
+    }
+    const state: SessionState = {
+      updates: [], text: [],
+      options: readConfigOptions(answer.configOptions),
+      models: readModels((answer as { models?: unknown }).models),
+      reportedModel: typeof (answer as { models?: { currentModelId?: unknown } }).models?.currentModelId === 'string'
+        ? (answer as { models?: { currentModelId?: string } }).models!.currentModelId! : null,
+      requested: null,
+    };
+    sessions.set(sessionId, state);
+    let turns = 0;
+    let reports = 0;
+    let last: AcpUsageReport | undefined;
+    let inFlight = false;
+    let pendingTurn: Promise<AcpPromptResult> | undefined;
+    let cancellation: Promise<void> | undefined;
+    const cancel = async (): Promise<void> => {
+      if (cancellation !== undefined) return;
+      const turn = pendingTurn;
+      const sent = client.agent.notify(acp.methods.agent.session.cancel, { sessionId }).catch(() => undefined);
+      if (turn === undefined) { await sent; return; }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const expired = new Promise<boolean>((settle) => { timer = setTimeout(() => settle(true), CANCEL_GRACE_MS); });
+      const wait = Promise.race([turn.then(() => false, () => false), expired]).then((timedOut) => {
+        clearTimeout(timer);
+        cancelTimedOut ||= timedOut;
+        if (timedOut && !closing) void connection.close().catch(() => undefined);
+      }).finally(() => {
+        cancellation = undefined;
+        cancellations.delete(wait);
+      });
+      cancellation = wait;
+      cancellations.add(wait);
+    };
+    const session: AcpSession = {
+      sessionId,
+      ...(saved === undefined ? {} : { replayedPrompt: replay.prompt }),
+      modes: answer.modes,
+      get configOptions() { return state.options; },
+      get models() { return state.models; },
+      get model() { return session.modelState().effective; },
+      modelState() {
+        const option = state.options.find((held) => held.category === 'model' || held.id === 'model');
+        // The current option is the agent's own answer; the earlier form answers only when the current options name no
+        // model at all, and the caller's request never stands in for either.
+        const confirmed = option?.current ?? state.models?.current ?? null;
+        return { requested: state.requested, confirmed, reported: state.reportedModel, effective: confirmed ?? state.reportedModel };
+      },
+      async setConfigOption(configId, value) {
+        // Whether this option is the model is read before the answer replaces the options: the answer is the whole state
+        // and may name the option differently.
+        const wasModel = configId === 'model' || state.options.some((option) => option.id === configId && option.category === 'model');
+        let response: { configOptions?: unknown } | undefined;
+        try {
+          response = await withSpan('agent.request', { 'agent.method': acp.methods.agent.session.setConfigOption, 'process.command': spec.command }, async () => await request<{ configOptions?: unknown } | undefined>(acp.methods.agent.session.setConfigOption, { sessionId, configId, value }, sessionTimeoutMs));
+        } catch (error) {
+          throw await wrapped(error, 'session/set_config_option');
+        }
+        // A readable answer is the whole state after the change. Until the agent sends one,
+        // keep the last state it reported.
+        const whole = readConfigOptions(response?.configOptions);
+        if (whole.length > 0) state.options = whole;
+        // A model option is the model madarch asked for; the request stands beside the agent's answer, never in it.
+        if (wasModel) state.requested = value;
+      },
+      async setModel(modelId) {
+        try {
+          await withSpan('agent.request', { 'agent.method': 'session/set_model', 'process.command': spec.command }, async () => await request('session/set_model', { sessionId, modelId }, sessionTimeoutMs));
+        } catch (error) {
+          throw await wrapped(error, 'session/set_model');
+        }
+        state.requested = modelId;
+        if (state.models !== null) state.models = { ...state.models, current: modelId };
+      },
+      running: () => inFlight,
+      usage() {
+        return { ...(last ?? {}), reported: reports > 0, turns, reports, ...(state.context === undefined ? {} : { context: state.context }) };
+      },
+      async prompt(text, promptOptions) {
+        if (inFlight || cancellation !== undefined) throw new AcpError(`src/fill/acp.ts:prompt: session ${sessionId} of ${spec.id} (${executable}) already has a prompt in flight`);
+        if (!text.trim()) throw new AcpError(`src/fill/acp.ts:prompt: the prompt for session ${sessionId} of ${spec.id} (${executable}) is empty`);
+        const signal = promptOptions?.signal;
+        // A turn the caller gave up on before it was sent is no turn: nothing goes to the agent, and the end is the
+        // cancel the caller asked for rather than a failure of an agent that was never asked.
+        if (signal?.aborted === true) return { stopReason: 'cancelled', text: '', updates: [] };
+        inFlight = true;
+        state.updates = [];
+        state.text = [];
+        state.onUpdate = (update) => promptOptions?.onUpdate?.(update);
+        /** Whether the agent ended this turn itself: a bound that passes afterwards has nothing to cancel. */
+        let settled = false;
+        /**
+         * The turn ran: counted once. A turn ended by the caller's bound ran as much as one the agent answered —
+         * what the agent did not report is its usage, not the turn.
+         */
+        let counted = false;
+        const countTurn = (): void => { if (!counted) { counted = true; turns += 1; } };
+        /** The turn as the agent ends it, read the way this module reads an agent's end. */
+        const answered = async (): Promise<AcpPromptResult> => {
+          try {
+            const answer = await withSpan('agent.request', { 'agent.method': acp.methods.agent.session.prompt, 'process.command': spec.command }, async () => await request<acp.PromptResponse>(acp.methods.agent.session.prompt, { sessionId, prompt: [{ type: 'text', text }] }, null));
+            countTurn();
+            const usage = readUsage(answer.usage);
+            if (usage !== undefined) { reports += 1; last = usage; }
+            return { stopReason: String(answer.stopReason), text: state.text.join(''), ...(usage === undefined ? {} : { usage }), updates: [...state.updates] };
+          } catch (error) {
+            // A cancelled turn may end as the protocol's own `-32800` instead
+            // of a `cancelled` stop reason, and a turn cut short by this
+            // client's own close is a cancel too; all three mean the same to a
+            // caller.
+            if (closing || (error instanceof acp.RequestError && error.code === REQUEST_CANCELLED)) {
+              countTurn();
+              return { stopReason: 'cancelled', text: state.text.join(''), updates: [...state.updates] };
+            }
+            throw await wrapped(error, 'session/prompt');
+          } finally {
+            settled = true;
+            pendingTurn = undefined;
+          }
+        };
+        /** The caller's own end of the turn: the protocol's cancel, and this client's answer without waiting. */
+        const turn = pendingTurn = answered();
+        let release: (() => void) | undefined;
+        const ended = signal === undefined ? undefined : new Promise<AcpPromptResult>((settle) => {
+          const onAbort = (): void => {
+            // A turn the agent already ended is no turn to cancel: the bound arrived after the answer.
+            if (settled) return;
+            // `session/cancel` is a notification and an agent may answer it or not — and its write is queued behind
+            // the prompt's own on this connection, which an agent that stopped reading its standard input never
+            // drains. The turn therefore ends here, on the caller's word, and the cancel is sent behind it: a bound
+            // that waited for a pipe would be no bound at all (madarch-tzte.38).
+            void cancel();
+            countTurn();
+            settle({
+              stopReason: 'cancelled', text: state.text.join(''), updates: [...state.updates],
+              usageAfterCancel: turn.then((answer) => answer.usage, () => undefined),
+            });
+          };
+          signal.addEventListener('abort', onAbort, { once: true });
+          release = () => signal.removeEventListener('abort', onAbort);
+        });
+        try {
+          return ended === undefined ? await turn : await Promise.race([turn, ended]);
+        } finally {
+          release?.();
+          inFlight = false;
+          state.onUpdate = undefined;
+        }
+      },
+      cancel,
+    };
+    return session;
+  }
   return connection;
 }

@@ -114,6 +114,7 @@
     "test/fill-acp-choices.test.ts": 6900,
     "test/fill-acp-install.test.ts": 10300,
     "test/fill-acp-probe.test.ts": 11800,
+    "test/fill-acp-recovery.test.ts": 2951,
     "test/fill-acp.test.ts": 11300,
     "test/fill-agent-options.test.ts": 13600,
     "test/fill-already-running.test.ts": 50200,

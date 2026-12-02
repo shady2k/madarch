@@ -1232,6 +1232,12 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const host = new PluginHost({
     ...(wiring.agent === undefined ? {} : { agent: {
       ...wiring.agent,
+      ...(wiring.agent.cwd === undefined || runId === undefined ? {} : { recovery: {
+        folder: join(wiring.agent.cwd, 'recovery'),
+        plugin: unit.plugin.id,
+        run: runId,
+        inputs: JSON.stringify([unit.lock, codePins, wiring.agent.preferences]),
+      } }),
       outputs,
       evidenceContracts: wiring.contract.vertex,
       ...(agentGraph === undefined ? {} : { mcpServers: [agentGraph.server] }),
