@@ -8,17 +8,18 @@
  * agent's model is reached over the network too, so a fill with an agent runs unconfined today (madarch-64o5.110 gives
  * the agent session its own environment). The choice is the fill's, never the process's environment.
  */
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connectAcpAgent } from '../src/fill/acp.js';
 import { runFill } from '../src/fill/run.js';
-import { pluginTurnAuthority, type PluginTurnWiring } from '../src/fill/plugin-turns.js';
+import { answerPluginGraphQuery, createPluginGraphCache, pluginGraphAnswerer, pluginTurnAuthority, type PluginTurnWiring } from '../src/fill/plugin-turns.js';
+import { answerMembership } from '../src/fill/read-record.js';
 import { executeGraphql } from '../src/graph/graphql-execute.js';
 import { byCodePoint } from '../src/model/order.js';
-import { readProgress } from '../src/graph/fill-orchestration.js';
+import { readProgress, readUnitReads } from '../src/graph/fill-orchestration.js';
 import { readPinnedGraphContract } from '../src/product/fill-stages.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
 import { createTestDatabaseOwner, prepareTestStore } from './test-database.js';
@@ -26,6 +27,11 @@ import { makeProduct } from './knowledge-fixture.js';
 import { parse, stringify } from 'yaml';
 import { CATALOG_FILES } from '../src/knowledge/catalog-assets.js';
 import { createHash } from 'node:crypto';
+import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
+import { authoredEntity } from '../src/graph/authored.js';
+import { personBinding } from '../src/graph/system-installation.js';
+import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
+import { startPreparedServer } from './prepared-server.js';
 
 const roots: string[] = [];
 afterAll(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }); });
@@ -43,6 +49,9 @@ const FILES: Readonly<Record<string, string>> = {
  * notifications/initialized, tools/list, tools/call), reads the folders, the files and one file's text from the graph,
  * and answers with the kind its task names. Every turn is appended to the record file as one JSON line.
  */
+const JOURNAL_MARKER = 'journal-private-fixture-marker';
+const JOURNAL_QUERY = '{ allSystemAgentJournalEntry(first: 100) { totalCount edges { node { tool label state } } } allQuestion(first: 10) { totalCount edges { node { id question answer } } } }';
+
 const FAKE = `import { createInterface } from 'node:readline';
 import { appendFileSync } from 'node:fs';
 const recordPath = process.argv[2];
@@ -83,6 +92,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   let answer;
   let tools;
   let source;
+  let journal;
   try {
     const initialized = await post({ jsonrpc: '2.0', id: ++sequence, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fixture-agent', version: '1.0.0' } } });
     if (initialized.error !== undefined) throw new Error('initialize refused: ' + JSON.stringify(initialized.error));
@@ -91,7 +101,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     tools = ((listed.result ?? {}).tools ?? []).map((one) => one.name);
     const folders = await tool('graph_query', { query: '{ allCodeDirectory(where: {path: {_like: "src/%"}}, orderBy: [{field: path}]) { edges { node { path codeDirectoryRepository(first: 1) { edges { node { node { ... on KindCodeRepository { name } } } } } } } } }' });
     // The fixture's source files, not the product catalogue that sorts before src/ in the default page.
-    const files = await tool('graph_query', { query: '{ allCodeFile(where: {path: {_like: "src/%"}}, orderBy: [{field: path}]) { edges { node { path lines codeBlobAboutOf(first: 1) { edges { node { node { ... on KindCodeBlob { digest } } } } } codeFileRepository(first: 1) { edges { node { node { ... on KindCodeRepository { name } } } } } } } } }' });
+    const files = await tool('graph_query', { query: '{ allCodeFile(where: {path: {_like: "src/%"}}, orderBy: [{field: path}]) { edges { node { id path lines codeBlobAboutOf(first: 1) { edges { node { node { ... on KindCodeBlob { digest } } } } } codeFileRepository(first: 1) { edges { node { node { ... on KindCodeRepository { name } } } } } } } } }' });
     const repositoryOf = (node, edge) => node[edge].edges[0]?.node.node.name;
     const fileNodes = files.data.allCodeFile.edges.map((edge) => ({ ...edge.node, digest: edge.node.codeBlobAboutOf.edges[0]?.node.node.digest, repository: repositoryOf(edge.node, 'codeFileRepository') })).filter(node => node.repository === 'app');
     const first = fileNodes.find((node) => node.path.endsWith('create-order.ts')) ?? fileNodes[0];
@@ -126,6 +136,29 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     answer = task.kind === 'domain'
       ? { vertices: domains, edges, end: { state: 'complete' } }
       : { vertices: modules, edges: modules.map((module, index) => ({ kind: 'code.module-folder', from: { kind: module.kind, key: module.key }, to: directoryOf(areas[index]), evidence: module.evidence })), end: { state: 'complete' } };
+    if (process.argv[3] === 'journal' && task.kind === 'domain') {
+      const file = await ask('fs/read_text_file', { sessionId: m.params.sessionId, path: '/app/' + first.path, line: 1, limit: 1 });
+      if (!file.result?.content?.includes('createOrder')) throw new Error('the host did not answer readTextFile: ' + JSON.stringify(file));
+      const outside = await tool('open_question', { targetUid: first.id, reason: 'confirm_fact' });
+      if (outside.error?.code !== 'refused') throw new Error('question accepted a target outside the output kind');
+      await tool('submit_result', { vertices: domains, edges });
+      const targets = await tool('graph_query', { query: '{ allDomain(orderBy: [{field: name}]) { edges { node { id name } } } }' });
+      const targetUid = targets.data.allDomain.edges[0].node.id;
+      const extra = await tool('open_question', { targetUid, reason: 'confirm_fact', answer: '${JOURNAL_MARKER}' });
+      if (extra.error?.code !== 'refused') throw new Error('question accepted free text');
+      const opened = await tool('open_question', { targetUid, reason: 'confirm_fact' });
+      const repeated = await tool('open_question', { targetUid, reason: 'confirm_fact' });
+      if (!opened.uid || repeated.uid !== opened.uid) throw new Error('question did not open idempotently: ' + JSON.stringify(opened));
+      const update = (update) => send({ method: 'session/update', params: { sessionId: m.params.sessionId, update } });
+      update({ sessionUpdate: 'tool_call', toolCallId: 'unverified', title: '${JOURNAL_MARKER}', status: 'completed' });
+      update({ sessionUpdate: 'plan', entries: Array.from({ length: 319 }, () => ({ content: '${JOURNAL_MARKER}', priority: 'medium', status: 'pending' })) });
+      journal = { opened, targetUid };
+      answer = { vertices: domains, edges, end: { state: 'complete' } };
+    }
+    if (process.argv[3] === 'journal' && task.kind === 'code.module') {
+      journal = await tool('graph_query', { query: ${JSON.stringify(JOURNAL_QUERY)} });
+      if (journal.errors || journal.data?.allQuestion?.totalCount !== 1) throw new Error('the next agent could not read the normalized journal: ' + JSON.stringify(journal));
+    }
     // The malformed mode: the entries the agent got right stand beside entries no contract can take — an undeclared
     // field, an undeclared kind, evidence at a file the graph does not hold, and an edge of no declared kind (owner's
     // rule, 2026-11-15: a produced result is never discarded, entry by entry).
@@ -143,7 +176,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   // The facts and the final marker go through the typed tool (ALX-2178, PR 1, sections 3 and 4): the chat text is no
   // channel for either, so a remark beside the work is read by nobody and the facts are acknowledged one batch at a time.
   const submitted = await tool('submit_result', answer);
-  appendFileSync(recordPath, JSON.stringify({ prompt, task, servers, tools, calls, answer, submitted, source }) + '\\n');
+  appendFileSync(recordPath, JSON.stringify({ prompt, task, servers, tools, calls, answer, submitted, source, journal }) + '\\n');
   send({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted ' + String(answer.vertices?.length ?? 0) + ' vertices and ' + String(answer.edges?.length ?? 0) + ' edges: ' + JSON.stringify(submitted).slice(0, 200) } } } });
   // What one turn spent, as an agent that re-sends its prompt from the cache reports it: the cache reads are huge,
   // and the tokens a cap counts — input, output and cache writes — are the 460 beside them (owner's decision,
@@ -153,7 +186,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
 `;
 
 /** The product, its linked fixture repository and the scripted agent. */
-function fixture() {
+function fixture(journal = false) {
   const root = mkdtempSync(join(tmpdir(), 'madarch-agent-graph-'));
   roots.push(root);
   const repository = join(root, 'app');
@@ -171,7 +204,7 @@ function fixture() {
   const metadataPath = join(product, 'madarch/catalog.yaml');
   const metadata = parse(readFileSync(metadataPath, 'utf8'));
   const catalogue = parse(CATALOG_FILES['catalog.yaml']!);
-  const relations = ['domain.covers-folder', 'domain.covers', 'module.depends-on', 'code.module-folder'];
+  const relations = ['domain.covers-folder', 'domain.covers', 'module.depends-on', 'code.module-folder', ...(journal ? ['question-about'] : [])];
   metadata.edges = [...metadata.edges.filter((edge: { name: string }) => !relations.includes(edge.name) && !['domain.contains', 'code.module.contains', 'class-diagram-module', 'component.implemented-by'].includes(edge.name)),
     ...catalogue.edges.filter((edge: { name: string }) => relations.includes(edge.name))];
   const moduleEdges = metadata['semantic-bindings']?.['development.module']?.edges as Record<string, { kind: string }> | undefined;
@@ -204,27 +237,31 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
   });
 
   test('domain and code.module are filled from the graph, the task is the kind and no path, and the agent reads with tools', async () => {
-    const f = fixture();
+    const f = fixture(true);
     const declarations = readKinds(f.product);
     expect(declarations.present).toBe(true);
     if (!declarations.present) return;
     expect(declarations.manifest.findings).toEqual([]);
-    const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: await readPinnedGraphContract(f.product) });
+    const knowledgeRoot = knowledgeRootOf(f.home);
+    const owner = await createTestDatabaseOwner({
+      store: storeDatabasePath(productStoreFolder(f.product, knowledgeRoot)),
+      graphContract: await readPinnedGraphContract(f.product),
+    });
     try {
       const run = await runFill({
         sink: (event) => { if (event.kind === 'unit-failed' || event.kind === 'unit-blocked') console.error(event.summary); },
         product: f.product, targets: { kinds: ['domain', 'code.module'], requested: ['domain', 'code.module'] },
         tokenCap: 200_000, database: owner,
         prepareContract: async (contract) => { await prepareTestStore(owner, { contract }); },
-        home: f.home, steps: ['plugin-turns'], workers: 2,
+        home: f.home, steps: ['plugin-turns'], workers: 1,
         // The fill's own choice, never the test process's environment: a leaked variable would run every later plugin
         // of the run unconfined (decision 0038).
         unconfined: true,
-        pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, f.record] }, connect: connectAcpAgent },
+        pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, f.record, 'journal'] }, connect: connectAcpAgent },
       });
       expect(run.ok).toBe(true);
       if (!run.ok) return;
-      expect(run.state).toBe('succeeded');
+      expect(run.state, JSON.stringify({ settled: run.settled, units: run.units.map(unit => [unit.unitId, unit.state]) })).toBe('succeeded');
       expect(run.units.filter((unit) => unit.unitId === 'plugin-turns/agent-fill:domain' || unit.unitId === 'plugin-turns/agent-fill:code.module').map((unit) => [unit.unitId, unit.state] as const).sort((left, right) => byCodePoint(left[0], right[0]))).toEqual([['plugin-turns/agent-fill:code.module', 'published'], ['plugin-turns/agent-fill:domain', 'published']]);
 
       // What the agent was given: the kind and what it means, and nothing of the graph.
@@ -232,6 +269,7 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
         prompt: string; task: { kind: string; what: string; fields: { name: string; meaning: string }[]; relations: { kind: string }[] };
         tools: string[]; calls: { tool: string; arguments: unknown; isError: boolean; answer: string }[]; answer: { vertices: unknown[]; edges: unknown[]; end: { state: string } };
         source: unknown;
+        journal?: { targetUid: string; opened: { uid: string }; data: { allQuestion: { totalCount: number } } };
       });
       const domainTurn = turns.find((turn) => turn.task.kind === 'domain');
       const moduleTurn = turns.find((turn) => turn.task.kind === 'code.module');
@@ -245,17 +283,94 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
         expect(turn.prompt).not.toMatch(/[\u0400-\u04FF]/u);
         expect(Math.ceil(turn.prompt.length / 4)).toBeLessThan(2000);
         // The tools are madarch's graph server's own, and the agent read the graph with them.
-        expect(turn.tools).toEqual(['graph_schema', 'graph_query', 'graph_text', 'submit_result']);
-        expect(turn.calls.map((call) => call.tool)).toEqual(['graph_query', 'graph_query', 'graph_text', 'graph_query', 'submit_result']);
+        expect(turn.tools).toEqual(['graph_schema', 'graph_query', 'graph_text', 'submit_result', 'open_question']);
+        expect(turn.calls.slice(0, 4).map((call) => call.tool)).toEqual(['graph_query', 'graph_query', 'graph_text', 'graph_query']);
+        expect(turn.calls.at(-1)?.tool).toBe('submit_result');
         expect(turn.calls.some((call) => call.answer.includes('src/orders'))).toBe(true);
         expect(turn.calls.some((call) => call.answer.includes('createOrder'))).toBe(true);
-        expect(turn.calls.every((call) => call.isError === false)).toBe(true);
+        expect(turn.calls.filter(call => call.isError).map(call => call.tool)).toEqual(turn === domainTurn ? ['open_question', 'open_question'] : []);
         // Query.source answered the file's own bytes from the pinned commit, not from a working copy.
         const read = turn.source as { data: { source: { text: string; lines: number; blob: string } } };
         expect(read.data.source.text).toContain('export function');
         expect(read.data.source.lines).toBeGreaterThan(0);
         expect(turn.answer.end.state).toBe('complete');
       }
+      expect(moduleTurn.journal?.data.allQuestion.totalCount).toBe(1);
+      expect(JSON.stringify(moduleTurn.journal)).not.toContain(JOURNAL_MARKER);
+      const appFolder = join(f.root, 'wiki');
+      mkdirSync(appFolder);
+      writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Fixture wiki</title>');
+      const server = await startPreparedServer({ productFolder: f.product, knowledgeRoot, appFolder, port: 0 });
+      try {
+        const response = await fetch(`${server.url}/graphql`, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: JOURNAL_QUERY }),
+        });
+        expect(response.status).toBe(200);
+        const body = await response.text();
+        expect(body).not.toContain(JOURNAL_MARKER);
+        const result = JSON.parse(body);
+        expect(result.errors).toBeUndefined();
+        expect(result.data.allQuestion.edges).toEqual([{ node: {
+          id: domainTurn.journal?.opened.uid, question: 'Can you confirm the fact about this entity?', answer: null,
+        } }]);
+      } finally {
+        await server.stop();
+      }
+      const recorded = await owner.transaction('snapshot', async tx => {
+        const question = await tx.query<{ kind: string; target: string }>(`
+          SELECT kind.name AS kind, target.uid::text AS target FROM edge e
+          JOIN entity kind ON kind.id=e.entity_id JOIN node origin ON origin.id=e.from_node JOIN node target ON target.id=e.to_node
+          WHERE origin.uid=$1::uuid AND kind.name IN ('question-about', 'system.agent-journal-question-attempt') ORDER BY kind.name`,
+          [domainTurn.journal?.opened.uid]);
+        const author = await tx.query<{ kind: string }>(`
+          SELECT DISTINCT kind.name AS kind FROM node q JOIN edge about ON about.to_node=q.id
+          JOIN assertion_vertex_subject s ON s.subject_edge_id=about.id JOIN edge e ON e.from_node=s.assertion_id
+          JOIN entity relation ON relation.id=e.entity_id AND relation.name='system.assertion-author'
+          JOIN node author ON author.id=e.to_node JOIN entity kind ON kind.id=author.entity_id WHERE q.uid=$1::uuid`,
+          [domainTurn.journal?.opened.uid]);
+        const reads = await tx.query<{ path: string; property: string; uid: string }>(`
+          SELECT file.key->>'path' AS path, a.property, target.uid::text AS uid FROM edge entry
+          JOIN entity ek ON ek.id=entry.entity_id AND ek.name='system.agent-journal-entry-assertion'
+          JOIN node target ON target.id=entry.to_node
+          JOIN assertion a ON a.assertion_id=entry.to_node JOIN assertion_vertex_subject s ON s.assertion_id=a.assertion_id
+          JOIN edge subject ON subject.id=s.subject_edge_id JOIN node file ON file.id=subject.to_node`);
+        return { question: question.rows, author: author.rows, reads: reads.rows };
+      });
+      expect(recorded.question.map(row => row.kind)).toEqual(['question-about', 'system.agent-journal-question-attempt']);
+      expect(recorded.question[0]?.target).toBe(domainTurn.journal?.targetUid);
+      expect(recorded.author).toEqual([{ kind: 'agent' }]);
+      expect(recorded.reads).toEqual([{ path: 'src/orders/create-order.ts', property: 'blob', uid: expect.any(String) }]);
+      const domainUnit = run.units.find(unit => unit.unitId === 'plugin-turns/agent-fill:domain')!;
+      const dependencies = await readUnitReads(owner, domainUnit.unitId, domainUnit.generation);
+      const blobRead = dependencies.find(read => JSON.parse(read.query).method === 'valueWithAssertion');
+      expect(blobRead).toBeDefined();
+      const request = JSON.parse(blobRead!.query);
+      expect(request.args.slice(0, 3)).toEqual(['code.file', { path: 'src/orders/create-order.ts' }, 'blob']);
+      expect(request.args[4]).toBeDefined();
+      const cache = createPluginGraphCache();
+      const wiring = { owner, manifest: declarations.manifest, contract: graphContractOf(declarations.manifest) };
+      const reader = pluginGraphAnswerer(wiring, cache);
+      await reader.files('**/*', request.args[4]);
+      const txSpy = spyOn(owner, 'transaction');
+      try {
+        const replayed = await answerPluginGraphQuery(pluginGraphAnswerer(wiring, cache), blobRead!.query);
+        expect(replayed).toEqual([{
+          value: domainTurn.source && (domainTurn.source as { data: { source: { blob: string } } }).data.source.blob,
+          assertionUid: recorded.reads[0]!.uid,
+        }]);
+        expect(answerMembership(blobRead!.query, replayed)).toBe(blobRead!.membership);
+        expect(txSpy).not.toHaveBeenCalled();
+      } finally {
+        txSpy.mockRestore();
+      }
+      const person = await personBinding(owner, graphContractOf(declarations.manifest), 'Fixture editor');
+      const edited = await owner.transaction('write', tx =>
+        authoredEntity(tx, declarations.manifest, 'fixture', person, 'edit', 'question', {
+          uid: domainTurn.journal!.opened.uid, values: { answer: 'Confirmed by the maintainer.' },
+        }));
+      expect(edited.entity?.values['answer']).toBe('Confirmed by the maintainer.');
+      expect(edited.entity?.assertions).toContainEqual(expect.objectContaining({ property: 'answer', author: person.principalUid }));
+
       expect(domainTurn.task.what).toContain('area of the business');
       expect(domainTurn.task.fields.map((field) => field.name)).toEqual(['name', 'description', 'type']);
       // An edge between two kinds one agent fills belongs to the later unit's turn: the domain turn owns the edge to

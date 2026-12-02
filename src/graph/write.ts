@@ -22,7 +22,7 @@ const WHERE=import.meta.path;
 const ENDPOINT_VALIDATION_INSTANT='greatest(clock_timestamp(),transaction_timestamp())';
 
 const fillControlRelations = new Set([
- 'system.chain-active-run', 'system.chain-run', 'system.fill-transition-subject', 'system.operation-unit',
+ 'system.agent-journal-attempt-unit', 'system.chain-active-run', 'system.chain-run', 'system.fill-transition-subject', 'system.operation-unit',
  'system.progress-run', 'system.progress-unit', 'system.run-inherited-unit', 'system.run-selection-run',
  'system.run-stage-run', 'system.run-target-run', 'system.tracked-read-unit', 'system.unit-cache-version-unit',
  'system.unit-parent', 'system.unit-replacement', 'system.unit-run', 'system.unread-run',

@@ -61,6 +61,8 @@ export interface PluginAgentOptions {
    * file reads ask it by the blob id the graph holds, never by a working-copy path.
    */
   readonly readFile?: (request: { readonly repository: string; readonly blob: string; readonly from?: number; readonly limit?: number }) => Promise<string>;
+  /** Reads the blob value and its historical assertion in the same admitted graph snapshot. */
+  readonly readFileFact?: (file: import('./protocol.js').PluginEntityRef, field: string) => Promise<{ readonly value: unknown; readonly assertionUid?: string }>;
   /** The roles a file's entity names its repository and blob by; the catalogue's when a product declares none (0037). */
   readonly fileText?: FileTextRole;
   /** Repository identities mapped to writable host folders. Missing identities cannot be written. */
@@ -106,6 +108,11 @@ export interface PluginAgentOptions {
    * folder. Left out, the unit runs as before and madarch keeps no exchange of its own.
    */
   readonly exchange?: { readonly run: string; readonly traces: string; readonly generation?: number; readonly attempt?: number };
+  /**
+   * The turn's own normalized journal (madarch-47vw.1): the plan the agent states and the calls the host confirms. What it
+   * keeps is the host's own vocabulary — a static plan category, a tool madarch answered — never the agent's words.
+   */
+  readonly journal?: import('../fill/agent-journal.js').AgentJournalRecorder;
 }
 
 type AgentPart = NonNullable<PluginManifest['agent']>;
@@ -196,7 +203,10 @@ export class PluginAgentBridge {
               // The text is the blob the graph names, read by the host through the git plugin (decision 0037): the agent
               // and the page share one read path, and neither reads a working copy.
               const roles = this.options.fileText ?? catalogueFileTextRole();
-              const blob = await this.graph.value(file.kind, file.key, roles.blob, file.keyEdges);
+              const fact = this.options.readFileFact === undefined
+                ? { value: await this.graph.value(file.kind, file.key, roles.blob, file.keyEdges) }
+                : await this.options.readFileFact(file, roles.blob);
+              const blob = fact.value;
               if (typeof blob !== 'string' || blob === '') {
                 this.refusedToolCall('read_file', params, `${WHERE}: graph file ${name} holds no blob id, and a file's text is read by its blob`);
                 throw new Error(`${WHERE}: graph file ${name} holds no blob id, and a file's text is read by its blob`);
@@ -206,6 +216,7 @@ export class PluginAgentBridge {
               const repository = file.keyEdges?.['code.file-repository']?.key['name'];
               if (typeof repository !== 'string') throw new Error(`${WHERE}: graph file ${name} lacks its repository key edge`);
               const content = await this.readAgentFile(repository, blob, params.line ?? undefined, params.limit ?? undefined);
+              this.options.journal?.toolResult('read_file', 'completed', fact.assertionUid);
               // Which file the unit opened, and how much it was shown, is the record's own answer to «what did it do».
               exchange?.fileOpen({
                 repository, path: String(file.key[roles.path]),
@@ -234,6 +245,9 @@ export class PluginAgentBridge {
             this.options.onActivity?.(unitId);
             log.debug('plugin agent update', { unitId, kind: update.kind });
             exchange?.step(update);
+            // The agent's last complete plan replaces the previous one; its words never enter the journal, only the
+            // position, the state and — when they match exactly — one of the engine's own static categories.
+            if (update.kind === 'plan') this.options.journal?.planOf((update.raw as { entries?: unknown } | null)?.entries);
             // The breaker may trip on a tool answer the agent has already seen: the turn ends now rather than after the
             // agent's next answer, and its abort is the same bounded cancel an aborted turn takes.
             if (this.options.breaker?.stop() !== undefined && !controller.signal.aborted) controller.abort();

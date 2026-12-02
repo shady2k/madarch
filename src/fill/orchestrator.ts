@@ -2060,13 +2060,15 @@ async function attemptUnitPhases(
         : (await readUnit(database, unitIdFor(unit.stageId, stage.finalizesDeferred)))?.runId === unit.runId;
       context = {
         ...(finalizerPlanned === undefined ? {} : { finalizerPlanned }),
-        ...{operationSourceUid:immediate.sourceUid,operationUnitUid:immediate.unitUid,executeOperation:<Result>(key:string,request:unknown,apply:(tx:import('../history-types.js').OuterTransaction,context:import('../graph/operation-host.js').OperationWriteContext)=>Promise<Result>,preconditions?:readonly import('../graph/operation-host.js').OperationPrecondition[])=>immediate.host.execute({key,request,...(preconditions===undefined?{}:{preconditions})},apply)},
+        ...{operationSourceUid:immediate.sourceUid,operationUnitUid:immediate.unitUid,executeOperation:<Result>(key:string,request:unknown,apply:(tx:import('../history-types.js').OuterTransaction,context:import('../graph/operation-host.js').OperationWriteContext)=>Promise<Result>,preconditions?:readonly import('../graph/operation-host.js').OperationPrecondition[],agentSubmission?:true)=>immediate.host.execute({key,request,...(preconditions===undefined?{}:{preconditions}),...(agentSubmission===undefined?{}:{agentSubmission})},apply)},
         // The barrier's own attempt replays what earlier units deferred: it hands over the reference alone, and the
         // host reads the group's body and the producer's capability from the receipt under its lock.
         ...(orchestrator.operations.replayDeferredOperation === undefined ? {} : {replayDeferredOperation:(ref:DeferredOperationRef)=>orchestrator.operations.replayDeferredOperation!({unit,plan,job:request.job,queue:orchestrator.queue},ref)}),
         ...(orchestrator.operations.openDeferred === undefined ? {} : {openDeferred:async()=>await orchestrator.operations.openDeferred!({unit,plan,job:request.job,queue:orchestrator.queue})}),
         operationAttempt: { generation: unit.generation, attempt: started.record.context.attempt },
+        openAgentQuestion: (...args) => immediate.host.openAgentQuestion(...args),
         writeAgentUsage: records => immediate.host.writeAgentUsage(records),
+        writeAgentJournal: journal => immediate.host.writeAgentJournal(journal),
         completeOutcome:outcome=>{producerOutcome=outcome;},
         runId: unit.runId,
         unit: { id: plan.stageUnitId, scope: plan.scope },

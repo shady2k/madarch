@@ -18,11 +18,12 @@ import { startupBinding } from '../src/graph/manifest-publication.js';
 import { createOperationHost, operationReceipt, resolveOperationScope } from '../src/graph/operation-host.js';
 import { bindWriteCapability, publishGraphDrafts } from '../src/graph/write.js';
 import { bindTestWriteCapability } from './write-capability-fixture.js';
+import { agentJournalAttemptUid } from '../src/graph/agent-journal.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
 import { readUnit } from '../src/graph/fill-state.js';
 import { deferredSettlementKey, readDeferredSettlementsIn, readOpenDeferredIn } from '../src/graph/fill-orchestration.js';
 import { readKindAssertions } from '../src/graph/records.js';
-import { recordedOperationDrafts } from '../src/graph/graph-writes.js';
+import { AGENT_RETIREMENTS_GROUP, recordedOperationDrafts } from '../src/graph/graph-writes.js';
 import type { UnitPlanRecord } from '../src/graph/fill-orchestration.js';
 import type { ClaimedJob, QueueService } from '../src/fill/queue.js';
 import type { DeferredOperationRef } from '../src/fill/stage.js';
@@ -364,10 +365,9 @@ test('refuses another live claim: another unit, another generation', async () =>
   try {
     await record(opened, [{ key: 'g1', status: 'deferred' }]);
     await publishUnit(opened, opened.originalUid);
-    // Three other claims are live at once: a unit of its own, another generation of the barrier, and a second
-    // attempt of this very generation. A lease alone is not the authority the barrier's replay rests on.
+    // A lease of another unit or another barrier generation confers no replay authority.
     for (const data of [{ unitId: 'plugin-turns/disk:other', generation: 1 }, { unitId: BARRIER_UNIT, generation: 2 }]) {
-      await opened.queue.enqueue({ queue: declaration.name, data });
+      await opened.queue.enqueue({ queue: declaration.name, data, startAfter: new Date(0) });
     }
     const claims = await opened.queue.claim({ queue: declaration.name, limit: 2 });
     expect(claims).toHaveLength(2);
@@ -552,7 +552,7 @@ test('the open deferred reader answers confirmed, not-yet-replayed groups in cod
  * the vertices key is absent altogether, and an evidence object rather than the writer's array. The replay translates it
  * through the same function the initial apply uses (ALX-2107).
  */
-test('replays a removal-only receipt in the plugin protocol shape', async () => {
+test('replays an agent removal-only receipt under the original attempt, using the barrier’s separate claim', async () => {
   const producer: FixtureProducer = { sourceName: 'fixture-a', permissions: [
     { kind: 'system.unit', properties: ['$exists', 'scope'], assert: true, retractOwn: true },
     { kind: RETIRED, properties: ['$exists', 'name'], assert: true, retractOwn: true },
@@ -570,14 +570,24 @@ test('replays a removal-only receipt in the plugin protocol shape', async () => 
         removals: [],
       });
     });
-    const host = createOperationHost({ owner: opened.owner, queue: opened.queue, job: opened.job, contract: opened.contract, capability: opened.capability, runUid: opened.runUid, unitUid: opened.originalUid });
-    await host.execute({ key: 'batch', request: { unitId: ROOT, key: 'batch', reconciliation: 'final', groups: [{
-      // Exactly what `reconciliationGroupBatches` yields for a retirement: no `vertices`, no `edges`, one removal.
-      key: 'g1', operation: { removals: [{ kind: RETIRED, key: { name: 'own' } }] }, preconditions: [],
-    }], source: SOURCE } }, async () => ({ groups: [{ key: 'g1', status: 'deferred' }] }));
-    confirmedByUnit.set(opened.originalUid, [{ operationKey: 'batch', groupKey: 'g1' }]);
+    await opened.queue.enqueue({ queue: declaration.name, data: { unitId: `plugin-turns/${ROOT}`, generation: 1 } });
+    const [originalClaim] = await opened.queue.claim({ queue: declaration.name });
+    expect(originalClaim!.id).not.toBe(opened.job.id);
+    const host = createOperationHost({ owner: opened.owner, queue: opened.queue, job: originalClaim!, contract: opened.contract, capability: opened.capability, runUid: opened.runUid, unitUid: opened.originalUid });
+    const ref = { ...REF, groupKey: AGENT_RETIREMENTS_GROUP };
+    await host.execute({ key: ref.operationKey, agentSubmission: true, request: { removals: [{ kind: RETIRED, key: { name: 'own' } }] } },
+      async () => ({ written: 0, agentRetirements: SOURCE, groups: [{ key: ref.groupKey, status: 'deferred' }] }));
+    confirmedByUnit.set(opened.originalUid, [{ operationKey: ref.operationKey, groupKey: ref.groupKey }]);
     await publishUnit(opened, opened.originalUid);
-    expect((await replay(opened, REF, { declared: RESTRICT_CONTRACT, producers: { [ROOT]: producer } })).status).toBe('applied');
+    const journalLineage = async () => (await opened.owner.run(tx => tx.query<{ attempt: string }>(`
+      SELECT target.uid::text AS attempt FROM edge e JOIN entity ek ON ek.id=e.entity_id
+      JOIN node target ON target.id=e.to_node WHERE ek.name='system.agent-journal-operation-attempt' ORDER BY e.id`))).rows.map(row => row.attempt);
+    const originalAttempt = agentJournalAttemptUid({ unitGeneration: 1, job: originalClaim!.id, jobAttempt: originalClaim!.attempt });
+    expect(await journalLineage()).toEqual([originalAttempt]);
+    expect(await opened.owner.transaction('snapshot', async tx =>
+      (await readKindAssertions(tx, 'vertex', RETIRED, [], { contract: opened.contract, currentValues: true })).map(row => row.key['name']).sort())).toEqual(['example', 'own']);
+    expect((await replay(opened, ref, { declared: RESTRICT_CONTRACT, producers: { [ROOT]: producer } })).status).toBe('applied');
+    expect(await journalLineage()).toEqual([originalAttempt, originalAttempt]);
     expect(await activeVertex(opened, RETIRED, 'name', 'own')).toBe(false);
     expect(await activeVertex(opened, RETIRED, 'name', 'example')).toBe(true);
   } finally {

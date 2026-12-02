@@ -410,7 +410,7 @@ for (const linked of [true, false]) test(`the managed press gives its agent the 
   expect(turn.servers.map(server => server[0])).toEqual(['madarch']);
   expect(turn.cwd).toEqual([]);
   expect(turn.prompt).not.toContain(productFolder);
-  expect(turn.tools).toEqual(['graph_schema', 'graph_query', 'graph_text', 'submit_result']);
+  expect(turn.tools).toEqual(['graph_schema', 'graph_query', 'graph_text', 'submit_result', 'open_question']);
   // The graph the agent reads holds the linked repository's code and no repository of the product's own checkout.
   expect(turn.graph.errors).toBeUndefined();
   const graph = turn.graph.data ?? {};
