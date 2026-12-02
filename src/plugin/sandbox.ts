@@ -14,6 +14,7 @@
  * origin. `MADARCH_PLUGIN_SANDBOX=off` explicitly selects a plain child instead.
  */
 import { withSpanSync } from '../obs/trace.js';
+import { byCodePoint } from '../model/order.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -155,7 +156,13 @@ export function bwrapArguments(spec: SandboxSpec, options: { readonly bwrap: str
   if (spec.emptyRoot === true) args.push('--tmpfs', '/');
   if (options.rootUid === 0) args.push('--uid', String(SANDBOX_UID), '--gid', String(SANDBOX_UID));
   args.push('--ro-bind', spec.runtime, '/runtime/bun');
-  for (const folder of runtime.mounts) if (bindable(folder)) args.push('--ro-bind', folder, folder);
+  const mounts = new Set(runtime.mounts);
+  for (const tool of spec.tools ?? []) {
+    const dependencies = runtimeSandbox(tool.executable, spec.env ?? process.env, spec.platform === undefined ? {} : { platform: spec.platform });
+    if (dependencies.refusal !== undefined || dependencies.problems.length > 0) throw new ClosureRefusal('plugin-tool', `${WHERE}:1: cannot resolve tool ${tool.name}: ${dependencies.refusal ?? dependencies.problems.join('; ')}`, WHERE);
+    for (const folder of dependencies.mounts) mounts.add(folder);
+  }
+  for (const folder of [...mounts].sort(byCodePoint)) if (bindable(folder)) args.push('--ro-bind', folder, folder);
   args.push('--ro-bind', spec.closureFolder, '/plugin');
   if (spec.repository !== undefined) args.push('--ro-bind', spec.repository, '/repo');
   for (const input of spec.filesystemInputs ?? []) {
@@ -164,9 +171,6 @@ export function bwrapArguments(spec: SandboxSpec, options: { readonly bwrap: str
   }
   for (const tool of spec.tools ?? []) {
     args.push('--ro-bind', tool.executable, `/tools/${tool.name}`);
-    const dependencies = runtimeSandbox(tool.executable, spec.env ?? process.env, spec.platform === undefined ? {} : { platform: spec.platform });
-    if (dependencies.refusal !== undefined || dependencies.problems.length > 0) throw new ClosureRefusal('plugin-tool', `${WHERE}:1: cannot resolve tool ${tool.name}: ${dependencies.refusal ?? dependencies.problems.join('; ')}`, WHERE);
-    for (const folder of dependencies.mounts) if (bindable(folder)) args.push('--ro-bind', folder, folder);
     args.push('--setenv', `MADARCH_TOOL_${tool.name.replaceAll('-', '_').toUpperCase()}`, `/tools/${tool.name}`);
   }
   args.push('--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp');
