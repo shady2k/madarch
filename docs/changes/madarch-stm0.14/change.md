@@ -83,11 +83,11 @@ before the list, the matrix row and the evidence row are removed.
 ## Where it is seen
 
 Kind: internal
-Place: `test/fill-trace.test.ts`, run by the required `slow file test/fill-trace.test.ts` job
+Place: `test/fill-trace.test.ts`, now run by the required blocking shards
 Reason: Only the fixture's plan of work changed; nothing a reader of a product sees moves.
 
-1. Open the `slow file test/fill-trace.test.ts` job of a run of this change and read the
-   `Ran 3 tests across 1 file. [X s]` line of its complete-file run.
+1. Open the `checks` job of a run of a pull request that touches this file and read the
+   `test/fill-trace.test.ts` row of the `shard-*.json` timing manifest it uploads.
 
 ## Blocking questions
 
@@ -136,3 +136,11 @@ The committed runner timing and required separate CI job remain in place pending
 complete-file GitHub runner sample at or below 15 s, a fresh confirmation and verified required
 shard coverage. The box timings above provide a before-and-after comparison in the same
 environment.
+
+Two fresh required runner samples of the complete file met the 15 s bound, both green with
+3 pass / 0 fail: `8.11 s` in job `143278242313` of PR #465 (`48e3bf0ea3`) and `10.97 s` in job
+`143285061742` of run `46830197579` on `main` (`e881c09cfa`). madarch-stm0.14 therefore removed the
+`test/slow-files.json` entry and the slow-files matrix row of `.github/workflows/ci.yml`, which
+returned the file to the required blocking shards, and `.github/workflows/single-file-timings.json`
+records the fresh 10 970 ms sample in place of the 33 686 ms one. The box timings above stay as the
+before-and-after comparison in one environment.

@@ -223,7 +223,7 @@ jobs:
             exit 1
           fi
 
-  # The seventeen green-slow files test/slow-files.json lists that this matrix runs,
+  # The sixteen green-slow files test/slow-files.json lists that this matrix runs,
   # measured over 30 seconds alone (on a runner, or on a box for the newest entry),
   # run here one job each. Nine are the
   # speed-up stream's: they measured alone in three samples of the F4 tree (runs
@@ -232,20 +232,18 @@ jobs:
   # test/agent-fill-e2e.test.ts, measured 24.18 s, 36.96 s and 35.76 s — median
   # 35.76 s, both of its cases in every sample — so its job rests on that median and
   # on its shard sample, not on an arithmetic impossibility. The tenth,
-  # test/fill-trace.test.ts, is the status-work quarantine work's (33.686 s alone
-  # and 30.011 s in shard 2, run 46072517676); the eleventh,
-  # test/fill-run-recovery.test.ts, the fill-retry work's; the twelfth,
+  # test/fill-run-recovery.test.ts, the fill-retry work's; the eleventh,
   # test/architecture-repository.test.ts, passed in 33.971 s alone and 31.354 s in
-  # shard 1 of run 46085362733. The thirteenth, test/fill-role-service.test.ts, is
+  # shard 1 of run 46085362733. The twelfth, test/fill-role-service.test.ts, is
   # madarch-47vw.7's own: one real confined fill through the role that replaced an
   # ended one, 146 444 ms alone on box alx2078-review-fix (2 vCPU) and about 19 s
   # owed to the fill on a runner, which is why it cannot sit in a blocking shard and
-  # keeps this named required job. The fourteenth, test/graph-mentions-fill.test.ts,
+  # keeps this named required job. The thirteenth, test/graph-mentions-fill.test.ts,
   # is madarch-47vw.9's own: one confined plugins-only fill whose later stage reads
   # the files the first one published, 40.059 s for the file and 36.5 s of it the
   # case, alone on box alx2082-review-fix (2 vCPU), which is the number
   # .github/workflows/single-file-timings.json holds for it.
-  # The fifteenth and sixteenth joined this matrix with ALX-1937 (2026-11-28).
+  # The fourteenth and fifteenth joined this matrix with ALX-1937 (2026-11-28).
   # test/fill-updates-run.test.ts drives one declared repository commit through the
   # watcher, 167.43 s on box alx1937 (4 vCPU, 8 GiB). test/product-catalogue-code-boundary.test.ts
   # holds five cases that each press a real fill on their own product, and the
@@ -263,7 +261,11 @@ jobs:
   # test/catalogue-kind-relations.test.ts left this matrix on the same day: 28.01 s
   # and 27.63 s alone in those two runs, and 27 119 / 26 506 / 24 486 / 28 437 /
   # 24 820 ms in shard 1 of 46105327705, 46107475379, 46108016522, 46108461893 and
-  # 46108978562 (the reviewed head eac39521e).
+  # 46108978562 (the reviewed head eac39521e). test/fill-trace.test.ts left this
+  # matrix on 2026-12-02 (madarch-stm0.14): two fresh required runner samples of its
+  # complete file met the 15 s exit, 8.11 s in job 143278242313 of PR #465
+  # (48e3bf0ea3) and 10.97 s in job 143285061742 of run 46830197579 on main
+  # (e881c09cfa), so it returns to the blocking shards and needs no named job here.
   # test/manifest-publication.test.ts is madarch-mmzn's own and joined on 2026-12-01:
   # its 42 cases sit at the bound on a runner, 32 463 ms alone and 30 785 ms in
   # shard 3 in job 142752743479 of PR #441 against the 27 064 ms committed, so it
@@ -273,7 +275,7 @@ jobs:
   # 12.69 s there).
   # The shards leave out every file the
   # list names (the shard step here and scripts/run-tests.ts), so this required
-  # matrix is the blocking coverage of these seventeen. Four fixtures of the list run in
+  # matrix is the blocking coverage of these sixteen. Four fixtures of the list run in
   # partition-bootstrap, not in `checks`: git-partition-bootstrap,
   # h3-real-reconciliation, disk-support-ownership and agent-fill-graph-mcp. Every
   # other green-slow entry runs only in the nightly slow-tests.yml, as do main's
@@ -301,7 +303,6 @@ jobs:
           - { file: test/status-work.test.ts, cases: 4 }
           - { file: test/source-follows-fill.test.ts, cases: 4 }
           - { file: test/product-catalogue-code-boundary.test.ts, cases: 5 }
-          - { file: test/fill-trace.test.ts, cases: 2 }
           - { file: test/fill-run-recovery.test.ts, cases: 14 }
           - { file: test/fill-role-service.test.ts, cases: 1 }
           - { file: test/graph-mentions-fill.test.ts, cases: 1 }
