@@ -1,7 +1,42 @@
 import { fileURLToPath, URL } from 'node:url';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+
+const likec4DataId = '\0madarch:likec4-data';
+
+function splitLikeC4Data(): Plugin {
+  let data: string | undefined;
+  return {
+    name: 'madarch:split-likec4-data',
+    apply: 'build',
+    resolveId(id) {
+      if (id === likec4DataId) return id;
+    },
+    load(id) {
+      if (id === likec4DataId) return data;
+    },
+    transform(code, id) {
+      if (!id.endsWith('/node_modules/likec4/react/index.mjs')) return;
+      // LikeC4 ships the renderer and its inline styles in one prebuilt module.
+      // Move large immutable strings to a side chunk, keeping shadow-root injection intact.
+      const literals = this.parse(code).body.flatMap(statement => statement.type === 'VariableDeclaration'
+        ? statement.declarations.flatMap(({ init }) => init?.type === 'Literal'
+          && typeof init.value === 'string' && init.value.length >= 8_000 ? [init] : [])
+        : []);
+      if (literals.length === 0) return;
+      const names = literals.map((_, at) => `__madarchLikeC4Data${at}`);
+      data = literals.map(({ start, end }, at) => `export const ${names[at]} = ${code.slice(start, end)};`).join('\n');
+      let transformed = `import { ${names.join(', ')} } from ${JSON.stringify(likec4DataId)};\n`;
+      let start = 0;
+      for (const [at, literal] of literals.entries()) {
+        transformed += code.slice(start, literal.start) + names[at];
+        start = literal.end;
+      }
+      return { code: transformed + code.slice(start), map: null };
+    },
+  };
+}
 
 // The wiki app is built to static files in dist/; the madarch server serves them
 // (decision 0018). Tailwind v4 runs through @tailwindcss/vite; the theme reads
@@ -16,6 +51,12 @@ export default defineConfig({
       'node:module': fileURLToPath(new URL('./src/shims/node-module.ts', import.meta.url)),
     },
   },
-  plugins: [react(), tailwindcss()],
-  build: { outDir: 'dist', emptyOutDir: true },
+  plugins: [react(), tailwindcss(), splitLikeC4Data()],
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    rolldownOptions: {
+      output: { codeSplitting: { groups: [{ name: 'likec4-data', test: id => id === likec4DataId }] } },
+    },
+  },
 });

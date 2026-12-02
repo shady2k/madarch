@@ -1672,29 +1672,29 @@ export class ReadContext {
     const selectOrder = order.keys.map((one) => `${one.expr} AS "order_${String(one.at)}"`).join(', ');
     const afterKeys = order.keys.map((one) => ({ ...one, expr: `"order_${String(one.at)}"` }));
     const after = this.afterClause(afterKeys, args.after, sql, 'node_id::bigint');
-    const rankOrder = order.keys.length === 0 ? 'rows.node_id::bigint' : order.keys.map((one) => `rows."order_${String(one.at)}" ${one.direction} NULLS ${one.nulls}`).join(', ');
+    const pageOrder = [...order.keys.map(one => `"order_${one.at}" ${one.direction} NULLS ${one.nulls}`), 'node_id'].join(', ');
     const answer = await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
       const statementSql = `WITH filtered AS (
-         SELECT n.id::text AS node_id, n.uid::text AS uid, n.key, en.name AS entity${selectOrder === '' ? '' : `, ${selectOrder}`}
-         FROM node n JOIN entity en ON en.id = n.entity_id
-         WHERE en.name = ${kindName} AND ${this.active('vertex', 'n', new Set([kind.name]))}${where === '' ? '' : ` AND (${where})`}
-       ), rows AS (
+         SELECT n.id AS node_id${selectOrder === '' ? '' : `, ${selectOrder}`}
+         FROM (${this.activeSet('vertex', new Set([kind.name]))}) active
+         JOIN node n ON n.id=active.subject_id
+         WHERE n.entity_id=(SELECT id FROM entity WHERE name=${kindName})${this.canonicalAlias('n')}${where === '' ? '' : ` AND (${where})`}
+       ), page AS (
          SELECT * FROM filtered${after === '' ? '' : ` WHERE ${after}`}
-       ), ranked AS (
-         SELECT rows.*, row_number() OVER (ORDER BY ${rankOrder}, rows.node_id::bigint) AS rn
-         FROM rows
+         ORDER BY ${pageOrder} LIMIT ${sql.param(first + 1, '::int')}
        )
-       SELECT ranked.*, total.n AS total
+       SELECT page.*, page.node_id::text AS cursor_id, n.uid::text AS uid, n.key, ${kindName} AS entity, total.n AS total
        FROM (SELECT count(*) AS n FROM filtered) total
-       LEFT JOIN ranked ON rn <= ${sql.param(first + 1, '::int')}
-       ORDER BY rn`;
+       LEFT JOIN page ON TRUE
+       LEFT JOIN node n ON n.id=page.node_id
+       ORDER BY ${pageOrder}`;
       span.setAttribute('db.sql.bytes', Buffer.byteLength(statementSql));
       const answer = await this.tx.query<Record<string, unknown>>(statementSql, sql.params);
       span.setAttribute('db.rows', answer.rows.length);
       return answer;
     });
     const values = answer.rows.filter((row) => row['node_id'] !== null)
-      .map((row) => this.entityFromRow(row, lang)).filter((one): one is EntityValue => one !== undefined);
+      .map((row) => this.entityFromRow({ ...row, node_id: row['cursor_id'] }, lang)).filter((one): one is EntityValue => one !== undefined);
     const total = Number(answer.rows[0]?.['total'] ?? 0);
     const page = values.slice(0, first);
     const cursorOf = (at: number, node: EntityValue): string => encodeCursor({ o: order.keys.map((one) => answer.rows[at]![`order_${String(one.at)}`] ?? null), id: node.nodeId });
@@ -2387,9 +2387,15 @@ export class ReadContext {
       const byName = new Map<string, CatalogueValue>();
       const byId = new Map<string, CatalogueValue>();
       const declarations = async (kind: 'manifest.kind' | 'manifest.field', identities: readonly CatalogueIdentity[]) => {
-        const assertions = await loadAssertions(this.tx, 'vertex', kind, ['declaration'], identities.map(row => Number(row.nodeId)), { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, projectMergedSubjects: this.hasMerges, resolvedAssertionIds: this.resolutionAssertionIds });
+        const assertions = await loadAssertions(this.tx, 'vertex', kind, ['declaration'], identities.map(row => Number(row.nodeId)), { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, projectMergedSubjects: this.hasMerges, resolvedAssertionIds: this.resolutionAssertionIds, currentValues: true }, 'values');
+        const bySubject = new Map<number, StoredAssertion[]>();
+        for (const assertion of assertions) {
+          const held = bySubject.get(assertion.subjectId);
+          if (held === undefined) bySubject.set(assertion.subjectId, [assertion]);
+          else held.push(assertion);
+        }
         return identities.map(row => {
-          const value = this.selection(assertions.filter(one => one.subjectId === Number(row.nodeId))).selected?.value;
+          const value = this.selection(bySubject.get(Number(row.nodeId)) ?? []).selected?.value;
           return { ...row, declaration: value === undefined ? undefined : JSON.parse(String(value)) };
         });
       };

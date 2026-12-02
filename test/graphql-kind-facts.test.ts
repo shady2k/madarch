@@ -179,6 +179,63 @@ test('kind aggregates and instances count entities once across producers and tra
   ]);
 });
 
+test('the Files page reads one bounded slice while its count and facets cover the kind', async () => {
+  const repository = { kind: 'demo.repository', key: { name: 'file-page-fixture' } };
+  await owner.transaction('write', async tx => {
+    await bindTestWriteCapability(tx, contract);
+    const files: VertexDraft[] = Array.from({ length: 128 }, (_, at) => ({
+      kind: 'demo.file', key: { path: `page-${String(at).padStart(4, '0')}.ts` }, keyEdges: { repository },
+      values: { language: at % 2 === 0 ? 'ts' : 'js', lines: at }, producer: 'fixture', producerVersion: '1',
+    }));
+    await publishGraphDrafts(tx, contract, {
+      vertices: [{ ...repository, values: {}, producer: 'fixture', producerVersion: '1' }, ...files], removals: [],
+    });
+  });
+  const queries: string[] = [];
+  const counted: DatabaseOwner = {
+    ...owner,
+    transaction: (kind, work) => owner.transaction(kind, tx => work({
+      ...tx,
+      query: (sql, values) => {
+        if (sql.startsWith('WITH filtered AS (')) queries.push(sql);
+        return tx.query(sql, values);
+      },
+    })),
+  };
+  const query = `query Page($after: String) {
+    catalogueEntity(name: "demo.file") {
+      facets: instancesAggregate(where: { path: { _like: "page-%" } }) {
+        groupBy(field: "language") { key count }
+      }
+      instances(where: { path: { _like: "page-%" } }, orderBy: [{field: "path"}], first: 50, after: $after) {
+        totalCount pageInfo { endCursor hasNextPage }
+        edges { node { label ... on KindDemoFile { language lines } } }
+      }
+    }
+  }`;
+  const read = async (after?: string) => {
+    const { body } = await executeGraphql(counted, { folder }, { query, variables: { after } });
+    expect(body.errors).toBeUndefined();
+    return (body.data as { catalogueEntity: {
+      facets: { groupBy: { key: string; count: number }[] };
+      instances: { totalCount: number; pageInfo: { endCursor: string; hasNextPage: boolean }; edges: { node: { label: string } }[] };
+    } }).catalogueEntity;
+  };
+  const first = await read();
+  const second = await read(first.instances.pageInfo.endCursor);
+  expect(first.facets.groupBy).toEqual([{ key: 'js', count: 64 }, { key: 'ts', count: 64 }]);
+  expect(first.instances).toMatchObject({ totalCount: 128, pageInfo: { hasNextPage: true } });
+  expect(first.instances.edges).toHaveLength(50);
+  expect(second.instances).toMatchObject({ totalCount: 128, pageInfo: { hasNextPage: true } });
+  expect(second.instances.edges).toHaveLength(50);
+  expect(second.instances.edges[0]?.node).toMatchObject({ label: 'page-0050.ts', language: 'ts', lines: 50 });
+  expect(queries).toHaveLength(2);
+  for (const sql of queries) {
+    expect(sql).toContain('JOIN node n ON n.id=active.subject_id');
+    expect(sql).toMatch(/ORDER BY .* LIMIT \$\d+::int/u);
+  }
+});
+
 test('a composed kind page reads facts and paged records in one snapshot across a committed write', async () => {
   const names = ['snapshot-first', 'snapshot-second', 'snapshot-third'];
   const publish = (records: readonly string[]) => owner.transaction('write', async tx => {

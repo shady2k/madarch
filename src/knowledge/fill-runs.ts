@@ -1,6 +1,6 @@
 /** A named run's durable projection; trace usage never supplies lifecycle or identity. */
 import { type FillStateSnapshotDatabase, readRun, readRunUnitHistory, type RunRecord } from '../graph/fill-state.js';
-import { readProgress, readRunEntityCounts, readRunListFacts, readRunPauseSetting, readRunPlans, readRunPublicationTotals } from '../graph/fill-orchestration.js';
+import { readProgress, readRunEntityCounts, readRunListFacts, readRunPauseSetting, readRunPlans, readRunPublicationTotals, type RunPauseSetting } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
 import type { AgentUsageAccuracy, AgentUsageReport, AgentUsageRecord } from '../graph/agent-usage.js';
 import { runUsageOf, type RunObservedUsage } from '../adapters/agent-usage.js';
@@ -80,48 +80,38 @@ export function usageReportOf(usage: RunObservedUsage): AgentUsageReport {
   };
 }
 
-export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId: string, options: FillRunDetailOptions) {
-  const run = options.record === undefined ? await readRun(owner, runId) : options.record;
-  if (run === null) return null;
-  const [facts, pause, detail] = await Promise.all([
-    options.detail === true
-      ? Promise.all([readRunUnitHistory(owner, runId), readRunPlans(owner, runId, { history: true }), readRunPublicationTotals(owner, runId)]).then(([units, plans, publications]) => {
-        const groups = new Map(plans.map(plan => [`${plan.unitId}@${plan.generation}`, plan.stageUnitId]));
-        return { units: units.map(unit => ({ state: unit.state, group: groups.get(`${unit.unitId}@${unit.generation}`) })), publications, history: units };
-      })
-      : readRunListFacts(owner, runId).then(result => ({ ...result, history: [] })),
-    // The run's own pause, as its page reads it: why it stands paused — the soft budget's own words or nothing — and the
-    // spend it pauses after next, so a reader is not left with a paused run and no bound to add to (owner's decision,
-    // 2026-11-30).
-    readRunPauseSetting(owner, runId),
-    options.detail === true ? Promise.all([readProgress(owner, runId), readProducerOutcomes(owner, { runId }), readRunEntityCounts(owner, runId)]) : undefined,
-  ]);
+type RunListFacts = Awaited<ReturnType<typeof readRunListFacts>>;
+
+function projectFillRun(run: RunRecord, options: FillRunDetailOptions, facts: RunListFacts, pause: RunPauseSetting) {
   const { units, publications } = facts;
+  const { runId } = run;
   const phase = runPhaseOf(run.state);
   const finished = isFinalRunPhase(phase);
   const selected = run.context.selection;
   // CLI fills record the original request in the configuration snapshot rather than in the run's selection rows.
   const targets = options.summary?.selection;
   const statePriority: readonly (UnitState | 'superseded')[] = ['running', 'waiting_children', 'ready', 'planned', 'retry_wait', 'failed', 'blocked', 'cancelled', 'stale', 'superseded', 'skipped'];
-  const byGroup = new Map<string, UnitState[]>();
+  const byGroup = new Map<string, RunListFacts['units']>();
   for (const unit of units) {
     if (unit.group === undefined) continue;
     const states = byGroup.get(unit.group) ?? [];
-    states.push(unit.state);
+    states.push(unit);
     byGroup.set(unit.group, states);
   }
   const groups = (selected?.groups ?? []).map((group) => {
     const matching = byGroup.get(group.stageUnitId) ?? [];
-    const done = matching.filter(state => state === 'published').length;
-    const state = matching.length === 0 ? 'unplanned' : done === matching.length ? 'published' : statePriority.find(held => matching.some(state => state === held))!;
-    return { kind: group.kind, group: group.group, plugin: group.plugin, done, total: matching.length, state, phase: state === 'unplanned' ? 'waiting' : state === 'published' ? 'done' : state === 'superseded' ? SKIPPED_UNIT_PHASE : unitPhaseOf(state) };
+    const done = matching.reduce((count, unit) => count + (unit.state === 'published' ? unit.count : 0), 0);
+    const total = matching.reduce((count, unit) => count + unit.count, 0);
+    const state = total === 0 ? 'unplanned' : done === total ? 'published' : statePriority.find(held => matching.some(unit => unit.state === held))!;
+    return { kind: group.kind, group: group.group, plugin: group.plugin, done, total, state, phase: state === 'unplanned' ? 'waiting' : state === 'published' ? 'done' : state === 'superseded' ? SKIPPED_UNIT_PHASE : unitPhaseOf(state) };
   });
-  const completed = units.filter((unit) => unit.state === 'published').length;
+  const totalUnits = units.reduce((count, unit) => count + unit.count, 0);
+  const completed = units.reduce((count, unit) => count + (unit.state === 'published' ? unit.count : 0), 0);
   const elapsedMs = Math.max(0, (finished || run.state === 'paused' ? run.updatedAt : options.now) - run.createdAt);
   // A changing plan is an approximation, not a promised completion time.
   const remainingMs = run.state === 'succeeded' ? 0
-    : run.state === 'running' && run.context.planningClosed && completed > 0 && completed < units.length
-      ? Math.round(elapsedMs * (units.length - completed) / completed) : null;
+    : run.state === 'running' && run.context.planningClosed && completed > 0 && completed < totalUnits
+      ? Math.round(elapsedMs * (totalUnits - completed) / completed) : null;
   const summary = {
     runId, state: run.state, phase, final: finished, startedAt: new Date(run.createdAt).toISOString(), updatedAt: new Date(run.updatedAt).toISOString(),
     // The revision a page's pause, resume and partial presses are made against: the run's own last movement, so a duplicate
@@ -139,12 +129,38 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
     publishedUnits: publications.units,
     agentUsage: options.summary?.agentUsage ?? options.agentUsage ?? null,
   };
-  if (detail === undefined) return {
-    ...summary,
-    totalUnits: units.length,
-    failedUnits: units.filter(unit => unitPhaseOf(unit.state) === 'failed').length,
-    recordCount: publications.facts,
+  const failedUnits = units.reduce((count, unit) => count + (unitPhaseOf(unit.state) === 'failed' ? unit.count : 0), 0);
+  return { summary, totalUnits, failedUnits, recordCount: publications.facts };
+}
+
+/** Keep the snapshot facts in the history cache and derive elapsed time at each read. */
+export async function prepareFillRunListEntry(owner: FillStateSnapshotDatabase, run: RunRecord, summary: FillRunView) {
+  const [facts, pause] = await Promise.all([readRunListFacts(owner, run.runId), readRunPauseSetting(owner, run.runId)]);
+  return (now: number) => {
+    const { summary: view, ...counts } = projectFillRun(run, { now, summary }, facts, pause);
+    return { ...view, ...counts };
   };
+}
+
+export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId: string, options: FillRunDetailOptions) {
+  const run = options.record === undefined ? await readRun(owner, runId) : options.record;
+  if (run === null) return null;
+  const [facts, pause, detail] = await Promise.all([
+    options.detail === true
+      ? Promise.all([readRunUnitHistory(owner, runId), readRunPlans(owner, runId, { history: true }), readRunPublicationTotals(owner, runId)]).then(([units, plans, publications]) => {
+        const groups = new Map(plans.map(plan => [`${plan.unitId}@${plan.generation}`, plan.stageUnitId]));
+        return { units: units.map(unit => ({ state: unit.state, group: groups.get(`${unit.unitId}@${unit.generation}`), count: 1 })), publications, history: units };
+      })
+      : readRunListFacts(owner, runId).then(result => ({ ...result, history: [] })),
+    // The run's own pause, as its page reads it: why it stands paused — the soft budget's own words or nothing — and the
+    // spend it pauses after next, so a reader is not left with a paused run and no bound to add to (owner's decision,
+    // 2026-11-30).
+    readRunPauseSetting(owner, runId),
+    options.detail === true ? Promise.all([readProgress(owner, runId), readProducerOutcomes(owner, { runId }), readRunEntityCounts(owner, runId)]) : undefined,
+  ]);
+  const { summary, ...totals } = projectFillRun(run, options, facts, pause);
+  if (detail === undefined) return { ...summary, ...totals };
+  const { publications } = facts;
 
   const [events, outcomes, counts] = detail;
   // The journal uses the same display paths as the Logs page.

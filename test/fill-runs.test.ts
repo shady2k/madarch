@@ -303,8 +303,9 @@ test('the run history batches spend in one SQL statement and the named run reads
       },
     });
     const product = Object.create(KnowledgeProduct.prototype) as KnowledgeProduct;
+    let now = 4000;
     Object.assign(product, {
-      options: { productFolder: store }, open: async () => counted, openStore: async () => counted,
+      options: { productFolder: store, now: () => new Date(now) }, open: async () => counted, openStore: async () => counted,
       product: () => ({ name: 'usage-fixture' }), storeFolder: () => store, storeRunOf: async () => null,
     });
     const part = createKnowledgePart({
@@ -312,9 +313,11 @@ test('the run history batches spend in one SQL statement and the named run reads
       refused: (status, error) => ({ response: Response.json({ error }, { status }) }),
       errorLog: () => undefined,
     }, product, () => []);
-    const list = (await part.fillRuns(new Request('http://wiki.test/api/fill-runs'))).response;
+    const requestList = async () => (await part.fillRuns(new Request('http://wiki.test/api/fill-runs'))).response;
+    const [list, concurrent] = await Promise.all([requestList(), requestList()]);
     expect(list.status).toBe(200);
     const listing = await list.text();
+    expect(await concurrent.text()).toBe(listing);
     expect(progressQueries).toBe(0);
     expect(Buffer.byteLength(listing)).toBeLessThan(50_000);
     const listed = JSON.parse(listing).runs;
@@ -331,6 +334,16 @@ test('the run history batches spend in one SQL statement and the named run reads
       lines: [{ kind: 'doc.term', field: 'definition', model: 'sonnet', totalTokens: 355, turns: 3, accuracy: 'estimated', incomplete: true }],
     });
     expect(usageQueries).toBe(1);
+    now = 4500;
+    const warm = (await (await requestList()).json()).runs;
+    expect(warm[0]).toMatchObject({ runId: 'run-c', elapsedMs: 1500, totalUnits: 0 });
+    expect(usageQueries).toBe(1);
+
+    // A unit write advances the graph stamp without a run state transition.
+    await createUnit(graph, { unitId: 'late-unit', product: 'usage-fixture', runId: 'run-c', stageId: 'fixture', scopeKey: 'doc.term', inputsDigest: 'fixture', retries: 0, at: 4500 });
+    const updated = (await (await requestList()).json()).runs;
+    expect(updated[0]).toMatchObject({ runId: 'run-c', state: 'created', totalUnits: 1, publishedUnits: 0 });
+    expect(usageQueries).toBe(2);
     usageQueries = 0;
     expect(existsSync(join(store, 'traces'))).toBe(false);
     const named = (await part.fillRuns(new Request('http://wiki.test/api/fill-runs?run=run-a'))).response;

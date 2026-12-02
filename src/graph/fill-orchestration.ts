@@ -18,7 +18,7 @@ import { withAssertionContract } from './system-contract.js';
 import { withManifestContract } from './manifest-contract.js';
 import { publishGraphDrafts, acquireGraphWriteLock, bindWriteCapability, type WriteCapability } from './write.js';
 import { newUid } from './uid.js';
-import { assertionSelectionSql } from './assertion-read.js';
+import { assertionSelectionSql, selectedVertexValuesSql } from './assertion-read.js';
 import { assertionValueTableName } from './contract.js';
 import { readProducerOutcomesIn } from './producer-outcomes.js';
 import { producerClean } from '../fill/producer-outcomes.js';
@@ -1036,7 +1036,13 @@ export async function clearRunControlIn(tx:OuterTransaction,runId:string,action:
 }
 
 async function configurationIn(tx:SqlExecutor,runId:string):Promise<RunConfigurationRecord|null>{
- const uid=await readRunGraphUidIn(tx,runId);if(!uid)return null;const run=await read(tx,'system.run',uid),v=run?.values;if(!v||v.configuration_digest===undefined)return null;
+ const uid=await readRunGraphUidIn(tx,runId);if(!uid)return null;
+ const identity=await runIdentityByUid(tx,uid);if(identity===undefined)return null;
+ const [run]=await readSelectedKindAssertions(tx,'vertex','system.run',[
+  'configuration_digest','configuration_recorded_at','repository','default_branch','commit','registry_hash',
+  'target_vertex','target_plugins_only','targets_present',
+ ],{...fillStateSelection,identities:[identity]});
+ const v=run?.values;if(!v||v.configuration_digest===undefined)return null;
  const targets=await related(tx,'system.run-target','system.run-target-run',uid);
  const names=(role:string)=>targets.filter(row=>row.values.role===role).sort((a,b)=>Number(a.values.position)-Number(b.values.position)).map(row=>String(row.values.name));
  // The press the run was asked with (review ALX-2214): one row holds it as JSON, so a resume continues the same agent,
@@ -1111,18 +1117,45 @@ export async function readRunPublicationTotals(database: FillStateSnapshotDataba
   });
 }
 
-/** The history list reads each unit's group and state in one snapshot, including superseded generations. */
+/** Count each run's states and publications in SQL, including superseded generations. */
 export async function readRunListFacts(database: FillStateSnapshotDatabase, runId: string) {
   return snapshotTransaction(database, async (tx) => {
-    const rows = await runUnits(tx, runId, ['state', 'planned_at', 'plan_stage_unit_name', 'produced']);
-    const published = await completedOperations(tx, rows, ['key']);
+    const run = await readRunNodeIn(tx, runId);
+    const unitIds = run === undefined ? [] : (await edgeRowsIn(tx, 'system.unit-run', 'to', [run.id])).map(edge => edge.from);
+    if (unitIds.length === 0) return { units: [], publications: { units: 0, facts: 0 } };
+    const params: unknown[] = [unitIds];
+    const param = (value: unknown) => { params.push(value); return `$${params.length}`; };
+    const units = selectedVertexValuesSql('system.unit', ['$exists', 'state', 'planned_at', 'plan_stage_unit_name', 'produced'], 'SELECT DISTINCT unnest($1::bigint[]) AS id', param, fillStateSelection);
+    const operations = selectedVertexValuesSql('system.operation', ['$exists', 'key'], 'SELECT DISTINCT operation_id AS id FROM links', param, fillStateSelection);
+    const { rows } = await withSpan('graph.orchestration.runListFacts', { 'db.system': 'postgres' }, () =>
+      tx.query<{ state: string | null; group_id: string | null; uid: string; count: string; published: string; facts: string }>(`
+      WITH units AS MATERIALIZED (
+        SELECT id, properties->>'state' AS state,
+          CASE WHEN properties ? 'planned_at' THEN coalesce(properties->>'plan_stage_unit_name', 'undefined') END AS group_id,
+          coalesce((properties->>'produced')::numeric, 0) AS produced
+        FROM (${units}) selected WHERE properties->'$exists'='true'::jsonb
+      ), links AS MATERIALIZED (
+        SELECT units.id AS unit_id, operation.from_node AS operation_id
+        FROM units CROSS JOIN LATERAL (
+          SELECT from_node FROM edge WHERE to_node=units.id
+            AND entity_id=(SELECT id FROM entity WHERE name='system.operation-unit') OFFSET 0
+        ) operation WHERE units.state='published'
+      ), published AS (
+        SELECT DISTINCT links.unit_id FROM links JOIN (${operations}) operation ON operation.id=links.operation_id
+        WHERE operation.properties->'$exists'='true'::jsonb AND operation.properties->>'key'='complete'
+      )
+      SELECT units.state, units.group_id, min(node.uid::text) AS uid, count(*)::text AS count,
+        count(published.unit_id)::text AS published,
+        coalesce(sum(units.produced) FILTER (WHERE published.unit_id IS NOT NULL), 0)::text AS facts
+      FROM units JOIN node ON node.id=units.id LEFT JOIN published ON published.unit_id=units.id
+      GROUP BY units.state, units.group_id`, params));
     return {
-      units: rows.map(({ values, uid }) => {
-        const state = UNIT_STATES.find(state => state === values['state']);
-        if (state === undefined) raise(`graph system.unit, vertex ${uid}: unknown state ${String(values['state'])}`);
-        return { state, group: values['planned_at'] === undefined ? undefined : String(values['plan_stage_unit_name']) };
+      units: rows.map(row => {
+        const state = UNIT_STATES.find(state => state === row.state);
+        if (state === undefined) raise(`graph system.unit, vertex ${row.uid}: unknown state ${String(row.state ?? undefined)}`);
+        return { state, group: row.group_id ?? undefined, count: Number(row.count) };
       }),
-      publications: { units: published.size, facts: rows.reduce((sum, row) => sum + (published.has(row.id) ? Number(row.values['produced'] ?? 0) : 0), 0) },
+      publications: rows.reduce((totals, row) => ({ units: totals.units + Number(row.published), facts: totals.facts + Number(row.facts) }), { units: 0, facts: 0 }),
     };
   });
 }
