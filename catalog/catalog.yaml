@@ -4519,6 +4519,28 @@ edges:
   on-parent-delete: restrict
 
 semantic-bindings:
+  agent-instructions:
+    kind: constitution
+    fields: {mainText: body, rankList: precedence, effectiveState: status}
+    values: {effectiveState: {enabled: active}}
+    edges:
+      owner: {kind: constitution-product, direction: from}
+      rules: {kind: linksTo, direction: from}
+  instruction-workspace:
+    kind: product
+    fields: {workspaceName: name}
+  instruction-principle:
+    kind: principle
+    fields: {ruleName: name, mainText: statement, explanationText: rationale, consequenceText: implications, effectiveState: status}
+    values: {effectiveState: {enabled: active}}
+  instruction-practice:
+    kind: practice
+    fields: {ruleName: name, mainText: rule, explanationText: why, effectiveState: status}
+    values: {effectiveState: {enabled: active}}
+  instruction-convention:
+    kind: code-convention
+    fields: {ruleName: name, mainText: rule, scopePatterns: paths, exampleText: example, effectiveState: status}
+    values: {effectiveState: {enabled: active}}
   development.file:
     kind: code.file
     fields: {}

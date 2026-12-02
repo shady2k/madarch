@@ -134,6 +134,8 @@ import { ReadContext, type DiagramNeighbourhood } from '../graph/graphql-read.js
 import { readPublishedTemplates } from '../graph/product-templates.js';
 import { structureRevisionOf } from '../graph/graphql-execute.js';
 import { WriteRefusal, writeContractOf, type WriteSource } from '../graph/graph-writes.js';
+import { constitutionBindings } from '../graph/constitution-bindings.js';
+import { refreshAgentInstructions } from '../product/agent-instructions.js';
 
 /**
  * The run states a stop can end: a run that still holds work, in this process or another (ALX-2160). `controlFillRun`
@@ -546,6 +548,7 @@ export class KnowledgeProduct {
         return result;
       });
       if (writing) {
+        if (constitutionBindings(read.manifest)?.kinds.has(kind)) await this.refreshInstructions(owner);
         this.generation += 1;
         if (this.reader !== undefined) this.reader.seq = this.generation;
         this.manifestMemo = undefined;
@@ -569,6 +572,7 @@ export class KnowledgeProduct {
       const by = await localIdentity(this.folder, { ...process.env, ...this.options.env });
       const binding = await personOperationBinding(owner, withAssertionContract(writeContractOf(read.manifest)), 'authored-import', by.name);
       const result = await importAuthored(this.folder, authoredImportHost(owner, binding), read.manifest, identity.name, `person:${by.name} <${by.email}>`);
+      if (constitutionBindings(read.manifest) !== undefined) await this.refreshInstructions(owner);
       this.generation += 1;
       if (this.reader !== undefined) this.reader.seq = this.generation;
       this.manifestMemo = undefined;
@@ -916,7 +920,22 @@ export class KnowledgeProduct {
   /** An authenticated person's value-pinned decision uses the same durable fence and receipt as writes. */
   async resolveDispute(source: WriteSource, input: ResolveDisputeInput, operationKey: string, resolver: ProducerBinding): Promise<{ kind: string; uid?: string; written?: number }> {
     if (typeof operationKey !== 'string' || operationKey.length === 0) throw new WriteRefusal('operationKey must be nonempty text', 'operationKey');
-    return await executeManualOperation(await this.open(), { ...source, operationId: operationKey }, { kind: 'resolve-dispute', input }, resolver);
+    return await this.editGraph({ ...source, operationId: operationKey }, { kind: 'resolve-dispute', input }, resolver);
+  }
+
+  private async refreshInstructions(owner: DatabaseOwner): Promise<void> {
+    const product = this.product();
+    if ('message' in product) return;
+    await refreshAgentInstructions(owner, this.folder, product.name, this.options.errorLog ?? console.error);
+  }
+
+  private async editGraph(source: WriteSource, operation: Parameters<typeof executeManualOperation>[2], binding: ProducerBinding) {
+    const owner = await this.open();
+    const read = await this.manifestRead(this.folder);
+    const bindings = read.present ? constitutionBindings(read.manifest) : undefined;
+    const answer = await executeManualOperation(owner, source, operation, binding);
+    if (bindings !== undefined && (bindings.kinds.has(answer.kind) || operation.kind === 'resolve-dispute')) await this.refreshInstructions(owner);
+    return answer;
   }
 
   async decideDuplicates(source: WriteSource, operationKey: string, operation: Extract<ManualRequest, { kind: 'merge-duplicates' | 'unmerge' }>, resolver: ProducerBinding) {
@@ -952,17 +971,17 @@ export class KnowledgeProduct {
 
   /** The agent's opinion of an entity's fields: the entity is created when its key names none. */
   async putEntity(source: WriteSource, input: { readonly kind: string; readonly key?: unknown; readonly keyEdges?: unknown; readonly id?: string; readonly values: unknown; readonly evidence: unknown; readonly words?: string }, options: { readonly hostBinding: ProducerBinding; readonly preconditions?: readonly { readonly uid: string; readonly recordedSequence: string }[]; readonly contractVersion?: string }): Promise<{ kind: string; key?: Record<string, unknown>; uid?: string; written?: number }> {
-    return await executeManualOperation(await this.open(), source, { kind: 'put-entity', input, preconditions: options.preconditions, contractVersion: options.contractVersion }, options.hostBinding);
+    return await this.editGraph(source, { kind: 'put-entity', input, preconditions: options.preconditions, contractVersion: options.contractVersion }, options.hostBinding);
   }
 
   /** The agent's opinion of an edge and its attributes. */
   async putEdge(source: WriteSource, input: { readonly kind: string; readonly from: unknown; readonly to: unknown; readonly discriminator?: string; readonly values?: unknown; readonly evidence: unknown; readonly words?: string }, options: { readonly hostBinding: ProducerBinding; readonly preconditions?: readonly { readonly uid: string; readonly recordedSequence: string }[]; readonly contractVersion?: string }): Promise<{ kind: string; written?: number; retracted?: boolean }> {
-    return await executeManualOperation(await this.open(), source, { kind: 'put-edge', input, preconditions: options.preconditions, contractVersion: options.contractVersion }, options.hostBinding);
+    return await this.editGraph(source, { kind: 'put-edge', input, preconditions: options.preconditions, contractVersion: options.contractVersion }, options.hostBinding);
   }
 
   /** Closes only this agent's own open opinions of an entity, of the fields it names, or of an edge. */
   async retract(source: WriteSource, input: { readonly entity?: unknown; readonly edge?: unknown; readonly evidence: unknown; readonly words?: string }, options: { readonly hostBinding: ProducerBinding; readonly preconditions?: readonly { readonly uid: string; readonly recordedSequence: string }[]; readonly contractVersion?: string }): Promise<{ kind: string; retracted?: boolean; written?: number }> {
-    return await executeManualOperation(await this.open(), source, { kind: 'retract', input, preconditions: options.preconditions, contractVersion: options.contractVersion }, options.hostBinding);
+    return await this.editGraph(source, { kind: 'retract', input, preconditions: options.preconditions, contractVersion: options.contractVersion }, options.hostBinding);
   }
 
   async declaredRoles(): Promise<string[]> {

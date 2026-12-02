@@ -25,6 +25,7 @@ export interface AssertionRecordRequest {
   readonly subjectUids?: readonly string[];
   readonly subjectIds?: readonly number[];
   readonly subjectKeys?: readonly Readonly<Record<string, unknown>>[];
+  readonly edgeEndpoints?: { readonly direction: 'from' | 'to'; readonly ids: readonly number[] };
   readonly identities?: readonly { id: number; uid: string; key: Record<string, unknown> }[];
 }
 export interface AssertionRecordSelector {
@@ -86,10 +87,14 @@ export async function readKindsAssertions(tx: SqlExecutor, requests: readonly As
     type Identity = { id: number; uid: string; key: Record<string, unknown>; from_node?: number; to_node?: number; discriminator?: string };
     const identities: Identity[][] = requests.map(request => [...request.identities ?? []]);
     const statements = requests.flatMap((request,index) => {
-      if (request.identities !== undefined || request.subjectIds?.length === 0 || request.subjectUids?.length === 0 || request.subjectKeys?.length === 0) return [];
+      if (request.identities !== undefined || request.subjectIds?.length === 0 || request.subjectUids?.length === 0 || request.subjectKeys?.length === 0 || request.edgeEndpoints?.ids.length === 0) return [];
       const kind = param(request.kind);
       const keyed = request.sort === 'vertex' && request.subjectKeys !== undefined;
       const where = [keyed ? `n.entity_id=(SELECT id FROM entity WHERE name=${kind})` : `k.name=${kind}`];
+      if (request.sort === 'edge' && request.edgeEndpoints !== undefined) {
+        const column = request.edgeEndpoints.direction === 'from' ? 'from_node' : 'to_node';
+        where.push(`n.${column}=ANY(${param(request.edgeEndpoints.ids)}::bigint[])`);
+      }
       if (request.subjectIds !== undefined) { const subjects = param(request.subjectIds); where.push(request.sort === 'vertex' && hasMerges ? `n.id IN (SELECT ${canonical('requested.id')} FROM unnest(${subjects}::bigint[]) requested(id))` : `n.id=ANY(${subjects}::bigint[])`); }
       if (request.subjectUids !== undefined) { const subjects = param(request.subjectUids); where.push(request.sort === 'vertex' && hasMerges ? `n.id IN (SELECT ${canonical('requested.id')} FROM node requested WHERE requested.uid=ANY(${subjects}::uuid[]))` : `n.uid=ANY(${subjects}::uuid[])`); }
       if (request.sort === 'vertex' && request.subjectKeys !== undefined) {

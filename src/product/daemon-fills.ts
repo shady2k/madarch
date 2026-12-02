@@ -12,6 +12,9 @@ import type { RunStatus } from '../fill/orchestrator.js';
 import type { FillStateDatabase } from '../graph/fill-state.js';
 import { withManifestContract } from '../graph/manifest-contract.js';
 import type { ValidatedManifests } from '../graph/manifest-publication.js';
+import type { ChangeListener } from '../graph/change-notifications.js';
+import { constitutionBindings } from '../graph/constitution-bindings.js';
+import { watchAgentInstructions } from './agent-instructions.js';
 import { fillIsolation } from '../plugin/sandbox-probe.js';
 
 export interface DaemonFills {
@@ -38,6 +41,7 @@ interface HeldStore {
   readonly storeFolder: string;
   readonly owner: Awaited<ReturnType<typeof openFillDatabase>>;
   fillState: FillStateDatabase;
+  instructions?: { readonly folder: string; kinds: ReadonlySet<string>; readonly listener: Promise<ChangeListener> };
   service?: FillOrchestratorService;
   /** True while one of this store's runs is in flight: the store's fill is one run at a time. */
   running?: boolean;
@@ -187,6 +191,22 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
           terminal('error');
           throw error;
         }
+        const bindings = constitutionBindings(validated.manifest);
+        if (held.instructions?.folder === validated.folder) {
+          held.instructions.kinds = bindings?.kinds ?? new Set();
+        } else if (bindings !== undefined) {
+          const report = options.log ?? console.error;
+          try {
+            await (await held.instructions?.listener)?.close();
+            const listener = watchAgentInstructions(held.owner, validated.folder, storeDatabasePath(folder), kind => held.instructions?.kinds.has(kind) === true, report);
+            held.instructions = { folder: validated.folder, kinds: bindings.kinds, listener };
+            await listener;
+          }
+          catch (error) {
+            delete held.instructions;
+            report(`${validated.folder}:1: could not start the agent instruction watcher: ${String(error)}`);
+          }
+        }
       })();
       publications.add(work);
       void work.then(() => publications.delete(work), () => publications.delete(work));
@@ -259,6 +279,7 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
           } catch (error) { failure ??= error; }
         }
         for (const held of stores.values()) {
+          try { await (await held.instructions?.listener)?.close(); } catch (error) { failure ??= error; }
           if (held.service !== undefined) {
             const service = held.service;
             held.service = undefined;

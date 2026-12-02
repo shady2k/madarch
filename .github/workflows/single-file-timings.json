@@ -7,6 +7,7 @@
     "test/agent-fill-e2e.test.ts": 35760,
     "test/agent-fill-graph-mcp.test.ts": 163304,
     "test/agent-graph-reads.test.ts": 10940,
+    "test/agent-instructions.test.ts": 4306,
     "test/agent-journal-collector.test.ts": 9349,
     "test/agent-journal-recording.test.ts": 12246,
     "test/agent-meter.test.ts": 14800,
