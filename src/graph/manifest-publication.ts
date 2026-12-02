@@ -68,7 +68,7 @@ const pendingBindings = new WeakMap<SqlExecutor, Promise<void>>();
 async function readStartupInstallations(tx: SqlExecutor, contract: GraphContract, products: readonly InstallationIdentity[], producer: string, installation: string): Promise<{ product: AssertionRecord | undefined; plugin: AssertionRecord | undefined }> {
   // A historical value only identifies candidates. The batch resolves their current existence and key.
   // Include every candidate even when this process remembers an installation.
-  const identities = (await tx.query<InstallationIdentity>(`
+  const identities = await withSpan('graph.manifest-publication.installationCandidates', {}, async () => (await tx.query<InstallationIdentity>(`
     SELECT DISTINCT n.id,n.uid::text,n.key
     FROM "${assertionValueTableName('plugin', 'vertex', 'installation')}" value
     JOIN assertion_vertex_subject attachment USING (assertion_id)
@@ -77,7 +77,7 @@ async function readStartupInstallations(tx: SqlExecutor, contract: GraphContract
       THEN graph_assertion_target(subject.to_node,value.assertion_id,1,statement_timestamp(),statement_timestamp())
       ELSE subject.to_node END
     WHERE value.value=$1
-    ORDER BY n.id`, [installation])).rows;
+    ORDER BY n.id`, [installation])).rows);
   const [productsRead, pluginsRead] = await readKindsAssertions(tx, [
     { sort: 'vertex', kind: 'system.product', fields: [], identities: products },
     { sort: 'vertex', kind: 'plugin', fields: ['installation', 'scope', 'version', 'label'], identities },
