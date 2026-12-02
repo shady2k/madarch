@@ -1217,12 +1217,14 @@ test('navigation counts use one aggregate over active vertices, not one graph se
   const navigationManifest = { ...held, kinds: new Map(held.kinds) };
   navigationManifest.kinds.set('demo.empty', { ...held.kinds.get('demo.repository')!, name: 'demo.empty' });
   let aggregates = 0;
+  const countStatements: string[] = [];
   const counted: DatabaseOwner = {
     ...owner,
     transaction: (kind, work) => owner.transaction(kind, tx => work({
       ...tx,
       query: async <Row extends object = Record<string, unknown>>(sql: string, values?: readonly unknown[]) => {
         if (sql.includes('AS kind, count(*)::int AS n')) {
+          countStatements.push(sql);
           const plan = await tx.query<{ 'QUERY PLAN': { Plan: Record<string, unknown> }[] }>(`EXPLAIN (FORMAT JSON) ${sql}`, values);
           const visit = (node: Record<string, unknown>): void => {
             if (node['Node Type'] === 'Aggregate') aggregates += 1;
@@ -1249,6 +1251,8 @@ test('navigation counts use one aggregate over active vertices, not one graph se
   expect(counts.get('demo.source')).toBe(data['allDemoSource'].totalCount);
   expect(counts.get('demo.empty')).toBe(0);
   expect(aggregates).toBe(1);
+  expect(countStatements).toHaveLength(1);
+  expect(countStatements[0]?.includes(assertionValueTableName('demo.empty', 'vertex', '$exists'))).toBe(false);
 });
 
 test('search shares one active vertex selector across kinds and text fields', async () => {

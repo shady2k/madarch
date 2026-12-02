@@ -20,7 +20,7 @@ import { SegmentedChoice } from './ui/segmented-choice.js';
 import { ChoiceMenu } from './ui/choice-menu.js';
 import {
   chooseAgent, chooseModelRole, isOffline, peekGraphVerdicts, readAgentChoices, readAgents, graphVerdictRows, readProductSettings, readReaderSettings,
-  rewritePages, runGraphVerdicts, saveGraphVerdictBudgets, saveProductSettings, saveReaderRole, saveReaderIsolation, startFresh,
+  previewReset, rewritePages, runGraphVerdicts, saveGraphVerdictBudgets, saveProductSettings, saveReaderRole, saveReaderIsolation, startFresh,
   useChangeStream, useCommandRead,
   type AgentChoice, type AgentChoicesAnswer, type AgentsAnswer, type GraphVerdictsAnswer, type ProductSettingsAnswer, type ReaderSettingsAnswer, type ResolvedModelRole, type ResetPlanAnswer,
 } from './command.js';
@@ -311,49 +311,72 @@ function PlacesSection({ settings }: { readonly settings: ProductSettingsAnswer 
 
 
 /** One of the two dangerous actions, with the question that comes before it: what goes, what stays, and that it is local. */
-function DangerAction({ kind, base, settings, disabledReason, plan, onDone }: {
+function DangerAction({ kind, base, settings, disabledReason, onDone }: {
   readonly kind: 'rewrite' | 'fresh';
   readonly base: string;
   readonly settings: ProductSettingsAnswer;
   readonly disabledReason: string | null;
-  readonly plan: { readonly agentPages: readonly string[]; readonly keptPages: readonly string[] };
-  readonly onDone: (removed: boolean) => void;
+  readonly onDone: () => void;
 }): ReactElement {
   const { t } = useTranslation();
   const [asking, setAsking] = useState(false);
+  const [plan, setPlan] = useState<ResetPlanAnswer | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const title = kind === 'fresh' ? t('settings.danger.fresh.title') : t('settings.danger.rewrite.title');
-  const fresh = settings.danger?.fresh;
+  useEffect(() => {
+    if (!asking) return;
+    const preview = new AbortController();
+    void previewReset(base, preview.signal).then((answer) => {
+      if (!preview.signal.aborted) setPlan(answer);
+    }, (failure: unknown) => {
+      if (!preview.signal.aborted) setError(failure instanceof Error ? failure.message : String(failure));
+    });
+    return () => preview.abort();
+  }, [asking, base]);
+  const open = (): void => {
+    setPlan(null);
+    setError(null);
+    setAsking(true);
+  };
   const start = (): void => {
+    if (plan === null || disabledReason !== null || working) return;
     setWorking(true);
     setError(null);
-    const work = kind === 'rewrite' ? rewritePages(base) : startFresh(base, fresh as ResetPlanAnswer);
-    work.then(() => { setWorking(false); setAsking(false); onDone(true); }, (failure: unknown) => { setWorking(false); setError(message(failure)); });
+    const work = kind === 'rewrite' ? rewritePages(base) : startFresh(base, plan);
+    work.then(() => { setWorking(false); setAsking(false); onDone(); }, (failure: unknown) => { setWorking(false); setError(message(failure)); });
   };
   return (
     <Stack data-testid={`danger-${kind}`}>
       <SmallTitle>{title}</SmallTitle>
       <Paragraph>{kind === 'fresh' ? t('settings.danger.fresh.what') : t('settings.danger.rewrite.what')}</Paragraph>
       <Paragraph>{t('settings.danger.local', { folder: settings.folder })}</Paragraph>
-      <Button variant="default" size="default" disabled={disabledReason !== null || working} disabledReason={disabledReason ?? t('common.actionInProgress')} onClick={() => setAsking((held) => !held)} data-testid={`danger-${kind}-open`}>{title}</Button>
+      <Button variant="default" size="default" disabled={disabledReason !== null || working} disabledReason={disabledReason ?? t('common.actionInProgress')} onClick={asking ? () => setAsking(false) : open} data-testid={`danger-${kind}-open`}>{title}</Button>
       {kind === 'rewrite' && settings.chosenAgent === null ? <Paragraph data-testid="danger-rewrite-needs-agent">{t('settings.danger.rewrite.needsAgent')}</Paragraph> : null}
       {asking ? (
         <ConfirmationPanel aria-label={title} data-testid="danger-dialog" data-kind={kind}>
-          <Paragraph>{t('settings.danger.willDo')}</Paragraph>
-          <PlainList>
-            <ListItem data-testid="danger-pages">{plan.agentPages.length === 0 ? t('knowledge.reset.noPages') : t('knowledge.reset.pages', { count: plan.agentPages.length, list: plan.agentPages.join(', ') })}</ListItem>
-            {kind === 'fresh' && fresh !== undefined ? <ListItem>{t('settings.danger.fresh.graph', { store: settings.store })}</ListItem> : null}
-            {kind === 'fresh' && fresh !== undefined ? <ListItem data-testid="danger-questions">{t('knowledge.reset.questions', { count: fresh.unansweredQuestions.length })}</ListItem> : null}
-            {kind === 'fresh' && fresh !== undefined ? <ListItem data-testid="danger-answers">{t('knowledge.reset.answers', { count: fresh.keptAnswers.length })}</ListItem> : null}
-            <ListItem>{kind === 'fresh' ? t('settings.danger.fresh.fill') : t('settings.danger.rewrite.fill')}</ListItem>
-          </PlainList>
-          {plan.keptPages.length > 0 ? <Paragraph>{t('knowledge.reset.keptPages', { list: plan.keptPages.join(', ') })}</Paragraph> : null}
-          <Paragraph>{t('settings.danger.keeps')}</Paragraph>
-          <Paragraph>{t('settings.danger.nothingSent')}</Paragraph>
+          {plan === null ? error === null && <Paragraph role="status">{t('knowledge.loading')}</Paragraph> : (
+            <>
+              <Paragraph>{t('settings.danger.willDo')}</Paragraph>
+              <PlainList>
+                <ListItem data-testid="danger-pages">{plan.agentPages.length === 0 ? t('knowledge.reset.noPages') : t('knowledge.reset.pages', { count: plan.agentPages.length, list: plan.agentPages.join(', ') })}</ListItem>
+                {kind === 'fresh' ? (
+                  <>
+                    <ListItem>{t('settings.danger.fresh.graph', { store: settings.store })}</ListItem>
+                    <ListItem data-testid="danger-questions">{t('knowledge.reset.questions', { count: plan.unansweredQuestions.length })}</ListItem>
+                    <ListItem data-testid="danger-answers">{t('knowledge.reset.answers', { count: plan.keptAnswers.length })}</ListItem>
+                  </>
+                ) : null}
+                <ListItem>{kind === 'fresh' ? t('settings.danger.fresh.fill') : t('settings.danger.rewrite.fill')}</ListItem>
+              </PlainList>
+              {plan.keptPages.length > 0 ? <Paragraph>{t('knowledge.reset.keptPages', { list: plan.keptPages.join(', ') })}</Paragraph> : null}
+              <Paragraph>{t('settings.danger.keeps')}</Paragraph>
+              <Paragraph>{t('settings.danger.nothingSent')}</Paragraph>
+            </>
+          )}
           <Stack>
-            <Button variant="default" size="default" onClick={() => setAsking(false)} data-testid="danger-cancel">{t('knowledge.reset.cancel')}</Button>
-            <Button variant="default" size="default" onClick={start} disabled={working} disabledReason={t('common.actionInProgress')} data-testid="danger-confirm">{kind === 'fresh' ? t('settings.danger.fresh.confirm') : t('settings.danger.rewrite.confirm')}</Button>
+            <Button variant="default" size="default" onClick={() => setAsking(false)} disabled={working} disabledReason={t('common.actionInProgress')} data-testid="danger-cancel">{t('knowledge.reset.cancel')}</Button>
+            {plan === null ? null : <Button variant="default" size="default" onClick={start} disabled={working || disabledReason !== null} disabledReason={disabledReason ?? t('common.actionInProgress')} data-testid="danger-confirm">{kind === 'fresh' ? t('settings.danger.fresh.confirm') : t('settings.danger.rewrite.confirm')}</Button>}
           </Stack>
           {error === null ? null : <Paragraph role="alert" data-testid="danger-error">{error}</Paragraph>}
         </ConfirmationPanel>
@@ -363,17 +386,15 @@ function DangerAction({ kind, base, settings, disabledReason, plan, onDone }: {
 }
 
 /** The two actions that remove what the agent wrote, each with the question that comes first. */
-function DangerSection({ base, settings, busy, open, reload }: { readonly base: string; readonly settings: ProductSettingsAnswer; readonly busy: boolean; readonly open: (path: string) => void; readonly reload: () => void }): ReactElement {
+function DangerSection({ base, settings, disabledReason, open, reload }: { readonly base: string; readonly settings: ProductSettingsAnswer; readonly disabledReason: string | null; readonly open: (path: string) => void; readonly reload: () => void }): ReactElement {
   const { t } = useTranslation();
-  const unavailable = busy ? t('settings.fillInProgress') : settings.dangerError ?? (settings.danger === undefined ? t('settings.resetPlanUnavailable') : null);
-  const rewriteReason = unavailable ?? (settings.chosenAgent === null ? t('settings.danger.rewrite.needsAgent') : null);
-  const done = (removed: boolean): void => { if (removed) open('/'); reload(); };
+  const rewriteReason = disabledReason ?? (settings.chosenAgent === null ? t('settings.danger.rewrite.needsAgent') : null);
+  const done = (): void => { open('/'); reload(); };
   return (
     <Section id="danger" title={t('settings.danger.title')} intro={t('settings.danger.intro')}>
-      <DangerAction kind="rewrite" base={base} settings={settings} disabledReason={rewriteReason} plan={settings.danger?.rewrite ?? { agentPages: [], keptPages: [] }} onDone={done} />
-      <DangerAction kind="fresh" base={base} settings={settings} disabledReason={unavailable} plan={settings.danger?.fresh ?? { agentPages: [], keptPages: [] }} onDone={done} />
+      <DangerAction kind="rewrite" base={base} settings={settings} disabledReason={rewriteReason} onDone={done} />
+      <DangerAction kind="fresh" base={base} settings={settings} disabledReason={disabledReason} onDone={done} />
       <Paragraph data-testid="danger-agent-edits">{t('settings.danger.agentEdits')}</Paragraph>
-      {settings.dangerError === undefined ? null : <Paragraph role="alert" data-testid="danger-unavailable">{settings.dangerError}</Paragraph>}
     </Section>
   );
 }
@@ -580,7 +601,7 @@ export function SettingsSection({ context }: { readonly context: SectionContext 
         {reader.error === null ? null : <Paragraph className="mb-0 mt-2 text-small" role="alert">{reader.error}</Paragraph>}
       </Section>
 
-      <DangerSection base={base} settings={data} busy={data.busy} open={context.open} reload={settings.reload} />
+      {data.own === true ? null : <DangerSection key={base} base={base} settings={data} disabledReason={fillBusyReason} open={context.open} reload={settings.reload} />}
     </Stack>
   );
 }

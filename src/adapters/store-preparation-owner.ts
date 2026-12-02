@@ -93,12 +93,14 @@ export async function withStorePreparationOwner<T>(work: () => Promise<T>): Prom
     } catch (error) { terminal('error'); throw error; }
   };
   const token = randomUUID();
+  // Each loopback request gets its own connection, so clients cannot reuse a socket as Bun's idle timer closes it.
+  const headers = { connection: 'close' };
   const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req) {
-    if (req.method !== 'POST' || req.headers.get('authorization') !== `Bearer ${token}`) return new Response('unauthorized', { status: 403 });
+    if (req.method !== 'POST' || req.headers.get('authorization') !== `Bearer ${token}`) return new Response('unauthorized', { status: 403, headers });
     try {
       signal.throwIfAborted();
       const body = await req.json() as PreparationRequest;
-      if (typeof body.store !== 'string' || body.store === '') return new Response('store is required', { status: 400 });
+      if (typeof body.store !== 'string' || body.store === '') return new Response('store is required', { status: 400, headers });
       signal.throwIfAborted();
       const identifiers = startupIdentifiers();
       const incoming = body.startup;
@@ -106,8 +108,8 @@ export async function withStorePreparationOwner<T>(work: () => Promise<T>): Prom
       const pending = tail.then(async () => await withStartupContext(operation, async () => await withStartupPreparation(resolve(body.store, 'pgdata'), async () => await prepare(body))));
       tail = pending.catch(() => undefined);
       await pending;
-      return new Response(null, { status: 204 });
-    } catch (error) { return new Response(error instanceof Error ? error.stack ?? error.message : String(error), { status: 500 }); }
+      return new Response(null, { status: 204, headers });
+    } catch (error) { return new Response(error instanceof Error ? error.stack ?? error.message : String(error), { status: 500, headers }); }
   } });
   process.env[ADDRESS] = server.url.origin;
   process.env[TOKEN] = token;

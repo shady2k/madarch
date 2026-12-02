@@ -140,14 +140,14 @@ test('the groups the reader\'s role leads stand first, in the role\'s own order'
   }
 });
 
-test('the group a sidebar row opens comes forward from the catalogue entry of its kind', async () => {
+test('a sidebar row opens the records of its catalogue kind', async () => {
   const navigation = { product: 'Shop', groups: [{ name: 'code', labels: { en: 'Code', ru: 'Код' }, short: null, open: true, parent: null }], purposes: [], kinds: [kind('code.full')] };
   const page = await render(navigation);
   try {
     const row = page.container.querySelector('[data-testid="nav-kind"]') as HTMLAnchorElement | null;
-    expect(row?.getAttribute('href')).toBe('/e/catalogue/e-code.full');
+    expect(row?.getAttribute('href')).toBe('/e/catalogue/e-code.full?view=records');
     await act(async () => { row?.click(); });
-    expect(page.opened).toEqual(['/e/catalogue/e-code.full']);
+    expect(page.opened).toEqual(['/e/catalogue/e-code.full?view=records']);
   } finally {
     await page.close();
   }
@@ -168,7 +168,7 @@ test('a control press on a sidebar row opens the page in a tab of its own', asyn
     });
     const row = container.querySelector('[data-testid="nav-kind"]') as HTMLAnchorElement;
     await act(async () => { row.dispatchEvent(new MouseEvent('click', { button: 0, ctrlKey: true, bubbles: true, cancelable: true })); });
-    expect(opened).toEqual([{ address: '/e/catalogue/e-code.full', newTab: true }]);
+    expect(opened).toEqual([{ address: '/e/catalogue/e-code.full?view=records', newTab: true }]);
   } finally {
     await act(async () => { root.unmount(); });
     container.remove();

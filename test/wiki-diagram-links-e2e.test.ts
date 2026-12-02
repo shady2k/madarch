@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 import { resolveBrowserExecutable } from '../scripts/chromium.js';
 import type { StartedServer } from '../src/server/http.js';
+import { archifyDocument, likec4PictureOf, mermaidText, renderArchify, type DiagramGraph } from '../src/render/diagram.js';
 import { createDraft } from '../src/product/draft.js';
 import { startPreparedServer } from './prepared-server.js';
 import { gitEnv } from './git-env.js';
@@ -28,13 +29,58 @@ let home = '';
 let name = '';
 let server: StartedServer | undefined;
 let browser: Browser | undefined;
+let entityUrl = '';
+let roleSettled = false;
+
+const focus = { id: 'focus', kind: 'demo.repository', label: 'Repository' };
+const graph: DiagramGraph = {
+  entity: focus,
+  depth: 1,
+  folded: 0,
+  truncated: false,
+  nodes: [
+    focus,
+    { id: 'fileA', kind: 'code.file', label: 'File A' },
+    { id: 'fileB', kind: 'code.file', label: 'File B' },
+    { id: 'table', kind: 'code.table', label: 'Table' },
+    { id: 'service', kind: 'demo.service', label: 'Service' },
+  ],
+  edges: ['fileA', 'fileB', 'table', 'service'].map((to) => ({ from: focus.id, to, label: 'contains', both: false })),
+};
+
+type Renderer = 'likec4' | 'mermaid' | 'archify';
+let drawings: Record<Renderer, string>;
+
+async function openDiagram(page: Page, renderer: Renderer, scheme: 'light' | 'dark', height: number): Promise<string> {
+  await page.setViewport({ width: 1440, height, deviceScaleFactor: 1 });
+  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
+  // Supply drawings of one known graph to the real wiki page. The production server renderers generated all three.
+  await page.setRequestInterception(true);
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    const format = url.searchParams.get('format') as Renderer;
+    if (!url.pathname.endsWith('/render/diagram') || drawings[format] === undefined) return request.continue();
+    return request.respond({ contentType: format === 'archify' ? 'text/html' : 'application/json', body: drawings[format] });
+  });
+  await page.goto(entityUrl, { waitUntil: 'domcontentloaded' });
+  await settleRole(page);
+  await page.waitForSelector('[data-testid="diagram-renderer"]');
+  await page.click(`[data-testid="diagram-renderer-${renderer}"]`);
+  await page.click('[data-testid="diagram-fullscreen"]');
+  const body = '[data-testid="diagram-fullscreen-body"]';
+  const pane = `${body} ${{ likec4: '.dg-likec4-view', mermaid: '.dg-mermaid', archify: 'iframe' }[renderer]}`;
+  await page.waitForSelector(pane);
+  return pane;
+}
 
 /** Answers the first-visit role question, which stands over every page on a fresh machine. */
 async function settleRole(page: Page): Promise<void> {
+  if (roleSettled) return;
   const dialog = await page.waitForSelector('[data-testid="role-first"]', { timeout: 8_000 }).catch(() => null);
   if (dialog === null) return;
   await page.click('[data-testid="role-first-continue"]');
   await page.waitForSelector('[data-testid="role-first"]', { hidden: true, timeout: 30_000 });
+  roleSettled = true;
 }
 
 /** Waits until the app's address is an entity page under the product's base, else answers what it is. */
@@ -56,6 +102,23 @@ run('a diagram press under a products home', () => {
     commitProduct(draft.folder, 'A draft to draw diagrams of');
     server = await startPreparedServer({ productHome: home, appFolder: APP, port: 0, log: () => undefined, errorLog: () => undefined });
     browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    const base = `/products/${name}`;
+    const found = await (await fetch(`${server.url}${base}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ catalogueEntity(name: "code.file") { id } }' }) })).json() as { data?: { catalogueEntity?: { id?: string } } };
+    const entity = found.data?.catalogueEntity?.id;
+    if (typeof entity !== 'string') throw new Error('the draft answers no catalogue entity for code.file');
+    entityUrl = `${server.url}${base}/e/catalogue/${entity}`;
+    const liked = await likec4PictureOf(graph);
+    // LikeC4 draws the default rectangle using HTML. Its document shape exercises actual SVG fill and stroke.
+    const view = liked.view as { views: { index: { nodes: Record<string, unknown>[] } } };
+    const index = view.views.index;
+    drawings = {
+      likec4: JSON.stringify({
+        ...liked,
+        view: { ...view, views: { ...view.views, index: { ...index, nodes: index.nodes.map((node) => ({ ...node, shape: 'document' })) } } },
+      }),
+      mermaid: JSON.stringify({ format: 'mermaid', source: mermaidText(graph) }),
+      archify: await renderArchify(archifyDocument(graph, liked), graph),
+    };
   }, 300_000);
 
   afterAll(async () => {
@@ -66,13 +129,10 @@ run('a diagram press under a products home', () => {
 
   test('Mermaid, LikeC4 and archify each open the entity page under the product base', async () => {
     const base = `/products/${name}`;
-    const found = await (await fetch(`${server!.url}${base}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ catalogueEntity(name: "code.file") { id } }' }) })).json() as { data?: { catalogueEntity?: { id?: string } } };
-    const entity = found.data?.catalogueEntity?.id;
-    if (typeof entity !== 'string') throw new Error('the draft answers no catalogue entity for code.file');
     const page = await browser!.newPage();
     try {
       await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
-      await page.goto(`${server!.url}${base}/e/catalogue/${entity}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await page.goto(entityUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await settleRole(page);
       await page.waitForSelector('[data-testid="diagram-renderer"]', { timeout: 60_000 });
 
@@ -89,7 +149,7 @@ run('a diagram press under a products home', () => {
       expect((await landed(page, base)).startsWith(`${base}/e/`)).toBe(true);
 
       // LikeC4: a press on a node of the React Flow view walks to the page the server's link map names.
-      await page.goto(`${server!.url}${base}/e/catalogue/${entity}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await page.goto(entityUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await page.waitForSelector('[data-testid="diagram-renderer"]', { timeout: 60_000 });
       await page.click('[data-testid="diagram-renderer-likec4"]');
       await page.waitForFunction(() => {
@@ -113,7 +173,7 @@ run('a diagram press under a products home', () => {
       expect((await landed(page, base)).startsWith(`${base}/e/`)).toBe(true);
 
       // archify: its own page posts a node's press to the wiki, which opens the page.
-      await page.goto(`${server!.url}${base}/e/catalogue/${entity}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await page.goto(entityUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await page.waitForSelector('[data-testid="diagram-renderer"]', { timeout: 60_000 });
       await page.click('[data-testid="diagram-renderer-archify"]');
       const frame = await page.waitForFrame((held) => held.url().includes('/render/diagram') && held.url().includes('format=archify'), { timeout: 60_000 });
@@ -129,4 +189,125 @@ run('a diagram press under a products home', () => {
       await page.close();
     }
   }, 300_000);
+
+  for (const renderer of ['likec4', 'mermaid'] as const) {
+    test(`${renderer} paints different kinds and the focused node in both themes`, async () => {
+      for (const scheme of ['light', 'dark'] as const) {
+        const page = await browser!.newPage();
+        try {
+          const pane = await openDiagram(page, renderer, scheme, 900);
+          await page.waitForFunction((selector, format) => {
+            const surface = document.querySelector(selector)!;
+            return format === 'likec4'
+              ? surface.shadowRoot?.querySelectorAll('[data-id] [data-likec4-color] svg.likec4-element-shape').length === 5
+                && surface.shadowRoot.querySelector('style[data-madarch-likec4-colours]') !== null
+              : surface.querySelectorAll('g.node').length === 5;
+          }, {}, pane, renderer);
+          const colours = await page.$eval(pane, (surface, format) => {
+            const palette = document.createElement('canvas').getContext('2d')!;
+            const normalize = (col: string): string => { palette.fillStyle = col; return palette.fillStyle; };
+            const root = getComputedStyle(document.documentElement);
+            const paints = (shape: Element): string[] => {
+              const style = getComputedStyle(shape);
+              return [normalize(style.fill), normalize(style.stroke)];
+            };
+            const read = (index: number): string[] => {
+              const shape = format === 'likec4'
+                ? surface.shadowRoot!.querySelector(`[data-id="n${index}"] [data-likec4-color] svg.likec4-element-shape > path`)
+                : surface.querySelector(`g.node[id*="-flowchart-n${index}-"] .label-container`);
+              if (shape === null) throw new Error(`Missing ${format} shape n${index}`);
+              return paints(shape);
+            };
+            return {
+              focus: read(0), fileA: read(1), fileB: read(2), table: read(3), service: read(4),
+              focusTokens: ['--surface-soft', '--text'].map((token) => normalize(root.getPropertyValue(token).trim())),
+            };
+          }, renderer);
+          expect(colours.fileA, `${scheme} same kind`).toEqual(colours.fileB);
+          for (const channel of [0, 1]) {
+            const values = [colours.fileA, colours.table, colours.service].map((pair) => pair[channel]);
+            expect(new Set(values).size, `${scheme} distinct paint: ${values.join(', ')}`).toBe(3);
+          }
+          expect(colours.focus, `${scheme} focus`).toEqual(colours.focusTokens);
+          console.info(`${renderer} ${scheme} computed paint ${JSON.stringify(colours)}`);
+        } finally {
+          await page.close();
+        }
+      }
+    }, 120_000);
+  }
+
+  test('archify labels and sublabels meet AA against the actual node fills in both themes', async () => {
+    for (const scheme of ['light', 'dark'] as const) {
+      const page = await browser!.newPage();
+      try {
+        const pane = await openDiagram(page, 'archify', scheme, 900);
+        const frame = await (await page.waitForSelector(pane))!.contentFrame();
+        if (frame === null) throw new Error('The fullscreen Archify iframe has no document');
+        await frame.waitForFunction(() => document.documentElement.style.getPropertyValue('--backend-fill') !== '');
+        const nodes = await frame.evaluate(() => [...document.querySelectorAll('svg g[data-node-id]')].map((node) => {
+          const luminance = (color: string): number => {
+            const rgb = color.match(/\d+/gu)!.map(Number);
+            return [0.2126, 0.7152, 0.0722].reduce((total, weight, i) => {
+              const channel = rgb[i]! / 255;
+              return total + weight * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+            }, 0);
+          };
+          const shape = node.querySelector(':scope > rect:not(.c-mask)');
+          if (shape === null) throw new Error(`Missing archify shape ${node.getAttribute('data-node-id')}`);
+          const fill = getComputedStyle(shape).fill;
+          const contrasts = [...node.querySelectorAll(':scope > text.t-primary, :scope > text.t-muted')].map((label) => {
+            const bg = luminance(fill);
+            const ink = luminance(getComputedStyle(label).fill);
+            return (Math.max(bg, ink) + 0.05) / (Math.min(bg, ink) + 0.05);
+          });
+          return { id: node.getAttribute('data-node-id'), fill, contrasts };
+        }));
+        expect(nodes).toHaveLength(5);
+        for (const node of nodes) {
+          expect(node.contrasts).toHaveLength(2);
+          for (const ratio of node.contrasts) expect(ratio, `${scheme} ${node.id} on ${node.fill}`).toBeGreaterThanOrEqual(4.5);
+        }
+        console.info(`archify ${scheme} computed contrast ${JSON.stringify(nodes)}`);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 120_000);
+
+  for (const renderer of ['likec4', 'mermaid', 'archify'] as const) {
+    test(`${renderer} fills the modal at viewport heights of 390 and 900 pixels`, async () => {
+      for (const height of [390, 900]) {
+        const page = await browser!.newPage();
+        try {
+          const pane = await openDiagram(page, renderer, 'light', height);
+          const size = await page.$eval(pane, (element, format) => {
+            const picture = element.closest('[data-testid="diagram-picture"]')!;
+            const frame = element.getBoundingClientRect();
+            const area = picture.getBoundingClientRect();
+            const body = picture.parentElement!;
+            const styles = getComputedStyle(body);
+            const toolbar = format === 'mermaid' ? picture.querySelector('.dg-zoom-bar')!.getBoundingClientRect() : null;
+            return {
+              height: frame.height,
+              frameBottom: frame.bottom,
+              bodyBottom: body.getBoundingClientRect().bottom - parseFloat(styles.paddingBottom),
+              frameTop: frame.top,
+              areaTop: area.top,
+              toolbarBottom: toolbar?.bottom,
+              svgBottom: format === 'mermaid' ? element.querySelector('svg')!.getBoundingClientRect().bottom : undefined,
+            };
+          }, renderer);
+          expect(size.height).toBeGreaterThan(0);
+          expect(Math.abs(size.frameBottom - size.bodyBottom), `${renderer} at ${height}px: ${JSON.stringify(size)}`).toBeLessThan(1);
+          if (size.toolbarBottom === undefined) expect(Math.abs(size.frameTop - size.areaTop)).toBeLessThan(1);
+          else expect(size.frameTop).toBeGreaterThanOrEqual(size.toolbarBottom);
+          if (size.svgBottom !== undefined) expect(size.svgBottom, `${renderer} at ${height}px: fitted SVG`).toBeLessThanOrEqual(size.frameBottom + 1);
+          console.info(`${renderer} fullscreen ${height}px: ${size.height}px drawing surface`);
+        } finally {
+          await page.close();
+        }
+      }
+    }, 120_000);
+  }
 });

@@ -558,11 +558,16 @@ beforeEach(async () => {
     const url = new URL(String(input), 'http://localhost');
     const method = init?.method ?? 'GET';
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) as unknown : undefined;
+    const { events: _events, units, records, ...runHeader } = runAnswer as typeof RUN;
+    const summary = {
+      ...runHeader, totalUnits: units.length, recordCount: records,
+      failedUnits: units.filter(unit => unit.phase === 'failed').length,
+    };
     requests.push({ path: url.pathname + url.search, method, body });
     // The state the catalogue reads comes through the one read API (madarch-64o5.136 restore).
     if (url.pathname.endsWith('/graphql')) {
       const operation = typeof (body as { query?: unknown } | undefined)?.query === 'string' ? (body as { query: string }).query : '';
-      if (operation.includes('fillRuns')) return answer(url.pathname, { data: { fillRuns: [runAnswer] } });
+      if (operation.includes('fillRuns')) return answer(url.pathname, { data: { fillRuns: [summary] } });
       if (operation.includes('fillStatus')) return answer(url.pathname, { data: { fillStatus: { fill: { state: 'idle' }, filled: true, incomplete: false, manifest: 'ok' } } });
       if (operation.includes('fillPlan')) {
         const variables = (body as { variables?: { selected?: string[]; pluginsOnly?: boolean } }).variables;
@@ -596,7 +601,7 @@ beforeEach(async () => {
       return answer(url.pathname, productSettings);
     }
     if (url.pathname.endsWith('/api/fill-runs') && url.searchParams.has('run')) return answer(url.pathname, { run: runAnswer });
-    if (url.pathname.endsWith('/api/fill-runs')) return answer(url.pathname, { runs: [runAnswer] });
+    if (url.pathname.endsWith('/api/fill-runs')) return answer(url.pathname, { runs: [summary] });
     if (url.pathname.endsWith('/api/fill-selected')) return fillSelectionFailure === null
       ? answer(url.pathname, { runId: 'fill-run-2', order: ['demo.gamma'] })
       : new Response(JSON.stringify(fillSelectionFailure.body), { status: fillSelectionFailure.status, headers: { 'content-type': 'application/json' } });

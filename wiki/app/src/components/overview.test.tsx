@@ -25,26 +25,25 @@ const NAVIGATION = {
 const opened: string[] = [];
 const context = { section: { id: 'overview', component: 'product-overview', params: {} }, data: undefined, language: 'en', base: '/products/shop', busy: false, variables: {}, open: (path: string) => { opened.push(path); }, reload: () => undefined, renderSection: () => null, product: 'shop', navigation: NAVIGATION, pageName: null } as never;
 
-/** One fill run as `/api/fill-runs` answers it, with the pieces the home reads. */
+/** One row of the FillRuns listing, with the totals the home reads. */
 function runOf(over: Record<string, unknown>): Record<string, unknown> {
   return {
     runId: 'fill-1', state: 'running', phase: 'running', final: false, startedAt: '2026-11-15T02:09:29.000Z', finishedAt: null,
-    elapsedMs: 60_000, units: [{}, {}], publishedUnits: 1, selected: ['demo.file'], order: ['demo.file'],
+    elapsedMs: 60_000, totalUnits: 2, failedUnits: 0, publishedUnits: 1, selected: ['demo.file'], order: ['demo.file'],
     groups: [{ kind: 'demo.file', group: 'code', plugin: 'disk', done: 2, total: 5, state: 'running', phase: 'running' }],
-    events: [{ seq: 1, at: '2026-11-15T02:10:00.000Z', stage: '', unitId: 'disk:demo.file', type: 'unit-published', summary: 'disk:demo.file published 3 facts' }],
-    records: 3, vertex: null, updatedAt: '2026-11-15T02:10:29.000Z', remainingMs: null, agentUsage: null,
+    recordCount: 3, vertex: null, updatedAt: '2026-11-15T02:10:29.000Z', remainingMs: null, agentUsage: null,
     ...over,
   };
 }
 
 /** The three command answers the overview reads, over the answers a test names. */
-function answers(runs: readonly Record<string, unknown>[], status: Record<string, unknown>): void {
+function answers(runs: readonly Record<string, unknown>[], status: Record<string, unknown>, liveRun?: Record<string, unknown>): void {
   (globalThis as { fetch: typeof fetch }).fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     if (url.includes('/api/problems')) return new Response(JSON.stringify({ open: 1, closed: 0, dismissed: 0, sections: {} }), { status: 200 });
     // The frame's own live read (madarch-64o5.136): the bar and the card share it.
     if (url.includes('/api/status')) return new Response(JSON.stringify(status), { status: 200 });
-    if (url.includes('/api/fill-runs')) return new Response(JSON.stringify({ run: runs[0] ?? null }), { status: 200 });
+    if (url.includes('/api/fill-runs?run=fill-1')) return new Response(JSON.stringify({ run: liveRun }), { status: 200 });
     // The three state reads come through the one read API (madarch-64o5.136 restore).
     if (url.includes('/graphql')) {
       const operation = typeof init?.body === 'string' ? (JSON.parse(init.body) as { query?: string }).query ?? '' : '';
@@ -85,12 +84,12 @@ test('a successful answer carries the numbers', async () => {
   (globalThis as { fetch: typeof fetch }).fetch = (async (url: string | URL) => {
     const target = String(url);
     if (target.includes('/api/problems')) return new Response(JSON.stringify({ open: 7, closed: 0, dismissed: 0, sections: {} }), { status: 200 });
-    return new Response(JSON.stringify({ data: { fillRuns: [{ runId: 'fill-1', state: 'succeeded', startedAt: '2026-11-15T02:09:29.000Z', finishedAt: null, elapsedMs: 60_000, units: [{}], publishedUnits: 1, selected: [], order: [], groups: [], events: [], records: 0, vertex: null, updatedAt: '2026-11-15T02:10:29.000Z', remainingMs: null, agentUsage: null }], fillStatus: { fill: { state: 'idle' }, filled: true } } }), { status: 200 });
+    return new Response(JSON.stringify({ data: { fillRuns: [runOf({ state: 'succeeded', phase: 'succeeded', totalUnits: 1 })], fillStatus: { fill: { state: 'idle' }, filled: true } } }), { status: 200 });
   }) as unknown as typeof fetch;
   const page = await render();
   try {
     expect(page.text).toContain('7 open problems');
-    expect(page.text).toContain('Last fill');
+    expect(page.host.querySelector('[data-testid="overview-last-fill"]')?.textContent).toContain('1 unit');
     expect(page.text).not.toContain('not known');
   } finally { await page.close(); }
 });
@@ -145,7 +144,10 @@ test('two readers of the same answer make one request and share one change strea
 
 
 test('a running fill states how far it is and the last thing it did, in the words of its run page', async () => {
-  answers([runOf({})], { fill: { state: 'running' }, filled: true });
+  answers([runOf({})], { fill: { state: 'running', runId: 'fill-1' }, filled: true }, {
+    ...runOf({}), units: [{}, {}], records: 3,
+    events: [{ seq: 1, at: '2026-11-15T02:10:00.000Z', stage: '', unitId: 'disk:demo.file', type: 'unit-published', summary: 'disk:demo.file published 3 facts' }],
+  });
   const page = await render();
   try {
     expect(page.text).toContain('Filling · 1 of 2');
@@ -157,7 +159,7 @@ test('a running fill states how far it is and the last thing it did, in the word
 });
 
 test('a failed run stays with its retry until the reader dismisses it', async () => {
-  answers([runOf({ runId: 'fill-failed', state: 'failed', phase: 'failed', final: true, finishedAt: '2026-11-15T02:11:00.000Z', groups: [{ kind: 'demo.file', group: 'code', plugin: 'disk', done: 0, total: 2, state: 'failed', phase: 'failed' }], events: [] })], { fill: { state: 'idle' }, filled: true });
+  answers([runOf({ runId: 'fill-failed', state: 'failed', phase: 'failed', final: true, finishedAt: '2026-11-15T02:11:00.000Z', groups: [{ kind: 'demo.file', group: 'code', plugin: 'disk', done: 0, total: 2, state: 'failed', phase: 'failed' }] })], { fill: { state: 'idle' }, filled: true });
   const page = await render();
   try {
     const alert = page.host.querySelector('[data-testid="overview-fill-failed"]');

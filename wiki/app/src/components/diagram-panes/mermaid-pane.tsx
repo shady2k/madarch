@@ -13,31 +13,42 @@ import type { MermaidAnswer } from '../diagram-types.js';
 import { readDiagramTheme, type DiagramTheme } from '../diagram-theme.js';
 import { fitScale, pans, zoomStep, type Size } from '../diagram-zoom.js';
 
-/** Mermaid's theme variables, from the kit's palette: the renderer has no access to the tokens itself. */
+/**
+ * Mermaid's theme variables supply the common palette. Mermaid uses one background and border for ordinary flowchart
+ * nodes. Server-generated kind classes assign the categorical colours.
+ */
 export function mermaidThemeVariables(theme: DiagramTheme): Record<string, string> {
+  const fill = (at: number): string => theme.fills[at % theme.fills.length]!;
+  const stroke = (at: number): string => theme.strokes[at % theme.strokes.length]!;
   return {
     background: theme.canvas,
-    primaryColor: theme.nodeFill,
+    primaryColor: fill(0),
     primaryTextColor: theme.nodeText,
-    primaryBorderColor: theme.nodeBorder,
-    secondaryColor: theme.nodeFill,
+    primaryBorderColor: stroke(0),
+    secondaryColor: fill(1),
     secondaryTextColor: theme.nodeText,
-    secondaryBorderColor: theme.nodeBorder,
-    tertiaryColor: theme.nodeFill,
+    secondaryBorderColor: stroke(1),
+    tertiaryColor: fill(2),
     tertiaryTextColor: theme.nodeText,
-    tertiaryBorderColor: theme.nodeBorder,
-    mainBkg: theme.nodeFill,
-    nodeBorder: theme.nodeBorder,
+    tertiaryBorderColor: stroke(2),
+    mainBkg: fill(0),
+    nodeBorder: stroke(0),
     nodeTextColor: theme.nodeText,
     lineColor: theme.edge,
     textColor: theme.nodeText,
     titleColor: theme.nodeText,
     edgeLabelBackground: theme.edgeLabelBg,
-    clusterBkg: theme.canvas,
-    clusterBorder: theme.nodeBorder,
+    clusterBkg: fill(1),
+    clusterBorder: stroke(1),
     fontFamily: 'var(--font-sans)',
     fontSize: '15px',
   };
+}
+
+function mermaidKindStyles(theme: DiagramTheme): string {
+  return theme.fills.map((fill, slot) =>
+    `g.node.madarch-kind-${String(slot)} .label-container { fill: ${fill} !important; stroke: ${theme.strokes[slot]!} !important; }`
+  ).join('\n');
 }
 
 /** The scheme on screen, so a picture drawn in one scheme is drawn again in the other. */
@@ -71,7 +82,15 @@ export function MermaidPane({ answer, open }: { readonly answer: MermaidAnswer |
     void (async () => {
       try {
         const mermaid = (await import('mermaid')).default;
-        mermaid.initialize({ startOnLoad: false, securityLevel: 'loose', theme: 'base', themeVariables: mermaidThemeVariables(readDiagramTheme()), flowchart: { curve: 'linear', useMaxWidth: false, htmlLabels: false } });
+        const theme = readDiagramTheme();
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: 'loose',
+          theme: 'base',
+          themeVariables: mermaidThemeVariables(theme),
+          themeCSS: mermaidKindStyles(theme),
+          flowchart: { curve: 'linear', useMaxWidth: false, htmlLabels: false },
+        });
         const drawn = await mermaid.render(`diagram-${String(Math.random()).slice(2)}`, source);
         if (!alive) return;
         bind.current = drawn.bindFunctions === undefined ? undefined : (element: Element) => drawn.bindFunctions?.(element);

@@ -16,7 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle } from './ui/card.js';
 import { INLINE_ALIGN, InlineGroup, Paragraph, Stack, TextLink } from './ui/typography.js';
 import {
   planKindsOf, readProblemsCount, useChangeStream, useCommandRead,
-  type FillPlanView, type FillRunDetail, type FillStatusAnswer, type ProblemsCount,
+  type FillPlanView, type FillStatusAnswer, type ProblemsCount,
 } from './command.js';
 import { fetchFillPlan, fetchFillRuns, fetchFillStatus } from '../client.js';
 import { durationWords, momentWords } from './format.js';
@@ -37,15 +37,15 @@ export function ProductOverviewSection({ context }: { readonly context: SectionC
   const { t, i18n } = useTranslation();
   const language = context.language !== undefined && context.language !== '' ? context.language : (i18n.resolvedLanguage ?? 'en').startsWith('ru') ? 'ru' : 'en';
   const problems = useCommandRead<ProblemsCount>('problems-count', (signal) => readProblemsCount(context.base, signal));
-  const runs = useCommandRead<{ runs: readonly FillRunDetail[] }>('fill-runs', (signal) => fetchFillRuns(context.base, undefined, signal));
+  const runs = useCommandRead('fill-runs', (signal) => fetchFillRuns(context.base, signal));
   const status = useCommandRead<FillStatusAnswer>('fill-status', (signal) => fetchFillStatus(context.base, signal));
   useChangeStream(context.base, () => { problems.reload(); runs.reload(); status.reload(); });
-  const last: FillRunDetail | undefined = runs.data?.runs[0];
+  const last = runs.data?.runs[0];
   // The live run is the frame's own read of it (`useLiveRun`): the top bar's indicator and this card share one entry, so
   // the same run is measured once and both places say the same count in the same words (madarch-64o5.136).
   const frameRun = useLiveRun(context.base);
   const live = frameRun.live;
-  const running: FillRunDetail | undefined = live ? frameRun.run ?? last : undefined;
+  const running = live ? frameRun.run ?? last : undefined;
   // The kind and plugin words of the last thing a running fill did, as its own run page writes them: the plan names the
   // plugins, and the frame's navigation names the kinds.
   const orderKey = planKindsOf(running ?? last).join(',');
@@ -61,7 +61,7 @@ export function ProductOverviewSection({ context }: { readonly context: SectionC
   const notKnown = t('overview.notKnown');
   const problemsText = problems.error !== null || problems.data === null ? notKnown : t('overview.problems', { count: problems.data.open });
   const fillState: 'known' | 'none' | 'unknown' = runs.error !== null || runs.data === null ? 'unknown' : last === undefined ? 'none' : 'known';
-  const lastWords = running === undefined ? undefined : latestEventWords(running, labelOf, pluginName, t);
+  const lastWords = frameRun.run === null ? undefined : latestEventWords(frameRun.run, labelOf, pluginName, t);
   const failed = last !== undefined && last.phase === 'failed';
   const incomplete = status.data?.filled === true && status.data.incomplete === true && !live && !failed;
   return (
@@ -78,13 +78,15 @@ export function ProductOverviewSection({ context }: { readonly context: SectionC
               </TextLink>
               {fillState === 'unknown' ? <Paragraph data-testid="overview-fill-unknown">{t('overview.fillUnknown')}</Paragraph> : fillState === 'none' ? <Paragraph data-testid="overview-no-fill">{t('overview.noFill')}</Paragraph> : (
                 <TextLink href={context.base + runAddress(last!.runId)} onClick={(event) => { event.preventDefault(); context.open(runAddress(last!.runId)); }} data-testid="overview-last-fill">
-                  {t('overview.lastFill', { when: momentWords(last!.startedAt, language), count: last!.units.length, duration: durationWords(last!.elapsedMs, language) })}
+                  {t('overview.lastFill', { when: momentWords(last!.startedAt, language), count: last!.totalUnits, duration: durationWords(last!.elapsedMs, language) })}
                 </TextLink>
               )}
             </InlineGroup>
             {running === undefined ? null : (
               <Stack data-testid="overview-fill-running">
-                <Paragraph data-testid="overview-fill-counts">{running?.phase === 'paused' ? t('navigation.runPaused', { done: running.publishedUnits, total: running.units.length }) : t('navigation.runGoing', { done: running?.publishedUnits ?? 0, total: running?.units.length ?? 0 })}</Paragraph>
+                <Paragraph data-testid="overview-fill-counts">{t(running.phase === 'paused' ? 'navigation.runPaused' : 'navigation.runGoing', {
+                  done: running.publishedUnits, total: 'units' in running ? running.units.length : running.totalUnits,
+                })}</Paragraph>
                 {lastWords === undefined ? null : <Paragraph data-testid="overview-fill-last">{lastWords}</Paragraph>}
               </Stack>
             )}
