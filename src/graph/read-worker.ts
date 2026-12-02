@@ -13,7 +13,7 @@ import type { QueueService } from '../fill/queue.js';
 import { openFillRunQueue } from '../fill/run-jobs.js';
 import { join } from 'node:path';
 import { ReadContext, type DiagramNeighbourhood } from '../graph/graphql-read.js';
-import { readPublishedTemplates } from '../graph/product-templates.js';
+import { templatesOf } from '../graph/product-templates.js';
 import { diagramGraphOf, archifyDocument, likec4PictureOf, mermaidText, renderArchify } from '../render/diagram.js';
 import { DIAGRAM_DEPTH, DIAGRAM_AGGREGATE_ABOVE, DIAGRAM_MAX_BYTES, type DiagramAnswer } from '../render/diagram-render.js';
 import type { ReadDescriptor, ReadWork } from '../render/read-worker.js';
@@ -53,9 +53,9 @@ async function neighbourhood(owner: DatabaseOwner, folder: string, asked: Extrac
     const manifest = (await readPublishedManifestWithRevision(tx, {}, manifests))?.manifest;
     if (manifest === undefined) throw new Error(`${folder}/madarch/catalog.yaml:1: the graph holds no published manifest`);
     const published = publishedManifestOf(manifest);
-    // The templates are the graph's entities (the owner's decision of 2026-11-15), read in this page's own snapshot.
-    const templates = await readPublishedTemplates(tx, manifest);
-    return await new ReadContext(tx, manifest, published, folder, asked.request.lang, '', templates.templates, templates.files, new Map(templates.templates.templates.map((one) => [one.name, one.body])), templates.findings).diagramNeighbourhood(asked.request.entity, asked.request.depth ?? DIAGRAM_DEPTH, asked.request.lang, asked.request.aggregateAbove ?? DIAGRAM_AGGREGATE_ABOVE);
+    // Diagrams use entity labels and graph relations. Page templates are only needed by page resolvers.
+    const context = new ReadContext(tx, manifest, published, folder, asked.request.lang, '', templatesOf([], new Map()));
+    return await context.diagramNeighbourhood(asked.request.entity, asked.request.depth ?? DIAGRAM_DEPTH, asked.request.lang, asked.request.aggregateAbove ?? DIAGRAM_AGGREGATE_ABOVE);
   });
 }
 async function diagram(asked: Extract<ReadWork, {kind: 'diagram'}>, owner?: DatabaseOwner): Promise<DiagramAnswer> {

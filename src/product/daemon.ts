@@ -950,6 +950,7 @@ export async function serveDaemon(options: { home?: string; port: number }): Pro
     const activePublications = new Set<Promise<void>>();
     let manifests: ReturnType<typeof createManifestWatch> | undefined;
     let watch: UpdateWatch | undefined;
+    const problemWarmups: Promise<void>[] = [];
     let stopping = false;
     const beginStop = (): void => {
       stopping = true;
@@ -963,14 +964,14 @@ export async function serveDaemon(options: { home?: string; port: number }): Pro
       const terminal = startupBegin('catalogue.publish');
       try {
         await fills.publishManifests(value, publicationAbort.signal);
-        if (preparingStartup) {
-          await server.prepareProblemCount(value.folder, publicationAbort.signal).catch((error: unknown) => {
-            console.error(`${value.folder}:1: the initial Problems count could not be prepared: ${String(error)}`);
-          });
-        }
         publicationAbort.signal.throwIfAborted();
         setManifestPublicationState(value.folder, { status: 'published' });
         terminal('ok');
+        if (preparingStartup) {
+          problemWarmups.push(server.prepareProblemCount(value.folder, publicationAbort.signal).catch((error: unknown) => {
+            if (!publicationAbort.signal.aborted) console.error(`${value.folder}:1: the initial Problems count could not be prepared: ${String(error)}`);
+          }));
+        }
       } catch (error) {
         terminal('error');
         setManifestPublicationState(value.folder, { status: 'failed', message: String(error) });
@@ -997,6 +998,7 @@ export async function serveDaemon(options: { home?: string; port: number }): Pro
           beginStop();
           await publication;
           await Promise.allSettled([...activePublications]);
+          await Promise.all(problemWarmups);
           await fills.stop();
         },
       },

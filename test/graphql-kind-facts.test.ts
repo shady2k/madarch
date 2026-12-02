@@ -73,12 +73,14 @@ test('a Home page shares the filtered file count across aliases and keeps every 
     });
   });
   let countQueries = 0;
+  let aggregateReads = 0;
   const counted: DatabaseOwner = {
     ...owner,
     transaction: (kind, work) => owner.transaction(kind, tx => work({
       ...tx,
       query: (sql, values) => {
         if (sql.includes('SELECT count(*)::int AS n FROM v')) countQueries += 1;
+        if (sql.startsWith('WITH v AS MATERIALIZED (WITH members AS MATERIALIZED')) aggregateReads += 1;
         return tx.query(sql, values);
       },
     })),
@@ -107,6 +109,7 @@ test('a Home page shares the filtered file count across aliases and keeps every 
     changed: { count: 3, topN: [{ node: { label: 'b.ts' }, value: 20 }] },
   });
   expect(countQueries).toBe(1);
+  expect(aggregateReads).toBe(1);
 });
 
 test('kind aggregates and instances count entities once across producers and translations', async () => {

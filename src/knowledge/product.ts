@@ -299,16 +299,15 @@ function requestsSource(document: DocumentNode, name: string | null | undefined)
   return false;
 }
 
-/** A plain history query names only a built-in scalar field, independent of the product's generated types. */
-function fillHistoryResponseKey(document: DocumentNode, name: string | null | undefined): string | undefined {
-  if (document.definitions.length !== 1) return undefined;
+/** A plain service query names only a built-in scalar field, independent of the product's generated types. */
+function isPlainServiceQuery(document: DocumentNode, name: string | null | undefined): boolean {
+  if (document.definitions.length !== 1) return false;
   const operation = getOperationAST(document, name);
   if (operation?.operation !== 'query' || operation.variableDefinitions?.length || operation.directives?.length
-    || operation.selectionSet.selections.length !== 1) return undefined;
+    || operation.selectionSet.selections.length !== 1) return false;
   const [field] = operation.selectionSet.selections;
-  if (field?.kind !== Kind.FIELD || field.name.value !== 'fillRuns' || field.arguments?.length
-    || field.directives?.length || field.selectionSet !== undefined) return undefined;
-  return field.alias?.value ?? field.name.value;
+  return field?.kind === Kind.FIELD && !field.arguments?.length && !field.directives?.length && field.selectionSet === undefined
+    && ['products', 'fillStatus', 'fillRuns', 'fillPlan'].includes(field.name.value);
 }
 
 export class KnowledgeProduct {
@@ -809,9 +808,8 @@ export class KnowledgeProduct {
     try {
       let document: DocumentNode | undefined;
       try { document = parse(operation.query); } catch { /* the executor returns the schema refusal */ }
-      const historyKey = document === undefined ? undefined : fillHistoryResponseKey(document, operation.operationName);
-      if (historyKey !== undefined && (await this.manifestRead(this.folder, true)).present) {
-        return { status: 200, body: { data: { [historyKey]: await this.fillRuns() } } };
+      if (document !== undefined && isPlainServiceQuery(document, operation.operationName) && (await this.manifestRead(this.folder, true)).present) {
+        return await this.fillServiceFields(operation, document, { status: 200, body: { data: Object.create(null) } }, service);
       }
       const withSources = document !== undefined && requestsSource(document, operation.operationName);
       const answer = await readWorker(this.readDescriptor(withSources).then((descriptor): { kind: 'graphql'; descriptor: ReadDescriptor; operation: typeof operation } => ({ kind: 'graphql', descriptor, operation })), this.readDeadlineMs);
@@ -3232,7 +3230,7 @@ export class KnowledgeProduct {
     return await this.problemListing(signal, countOnly);
   }
 
-  /** Build the exact badge for the committed catalogue before the daemon announces that the product is ready. */
+  /** Prepare the exact badge for a committed catalogue, alongside other reads. */
   async prepareProblemCount(signal: AbortSignal): Promise<void> {
     if (!existsSync(storeDatabasePath(this.storeFolder()))) return;
     const started = performance.now();

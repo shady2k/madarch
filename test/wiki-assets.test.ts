@@ -34,6 +34,11 @@ test('wiki assets negotiate gzip under both home and product URLs', async () => 
         expect(await compressed.text()).toBe(name.repeat(400));
         expect(await plain.text()).toBe(name.repeat(400));
       }
+      const rebuilt = 'rebuilt'.repeat(400);
+      writeFileSync(join(assets, 'index.js'), rebuilt);
+      const fresh = await fetch(`${server.url}/assets/index.js`, { headers: { 'accept-encoding': 'gzip' } });
+      expect(fresh.headers.get('content-encoding')).toBe('gzip');
+      expect(await fresh.text()).toBe(rebuilt);
     } finally {
       await server.stop();
     }
