@@ -58,11 +58,14 @@ export function assertionSelectionSql(raw: string, selector: AssertionSqlSelecto
   const currentTime = selector.currentStatement === true ? 'statement_timestamp()' : 'transaction_timestamp()';
   const valid = selector.validAt === undefined ? currentTime : `${bind(selector.validAt)}::timestamptz`;
   const recorded = selector.recordedAt === undefined ? currentTime : `${bind(selector.recordedAt)}::timestamptz`;
-  const currentState = (selector.currentFillState === true || selector.currentInstallation === true)
-    && selector.validAt === undefined && selector.recordedAt === undefined;
+  const noAsOf = selector.validAt === undefined && selector.recordedAt === undefined;
+  const currentInstallation = selector.currentInstallation === true && noAsOf;
+  const currentState = currentInstallation || (selector.currentFillState === true && noAsOf);
   const recordedVisible = currentState ? 'TRUE' : `r.recorded_at<=${recorded}`;
   const validStarted = currentState ? 'TRUE' : `(raw_row).valid_from<=${valid}`;
-  const validNotEnded = `((raw_row).valid_to IS NULL OR (raw_row).valid_to>${valid})`;
+  // An installation must still be valid at the normal start of a new startup operation.
+  const expiry = currentInstallation ? `greatest(${valid},transaction_timestamp())` : valid;
+  const validNotEnded = `((raw_row).valid_to IS NULL OR (raw_row).valid_to>${expiry})`;
   const cutoffs = Object.entries(selector.contextRecordedThrough ?? {}).filter(([,seq]) => seq !== null).map(([id,seq]) => {
     if (!Number.isSafeInteger(Number(id)) || BigInt(seq!) < 0n) throw new Error(`${import.meta.path}:44: invalid context recorded cutoff`);
     return { context: Number(id), sequence: BigInt(seq!).toString() };

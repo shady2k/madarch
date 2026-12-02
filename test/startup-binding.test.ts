@@ -26,6 +26,16 @@ async function setTestClock(tx: SqlExecutor, wall: string, begin?: string): Prom
 
 const earlier = '2000-01-01T00:00:00.000Z';
 
+function countProductLookups(tx: SqlExecutor): () => number {
+  let lookups = 0;
+  const query = tx.query.bind(tx);
+  tx.query = async <Row extends Record<string, unknown>>(sql: string, values?: readonly unknown[]) => {
+    if (sql.includes("k.name='system.product' AND n.context_id=1")) lookups++;
+    return await query<Row>(sql, values);
+  };
+  return () => lookups;
+}
+
 test.each(['system-installation', 'disk'])('%s survives a backward clock correction after BEGIN and across connections', async name => {
   const owner = await createTestDatabaseOwner({ authenticated: false });
   const firstInstalled = Promise.withResolvers<void>();
@@ -34,30 +44,36 @@ test.each(['system-installation', 'disk'])('%s survives a backward clock correct
     await owner.transaction('write', installTestClock);
     const dated = { kind: 'system.unit', uid: newUid(), key: {}, validFrom: '2001-01-01T00:00:00.000Z', producer: name, producerVersion: '1' };
     const first = owner.transaction('write', async tx => {
+      const lookups = countProductLookups(tx);
       const pid = (await tx.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]!.pid;
       const initial = await startupBinding(tx, EMPTY_CONTRACT, name);
       await setTestClock(tx, earlier);
       const cached = await startupBinding(tx, EMPTY_CONTRACT, name, undefined, undefined, { vertices: [dated], removals: [] });
+      const cachedLookups = lookups();
       const uncached = await startupBinding(tx, EMPTY_CONTRACT, name, []);
       firstInstalled.resolve();
       await secondConnected.promise;
-      return { pid, initial, cached, uncached };
+      return { pid, initial, cached, uncached, lookups: [cachedLookups, lookups()] };
     }).catch(error => { firstInstalled.reject(error); throw error; });
     const second = firstInstalled.promise.then(() => owner.transaction('write', async tx => {
+      const lookups = countProductLookups(tx);
       const pid = (await tx.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]!.pid;
       secondConnected.resolve();
       await first;
       const begin = '2000-01-01T00:01:00.000Z';
       await setTestClock(tx, earlier, begin);
       const cached = await startupBinding(tx, EMPTY_CONTRACT, name);
+      const cachedLookups = lookups();
       const uncached = await startupBinding(tx, EMPTY_CONTRACT, name, [{ kind: 'plugin', properties: [], assert: false, retractOwn: false }]);
-      return { pid, cached, uncached };
+      return { pid, cached, uncached, lookups: [cachedLookups, lookups()] };
     })).catch(error => { secondConnected.reject(error); throw error; });
     const [before, after] = await Promise.all([first, second]);
     expect(after.pid).not.toBe(before.pid);
     const { sourceUid, productUid } = before.initial.binding;
     const attempts = [before.initial, before.cached, before.uncached, after.cached, after.uncached];
     expect(attempts.map(attempt => attempt.binding.sourceUid)).toEqual(attempts.map(() => sourceUid));
+    expect(before.lookups).toEqual([1, 2]);
+    expect(after.lookups).toEqual([0, 1]);
     const operationUids = attempts.map(attempt => attempt.binding.operationUid);
     expect(new Set(operationUids).size).toBe(attempts.length);
     await owner.transaction('snapshot', async tx => {
@@ -84,7 +100,7 @@ test.each(['system-installation', 'disk'])('%s survives a backward clock correct
       }
       for (const [validAt, expected] of [[earlier, []], [dated.validFrom, [dated.uid]]] as const) {
         const facts = await readKindAssertions(tx, 'vertex', dated.kind, [], { validAt, recordedAt: future, subjectUids: [dated.uid] });
-        expect(facts.map(fact => fact.uid)).toEqual(expected);
+        expect(facts.map(fact => fact.uid)).toEqual([...expected]);
       }
     });
   } finally { await owner.close(); }
@@ -255,7 +271,7 @@ test.each(['commit', 'rollback'] as const)('a concurrent engine start waits for 
         }
         await Bun.sleep(10);
       } while (performance.now() < deadline);
-      throw new Error(`${import.meta.path}:258: PostgreSQL backend ${pid} never waited for startup backend ${session!.pid}`);
+      throw new Error(`${import.meta.path}:274: PostgreSQL backend ${pid} never waited for startup backend ${session!.pid}`);
     }).catch(error => {
       installed.reject(error);
       throw error;
