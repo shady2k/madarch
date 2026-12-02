@@ -46,6 +46,10 @@ test('0039.20/32 same-kind declared signals, authority, uncertainty and reversib
  const merged=await f.execute(f.r,tx=>resolveDuplicate(tx,contract,f.r,f.input));expect(merged.kind).toBe('system.merge');
  const current=await f.owner.transaction(SQL_TRANSACTION_KINDS.snapshot,tx=>readKindAssertions(tx,'vertex','sample',['name','note','synonyms'],{contract}));expect(current).toHaveLength(1);expect(current[0]!.values.synonyms).toContain('two');expect(current[0]!.assertions.filter(a=>a.property==='note')).toHaveLength(2);
  const edges=await f.owner.transaction(SQL_TRANSACTION_KINDS.snapshot,tx=>readKindAssertions(tx,'edge','related',[],{contract}));expect(new Set(edges.map(e=>e.from)).size).toBe(1);
+ const scoped=await f.owner.transaction(SQL_TRANSACTION_KINDS.snapshot,tx=>readKindsAssertions(tx,[
+   {sort:'edge',kind:'related',fields:[],edgeEndpoints:{direction:'from',ids:[current[0]!.id]}},
+ ],{contract}));
+ expect(scoped[0]!.map(edge=>edge.uid).sort()).toEqual(edges.map(edge=>edge.uid).sort());
  expect((await f.execute(f.r,tx=>unmerge(tx,contract,f.r,{mergeUid:merged.uid,reason:'Separate after review',evidence:f.input.evidence}))).kind).toBe('system.merge');
  const restored=await f.owner.transaction(SQL_TRANSACTION_KINDS.snapshot,tx=>readKindAssertions(tx,'vertex','sample',['name','note'],{contract}));expect(restored).toHaveLength(2);expect(restored.map(row=>row.values.note).sort()).toEqual(['one','two']);
  }finally{await f.owner.close();}
@@ -118,7 +122,12 @@ test('0039.32 later edge assertions require directional allocation and restore o
  expect((await f.execute(f.r,tx=>unmerge(tx,contract,f.r,{mergeUid:merged.uid,reason:'Source checked',evidence:f.input.evidence,allocations:[allocation]}))).kind).toBe('system.merge');
  const edges=await f.owner.transaction(SQL_TRANSACTION_KINDS.snapshot,tx=>readKindAssertions(tx,'edge','shared',[],{contract}));
  const target=await f.owner.transaction(SQL_TRANSACTION_KINDS.snapshot,tx=>readKindAssertions(tx,'vertex','other',['name'],{contract}));
- expect(edges.find(edge=>edge.to===target.find(row=>row.values.name==='later')!.id)!.from).toBe(f.rows[1]!.id);
+ const moved=edges.find(edge=>edge.to===target.find(row=>row.values.name==='later')!.id)!;
+ expect(moved.from).toBe(f.rows[1]!.id);
+ const scoped=await f.owner.transaction(SQL_TRANSACTION_KINDS.snapshot,tx=>readKindsAssertions(tx,[
+   {sort:'edge',kind:'shared',fields:[],edgeEndpoints:{direction:'from',ids:[f.rows[1]!.id]}},
+ ],{contract}));
+ expect(scoped[0]!.map(edge=>edge.uid)).toContain(moved.uid);
  const original=await f.owner.transaction(SQL_TRANSACTION_KINDS.snapshot,tx=>tx.query<{from_node:number}>(`SELECT e.from_node FROM edge e WHERE e.uid=$1::uuid`,[latest.subject.type==='edge'?latest.subject.id:'']));expect(Number(original.rows[0]!.from_node)).toBe(f.rows[0]!.id);
  }finally{await f.owner.close();}
 },60000);

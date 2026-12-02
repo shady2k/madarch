@@ -14,12 +14,13 @@ import { withManifestContract } from '../graph/manifest-contract.js';
 import type { ValidatedManifests } from '../graph/manifest-publication.js';
 import type { ChangeListener } from '../graph/change-notifications.js';
 import { constitutionBindings } from '../graph/constitution-bindings.js';
-import { watchAgentInstructions } from './agent-instructions.js';
+import { instructionKindsInclude } from '../graph/constitution.js';
+import { clearAgentInstructions, watchAgentInstructions } from './agent-instructions.js';
 import { fillIsolation } from '../plugin/sandbox-probe.js';
 
 export interface DaemonFills {
   /** Publishes validated metadata without starting a fill. */
-  publishManifests(validated: ValidatedManifests, signal?: AbortSignal): Promise<void>;
+  publishManifests(validated: ValidatedManifests, signal?: AbortSignal, wikiOrigin?: string): Promise<void>;
   /** Runs one product's fill through `runFill` and answers what the host answered. */
   run(request: FillRunRequest): Promise<FillRunResult | RefusedFillRun>;
   /** One run's status, or null when the store holds no such run. */
@@ -162,7 +163,7 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
     return result;
   };
   return {
-    publishManifests(validated: ValidatedManifests, requestedSignal?: AbortSignal): Promise<void> {
+    publishManifests(validated: ValidatedManifests, requestedSignal?: AbortSignal, wikiOrigin?: string): Promise<void> {
       const signal = requestedSignal === undefined ? publicationAbort.signal : AbortSignal.any([publicationAbort.signal, requestedSignal]);
       const work = (async () => {
         signal.throwIfAborted();
@@ -192,13 +193,19 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
           throw error;
         }
         const bindings = constitutionBindings(validated.manifest);
-        if (held.instructions?.folder === validated.folder) {
-          held.instructions.kinds = bindings?.kinds ?? new Set();
-        } else if (bindings !== undefined) {
-          const report = options.log ?? console.error;
+        const report = options.log ?? console.error;
+        if (bindings === undefined) {
+          const previous = held.instructions;
+          delete held.instructions;
+          await (await previous?.listener)?.close();
+          await clearAgentInstructions(validated.folder, storeDatabasePath(folder), report);
+        } else if (held.instructions?.folder === validated.folder) {
+          held.instructions.kinds = bindings.kinds;
+        } else {
           try {
             await (await held.instructions?.listener)?.close();
-            const listener = watchAgentInstructions(held.owner, validated.folder, storeDatabasePath(folder), kind => held.instructions?.kinds.has(kind) === true, report);
+            const listener = watchAgentInstructions(held.owner, validated.folder, storeDatabasePath(folder),
+              kind => held.instructions !== undefined && instructionKindsInclude(held.instructions.kinds, kind), report, wikiOrigin);
             held.instructions = { folder: validated.folder, kinds: bindings.kinds, listener };
             await listener;
           }

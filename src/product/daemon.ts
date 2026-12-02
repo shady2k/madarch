@@ -963,7 +963,7 @@ export async function serveDaemon(options: { home?: string; port: number }): Pro
       setManifestPublicationState(value.folder, { status: 'pending' });
       const terminal = startupBegin('catalogue.publish');
       try {
-        await fills.publishManifests(value, publicationAbort.signal);
+        await fills.publishManifests(value, publicationAbort.signal, server.url);
         publicationAbort.signal.throwIfAborted();
         setManifestPublicationState(value.folder, { status: 'published' });
         terminal('ok');

@@ -91,10 +91,48 @@ export async function readKindsAssertions(tx: SqlExecutor, requests: readonly As
       const kind = param(request.kind);
       const keyed = request.sort === 'vertex' && request.subjectKeys !== undefined;
       const where = [keyed ? `n.entity_id=(SELECT id FROM entity WHERE name=${kind})` : `k.name=${kind}`];
+      let from = request.sort === 'vertex' ? 'node' : 'edge';
       if (request.sort === 'edge' && request.edgeEndpoints !== undefined) {
         const column = request.edgeEndpoints.direction === 'from' ? 'from_node' : 'to_node';
-        where.push(`n.${column}=ANY(${param(request.edgeEndpoints.ids)}::bigint[])`);
-      }
+        const ids = `${param(request.edgeEndpoints.ids)}::bigint[]`;
+        const contract = selector.contract;
+        const keyEdge = contract?.vertex.some(vertex => vertex.keyEdges?.some(role => role.edge === request.kind));
+        const systemEdge = contract?.edge.some(edge => edge.name === request.kind && edge.capability === 'system');
+        if (hasMerges && !keyEdge && !systemEdge) {
+          // Expand only the requested endpoints through merge membership and allocation indexes. Exact
+          // visibility is still resolved by graph_edge_endpoint, on the resulting candidate edges only.
+          from = `(
+            WITH RECURSIVE endpoint_ids(id) AS (
+              SELECT unnest(${ids})
+              UNION
+              SELECT peer.to_node FROM endpoint_ids near
+              CROSS JOIN LATERAL (
+                SELECT from_node,entity_id FROM edge WHERE to_node=near.id AND entity_id=(SELECT id FROM entity WHERE name='system.merge-member') OFFSET 0
+              ) member
+              CROSS JOIN LATERAL (SELECT to_node FROM edge WHERE from_node=member.from_node AND entity_id=member.entity_id OFFSET 0) peer
+            ), candidates AS MATERIALIZED (
+              SELECT e.* FROM endpoint_ids near CROSS JOIN LATERAL (
+                SELECT * FROM edge WHERE ${column}=near.id AND entity_id=(SELECT id FROM entity WHERE name=${kind}) OFFSET 0
+              ) e
+              UNION
+              SELECT e.* FROM endpoint_ids near
+              CROSS JOIN LATERAL (
+                SELECT from_node FROM edge WHERE to_node=near.id AND entity_id=(SELECT id FROM entity WHERE name='system.merge-allocation-member') OFFSET 0
+              ) member
+              CROSS JOIN LATERAL (
+                SELECT to_node FROM edge WHERE from_node=member.from_node AND entity_id=(SELECT id FROM entity WHERE name='system.merge-allocation-assertion') OFFSET 0
+              ) allocation
+              CROSS JOIN LATERAL (SELECT edge_id FROM assertion_edge_subject WHERE assertion_id=allocation.to_node OFFSET 0) subject
+              CROSS JOIN LATERAL (SELECT * FROM edge WHERE id=subject.edge_id AND entity_id=(SELECT id FROM entity WHERE name=${kind}) OFFSET 0) e
+            )
+            SELECT e.id,e.uid,e.entity_id,e.discriminator,
+              graph_edge_endpoint(e.id,e.from_node,'from',${context()},${valid()},${recorded()}) AS from_node,
+              graph_edge_endpoint(e.id,e.to_node,'to',${context()},${valid()},${recorded()}) AS to_node
+            FROM candidates e
+          )`;
+        }
+        where.push(`n.${column}=ANY(${ids})`);
+      } else if (request.sort === 'edge' && hasMerges) from = `graph_effective_edges(${context()},${valid()},${recorded()})`;
       if (request.subjectIds !== undefined) { const subjects = param(request.subjectIds); where.push(request.sort === 'vertex' && hasMerges ? `n.id IN (SELECT ${canonical('requested.id')} FROM unnest(${subjects}::bigint[]) requested(id))` : `n.id=ANY(${subjects}::bigint[])`); }
       if (request.subjectUids !== undefined) { const subjects = param(request.subjectUids); where.push(request.sort === 'vertex' && hasMerges ? `n.id IN (SELECT ${canonical('requested.id')} FROM node requested WHERE requested.uid=ANY(${subjects}::uuid[]))` : `n.uid=ANY(${subjects}::uuid[])`); }
       if (request.sort === 'vertex' && request.subjectKeys !== undefined) {
@@ -112,7 +150,7 @@ export async function readKindsAssertions(tx: SqlExecutor, requests: readonly As
         where.push(`(${clauses.join(' OR ')})`);
       }
       if (request.sort === 'vertex' && hasMerges) where.push(`${canonical('n.id')}=n.id`);
-      return [`SELECT ${index}::integer AS request_index,n.id,n.uid::text,${request.sort === 'vertex' ? 'n.key,NULL::bigint AS from_node,NULL::bigint AS to_node,NULL::text AS discriminator' : "'{}'::jsonb AS key,n.from_node,n.to_node,n.discriminator"} FROM ${request.sort === 'vertex' ? 'node' : hasMerges ? `graph_effective_edges(${context()},${valid()},${recorded()})` : 'edge'} n${keyed ? '' : ' JOIN entity k ON k.id=n.entity_id'} WHERE ${where.join(' AND ')}`];
+      return [`SELECT ${index}::integer AS request_index,n.id,n.uid::text,${request.sort === 'vertex' ? 'n.key,NULL::bigint AS from_node,NULL::bigint AS to_node,NULL::text AS discriminator' : "'{}'::jsonb AS key,n.from_node,n.to_node,n.discriminator"} FROM ${from} n${keyed ? '' : ' JOIN entity k ON k.id=n.entity_id'} WHERE ${where.join(' AND ')}`];
     });
     if (statements.length > 0) for (const row of (await tx.query<Identity & { request_index: number }>(statements.join(' UNION ALL '),parameters)).rows) identities[Number(row.request_index)]!.push(row);
     if (selector.matchIdentity !== undefined) {

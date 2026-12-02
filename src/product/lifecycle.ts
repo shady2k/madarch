@@ -21,7 +21,7 @@
  * take). Facts go to standard output one per line; errors go to standard
  * error, one message per error, whole.
  */
-import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { withSpanSync } from '../obs/trace.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -279,30 +279,49 @@ type PreparedConnection =
   | { mode: 'move'; kind: 'copied'; source: string; backup: string };
 
 /** Writes a whole file by renaming a complete sibling into place. */
-function writeFileAtomically(file: string, content: string, mode = withSpanSync('fs.stat', { 'file.path': file }, () => statSync(file)).mode & 0o777): void {
+function writeFileAtomically(file: string, content: string, mode = withSpanSync('fs.stat', { 'file.path': file }, () => statSync(file)).mode & 0o777, replace?: (temporary: string) => boolean): boolean {
   const temporary = `${file}.madarch-${randomUUID()}.tmp`;
   try {
     withSpanSync('fs.write', { 'file.path': temporary, 'file.bytes': Buffer.byteLength(content) }, () => writeFileSync(temporary, content, { flag: 'wx', mode }));
+    if (replace !== undefined) return replace(temporary);
     renameSync(temporary, file);
+    return true;
   } finally {
     withSpanSync('fs.remove', { 'file.path': temporary }, () => rmSync(temporary, { force: true }));
   }
 }
 
-/** Updates a regular instruction file in place and leaves an identical file alone. */
-export function updateAgentInstructionFile(file: string, edit: (text: string) => string): void {
-  let mode = 0o666;
-  let before = '';
+function instructionFileVersion(file: string): { text: string; mode: number; revision: string } | undefined {
   try {
-    const stat = withSpanSync('fs.stat', { 'file.path': file }, () => lstatSync(file));
+    const stat = withSpanSync('fs.stat', { 'file.path': file }, () => lstatSync(file, { bigint: true }));
     if (!stat.isFile()) throw new Error(`${file}:1: agent instructions require a regular file`);
-    mode = stat.mode & 0o777;
-    before = withSpanSync('fs.read', { 'file.path': file, 'file.bytes': stat.size }, () => readFileSync(file, 'utf8'));
+    const text = withSpanSync('fs.read', { 'file.path': file, 'file.bytes': Number(stat.size) }, () => readFileSync(file, 'utf8'));
+    return { text, mode: Number(stat.mode) & 0o777, revision: `${stat.dev}:${stat.ino}:${stat.ctimeNs}:${stat.mtimeNs}` };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
-  const after = edit(before);
-  if (before !== after) writeFileAtomically(file, after, mode);
+  return undefined;
+}
+
+/** Reapplies the managed edit to the newest file if an editor saved during generation. */
+export function updateAgentInstructionFile(file: string, edit: (text: string) => string): void {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const before = instructionFileVersion(file);
+    const after = edit(before?.text ?? '');
+    if (after === (before?.text ?? '')) return;
+    const written = writeFileAtomically(file, after, before?.mode ?? 0o666, temporary => {
+      if (before === undefined) {
+        try { linkSync(temporary, file); return true; }
+        catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false; throw error; }
+      }
+      const current = instructionFileVersion(file);
+      if (current?.revision !== before.revision || current.text !== before.text) return false;
+      renameSync(temporary, file);
+      return true;
+    });
+    if (written) return;
+  }
+  throw new Error(`${file}:1: agent instructions changed during each update attempt`);
 }
 
 /**

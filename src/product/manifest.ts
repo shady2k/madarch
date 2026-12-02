@@ -27,11 +27,40 @@
 import { basename, join, resolve } from 'node:path';
 import { withSpanSync } from '../obs/trace.js';
 import { readFileSync } from 'node:fs';
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
 
 /** The schema version madarch writes and reads; the folder layout is fixed by it alone. */
 export const PRODUCT_SCHEMA_VERSION = 1;
 /** The manifest's file, at a product folder's root. */
 export const MANIFEST_FILE = 'workspace.yaml';
+
+const instructionImport = '@AGENTS.md';
+const instructionMarkdown = unified().use(remarkParse);
+
+function hasAgentInstructionImport(text: string): boolean {
+  const lines = text.split('\n');
+  return instructionMarkdown.parse(text).children.some(block => block.type === 'paragraph' && block.children.some(node => {
+    if (node.type !== 'text' || node.position === undefined) return false;
+    const { start, end } = node.position;
+    for (let line = start.line; line <= end.line; line++) {
+      const source = lines[line - 1]!;
+      if (source.trim() !== instructionImport) continue;
+      const column = source.indexOf(instructionImport) + 1;
+      if ((line > start.line || column >= start.column) && (line < end.line || column + instructionImport.length <= end.column)) return true;
+    }
+    return false;
+  }));
+}
+
+/** Keep the user's Markdown and add one active import when their instructions have none. */
+export function ensureAgentInstructionImport(text: string): string {
+  if (text === '') return `${instructionImport}\n`;
+  if (hasAgentInstructionImport(text)) return text;
+  const appended = `${text}${text.endsWith('\n') ? '\n' : '\n\n'}${instructionImport}\n`;
+  // An unclosed example fence can make an appended line part of its code block.
+  return hasAgentInstructionImport(appended) ? appended : `${instructionImport}\n\n${text}`;
+}
 
 /** One declared code repository of a product's manifest. */
 interface ProductRepo {
@@ -486,10 +515,15 @@ export interface ProductEntity {
 }
 
 /** The shape of a kind the reader needs: its name, its key fields and where its entities come from. */
-export interface ProductHomeKind { readonly name: string; readonly key?: readonly string[]; readonly source: string; readonly fields?: readonly { readonly name: string }[] }
+export interface ProductHomeKind { readonly name: string; readonly key?: readonly string[]; readonly title?: string; readonly source: string; readonly fields?: readonly { readonly name: string }[] }
 /** What the reader needs of a product's manifest: the kind its home page opens. */
 export interface KindManifestLike { readonly home?: ProductHomeKind }
 
+/** Identity of a graph product uses the display name only for its name key. */
+export function productEntityKey(product: Pick<ProductIdentity, 'id' | 'name'>, kind: Pick<ProductHomeKind, 'key' | 'title'>): Record<string, string> {
+  const named = new Set([kind.title ?? 'label', 'name']);
+  return Object.fromEntries((kind.key ?? []).map(field => [field, named.has(field) ? product.name : product.id]));
+}
 
 /**
  * The product entity's identity, stated from the product's manifest: the home opens on the product itself, not on an
@@ -500,17 +534,16 @@ export function productEntityOf(folder: string, manifest: KindManifestLike, comm
   const kind = manifest.home;
   if (kind === undefined || kind.source !== 'graph') return undefined;
   const read = readProduct(folder);
-  const name = read.ok === true ? read.product.name : '';
-  if (name === '') return undefined;
+  if (!read.ok || read.product.name === '') return undefined;
+  const { name } = read.product;
   // The key is the product's stable identity: a kind keyed by its name takes the manifest's name, and any other key
   // field (an older declaration's slug) takes the product's id, which never changes.
-  const named = new Set([(kind as { readonly title?: string }).title ?? 'label', 'name']);
-  const key = Object.fromEntries((kind.key ?? []).map((field: string) => [field, read.ok ? (named.has(field) ? read.product.name : read.product.id) : '']));
+  const key = productEntityKey(read.product, kind);
   const declared = new Set(kind.fields?.map((field) => field.name));
   // The start states the name only. The description and the page fields belong to the graph: an agent or a person writes
   // them, and an absent opinion reads as not written rather than as an empty one the start would impose. The field the
   // name goes into is the kind's own title attribute (`title: name` in its declaration), not an engine-fixed name.
-  const title = (kind as { readonly title?: string }).title;
+  const title = kind.title;
   const keyed = new Set(kind.key ?? []);
   // A key field is the identity and never an opinion: the product keyed by its name is stated by that key alone.
   const titled = [title, 'title', 'name'].find((field): field is string => field !== undefined && declared.has(field) && !keyed.has(field));

@@ -135,6 +135,7 @@ import { readPublishedTemplates } from '../graph/product-templates.js';
 import { structureRevisionOf } from '../graph/graphql-execute.js';
 import { WriteRefusal, writeContractOf, type WriteSource } from '../graph/graph-writes.js';
 import { constitutionBindings } from '../graph/constitution-bindings.js';
+import { needsInstructionRefresh } from '../graph/constitution.js';
 import { refreshAgentInstructions } from '../product/agent-instructions.js';
 
 /**
@@ -548,7 +549,7 @@ export class KnowledgeProduct {
         return result;
       });
       if (writing) {
-        if (constitutionBindings(read.manifest)?.kinds.has(kind)) await this.refreshInstructions(owner);
+        if (constitutionBindings(read.manifest)?.kinds.has(kind)) await this.refreshInstructions(owner, kind);
         this.generation += 1;
         if (this.reader !== undefined) this.reader.seq = this.generation;
         this.manifestMemo = undefined;
@@ -923,23 +924,26 @@ export class KnowledgeProduct {
     return await this.editGraph({ ...source, operationId: operationKey }, { kind: 'resolve-dispute', input }, resolver);
   }
 
-  private async refreshInstructions(owner: DatabaseOwner): Promise<void> {
-    const product = this.product();
-    if ('message' in product) return;
-    await refreshAgentInstructions(owner, this.folder, product.name, this.options.errorLog ?? console.error);
+  private async refreshInstructions(owner: DatabaseOwner, kind?: string): Promise<void> {
+    const report = this.options.errorLog ?? console.error;
+    try {
+      const product = this.product();
+      if ('message' in product || !await needsInstructionRefresh(owner, kind)) return;
+      await refreshAgentInstructions(owner, product, storeDatabasePath(this.storeFolder()), report);
+    } catch (error) {
+      report(`${join(this.folder, 'AGENTS.md')}:1: could not refresh agent instructions: ${String(error)}`);
+    }
   }
 
   private async editGraph(source: WriteSource, operation: Parameters<typeof executeManualOperation>[2], binding: ProducerBinding) {
     const owner = await this.open();
-    const read = await this.manifestRead(this.folder);
-    const bindings = read.present ? constitutionBindings(read.manifest) : undefined;
     const answer = await executeManualOperation(owner, source, operation, binding);
-    if (bindings !== undefined && (bindings.kinds.has(answer.kind) || operation.kind === 'resolve-dispute')) await this.refreshInstructions(owner);
+    await this.refreshInstructions(owner, answer.kind);
     return answer;
   }
 
   async decideDuplicates(source: WriteSource, operationKey: string, operation: Extract<ManualRequest, { kind: 'merge-duplicates' | 'unmerge' }>, resolver: ProducerBinding) {
-    return await executeManualOperation(await this.open(), { ...source, operationId: operationKey }, operation, resolver);
+    return await this.editGraph({ ...source, operationId: operationKey }, operation, resolver);
   }
 
   /** The published catalogue used to advertise and parse graph requests. */
