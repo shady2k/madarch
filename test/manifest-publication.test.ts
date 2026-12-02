@@ -3,7 +3,7 @@ import * as engineStageRegistry from '../src/fill/stages/index.js';
 import { StageRegistry } from '../src/fill/registry.js';
 import { createHash } from 'node:crypto';
 import { afterAll, expect, test, spyOn } from 'bun:test';
-import { cpSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -867,7 +867,7 @@ test('a change outside the catalogue publishes nothing, and a settled edit publi
   const folder = fixture();
   const publications: string[] = [];
   const reports: string[] = [];
-  const watcher = createManifestWatch([folder], async (value) => { publications.push(value.folder); }, (line) => { reports.push(line); });
+  const watcher = createManifestWatch([folder], async (value) => { publications.push(JSON.stringify(value.manifest.groups.get('fixture'))); }, (line) => { reports.push(line); });
   try {
     await watcher.refresh(folder);
     expect(reports).toEqual([]);
@@ -882,13 +882,13 @@ test('a change outside the catalogue publishes nothing, and a settled edit publi
     }
     await Bun.sleep(MANIFEST_QUIET_MS * 6);
     expect(publications, 'a change outside the catalogue published it').toEqual([]);
-    // An edit is a burst of writes and renames: the catalogue is published once the folder settles, not once a file.
-    for (let edit = 0; edit < 4; edit += 1) {
-      writeFolderManifest(folder, `kinds:\n  term:\n    source: document\n    terms: ["docs/*.md"]\n    title: label\n`);
-    }
+    // Edit only catalog.yaml; do not recreate the kinds folder.
+    const catalog = join(folder, 'madarch/catalog.yaml');
+    writeFileSync(catalog, readFileSync(catalog, 'utf8').replace('en: Fixture', 'en: Changed'));
     await untilPublished(() => publications.length > 0, `${join(folder, 'madarch/catalog.yaml')}:1: the edited catalogue`);
     await Bun.sleep(MANIFEST_QUIET_MS * 6);
-    expect(publications.length, 'one settled edit is one publication').toBe(1);
+    expect(publications.length, 'catalogue-only edit publishes once').toBe(1);
+    expect(publications[0]).toContain('Changed');
     // A kind's own declaration is the catalogue too, and it stands in its own folder: that edit publishes as well.
     publications.length = 0;
     writeFileSync(join(folder, 'madarch/kinds/fixture/fixture/term.yaml'), 'source: document\nterms: ["docs/*.md"]\ntitle: label\n');
@@ -896,6 +896,50 @@ test('a change outside the catalogue publishes nothing, and a settled edit publi
     await Bun.sleep(MANIFEST_QUIET_MS * 6);
     expect(publications.length, 'one settled declaration is one publication').toBe(1);
   } finally { watcher.stop(); }
+}, 30_000);
+
+test('watcher sees templates and workspace, but ignores undeclared plugin files', async () => {
+  const folder = fixture();
+  let publications = 0;
+  const watcher = createManifestWatch([folder], async () => { publications++; }, () => {});
+  try {
+    mkdirSync(join(folder, 'other'));
+    writeFileSync(join(folder, 'other/contract.json'), '{}');
+    await Bun.sleep(MANIFEST_QUIET_MS * 3);
+    expect(publications).toBe(0);
+    writeFileSync(join(folder, 'templates/add.yaml'), 'title: example\n');
+    await untilPublished(() => publications === 1, 'new template');
+    renameSync(join(folder, 'templates'), join(folder, 'templates-away'));
+    await untilPublished(() => publications === 2, 'template folder move');
+    writeFileSync(join(folder, 'workspace.tmp'), 'schemaVersion: 1\nid: example\nname: changed\n');
+    renameSync(join(folder, 'workspace.tmp'), join(folder, 'workspace.yaml'));
+    await untilPublished(() => publications === 3, 'atomic workspace edit');
+  } finally { watcher.stop(); }
+}, 30_000);
+
+test('continuous edits have a bounded wait and active publication coalesces trailing edits', async () => {
+  const folder = fixture();
+  let publications = 0;
+  let release: (() => void) | undefined;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const watcher = createManifestWatch([folder], async () => { publications++; if (publications === 1) await held; }, () => {});
+  try {
+    const path = join(folder, 'madarch/workflows.yaml');
+    for (let i = 0; i < 30 && publications === 0; i++) {
+      writeFileSync(path, `workflows: {}\n# ${i}\n`);
+      await Bun.sleep(80);
+    }
+    expect(publications, 'continuous writes start publication before they settle').toBe(1);
+    for (let i = 0; i < 5; i++) {
+      writeFileSync(path, `workflows: {}\n# trailing ${i}\n`);
+      await Bun.sleep(250);
+    }
+    expect(publications).toBe(1);
+    release!();
+    await untilPublished(() => publications === 2, 'coalesced trailing publication');
+    await Bun.sleep(MANIFEST_QUIET_MS * 3);
+    expect(publications).toBe(2);
+  } finally { release?.(); watcher.stop(); }
 }, 30_000);
 
 test('filesystem watcher publishes a valid edit and refuses invalid edits without losing metadata', async () => {
@@ -1002,6 +1046,18 @@ test('an absent kinds manifest is valid without publishing a catalogue, but inva
   if (invalid.ok) throw new Error('invalid workflow accepted without kinds');
   expect(invalid.findings.some((one) => one.file === join(folder, 'madarch', 'workflows.yaml'))).toBe(true);
 });
+
+test('moving a declared plugin folder reports its missing manifest', async () => {
+  const folder = fixture();
+  mkdirSync(join(folder, 'plugins/words'), { recursive: true });
+  writeFolderManifest(folder, `plugins:\n  - id: words\n    version: "1"\n    path: plugins/words\n    inputs: [term]\n    outputs: [term]\n    closure: [main.ts]\nkinds:\n  term:\n    source: document\n    terms: ["docs/*.md"]\n`);
+  const reports: string[] = [];
+  const watcher = createManifestWatch([folder], async () => {}, line => reports.push(line));
+  try {
+    renameSync(join(folder, 'plugins/words'), join(folder, 'plugins/moved'));
+    await untilPublished(() => reports.some(line => line.includes('plugins/words/plugin.json')), 'moved plugin diagnostic');
+  } finally { watcher.stop(); }
+}, 30_000);
 
 test('named plugin manifests use the existing plugin validator for missing and malformed files', () => {
   const folder = fixture();
