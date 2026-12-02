@@ -18,6 +18,7 @@ relation-constraints:
   - partOf
 template-policy: page
 source: graph
+title: title
 fields:
 - name: content
   type: text

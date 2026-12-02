@@ -16,6 +16,7 @@ import { schemaSummary } from './schema-summary.js';
 import type { GraphContract } from './contract.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 import type { McpToolDefinition, UnitToolAnswer } from '../mcp/types.js';
+import type { AgentSourceReads } from '../plugin/agent-source.js';
 
 const WHERE = 'src/graph/agent-reads.ts';
 
@@ -30,7 +31,9 @@ export interface AgentGraphSource {
    * The pinned blobs a file's text is read through (decision 0037): absent, `Query.source` answers null and the agent
    * reads a file's text only through `graph_text`, which is graph content.
    */
-  readonly reads?: import('../plugin/agent-source.js').AgentSourceReads;
+  readonly reads?: AgentSourceReads;
+  /** Receives successful pinned blob reads after the GraphQL snapshot transaction has closed. */
+  readonly onSourceRead?: (request: Parameters<AgentSourceReads['readText']>[0]) => Promise<void>;
 }
 
 const object = (properties: Record<string, unknown>, required: readonly string[]): Record<string, unknown> =>
@@ -121,16 +124,28 @@ export async function callAgentGraphTool(source: AgentGraphSource, name: string,
       if (operationName !== undefined && operationName !== null && typeof operationName !== 'string') return refused(`${WHERE}: "operationName" is the name of the operation to run`);
       const lang = args['lang'];
       if (lang !== undefined && typeof lang !== 'string') return refused(`${WHERE}: "lang" is the reader language`);
+      const reads = source.reads;
+      const onSourceRead = source.onSourceRead;
+      const served: Parameters<AgentSourceReads['readText']>[0][] = [];
       const answer = await executeGraphql(source.owner, {
         manifest: source.manifest,
         folder: source.folder,
-        ...(source.reads === undefined ? {} : { readText: source.reads.readText, readPinnedText: source.reads.readPinnedText, sourceProduct: source.reads.identity }),
+        ...(reads === undefined ? {} : {
+          readText: onSourceRead === undefined ? reads.readText : async (request) => {
+            const result = await reads.readText(request);
+            if (result !== undefined) served.push(request);
+            return result;
+          },
+          readPinnedText: reads.readPinnedText,
+          sourceProduct: reads.identity,
+        }),
       }, {
         query,
         ...(variables === undefined || variables === null ? {} : { variables: variables as Record<string, unknown> }),
         ...(operationName === undefined ? {} : { operationName }),
         ...(lang === undefined ? {} : { lang }),
       });
+      if (onSourceRead !== undefined) for (const request of served) await onSourceRead(request);
       const body = answer.body as Record<string, unknown>;
       return { answer: body, isError: Array.isArray(body['errors']) && body['errors'].length > 0 };
     }

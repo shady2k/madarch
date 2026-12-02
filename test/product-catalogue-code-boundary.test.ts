@@ -11,7 +11,7 @@
  * - a product whose manifest links no repository has its catalogue and no code entity at all;
  * - the managed press with an agent (ALX-2067, finding 7): the reader's own serving, the fill the button asks for, and
  *   the agent at the end of it — a hand-written ACP adapter found by its product name on the PATH, as a real one is.
- *   It reads the graph through the session's server and the file inventory through madarch's own file callback, and
+ *   It reads the graph and source text through the session's server, and
  *   writes what it saw to a record the case asserts on: the linked repository alone, and no product file at all. The
  *   same boundary is exercised for an explicitly empty declared `repos:`.
  *
@@ -231,7 +231,7 @@ test('a product that links no repository has its catalogue and no code entity at
 
 /**
  * The adapter a real one is found by (`claude-agent-acp` on the PATH), standing behind a scripted agent: it speaks the
- * session's own graph server over HTTP and madarch's file callback, writes what it saw to the record beside it, and
+ * session's own graph server over HTTP, writes what it saw to the record beside it, and
  * answers an empty complete result for the kind it was asked, through the unit's `submit_result` tool (ALX-2178, PR 1,
  * sections 3 and 4). It never streams what it read into its answer: the chat text is no channel for facts.
  */
@@ -239,9 +239,7 @@ const BOUNDARY_AGENT = String.raw`import { createInterface } from 'node:readline
 import { appendFileSync, readdirSync } from 'node:fs';
 const record = process.argv[2];
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
-const pending = new Map();
 let sequence = 0;
-const ask = (method, params) => new Promise((resolve) => { const id = 'agent-' + ++sequence; pending.set(id, resolve); send({ id, method, params }); });
 let session;
 const post = async (server, body) => {
   const headers = Object.fromEntries((server.headers ?? []).map((one) => [one.name, one.value]));
@@ -256,7 +254,6 @@ const tool = async (server, name, args) => {
 };
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const message = JSON.parse(line);
-  if (message.id !== undefined && pending.has(message.id)) { pending.get(message.id)(message); pending.delete(message.id); return; }
   if (message.method === 'initialize') return send({ id: message.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true } } } });
   if (message.method === 'session/new') {
     session = message.params;
@@ -270,9 +267,10 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     await post(graph, { jsonrpc: '2.0', method: 'notifications/initialized' });
     seen.tools = (((await post(graph, { jsonrpc: '2.0', id: ++sequence, method: 'tools/list', params: {} })).result ?? {}).tools ?? []).map((one) => one.name);
     seen.graph = await tool(graph, 'graph_query', { query: '{ allCodeRepository(orderBy: [{field: name}]) { edges { node { name } } } allCodeDirectory(orderBy: [{field: path}]) { edges { node { path } } } allCodeFile(orderBy: [{field: path}]) { edges { node { path } } } }' });
-    for (const path of ['source/README.md', 'source/src/a.ts', 'workspace.yaml', 'madarch/catalog.yaml']) {
-      const reply = await ask('fs/read_text_file', { sessionId: message.params.sessionId, path });
-      seen.files.push(reply.error === undefined ? { path, content: String(reply.result.content).split('\n')[0] } : { path, refused: String(reply.error.message) });
+    for (const path of ['README.md', 'src/a.ts', 'workspace.yaml', 'madarch/catalog.yaml']) {
+      const reply = await tool(graph, 'graph_query', { query: '{ source(repository: "source", path: ' + JSON.stringify(path) + ') { text } }' });
+      if (reply.errors) throw new Error(JSON.stringify(reply.errors));
+      seen.files.push({ path, content: reply.data?.source?.text?.split('\n')[0] });
     }
   } catch (error) { seen.failed = String(error); }
   // The one way this unit states its facts and how it ended: a batch of none, and the final marker of an empty answer.
@@ -300,7 +298,7 @@ interface AgentRecord {
   readonly servers: readonly (readonly string[])[];
   readonly tools: readonly string[];
   readonly graph: { readonly data?: Record<string, { readonly edges: { readonly node: Record<string, string> }[] }>; readonly errors?: readonly { readonly message: string }[] };
-  readonly files: readonly { readonly path: string; readonly content?: string; readonly refused?: string }[];
+  readonly files: readonly { readonly path: string; readonly content?: string }[];
   readonly failed?: string;
 }
 
@@ -417,15 +415,12 @@ for (const linked of [true, false]) test(`the managed press gives its agent the 
   expect(nodesOf(graph['allCodeRepository'], 'name')).toEqual(linked ? ['source'] : []);
   expect(nodesOf(graph['allCodeDirectory'], 'path')).toEqual(linked ? ['src'] : []);
   expect(nodesOf(graph['allCodeFile'], 'path')).toEqual(linked ? ['README.md', 'src/a.ts'] : []);
-  // The file inventory the agent may open is the graph's: the linked files answer, and the product's own files are no
-  // part of it, so a read of one is refused by madarch's callback rather than served from the checkout.
+  // The graph serves the linked repository's files. Its source query finds no product checkout files in that repository.
   const read = new Map(turn.files.map(file => [file.path, file] as const));
-  expect(read.get('source/README.md')?.content).toBe(linked ? '# Source' : undefined);
-  expect(read.get('source/src/a.ts')?.content).toBe(linked ? 'export const a = 1;' : undefined);
+  expect(read.get('README.md')?.content).toBe(linked ? '# Source' : undefined);
+  expect(read.get('src/a.ts')?.content).toBe(linked ? 'export const a = 1;' : undefined);
   expect(read.get('workspace.yaml')?.content).toBeUndefined();
-  expect(read.get('workspace.yaml')?.refused).toBeDefined();
   expect(read.get('madarch/catalog.yaml')?.content).toBeUndefined();
-  expect(read.get('madarch/catalog.yaml')?.refused).toBeDefined();
   // And the graph the same fill leaves behind holds exactly what the agent read.
   expect((await keysOf(productFolder, base, 'code.repository')).map(key => key['name'])).toEqual(linked ? ['source'] : []);
   expect((await keysOf(productFolder, base, 'code.file')).map(key => String(key['path'])).sort()).toEqual(linked ? ['README.md', 'src/a.ts'] : []);

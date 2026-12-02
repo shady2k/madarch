@@ -17,6 +17,7 @@ relation-constraints:
   - partOf
 template-policy: page
 source: graph
+title: title
 details:
 - format
 - specVersion

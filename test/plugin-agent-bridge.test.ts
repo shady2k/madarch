@@ -34,7 +34,7 @@ function setup(turn: (options: ConnectAcpOptions, signal?: AbortSignal) => Promi
   const state = { closed: 0, frozen: 0, thawed: 0 };
   let produced: unknown;
   const submission = (): AgentSubmissionView => viewOf(produced);
-  const bridge = new PluginAgentBridge({ prompt: 'extract', roots, writeRoots }, {
+  const bridge = new PluginAgentBridge({ prompt: 'extract', acpReadFiles: true, roots, writeRoots }, {
     adapter: { id: 'fake', command: 'fake', env: { SECRET: 'must not pass' } }, readFile,
     evidenceContracts: [{ name: 'fixture.evidence', evidence: { immutable: true, digestField: 'digest', contentField: 'content', digestAlgorithm: 'sha256' } }],
     readSubmission: () => submission(), ...extra,

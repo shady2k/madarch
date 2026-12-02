@@ -21,6 +21,7 @@ relation-constraints:
   - supersedes
 template-policy: page
 source: graph
+title: title
 origin: person
 fields:
 - name: identifier

@@ -18,7 +18,7 @@ import type { GraphQLFieldResolver } from 'graphql';
 import { z } from 'zod';
 import { fits, GraphRefusal } from './validation.js';
 import type { OuterTransaction } from '../adapters/database-owner.js';
-import { entityKindNames, assertionValueTableName, type FieldType } from '../graph/contract.js';
+import { assertionValueTableName, type FieldType } from '../graph/contract.js';
 import { activeExistenceSql, activeSubjectsSql, assertionRevision, assertionSelectionSql, loadAssertions, loadAssertionsBatch, type StoredAssertion } from './assertion-read.js';
 import type { DevelopmentLinkProof } from './door-contract.js';
 import { listDisputeSlots, loadResolutionAssertion, type DisputeSlot } from './dispute-read.js';
@@ -30,7 +30,7 @@ import { graphContractOf } from '../fill/stages/plugin-contract.js';
 import { withSpan } from '../obs/trace.js';
 import { byCodePoint } from '../model/order.js';
 import { fileTextKind, homeKind, isPersonAuthored, synonymFieldOf, type KindsManifest } from '../product/manifest/kinds.js';
-import { fieldNameOf, kindTypeNameOf, typeNameOf } from '../graphql/names.js';
+import { entityTypeNameOf, fieldNameOf, kindTypeNameOf, typeNameOf } from '../graphql/names.js';
 import { publishedRelationWords, type PublishedEdge, type PublishedField, type PublishedKind, type PublishedManifest } from '../graphql/manifest.js';
 import { templatesOf, type ProductTemplates } from './product-templates.js';
 import { withManifestContract, MANIFEST_DEPENDS_ON, MANIFEST_RELATION_EDGE } from './manifest-contract.js';
@@ -362,18 +362,18 @@ export class ReadContext {
       const title = manifest.kinds.get(kind.name)?.title;
       if (title !== undefined) this.titles.set(kind.name, title);
     }
-    const everyType = ['CatalogueEntity', ...entityKindNames(published.kinds).map(typeNameOf)];
+    const everyType = new Set(['CatalogueEntity', ...published.kinds.map(kind => entityTypeNameOf(kind.name))]);
     for (const edge of published.edges) {
       // An `any` end stands on the Entity interface: the field answers on every entity, the catalogue's too.
       for (const from of edge.from) {
-        for (const type of from === 'any' ? everyType : [from === 'manifest.kind' ? 'CatalogueEntity' : kindTypeNameOf(from)]) {
+        for (const type of from === 'any' ? everyType : [entityTypeNameOf(from)]) {
           const held = this.relationByType.get(type) ?? new Map<string, { edge: PublishedEdge; side: 'from' | 'to' }>();
           held.set(fieldNameOf(edge.name), { edge, side: 'from' });
           this.relationByType.set(type, held);
         }
       }
       for (const to of edge.to) {
-        for (const type of to === 'any' ? everyType : [to === 'manifest.kind' ? 'CatalogueEntity' : kindTypeNameOf(to)]) {
+        for (const type of to === 'any' ? everyType : [entityTypeNameOf(to)]) {
           const held = this.relationByType.get(type) ?? new Map<string, { edge: PublishedEdge; side: 'from' | 'to' }>();
           held.set(`${fieldNameOf(edge.name)}Of`, { edge, side: 'to' });
           this.relationByType.set(type, held);
@@ -1036,6 +1036,42 @@ export class ReadContext {
 
   // ---- relations ---------------------------------------------------------------------------------------------
 
+  /** Project each active occurrence from its owning vertex assertion to the entity that assertion describes. */
+  private mentionEdges(sql: Sql, side: 'from' | 'to', parents: string): string {
+    const edgeKind = (name: string) => `(SELECT id FROM entity WHERE name='${name}')`;
+    const subjectFor = (assertion: string) => this.hasMerges
+      ? `graph_assertion_target(subject.to_node,${assertion},${this.contexts[0]},${sql.param(this.validAt, '::timestamptz')},${sql.param(this.recordedAt, '::timestamptz')})`
+      : 'subject.to_node';
+    const target = this.canonicalNode('mention.to_node');
+    const near = side === 'from' ? subjectFor('mention.from_node') : target;
+    // A newer opinion can remove a mention without adding an occurrence. Select among all assertions of each
+    // matching subject and field before keeping the occurrences owned by the still-active assertions.
+    const assertions = assertionSelectionSql(`
+      SELECT 0 AS request_index, h.assertion_id, statement.uid::text AS id, subject.to_node AS original_subject_id,
+        ${subjectFor('h.assertion_id')} AS subject_id, h.property, h.context_id, h.language, h.operation,
+        h.valid_from, h.valid_to, h.recorded_at, h.recorded_sequence, source.to_node AS source
+      FROM (SELECT DISTINCT original_subject_id, property FROM occurrences) slot
+      JOIN edge subject ON subject.to_node=slot.original_subject_id AND subject.entity_id=${edgeKind('system.assertion-subject')}
+      JOIN assertion_vertex_subject av ON av.subject_edge_id=subject.id
+      JOIN assertion h ON h.assertion_id=av.assertion_id AND h.property=slot.property
+      JOIN node statement ON statement.id=h.assertion_id
+      JOIN edge source ON source.from_node=h.assertion_id AND source.entity_id=${edgeKind('system.assertion-source')}`, {
+      validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough,
+      projectMergedSubjects: this.hasMerges, currentValues: true,
+    }, value => sql.param(value, ''));
+    return `WITH occurrences AS MATERIALIZED (
+      SELECT mention.id, mention.discriminator, mention.from_node AS assertion_id, ${target} AS to_node,
+        subject.to_node AS original_subject_id, h.property
+      FROM edge mention
+      JOIN assertion_vertex_subject av ON av.assertion_id=mention.from_node
+      JOIN edge subject ON subject.id=av.subject_edge_id
+      JOIN assertion h ON h.assertion_id=av.assertion_id
+      WHERE mention.entity_id=${edgeKind('system.assertion-mentions')} AND ${near}=ANY(${parents})
+    )
+    SELECT o.id, o.discriminator, a.subject_id AS from_node, o.to_node
+    FROM occurrences o JOIN (${assertions}) a USING (assertion_id) WHERE a.active`;
+  }
+
   private async relation(parent: EntityValue, edge: PublishedEdge, side: 'from' | 'to', args: ConnectionArgs): Promise<unknown> {
     const key = `${edge.name}\u0000${side}\u0000${JSON.stringify(args)}\u0000${parent.lang ?? ''}`;
     this.edgeQueue ??= new Map();
@@ -1083,6 +1119,15 @@ export class ReadContext {
       }).join(', ');
       const where = this.edgeWhere(edge, args.where, sql, lang);
       const order = this.edgeOrder(edge, args.orderBy);
+      const edges = edge.name === 'mentions' ? `(
+        SELECT e.id, e.discriminator, e.from_node, e.to_node FROM ${this.effectiveEdges()} e
+        JOIN entity en ON en.id=e.entity_id AND en.name=${kindName}
+        WHERE ${parentColumn}=ANY(${parents}) AND ${this.active('edge', 'e', new Set([edge.name]))}
+        UNION ALL
+        (${this.mentionEdges(sql, side, parents)})
+      )` : this.effectiveEdges();
+      const directEdge = edge.name === 'mentions' ? '' : `JOIN entity en ON en.id=e.entity_id AND en.name=${kindName}`;
+      const edgeActive = edge.name === 'mentions' ? '' : ` AND ${this.active('edge', 'e', new Set([edge.name]))}`;
       const afterKeys = order.keys.map((one) => ({ ...one, expr: `"${one.column}"` }));
       const after = this.afterClause(afterKeys, args.after, sql, 'id');
       const rankOrder = order.keys.length === 0 ? 'rows.id' : order.keys.map((one) => one.rank).join(', ');
@@ -1090,12 +1135,11 @@ export class ReadContext {
         `WITH filtered AS (
            SELECT ${parentColumn}::text AS parent, e.id, e.discriminator, n2.id::text AS other_id, n2.uid::text AS other_uid,
                   n2.key AS other_key, en2.name AS other_entity${projections === '' ? '' : `, ${projections}`}
-           FROM ${this.effectiveEdges()} e
-           JOIN entity en ON en.id = e.entity_id AND en.name = ${kindName}
+           FROM ${edges} e
+           ${directEdge}
            JOIN node n2 ON n2.id = ${otherColumn}
            JOIN entity en2 ON en2.id = n2.entity_id
-           WHERE ${parentColumn} = ANY(${parents}) AND ${otherActive}
-             AND ${this.active('edge', 'e', new Set([edge.name]))}${where === '' ? '' : ` AND (${where})`}
+           WHERE ${parentColumn} = ANY(${parents}) AND ${otherActive}${edgeActive}${where === '' ? '' : ` AND (${where})`}
          ), counted AS (
            SELECT filtered.*, count(*) OVER (PARTITION BY parent) AS total FROM filtered
          ), rows AS (
@@ -1388,6 +1432,10 @@ export class ReadContext {
             : `SELECT e.from_node AS target, CASE WHEN en.name = '${MANIFEST_RELATION_EDGE}' THEN e.discriminator ELSE en.name END AS relation, e.id::text AS source_id, e.to_node AS other
            FROM ${this.effectiveEdges()} e JOIN entity en ON en.id = e.entity_id WHERE e.from_node = ANY(${ids}) AND en.name = ANY(${visibleEdges}) AND ${this.active('edge', 'e')}`,
         ];
+        const near = held.direction === 'in' ? 'to_node' : 'from_node';
+        const far = held.direction === 'in' ? 'from_node' : 'to_node';
+        parts.push(`SELECT m.${near} AS target, 'mentions' AS relation, m.id::text AS source_id, m.${far} AS other
+           FROM (${this.mentionEdges(sql, held.direction === 'in' ? 'to' : 'from', ids)}) m`);
         const rows = await this.tx.query<{ target: string | number; relation: string; source_id: string; other: string | number; total: string | number }>(
           `WITH links AS (${parts.join(' UNION ALL ')}), distinct_links AS (
              SELECT DISTINCT target, relation, source_id, other FROM links JOIN node link_other ON link_other.id=links.other WHERE ${this.active('vertex', 'link_other')}
@@ -1404,6 +1452,7 @@ export class ReadContext {
           `SELECT n.id::text AS node_id, n.uid::text AS uid, n.key, en.name AS entity FROM node n JOIN entity en ON en.id = n.entity_id WHERE n.id = ANY($1::bigint[])`,
           [others],
         )).rows;
+        if (nodes.some((row) => row['entity'] === 'manifest.kind')) await this.catalogueData();
         const byId = new Map<string, EntityValue>();
         for (const row of nodes) {
           const node = this.entityFromRow(row, held.entity.lang);

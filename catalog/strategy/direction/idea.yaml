@@ -18,6 +18,7 @@ relation-constraints:
   - idea.evolved-into
 template-policy: page
 source: graph
+title: title
 fields:
 - name: identifier
   type: text

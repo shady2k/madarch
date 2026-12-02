@@ -64,7 +64,7 @@ function scripted(): (spec: AcpAgentSpec, options: ConnectAcpOptions) => Promise
 describe('the agent unit exchange', () => {
   test('one unit records what it was given, did, opened and returned, and never the adapter environment', async () => {
     const traces = join(scratch(), 'traces');
-    const bridge = new PluginAgentBridge({ prompt: 'Fill the kind from the documents.', roots: ['repo/docs'] }, {
+    const bridge = new PluginAgentBridge({ prompt: 'Fill the kind from the documents.', acpReadFiles: true, roots: ['repo/docs'] }, {
       adapter: { id: 'fixture-agent', command: 'fixture', env: { API_TOKEN: 'secret-token-123' } },
       environment: { API_TOKEN: 'secret-token-123' },
       readFile: async () => content,
