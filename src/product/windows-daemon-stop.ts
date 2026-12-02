@@ -336,13 +336,7 @@ export function stopWindowsDaemon(
     } finally { terminal('unknown', evidence); }
   };
   const withUnusedStore = reads.withUnusedStore ?? withUnusedPostgresStore;
-  const sweepUnused = (store: Parameters<typeof sweep>[0]): boolean => {
-    try { return withUnusedStore(store.folder, () => sweep(store)); }
-    catch (error) {
-      console.error(`${store.folder}:1: the Windows shutdown could not check the PostgreSQL users lock: ${String(error)}`);
-      return false;
-    }
-  };
+  const sweepUnused = (store: Parameters<typeof sweep>[0]): boolean => withUnusedStore(store.folder, () => sweep(store));
   let stopped = applicationsGone;
   // The stores the first look named are swept whatever the look after them says: a stop never leaves a server running
   // that it knows about.

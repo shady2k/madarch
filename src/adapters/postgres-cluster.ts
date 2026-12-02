@@ -1373,11 +1373,17 @@ export function withUnusedPostgresStore(dataDir: string, stop: () => boolean): b
   const key = resolve(dataDir);
   // A vanished preparation can leave a folder in the process tree's earlier snapshot.
   if (!existsSync(dirname(key))) return true;
-  const users = openLock(usersLockPath(key));
+  let users: number | undefined;
   try {
-    if (tryClusterLock(users, key, 'users') !== 0) return true;
+    try {
+      users = openLock(usersLockPath(key));
+      if (tryClusterLock(users, key, 'users') !== 0) return true;
+    } catch (error) {
+      console.error(`${key}:1: the Windows shutdown could not check the PostgreSQL users lock: ${String(error)}`);
+      return false;
+    }
     return stop();
-  } finally { releaseLock(users); }
+  } finally { if (users !== undefined) releaseLock(users); }
 }
 
 /**

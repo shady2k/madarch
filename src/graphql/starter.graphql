@@ -2718,6 +2718,8 @@ type KindAgentUsage implements Entity {
   cacheReadTokensAssertions: [Assertion!]!
   totalTokens: BigInt
   totalTokensAssertions: [Assertion!]!
+  acpSession: JSON
+  acpSessionAssertions: [Assertion!]!
   cost: JSON
   costAssertions: [Assertion!]!
   turns: Int
@@ -13360,6 +13362,12 @@ input KindAgentSessionWhere {
   scope: KindAgentSessionScopeFilter
 }
 
+input KindAgentUsageAcpSessionFilter {
+  _eq: JSON
+  _neq: JSON
+  _is_null: Boolean
+}
+
 input KindAgentUsageAttemptFilter {
   _eq: Int
   _neq: Int
@@ -13714,6 +13722,7 @@ input KindAgentUsageWhere {
   cacheWriteTokens: KindAgentUsageCacheWriteTokensFilter
   cacheReadTokens: KindAgentUsageCacheReadTokensFilter
   totalTokens: KindAgentUsageTotalTokensFilter
+  acpSession: KindAgentUsageAcpSessionFilter
   cost: KindAgentUsageCostFilter
   turns: KindAgentUsageTurnsFilter
   reported: KindAgentUsageReportedFilter
@@ -24941,6 +24950,7 @@ enum KindAgentUsageOrderField {
   cacheWriteTokens
   cacheReadTokens
   totalTokens
+  acpSession
   cost
   turns
   reported
