@@ -171,9 +171,12 @@ plugins:
   for (const key of ['catalog', 'value-types', 'groups', 'properties', 'purposes', 'roles']) manifest.set(key, starter[key]);
   // The engine reads files and repositories through its semantic roles, and the roles name the starter's edges
   // (madarch-64o5.74): without the bindings every file read fails at the manifest's first line.
-  const semanticRoles = ['file', 'repository', ...(questions ? ['question'] : [])];
-  manifest.set('semantic-bindings', Object.fromEntries(semanticRoles.map((role) => [role, starter['semantic-bindings'][role]])));
-  if (questions) manifest.deleteIn(['semantic-bindings', 'question', 'edges', 'resolvedBy']);
+  const bindings = starter['semantic-bindings'];
+  manifest.set('semantic-bindings', {
+    file: bindings.file,
+    repository: bindings.repository,
+    ...(questions ? { question: { ...bindings.question, edges: { about: bindings.question.edges.about } } } : {}),
+  });
   const starterEdges = new Map((starter['edges'] as { name: string }[]).map((edge) => [edge.name, edge]));
   const edges = [...(manifest.toJS() as { edges: Record<string, unknown>[] }).edges, ...['code.file-repository', 'code.renamed-from', 'code.history'].map((name) => starterEdges.get(name))];
   if (questions) edges.push({ ...starterEdges.get('question-about'), to: ['probe.summary'] });
