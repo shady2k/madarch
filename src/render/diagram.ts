@@ -296,7 +296,7 @@ function archifyNeighbourhoodLayout(graph: DiagramGraph): ReturnType<typeof layo
   const ids = new Map(graph.nodes.map((node, index) => [node.id, likec4Id(index)]));
   const left = graph.nodes.filter(node => node.id !== root && incoming.has(node.id));
   const right = graph.nodes.filter(node => node.id !== root && !incoming.has(node.id));
-  const width = Math.max(160, ...graph.nodes.map(node => Math.ceil(archifyTextUnits(node.label || node.id) * 7 + 32)));
+  const width = Math.max(180, ...graph.nodes.map(node => Math.ceil(archifyTextUnits(node.label || node.id) * 7 + 32)));
   const gap = Math.max(140, ...graph.edges.map(edge => Math.ceil(archifyTextUnits(edge.label) * 5.5 + 48)));
   const edgeNeighbour = (edge: DiagramEdge): string => edge.from === root ? edge.to : edge.from;
   const connectionsPerNeighbour = new Map<string, number>();

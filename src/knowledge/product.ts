@@ -3235,7 +3235,7 @@ export class KnowledgeProduct {
   /** Build the exact badge for the committed catalogue before the daemon announces that the product is ready. */
   async prepareProblemCount(signal: AbortSignal): Promise<void> {
     if (!existsSync(storeDatabasePath(this.storeFolder()))) return;
-    const started = Date.now();
+    const started = performance.now();
     const owner = await this.open(false, true);
     const manifest = (await owner.transaction('snapshot', tx => readPublishedManifestWithRevision(tx, {}, this.publishedManifests)))?.manifest;
     if (manifest === undefined) return;
@@ -3272,7 +3272,7 @@ export class KnowledgeProduct {
   /** The listing the dismissal reads: collected once per key, from the graph and the manifest. */
   private async problemListing(signal?: AbortSignal, countOnly = false): Promise<ProblemListing> {
     // The read's whole budget starts here: its manifest, the revision the key names and the store are one read (ALX-2100).
-    const started = Date.now();
+    const started = performance.now();
     const product = this.product();
     if ('message' in product) throw new WikiReadError(product.message);
     const file = join(product.folder, KINDS_FILE);
@@ -3338,6 +3338,7 @@ export class KnowledgeProduct {
       const base = mode === 'count' ? undefined : await this.problemsFor(input, leaving, true);
       const listing = await this.collectProblems(input, leaving, base);
       leaving.throwIfAborted();
+      this.problemReadBudget(input.started);
       if ((this.problemsCache.get(mode)?.sequence ?? 0) < sequence) this.problemsCache.set(mode, { key, sequence, listing });
       return listing;
     });
@@ -3351,6 +3352,12 @@ export class KnowledgeProduct {
     return read;
   }
 
+  private problemReadBudget(started: number): number {
+    const remaining = Math.floor(this.readDeadlineMs - (performance.now() - started));
+    if (remaining < 1) throw new DOMException('the Problems read exhausted its deadline', 'TimeoutError');
+    return remaining;
+  }
+
   /**
    * The listing itself, read under a bound (ALX-2081): every statement of it ends at what is left of the product's read
    * deadline from the request's start, and it holds at most `PROBLEMS_CONNECTIONS` of the store's connections — the
@@ -3358,7 +3365,7 @@ export class KnowledgeProduct {
    */
   private async collectProblems({ owner, started, manifest }: ProblemRead, signal: AbortSignal, base?: ProblemListing): Promise<ProblemListing> {
     const kinds = graphKindsOf(manifest);
-    const budget = Math.max(1, this.readDeadlineMs - (Date.now() - started));
+    const budget = this.problemReadBudget(started);
     const bound = boundedReadOwner(owner, { deadlineMs: budget, connections: PROBLEMS_CONNECTIONS, share: this.problemsConnections, signal });
     try {
       return await this.problemsUnder(bound.owner, manifest, kinds, base);
