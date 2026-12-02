@@ -1056,6 +1056,7 @@ describe('a corrupt data folder refuses to open, naming the file', () => {
     // statements that ask it fail, and the refusal names the database and
     // keeps the server's own words as its cause. Sources are read from
     // the authoritative commit table, not inferred from assertions.
+    await emptyHistory(dir, 'shop');
     const database = await rawHistory(dir, 'shop');
     await database.exec('DROP TABLE source_commits');
     await database.exec('CREATE TABLE source_commits (nothing INTEGER)');

@@ -25,7 +25,7 @@ import { listDisputeSlots, loadResolutionAssertion, type DisputeSlot } from './d
 import { contextLayers } from './context.js';
 import { evidenceSupportRoles } from './evidence-support.js';
 import { readEvidenceStates, type EvidenceState } from './evidence-read.js';
-import { identityDisplayFields, PERSON_DISPLAY_LABEL_VERSION, SYSTEM_QUESTION, withAssertionContract, vertexKindPresentSql } from './system-contract.js';
+import { identityDisplayFields, PERSON_DISPLAY_LABEL_VERSION, SYSTEM_PROBLEM, SYSTEM_QUESTION, withAssertionContract, vertexKindPresentSql } from './system-contract.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
 import { withSpan } from '../obs/trace.js';
 import { byCodePoint } from '../model/order.js';
@@ -2344,11 +2344,16 @@ export class ReadContext {
       }
       const derives = new Map<string, string[]>();
       const derivedBy = new Map<string, string[]>();
-      for (const row of dependencies.rows) {
-        const dependent = String(row['dependent']);
-        const prerequisite = String(row['prerequisite']);
+      const addDependency = (dependent: string, prerequisite: string): void => {
         derives.set(dependent, [...(derives.get(dependent) ?? []), prerequisite]);
         derivedBy.set(prerequisite, [...(derivedBy.get(prerequisite) ?? []), dependent]);
+      };
+      for (const row of dependencies.rows) addDependency(String(row['dependent']), String(row['prerequisite']));
+      // The engine owns problem records. Its protected catalogue entry is implicit when a product relation names it.
+      const productRoot = 'system.product';
+      if (!derives.has(SYSTEM_PROBLEM) && kinds.some((row) => row.name === productRoot)
+        && kinds.some((row) => row.name === SYSTEM_PROBLEM && row.declaration?.protected === true)) {
+        addDependency(SYSTEM_PROBLEM, productRoot);
       }
       for (const row of kinds) {
         const name = row.name;
@@ -2363,7 +2368,7 @@ export class ReadContext {
           plugins: Array.isArray(declaration['plugins']) ? (declaration['plugins'] as unknown[]).filter((one): one is string => typeof one === 'string') : [],
           fields: fieldsByKind.get(name) ?? [],
           derivesFrom: derives.get(name) ?? [],
-          derivedBy: derivedBy.get(name) ?? [],
+          derivedBy: derivedBy.get(name)?.sort(byCodePoint) ?? [],
         };
         byName.set(name, value);
         byId.set(value.nodeId, value);

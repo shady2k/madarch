@@ -52,9 +52,14 @@ export async function prepareStore(owner: DatabaseOwner, options: PrepareStoreOp
     await withSpan('db.prepare-store.prepareStore', { 'db.system': 'postgres' }, async () => await tx.query(SCHEMA_LOCK_SQL, [storeSchemaLockKey()]));
     await withSpan('db.prepare-store.prepareStore', { 'db.system': 'postgres' }, async () => await tx.query('CREATE EXTENSION IF NOT EXISTS btree_gist'));
   });
-  await historySchema.prepare(owner);
-  if (options.historyOnly === true) return { reset: false };
+  if (options.historyOnly === true) {
+    await historySchema.prepare(owner);
+    return { reset: false };
+  }
   const graphState = await owner.transaction('snapshot', async (tx): Promise<{ installed: boolean; legacy: boolean; contract?: GraphContract }> => {
+    const metadata = await withSpan('db.prepare-store.prepareStore', { 'db.system': 'postgres' }, async () =>
+      await tx.query<{ present: boolean }>("SELECT to_regclass('madarch_meta.schema_stamp') IS NOT NULL AS present"));
+    if (!metadata.rows[0]!.present) return { installed: false, legacy: false };
     const { installed, legacy } = (await withSpan('db.prepare-store.prepareStore', { 'db.system': 'postgres' }, async () => await tx.query<{
       installed: boolean; legacy: boolean;
     }>(`SELECT EXISTS(SELECT 1 FROM madarch_meta.schema_stamp WHERE name = 'one-graph') AS installed,

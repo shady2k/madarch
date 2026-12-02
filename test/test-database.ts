@@ -144,7 +144,7 @@ async function withServerLock(socketDir: string, key: string, work: () => Promis
  * stamps them under: the graph's own stamp is the contract's, the others stand
  * once the module or queue preparation finished.
  */
-const TEMPLATE_SCHEMAS = ['one-graph', 'one-graph-revision', 'history', 'queue:pgboss'] as const;
+const TEMPLATE_SCHEMAS = ['one-graph', 'one-graph-revision', 'queue:pgboss'] as const;
 
 /**
  * Whether a database holds a finished preparation of one contract. A row in
@@ -523,14 +523,15 @@ export async function createTestDatabaseOwner(options: TestDatabaseOptions = {})
  * createTestDatabaseOwner and keep its authenticated write path.
  */
 export async function createTestHistory(options: { readonly clock: Clock; readonly store?: string; readonly timing?: TestDatabaseOptions['timing'] }): Promise<HistoryStore> {
-  if (options.store !== undefined) {
-    // A history of a store of its own: it opens and closes the store, and names it in the errors it reports.
-    const owner = await createTestDatabaseOwner({ store: options.store, authenticated: false });
-    const held = createHistoryStore({ owner, clock: options.clock });
-    return { ...held, close: async () => { try { await held.close(); } finally { await owner.close(); } } };
+  const { clock, ...databaseOptions } = options;
+  const owner = await createTestDatabaseOwner({ authenticated: false, ...databaseOptions });
+  try {
+    await prepareStore(owner, { historyOnly: true });
+  } catch (error) {
+    await owner.close();
+    throw error;
   }
-  const owner = await createTestDatabaseOwner({ authenticated: false, ...(options.timing === undefined ? {} : { timing: options.timing }) });
-  const history = createHistoryStore({ owner, clock: options.clock });
+  const history = createHistoryStore({ owner, clock });
   return {
     ...history,
     close: async () => {
@@ -551,13 +552,8 @@ export interface RawStore {
 }
 
 /** A store of the case's own, opened for raw statements and closed (with its server) when the case is done. */
-export async function openRawStore(store: string, options: { readonly btreeGist?: boolean } = {}): Promise<RawStore> {
-  const owner = await createTestDatabaseOwner({ store, ...(options.btreeGist === true ? { btreeGist: true } : {}) });
-  return {
-    query: async <Row extends Record<string, unknown>>(sql: string, values?: readonly unknown[]) => await owner.run(async (tx) => await tx.query<Row>(sql, values)),
-    exec: async (sql: string) => { await owner.exec(sql); },
-    close: () => owner.close(),
-  };
+export async function openRawStore(store: string): Promise<RawStore> {
+  return await openRawStoreWith({ store });
 }
 
 /** One history of a data folder's store, opened for raw statements: the rows a sidecar or a repair case writes by hand. */
@@ -566,8 +562,14 @@ export async function openRawHistory(dataFolder: string, stem: string): Promise<
 }
 
 /** A store of the case's own, opened for raw statements on the database a caller names. */
-async function openRawStoreWith(options: { readonly store: string; readonly database: string }): Promise<RawStore> {
+async function openRawStoreWith(options: { readonly store: string; readonly database?: string }): Promise<RawStore> {
   const owner = await createTestDatabaseOwner(options);
+  try {
+    await prepareStore(owner, { historyOnly: true });
+  } catch (error) {
+    await owner.close();
+    throw error;
+  }
   return {
     query: async <Row extends Record<string, unknown>>(sql: string, values?: readonly unknown[]) => await owner.run(async (tx) => await tx.query<Row>(sql, values)),
     exec: async (sql: string) => { await owner.exec(sql); },

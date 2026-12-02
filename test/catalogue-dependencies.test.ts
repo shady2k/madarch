@@ -9,9 +9,9 @@ const entries = Object.entries(CATALOG_RAW_KINDS).sort(([a], [b]) => byCodePoint
 const dependencies = new Map(entries.map(([name, row]) => [name, row['derives-from'] as string[]]));
 const location = (name: string): string => `${resolve('catalog', CATALOG_KIND_FILES[name]!)}:1`;
 
-test('the catalogue has one declared root, no cycle, and every kind is reachable from the engine\'s protected root', () => {
+test('the catalogue has no cycle and every declared kind is reachable from the engine\'s protected root', () => {
   expect(entries.filter(([, row]) => !Array.isArray(row['derives-from'])).map(([name]) => location(name))).toEqual([]);
-  expect(entries.filter(([name]) => dependencies.get(name)!.length === 0).map(([name]) => name)).toEqual(['product']);
+  expect(entries.filter(([name]) => dependencies.get(name)!.length === 0).map(([name]) => location(name))).toEqual([]);
   const visited = new Set<string>();
   const active = new Set<string>();
   const visit = (name: string): void => {
@@ -27,7 +27,7 @@ test('the catalogue has one declared root, no cycle, and every kind is reachable
     visited.add(name);
   };
   for (const [name] of entries) visit(name);
-  const reachable = new Set(['product', 'system.product']);
+  const reachable = new Set(['system.product']);
   while (true) {
     const before = reachable.size;
     for (const [name, parents] of dependencies) if (parents.some((parent) => reachable.has(parent))) reachable.add(name);

@@ -13,17 +13,17 @@ test('fresh database owners are prepared and isolate data and schema changes', a
   const phases = new Map<string, number>();
   const first = await createTestDatabaseOwner({ timing: (phase, elapsedMs) => { phases.set(phase, elapsedMs); } });
   try {
-    await requireSchema(first, 'history');
     await requireSchema(first, 'one-graph');
     await requireSchema(first, 'queue:pgboss');
     await first.exec("CREATE TABLE case_only (value text); INSERT INTO case_only VALUES ('first')");
-    await first.exec("UPDATE madarch_meta.schema_stamp SET stamp = 'case-only' WHERE name = 'history'");
+    await first.exec("UPDATE madarch_meta.schema_stamp SET stamp = 'case-only' WHERE name = 'one-graph'");
+    await requireSchema(first, 'one-graph', 'case-only');
     const second = await createTestDatabaseOwner();
     try {
       expect(second.location).not.toBe(first.location);
-      await requireSchema(second, 'history');
+      await requireSchema(second, 'one-graph');
       const isolated = await second.run((tx) => tx.query<{ table_name: string | null; stamp: string }>(
-        "SELECT to_regclass('case_only')::text AS table_name, stamp FROM madarch_meta.schema_stamp WHERE name = 'history'",
+        "SELECT to_regclass('case_only')::text AS table_name, stamp FROM madarch_meta.schema_stamp WHERE name = 'one-graph'",
       ));
       expect(isolated.rows[0]?.table_name).toBeNull();
       expect(isolated.rows[0]?.stamp).not.toBe('case-only');
