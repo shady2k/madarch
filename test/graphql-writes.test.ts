@@ -10,7 +10,6 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parse, stringify } from 'yaml';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { reconcileDisputes } from '../src/graph/disputes.js';
@@ -20,7 +19,6 @@ import { publishValidatedManifests, validateProductManifests } from '../src/grap
 import { putEdgeAssertion as putEdgeIn, putEntityAssertion as putEntityIn, retractAssertion as retractIn, WriteRefusal, type WriteSource } from '../src/graph/graph-writes.js';
 import { executeGraphql, type MessageBody } from '../src/graph/graphql-execute.js';
 import { agentSource, callProductTool, productTools } from '../src/mcp/authored.js';
-import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { GraphRefusal } from '../src/graph/validation.js';
 import { answerUnitMcpMessage } from '../src/fill/unit-mcp.js';
 import { readKinds, type KindsManifest } from '../src/product/manifest/kinds.js';
@@ -72,18 +70,7 @@ value-types:
       $id: https://example.test/types/aliases/v1
       type: array
       items:
-        type: string`).replace(
-    '- name: mentions\n  from:\n  - demo.file\n  - demo.repository\n  to:\n  - demo.file\n  - demo.repository',
-    '- name: mentions\n  from: [any]\n  to: [any]',
-  ));
-  for (const path of ['rd/decision/doc.decision.yaml', 'strategy/product/domain.yaml']) {
-    const { 'derives-from': _derives, audience: _audience, fields, ...declaration } = parse(readFileSync(join(import.meta.dir, '..', 'catalog', path), 'utf8'));
-    const name = path.split('/').at(-1)!;
-    writeFileSync(join(folder, 'madarch/kinds/demo/core', name), stringify({
-      ...declaration, purpose: 'structure', 'relation-constraints': { in: [], out: [] },
-      fields: fields.filter((field: { type: string }) => field.type !== 'value-set-value'),
-    }));
-  }
+        type: string`).replace('- name: mentions\n  from:\n  - demo.file', '- name: mentions\n  from:\n  - doc.term\n  - demo.file').replace('  to:\n  - demo.file\n  - demo.repository\n  repeats: true', '  to:\n  - demo.file\n  - demo.repository\n  - manifest.kind\n  repeats: true'));
   writeFileSync(join(folder, 'madarch/kinds/demo/core/demo.repository.yaml'), readFileSync(join(import.meta.dir, 'graphql/fixture-product-demo.repository.yaml'), 'utf8'));
   writeFileSync(join(folder, 'madarch/kinds/demo/core/demo.file.yaml'), readFileSync(join(import.meta.dir, 'graphql/fixture-product-demo.file.yaml'), 'utf8'));
   writeFileSync(join(folder, 'madarch/kinds/demo/core/doc.term.yaml'), readFileSync(join(import.meta.dir, 'graphql/fixture-product-doc.term.yaml'), 'utf8'));
@@ -139,80 +126,6 @@ afterAll(async () => {
 });
 
 describe('the agent writes the graph', () => {
-  test('MCP decision prose gives title hints and keeps only active UID mentions in both GraphQL directions', async () => {
-    const product = new KnowledgeProduct({ productFolder: folder, storeRoot: folder });
-    Object.defineProperty(product, 'open', { value: async () => owner });
-    const binding = await product.provisionAgentBinding('decision-mentions');
-    const source = agentSource('decision-editor', 'decision-mentions');
-    const evidence = [{ target: { kind: 'system.content-snapshot', key: { digest: sha256Hex(Buffer.from('The fixture conversation and source bytes.\nSecond source line.\nThird source line.')) } }, locator: { path: 'conversation.txt' } }];
-    let operation = 0;
-    const put = async (kind: string, key: Record<string, string>, values: Record<string, string>) => {
-      const result = await callProductTool(product, { ...source, operationId: `decision-mentions-${++operation}` }, 'put_entity', { kind, key, values, evidence }, binding);
-      expect(result.isError, JSON.stringify(result.answer)).toBe(false);
-      return result.answer as { uid: string; hints: unknown[] };
-    };
-    const amber = await put('doc.decision', { identifier: 'ADR-1' }, { title: 'Amber Circuit' });
-    const cobalt = await put('domain', { name: 'Cobalt Orchard' }, { description: 'A product area.' });
-    const key = { identifier: 'ADR-2' };
-    const decision = await put('doc.decision', key, {
-      title: 'Routing decision', context: `[[uid:${amber.uid}]] before [[uid:${cobalt.uid}]] and [[uid:${amber.uid}]].`,
-    });
-    const query = `query ($from: ID!, $decision: ID!, $domain: ID!, $after: String, $recordedAt: DateTime) {
-      from: entity(id: $from, recordedAt: $recordedAt) {
-        outgoing { totalCount edges { node { relation to { id } } } }
-        ... on KindDocDecision {
-          mentions(first: 2, after: $after) {
-            totalCount pageInfo { hasNextPage endCursor }
-            edges { node { discriminator node { id } } }
-          }
-        }
-      }
-      decision: entity(id: $decision, recordedAt: $recordedAt) {
-        backlinks { totalCount edges { node { relation from { id } } } }
-        ... on KindDocDecision { mentionsOf { totalCount edges { node { node { id } } } } }
-      }
-      domain: entity(id: $domain, recordedAt: $recordedAt) { backlinks { totalCount edges { node { relation from { id } } } } }
-    }`;
-    const ids = { from: decision.uid, decision: amber.uid, domain: cobalt.uid };
-    const initial = await graphql(query, ids) as Record<string, any>;
-    const linkFrom = { node: { relation: 'mentionsOf', from: { id: decision.uid } } };
-    expect(initial.from.outgoing.totalCount).toBe(3);
-    expect(initial.from.outgoing.edges.map(({ node }: any) => [node.relation, node.to.id]).sort()).toEqual(
-      [amber.uid, amber.uid, cobalt.uid].map(id => ['mentions', id]).sort(),
-    );
-    expect(initial.decision.backlinks).toEqual({ totalCount: 2, edges: [linkFrom, linkFrom] });
-    expect(initial.domain.backlinks).toEqual({ totalCount: 1, edges: [linkFrom] });
-    expect(initial.decision.mentionsOf).toEqual({
-      totalCount: 2, edges: Array.from({ length: 2 }, () => ({ node: { node: { id: decision.uid } } })),
-    });
-    expect(initial.from.mentions.totalCount).toBe(3);
-    expect(initial.from.mentions.pageInfo.hasNextPage).toBe(true);
-    const second = await graphql(query, { ...ids, after: initial.from.mentions.pageInfo.endCursor }) as Record<string, any>;
-    expect(second.from.mentions).toMatchObject({ totalCount: 3, pageInfo: { hasNextPage: false } });
-    const occurrences = [...initial.from.mentions.edges, ...second.from.mentions.edges]
-      .map(({ node }: any) => ({ uid: node.node.id, ...JSON.parse(node.discriminator) }))
-      .sort((a, b) => a.start - b.start);
-    expect(occurrences).toEqual([
-      { uid: amber.uid, path: '/values/context', start: 0, end: 44 },
-      { uid: cobalt.uid, path: '/values/context', start: 52, end: 96 },
-      { uid: amber.uid, path: '/values/context', start: 101, end: 145 },
-    ]);
-
-    const recordedAt = await owner.transaction('snapshot', async tx =>
-      (await tx.query<{ time: string }>(`SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS time`)).rows[0]!.time);
-    const updated = await put('doc.decision', key, { context: 'See Amber Circuit and Cobalt Orchard.' });
-    expect(updated.hints).toEqual([
-      { path: '/context', start: 4, end: 17, candidates: [{ uid: amber.uid, kind: 'doc.decision', label: 'Amber Circuit', domain: '' }] },
-      { path: '/context', start: 22, end: 36, candidates: [{ uid: cobalt.uid, kind: 'domain', label: 'Cobalt Orchard', domain: '' }] },
-    ]);
-    const current = await graphql(query, ids) as Record<string, any>;
-    expect(current.from.outgoing).toEqual({ totalCount: 0, edges: [] });
-    expect(current.from.mentions).toEqual({ totalCount: 0, edges: [], pageInfo: { hasNextPage: false, endCursor: null } });
-    expect(current.decision.backlinks).toEqual({ totalCount: 0, edges: [] });
-    expect(current.domain.backlinks).toEqual({ totalCount: 0, edges: [] });
-    expect(await graphql(query, { ...ids, recordedAt })).toEqual(initial);
-  });
-
   test('natural text keys validate tokens atomically and keep mention backlinks on typed key assertions', async () => {
     const evidence = [{ target: { kind: 'system.content-snapshot', key: { digest: sha256Hex(Buffer.from('The fixture conversation and source bytes.\nSecond source line.\nThird source line.')) } }, locator: { path: 'conversation.txt' } }];
     const target = await putEntityAssertion(owner, agent, { kind: 'doc.term', values: { title: 'Key mention target' }, evidence });

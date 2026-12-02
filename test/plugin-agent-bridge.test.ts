@@ -30,11 +30,15 @@ function viewOf(answer: unknown): AgentSubmissionView {
   return { vertices: held.vertices ?? [], edges: held.edges ?? [], removals: held.removals ?? [], problems: held.problems ?? [], end: held.end, dropped: [] };
 }
 
-function setup(turn: (options: ConnectAcpOptions, signal?: AbortSignal) => Promise<unknown>, extra: Partial<PluginAgentOptions> = {}, writeRoots: string[] = [], roots: string[] = ['repo/docs']) {
-  const state = { closed: 0, frozen: 0, thawed: 0 };
+function setup(
+  turn: (options: ConnectAcpOptions, signal?: AbortSignal) => Promise<unknown>,
+  extra: Partial<PluginAgentOptions> = {},
+  part: Partial<ConstructorParameters<typeof PluginAgentBridge>[0]> = { acpReadFiles: true },
+) {
+  const state = { closed: 0, frozen: 0, thawed: 0, fileLists: 0 };
   let produced: unknown;
   const submission = (): AgentSubmissionView => viewOf(produced);
-  const bridge = new PluginAgentBridge({ prompt: 'extract', acpReadFiles: true, roots, writeRoots }, {
+  const bridge = new PluginAgentBridge({ prompt: 'extract', roots: ['repo/docs'], writeRoots: [], ...part }, {
     adapter: { id: 'fake', command: 'fake', env: { SECRET: 'must not pass' } }, readFile,
     evidenceContracts: [{ name: 'fixture.evidence', evidence: { immutable: true, digestField: 'digest', contentField: 'content', digestAlgorithm: 'sha256' } }],
     readSubmission: () => submission(), ...extra,
@@ -57,7 +61,13 @@ function setup(turn: (options: ConnectAcpOptions, signal?: AbortSignal) => Promi
       };
       return { spec, executable: '/fixture', stderr: () => '', closed: new Promise<void>(() => undefined), initialize: async () => ({ protocolVersion: 1, agentCapabilities: {}, authMethods: [] }), newSession: async () => session, close: async () => { state.closed++; }, freeze: () => { state.frozen++; }, thaw: () => { state.thawed++; } };
     },
-  }, graph, outputs);
+  }, {
+    ...graph,
+    files: async () => {
+      state.fileLists++;
+      return await graph.files();
+    },
+  }, outputs);
   return { bridge, state };
 }
 
@@ -143,18 +153,27 @@ describe('plugin agent graph bridge', () => {
     expect(state.closed).toBe(1);
   });
 
+  test('omitting acpReadFiles skips the graph file listing and provides no ACP file handlers', async () => {
+    const { bridge, state } = setup(async (options) => {
+      expect(options.files).toBeUndefined();
+      return { end: { state: 'complete' } };
+    }, {}, {});
+    expect((await bridge.run('unit', {})).end).toEqual({ state: 'complete' });
+    expect(state.fileLists).toBe(0);
+  });
+
   test('accepts dot, slash, trailing-slash, exact-file and union roots; empty roots deny', async () => {
     for (const roots of [['.'], ['/'], ['repo/docs/'], ['repo/docs/a.md'], ['repo/private', 'repo/docs']]) {
       const { bridge } = setup(async (options) => {
         expect(await options.files!.readTextFile!({ sessionId: 'session', path: '/repo/docs/a.md' })).toEqual({ content: 'first\nsecond' });
         return result;
-      }, {}, [], roots);
+      }, {}, { acpReadFiles: true, roots });
       await bridge.run('unit', {});
     }
     const { bridge } = setup(async (options) => {
       await expect(options.files!.readTextFile!({ sessionId: 'session', path: '/repo/docs/a.md' })).rejects.toThrow('denied');
       return { end: { state: 'complete' } };
-    }, {}, [], []);
+    }, {}, { acpReadFiles: true, roots: [] });
     await bridge.run('empty', {});
   });
 

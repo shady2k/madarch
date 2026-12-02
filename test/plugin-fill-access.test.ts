@@ -93,10 +93,10 @@ test('consistency record reads preserve bounded pages without requiring catalogu
   expect(() => access.assertAllowed()).not.toThrow();
 });
 
-test('catalogue:true does not let a scripted agent read undeclared files', async () => {
+test('catalogue:true does not let a scripted agent with ACP file access read undeclared files', async () => {
   const { access, calls } = setup('A', ['X']);
   let connected = false;
-  const bridge = new PluginAgentBridge({ prompt: 'extract', roots: ['repo'], catalogue: true }, {
+  const bridge = new PluginAgentBridge({ prompt: 'extract', roots: ['repo'], catalogue: true, acpReadFiles: true }, {
     adapter: { id: 'scripted', command: 'never-started' },
     connect: async () => { connected = true; throw new Error('must not start'); },
   }, access.graph, { vertices: [], edges: [] });
