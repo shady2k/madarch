@@ -57,7 +57,7 @@ export const SYSTEM_VERTEX_DEFINITIONS: readonly {name:string; fields:VertexCont
   {name:'system.operation',fields:[{name:'words',type:'text',mentions:false},{name:'key',type:'text'},{name:'canonical_request',type:'text',mentions:false},{name:'digest',type:'text'},{name:'result',type:'text',mentions:false}]},
   // One claimed attempt of one unit generation, and the normalized records it accepted (madarch-47vw.1). The key is the
   // claim's own identity, so a retry is another attempt and a generation's history is the series of its attempts.
-  {name:'system.agent-journal-attempt',fields:[{name:'unit_name',type:'text',lookup:true},{name:'run_name',type:'text',lookup:true},{name:'unit_generation',type:'integer'},{name:'job',type:'text'},{name:'job_attempt',type:'integer'},{name:'dropped',type:'integer'}]},
+  {name:'system.agent-journal-attempt',fields:[{name:'unit_name',type:'text',lookup:true},{name:'run_name',type:'text',lookup:true},{name:'unit_generation',type:'integer'},{name:'job',type:'text'},{name:'job_attempt',type:'integer'},{name:'dropped',type:'integer',nullable:true}]},
   // One record of an attempt, ordered by the position the collector accepted it at and never by a clock. The words a
   // record holds are the host's own: a static plan category, a host-confirmed tool name and a state.
   {name:'system.agent-journal-entry',fields:[{name:'position',type:'integer'},{name:'kind',type:'text'},{name:'state',type:'text',nullable:true},{name:'tool',type:'text',nullable:true},{name:'label',type:'text',nullable:true,mentions:false}]},
@@ -118,11 +118,13 @@ export function SYSTEM_EDGE_DEFINITIONS(targets: readonly string[]): readonly Ed
     edge('system.agent-journal-attempt-unit',['system.agent-journal-attempt'],['system.unit']),
     edge('system.agent-journal-operation-attempt',['system.operation'],['system.agent-journal-attempt'],false,true),
     edge('system.agent-journal-entry-attempt',['system.agent-journal-entry'],['system.agent-journal-attempt'],true),
+    edge('system.agent-journal-question-attempt',[SYSTEM_QUESTION],['system.agent-journal-attempt'],false,true),
     edge('system.agent-journal-entry-assertion',['system.agent-journal-entry'],['system.assertion'],false,true),
   ];
 }
 
-const OPERATIONAL_KINDS = ['run', 'unit', 'event', 'agent-usage', 'operation', 'problem', 'question', 'role', 'setting', 'kind'] as const;
+const OPERATIONAL_KINDS = ['question', 'run', 'unit', 'event', 'agent-usage', 'operation', 'problem', 'role', 'setting', 'kind'] as const;
+export const [SYSTEM_QUESTION] = OPERATIONAL_KINDS;
 const IDENTITY_KINDS = ['source', 'person', 'plugin', 'agent', 'agent-session'] as const;
 const IDENTITY_LABEL = { name: 'label', type: 'text', nullable: true } as const;
 const IDENTITY_VERSION = { name: 'version', type: 'text', nullable: true } as const;

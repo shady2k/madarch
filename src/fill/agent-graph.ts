@@ -3,6 +3,7 @@
  * Context Protocol, one per tool call, so the agent chooses what it reads instead of being handed a list of files.
  * The reads themselves are the graph store's own (`src/graph/agent-reads.ts`); this module only speaks the protocol.
  */
+import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { answerUnitMcpMessage } from './unit-mcp.js';
 import type { TurnBreaker, TurnBreakerStop } from './turn-breaker.js';
@@ -10,7 +11,8 @@ import { runningVersion } from '../product/version.js';
 import { AGENT_GRAPH_TOOLS, callAgentGraphTool, type AgentGraphSource } from '../graph/agent-reads.js';
 import { SUBMIT_RESULT_TOOL, SUBMISSION_MESSAGE_BYTES } from './agent-submit.js';
 import type { AcpMcpServer } from './acp.js';
-import type { UnitToolAnswer } from '../mcp/types.js';
+import { AGENT_QUESTION_TEXT, type AgentQuestionReason } from '../graph/agent-journal.js';
+import type { McpToolDefinition, UnitToolAnswer } from '../mcp/types.js';
 
 /**
  * How long one body of the agent's MCP server may be: the plugin protocol's own message bound, which is what one
@@ -22,6 +24,46 @@ const MAX_BODY_BYTES = SUBMISSION_MESSAGE_BYTES;
 /** What one turn's submission answers: the facts of its unit, committed batch by batch (see `src/fill/agent-submit.ts`). */
 export interface AgentGraphSubmit {
   (input: unknown): Promise<UnitToolAnswer>;
+}
+
+const OPEN_QUESTION_TOOL: McpToolDefinition = {
+  name: 'open_question',
+  description: 'Opens a question for a person about an entity in this unit’s output scope. Returns the question UID.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      targetUid: { type: 'string', format: 'uuid' },
+      reason: { type: 'string', enum: Object.keys(AGENT_QUESTION_TEXT) },
+    },
+    required: ['targetUid', 'reason'],
+    additionalProperties: false,
+  },
+};
+
+function questionRefusal(message: string): UnitToolAnswer {
+  return { answer: { error: { code: 'refused', message } }, isError: true };
+}
+
+const uidArgument = z.uuid();
+
+type OpenQuestion = (targetUid: string, reason: AgentQuestionReason) => Promise<string | undefined>;
+
+async function openQuestion(write: OpenQuestion, input: unknown): Promise<UnitToolAnswer> {
+  if (input === null || typeof input !== 'object' || Array.isArray(input)) return questionRefusal('open_question requires targetUid and reason');
+  const { targetUid, reason } = input as Record<string, unknown>;
+  const uid = uidArgument.safeParse(targetUid);
+  if (Object.keys(input).length !== 2 || !uid.success ||
+    typeof reason !== 'string' || !Object.hasOwn(AGENT_QUESTION_TEXT, reason)) {
+    return questionRefusal('open_question requires a target UID and reason confirm_fact or clarify_scope');
+  }
+  try {
+    const questionUid = await write(uid.data.toLowerCase(), reason as AgentQuestionReason);
+    return questionUid === undefined
+      ? questionRefusal('the target is unavailable in this unit’s output scope')
+      : { answer: { uid: questionUid }, isError: false };
+  } catch {
+    return questionRefusal('the active unit could not open the question');
+  }
 }
 
 /**
@@ -37,6 +79,7 @@ export interface AgentGraphSubmit {
 export function startAgentGraphMcp(source: AgentGraphSource, options: {
   readonly notice?: () => string | undefined;
   readonly submit?: AgentGraphSubmit;
+  readonly openQuestion?: OpenQuestion;
   readonly breaker?: TurnBreaker;
   readonly onTrip?: (stop: TurnBreakerStop) => void;
   /**
@@ -47,7 +90,11 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
 } = {}): { readonly server: Extract<AcpMcpServer, { url: string }>; close(): Promise<void> } {
   // The tool list is the reads, and `submit_result` when the unit's own writer stands behind it: a server given no
   // submission offers none, so an agent is never told of a tool this turn cannot answer.
-  const tools = options.submit === undefined ? AGENT_GRAPH_TOOLS : [...AGENT_GRAPH_TOOLS, SUBMIT_RESULT_TOOL];
+  const tools = [
+    ...AGENT_GRAPH_TOOLS,
+    ...(options.submit === undefined ? [] : [SUBMIT_RESULT_TOOL]),
+    ...(options.openQuestion === undefined ? [] : [OPEN_QUESTION_TOOL]),
+  ];
   const token = randomUUID();
   const running = Bun.serve({
     hostname: '127.0.0.1',
@@ -88,7 +135,9 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
           try {
             held = tool === SUBMIT_RESULT_TOOL.name && options.submit !== undefined
               ? await options.submit(args)
-              : await callAgentGraphTool(source, tool, args);
+              : tool === OPEN_QUESTION_TOOL.name && options.openQuestion !== undefined
+                ? await openQuestion(options.openQuestion, args)
+                : await callAgentGraphTool(source, tool, args);
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             const answer = breaker?.afterToolCall(tool, args, { isError: true, message });

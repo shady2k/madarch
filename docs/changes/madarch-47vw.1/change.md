@@ -22,10 +22,16 @@ This change adds the writing half of the graph journal the contract of ALX-2367 
 - **The writer** (`src/graph/agent-journal.ts`): the attempt's uid is derived from the generation and the claim
   (`keyUid`), an entry's from its attempt and position, and every record is admitted through `publishGraphDrafts` —
   the graph's one writer — under the host's own bookkeeping grant.
-- **The provenance** (`src/graph/operation-host.ts`): every new operation the host admits states the attempt of the
+- **The provenance** (`src/graph/operation-host.ts`): each new agent `submit_result` receipt names the attempt of the
   claim holding the unit in the same transaction as the operation and its links, and a returned receipt steps out
   before that line, so a repeat re-attributes nothing. A replayed deferred group names the attempt of the receipt it
-  replays.
+  replays. The attempt's dropped count is written with the normalized snapshot.
+- **Opening a question** (`open_question`): the host checks the agent's primary output scope, validates the target in
+  the active graph and fences a single publication of the question and both links. The host supplies the question text
+  from the reason and attributes the assertion to the configured agent. The same unit generation, target and reason
+  identify one question. Its answer comes from the ordinary human edit.
+- **File reads**: the host records successful ACP `readTextFile` calls after it serves the blob. The card points to the
+  immutable assertion of the file's blob in the authorized read snapshot. It can survive retirement of the file.
 - **The collector** (`src/fill/agent-journal.ts`, `src/plugin/agent.ts`, `src/fill/agent-graph.ts`): the turn's journal
   in memory — the last complete plan by position and state, with one of the engine's static categories or the words for
   an unavailable description; one card per call the host answered, by its `toolCallId`; 300 records and 128 KiB of
@@ -42,25 +48,14 @@ the acceptance order and the stated budget.
 
 ## Out of scope
 
-- **Reading the journal.** The `/graphql` projection and the page in `wiki/app/` are PR 2 of `madarch-47vw.1`
-  (`ALX-2372`) and are not here; nothing a reader opens changes with this change.
-- **Questions from the agent.** The narrow MCP entry `open_question` (the contract's rule 2) is not in this change: the
-  graph journal here records a plan step and a host-confirmed call, and no record opens a question. The obsolete
-  `/api/answer` answer stays `410`, and `/api/journal` keeps its diagnostic meaning.
-- **The assertion a reading card is about.** The collector admits a reading card by the tool the host answered; the
-  edge from that card to the assertion of the file fact in the read snapshot is not yet resolved or written.
-- **The retry and lease semantics of `madarch-47vw.11`.** `producer_outcomes` and the lease are untouched; the only new
-  state is the attempt vertex and the operation's link to it, written in the same transaction the operation already
-  had.
-- **A copy of the journal in `system.progress`.** The run's short state record is unchanged, and the exchange files keep
-  their own term.
+- The page-specific GraphQL projection and wiki page follow in PR 2 of `madarch-47vw.1` (`ALX-2372`).
 
 ## Changes to requirements
 
-- agent-journal: **new** capability. Its four requirements (`attempt`, `records`, `budget`, `best-effort`) and their
+- agent-journal: **new** capability. Its five requirements (`attempt`, `records`, `budget`, `best-effort`, `question`) and their
   scenarios stand in `capabilities/agent-journal.md`.
 - fill-orchestrator: **replace** the requirement `attempt`. The baseline says a worker "follows one unit through a lease,
-  a draft, a validation and a publication"; this change adds that each operation a claimed attempt admits names that
+  a draft, a validation and a publication"; this change adds that each new agent submission receipt names its claimed
   attempt, and that a returned receipt re-attributes nothing. The text of `docs/system/capabilities/fill-orchestrator.md`
   is left for the close of this change, as the gate prescribes.
 
@@ -76,6 +71,7 @@ the acceptance order and the stated budget.
 - agent-journal/attempt: test
 - agent-journal/records: test
 - agent-journal/budget: test
+- agent-journal/question: test
 - agent-journal/best-effort: test
 - fill-orchestrator/publish: test
 - fill-orchestrator/attempt: test
@@ -84,10 +80,9 @@ the acceptance order and the stated budget.
 
 ## Where it is seen
 
-Kind: internal
-Place: none yet: the journal is written to the graph and no page or command reads it until PR 2 lands
-Reason: the change writes the graph journal and no surface reads it yet; the page that reads it is PR 2 (ALX-2372), so until it lands nothing a person opens differs from the baseline.
+Kind: request
+Place: the agent-fill MCP session and the existing generated GraphQL schema
 
-- A fill's agent turn ends: the graph holds the attempt of that claim and the records the turn accepted, and
-  `/graphql` and the wiki page do not show them yet.
+- During an agent fill, the agent can open a question through `open_question` and receives its UID.
+- When an agent turn ends, its normalized cards and plan can be read through the generated `/graphql` types.
 - A retry of the same unit: a second attempt stands beside the first, and the operations of each name their own.

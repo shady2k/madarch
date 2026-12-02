@@ -1,4 +1,5 @@
 /** Typed orchestration records in the one graph. */
+import { AGENT_RETIREMENTS_GROUP } from './graph-writes.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import type { OuterTransaction } from '../history-types.js';
 import type { FillRun } from '../product/fill-runtime.js';
@@ -446,13 +447,16 @@ function recordedBlocker(value:unknown):RecordedBlocker|undefined{
 }
 function recordedGroups(request:string,result:string):RecordedGroups{
  const body=new Map<string,import('../plugin/protocol.js').PluginFactsOperation>(),answer=new Map<string,{readonly status:string;readonly blockers:readonly RecordedBlocker[]}>();
- const asked=parsedJson(request) as {request?:{groups?:unknown}}|undefined;
+ const asked=parsedJson(request) as {request?:{groups?:unknown;removals?:import('../plugin/protocol.js').PluginFactsOperation['removals']}}|undefined;
  const groups=asked?.request?.groups;
  if(Array.isArray(groups))for(const group of groups){
   const held=group as {key?:unknown;operation?:import('../plugin/protocol.js').PluginFactsOperation};
   if(typeof held.key==='string'&&held.operation!==undefined)body.set(held.key,held.operation);
  }
- const held=parsedJson(result) as {groups?:unknown}|undefined;
+ const held=parsedJson(result) as {groups?:unknown;agentRetirements?:unknown}|undefined;
+ if(held?.agentRetirements!==undefined&&Array.isArray(asked?.request?.removals)){
+  body.set(AGENT_RETIREMENTS_GROUP,{removals:asked.request.removals});
+ }
  if(Array.isArray(held?.groups))for(const group of held.groups){
   const one=group as {key?:unknown;status?:unknown;blockers?:unknown};
   if(typeof one.key!=='string')continue;

@@ -20,11 +20,6 @@ export const AGENT_JOURNAL_MAX_BYTES = 128 * 1024;
 export const AGENT_JOURNAL_PLAN_LABELS = ['Read graph', 'Check evidence', 'Submit facts'] as const;
 /** What a step whose words match no static category is shown with: the plan keeps its structure, not its prose. */
 export const AGENT_JOURNAL_LABEL_UNAVAILABLE = 'description unavailable';
-/** The states a plan step or a card may stand in, as ACP names them; anything else is read as no state at all. */
-const STATES: Readonly<Record<string, AgentJournalEntryState>> = {
-  pending: 'pending', in_progress: 'in_progress', completed: 'completed', failed: 'failed',
-};
-
 export interface AgentJournalSnapshot {
   /** The records the journal holds, in acceptance order. */
   readonly entries: readonly AgentJournalEntry[];
@@ -39,17 +34,18 @@ export function planLabelOf(content: unknown): string {
 }
 
 export function planStateOf(status: unknown): AgentJournalEntryState {
-  return typeof status === 'string' && status in STATES ? STATES[status]! : 'pending';
+  return status === 'in_progress' || status === 'completed' ? status : 'pending';
 }
 
 function bytesOf(entry: AgentJournalEntry): number {
-  return Buffer.byteLength(JSON.stringify({ kind: entry.kind, state: entry.state ?? null, tool: entry.tool ?? null, label: entry.label ?? null }), 'utf8');
+  return Buffer.byteLength(JSON.stringify({ kind: entry.kind, state: entry.state ?? null, tool: entry.tool ?? null, label: entry.label ?? null, assertionUid: entry.assertionUid ?? null }), 'utf8');
 }
 
 /** One card, kept by the transport's `toolCallId` so updates of one call never become a second call. */
 interface Card {
   readonly tool: string;
   state: AgentJournalEntryState;
+  readonly assertionUid?: string;
 }
 
 /**
@@ -74,20 +70,15 @@ export class AgentJournalRecorder {
   }
 
   /** A call the host answered: a supported tool of madarch's own, with the state the host read from its answer. */
-  toolCall(id: string, tool: string, state: AgentJournalEntryState): void {
+  toolCall(id: string, tool: string, state: AgentJournalEntryState, assertionUid?: string): void {
     const held = this.cards.get(id);
     if (held === undefined) {
-      this.cards.set(id, { tool, state });
+      this.cards.set(id, { tool, state, ...(assertionUid === undefined ? {} : { assertionUid }) });
       this.order.push({ sort: 'card', id });
       return;
     }
     // One call keeps one card: an update moves it, and never renames a tool the host already confirmed.
     held.state = state;
-  }
-
-  /** The cards' own view, for a caller that must resolve a reading card's file before the snapshot is taken. */
-  cardIds(): string[] {
-    return [...this.cards.keys()].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
   }
 
   snapshot(): AgentJournalSnapshot {
@@ -96,8 +87,8 @@ export class AgentJournalRecorder {
     let dropped = 0;
     for (const item of this.order) {
       const entry: AgentJournalEntry = item.sort === 'plan'
-        ? { kind: 'plan-step', state: this.plan[item.index]!.state, label: this.plan[item.index]!.label }
-        : { kind: 'tool-call', state: this.cards.get(item.id)!.state, tool: this.cards.get(item.id)!.tool };
+        ? { kind: 'plan-step', ...this.plan[item.index]! }
+        : { kind: 'tool-call', ...this.cards.get(item.id)! };
       const size = bytesOf(entry);
       if (entries.length >= MAX_STEPS || bytes + size > AGENT_JOURNAL_MAX_BYTES) { dropped += 1; continue; }
       entries.push(entry);

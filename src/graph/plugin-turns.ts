@@ -7,7 +7,7 @@
  */
 import type { SqlExecutor } from '../sql-driver.js';
 import { semanticBinding } from '../knowledge/semantic-bindings.js';
-import { activeExistenceSql, loadAssertions } from './assertion-read.js';
+import { activeExistenceSql, loadAssertions, type StoredAssertion } from './assertion-read.js';
 import type { DatabaseOwner } from '../adapters/database-owner.js';
 import { endpointKindNames, type GraphContract, type VertexContract } from './contract.js';
 import { readKindAssertions, readKindsAssertions } from './records.js';
@@ -345,7 +345,7 @@ export async function successfulPluginSnapshot(owner: DatabaseOwner, runId: stri
 }
 
 /** Read the captured unit's publication, or the standing facts at its boundary if requested. */
-export async function pluginSnapshotVertices(owner: DatabaseOwner, snapshot: PluginSnapshot, kind: string, keysOnly = false): Promise<readonly { readonly key: import('../plugin/protocol.js').PluginKeyValues; readonly keyEdges?: Readonly<Record<string, import('../plugin/protocol.js').PluginEntityRef>>; readonly values: Readonly<Record<string, unknown>> }[]> {
+export async function pluginSnapshotVertices(owner: DatabaseOwner, snapshot: PluginSnapshot, kind: string, keysOnly = false): Promise<readonly { readonly key: import('../plugin/protocol.js').PluginKeyValues; readonly keyEdges?: Readonly<Record<string, import('../plugin/protocol.js').PluginEntityRef>>; readonly values: Readonly<Record<string, unknown>>; readonly assertionUids: Readonly<Record<string, string>> }[]> {
   return await withSpan('graph.pluginSnapshotVertices', {}, () => owner.transaction('snapshot', async tx => {
     const { readPublishedManifest } = await import('./manifest-publication.js');
     const { graphContractOf } = await import('../fill/stages/plugin-contract.js');
@@ -373,7 +373,7 @@ export async function pluginSnapshotVertices(owner: DatabaseOwner, snapshot: Plu
     const fields = keysOnly ? ['$exists'] : ['$exists', ...declaration.fields.filter(field => !declaration.key.includes(field.name)).map(field => field.name)];
     const assertions = await loadAssertions(tx, 'vertex', kind, fields, undefined, { validAt: snapshot.validAt, recordedAt: snapshot.recordedAt, contexts: [1], ...(units === undefined ? {} : { unitUids: [...units] }), currentValues: true });
     const ids = new Set<string>();
-    const valuesByNode = new Map<string, [string, unknown][]>();
+    const valuesByNode = new Map<string, StoredAssertion[]>();
     for (const assertion of assertions) {
       if (assertion.selected !== true || assertion.subject.type !== 'vertex') continue;
       const uid = assertion.subject.uid;
@@ -382,16 +382,18 @@ export async function pluginSnapshotVertices(owner: DatabaseOwner, snapshot: Plu
         continue;
       }
       const values = valuesByNode.get(uid);
-      if (values === undefined) valuesByNode.set(uid, [[assertion.property, assertion.value]]);
-      else values.push([assertion.property, assertion.value]);
+      if (values === undefined) valuesByNode.set(uid, [assertion]);
+      else values.push(assertion);
     }
     const nodes = await tx.query<{ id: number; uid: string; key: import('../plugin/protocol.js').PluginKeyValues }>('SELECT id,uid::text,key FROM node WHERE uid=ANY($1::uuid[]) ORDER BY uid', [[...ids]]);
     const references = (declaration.keyEdges?.length ?? 0) === 0 ? undefined
       : await referencesOf(tx, contract, kind, nodes.rows.map(node => Number(node.id)), snapshot);
     return nodes.rows.map(node => {
       const ref = references === undefined ? undefined : sdkReference(references.get(Number(node.id))!);
-      const values = Object.fromEntries(valuesByNode.get(node.uid) ?? []);
-      return { key: node.key, ...(ref?.keyEdges === undefined ? {} : { keyEdges: ref.keyEdges }), values };
+      const selected = valuesByNode.get(node.uid) ?? [];
+      const values = Object.fromEntries(selected.map(row => [row.property, row.value]));
+      const assertionUids = Object.fromEntries(selected.map(row => [row.property, row.id]));
+      return { key: node.key, ...(ref?.keyEdges === undefined ? {} : { keyEdges: ref.keyEdges }), values, assertionUids };
     });
   }));
 }
@@ -426,10 +428,10 @@ type GraphValueLookup = {
   readonly keyEdges?: Readonly<Record<string, import('./contract.js').EntityRefDraft>>;
 };
 
-export type GraphValueAnswer = { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly message: string };
+export type GraphValueAnswer = { readonly ok: true; readonly value: unknown; readonly assertionUid?: string } | { readonly ok: false; readonly message: string };
 
 /** Read the current assertions and key-edge candidates for a batch of lookups of one declared field. */
-export async function pluginGraphValues(owner: DatabaseOwner, contract: GraphContract, kind: string, field: string, lookups: readonly GraphValueLookup[]): Promise<readonly GraphValueAnswer[]> {
+export async function pluginGraphValues(owner: DatabaseOwner, contract: GraphContract, kind: string, field: string, lookups: readonly GraphValueLookup[], includeAssertion = false): Promise<readonly GraphValueAnswer[]> {
   const vertex = contract.vertex.find(v => v.name === kind);
   if (vertex === undefined || !vertex.fields.some(f => f.name === field)) throw new Error(`${import.meta.path}:366: undeclared catalogue field ${kind}.${field}`);
   const roles = (vertex.keyEdges ?? []).map(role => role.role);
@@ -458,7 +460,13 @@ export async function pluginGraphValues(owner: DatabaseOwner, contract: GraphCon
         return parent !== undefined && sameRef(parent, wanted);
       }));
       if (matches.length > 1) return { ok: false, message: `${import.meta.path}:393: ambiguous key lookup for ${kind}` };
-      return { ok: true, value: (fromKey ? matches[0]?.key[field] : matches[0]?.values[field]) ?? null };
+      const match = matches[0];
+      const value = (fromKey ? match?.key[field] : match?.values[field]) ?? null;
+      if (!includeAssertion || value === null || fromKey) return { ok: true, value };
+      const assertion = match?.selectedAssertions
+        .filter(row => row.property === field && row.value === value)
+        .reduce<StoredAssertion | undefined>((first, row) => first === undefined || row.recordedSequence < first.recordedSequence ? row : first, undefined);
+      return { ok: true, value, ...(assertion === undefined ? {} : { assertionUid: assertion.id }) };
     });
   }));
 }

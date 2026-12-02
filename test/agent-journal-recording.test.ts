@@ -11,10 +11,13 @@ import { expect, test } from 'bun:test';
 import { createTestDatabaseOwner, type TestDatabaseOwner } from './test-database.js';
 import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
 import { prepareQueueSchema } from '../src/adapters/schemas/queue.js';
-import { EMPTY_CONTRACT } from '../src/graph/contract.js';
+import { EMPTY_CONTRACT, generatedTableName } from '../src/graph/contract.js';
+import { agentJournalAttemptUid } from '../src/graph/agent-journal.js';
 import { createOperationHost, initializeOperationScope } from '../src/graph/operation-host.js';
 import { loadAssertions } from '../src/graph/assertion-read.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
+import { pluginGraphValues } from '../src/graph/plugin-turns.js';
+import { bindWriteCapability, publishGraphDrafts, type GraphDrafts } from '../src/graph/write.js';
 import { newUid } from '../src/graph/uid.js';
 import type { ClaimedJob } from '../src/fill/queue.js';
 
@@ -53,7 +56,7 @@ async function attempts(owner: TestDatabaseOwner): Promise<string[]> {
     WHERE k.name='system.agent-journal-attempt' ORDER BY n.uid::text COLLATE "C"`)).rows.map(row => row.uid)));
 }
 
-test('a new operation names the claim that wrote it, and a retry is another attempt of the same generation', async () => {
+test('agent submission names its claim after a clock rollback, and a retry is another attempt of the same generation', async () => {
   const owner = await createTestDatabaseOwner({ authenticated: false });
   const queue = await createPgBossQueue({ owner, supervise: false });
   try {
@@ -63,12 +66,21 @@ test('a new operation names the claim that wrote it, and a retry is another atte
     const firstClaim = (await queue.claim({ queue: declaration.name }))[0]!;
     const { binding } = await owner.transaction('write', tx => startupBinding(tx, EMPTY_CONTRACT, 'fixture.journal'));
     const runUid = newUid(), unitUid = newUid();
-    await owner.transaction('write', tx => initializeOperationScope(tx, EMPTY_CONTRACT, binding, runUid, unitUid));
+    await owner.transaction('write', async tx => {
+      await tx.query('CREATE SCHEMA journal_clock');
+      await tx.query(`CREATE FUNCTION journal_clock.transaction_timestamp() RETURNS timestamptz LANGUAGE sql STABLE AS $$
+        SELECT pg_catalog.transaction_timestamp() + interval '1 day' $$`);
+      await tx.query('SET LOCAL search_path TO journal_clock, pg_catalog, public');
+      await initializeOperationScope(tx, EMPTY_CONTRACT, binding, runUid, unitUid);
+    });
     const hostOf = (job: ClaimedJob) => createOperationHost({ owner, queue, job, contract: EMPTY_CONTRACT, capability: binding, runUid, unitUid });
     const first = hostOf(firstClaim);
 
+    await first.execute({ key: 'producer-scope', request: {} }, async () => null);
+    expect(await attempts(owner)).toEqual([]);
+
     // A new operation is written by the first claim: one attempt, named by the operation it wrote.
-    await first.execute({ key: 'facts', request: { batch: 1 } }, async () => ({ written: 1 }));
+    await first.execute({ key: 'facts', request: { batch: 1 }, agentSubmission: true }, async () => ({ written: 1 }));
     expect(await attempts(owner)).toHaveLength(1);
     const written = await provenance(owner);
     expect(written).toHaveLength(1);
@@ -76,7 +88,7 @@ test('a new operation names the claim that wrote it, and a retry is another atte
     expect(written[0]!.jobAttempt).toBe(firstClaim.attempt);
 
     // The same receipt under the same claim answers without writing anything, the attempt included.
-    await first.execute({ key: 'facts', request: { batch: 1 } }, async () => ({ written: 1 }));
+    await first.execute({ key: 'facts', request: { batch: 1 }, agentSubmission: true }, async () => ({ written: 1 }));
     expect(await attempts(owner)).toHaveLength(1);
     expect((await provenance(owner))[0]!.attempt).toBe(written[0]!.attempt);
 
@@ -89,14 +101,14 @@ test('a new operation names the claim that wrote it, and a retry is another atte
     const second = hostOf(secondClaim);
 
     // The same receipt found by the NEXT claim re-attributes nothing: no second attempt, and no second link.
-    await second.execute({ key: 'facts', request: { batch: 1 } }, async () => ({ written: 1 }));
+    await second.execute({ key: 'facts', request: { batch: 1 }, agentSubmission: true }, async () => ({ written: 1 }));
     expect(await attempts(owner)).toHaveLength(1);
     expect(await provenance(owner)).toHaveLength(1);
     expect((await provenance(owner))[0]!.attempt).toBe(written[0]!.attempt);
     expect((await provenance(owner))[0]!.job).toBe(firstClaim.id);
 
     // A new fact write by the next claim is a new operation of a new attempt; the settled one keeps its own.
-    await second.execute({ key: 'more', request: { batch: 2 } }, async () => ({ written: 1 }));
+    await second.execute({ key: 'more', request: { batch: 2 }, agentSubmission: true }, async () => ({ written: 1 }));
     const all = await provenance(owner);
     expect(await attempts(owner)).toHaveLength(2);
     expect(all).toHaveLength(2);
@@ -121,7 +133,8 @@ test('the turn’s journal is a best effort: it lands while the claim holds the 
     const { binding } = await owner.transaction('write', tx => startupBinding(tx, EMPTY_CONTRACT, 'fixture.journal-entries'));
     const runUid = newUid(), unitUid = newUid();
     await owner.transaction('write', tx => initializeOperationScope(tx, EMPTY_CONTRACT, binding, runUid, unitUid));
-    const host = createOperationHost({ owner, queue, job: claim, contract: EMPTY_CONTRACT, capability: binding, runUid, unitUid });
+    const hostOptions = { owner, queue, job: claim, contract: EMPTY_CONTRACT, capability: binding, runUid, unitUid };
+    const host = createOperationHost(hostOptions);
     const entries = async (): Promise<{ position: number; kind: string; state: string | null; tool: string | null; label: string | null }[]> => await owner.transaction('snapshot', async tx => {
       const subjects = (await tx.query<{ id: string }>(`SELECT n.id::text AS id FROM node n JOIN entity k ON k.id=n.entity_id WHERE k.name='system.agent-journal-entry'`)).rows.map(row => Number(row.id));
       if (subjects.length === 0) return [];
@@ -145,17 +158,74 @@ test('the turn’s journal is a best effort: it lands while the claim holds the 
       { position: 0, kind: 'tool-call', state: 'completed', tool: 'graph_query', label: null },
       { position: 1, kind: 'plan-step', state: 'in_progress', tool: null, label: 'Submit facts' },
     ]);
-    // What the budget left out is stated on the attempt itself, not hidden.
+    const loseBeforeCommit = Object.create(queue) as typeof queue;
+    let fenced = false;
+    loseBeforeCommit.fence = async () => { fenced = true; return false; };
+    await createOperationHost({ ...hostOptions, queue: loseBeforeCommit }).writeAgentJournal({
+      dropped: 99, entries: [{ kind: 'tool-call', tool: 'submit_result', state: 'completed' }],
+    });
+    expect(fenced).toBe(true);
+    expect(await entries()).toHaveLength(2);
+    expect((await entries())[0]?.tool).toBe('graph_query');
+
+    await host.execute({ key: 'complete', request: {}, completion: { output: {}, enqueue: [] } }, async () => null);
     const dropped = await owner.transaction('snapshot', async tx => {
       const subjects = (await tx.query<{ id: string }>(`SELECT n.id::text AS id FROM node n JOIN entity k ON k.id=n.entity_id WHERE k.name='system.agent-journal-attempt'`)).rows.map(row => Number(row.id));
-      return (await loadAssertions(tx, 'vertex', 'system.agent-journal-attempt', ['dropped'], subjects)).map(row => row.value);
+      return (await loadAssertions(tx, 'vertex', 'system.agent-journal-attempt', ['dropped'], subjects, { currentValues: true })).filter(row => row.selected).map(row => row.value);
     });
     expect(dropped).toEqual([2]);
-
-    // The claim is lost: the turn's journal writes nothing, and the loss never reaches the caller.
-    expect(await queue.fail(declaration.name, claim, 'the claim this turn held is gone')).toBe('retry');
+    expect(await attempts(owner)).toEqual([agentJournalAttemptUid({ unitGeneration: 0, job: claim.id, jobAttempt: claim.attempt })]);
+    expect(await provenance(owner)).toEqual([]);
+    expect(await owner.transaction('snapshot', tx => queue.isActive(claim, tx))).toBe(false);
     await host.writeAgentJournal({ dropped: 0, entries: [{ kind: 'tool-call', tool: 'submit_result', state: 'completed' }] });
-    expect(await entries()).toHaveLength(2);
+    expect((await entries())[0]?.tool).toBe('graph_query');
+  } finally {
+    await queue.stop();
+    await owner.close();
+  }
+}, 60_000);
+
+test('a file can retire before or after its reading card is published', async () => {
+  const fileKind = 'fixture.file';
+  const contract = {
+    ...EMPTY_CONTRACT,
+    vertex: [{
+      name: fileKind, table: generatedTableName(fileKind, 'vertex'), key: ['path'], capability: 'fixture',
+      fields: [{ name: 'path', type: 'text' }, { name: 'blob', type: 'text' }] as const,
+    }],
+  };
+  const owner = await createTestDatabaseOwner({ graphContract: contract, authenticated: false });
+  const queue = await createPgBossQueue({ owner, supervise: false });
+  try {
+    await prepareQueueSchema(owner, { declarations: [declaration] });
+    await queue.declare(declaration);
+    await queue.enqueue({ queue: declaration.name, data: {} });
+    const [job] = await queue.claim({ queue: declaration.name });
+    const { binding } = await owner.transaction('write', tx => startupBinding(tx, contract, 'fixture.file-reads'));
+    const runUid = newUid(), unitUid = newUid();
+    await owner.transaction('write', tx => initializeOperationScope(tx, contract, binding, runUid, unitUid));
+    const host = createOperationHost({ owner, queue, job: job!, contract, capability: binding, runUid, unitUid });
+    const source = { producer: binding.sourceUid, producerVersion: binding.contractVersion };
+    const files = ['before.ts', 'after.ts'].map(path => ({ kind: fileKind, key: { path }, ...source }));
+    const publish = async (drafts: GraphDrafts) => await owner.transaction('write', async tx => {
+      bindWriteCapability(tx, binding);
+      await publishGraphDrafts(tx, contract, drafts);
+    });
+    await publish({ vertices: files.map(file => ({ ...file, values: { blob: 'fixture-blob' } })), removals: [] });
+    const facts = await pluginGraphValues(owner, contract, fileKind, 'blob', files, true);
+    const entries = facts.map(fact => {
+      if (!fact.ok || fact.assertionUid === undefined) throw new Error('fixture blob has no assertion');
+      return { kind: 'tool-call' as const, tool: 'read_file', state: 'completed' as const, assertionUid: fact.assertionUid };
+    });
+    await publish({ vertices: [], removals: [files[0]!] });
+    await host.writeAgentJournal({ entries, dropped: 0 });
+    await publish({ vertices: [], removals: [files[1]!] });
+    const visible = await pluginGraphValues(owner, contract, fileKind, 'blob', files);
+    expect(visible).toEqual([{ ok: true, value: null }, { ok: true, value: null }]);
+    const retained = await owner.transaction('snapshot', async tx => (await tx.query<{ uid: string }>(`
+      SELECT n.uid::text AS uid FROM edge e JOIN entity k ON k.id=e.entity_id JOIN node n ON n.id=e.to_node
+      WHERE k.name='system.agent-journal-entry-assertion' ORDER BY e.id`)).rows.map(row => row.uid));
+    expect(retained).toEqual(entries.map(entry => entry.assertionUid));
   } finally {
     await queue.stop();
     await owner.close();

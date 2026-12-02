@@ -1210,6 +1210,86 @@ type KindSourceEdge {
   node: KindSource!
 }
 
+type KindSystemAgentJournalAttempt implements Entity {
+  id: ID!
+  kind: String!
+  label: String!
+  template: String!
+  revision: String
+  contested: [String!]!
+  details: [Detail!]!
+  trail: [Entity!]!
+  origin: String
+  related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
+  backlinks(first: Int, after: String): BacklinkConnection!
+  outgoing(first: Int, after: String): OutgoingConnection!
+  unitName: String
+  unitNameAssertions: [Assertion!]!
+  runName: String
+  runNameAssertions: [Assertion!]!
+  unitGeneration: Int
+  unitGenerationAssertions: [Assertion!]!
+  job: String
+  jobAssertions: [Assertion!]!
+  jobAttempt: Int
+  jobAttemptAssertions: [Assertion!]!
+  dropped: Int
+  droppedAssertions: [Assertion!]!
+  mentions(first: Int, after: String): MentionsConnection!
+  mentionsOf(first: Int, after: String): MentionsConnection!
+}
+
+type KindSystemAgentJournalAttemptConnection {
+  edges: [KindSystemAgentJournalAttemptEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+  relationLabel: String
+}
+
+type KindSystemAgentJournalAttemptEdge {
+  cursor: String!
+  node: KindSystemAgentJournalAttempt!
+}
+
+type KindSystemAgentJournalEntry implements Entity {
+  id: ID!
+  kind: String!
+  label: String!
+  template: String!
+  revision: String
+  contested: [String!]!
+  details: [Detail!]!
+  trail: [Entity!]!
+  origin: String
+  related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
+  backlinks(first: Int, after: String): BacklinkConnection!
+  outgoing(first: Int, after: String): OutgoingConnection!
+  position: Int
+  positionAssertions: [Assertion!]!
+  kindField: String
+  kindFieldAssertions: [Assertion!]!
+  state: String
+  stateAssertions: [Assertion!]!
+  tool: String
+  toolAssertions: [Assertion!]!
+  labelField: String
+  labelFieldAssertions: [Assertion!]!
+  mentions(first: Int, after: String): MentionsConnection!
+  mentionsOf(first: Int, after: String): MentionsConnection!
+}
+
+type KindSystemAgentJournalEntryConnection {
+  edges: [KindSystemAgentJournalEntryEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+  relationLabel: String
+}
+
+type KindSystemAgentJournalEntryEdge {
+  cursor: String!
+  node: KindSystemAgentJournalEntry!
+}
+
 type KindSystemAssertion implements Entity {
   id: ID!
   kind: String!
@@ -2404,6 +2484,10 @@ type Query {
   allSettingAggregate(where: KindSettingWhere, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Aggregate!
   allSource(where: KindSourceWhere, orderBy: [KindSourceOrder!], first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): KindSourceConnection!
   allSourceAggregate(where: KindSourceWhere, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Aggregate!
+  allSystemAgentJournalAttempt(where: KindSystemAgentJournalAttemptWhere, orderBy: [KindSystemAgentJournalAttemptOrder!], first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): KindSystemAgentJournalAttemptConnection!
+  allSystemAgentJournalAttemptAggregate(where: KindSystemAgentJournalAttemptWhere, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Aggregate!
+  allSystemAgentJournalEntry(where: KindSystemAgentJournalEntryWhere, orderBy: [KindSystemAgentJournalEntryOrder!], first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): KindSystemAgentJournalEntryConnection!
+  allSystemAgentJournalEntryAggregate(where: KindSystemAgentJournalEntryWhere, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Aggregate!
   allSystemAssertion(first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): KindSystemAssertionConnection!
   allSystemAssertionAggregate(where: JSON, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Aggregate!
   allSystemAuthoredImport(where: KindSystemAuthoredImportWhere, orderBy: [KindSystemAuthoredImportOrder!], first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): KindSystemAuthoredImportConnection!
@@ -4194,6 +4278,181 @@ input KindSourceWhere {
   labelField: KindSourceLabelFieldFilter
   version: KindSourceVersionFilter
   scope: KindSourceScopeFilter
+}
+
+input KindSystemAgentJournalAttemptDroppedFilter {
+  _eq: Int
+  _neq: Int
+  _in: [Int!]
+  _nin: [Int!]
+  _lt: Int
+  _lte: Int
+  _gt: Int
+  _gte: Int
+  _is_null: Boolean
+}
+
+input KindSystemAgentJournalAttemptJobAttemptFilter {
+  _eq: Int
+  _neq: Int
+  _in: [Int!]
+  _nin: [Int!]
+  _lt: Int
+  _lte: Int
+  _gt: Int
+  _gte: Int
+  _is_null: Boolean
+}
+
+input KindSystemAgentJournalAttemptJobFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindSystemAgentJournalAttemptOrder {
+  field: KindSystemAgentJournalAttemptOrderField!
+  direction: OrderDirection
+  nulls: NullsOrder
+}
+
+input KindSystemAgentJournalAttemptRunNameFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindSystemAgentJournalAttemptUnitGenerationFilter {
+  _eq: Int
+  _neq: Int
+  _in: [Int!]
+  _nin: [Int!]
+  _lt: Int
+  _lte: Int
+  _gt: Int
+  _gte: Int
+  _is_null: Boolean
+}
+
+input KindSystemAgentJournalAttemptUnitNameFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindSystemAgentJournalAttemptWhere {
+  unitName: KindSystemAgentJournalAttemptUnitNameFilter
+  runName: KindSystemAgentJournalAttemptRunNameFilter
+  unitGeneration: KindSystemAgentJournalAttemptUnitGenerationFilter
+  job: KindSystemAgentJournalAttemptJobFilter
+  jobAttempt: KindSystemAgentJournalAttemptJobAttemptFilter
+  dropped: KindSystemAgentJournalAttemptDroppedFilter
+}
+
+input KindSystemAgentJournalEntryKindFieldFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindSystemAgentJournalEntryLabelFieldFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindSystemAgentJournalEntryOrder {
+  field: KindSystemAgentJournalEntryOrderField!
+  direction: OrderDirection
+  nulls: NullsOrder
+}
+
+input KindSystemAgentJournalEntryPositionFilter {
+  _eq: Int
+  _neq: Int
+  _in: [Int!]
+  _nin: [Int!]
+  _lt: Int
+  _lte: Int
+  _gt: Int
+  _gte: Int
+  _is_null: Boolean
+}
+
+input KindSystemAgentJournalEntryStateFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindSystemAgentJournalEntryToolFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindSystemAgentJournalEntryWhere {
+  position: KindSystemAgentJournalEntryPositionFilter
+  kindField: KindSystemAgentJournalEntryKindFieldFilter
+  state: KindSystemAgentJournalEntryStateFilter
+  tool: KindSystemAgentJournalEntryToolFilter
+  labelField: KindSystemAgentJournalEntryLabelFieldFilter
 }
 
 input KindSystemAuthoredImportContentDigestFilter {
@@ -6527,6 +6786,23 @@ enum KindSourceOrderField {
   labelField
   version
   scope
+}
+
+enum KindSystemAgentJournalAttemptOrderField {
+  unitName
+  runName
+  unitGeneration
+  job
+  jobAttempt
+  dropped
+}
+
+enum KindSystemAgentJournalEntryOrderField {
+  position
+  kindField
+  state
+  tool
+  labelField
 }
 
 enum KindSystemAuthoredImportOrderField {

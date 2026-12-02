@@ -446,6 +446,8 @@ export function wireEvidence(evidence: import('../plugin/protocol.js').PluginEvi
  * the fields its plan selected — the unit's own output fields and the support kinds its declaration allowed. A replay
  * writes the recorded body exactly as its own turn admitted it, so both paths translate through this one record.
  */
+export const AGENT_RETIREMENTS_GROUP = 'retirements';
+
 export interface RecordedOperationSource {
   readonly plugin: string;
   readonly version: string;

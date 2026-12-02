@@ -61,6 +61,8 @@ export interface PluginAgentOptions {
    * file reads ask it by the blob id the graph holds, never by a working-copy path.
    */
   readonly readFile?: (request: { readonly repository: string; readonly blob: string; readonly from?: number; readonly limit?: number }) => Promise<string>;
+  /** Reads the blob value and its historical assertion in the same admitted graph snapshot. */
+  readonly readFileFact?: (file: import('./protocol.js').PluginEntityRef, field: string) => Promise<{ readonly value: unknown; readonly assertionUid?: string }>;
   /** The roles a file's entity names its repository and blob by; the catalogue's when a product declares none (0037). */
   readonly fileText?: FileTextRole;
   /** Repository identities mapped to writable host folders. Missing identities cannot be written. */
@@ -177,6 +179,7 @@ export class PluginAgentBridge {
       const checkSession = (id: string): void => {
         if (sessionId === undefined || id !== sessionId || this.closed) throw new Error(`${WHERE}: file request names no active agent session`);
       };
+      let fileReads = 0;
       try {
         // No workspace and no file tools (owner's decision, 2026-11-15; decision 0038): the agent runs in an empty scratch
         // folder, writes nothing, and its one file read is a blob the graph names, answered by the host. A path that is no
@@ -201,7 +204,10 @@ export class PluginAgentBridge {
               // The text is the blob the graph names, read by the host through the git plugin (decision 0037): the agent
               // and the page share one read path, and neither reads a working copy.
               const roles = this.options.fileText ?? catalogueFileTextRole();
-              const blob = await this.graph.value(file.kind, file.key, roles.blob, file.keyEdges);
+              const fact = this.options.readFileFact === undefined
+                ? { value: await this.graph.value(file.kind, file.key, roles.blob, file.keyEdges) }
+                : await this.options.readFileFact(file, roles.blob);
+              const blob = fact.value;
               if (typeof blob !== 'string' || blob === '') {
                 this.refusedToolCall('read_file', params, `${WHERE}: graph file ${name} holds no blob id, and a file's text is read by its blob`);
                 throw new Error(`${WHERE}: graph file ${name} holds no blob id, and a file's text is read by its blob`);
@@ -211,6 +217,7 @@ export class PluginAgentBridge {
               const repository = file.keyEdges?.['code.file-repository']?.key['name'];
               if (typeof repository !== 'string') throw new Error(`${WHERE}: graph file ${name} lacks its repository key edge`);
               const content = await this.readAgentFile(repository, blob, params.line ?? undefined, params.limit ?? undefined);
+              this.options.journal?.toolCall(`read_file#${++fileReads}`, 'read_file', 'completed', fact.assertionUid);
               // Which file the unit opened, and how much it was shown, is the record's own answer to «what did it do».
               exchange?.fileOpen({
                 repository, path: String(file.key[roles.path]),

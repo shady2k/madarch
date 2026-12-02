@@ -10,9 +10,13 @@
  * long-lived graph is no place for them (the contract's rule 4).
  */
 import type { SqlExecutor } from '../sql-driver.js';
-import type { GraphContract } from './contract.js';
-import { keyUid } from './uid.js';
-import { publishGraphDrafts, type GraphDrafts, type WriteCapability } from './write.js';
+import { endpointKindNames, type EntityRefDraft, type GraphContract } from './contract.js';
+import { keyUid, newUid } from './uid.js';
+import { readKindsAssertions } from './records.js';
+import { SYSTEM_QUESTION } from './system-contract.js';
+import { withSpan } from '../obs/trace.js';
+import { referencesOf } from './plugin-turns.js';
+import { bindWriteCapability, bootstrapWriteIdentity, publishGraphDrafts, type GraphDrafts, type WriteCapability } from './write.js';
 
 export const AGENT_JOURNAL_ATTEMPT = 'system.agent-journal-attempt';
 export const AGENT_JOURNAL_ENTRY = 'system.agent-journal-entry';
@@ -21,6 +25,29 @@ export const AGENT_JOURNAL_ATTEMPT_UNIT = 'system.agent-journal-attempt-unit';
 export const AGENT_JOURNAL_ATTEMPT_OPERATION = 'system.agent-journal-operation-attempt';
 export const AGENT_JOURNAL_ENTRY_ATTEMPT = 'system.agent-journal-entry-attempt';
 export const AGENT_JOURNAL_ENTRY_ASSERTION = 'system.agent-journal-entry-assertion';
+
+export const AGENT_JOURNAL_QUESTION_ATTEMPT = 'system.agent-journal-question-attempt';
+
+export const AGENT_QUESTION_TEXT = {
+  confirm_fact: 'Can you confirm the fact about this entity?',
+  clarify_scope: 'Can you clarify the scope of this entity?',
+} as const;
+
+export type AgentQuestionReason = keyof typeof AGENT_QUESTION_TEXT;
+
+export interface AgentQuestionScope {
+  readonly kind: string;
+  readonly agentId: string;
+  readonly textField: string;
+  /** The host checks the complete graph identity against the unit's scope. */
+  allows(target: EntityRefDraft, matchingKeys: readonly EntityRefDraft[], previouslyOpened: boolean): boolean;
+}
+
+export function installsAgentQuestions(contract: GraphContract, targetKind: string, textField: string): boolean {
+  const question = contract.vertex.find(kind => kind.name === SYSTEM_QUESTION);
+  return question?.fields.some(field => field.name === textField && field.type === 'text') === true &&
+    contract.edge.some(edge => edge.name === 'question-about' && edge.from.includes(SYSTEM_QUESTION) && endpointKindNames(edge.to, contract.vertex).includes(targetKind));
+}
 
 /**
  * What the host's own bookkeeping grant holds for the journal: the two protected kinds and every relation they state.
@@ -47,7 +74,6 @@ export interface AgentJournalAttemptKey {
 export interface AgentJournalAttemptScope {
   readonly unitUid: string;
   readonly unitName: string;
-  readonly runUid?: string;
   readonly runName?: string;
   /** How many records the budget left out of this attempt's journal; stated, so a reader is never shown less silently. */
   readonly dropped?: number;
@@ -77,7 +103,7 @@ export function agentJournalEntryUid(attemptUid: string, position: number): stri
 export function agentJournalAttemptValues(attempt: AgentJournalAttemptKey, scope: AgentJournalAttemptScope): Record<string, unknown> {
   return {
     unit_name: scope.unitName, ...(scope.runName === undefined ? {} : { run_name: scope.runName }),
-    unit_generation: attempt.unitGeneration, job: attempt.job, job_attempt: attempt.jobAttempt, dropped: scope.dropped ?? 0,
+    unit_generation: attempt.unitGeneration, job: attempt.job, job_attempt: attempt.jobAttempt, ...(scope.dropped === undefined ? {} : { dropped: scope.dropped }),
   };
 }
 
@@ -132,12 +158,79 @@ export async function publishAgentJournal(
   const attemptUid = await publishAgentJournalAttempt(tx, contract, binding, draft);
   const vertices: GraphDrafts['vertices'][number][] = [];
   const edges: NonNullable<GraphDrafts['edges']>[number][] = [];
+  const assertionUids = [...new Set(draft.entries.flatMap(entry => entry.assertionUid === undefined ? [] : [entry.assertionUid]))];
+  const retainedAssertions = new Set(assertionUids.length === 0 ? [] : (await withSpan('graph.agent-journal.read-assertions', {}, () =>
+    tx.query<{ uid: string }>(`SELECT n.uid::text AS uid FROM node n JOIN assertion a ON a.assertion_id=n.id
+      WHERE n.uid=ANY($1::uuid[])`, [assertionUids]))).rows.map(row => row.uid));
   draft.entries.forEach((entry, position) => {
     const from = { kind: AGENT_JOURNAL_ENTRY, uid: agentJournalEntryUid(attemptUid, position), key: {} };
     vertices.push({ ...from, ...source, values: agentJournalEntryValues(entry, position) });
     edges.push({ kind: AGENT_JOURNAL_ENTRY_ATTEMPT, from, to: { kind: AGENT_JOURNAL_ATTEMPT, uid: attemptUid, key: {} }, ...source });
-    if (entry.assertionUid !== undefined) edges.push({ kind: AGENT_JOURNAL_ENTRY_ASSERTION, from, to: { kind: 'system.assertion', uid: entry.assertionUid, key: {} }, ...source });
+    if (entry.assertionUid !== undefined && retainedAssertions.has(entry.assertionUid)) edges.push({ kind: AGENT_JOURNAL_ENTRY_ASSERTION, from, to: { kind: 'system.assertion', uid: entry.assertionUid, key: {} }, ...source });
   });
   if (vertices.length === 0) return;
   await publishGraphDrafts(tx, contract, { vertices, edges, removals: [] }, binding.context);
+}
+
+/** Admit one question while the caller holds the graph lock. The published question has the configured agent as its author. */
+export async function publishAgentQuestion(
+  tx: SqlExecutor, contract: GraphContract, binding: WriteCapability, draft: AgentJournalAttemptDraft,
+  question: { readonly targetUid: string; readonly reason: AgentQuestionReason; readonly scope: AgentQuestionScope },
+): Promise<string | undefined> {
+  const { targetUid, reason, scope } = question;
+  // Read by the requested UID, reject retired or merged-away identities, then resolve parent roles for the full key.
+  const selector = { contract, contexts: [binding.context], currentValues: true, currentStatement: true };
+  const [targets] = await readKindsAssertions(tx, [{ sort: 'vertex', kind: scope.kind, fields: [], subjectUids: [targetUid] }], selector);
+  const target = targets!.find(row => row.uid === targetUid);
+  if (target === undefined) return undefined;
+  const [matches] = await readKindsAssertions(tx, [{ sort: 'vertex', kind: scope.kind, fields: [], subjectKeys: [target.key] }], selector);
+  const references = await referencesOf(tx, contract, scope.kind, matches!.map(row => row.id), {}, { scoped: true });
+  const ref = references.get(target.id);
+  if (ref === undefined) return undefined;
+
+  const uid = keyUid('agent-open-question', [draft.scope.unitUid, targetUid, reason]);
+  const existing = await withSpan('graph.agent-question.identity', {}, () => tx.query(`
+    SELECT 1 FROM node n JOIN entity kind ON kind.id=n.entity_id WHERE n.uid=$1::uuid AND n.context_id=$2 AND kind.name=$3`,
+    [uid, binding.context, SYSTEM_QUESTION]));
+  const previouslyOpened = existing.rows.length > 0;
+  if (!scope.allows(ref, [...references.values()], previouslyOpened)) return undefined;
+  if (previouslyOpened) return uid;
+
+  const attemptUid = await publishAgentJournalAttempt(tx, contract, binding, draft);
+  const authorUid = keyUid('fill-agent', [binding.productUid, scope.agentId]);
+  const operationUid = newUid();
+  await bootstrapWriteIdentity(tx, 'system.operation', operationUid, binding.productUid, binding.context);
+  const source = { producer: binding.sourceUid, producerVersion: binding.contractVersion };
+  const operation = { kind: 'system.operation', uid: operationUid, key: {} };
+  const author = { kind: 'agent', uid: authorUid, key: {} };
+  bindWriteCapability(tx, { ...binding, operationUid, permissions: [
+    { kind: 'agent', properties: ['*'], assert: true, retractOwn: false },
+    { kind: 'system.operation', properties: ['$exists'], assert: true, retractOwn: false },
+    { kind: 'system.operation-author', properties: ['$exists'], assert: true, retractOwn: false },
+  ] });
+  await publishGraphDrafts(tx, contract, {
+    vertices: [
+      { ...author, ...source, values: { installation: authorUid, scope: binding.productUid, label: scope.agentId } },
+      { ...operation, ...source, values: {} },
+    ],
+    edges: [{ kind: 'system.operation-author', from: operation, to: author, ...source }],
+    removals: [],
+  }, binding.context);
+
+  bindWriteCapability(tx, { ...binding, operationUid, sourceUid: authorUid, principalUid: authorUid, permissions: [
+    { kind: SYSTEM_QUESTION, properties: ['$exists', scope.textField], assert: true, retractOwn: false },
+    { kind: 'question-about', properties: ['$exists'], assert: true, retractOwn: false },
+    { kind: AGENT_JOURNAL_QUESTION_ATTEMPT, properties: ['$exists'], assert: true, retractOwn: false },
+  ] });
+  const from = { kind: SYSTEM_QUESTION, uid, key: {} };
+  const agent = { ...source, producer: authorUid };
+  await publishGraphDrafts(tx, contract, {
+    vertices: [{ ...from, ...agent, values: { [scope.textField]: AGENT_QUESTION_TEXT[reason] } }],
+    edges: [
+      { kind: 'question-about', from, to: { ...ref, uid: targetUid }, ...agent },
+      { kind: AGENT_JOURNAL_QUESTION_ATTEMPT, from, to: { kind: AGENT_JOURNAL_ATTEMPT, uid: attemptUid, key: {} }, ...agent },
+    ],
+    removals: [],
+  }, binding.context);
+  return uid;
 }
