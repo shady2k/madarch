@@ -13,7 +13,7 @@ import { manifestDeclaration, withManifestContract } from '../src/graph/manifest
 import { EMPTY_CONTRACT, generatedTableName, assertionValueTableName } from '../src/graph/contract.js';
 import { validateProductManifests, publishValidatedManifests, readPublishedManifest, publicationFingerprint } from '../src/graph/manifest-publication.js';
 import { writeFolderManifest } from './catalog-folder-fixture.js';
-import { createManifestWatch } from '../src/product/manifest-watch.js';
+import { createManifestWatch, MANIFEST_QUIET_MS } from '../src/product/manifest-watch.js';
 import { publishedManifestOf } from '../src/graphql/manifest.js';
 import { graphqlSchemaOf } from '../src/graphql/schema.js';
 import { readKindAssertions } from '../src/graph/records.js';
@@ -852,6 +852,50 @@ test('reports all invalid declarations with full paths and retains the last vali
     const rows = await owner.run(tx => readKindAssertions(tx, 'vertex', 'manifest.kind', []));
     expect(rows).toEqual([]);
   } finally { watch.stop(); await owner.close(); }
+}, 30_000);
+
+/** Waits for a moment the watcher must reach, or fails: a test says which change it waits for, not how long. */
+async function untilPublished(ready: () => boolean, what: string): Promise<void> {
+  for (let attempt = 0; attempt < 400; attempt += 1) {
+    if (ready()) return;
+    await Bun.sleep(25);
+  }
+  throw new Error(`${what} was not published within 10 000 ms`);
+}
+
+test('a change outside the catalogue publishes nothing, and a settled edit publishes once', async () => {
+  const folder = fixture();
+  const publications: string[] = [];
+  const reports: string[] = [];
+  const watcher = createManifestWatch([folder], async (value) => { publications.push(value.folder); }, (line) => { reports.push(line); });
+  try {
+    await watcher.refresh(folder);
+    expect(reports).toEqual([]);
+    publications.length = 0;
+    // A product is a Git checkout, and git writes `.git/index` for a command that only reads the worktree: that file is
+    // no part of the catalogue, so reading it must not publish one (madarch-64o5.209).
+    execFileSync('git', ['status', '--porcelain'], { cwd: folder });
+    for (let index = 0; index < 8; index += 1) {
+      const temporary = join(folder, '.git', `watched-${String(index)}.tmp`);
+      writeFileSync(temporary, 'x');
+      renameSync(temporary, join(folder, '.git', `watched-${String(index)}`));
+    }
+    await Bun.sleep(MANIFEST_QUIET_MS * 6);
+    expect(publications, 'a change outside the catalogue published it').toEqual([]);
+    // An edit is a burst of writes and renames: the catalogue is published once the folder settles, not once a file.
+    for (let edit = 0; edit < 4; edit += 1) {
+      writeFolderManifest(folder, `kinds:\n  term:\n    source: document\n    terms: ["docs/*.md"]\n    title: label\n`);
+    }
+    await untilPublished(() => publications.length > 0, `${join(folder, 'madarch/catalog.yaml')}:1: the edited catalogue`);
+    await Bun.sleep(MANIFEST_QUIET_MS * 6);
+    expect(publications.length, 'one settled edit is one publication').toBe(1);
+    // A kind's own declaration is the catalogue too, and it stands in its own folder: that edit publishes as well.
+    publications.length = 0;
+    writeFileSync(join(folder, 'madarch/kinds/fixture/fixture/term.yaml'), 'source: document\nterms: ["docs/*.md"]\ntitle: label\n');
+    await untilPublished(() => publications.length > 0, `${join(folder, 'madarch/kinds/fixture/fixture/term.yaml')}:1: the edited declaration`);
+    await Bun.sleep(MANIFEST_QUIET_MS * 6);
+    expect(publications.length, 'one settled declaration is one publication').toBe(1);
+  } finally { watcher.stop(); }
 }, 30_000);
 
 test('filesystem watcher publishes a valid edit and refuses invalid edits without losing metadata', async () => {

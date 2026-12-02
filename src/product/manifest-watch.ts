@@ -6,11 +6,46 @@ import { KINDS_FILE, KINDS_FOLDER } from '../product/manifest/kinds.js';
 import { WORKFLOWS_FILE } from '../product/manifest/workflows.js';
 import { validateProductManifests, type ValidatedManifests } from '../graph/manifest-publication.js';
 
+/**
+ * How long a product folder's changes must be quiet before its catalogue is read (madarch-64o5.209): an editor saves
+ * a file, its folder and the file beside it, and git writes an index and a lock for a command that only reads the
+ * worktree — one publication follows all of them, and a stream that never settles publishes nothing until it does, so a
+ * reader keeps reading the catalogue that stands instead of waiting for one that is always being written.
+ */
+export const MANIFEST_QUIET_MS = 150;
+
+/** The folder a product's kind declarations stand in: `madarch/kinds/<group>/<subgroup>/<kind>.yaml`. */
+const CATALOGUE_FOLDERS: readonly string[] = [KINDS_FOLDER];
+/** The files whose text the catalogue is: the metadata, workflows, the retired kinds layout and the lock naming its plugins. */
+const CATALOGUE_FILES: readonly string[] = [KINDS_FILE, 'madarch/kinds.yaml', WORKFLOWS_FILE, 'madarch/plugins.lock'];
+/** A plugin the catalogue declares: its manifest and its contract are read with the kinds that name it. */
+const CATALOGUE_SUFFIXES: readonly string[] = ['/plugin.json', '/contract.json'];
+
+/**
+ * Whether a change at this path can change the catalogue this folder's watcher publishes (madarch-64o5.209): the files
+ * the catalogue is read from, the folders they stand in, the plugins it declares, and the templates its kinds name. An
+ * event that names no path is read whole, because nothing says what moved.
+ *
+ * A product is a Git checkout, and a fill runs git in it: `git status` alone writes `.git/index` and its lock, and a
+ * change there published a whole catalogue — validation, a store transaction and the state that answers every page
+ * `503 publication: pending` — for a file no catalogue holds. A stream of such changes held that state for as long as
+ * it lasted, at 100 % CPU, re-reading every `madarch/kinds/*.yaml` in a loop.
+ */
+function catalogueChange(path: string | undefined, templates: ReadonlySet<string> | undefined): boolean {
+  if (path === undefined) return true;
+  if (CATALOGUE_FILES.includes(path)) return true;
+  if (CATALOGUE_FOLDERS.some((folder) => path === folder || path.startsWith(`${folder}/`))) return true;
+  if (CATALOGUE_SUFFIXES.some((suffix) => path.endsWith(suffix))) return true;
+  return templates?.has(path) === true;
+}
+
 /** Invalid edits leave the previous graph transaction untouched. Each product serializes its publications. */
 export function createManifestWatch(folders: readonly string[], publish: (value: ValidatedManifests) => Promise<void>, report: (line: string) => void, home?: string): { stop(): void; refresh(folder: string): Promise<void> } {
   const watchers = new Map<string, FSWatcher>();
   let homeWatcher: FSWatcher | undefined;
   const pending = new Map<string, Promise<void>>();
+  /** The one publication a folder's quiet period asks for: a change during it restarts the period, never adds one. */
+  const quiet = new Map<string, ReturnType<typeof setTimeout>>();
   const templatePaths = new Map(folders.map((folder) => {
     const read = validateProductManifests(folder);
     return [folder, new Set(read.ok ? read.value?.templatePaths ?? [] : read.templatePaths)] as const;
@@ -35,10 +70,21 @@ export function createManifestWatch(folders: readonly string[], publish: (value:
     await work;
     if (pending.get(folder) === work) pending.delete(folder);
   };
+  /** Reads nothing until the folder is quiet: the burst a save makes is one publication, and a stream is none. */
+  const settle = (folder: string): void => {
+    if (stopped) return;
+    const held = quiet.get(folder);
+    if (held !== undefined) clearTimeout(held);
+    const timer = setTimeout(() => {
+      quiet.delete(folder);
+      void refresh(folder);
+    }, MANIFEST_QUIET_MS);
+    timer.unref();
+    quiet.set(folder, timer);
+  };
   const watchFolder = (folder: string): void => {
-    const watcher = watch(folder, { recursive: true, persistent: false }, (event, filename) => {
-      const path = filename?.toString().replaceAll('\\', '/');
-      if (event === 'rename' || path === KINDS_FILE || path === 'madarch/kinds.yaml' || path?.startsWith(`${KINDS_FOLDER}/`) === true || path === WORKFLOWS_FILE || path === 'madarch/plugins.lock' || path?.endsWith('/plugin.json') || path?.endsWith('/contract.json') || (path !== undefined && templatePaths.get(folder)?.has(path))) void refresh(folder);
+    const watcher = watch(folder, { recursive: true, persistent: false }, (_event, filename) => {
+      if (catalogueChange(filename?.toString().replaceAll('\\', '/'), templatePaths.get(folder))) settle(folder);
     });
     watcher.on('error', (error) => report(`${folder}:1: the manifest watcher failed: ${error.message}`));
     watchers.set(folder, watcher);
@@ -56,6 +102,8 @@ export function createManifestWatch(folders: readonly string[], publish: (value:
       watcher.close();
       watchers.delete(folder);
       templatePaths.delete(folder);
+      const held = quiet.get(folder);
+      if (held !== undefined) { clearTimeout(held); quiet.delete(folder); }
     }
     for (const folder of wanted) {
       if (watchers.has(folder)) continue;
@@ -76,5 +124,14 @@ export function createManifestWatch(folders: readonly string[], publish: (value:
     for (const watcher of watchers.values()) watcher.close();
     throw error;
   }
-  return { refresh, stop: () => { stopped = true; homeWatcher?.close(); for (const watcher of watchers.values()) watcher.close(); } };
+  return {
+    refresh,
+    stop: () => {
+      stopped = true;
+      homeWatcher?.close();
+      for (const timer of quiet.values()) clearTimeout(timer);
+      quiet.clear();
+      for (const watcher of watchers.values()) watcher.close();
+    },
+  };
 }
