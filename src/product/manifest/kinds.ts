@@ -2795,6 +2795,45 @@ export function isPersonAuthored(kind: KindDecl | undefined): kind is KindDecl &
 }
 
 /**
+ * The fields a plugin's own contract declares for a kind or an edge: the ones its output states, in the manifest's
+ * plugin order, and only the names the declaration does not already name (decision 0035, item 18).
+ */
+function pluginFieldsOf(manifest: KindsManifest, name: string, sort: 'vertex' | 'edge'): PluginFieldDecl[] {
+  const fields: PluginFieldDecl[] = [];
+  const named = new Set<string>();
+  for (const plugin of manifest.plugins?.values() ?? []) {
+    const outputs = sort === 'vertex' ? plugin.contract?.vertices : plugin.contract?.edges;
+    for (const output of outputs ?? []) {
+      if (output.kind !== name) continue;
+      for (const field of output.fields ?? []) {
+        if (named.has(field.name)) continue;
+        named.add(field.name);
+        fields.push(field);
+      }
+    }
+  }
+  return fields;
+}
+
+/**
+ * A kind's complete field declarations: the fields its manifest names and then the fields each plugin's contract
+ * declares for it, a name stated once (decision 0036, section 1). The published schema a page reads and the graph
+ * contract the store prepares one value table from both read this list, so a field a page can show always has its
+ * table (madarch-q3ak.2).
+ */
+export function declaredKindFields(kind: KindDecl, manifest: KindsManifest): readonly (FieldDecl | PluginFieldDecl)[] {
+  const declared = kind.fields ?? [];
+  const named = new Set(declared.map((field) => field.name));
+  return [...declared, ...pluginFieldsOf(manifest, kind.name, 'vertex').filter((field) => !named.has(field.name))];
+}
+
+/** An edge's complete field declarations, merged the way a kind's are. */
+export function declaredEdgeFields(edge: EdgeDecl, manifest: KindsManifest): readonly (FieldDecl | PluginFieldDecl)[] {
+  const named = new Set(edge.fields.map((field) => field.name));
+  return [...edge.fields, ...pluginFieldsOf(manifest, edge.name, 'edge').filter((field) => !named.has(field.name))];
+}
+
+/**
  * The kind whose entities are a repository's files, found by its own `file-text:` declaration (decision 0037): the
  * engine holds no kind name of its own, so a file's text is found by the roles the product declares.
  */

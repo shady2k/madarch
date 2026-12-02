@@ -252,6 +252,7 @@
     "test/graphql-executor.test.ts": 124200,
     "test/graphql-kind-facts.test.ts": 9104,
     "test/graphql-manifest-check.test.ts": 8300,
+    "test/graphql-published-fields.test.ts": 10400,
     "test/graphql-schema-cache.test.ts": 9500,
     "test/graphql-schema-route.test.ts": 70700,
     "test/graphql-schema.test.ts": 8300,
