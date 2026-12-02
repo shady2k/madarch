@@ -1,5 +1,6 @@
 import type { ExtractContext, Unit, UnitResult, VertexResult, EdgeResult } from 'madarch-plugin-sdk';
 import { pathExclusion, readRepositoryHistory, shallowGapOf, historyHashes, type HistoryCommit, type RepositoryAt } from './reader.js';
+import { gitBytes } from './git-bytes.js';
 
 type EdgeOutput = { readonly kind: string; readonly from: string; readonly to: string };
 type FileIdentity = EdgeResult['from'];
@@ -8,6 +9,24 @@ export type FilePeriodEdge = readonly [repository: string, path: string, kind: '
 export type CommitPartitionData = { readonly walks: readonly CommitWalk[]; readonly periods: readonly FilePeriodEdge[] };
 type Period = { added_at: string | null; added_in: string | null; removed_at: string | null; removed_in: string | null };
 const emptyPeriod: Period = { added_at: null, added_in: null, removed_at: null, removed_in: null };
+
+/** Files actually present at the pin, even when the graph's disk facts are incomplete. */
+async function pinnedFiles(pin: RepositoryAt, paths: ReadonlySet<string> | undefined): Promise<ReadonlySet<string>> {
+  const files = new Set<string>();
+  if (paths?.size === 0) return files;
+  const tree = await gitBytes(pin.root, ['--literal-pathspecs', 'ls-tree', '-r', '-z', '--full-tree', pin.commit, '--', ...(paths ?? [])]);
+  const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  for (let start = 0, end = tree.indexOf(0); end !== -1; start = end + 1, end = tree.indexOf(0, start)) {
+    const tab = tree.indexOf(9, start);
+    if (tab === -1 || tab >= end || !tree.subarray(start, tab).toString('ascii').includes(' blob ')) continue;
+    try {
+      files.add(utf8.decode(tree.subarray(tab + 1, end)));
+    } catch {
+      // The history reader reports non-UTF-8 paths. They cannot match any published file identity.
+    }
+  }
+  return files;
+}
 
 function projectFields(values: NonNullable<VertexResult['values']>, fields: ReadonlySet<string>): NonNullable<VertexResult['values']> {
   return Object.fromEntries(Object.entries(values).filter(([field]) => fields.has(field)));
@@ -115,6 +134,7 @@ export async function extract(unit: Unit, context: ExtractContext, recordWalk?: 
     if (needsFiles) seenFiles.set(pin.repository, paths);
     const periods = new Map<string, Period>();
     if (needsPeriods) {
+      const present = await pinnedFiles(pin, selectedPaths);
       const byHash = new Map(history.commits.map(held => [held.hash, held]));
       const boundaries = new Set(history.shallowBoundaries);
       const sidePeriods = new Map<string, Period>();
@@ -130,7 +150,7 @@ export async function extract(unit: Unit, context: ExtractContext, recordWalk?: 
           if (changeIndex > 0 && changeIndex % 8192 === 0) await report(index, 'replaying file history');
           if (onFirstParent) applyPeriod(periods, held.hash, at, change, boundaries.has(hash));
           // The full history supplies periods only for paths that are absent from the pinned tree.
-          applyPeriod(sidePeriods, held.hash, at, change, boundaries.has(hash), tree);
+          applyPeriod(sidePeriods, held.hash, at, change, boundaries.has(hash), present);
         }
       }
       for (const [path, period] of sidePeriods) {
@@ -140,7 +160,7 @@ export async function extract(unit: Unit, context: ExtractContext, recordWalk?: 
       const tip = byHash.get(pin.commit);
       const tipDate = tip === undefined ? null : new Date(tip.commitDate).toISOString();
       for (const [path, period] of periods) {
-        if (!tree.has(path) && period.removed_at === null) periods.set(path, { ...period, removed_in: pin.commit, removed_at: tipDate });
+        if (!present.has(path) && period.removed_at === null) periods.set(path, { ...period, removed_in: pin.commit, removed_at: tipDate });
       }
     }
 

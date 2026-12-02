@@ -184,6 +184,24 @@ test('every path the history named is a file with its latest period of existence
   for (const [path, vertex] of byPath) expect(vertex.evidence).toEqual({target:{kind:'code.commit',key:{hash:second}},commit:second,path});
 });
 
+test('a deletion closes only the path absent from the pinned tree when the graph listing is incomplete', async () => {
+  const folder = join(ROOT, 'incomplete-listing');
+  mkdirSync(join(folder, 'src'), { recursive: true });
+  git(folder, ONE, 'init', '-q', '-b', 'main');
+  git(folder, ONE, 'config', 'commit.gpgsign', 'false');
+  for (const path of ['src/a.ts', 'src/b.ts', 'src/c.ts']) writeFileSync(join(folder, path), `${path}\n`);
+  commit(folder, ONE, 'add three files');
+  git(folder, TWO, 'rm', '-q', 'src/b.ts');
+  const deleted = commit(folder, TWO, 'remove one file');
+  expect(current(folder)).toEqual(['src/a.ts', 'src/c.ts']);
+
+  const answer = await gitExtract(unit('code.file', fileEdges, pin(folder, 'fixture', deleted)), context(['src/a.ts']));
+  const files = answer.vertices?.filter((vertex) => vertex.kind === 'code.file') ?? [];
+  expect(files.find((vertex) => vertex.key['path'] === 'src/c.ts')?.values).toMatchObject({ removed_at: null });
+  expect(files.filter((vertex) => vertex.values?.['removed_at'] !== null).map((vertex) => vertex.key['path'])).toEqual(['src/b.ts']);
+  expect(answer.edges?.filter((edge) => edge.kind === 'code.file-removed-in').map((edge) => [edge.from.key['path'], edge.to.key['hash']])).toEqual([['src/b.ts', deleted]]);
+});
+
 test('the commits touch a deleted file too, and it keeps its history', async () => {
   const answer = await gitExtract(unit('code.commit', commitEdges), context(current()));
   const touched = (answer.edges ?? []).filter((edge) => edge.kind === 'code.touched');
