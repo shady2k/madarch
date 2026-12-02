@@ -236,6 +236,36 @@ test('the Files page reads one bounded slice while its count and facets cover th
   }
 });
 
+test('a records page by catalogue ID reads its own fields once and keeps the full entry projection', async () => {
+  const byName = await graphql(`{
+    catalogueEntity(name: "demo.file") { id name label fields { name type nullable } }
+  }`);
+  const expected = byName['catalogueEntity'] as { id: string; fields: { name: string }[] };
+  const fieldNames = expected.fields.map(field => field.name);
+  expect(fieldNames).toEqual(fieldNames.toSorted());
+  let scopedFieldReads = 0;
+  let catalogueReads = 0;
+  const counted: DatabaseOwner = {
+    ...owner,
+    transaction: (kind, work) => owner.transaction(kind, tx => work({
+      ...tx,
+      query: (sql, values) => {
+        if (sql.includes("starts_with(n.key->>'name',")) scopedFieldReads += 1;
+        if (sql.includes('ORDER BY dependent, prerequisite')) catalogueReads += 1;
+        return tx.query(sql, values);
+      },
+    })),
+  };
+  const { body } = await executeGraphql(counted, { folder }, { query: `query Page($id: ID!) {
+    header: entity(id: $id) { ... on CatalogueEntity { id name label } }
+    records: entity(id: $id) { ... on CatalogueEntity { id name label fields { name type nullable } } }
+  }`, variables: { id: expected.id } });
+  expect(body.errors).toBeUndefined();
+  expect(body.data).toMatchObject({ header: { id: expected.id }, records: expected });
+  expect(scopedFieldReads).toBe(1);
+  expect(catalogueReads).toBe(0);
+});
+
 test('a composed kind page reads facts and paged records in one snapshot across a committed write', async () => {
   const names = ['snapshot-first', 'snapshot-second', 'snapshot-third'];
   const publish = (records: readonly string[]) => owner.transaction('write', async tx => {

@@ -248,3 +248,28 @@ test('a listing reads each run\'s selection once, one run after another', async 
     rmSync(work, { recursive: true, force: true });
   }
 }, 30_000);
+
+test('history counts a completion only while its recorded key stands', async () => {
+  const work = mkdtempSync(join(tmpdir(), 'madarch-fill-runs-completion-'));
+  try {
+    const name = 'completion-shop';
+    await startedFill(name, 'completion', 1_000);
+    const { product } = productOver(work, name);
+    expect((await product.fillRuns())[0]).toMatchObject({ publishedUnits: 1, totalUnits: 1, recordCount: 7 });
+    await writeOrchestration(owner, async (tx) => {
+      const unit = await readUnitGraphUidIn(tx, 'completion-unit', 1);
+      if (unit === undefined) throw new Error('the fixture unit is absent');
+      const { rows } = await tx.query<{ uid: string }>(`
+        SELECT operation.uid::text AS uid
+        FROM node unit
+        JOIN edge link ON link.to_node=unit.id AND link.entity_id=(SELECT id FROM entity WHERE name='system.operation-unit')
+        JOIN node operation ON operation.id=link.from_node
+        WHERE unit.uid=$1::uuid`, [unit]);
+      expect(rows).toHaveLength(1);
+      await putFillVertexIn(tx, 'system.operation', rows[0]!.uid, { key: 'other' });
+    });
+    expect((await product.fillRuns())[0]).toMatchObject({ publishedUnits: 0, totalUnits: 1, recordCount: 0 });
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
