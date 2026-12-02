@@ -4,7 +4,8 @@ import { createPgBossQueue } from '../adapters/pg-boss-queue.js';
 import { MANUAL_GRAPH_QUEUE } from '../adapters/queue-definition.js';
 import { createOperationHost, resolveOperationScope, operationReceipt, canonicalOperationRequest, type OperationRequest } from './operation-host.js';
 import { withAssertionContract } from './system-contract.js';
-import { readPublishedManifest } from './manifest-publication.js';
+import { readPublishedManifest, readPublishedManifestWithRevision } from './manifest-publication.js';
+import { synonymFieldOf, type KindsManifest } from '../product/manifest/kinds.js';
 import { putEntityAssertion, putProblemTaskAssertion, putEdgeAssertion, retractAssertion, writeContractOf, WriteRefusal, type WriteSource, type WriteAnswer } from './graph-writes.js';
 import type { OuterTransaction } from '../history-types.js';
 import { newUid } from './uid.js';
@@ -14,7 +15,7 @@ import { canonicalJsonDigest } from '../model/canonical.js';
 import { authoredEntity } from './authored.js';
 import { authoredImportTarget, type AuthoredImportIdentity } from '../adapters/authored-import.js';
 import { withSpan } from '../obs/trace.js';
-import {resolveDuplicate,unmerge,type MergeInput,type UnmergeInput} from './merges.js';
+import { resolveDuplicate, unmerge, type MergeInput, type UnmergeInput } from './merges.js';
 import { resolveDispute, type ResolveDisputeInput } from './disputes.js';
 import { MERGE_ACTION, activateGraphProducer, producerIdentityOf, requireProducerAction, type ProducerBinding } from './producer-binding.js';
 
@@ -24,22 +25,42 @@ export type ManualRequest = { readonly contractVersion?: string; readonly precon
   | { readonly kind: 'put-edge'; readonly input: Parameters<typeof putEdgeAssertion>[2] }
   | { readonly kind: 'problem-task'; readonly input: Parameters<typeof putProblemTaskAssertion>[2] }
   | { readonly kind: 'retract'; readonly input: Parameters<typeof retractAssertion>[2] }
-  | { readonly kind: 'merge-duplicates'; readonly input: MergeInput }
+  | { readonly kind: 'merge-duplicates'; readonly input: Omit<MergeInput, 'members' | 'signals'> & {
+    readonly kind: string; readonly members: readonly [string, string]; readonly edges: readonly string[];
+  } }
   | { readonly kind: 'unmerge'; readonly input: UnmergeInput }
   | { readonly kind: 'resolve-dispute'; readonly input: ResolveDisputeInput });
 interface AdmittedRequest { readonly source: WriteSource; readonly operation: ManualRequest; readonly identity: string }
 const QUEUE = MANUAL_GRAPH_QUEUE.name;
 const HOST_GRANTS = new WeakMap<DatabaseOwner, Map<string, ProducerBinding>>();
 
+function mergeInput(manifest: KindsManifest, input: Extract<ManualRequest, { kind: 'merge-duplicates' }>['input']): MergeInput {
+  const kind = manifest.kinds.get(input.kind);
+  if (kind === undefined) throw new WriteRefusal('a declared entity kind is required', 'kind');
+  const synonyms = synonymFieldOf(kind, manifest.valueTypes);
+  const name = kind.naming?.label ?? kind.fields?.find(field => field.name === kind.title && field.type === 'text')?.name ??
+    kind.fields?.find(field => field.name === 'name' && field.type === 'text')?.name;
+  if (name === undefined || synonyms === undefined) throw new WriteRefusal('the kind must declare a text label and a typed synonyms field', 'kind');
+  const [left, right] = input.members;
+  return {
+    members: [{ kind: input.kind, uid: left, key: {} }, { kind: input.kind, uid: right, key: {} }],
+    signals: { kind: input.kind, name, synonyms, edges: input.edges },
+    decision: input.decision, reason: input.reason, evidence: input.evidence,
+  };
+}
+
 async function dispatch(tx: OuterTransaction, data: AdmittedRequest, resolver?: ProducerBinding): Promise<WriteAnswer> {
   return await withSpan('graph.manual.dispatch', {}, async () => {
     switch (data.operation.kind) {
       case 'merge-duplicates': case 'unmerge': {
-        if(!resolver)throw new WriteRefusal('SOURCE_FORBIDDEN missing merge grant');
-        const manifest=await readPublishedManifest(tx);if(!manifest)throw new WriteRefusal('the graph holds no published manifest');
-        const contract=withAssertionContract(writeContractOf(manifest));
-        const result=data.operation.kind==='merge-duplicates'?await resolveDuplicate(tx,contract,resolver,data.operation.input):await unmerge(tx,contract,resolver,data.operation.input);
-        return {...result,written:1};
+        if (!resolver) throw new WriteRefusal('SOURCE_FORBIDDEN missing merge grant');
+        const manifest = await readPublishedManifest(tx);
+        if (!manifest) throw new WriteRefusal('the graph holds no published manifest');
+        const contract = withAssertionContract(writeContractOf(manifest));
+        const result = data.operation.kind === 'merge-duplicates'
+          ? await resolveDuplicate(tx, contract, resolver, mergeInput(manifest, data.operation.input))
+          : await unmerge(tx, contract, resolver, data.operation.input);
+        return { ...result, written: 1 };
       }
       case 'resolve-dispute': {
         if (!resolver) throw new WriteRefusal('SOURCE_FORBIDDEN missing authenticated resolver grant');
@@ -97,9 +118,9 @@ async function admit(owner: DatabaseOwner, data: AdmittedRequest) {
   const hostBinding = HOST_GRANTS.get(owner)?.get(data.identity);
   if (!hostBinding) throw new WriteRefusal('SOURCE_FORBIDDEN a retained host source grant is required');
   return await withSpan('graph.manual.admit', {}, async () => await owner.transaction('write', async tx => {
-    const manifest = await readPublishedManifest(tx);
-    if (!manifest) throw new WriteRefusal('the graph holds no published manifest');
-    const contract = withAssertionContract(writeContractOf(manifest));
+    const published = await readPublishedManifestWithRevision(tx);
+    if (!published) throw new WriteRefusal('the graph holds no published manifest');
+    const contract = withAssertionContract(writeContractOf(published.manifest));
     const principal = producerIdentityOf(hostBinding);
     requireProducerAction(hostBinding, data.operation.kind === 'merge-duplicates' || data.operation.kind === 'unmerge' ? MERGE_ACTION : data.operation.kind === 'resolve-dispute' ? 'resolve' : data.operation.kind === 'retract' ? 'retract-own' : 'assert');
     if (data.operation.kind === 'resolve-dispute' && principal.kind !== 'person') throw new WriteRefusal('SOURCE_FORBIDDEN resolution requires a retained person');
@@ -107,7 +128,9 @@ async function admit(owner: DatabaseOwner, data: AdmittedRequest) {
     const scope = await resolveOperationScope(tx, contract, binding, { runId: data.identity, unitId: data.identity, generation: 0 });
     const receipt = await operationReceipt(tx, contract, scope.unitUid, 'request');
     if (receipt && receipt.canonicalRequest !== canonicalOperationRequest(operationRequest(data.operation))) throw new WriteRefusal('IDEMPOTENCY_CONFLICT: the authenticated request identity already names a different operation', undefined, 409);
-    if (!receipt && data.operation.contractVersion !== undefined && data.operation.contractVersion !== binding.contractVersion) throw new WriteRefusal('CONTRACT_VERSION_MISMATCH: the graph declaration revision changed', undefined, 409);
+    const expectedVersion = data.operation.kind === 'merge-duplicates' || data.operation.kind === 'unmerge'
+      ? published.revision : binding.contractVersion;
+    if (!receipt && data.operation.contractVersion !== undefined && data.operation.contractVersion !== expectedVersion) throw new WriteRefusal('CONTRACT_VERSION_MISMATCH: the graph declaration revision changed', undefined, 409);
     await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
     return { contract, capability: binding, ...scope, receipt, resolver: hostBinding };
   }));

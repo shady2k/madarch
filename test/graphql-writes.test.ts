@@ -299,7 +299,7 @@ describe('the agent writes the graph', () => {
     expect((refused.answer as Record<string, any>).error).toMatchObject({ code: 'SCHEMA_INVALID', path: '/tool', actual: 'write_anything' });
   });
   test('one product session serves the schema, the query and the writes', async () => {
-    expect(productTools(contract).map((tool) => tool.name)).toEqual(['graph_schema', 'graph_query', 'render_diagram', 'put_entity', 'put_edge', 'retract', 'graph_resolve_dispute']);
+    expect(productTools(contract).map((tool) => tool.name)).toEqual(['graph_schema', 'graph_query', 'render_diagram', 'put_entity', 'put_edge', 'retract', 'graph_resolve_dispute', 'graph_merge_duplicates', 'graph_unmerge']);
     const { graphqlSchemaOf } = await import('../src/graphql/schema.js');
     const { publishedManifestOf } = await import('../src/graphql/manifest.js');
     const stub = {

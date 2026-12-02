@@ -12,6 +12,9 @@ import { publishGraphDrafts } from '../src/graph/write.js';
 import { loadAssertions } from '../src/graph/assertion-read.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { callProductTool } from '../src/mcp/authored.js';
+import { mcpCommand } from '../src/mcp/cli.js';
+import { knowledgeRootOf, productStoreFolder } from '../src/product/store.js';
+import { setManifestPublicationState } from '../src/product/manifest-publication-state.js';
 import {readDispute} from '../src/graph/dispute-read.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
 
@@ -23,12 +26,14 @@ const request = (name: string, size: unknown = 7): ManualRequest => ({ kind: 'pu
   evidence: [{ target: { kind: 'demo.snapshot', key: { digest: evidenceDigest } }, relation: 'supports' }],
 } });
 
-async function fixture(work: (owner: Awaited<ReturnType<typeof createTestDatabaseOwner>>, manifests: import('../src/graph/manifest-publication.js').ValidatedManifests) => Promise<void>) {
-  const folder = mkdtempSync(join(tmpdir(), 'manual-operation-'));
+async function fixture(work: (owner: Awaited<ReturnType<typeof createTestDatabaseOwner>>, manifests: import('../src/graph/manifest-publication.js').ValidatedManifests, cli: readonly string[]) => Promise<void>) {
+  const home = mkdtempSync(join(tmpdir(), 'manual-operation-'));
+  const folder = join(home, 'product');
   let owner: Awaited<ReturnType<typeof createTestDatabaseOwner>> | undefined;
   try {
     const kinds = join(folder, 'madarch/kinds/demo/core');
     mkdirSync(kinds, { recursive: true });
+    writeFileSync(join(folder, 'workspace.yaml'), 'schemaVersion: 1\nid: 019a0000-0000-7000-8000-000000000005\nname: dispute-fixture\n');
     writeFileSync(join(folder, 'madarch/catalog.yaml'), readFileSync(join(import.meta.dir, 'graphql/fixture-product-catalog.yaml')));
     for (const name of ['demo.repository', 'demo.file']) writeFileSync(join(kinds, `${name}.yaml`), readFileSync(join(import.meta.dir, `graphql/fixture-product-${name}.yaml`)));
     writeFileSync(join(kinds, 'demo.snapshot.yaml'), `id: demo.snapshot
@@ -74,19 +79,36 @@ key:
     if (!validated.ok) throw new Error(JSON.stringify(validated.findings));
     if (!validated.value) throw new Error('No fixture manifest');
     const contract = writeContractOf(validated.value.manifest);
-    owner = await createTestDatabaseOwner({ graphContract: contract, authenticated: false });
+    const store = join(productStoreFolder(folder, knowledgeRootOf(home)), 'graph');
+    owner = await createTestDatabaseOwner({ store, graphContract: contract, authenticated: false });
     await publishValidatedManifests(owner, validated.value);
     await owner.transaction('write', async tx => {
       await startupBinding(tx, contract, 'evidence-fixture');
       await publishGraphDrafts(tx, contract, { vertices: [{ kind: 'demo.snapshot', key: { digest: evidenceDigest }, values: { content: evidenceContent }, producer: 'fixture', producerVersion: '1' }], removals: [] });
     });
-    await work(owner, validated.value);
-  } finally { await owner?.close(); rmSync(folder, { recursive: true, force: true }); }
+    setManifestPublicationState(folder, { status: 'published' });
+    await work(owner, validated.value, ['--product', folder, '--home', home]);
+  } finally { await owner?.close(); rmSync(home, { recursive: true, force: true }); }
 }
 
+async function resolveOverStdio(cli: readonly string[], args: unknown) {
+  const requests = [
+    { id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'person', version: '1' } } },
+    { method: 'notifications/initialized' },
+    { id: 2, method: 'tools/call', params: { name: 'graph_resolve_dispute', arguments: args } },
+  ];
+  let reply: { result: { isError: boolean; content: { text: string }[] } } | undefined;
+  const status = await mcpCommand(cli, {
+    input: (async function* () { for (const request of requests) yield JSON.stringify({ jsonrpc: '2.0', ...request }) + '\n'; })(),
+    output: { write: line => { const message = JSON.parse(line); if (message.id === 2) reply = message; } },
+  });
+  expect(status).toBe(0);
+  if (reply?.result === undefined) throw new Error(`No MCP tool result: ${JSON.stringify(reply)}`);
+  return { isError: reply.result.isError === true, answer: JSON.parse(reply.result.content[0]!.text) };
+}
 
 test('public MCP resolution authenticates person, refuses stale values, replays a receipt and retains operation lineage', async () => {
-  await fixture(async (owner, manifests) => {
+  await fixture(async (owner, manifests, cli) => {
     const product = new KnowledgeProduct({ productFolder: '/unused-fixture', storeRoot: '/unused-fixture' });
     // Keep the production public API and durable dispatcher; this fixture already installed the store.
     Object.defineProperty(product, 'open', { value: async () => owner });
@@ -132,9 +154,15 @@ test('public MCP resolution authenticates person, refuses stale values, replays 
     expect((await view())?.state).toBe('OPEN');
     await expect(product.resolveDispute(person, { ...args, evidence: args.evidence }, '', resolver)).rejects.toMatchObject({ field: 'operationKey' });
     await expect(product.resolveDispute(person, { ...args, evidence: args.evidence }, 42 as unknown as string, resolver)).rejects.toMatchObject({ field: 'operationKey' });
-    const accepted = await callProductTool(product, person, 'graph_resolve_dispute', args, resolver);
-    expect(accepted.isError).toBe(false);
-    expect(accepted.answer).toMatchObject({ kind: 'system.dispute-resolution', written: 1 });
+    const untrusted = await resolveOverStdio(cli, args);
+    expect(untrusted.isError).toBe(true);
+    expect(JSON.stringify(untrusted.answer)).toContain('SOURCE_FORBIDDEN');
+    const personCli = [...cli, '--as-person'];
+    const changedOverStdio = await resolveOverStdio(personCli, { ...args, operationKey: 'stale-stdio', expectedCandidates: [question.candidates[0], '00000000-0000-7000-8000-000000000001'] });
+    expect(changedOverStdio).toMatchObject({ isError: true, answer: { error: { message: expect.stringContaining('REVISION_CONFLICT') } } });
+    expect((await view())?.state).toBe('OPEN');
+    const accepted = await resolveOverStdio(personCli, args);
+    expect(accepted).toMatchObject({ isError: false, answer: { kind: 'system.dispute-resolution', written: 1 } });
     const uid = (accepted.answer as { uid: string }).uid;
     expect((await view())?.resolution).toBe(uid);
     await publishValidatedManifests(owner, manifests);
@@ -149,6 +177,7 @@ test('public MCP resolution authenticates person, refuses stale values, replays 
     expect((await view())?.resolution).toBe(uid);
     const replay = await callProductTool(product, { ...person, version: 'session-two' }, 'graph_resolve_dispute', args, resolver);
     expect(replay).toEqual(accepted);
+    expect(await resolveOverStdio(personCli, args)).toEqual(accepted);
     const conflict = await callProductTool(product, person, 'graph_resolve_dispute', { ...args, rationale: 'A different decision' }, resolver);
     expect(conflict.isError).toBe(true);
     expect(JSON.stringify(conflict.answer)).toContain('IDEMPOTENCY_CONFLICT');

@@ -32,6 +32,22 @@ export const resolveDisputeRequest = z.strictObject({
   rationale: text, evidence,
 });
 
+const decisionOptions = { ...operationOptions, operationKey: text, reason: text, evidence };
+export const mergeDuplicatesRequest = z.strictObject({
+  ...decisionOptions,
+  kind: text,
+  members: z.tuple([z.uuid(), z.uuid()]).refine(([left, right]) => left !== right, 'two distinct member identifiers').meta({ uniqueItems: true }),
+  edges: z.array(text),
+  decision: z.enum(['sure', 'unsure']),
+});
+export const unmergeRequest = z.strictObject({
+  ...decisionOptions,
+  mergeUid: z.uuid(),
+  allocations: z.array(z.strictObject({
+    assertionUid: z.uuid(), memberUid: z.uuid(), direction: z.enum(['from', 'to']).optional(),
+  })).optional(),
+});
+
 /** The generated JSON Schema and runtime parser come from this same declaration. */
 export function parseRequest<T extends z.ZodType>(schema: T, input: unknown): z.infer<T> {
   if (schema instanceof z.ZodUnion && input !== null && typeof input === 'object' && !Array.isArray(input)) {

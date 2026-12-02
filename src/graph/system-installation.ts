@@ -9,7 +9,7 @@ import { homedir, userInfo } from 'node:os';
 import type { DatabaseOwner } from '../adapters/database-owner.js';
 import type { GraphContract, VertexDraft } from './contract.js';
 import { PERSON_DISPLAY_LABEL_VERSION, withSystemContract, withAssertionContract } from './system-contract.js';
-import { registerGraphPrincipal, bindGraphProducer, type GraphPrincipal, type ProducerBinding } from './producer-binding.js';
+import { registerGraphPrincipal, bindGraphProducer, MERGE_ACTION, type GraphPrincipal, type ProducerBinding } from './producer-binding.js';
 export interface InstalledSource {
   readonly producer: string;
   readonly version: string;
@@ -114,6 +114,12 @@ function writableSlots(contract: GraphContract): { vertices: Record<string, read
 export async function personBinding(owner: DatabaseOwner, contract: GraphContract, authorName?: string): Promise<ProducerBinding> {
   const { person } = await installSystemSources(owner, withSystemContract(contract), authorName);
   return bindGraphProducer(owner, contract, { principal: person.principal, ...writableSlots(contract) });
+}
+
+/** The local person can decide disputes and duplicate membership with a decision-only grant. */
+export async function personDecisionBinding(owner: DatabaseOwner, contract: GraphContract, authorName?: string): Promise<ProducerBinding> {
+  const { person } = await installSystemSources(owner, withSystemContract(contract), authorName);
+  return bindGraphProducer(owner, contract, { principal: person.principal, ...writableSlots(contract), actions: ['resolve', MERGE_ACTION] });
 }
 
 /** The MCP host assigns a stable agent source; client names never select its identity. */

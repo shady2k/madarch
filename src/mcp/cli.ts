@@ -3,7 +3,7 @@
  * agent's graph writes, over standard input and output. The repository graph tools are gone with the page layer; the
  * graph is read and written through this session only.
  *
- *     madarch mcp [--product <folder>] [--home <folder>]
+ *     madarch mcp [--product <folder>] [--home <folder>] [--as-person]
  */
 import { resolve } from 'node:path';
 import { serveProductMcp } from './authored.js';
@@ -16,12 +16,14 @@ interface McpArguments {
   readonly repository: string;
   readonly product?: string;
   readonly home?: string;
+  readonly asPerson: boolean;
   readonly help: boolean;
 }
 
 function parseMcpArgs(args: readonly string[], cwd: string = process.cwd()): McpArguments | string {
   let product: string | undefined;
   let home: string | undefined;
+  let asPerson = false;
   let help = false;
   for (let at = 0; at < args.length; at += 1) {
     const flag = args[at]!;
@@ -31,17 +33,19 @@ function parseMcpArgs(args: readonly string[], cwd: string = process.cwd()): Mcp
       at += 1;
       if (flag === '--product') product = resolve(cwd, next);
       else home = resolve(cwd, next);
+    } else if (flag === '--as-person') {
+      asPerson = true;
     } else if (flag === '--help' || flag === '-h') {
       help = true;
     } else {
-      return `${JSON.stringify(flag)} is no flag of madarch mcp: the flags are --product <path>, --home <path> and --help`;
+      return `${JSON.stringify(flag)} is no flag of madarch mcp: the flags are --product <path>, --home <path>, --as-person and --help`;
     }
   }
-  return { repository: resolve(cwd, '.'), ...(product === undefined ? {} : { product }), ...(home === undefined ? {} : { home }), help };
+  return { repository: resolve(cwd, '.'), ...(product === undefined ? {} : { product }), ...(home === undefined ? {} : { home }), asPerson, help };
 }
 
 const MCP_USAGE = [
-  'usage: madarch mcp [--product <folder>] [--home <folder>]',
+  'usage: madarch mcp [--product <folder>] [--home <folder>] [--as-person]',
   '',
   'Serves one product graph to an agent over the Model Context Protocol: graph_schema, graph_query and the agent\'s',
   'writes (put_entity, put_edge, retract). A write names its evidence; its source is agent:<client>@<session>, so the',
@@ -49,6 +53,7 @@ const MCP_USAGE = [
   '',
   '  --product <path>  the product folder (the current folder when left out)',
   '  --home <path>     the products home',
+  '  --as-person      authorize this client to resolve disputes and merge or unmerge as the local user',
   '  --help, -h        print this text and exit',
 ].join('\n');
 
@@ -67,7 +72,7 @@ export async function mcpCommand(args: readonly string[], options: { readonly in
     const productFolder = entityProductFolder(parsed.product, parsed.repository);
     const home = productsHome(env as DraftEnv, parsed.home);
     const serve = async (): Promise<number> => await serveProductMcp({
-      productFolder, env,
+      productFolder, env, allowPersonDecisions: parsed.asPerson,
       ...(parsed.home === undefined ? {} : { home: parsed.home }),
       ...(options.input === undefined ? {} : { input: options.input }), output: stdout,
     });

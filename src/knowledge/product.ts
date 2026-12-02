@@ -16,7 +16,7 @@ import { withSpanSync } from '../obs/trace.js';
  * the bytes the graph's spans were read from, and a restarted server still knows.
  */
 import { here } from '../model/raise.js';
-import { executeManualOperation } from '../graph/manual-operation.js';
+import { executeManualOperation, type ManualRequest } from '../graph/manual-operation.js';
 import { producerIdentityOf, type ProducerBinding } from '../graph/producer-binding.js';
 import { whoIsTheUser } from '../identity/identity.js';
 type ResolveDisputeInput = Extract<Parameters<typeof executeManualOperation>[2], { kind: 'resolve-dispute' }>['input'];
@@ -111,7 +111,7 @@ import type { ProblemLink } from '../problems/types.js';
 import { entityPageAddress } from './addresses.js';
 import { noRunUsage, readKindUsage, readRunObservedUsage, readRunObservedUsages, type KindUsageView } from '../adapters/agent-usage.js';
 import type { AgentUsageReport } from '../graph/agent-usage.js';
-import { personBinding, personOperationBinding, agentBinding } from '../graph/system-installation.js';
+import { personBinding, personDecisionBinding, personOperationBinding, agentBinding } from '../graph/system-installation.js';
 import { authoredEntity } from '../graph/authored.js';
 import type { GraphContract } from '../graph/contract.js';
 import { importAuthored } from './import-authored.js';
@@ -876,10 +876,23 @@ export class KnowledgeProduct {
     return await agentBinding(owner, withAssertionContract(writeContractOf(manifest)), session, who.ok ? who.identity.name : undefined);
   }
 
+  /** Only the local host may opt the transport into decisions by its retained person. */
+  async provisionPersonDecisionBinding(): Promise<ProducerBinding> {
+    const owner: DatabaseOwner = await this.open();
+    const manifest = await owner.transaction('snapshot', tx => readPublishedManifest(tx));
+    if (!manifest) throw new WriteRefusal('the graph holds no published manifest');
+    const who = whoIsTheUser(this.folder, undefined, { ...process.env, ...this.options.env });
+    return await personDecisionBinding(owner, withAssertionContract(writeContractOf(manifest)), who.ok ? who.identity.name : undefined);
+  }
+
   /** An authenticated person's value-pinned decision uses the same durable fence and receipt as writes. */
   async resolveDispute(source: WriteSource, input: ResolveDisputeInput, operationKey: string, resolver: ProducerBinding): Promise<{ kind: string; uid?: string; written?: number }> {
     if (typeof operationKey !== 'string' || operationKey.length === 0) throw new WriteRefusal('operationKey must be nonempty text', 'operationKey');
     return await executeManualOperation(await this.open(), { ...source, operationId: operationKey }, { kind: 'resolve-dispute', input }, resolver);
+  }
+
+  async decideDuplicates(source: WriteSource, operationKey: string, operation: Extract<ManualRequest, { kind: 'merge-duplicates' | 'unmerge' }>, resolver: ProducerBinding) {
+    return await executeManualOperation(await this.open(), { ...source, operationId: operationKey }, operation, resolver);
   }
 
   /** The published catalogue used to advertise and parse graph requests. */

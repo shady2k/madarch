@@ -20,6 +20,9 @@ terms: ["**/glossary*.md"]
 semantics: term
 key: [name]
 title: name
+naming:
+  label: name
+  synonyms: synonyms
 listing: glossary
 nav: own-page
 fields:

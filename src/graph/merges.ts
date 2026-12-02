@@ -4,10 +4,10 @@ import {type GraphContract,type EvidenceDraft,type EntityRefDraft,type FieldCont
 import {reconcileDisputes} from './disputes.js';
 import {withAssertionContract} from './system-contract.js';
 import {readKindAssertions,type AssertionRecord} from './records.js';
-import {publishGraphDrafts,requireWriteCapability,bindWriteCapability,requireAssertionScope,acquireGraphWriteLock,writeAssertion} from './write.js';
+import {publishGraphDrafts,requireWriteCapability,bindWriteCapability,requireAssertionScope,acquireGraphWriteLock,bootstrapWriteIdentity,writeAssertion} from './write.js';
 import {MERGE_ACTION,requireProducerAction,requirePublicationBinding,requireProducerBinding,type ProducerBinding} from './producer-binding.js';
 import {startupBinding} from './manifest-publication.js';
-import {newUid} from './uid.js';
+import {keyUid,newUid} from './uid.js';
 import {byCodePoint} from '../model/order.js';
 import {withSpan} from '../obs/trace.js';
 
@@ -19,14 +19,14 @@ export interface DuplicateSignals {
 }
 export interface DuplicateCandidate {readonly left:string;readonly right:string;readonly signals:readonly string[];readonly score:number}
 /** Scores explain observations, not confidence or permission to merge. No name-only automatic decision. */
-export async function duplicateCandidates(tx:SqlExecutor,declared:GraphContract,signals:DuplicateSignals,context=1):Promise<DuplicateCandidate[]> {
+export async function duplicateCandidates(tx:SqlExecutor,declared:GraphContract,signals:DuplicateSignals,context=1,subjectUids?:readonly string[]):Promise<DuplicateCandidate[]> {
  return await withSpan('graph.merge.candidates',{},async()=>{
  const contract=withAssertionContract(declared),kind=contract.vertex.find(k=>k.name===signals.kind);
  if(!kind||!kind.fields.some(f=>f.name===signals.name&&f.type==='text')||!kind.fields.some((f:FieldContract)=>f.name===signals.synonyms&&f.type==='json'))throw new Error(`${WHERE}: SCHEMA_INVALID declared name/synonym signals required`);
  if(kind.duplicateSubjectRequired&&!kind.duplicateSubjectEdge)throw new Error(`${WHERE}: SCHEMA_INVALID glossary subject field relation required`);
  if(kind.duplicateSubjectEdge){if(signals.subjectFieldEdge&&signals.subjectFieldEdge!==kind.duplicateSubjectEdge)throw new Error(`${WHERE}: SCHEMA_INVALID subject field cannot override contract`);signals={...signals,subjectFieldEdge:kind.duplicateSubjectEdge};}
  for(const name of [...signals.edges,...(signals.subjectFieldEdge?[signals.subjectFieldEdge]:[])])if(!contract.edge.some(edge=>edge.name===name&&(edge.from.includes(kind.name)||edge.to.includes(kind.name))))throw new Error(`${WHERE}: END_KIND_INVALID signal edge ${name}`);
- const nodes=await readKindAssertions(tx,'vertex',kind.name,[signals.name,signals.synonyms],{contract,contexts:[context]});
+ const nodes=await readKindAssertions(tx,'vertex',kind.name,[signals.name,signals.synonyms],{contract,contexts:[context],subjectUids});
  const scopes=(await tx.query<{id:number;scope:string}>(`SELECT id,identity_scope::text AS scope FROM node WHERE id=ANY($1::bigint[])`,[nodes.map(n=>n.id)])).rows;
  const relations=new Map<number,Set<string>>();const subjects=new Map<number,Set<string>>();
  for(const edgeName of [...new Set([...signals.edges,...(signals.subjectFieldEdge?[signals.subjectFieldEdge]:[])])]){
@@ -71,6 +71,47 @@ async function save(tx:SqlExecutor,contract:GraphContract,kind:string,uid:string
  }finally{bindWriteCapability(tx,prior);}
  });
 }
+
+function mergeSynonymSource(mergeUid: string): string {
+  return keyUid('system.merge.synonyms', [mergeUid]);
+}
+
+async function writeMergeSynonyms(tx: SqlExecutor, contract: GraphContract, mergeUid: string, survivor: Member, property: string, value: readonly string[], evidence: readonly EvidenceDraft[]): Promise<void> {
+  const prior = requireWriteCapability(tx);
+  const sourceUid = mergeSynonymSource(mergeUid);
+  await bootstrapWriteIdentity(tx, 'source', sourceUid, prior.productUid, prior.context);
+  try {
+    bindWriteCapability(tx, { ...prior, sourceUid, scope: prior.productUid, permissions: [{ kind: 'source', properties: ['$exists'], assert: true, retractOwn: false }] });
+    await withSpan('graph.merge.synonym-source', {}, async () => {
+      const source = (await tx.query<{ id: string }>('SELECT id::text FROM node WHERE uid=$1::uuid', [sourceUid])).rows[0]!;
+      await writeAssertion(tx, contract, { sort: 'vertex', kind: 'source', subjectId: source.id, property: '$exists', operation: 'assert', value: true }, prior.context);
+    });
+    bindWriteCapability(tx, { ...prior, sourceUid, permissions: [{ kind: survivor.kind, properties: [property], assert: true, retractOwn: false }] });
+    await writeAssertion(tx, contract, { sort: 'vertex', kind: survivor.kind, subjectId: String(survivor.id), property, operation: 'assert', value, evidence }, prior.context);
+  } finally { bindWriteCapability(tx, prior); }
+}
+
+/** Undo only this merge's synthesized assertion, preserving every member's original synonym stream. */
+async function retractMergeSynonyms(tx: SqlExecutor, contract: GraphContract, mergeUid: string, evidence: readonly EvidenceDraft[]): Promise<void> {
+  const sourceUid = mergeSynonymSource(mergeUid);
+  const { rows: [row] } = await withSpan('graph.merge.synonym-assertion', {}, async () => await tx.query<{
+    subjectId: string; kind: string; property: string;
+  }>(`SELECT subject.id::text AS "subjectId", kind.name AS kind, a.property
+      FROM node source
+      JOIN edge provenance ON provenance.to_node=source.id AND provenance.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
+      JOIN assertion a ON a.assertion_id=provenance.from_node AND a.operation='assert'
+      JOIN assertion_vertex_subject av ON av.assertion_id=a.assertion_id
+      JOIN edge attachment ON attachment.id=av.subject_edge_id
+      JOIN node subject ON subject.id=attachment.to_node
+      JOIN entity kind ON kind.id=subject.entity_id
+      WHERE source.uid=$1::uuid AND subject.id<>source.id`, [sourceUid]));
+  if (row === undefined) return;
+  const prior = requireWriteCapability(tx);
+  try {
+    bindWriteCapability(tx, { ...prior, sourceUid, permissions: [{ kind: row.kind, properties: [row.property], assert: false, retractOwn: true }] });
+    await writeAssertion(tx, contract, { ...row, sort: 'vertex', operation: 'retract', evidence }, prior.context);
+  } finally { bindWriteCapability(tx, prior); }
+}
 /** Called inside the fenced operation host, never as a publication buffer. */
 export async function resolveDuplicate(tx:SqlExecutor,declared:GraphContract,binding:ProducerBinding,input:MergeInput):Promise<{kind:string;uid:string}> {
  return await withSpan('graph.merge.resolve',{},async()=>{
@@ -82,9 +123,9 @@ export async function resolveDuplicate(tx:SqlExecutor,declared:GraphContract,bin
  const canonical=(await tx.query<{uid:string}>(`SELECT DISTINCT target.uid::text FROM node n JOIN node target ON target.id=graph_merge_target(n.id,$2::bigint) WHERE n.uid=ANY($1::uuid[])`,[pair.map(member=>member.uid),capability.context])).rows.map(row=>row.uid);
  if(canonical.length!==2)throw new Error(`${WHERE}: REVISION_CONFLICT members already equivalent`);
  for(const member of pair){requireProducerBinding(tx,contract,binding,capability.context,'vertex',member.kind,[],undefined,undefined,MERGE_ACTION);await requireAssertionScope(tx,contract,capability,{sort:'vertex',subjectId:String(member.id)},capability.context);}
- const candidates=await duplicateCandidates(tx,contract,input.signals,capability.context);const candidate=candidates.find(candidate=>canonical.every(uid=>[candidate.left,candidate.right].includes(uid)));
+ const candidates=await duplicateCandidates(tx,contract,input.signals,capability.context,canonical);const candidate=candidates.find(candidate=>canonical.every(uid=>[candidate.left,candidate.right].includes(uid)));
  if(!candidate)throw new Error(`${WHERE}: REVISION_CONFLICT pair is no longer a duplicate candidate`);
- const before=await readKindAssertions(tx,'vertex',input.signals.kind,[input.signals.name,input.signals.synonyms],{contract,contexts:[capability.context]});
+ const before=await readKindAssertions(tx,'vertex',input.signals.kind,[input.signals.name,input.signals.synonyms],{contract,contexts:[capability.context],subjectUids:canonical});
  const refs=pair.map(member=>({kind:member.kind,key:{},uid:member.uid}));const uid=newUid();
  if(input.decision==='unsure'||!candidate.signals.some(signal=>signal.startsWith('edge:'))){
   await save(tx,contract,'system.merge-question',uid,{state:'OPEN',reason:input.reason},refs.map(target=>({kind:'system.merge-question-member',target})),input.evidence);return {kind:'system.merge-question',uid};
@@ -92,14 +133,13 @@ export async function resolveDuplicate(tx:SqlExecutor,declared:GraphContract,bin
  const survivor=(await tx.query<Member>(`SELECT n.id,n.uid::text,k.name AS kind,n.identity_scope::text AS scope FROM node n JOIN entity k ON k.id=n.entity_id WHERE n.uid=ANY($1::uuid[]) ORDER BY (n.key<>'{}'::jsonb) DESC,n.id LIMIT 1`,[canonical])).rows[0]!;
  const losing=before.find(row=>canonical.includes(row.uid)&&row.uid!==survivor.uid)!;
  await save(tx,contract,'system.merge',uid,{state:'ACTIVE',reason:input.reason},[...refs.map(target=>({kind:'system.merge-member',target})),{kind:'system.merge-survivor',target:{kind:survivor.kind,key:{},uid:survivor.uid}}],input.evidence);
- const current=await readKindAssertions(tx,'vertex',survivor.kind,[input.signals.name,input.signals.synonyms],{contract,contexts:[capability.context],subjectUids:[survivor.uid]});
  const original=losing.values[input.signals.name];
- const prior=requireWriteCapability(tx);
- try{
-  bindWriteCapability(tx,{...prior,permissions:[...prior.permissions,{kind:survivor.kind,properties:[input.signals.synonyms],assert:true,retractOwn:false}]});
-  const held=current[0]?.values[input.signals.synonyms];
-  await writeAssertion(tx,contract,{sort:'vertex',kind:survivor.kind,subjectId:String(survivor.id),property:input.signals.synonyms,operation:'assert',value:[...new Set([...(Array.isArray(held)?held:[]),...(Array.isArray(losing.values[input.signals.synonyms])?losing.values[input.signals.synonyms] as unknown[]:[]),...(typeof original==='string'?[original]:[])])].sort(byCodePoint),evidence:input.evidence},prior.context);
- }finally{bindWriteCapability(tx,prior);}
+ const aliases = before.flatMap(row => {
+  const value = row.values[input.signals.synonyms];
+  return Array.isArray(value) ? value.filter((alias): alias is string => typeof alias === 'string') : [];
+ });
+ if (typeof original === 'string') aliases.push(original);
+ await writeMergeSynonyms(tx, contract, uid, survivor, input.signals.synonyms, [...new Set(aliases)].sort(byCodePoint), input.evidence);
  await reconcileDisputes(tx,contract,contract.vertex.filter(kind=>kind.name===survivor.kind).flatMap(kind=>[{name:'$exists'},...kind.fields].map(field=>({sort:'vertex' as const,kind:kind.name,subjectId:Number(survivor.id),property:field.name}))));
  await tx.query('SET CONSTRAINTS ALL IMMEDIATE');await tx.query('SET CONSTRAINTS ALL DEFERRED');
  return {kind:'system.merge',uid};
@@ -127,6 +167,7 @@ export async function unmerge(tx:SqlExecutor,declared:GraphContract,binding:Prod
  if(new Set(allocations.map(a=>JSON.stringify([a.assertionUid,a.direction??null]))).size!==allocations.length||allocations.some(a=>!edits.some(edit=>edit.uid===a.assertionUid&&edit.direction===(a.direction??null))||!links.some(member=>member.uid===a.memberUid)))throw new Error(`${WHERE}: SCHEMA_INVALID allocation must name a later assertion and original member`);
  if(edits.some(edit=>!allocations.some(a=>a.assertionUid===edit.uid&&(a.direction??null)===edit.direction))){const uid=newUid();await save(tx,contract,'system.merge-question',uid,{state:'OPEN',reason:'Explicit allocation required: '+input.reason},[{kind:'system.merge-question-merge',target:{kind:'system.merge',key:{},uid:input.mergeUid}},...links.map(member=>({kind:'system.merge-question-member',target:{kind:member.kind,key:{},uid:member.uid}}))],input.evidence);return {kind:'system.merge-question',uid};}
  for(const allocation of allocations){const member=links.find(member=>member.uid===allocation.memberUid)!;await save(tx,contract,'system.merge-allocation',newUid(),allocation.direction?{direction:allocation.direction}:{},[{kind:'system.merge-allocation-merge',target:{kind:'system.merge',key:{},uid:input.mergeUid}},{kind:'system.merge-allocation-assertion',target:{kind:'system.assertion',key:{},uid:allocation.assertionUid}},{kind:'system.merge-allocation-member',target:{kind:member.kind,key:{},uid:member.uid}}],input.evidence);}
+ await retractMergeSynonyms(tx,contract,input.mergeUid,input.evidence);
  await save(tx,contract,'system.merge',input.mergeUid,{state:'UNDONE' ,reason:input.reason},[],input.evidence);
  await reconcileDisputes(tx,contract,links.flatMap(member=>[{name:'$exists'},...contract.vertex.find(kind=>kind.name===member.kind)!.fields].map(field=>({sort:'vertex' as const,kind:member.kind,subjectId:Number(member.id),property:field.name}))));
  await tx.query('SET CONSTRAINTS ALL IMMEDIATE');await tx.query('SET CONSTRAINTS ALL DEFERRED');return {kind:'system.merge',uid:input.mergeUid};
