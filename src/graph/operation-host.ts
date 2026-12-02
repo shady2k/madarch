@@ -238,7 +238,7 @@ function receiptFacts(request:string,result:string):number{
  * count is the one the turn itself keeps, asserted vertices and edges, never the writer's `written` (which counts
  * retirements as well) and never the number of operations; every receipt is counted once, whichever attempt of the
  * generation admitted it, and a final batch counts only the groups its answer marked `applied`. The read is one
- * statement for the whole generation, never a query per fact.
+ * snapshot for the whole generation, with batched reads for its receipt links and records.
  */
 export async function readUnitOperationFacts(owner:DatabaseOwner,unitUid:string):Promise<number>{
  return await owner.transaction(SQL_TRANSACTION_KINDS.snapshot,async tx=>await countUnitOperationFacts(tx,unitUid));

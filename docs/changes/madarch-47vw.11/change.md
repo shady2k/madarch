@@ -25,13 +25,15 @@ attempt's own count. A retry that reaches the token cap publishes the facts its 
 that count in its progress. The same generation cannot claim inapplicability after admitting facts. A new generation
 that reads the prior facts and makes no changes reports `unchanged / produced: 0`.
 
+The applicability scenario added in `53b25f69b` presses four fills. It now has its own test file,
+`test/plugin-fill-applicability.test.ts`, so CI runs it and the five remaining plugin scenarios in smaller files.
+
 ## Rationale
 
 Kind `no-behavior`: the producer outcome is the count the turn already keeps — asserted vertices and edges — and the
 fill already leaves an earlier attempt's facts visible. What changes is that a retry now states the work the graph
-holds under its generation instead of only what its own attempt sent. One statement reads the generation's receipts;
-there is no table, no migration, no query per file, the fence is not weakened and the lease is not extended, so a plain
-revert of the change restores the previous reading.
+holds under its generation instead of only what its own attempt sent. One snapshot reads the generation's receipt
+links and records in batches. The change uses the existing tables, lease and fence.
 
 ## Out of scope
 

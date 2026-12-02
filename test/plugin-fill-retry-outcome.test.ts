@@ -55,22 +55,39 @@ function fixture(mode: Mode) {
   const home = join(root, 'home'); mkdirSync(home);
   const product = makeProduct(home, 'retry', repo, 'repo');
   const plugin = join(product, 'plugins/retry-outcome'); mkdirSync(plugin, { recursive: true });
-  const entries = [['Retried', ['id', 'text']], ['Quiet', ['id']]] as const;
+  const baseEntries = [['Retried', ['id', 'text']], ['Quiet', ['id']]] as const;
+  const entries = mode === 'budget' ? [...baseEntries, ['code.file', ['path']]] as const : baseEntries;
   const contract = { vertices: entries.map(([kind, fields]) => ({ kind, key: [fields[0]], fields: fields.map(field) })), edges: [] };
   const agent = mode === 'budget' ? { capabilities: ['agents'], agent: { prompt: 'prompt.md', roots: ['repo'] } } : {};
+  const agentInputs = mode === 'budget' ? ['code.file'] : [];
   writeFileSync(join(plugin, 'plugin.json'), JSON.stringify({ name: 'retry-outcome', version: '1.0.0', entry: 'main.js', runtime: { name: 'bun', version: Bun.version },
-    ...agent, produces: entries.map(([kind]) => ({ kind, fields: '*', reads: [] })) }));
+    ...agent, produces: entries.map(([kind]) => ({ kind, fields: '*', reads: kind === 'Retried' ? agentInputs : [] })) }));
   writeFileSync(join(plugin, 'contract.json'), JSON.stringify({ id: 'retry-outcome', version: '1.0.0', outputs: contract, rights: { network: 'none', graph: true, graphReads: ['ownFacts'] } }));
   writeFileSync(join(plugin, 'main.js'), readFileSync(new URL('./fixtures/plugin-retry-outcome/main.js', import.meta.url), 'utf8'));
   writeFileSync(join(plugin, 'scenario.js'), `export const contract=${JSON.stringify(contract)}; export const mode=${JSON.stringify(mode)}; export const sourceDigest=${JSON.stringify(digestOf(source))};\n`);
-  const kinds = Object.fromEntries(entries.map(([kind, fields]) => [kind, { source: 'graph', key: [fields[0]], fields: fields.map(name => ({ name, type: 'text' })) }]));
-  const plugins = [{ id: 'retry-outcome', version: 1, path: 'plugins/retry-outcome', inputs: [], outputs: entries.map(([kind]) => kind),
+  const kinds = Object.fromEntries(entries.map(([kind, fields]) => [kind, {
+    source: 'graph', key: [fields[0]], fields: fields.map(name => ({ name, type: 'text' })),
+    'derives-from': kind === 'Retried' ? agentInputs : [],
+  }]));
+  const plugins = [{ id: 'retry-outcome', version: 1, path: 'plugins/retry-outcome', inputs: agentInputs, outputs: entries.map(([kind]) => kind),
     closure: ['plugins/retry-outcome/plugin.json', 'plugins/retry-outcome/contract.json', 'plugins/retry-outcome/main.js', 'plugins/retry-outcome/scenario.js'] }];
   if (mode === 'budget') {
     writeFileSync(join(plugin, 'prompt.md'), 'Confirm the unit is complete.');
     plugins[0]!.closure.push('plugins/retry-outcome/prompt.md');
   }
-  writeFolderManifest(product, stringify({ language: 'en', kinds, plugins }));
+  const fileCatalogue = mode === 'budget' ? {
+    'semantic-bindings': {
+      file: { kind: 'code.file', fields: { path: 'path' }, edges: { repository: { kind: 'code.file-repository', direction: 'from' } } },
+      repository: { kind: 'code.repository', fields: { name: 'name' } },
+    },
+    edges: [{ name: 'code.file-repository', from: ['code.file'], to: ['code.repository'], 'on-parent-delete': 'restrict',
+      cardinality: { from: { min: 0, max: 1 }, to: { min: 0, max: null } },
+      labels: { en: { out: 'belongs to', in: 'contains' }, ru: { out: 'принадлежит', in: 'содержит' } } }],
+  } : {};
+  if (mode === 'budget') kinds['code.repository'] = {
+    source: 'graph', key: ['name'], fields: [{ name: 'name', type: 'text', producers: ['person'] }], 'derives-from': [],
+  };
+  writeFolderManifest(product, stringify({ language: 'en', kinds, plugins, ...fileCatalogue }));
   const releases = plugins.map(({ id, path }) => ({ id, path, version: '1.0.0', closure: closureOf(join(product, path)).hash }));
   writeFileSync(join(product, 'madarch/plugins.lock'), stringify({ plugins: releases }));
   commit(product, mode);
@@ -215,7 +232,8 @@ test('a retry that crosses the token cap publishes the facts its generation alre
   ] }));
   const { owner, run } = await open(f);
   const runId = 'retry-outcome-budget';
-  const unitId = 'plugin-turns/retry-outcome:Retried';
+  const pluginUnitId = 'retry-outcome:Retried';
+  const unitId = `plugin-turns/${pluginUnitId}`;
   try {
     const result = await run('Retried', runId, {
       limits: { retryDelayMs: 0 }, tokenCap: 40,
@@ -234,7 +252,7 @@ test('a retry that crosses the token cap publishes the facts its generation alre
       expect.objectContaining({ outcome: 'completed', produced: 3, end: 'complete' }),
     ]);
     expect(await admittedBodies(owner, unitId, 1)).toEqual([['alpha', 'beta', 'gamma']]);
-    expect(await readAgentUsageRows(owner, runId, unitId)).toEqual([
+    expect(await readAgentUsageRows(owner, runId, pluginUnitId)).toEqual([
       expect.objectContaining({ attempt: 2, stopped: 'tokens', totalTokens: 42 }),
     ]);
     expect((await readProgress(owner, runId)).some(event =>
