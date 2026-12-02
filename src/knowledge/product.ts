@@ -53,7 +53,7 @@ import type { KnowledgeFillResult, KnowledgeFillRun } from './fill-run.js';
 import { enqueueFillRun, FILL_RUN_QUEUE, openFillRunQueue, openRunOwnership } from '../fill/run-jobs.js';
 import { declareFileTextQueue, readFileTextByBlob } from './file-texts.js';
 import { startKnowledgeFill } from './fill-run.js';
-import { readFillRunDetail, usageReportOf } from './fill-runs.js';
+import { prepareFillRunListEntry, readFillRunDetail, usageReportOf } from './fill-runs.js';
 import { cappedTokensOf } from '../fill/agent-meter.js';
 import { FINAL_RUN_STATES, runPhaseOf, type RunState } from '../fill/fsm.js';
 import { askRunControl, askRunStop, readFillEnd, readProgress, readRunConfiguration, readRunPauseSetting, readRunPublicationCount, recordRunPauseSetting, writeCancelledEndIfUnfinished, writeFillEndIfAbsent, writeFillEndIfPausedOrAbsent } from '../graph/fill-orchestration.js';
@@ -323,6 +323,12 @@ export class KnowledgeProduct {
   private generation = 0;
   /** The store's own stamp when this process last read it: a publication moves it, whoever ran the fill. */
   private storeStamp: string | undefined;
+  private fillRunListMemo: {
+    owner: DatabaseOwner;
+    product: string;
+    stamp: string;
+    pending: Promise<{ stamp: string; entries: Awaited<ReturnType<typeof prepareFillRunListEntry>>[] }>;
+  } | undefined;
   private fillStateMemo: {
     owner: DatabaseOwner;
     snapshot: Awaited<ReturnType<typeof readProductFillState>>;
@@ -994,6 +1000,7 @@ export class KnowledgeProduct {
     if (this.storeOpening !== held) return;
     this.reader = undefined;
     this.fillStateMemo = undefined;
+    this.fillRunListMemo = undefined;
     this.opening = undefined;
     // The observation and the reader it reads through are one lifetime: a listener left behind a closed reader would
     // wake nobody and hand its pages the revision of a store this process no longer reads.
@@ -2376,6 +2383,7 @@ export class KnowledgeProduct {
         this.storeOpening = undefined;
         this.reader = undefined;
         this.fillStateMemo = undefined;
+        this.fillRunListMemo = undefined;
         this.opening = undefined;
         await requestStoreReset(storeDatabasePath(this.storeFolder()), contract);
         const fresh = await createDatabaseOwner({ store: storeDatabasePath(this.storeFolder()), connectOnly: true });
@@ -2925,6 +2933,10 @@ export class KnowledgeProduct {
         if (!(error instanceof TraceChangedError) && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
     }
+    return this.runSummaryOf(record, configuration, usage, run);
+  }
+
+  private runSummaryOf(record: RunRecord, configuration: Awaited<ReturnType<typeof readRunConfiguration>>, usage?: AgentUsageReport | null, run?: TraceRunSummaryValue): FillRunView {
     return {
       runId: record.runId,
       state: record.state,
@@ -2950,24 +2962,52 @@ export class KnowledgeProduct {
     const owner: DatabaseOwner = await this.open(true);
     const product = this.product();
     if ('message' in product) throw new WikiReadError(product.message);
-    const named = runId !== undefined;
-    const records = named ? [await readRun(owner, runId)] : await readRuns(owner, product.name);
-    // The one run the store names as its fill decides which trace is live: the run page asks it, so the answer it builds is
-    // the index `/api/status` beside it reads, never a second full one (ALX-2160).
-    const storeRun = named ? await this.storeRunOf(owner, product.name) : null;
-    const runs = [];
-    const listed = records.filter((record) => record !== null && record.product === product.name);
-    // The page's spend is one statement for every run it lists (madarch-stm0.15): a statement per run would be one round
-    // trip for each row of the history, and the trace answers no spend at all any more.
-    const usages = await readRunObservedUsages(owner, listed.map((record) => record!.runId));
-    // One run after another: a listing fires no burst of projections over a whole history at once, and each run's own
-    // record — read once here — answers both projections.
-    for (const run of listed) {
-      const summary = (await this.runViewOf(run!.runId, undefined, { traces: named, record: run, storeRun, usage: usageReportOf(usages.get(run!.runId) ?? noRunUsage(run!.runId)) }))!;
-      const detail = (await readFillRunDetail(owner, run!.runId, { now: (this.options.now?.() ?? new Date()).getTime(), summary, detail: named, record: run, product: this.options.productFolder }))!;
-      runs.push(named ? { ...detail, agentExchanges: readRunAgentExchanges(join(this.storeFolder(), 'traces'), run!.runId).units } : detail);
+    if (runId === undefined) {
+      const entries = await this.fillRunList(owner, product.name);
+      const now = (this.options.now?.() ?? new Date()).getTime();
+      return entries.map(project => project(now));
     }
-    return runs;
+    const run = await readRun(owner, runId);
+    if (run === null || run.product !== product.name) return [];
+    // The run page and status agree which trace is live.
+    const storeRun = await this.storeRunOf(owner, product.name);
+    const usage = usageReportOf(await readRunObservedUsage(owner, runId));
+    const summary = (await this.runViewOf(runId, undefined, { record: run, storeRun, usage }))!;
+    const detail = (await readFillRunDetail(owner, runId, {
+      now: (this.options.now?.() ?? new Date()).getTime(), summary, detail: true, record: run, product: this.options.productFolder,
+    }))!;
+    return [{ ...detail, agentExchanges: readRunAgentExchanges(join(this.storeFolder(), 'traces'), runId).units }];
+  }
+
+  private async fillRunList(owner: DatabaseOwner, product: string) {
+    const stamp = await readStoreStamp(owner);
+    const cached = this.fillRunListMemo;
+    if (cached?.owner === owner && cached.product === product && cached.stamp === stamp) return (await cached.pending).entries;
+    const pending = owner.transaction('snapshot', async tx => {
+      const database: Pick<DatabaseOwner, 'location' | 'transaction'> = {
+        location: owner.location, transaction: async (_kind, work) => await work(tx),
+      };
+      const readStamp = await readStoreStamp(database);
+      const records = (await readRuns(database, product)).filter(run => run.product === product);
+      const usages = await readRunObservedUsages(database, records.map(run => run.runId));
+      const entries: Awaited<ReturnType<typeof prepareFillRunListEntry>>[] = [];
+      for (const run of records) {
+        const configuration = await readRunConfiguration(database, run.runId);
+        const usage = usageReportOf(usages.get(run.runId) ?? noRunUsage(run.runId));
+        entries.push(await prepareFillRunListEntry(database, run, this.runSummaryOf(run, configuration, usage)));
+      }
+      return { stamp: readStamp, entries };
+    });
+    const memo = { owner, product, stamp, pending };
+    this.fillRunListMemo = memo;
+    try {
+      const result = await pending;
+      memo.stamp = result.stamp;
+      return result.entries;
+    } catch (error) {
+      if (this.fillRunListMemo === memo) this.fillRunListMemo = undefined;
+      throw error;
+    }
   }
 
   /**
@@ -3534,6 +3574,7 @@ export class KnowledgeProduct {
     this.storeOpening = undefined;
     this.reader = undefined;
     this.fillStateMemo = undefined;
+    this.fillRunListMemo = undefined;
     this.opening = undefined;
   }
 }
