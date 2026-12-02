@@ -1,5 +1,4 @@
 import { withAssertionContract } from '../src/graph/system-contract.js';
-import { createHistoryStore } from '../src/adapters/sql-history.js';
 import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
 import { readChain } from '../src/graph/fill-state.js';
 import { createOrchestratorSchema, readProgress } from '../src/graph/fill-orchestration.js';
@@ -53,6 +52,20 @@ async function fresh() {
 }
 
 describe('explicit store preparation and connect-only clients', () => {
+  test('a new graph store contains none of the retired source history tables', async () => {
+    const { owner, cluster, database } = await fresh();
+    try {
+      await prepareStore(owner, { contract: withManifestContract(repositoryContract) });
+      const tables = await owner.run(async (tx) => await tx.query<{ table_name: string }>(
+        "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('assertions', 'source_commits', 'source_registry') ORDER BY table_name",
+      ));
+      expect(tables.rows).toEqual([]);
+    } finally {
+      await owner.close();
+      await dropDatabase(cluster.socketDir, database);
+    }
+  });
+
   test('an unprepared graph client refuses with a preparation instruction and attempts no DDL', async () => {
     const { owner, cluster, database } = await fresh();
     try {
@@ -95,9 +108,8 @@ describe('explicit store preparation and connect-only clients', () => {
             case 0: await createOneGraphSchema(client, withManifestContract(repositoryContract)); break;
             case 1: await createOneGraphSchema(client, withManifestContract(repositoryContract)); break;
             case 2: {
-              const history = createHistoryStore({ owner: client, clock: { now: () => 1 } });
-              try { expect(await history.registry('fixture')).toBeUndefined(); }
-              finally { await history.close(); }
+              const history = await client.run(tx => tx.query<{ name: string | null }>("SELECT to_regclass('public.source_registry')::text AS name"));
+              expect(history.rows).toEqual([{ name: null }]);
               break;
             }
             case 3:

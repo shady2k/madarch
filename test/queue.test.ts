@@ -135,6 +135,7 @@ test('a declaration is judged by its own fields, and a queue declared again runs
 test('an enqueue inside the caller’s transaction commits with the fact log, and a rollback leaves neither', async () => {
   const clock = fakeClock(DAY(1));
   const sharedOwner = await createTestDatabaseOwner();
+  await prepareStore(sharedOwner, { historyOnly: true });
   const history = createHistoryStore({ clock, owner: sharedOwner });
   await prepareStore(sharedOwner, { queue: { schema: 'shared_tx', declarations: [{ name: 'publication', leaseSeconds: 60, retries: 0, retryDelaySeconds: 0, retryBackoff: false }] } });
   const queue = await createPgBossQueue({ owner: sharedOwner, schema: 'shared_tx', supervise: false });
