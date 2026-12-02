@@ -283,7 +283,7 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
                   <Badge variant="outline" data-testid="catalogue-applicability-state">{t(`applicability.state.${applicability.state}`)}</Badge>
                   {applicability.contested ? <Badge variant="outline">{t('applicability.contested')}</Badge> : null}
                 </InlineGroup>
-                {applicability.state === 'not-searched' ? null : <Paragraph className="m-0 text-small text-muted" data-testid="catalogue-applicability-reason">{t('applicability.reason', { reason: applicability.reason })}</Paragraph>}
+                {applicability.state === 'not-searched' ? null : <Paragraph className="m-0 text-small text-muted wrap-anywhere" data-testid="catalogue-applicability-reason">{t('applicability.reason', { reason: applicability.reason })}</Paragraph>}
                 {applicability.ancestor === undefined ? null : <Paragraph className="m-0 text-small text-muted" data-testid="catalogue-applicability-ancestor">{t('applicability.ancestor', { kind: kindLabel(navigation, applicability.ancestor) ?? applicability.ancestor })}</Paragraph>}
               </Stack>
             )}

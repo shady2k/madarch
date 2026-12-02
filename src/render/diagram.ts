@@ -381,8 +381,7 @@ export async function archifyDocument(graph: DiagramGraph): Promise<Record<strin
 
 /**
  * Runs the vendored archify renderer (vendor/archify, unmodified) on one document and answers its self-contained page with
- * a forwarder appended: a press on a node posts its page to the frame's parent, so the wiki opens the entity the node
- * stands for. The renderer runs as its own process, and the whole call is bounded.
+ * wiki frame sizing and a node-click forwarder appended. The renderer runs as its own process, and the whole call is bounded.
  */
 export async function renderArchify(document: Record<string, unknown>, graph: DiagramGraph, options: { timeoutMs?: number; started?: (pid: number, folder: string) => void; stopped?: () => void } = {}): Promise<string> {
   const { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } = await import('node:fs');
@@ -422,9 +421,47 @@ export async function renderArchify(document: Record<string, unknown>, graph: Di
   }
 }
 
-/** The rendered page with the press forwarded: a click on a node's box opens the entity's page in the wiki. */
+// Keep the vendor page unchanged when opened on its own. The wiki frame keeps the controls and clips the existing
+// camera, but fits the SVG into the space left by Archify's own chrome.
+const archifyFrameFit = `<script>(function () {
+  if (!window.frameElement?.classList.contains('dg-iframe')) return;
+  const root = document.documentElement;
+  const surface = document.querySelector('.diagram-container');
+  const header = document.querySelector('.header');
+  const style = document.createElement('style');
+  style.textContent = \`
+    html[data-madarch-frame]:not([data-embed="true"]) .container .diagram-container {
+      overflow-x: hidden;
+    }
+    html[data-madarch-frame]:not([data-embed="true"]) .container .diagram-container > svg {
+      width: 100%;
+      min-width: 0;
+      height: auto;
+      max-height: var(--madarch-frame-svg-height);
+    }
+    html[data-madarch-frame][data-present="true"]:not([data-embed="true"]) .container .diagram-container > svg {
+      height: 100%;
+      min-height: 0;
+      max-height: none;
+    }
+  \`;
+  document.head.append(style);
+  root.setAttribute('data-madarch-frame', '');
+  function fit() {
+    const css = getComputedStyle(surface);
+    const chrome = surface.getBoundingClientRect().top + window.scrollY
+      + parseFloat(css.paddingTop) + parseFloat(css.paddingBottom)
+      + parseFloat(css.borderTopWidth) + parseFloat(css.borderBottomWidth);
+    surface.style.setProperty('--madarch-frame-svg-height', Math.max(0, innerHeight - chrome) + 'px');
+  }
+  fit();
+  const observer = new ResizeObserver(() => requestAnimationFrame(fit));
+  observer.observe(header);
+  observer.observe(surface);
+  window.addEventListener('resize', fit);
+})();</script>`;
 
-/** The rendered page with the press forwarded: a click on a node's box opens the entity's page in the wiki. */
+/** The rendered page with frame sizing and the press forwarded to the wiki. */
 export function forwarder(html: string, graph: DiagramGraph): string {
   const links: Record<string, string> = {};
   const titles: Record<string, string> = {};
@@ -438,5 +475,5 @@ export function forwarder(html: string, graph: DiagramGraph): string {
   const focus = `node_${likec4Name(graph.entity.id)}`;
   const script = `<script>(function(){var focusId=${JSON.stringify(focus)};var links=${JSON.stringify(links).replaceAll('<', '\\u003c')};var titles=${JSON.stringify(titles).replaceAll('<', '\\u003c')};for(var tid in titles){var detailNode=document.querySelector('[data-node-id="'+tid+'"]');if(detailNode){detailNode.setAttribute('data-node-sublabel',titles[tid]);var titleNode=detailNode.querySelector('title');if(titleNode)titleNode.textContent=titles[tid];}}document.addEventListener('click',function(event){var target=event.target;while(target&&target.getAttribute){var id=target.getAttribute('data-node-id');if(id&&links[id]){parent.postMessage({madarch:'open',href:links[id]},'*');return;}target=target.parentNode;}},true);window.addEventListener('message',function(event){var data=event.data||{};if(data.madarch!=='theme'||!data.theme)return;var theme=data.theme;var paints={'--bg':theme.canvas,'--grid':theme.nodeBorder,'--canvas-dot':theme.nodeBorder,'--text':theme.nodeText,'--text-muted':theme.nodeMuted??theme.nodeText,'--text-dim':theme.edge,'--text-faint':theme.edge,'--panel':theme.canvas,'--panel-border':theme.nodeBorder,'--lane-fill':theme.canvas,'--lane-stroke':theme.nodeBorder,'--arrow':theme.edge,'--arrow-emphasis':theme.nodeText,'--mask':theme.canvas,'--accept-fill':theme.nodeFill,'--accept-stroke':theme.nodeBorder,'--frontend-fill':theme.nodeFill,'--frontend-stroke':theme.nodeBorder,'--backend-fill':theme.nodeFill,'--backend-stroke':theme.nodeBorder,'--database-fill':theme.nodeFill,'--database-stroke':theme.nodeBorder,'--cloud-fill':theme.nodeFill,'--cloud-stroke':theme.nodeBorder,'--security-fill':theme.nodeFill,'--security-stroke':theme.nodeBorder,'--messagebus-fill':theme.nodeFill,'--messagebus-stroke':theme.nodeBorder,'--external-fill':theme.nodeFill,'--external-stroke':theme.nodeBorder,'--toolbar-bg':theme.canvas,'--toolbar-border':theme.nodeBorder,'--toolbar-text':theme.nodeText,'--toolbar-menu-bg':theme.canvas};var root=document.documentElement;for(var name in paints){root.style.setProperty(name,paints[name]);}root.setAttribute('data-theme',theme.scheme==='dark'?'dark':'light');var focus=document.querySelector('[data-node-id="'+focusId+'"]');if(focus){focus.querySelectorAll('rect,path,polygon').forEach(function(shape){shape.style.fill=theme.focusFill;shape.style.stroke=theme.focusBorder;shape.style.strokeWidth='2';});}parent.postMessage({madarch:'themed'},'*');});})();</script>`;
   const at = html.toLowerCase().lastIndexOf('</body>');
-  return at < 0 ? `${html}${script}` : `${html.slice(0, at)}${script}${html.slice(at)}`;
+  return at < 0 ? `${html}${script}${archifyFrameFit}` : `${html.slice(0, at)}${script}${archifyFrameFit}${html.slice(at)}`;
 }
