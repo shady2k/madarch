@@ -1,6 +1,6 @@
 /** Meters ACP reports and publishes coalesced, replaceable snapshots of each prompt turn. */
 import type { AcpModelState, AcpPromptResult, AcpUpdate, AcpUsageAccounting, AcpUsageReport } from './acp.js';
-import type { AgentUsageAmount, AgentUsageRecord } from '../graph/agent-usage.js';
+import type { AgentUsageAmount, AgentUsageRecord, AgentUsageSession } from '../graph/agent-usage.js';
 import type { PluginBounds } from '../product/manifest/kinds.js';
 import { byCodePoint } from '../model/order.js';
 import { withSpanSync } from '../obs/trace.js';
@@ -163,8 +163,19 @@ interface SessionBaseline {
   readonly cost: Map<string, number>;
 }
 
-function newBaseline(): SessionBaseline {
-  return { tokens: {}, cost: new Map() };
+function newBaseline(saved?: AgentUsageSession): SessionBaseline {
+  return { tokens: { ...saved?.tokens }, cost: new Map(saved?.costs.map(({ currency, amount }) => [currency, amount])) };
+}
+
+function priorSession(rows: readonly AgentUsageRecord[], sessionId: string): AgentUsageSession | undefined {
+  const newer = (left: AgentUsageRecord, right: AgentUsageRecord): number =>
+    (left.generation ?? 0) - (right.generation ?? 0) || (left.attempt ?? 0) - (right.attempt ?? 0) ||
+    (left.turn ?? 0) - (right.turn ?? 0);
+  let latest: AgentUsageRecord | undefined;
+  for (const row of rows) {
+    if (row.acpSession?.id === sessionId && (latest === undefined || newer(row, latest) > 0)) latest = row;
+  }
+  return latest?.acpSession;
 }
 
 interface Turn {
@@ -173,6 +184,7 @@ interface Turn {
   readonly field: string;
   readonly model: AcpModelState;
   readonly baseline: SessionBaseline;
+  readonly sessionId: string | undefined;
   readonly spend: TokenCounts;
   readonly cost: Map<string, number>;
   context?: { readonly used: number; readonly size: number };
@@ -222,6 +234,9 @@ export interface MeterTurnOptions {
   readonly accounting?: AcpUsageAccounting;
   /** Retains the cumulative baseline when a replacement connection loads the same session. */
   readonly sessionIdentity?: object;
+  readonly sessionId?: string;
+  /** Seed the raw counters from durable rows when ACP loaded that session. */
+  readonly resumedSession?: boolean;
 }
 
 /**
@@ -269,7 +284,7 @@ export class AgentMeter {
       : { effective: options.model ?? null, confirmed: null, requested: null, reported: null };
     return {
       id: ++this.#turns, kind: options.kind ?? this.#options.kind, field: options.field ?? '',
-      model, baseline, spend: emptyCounts(), cost: new Map(), streamed: 0, estimated: 0, reported: false, final: false,
+      model, baseline, sessionId: options.sessionId, spend: emptyCounts(), cost: new Map(), streamed: 0, estimated: 0, reported: false, final: false,
     };
   }
 
@@ -358,6 +373,9 @@ export class AgentMeter {
       turns: turn.final ? 1 : 0, reported: turn.reported,
       stopped: turn.stop?.bound ?? null, stoppedScope: turn.stop?.scope ?? null,
       estimate: turn.estimated > 0, final: turn.final, updatedAt: new Date().toISOString(),
+      ...(turn.sessionId === undefined ? {} : { acpSession: {
+        id: turn.sessionId, tokens: { ...turn.baseline.tokens }, costs: sortedAmounts(turn.baseline.cost),
+      } }),
     };
   }
 
@@ -408,7 +426,9 @@ export class AgentMeter {
     const identity = options.sessionIdentity ?? session;
     let baseline = this.#sessions.get(identity);
     if (baseline === undefined) {
-      baseline = newBaseline();
+      const saved = options.resumedSession === true && options.sessionId !== undefined
+        ? priorSession(this.#prior, options.sessionId) : undefined;
+      baseline = newBaseline(saved);
       this.#sessions.set(identity, baseline);
     }
     const turn = this.#begin(options, baseline);

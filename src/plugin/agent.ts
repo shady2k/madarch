@@ -9,7 +9,7 @@ import { englishOnly } from './english-task.js';
 import { byCodePoint } from '../model/order.js';
 import { choicesOf, type AgentPreferences } from '../fill/acp-choices.js';
 import { AcpConnectionLost, AcpRateLimit, type AcpAgentSpec, type AcpConnection, type AcpMcpServer, type ConnectAcpOptions } from '../fill/acp.js';
-import { AcpRecovery } from './agent-recovery.js';
+import { AcpRecovery, type AcpRecoveryClock } from './agent-recovery.js';
 import { log } from '../obs/log.js';
 import type { AgentMeter } from '../fill/agent-meter.js';
 import type { AgentSubmissionView } from '../fill/agent-submit.js';
@@ -71,7 +71,7 @@ export interface PluginAgentOptions {
   /** Product-owned agent folder. Callers that omit it use ephemeral sessions. */
   readonly cwd?: string;
   /** The plugin, run and inputs owning a recoverable session in the host store. */
-  readonly recovery?: { readonly folder: string; readonly plugin: string; readonly run: string; readonly inputs: string };
+  readonly recovery?: { readonly folder: string; readonly plugin: string; readonly run: string; readonly inputs: string; readonly clock?: AcpRecoveryClock };
   /** The queue worker keeps the current claim after an API restart once an ACP turn has started. */
   readonly onTurnStarted?: () => void;
   /**
@@ -201,7 +201,7 @@ export class PluginAgentBridge {
         // The agent runs in an empty scratch folder. File reads use MCP unless the plugin explicitly requests graph file
         // reads through ACP, in which case only blobs under its virtual roots are available.
         if (scope !== undefined) {
-          recovery = new AcpRecovery(scope.folder, scope.plugin, this.options.adapter.id, scope.run, unitId, prompt, undefined, scope.inputs);
+          recovery = new AcpRecovery(scope.folder, scope.plugin, this.options.adapter.id, scope.run, unitId, prompt, scope.clock, scope.inputs);
           workspace = recovery.workspace;
           const folder = workspace;
           withSpanSync('fs.mkdir', { 'file.path': folder }, () => mkdirSync(folder, { recursive: true, mode: 0o700 }));
@@ -319,13 +319,13 @@ export class PluginAgentBridge {
           if (cut !== undefined) throw new UnitBoundStop(cut.bound === 'budget-pause' ? 'pause' : 'loop', cut.message);
         };
         const runPrompt = async () => {
-          let waitedForRateLimit = false;
           for (;;) {
             checkBounds();
             this.options.onTurnStarted?.();
             await recovery?.ready(controller.signal);
             checkBounds();
             try {
+              const resumedSession = recovery?.sessionId !== undefined;
               const session = await open();
               checkBounds();
               const model = session.modelState();
@@ -336,7 +336,10 @@ export class PluginAgentBridge {
               const notice = [meter?.wrapNotice(), this.options.notice?.()].filter((one): one is string => one !== undefined).join('\n\n');
               const asked = notice === '' ? text : `${text}\n\n${notice}`;
               recovery?.startingPrompt();
-              const pending = meter?.runTurn(session, asked, { model, sessionIdentity: meterIdentity, signal: controller.signal, ...(this.options.adapter.usageAccounting === undefined ? {} : { accounting: this.options.adapter.usageAccounting }) });
+              const pending = meter?.runTurn(session, asked, {
+                model, sessionIdentity: meterIdentity, sessionId: session.sessionId, resumedSession, signal: controller.signal,
+                ...(this.options.adapter.usageAccounting === undefined ? {} : { accounting: this.options.adapter.usageAccounting }),
+              });
               if (pending !== undefined) this.metering.add(pending);
               const turn = pending === undefined ? undefined : await pending.finally(() => this.metering.delete(pending));
               const answer = turn?.result ?? await session.prompt(asked, { signal: controller.signal });
@@ -347,8 +350,6 @@ export class PluginAgentBridge {
               await disconnect();
               if (error instanceof AcpRateLimit) {
                 recovery.rateLimited(error.retryAfterMs);
-                if (waitedForRateLimit) throw new UnitBoundStop('answer', error.message);
-                waitedForRateLimit = true;
               } else {
                 recovery.restarting();
               }

@@ -1368,6 +1368,18 @@ function waitGoneSync(pid: number, timeoutMs: number): boolean {
   return !alive(pid);
 }
 
+/** A Windows process-tree shutdown may sweep a store only with no live database owners. */
+export function withUnusedPostgresStore(dataDir: string, stop: () => boolean): boolean {
+  const key = resolve(dataDir);
+  // A vanished preparation can leave a folder in the process tree's earlier snapshot.
+  if (!existsSync(dirname(key))) return true;
+  const users = openLock(usersLockPath(key));
+  try {
+    if (tryClusterLock(users, key, 'users') !== 0) return true;
+    return stop();
+  } finally { releaseLock(users); }
+}
+
 /**
  * Stops every recorded server of a knowledge root without awaiting: `madarch stop`, whose call is a command's answer.
  * A server another live process of the binary holds (a standalone serve, an independent fill) is left alone by the same

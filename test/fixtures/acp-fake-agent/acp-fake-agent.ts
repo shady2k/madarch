@@ -449,15 +449,18 @@ async function runPrompt(id: number | string, sessionId: string, text: string): 
     respond(id, { stopReason: 'end_turn' });
     return;
   }
-  if (recoveryScenario && (!loaded || scenario === 'recovery-crash-loop')) {
-    chunk(sessionId, 'Work before the interruption.');
-    if (scenario === 'recovery-rate-limit') {
+  if (scenario === 'recovery-rate-limit' && record !== undefined) {
+    const prompts = readFileSync(record, 'utf8').trim().split('\n')
+      .filter(line => JSON.parse(line).method === 'session/prompt').length;
+    if (prompts <= 2) {
       // OpenCode ACP publishes these fields in the JSON-RPC error data.
       send({ jsonrpc: '2.0', id, error: { code: -32603, message: 'Rate limit reached', data: {
         service: 'session', errorName: 'provider.rate-limit', status: 429, retryAfterMs: 250,
       } } });
       return;
     }
+  } else if (recoveryScenario && (!loaded || scenario === 'recovery-crash-loop')) {
+    chunk(sessionId, 'Work before the interruption.');
     process.stdout.write('', () => process.exit(1));
     return;
   }

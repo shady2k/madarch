@@ -44,6 +44,7 @@ import { createHash } from 'node:crypto';
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
 let sequence = 0;
 let servers = [];
+let cancelled = false;
 const tool = async (name, args) => {
   const server = servers.find((one) => typeof one.url === 'string');
   if (server === undefined) throw new Error('the session was given no MCP server: ' + JSON.stringify(servers));
@@ -61,11 +62,19 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     servers = m.params.mcpServers ?? [];
     send({ id: m.id, result: { sessionId: 'decision-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
   }
+  if (m.method === 'session/cancel' && gate !== undefined) {
+    appendFileSync(gate + '.cancelled', JSON.stringify({ pid: process.pid, sessionId: m.params.sessionId }) + '\\n');
+    cancelled = true;
+  }
   if (m.method === 'session/prompt') {
     const sessionId = m.params.sessionId;
     if (gate !== undefined) {
       appendFileSync(gate + '.started', JSON.stringify({ pid: process.pid, sessionId }) + '\\n');
-      while (!existsSync(gate)) await Bun.sleep(25);
+      while (!cancelled && !existsSync(gate)) await Bun.sleep(25);
+      if (cancelled) {
+        send({ id: m.id, result: { stopReason: 'cancelled' } });
+        return;
+      }
     }
     const read = [];
     for (const file of files) read.push(await tool('graph_query', { query: '{ source(repository: "app", path: ' + JSON.stringify(file.path) + ') { text } }' }));
@@ -311,7 +320,7 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
   }, 300_000);
 });
 
-test.skipIf(sandboxProblem !== undefined || process.platform === 'win32')('the replacement API follows a queued agent turn and reads the facts it completes', async () => {
+async function replaceApiDuringAgentTurn(action: 'complete' | 'stop'): Promise<void> {
   const f = fixture();
   const gate = join(f.root, 'finish-prompt');
   const binary = join(f.root, 'opencode');
@@ -379,6 +388,21 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
     expect(await run()).toMatchObject({ runId: body.runId, state: 'running' });
     expect(started()).toEqual(first);
     expect(() => process.kill(agentPid, 0)).not.toThrow();
+    if (action === 'stop') {
+      const stop = await fetch(`${replacement.url}/api/stop?run=${encodeURIComponent(body.runId)}`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: true }),
+      });
+      expect(stop.status).toBe(200);
+      expect(await stop.json()).toMatchObject({ ok: true, runId: body.runId });
+      await waitFor('the original worker to cancel the reattached run', async () => (await run()).state === 'cancelled' ? true : undefined);
+      const notice = await waitFor('session/cancel from the original worker', () => {
+        const file = gate + '.cancelled';
+        return existsSync(file) ? readFileSync(file, 'utf8').trim() || undefined : undefined;
+      });
+      expect(JSON.parse(notice)).toEqual(first[0]);
+      expect(started()).toEqual(first);
+      return;
+    }
     writeFileSync(gate, '');
     const finished = await waitFor('run settlement', async () => {
       const status = await run();
@@ -407,4 +431,9 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
     if (previousPath === undefined) delete process.env.PATH;
     else process.env.PATH = previousPath;
   }
-}, 60_000);
+}
+
+for (const action of ['complete', 'stop'] as const) {
+  test.skipIf(sandboxProblem !== undefined || process.platform === 'win32')(`the replacement API can ${action} the original worker's queued agent turn`,
+    () => replaceApiDuringAgentTurn(action), 60_000);
+}

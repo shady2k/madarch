@@ -2,8 +2,9 @@ import { startupBegin, type StartupEvidence } from '../obs/log.js';
 /** Windows terminates processes for SIGTERM, so the stopper itself must release their stores. */
 import { withSpanSync } from '../obs/trace.js';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { withUnusedPostgresStore } from '../adapters/postgres-cluster.js';
 import { postgresInstallFolder, postgresProgram } from '../adapters/postgres-builds.js';
 import { commandLineArguments, preparationInProgress, runsOnDataDir } from '../adapters/postgres-preparation-record.js';
 import { endWindowsProcesses, listWindowsProcesses, type WindowsEndResult, type WindowsProcess } from '../adapters/windows-processes.js';
@@ -17,10 +18,12 @@ function processKey(pid: number, created: number): string {
   return `${String(pid)}:${String(created)}`;
 }
 
-function collectProcessTree(
+/** PostgreSQL normally receives pg_ctl stop. Include its processes when they belong to an initdb bootstrap. */
+export function collectProcessTree(
   roots: readonly WindowsProcess[],
   processes: readonly WindowsProcess[],
   initialBootstrap: ReadonlySet<number> = new Set(),
+  keepWorker: (row: WindowsProcess) => boolean = () => false,
 ): { row: WindowsProcess; bootstrap: boolean }[] {
   const treeRows: WindowsProcess[] = [];
   const treePids = new Set<number>();
@@ -43,6 +46,8 @@ function collectProcessTree(
         console.error(`Windows stop ignored pid ${child.pid} (${child.name || 'unknown'}): older than pid ${parent.pid}`);
         continue;
       }
+      // A fill process observes the old API's exit itself. Its ACP adapter and tools stay below it.
+      if (keepWorker(child)) continue;
       const preparing = bootstrap.has(child.parent) || child.name.toLowerCase() === 'initdb.exe';
       if (child.name.toLowerCase() === 'postgres.exe' && !preparing) continue;
       treeRows.push(child);
@@ -53,11 +58,19 @@ function collectProcessTree(
   return treeRows.map((row) => ({ row, bootstrap: bootstrap.has(row.pid) }));
 }
 
-/** Running PostgreSQL receives pg_ctl stop; initdb's bootstrap children are part of preparation, not a store server. */
-export function applicationProcessTree(pid: number, processes: readonly WindowsProcess[]): number[] {
-  const root = processes.find((row) => row.pid === pid);
-  if (root === undefined || root.created === undefined) return [];
-  return collectProcessTree([root], processes).map((entry) => entry.row.pid);
+/** Recognize only the daemon's own fill command for this home in the verified process tree. */
+function daemonFillWorker(row: WindowsProcess, root: WindowsProcess, home: string): boolean {
+  if (row.name.toLowerCase() !== root.name.toLowerCase()) return false;
+  const args = commandLineArguments(row.commandLine, 'win32');
+  const daemon = commandLineArguments(root.commandLine, 'win32');
+  if (args.length < 5 || daemon[0] === undefined) return false;
+  const windowsPath = (path: string) => win32.normalize(path).toLowerCase();
+  const [role, fill, homeFlag, workerHome] = args.slice(-4);
+  const sameExecutable = row.executablePath !== undefined && root.executablePath !== undefined
+    ? windowsPath(row.executablePath) === windowsPath(root.executablePath)
+    : windowsPath(args[0]!) === windowsPath(daemon[0]);
+  return sameExecutable &&
+    role === '--role' && fill === 'fill' && homeFlag === '--home' && windowsPath(workerHome!) === windowsPath(home);
 }
 
 function alive(pid: number): boolean {
@@ -71,7 +84,7 @@ function waitGone(pids: readonly number[], timeoutMs: number, exists = alive): b
   return !pids.some(exists);
 }
 
-/** Do not report success until every captured application process and store server has ended. */
+/** End the old API tree and clean up its unused stores. Live fill workers settle their existing claims. */
 export function stopWindowsDaemon(
   state: { pid: number; home: string },
   ownsRoot: 'stores-only' | ((commandLine: string) => boolean),
@@ -83,6 +96,7 @@ export function stopWindowsDaemon(
     stopStore?: (program: string, folder: string) => boolean;
     /** The store data folders under the home's knowledge root, or the error that stopped the listing. */
     storeFolders?: () => string[] | Error;
+    withUnusedStore?: typeof withUnusedPostgresStore;
   } = {},
 ): boolean {
   const exists = reads.alive ?? alive;
@@ -90,6 +104,7 @@ export function stopWindowsDaemon(
   const endProcesses = reads.end ?? endWindowsProcesses;
 
   let initialEntries: { row: WindowsProcess; bootstrap: boolean }[] = [];
+  let keepWorker = (_row: WindowsProcess): boolean => false;
   if (ownsRoot !== 'stores-only') {
     const snapshot = listProcesses();
     if (snapshot === undefined) {
@@ -114,15 +129,8 @@ export function stopWindowsDaemon(
       console.error(`Windows stop refused pid ${state.pid} (${rootRow.name || 'unknown'}): missing creation time`);
       return false;
     } else {
-      const initialPids = applicationProcessTree(state.pid, snapshot);
-      const snapshotByPid = new Map(snapshot.map((row) => [row.pid, row]));
-      const bootstrapPids = new Set<number>();
-      initialEntries = initialPids.map((pid) => {
-        const row = snapshotByPid.get(pid)!;
-        const isBootstrap = row.name.toLowerCase() === 'initdb.exe' || (pid !== state.pid && bootstrapPids.has(row.parent));
-        if (isBootstrap) bootstrapPids.add(pid);
-        return { row, bootstrap: isBootstrap };
-      });
+      keepWorker = (row) => daemonFillWorker(row, rootRow, state.home);
+      initialEntries = collectProcessTree([rootRow], snapshot, undefined, keepWorker);
       if (!reads.processes) {
         console.error(
           `Windows stop process tree: ${JSON.stringify(
@@ -226,7 +234,7 @@ export function stopWindowsDaemon(
 
     const stragglers = heldRoots.length === 0
       ? []
-      : collectProcessTree(heldRoots, combined, heldBootstrap).filter(
+      : collectProcessTree(heldRoots, combined, heldBootstrap, keepWorker).filter(
           (entry) => entry.row.created !== undefined && !capturedRows.has(processKey(entry.row.pid, entry.row.created)),
         );
     if (stragglers.length === 0) break;
@@ -327,10 +335,18 @@ export function stopWindowsDaemon(
     return true;
     } finally { terminal('unknown', evidence); }
   };
+  const withUnusedStore = reads.withUnusedStore ?? withUnusedPostgresStore;
+  const sweepUnused = (store: Parameters<typeof sweep>[0]): boolean => {
+    try { return withUnusedStore(store.folder, () => sweep(store)); }
+    catch (error) {
+      console.error(`${store.folder}:1: the Windows shutdown could not check the PostgreSQL users lock: ${String(error)}`);
+      return false;
+    }
+  };
   let stopped = applicationsGone;
   // The stores the first look named are swept whatever the look after them says: a stop never leaves a server running
   // that it knows about.
-  for (const store of stores) if (!sweep(store)) stopped = false;
+  for (const store of stores) if (!sweepUnused(store)) stopped = false;
   // A store may have finished opening between the first look and the termination, and only a look taken with the
   // writers gone can name it. Success is claimed only over that look: one that fails cannot say which servers this
   // home holds, so the stop fails with what could not be listed and why.
@@ -340,7 +356,7 @@ export function stopWindowsDaemon(
     if (stores.some((store) => store.folder === folder)) continue;
     const store = capture(folder);
     stores.push(store);
-    if (!sweep(store)) stopped = false;
+    if (!sweepUnused(store)) stopped = false;
   }
   return stopped;
 }

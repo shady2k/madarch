@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connectAcpAgent, type AcpAgentSpec } from '../src/fill/acp.js';
 import { PluginAgentBridge } from '../src/plugin/agent.js';
-import { AcpRecovery } from '../src/plugin/agent-recovery.js';
+import { AcpRecovery, type AcpRecoveryClock } from '../src/plugin/agent-recovery.js';
 
 const fixture = join(import.meta.dir, 'fixtures/acp-fake-agent/acp-fake-agent.ts');
 const folders: string[] = [];
@@ -24,12 +24,12 @@ function setup(scenario: string) {
 }
 
 const original = 'Summarize the admitted facts.';
-function makeBridge(f: ReturnType<typeof setup>, run = 'run-a') {
+function makeBridge(f: ReturnType<typeof setup>, run = 'run-a', clock?: AcpRecoveryClock) {
   const outputs = { vertices: [], edges: [] };
   return new PluginAgentBridge({ prompt: original, roots: [] }, {
     adapter: f.adapter, connect: connectAcpAgent,
     mcpServers: [{ name: 'fixture-tools', url: 'http://127.0.0.1:1/mcp' }],
-    recovery: { folder: f.folder, plugin: 'example', run, inputs: 'pinned' },
+    recovery: { folder: f.folder, plugin: 'example', run, inputs: 'pinned', ...(clock === undefined ? {} : { clock }) },
     readSubmission: () => ({ vertices: [], edges: [], removals: [], problems: [], dropped: [], end: { state: 'complete' } }),
   }, { files: async () => [], value: async () => null }, outputs);
 }
@@ -95,25 +95,60 @@ test('a fourth crash parks the plugin for later units and runs without spawning 
   } finally { await Promise.all([bridge.close(), later.close()]); }
 });
 
-test('a dated rate limit parks the plugin and then loads the saved session', async () => {
+test('two provider resets park and then load the same session before continuing', async () => {
   const f = setup('recovery-rate-limit');
-  const bridge = makeBridge(f);
+  let now = 1_000;
+  const waits: { ms: number; resume: () => void }[] = [];
+  const bridge = makeBridge(f, 'run-a', {
+    now: () => now,
+    wait: (ms, signal) => new Promise<void>((resolve, reject) => {
+      const stop = () => reject(signal.reason);
+      signal.addEventListener('abort', stop, { once: true });
+      waits.push({ ms, resume: () => {
+        signal.removeEventListener('abort', stop);
+        now += ms;
+        resolve();
+      } });
+    }),
+  });
   const running = bridge.run('unit-a', {});
   void running.catch(() => undefined);
   try {
-    const park = await until(() => stateAt(f.folder, 'plugin-state.json')?.park, 'the provider park');
-    expect(park.reason).toBe('rate-limit');
-    expect(park.resetAt - park.at).toBe(250);
-    expect(f.requests().filter(m => m.method === 'session/load')).toHaveLength(0);
+    for (const round of [0, 1]) {
+      const held = await until(() => waits[round], `provider reset ${round + 1}`);
+      expect(stateAt(f.folder, 'plugin-state.json').park).toEqual({ reason: 'rate-limit', at: now, resetAt: now + held.ms });
+      expect(held.ms).toBe(250);
+      expect(f.requests().filter(m => m.method === 'session/load')).toHaveLength(round);
+      held.resume();
+    }
     await running;
-    expect(f.requests().filter(m => m.method === 'session/load').map(m => m.params.sessionId)).toEqual(['fake-session-1']);
+    expect(f.requests().filter(m => m.method === 'session/load').map(m => m.params.sessionId))
+      .toEqual(['fake-session-1', 'fake-session-1']);
     expect(stateAt(f.folder, 'plugin-state.json').park).toBeUndefined();
   } finally { await bridge.close(); await running.catch(() => undefined); }
 });
 
+test('the next worker includes the bounded answer from the previous worker in a refused-load recap', async () => {
+  const f = setup('recovery-missing');
+  const recovery = new AcpRecovery(f.folder, 'example', 'fixture', 'run-a', 'unit-a', `${original}\nTask: {}`, undefined, 'pinned');
+  recovery.opened('fake-session-1');
+  recovery.startingPrompt();
+  const streamed = 'a'.repeat(1_100) + 'saved answer';
+  recovery.heard(streamed.slice(0, 500));
+  recovery.heard(streamed.slice(500));
+  const restarted = makeBridge(f);
+  try {
+    await expect(restarted.run('unit-a', {})).rejects.toThrow('ACP context could not be restored');
+    const checkpoint = readdirSync(f.folder, { recursive: true }).map(String).find(file => file.endsWith('.json') && file.includes('sessions'));
+    const saved = JSON.parse(readFileSync(join(f.folder, checkpoint!), 'utf8'));
+    expect(saved.recap.answer).toBe(streamed.slice(-1_000));
+    expect(f.requests().filter(m => m.method?.startsWith('session/')).map(m => m.method)).toEqual(['session/load']);
+  } finally { await restarted.close(); }
+});
+
 test('rate-limit parking observes cancellation and an unknown reset requires intervention', async () => {
   const f = setup('default');
-  const recovery = new AcpRecovery(f.folder, 'example', 'fixture', 'run-a', 'unit', original, () => 1);
+  const recovery = new AcpRecovery(f.folder, 'example', 'fixture', 'run-a', 'unit', original, { now: () => 1 });
   recovery.rateLimited(60_000);
   const abort = new AbortController();
   const waiting = recovery.ready(abort.signal);

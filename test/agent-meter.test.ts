@@ -586,6 +586,34 @@ describe('publishing prompt turns', () => {
     expect(budget.tokens).toBe(254);
   });
 
+  test('a new meter charges only the advance in a restored ACP session from durable raw counters', async () => {
+    const owner = await createTestDatabaseOwner();
+    owners.push(owner);
+    const run = 'restored-usage';
+    const save = (rows: readonly AgentUsageRecord[]) => writeUsageFixture(owner, rows);
+    const sessionOfUsage = async (total: number, cached: number, amount: number) => await sessionOf({ steps: [
+      { usage: { used: total, size: 1_000, cost: { amount, currency: 'USD' } } },
+      { end: { stopReason: 'end_turn', usage: { inputTokens: total, cachedReadTokens: cached, totalTokens: total } } },
+    ] });
+    const initial = await sessionOfUsage(100, 25, 1);
+    const accounting = { tokens: 'cumulative', cacheInInput: 'read' } as const;
+    await meterOf({ run, save }).runTurn(initial, 'first', { sessionId: initial.sessionId, accounting });
+    const adopted = await readAgentUsageRows(owner, run, 'glossary:doc.term');
+    expect(adopted).toMatchObject([{ inputTokens: 75, totalTokens: 100, acpSession: { id: initial.sessionId, tokens: { inputTokens: 100 } } }]);
+
+    const restored = await sessionOfUsage(120, 30, 1.25);
+    expect(restored.sessionId).toBe(initial.sessionId);
+    const budget = new AgentRunBudget({ tokens: 100 });
+    budget.spend(75);
+    const resumed = meterOf({ run, save, adopted, attempt: 2, budget });
+    const turn = await resumed.runTurn(restored, 'again', { sessionId: restored.sessionId, resumedSession: true, accounting });
+    expect(turn.stop).toBeUndefined();
+    expect(budget.tokens).toBe(90);
+    const observed = await readRunObservedUsage(owner, run);
+    expect(observed).toMatchObject({ totalTokens: 120, inputTokens: 90, cachedReadTokens: 30, cost: [{ currency: 'USD', amount: 1.25 }] });
+    expect(observed.rows).toMatchObject([{ attempt: 1, totalTokens: 100 }, { attempt: 2, totalTokens: 20 }]);
+  });
+
   test('the diagnostic span describes the turn and the bound that ended it', async () => {
     const session = await sessionOf({ steps: [{ usage: { used: 100, size: 200_000, cost: { amount: 0.5, currency: 'USD' } } }, { wait: true }] });
     const trace = openTrace({ store: folder(), runId: 'fill-traced' });

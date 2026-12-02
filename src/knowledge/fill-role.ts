@@ -97,6 +97,7 @@ export function nextOpenRetryDelay(previous?: number): number {
 
 /** Report to the supervising API when a future restart can leave this role in charge of the run. */
 function reportAgentClaim(active: boolean): void {
+  if (!process.connected) return;
   try { process.send?.({ agentClaim: active }); } catch { /* an exited server no longer receives IPC */ }
 }
 
@@ -207,10 +208,15 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
   const onSignal = (signal: NodeJS.Signals): void => { void end(signal === 'SIGINT' ? 130 : 143); };
   for (const signal of signals) process.on(signal, onSignal);
   const onMessage = (message: unknown): void => { if (message === 'shutdown-api') void end(); };
-  if (options.parentPid !== undefined) process.on('message', onMessage);
+  const onDisconnect = (): void => { void end(); };
+  if (options.parentPid !== undefined) {
+    process.on('message', onMessage);
+    process.on('disconnect', onDisconnect);
+  }
   const withoutSignals = (): void => {
     for (const signal of signals) process.off(signal, onSignal);
     process.off('message', onMessage);
+    process.off('disconnect', onDisconnect);
   };
   /**
    * Gives the stores up when the role ends by saying so (`idle`, or a signal of the caller's): a role that ends must not

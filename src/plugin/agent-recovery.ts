@@ -23,8 +23,18 @@ interface PluginState {
 interface SessionState {
   readonly sessionId: string;
   readonly promptStarted: boolean;
+  readonly answerTail?: string;
   readonly recap?: { readonly prompt: string; readonly answer: string; readonly cause: string };
 }
+
+export interface AcpRecoveryClock {
+  readonly now: () => number;
+  readonly wait?: (ms: number, signal: AbortSignal) => Promise<void>;
+}
+
+const waitForReset = async (ms: number, signal: AbortSignal): Promise<void> => {
+  await delay(ms, undefined, { signal });
+};
 
 function digest(parts: readonly string[]): string {
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
@@ -56,11 +66,10 @@ export class AcpRecovery {
   private readonly stateFile: string;
   private readonly sessionFile: string;
   private state: SessionState | undefined;
-  private tail = '';
 
   constructor(
     folder: string, plugin: string, adapter: string, run: string, unit: string, private readonly prompt: string,
-    private readonly now: () => number = Date.now, inputs = '',
+    private readonly clock: AcpRecoveryClock = { now: Date.now }, inputs = '',
   ) {
     const policy = join(folder, digest([plugin, adapter]));
     const sessions = join(policy, 'sessions');
@@ -87,13 +96,17 @@ export class AcpRecovery {
   }
 
   heard(chunk: string): void {
-    this.tail = (this.tail + chunk).slice(-RECAP_CHARS);
+    if (this.state === undefined || chunk === '') return;
+    const answerTail = ((this.state.answerTail ?? '') + chunk).slice(-RECAP_CHARS);
+    if (answerTail === this.state.answerTail) return;
+    this.state = { ...this.state, answerTail };
+    save(this.sessionFile, this.state);
   }
 
   contextLost(cause: string): never {
     if (this.state !== undefined) {
       this.state = { ...this.state, recap: {
-        prompt: this.prompt.slice(0, RECAP_CHARS), answer: this.tail, cause: cause.slice(0, RECAP_CHARS),
+        prompt: this.prompt.slice(0, RECAP_CHARS), answer: this.state.answerTail ?? '', cause: cause.slice(0, RECAP_CHARS),
       } };
       save(this.sessionFile, this.state);
     }
@@ -109,7 +122,7 @@ export class AcpRecovery {
   restarting(): void {
     const state = read<PluginState>(this.stateFile) ?? { restarts: [] };
     this.assertNotDisabled(state.park);
-    const at = this.now();
+    const at = this.clock.now();
     const restarts = state.restarts.filter(time => time > at - RESTART_WINDOW_MS);
     if (restarts.length >= RESTARTS) {
       const park = { reason: 'crash-loop', at } as const;
@@ -122,7 +135,7 @@ export class AcpRecovery {
   rateLimited(retryAfterMs: number | null): void {
     const state = read<PluginState>(this.stateFile) ?? { restarts: [] };
     this.assertNotDisabled(state.park);
-    const at = this.now();
+    const at = this.clock.now();
     const resetAt = retryAfterMs === null ? null : at + retryAfterMs;
     const park = { reason: 'rate-limit', at, resetAt: resetAt !== null && resetAt <= 8.64e15 ? resetAt : null } as const;
     save(this.stateFile, { ...state, park });
@@ -142,12 +155,12 @@ export class AcpRecovery {
       if (park.reason === 'crash-loop' || park.resetAt === null) {
         throw new UnitBoundStop('answer', `${this.stateFile}:1: ACP is parked for rate-limit; the adapter reported no reset time`);
       }
-      const wait = park.resetAt - this.now();
+      const wait = park.resetAt - this.clock.now();
       if (wait <= 0) {
         save(this.stateFile, { restarts: state!.restarts });
         return;
       }
-      await delay(Math.min(wait, 2_147_483_647), undefined, { signal });
+      await (this.clock.wait ?? waitForReset)(Math.min(wait, 2_147_483_647), signal);
     }
   }
 

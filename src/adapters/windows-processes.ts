@@ -6,6 +6,7 @@ export interface WindowsProcess {
   parent: number;
   name: string;
   commandLine: string;
+  executablePath?: string;
   created?: number;
 }
 
@@ -16,7 +17,7 @@ export interface WindowsEndResult {
 }
 
 const CREATED_FIELD = "@{n='Created';e={if($_.CreationDate){[long](($_.CreationDate.ToFileTimeUtc()-116444736000000000)/10)}}}";
-const PROCESS_QUERY = `Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,${CREATED_FIELD}`;
+const PROCESS_QUERY = `Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,ExecutablePath,${CREATED_FIELD}`;
 
 function isPositiveSafeInt(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
@@ -41,6 +42,7 @@ export function parseWindowsProcessRows(value: unknown): WindowsProcess[] {
       parent: row.ParentProcessId,
       name: typeof row.Name === 'string' ? row.Name : '',
       commandLine: typeof row.CommandLine === 'string' ? row.CommandLine : '',
+      ...(typeof row.ExecutablePath === 'string' && row.ExecutablePath !== '' ? { executablePath: row.ExecutablePath } : {}),
       ...(created !== undefined ? { created } : {}),
     };
   });

@@ -18,6 +18,19 @@ export const AGENT_USAGE_FIELDS: readonly FieldContract[] = [
   ...['generation', 'attempt', 'turn'].map(name => ({ name, type: 'integer' as const, nullable: true })),
   ...['input_tokens', 'output_tokens', 'cache_write_tokens', 'cache_read_tokens', 'total_tokens']
     .map(name => ({ name, type: 'bigint' as const })),
+  { name: 'acp_session', type: 'json', nullable: true, schema: {
+    $schema: JSON_DIALECT, type: 'object', required: ['id', 'tokens', 'costs'], additionalProperties: false,
+    properties: {
+      id: { type: 'string', minLength: 1 },
+      tokens: { type: 'object', additionalProperties: false, properties: Object.fromEntries(
+        ['inputTokens', 'outputTokens', 'cachedWriteTokens', 'cachedReadTokens', 'totalTokens']
+          .map(name => [name, { type: 'integer', minimum: 0 }])
+      ) },
+      costs: { type: 'array', items: { type: 'object', required: ['amount', 'currency'], additionalProperties: false,
+        properties: { amount: { type: 'number', minimum: 0 }, currency: { type: 'string', minLength: 1 } },
+      } },
+    },
+  } },
   { name: 'cost', type: 'json', schema: { $schema: JSON_DIALECT, type: 'array', items: {
     type: 'object', required: ['amount', 'currency'], additionalProperties: false,
     properties: { amount: { type: 'string' }, currency: { type: 'string', minLength: 1 } },
