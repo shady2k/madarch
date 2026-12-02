@@ -8,12 +8,19 @@ import { useTranslation } from 'react-i18next';
 import { Metadata, Stack } from '../ui/typography.js';
 import type { LikeC4Answer } from '../diagram-types.js';
 import { linkOfNode } from '../diagram-links.js';
+import { readDiagramTheme, type DiagramTheme } from '../diagram-theme.js';
+import { useScheme } from '../diagram-scheme.js';
 
 const MODEL_VIEW = {
   viewId: "index",
 } as const;
 
-/** The palette overrides the LikeC4 runtime needs; its own blue is replaced with the kit's neutral tokens. */
+/**
+ * The palette overrides the LikeC4 runtime needs: its own blue canvas and black labels are replaced with the kit's
+ * tokens, and each node's kind keeps its categorical colour (madarch-64o5.96, madarch-47vw.15). The tokens of the four
+ * palette names are only the fallback — the pane sets every node's own fill, border and inks from the kinds the server's
+ * view carries, so the sheet forces no grey on them.
+ */
 export const LIKE_C4_THEME_CSS = `/* Unlayered, so these win over the runtime's own tokens, which stand in @layer tokens: the canvas, the labels and the
    controls read from the kit's palette in both schemes (madarch-64o5.96). */
 :host, :host > *, [data-mantine-color-scheme], [data-mantine-color-scheme="dark"], [data-mantine-color-scheme="light"] {
@@ -44,11 +51,68 @@ export const LIKE_C4_THEME_CSS = `/* Unlayered, so these win over the runtime's 
   --likec4-palette-relation-label-bg: var(--surface-page);
 }
 .likec4-root [data-likec4-color] {
-  --likec4-palette-fill: var(--surface-active) !important;
-  --likec4-palette-stroke: var(--border) !important;
   --likec4-palette-hiContrast: var(--text) !important;
   --likec4-palette-loContrast: var(--text-secondary) !important;
 }`;
+
+/** The bucket a likec4 node paints itself from: the fill, the border and the two label inks of the kit's palette. */
+export interface LikeC4Paint {
+  readonly fill: string;
+  readonly stroke: string;
+  readonly ink: string;
+  readonly muted: string;
+}
+
+/** A code-point comparison, so the palette's order is the same on every machine. */
+function byCodePoint(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+/**
+ * Each element's kind, by the LikeC4 element id the server's laid-out view carries: the kinds are the server's own data,
+ * so a node is coloured by what it is and not by where it happens to stand.
+ */
+export function likeC4Kinds(view: unknown): ReadonlyMap<string, string> {
+  const nodes = (view as { views?: Record<string, { nodes?: readonly { id?: unknown; kind?: unknown }[] }> } | null)?.views?.['index']?.nodes ?? [];
+  const kinds = new Map<string, string>();
+  for (const node of nodes) {
+    if (typeof node.id === 'string' && typeof node.kind === 'string' && node.kind !== '') kinds.set(node.id, node.kind);
+  }
+  return kinds;
+}
+
+/**
+ * One paint per kind, in code-point order: each kind takes its own categorical hue, so two kinds never collapse into one
+ * grey node (madarch-47vw.15). A kind keeps its colour across pictures of the same product.
+ */
+export function likeC4KindPaints(view: unknown, theme: DiagramTheme): ReadonlyMap<string, LikeC4Paint> {
+  const kinds = likeC4Kinds(view);
+  const order = [...new Set(kinds.values())].sort(byCodePoint);
+  const paints = new Map<string, LikeC4Paint>();
+  for (const [id, kind] of kinds) {
+    const at = order.indexOf(kind) % theme.fills.length;
+    paints.set(id, { fill: theme.fills[at]!, stroke: theme.strokes[at]!, ink: theme.nodeText, muted: theme.edge });
+  }
+  return paints;
+}
+
+/**
+ * The shadow root's colour rules: every node takes its kind's categorical fill and border, and the page's own entity the
+ * focus pair. Rules rather than inline styles, because the runtime mounts its nodes after this sheet is written
+ * (madarch-47vw.15).
+ */
+export function likeC4PaintCss(view: unknown, theme: DiagramTheme, focus: string): string {
+  // The runtime's own element carries the colour name (`data-likec4-color`); the node around it is the element its shapes
+  // inherit from, and it is the one the server's view names, so the rule stands there.
+  const rule = (id: string, fill: string, stroke: string): string => {
+    const name = id.replace(/["\\\n]/gu, (char) => (char === '\n' ? ' ' : `\\${char}`));
+    return `.likec4-root [data-id="${name}"] { --likec4-palette-fill: ${fill} !important; --likec4-palette-stroke: ${stroke} !important; }`;
+  };
+  const paints = likeC4KindPaints(view, theme);
+  const lines = [...paints.entries()].filter(([id]) => id !== focus).map(([id, paint]) => rule(id, paint.fill, paint.stroke));
+  if (focus !== '') lines.push(rule(focus, theme.focusFill, theme.focusBorder));
+  return lines.join('\n');
+}
 
 /** One press on a LikeC4 node: the diagram event names the element, and the server's link map names the page. */
 function NodeClicks({ links, open }: { readonly links: Readonly<Record<string, string>>; readonly open: (path: string) => void }): ReactElement {
@@ -79,6 +143,7 @@ export function LikeC4Pane({ answer, open }: { readonly answer: LikeC4Answer | u
   const [pane, setPane] = useState<ReactElement | null>(null);
   const [failed, setFailed] = useState<string | undefined>(undefined);
   const themeId = useId();
+  const scheme = useScheme();
   const key = answer === undefined ? '' : JSON.stringify(answer.links ?? {}).length + String(answer.view === undefined);
   useEffect(() => {
     if (answer === undefined) return;
@@ -115,19 +180,20 @@ export function LikeC4Pane({ answer, open }: { readonly answer: LikeC4Answer | u
       style.textContent = LIKE_C4_THEME_CSS;
       root.append(style);
     }
-    // The page's own entity stands out: its element takes the focus pair of the kit's palette, which its shapes inherit
-    // (madarch-64o5.96).
-    const focus = answer === undefined || answer.root === '' ? null : root.querySelector<HTMLElement>(`[data-id="${answer.root}"]`);
-    if (focus !== null) {
-      focus.style.setProperty('--likec4-palette-fill', 'var(--surface-soft)');
-      focus.style.setProperty('--likec4-palette-stroke', 'var(--text)');
-      focus.style.setProperty('--likec4-palette-hiContrast', 'var(--text)');
+    // Every node's colour is a rule in the shadow root, not an inline style: the runtime mounts its nodes when it draws,
+    // and a rule reaches one that appears after this effect (madarch-47vw.15).
+    let colours = root.querySelector<HTMLStyleElement>('style[data-madarch-likec4-colours]');
+    if (colours === null) {
+      colours = document.createElement('style');
+      colours.dataset['madarchLikec4Colours'] = 'true';
+      root.append(colours);
     }
+    colours.textContent = likeC4PaintCss(answer?.view, readDiagramTheme(), answer?.root ?? '');
     // A node whose shown name is its last segment carries the whole path as its hover text (madarch-64o5.96).
     for (const [id, title] of Object.entries(answer?.titles ?? {})) {
       root.querySelector<HTMLElement>(`[data-id="${id}"]`)?.setAttribute('title', title);
     }
-  }, [pane, themeId, answer]);
+  }, [pane, themeId, answer, scheme]);
 
   if (answer === undefined) return <Metadata>{t('knowledge.loadingPicture')}</Metadata>;
   if (failed !== undefined) return <Metadata>{failed}</Metadata>;

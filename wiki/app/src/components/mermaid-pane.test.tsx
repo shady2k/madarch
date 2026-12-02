@@ -75,3 +75,22 @@ test('Fit measures the box cap, not the picture it just fitted, and is idempoten
     (globalThis as { ResizeObserver?: unknown }).ResizeObserver = undefined;
   }
 });
+
+test('the three node slots take their own categorical hues, never one grey', async () => {
+  const { mermaidThemeVariables } = await import('./diagram-panes/mermaid-pane.js');
+  const { diagramPalette } = await import('./diagram-theme.js');
+  const theme = diagramPalette((name) => name.startsWith('--chart-cat-')
+    ? ['#3a92cb', '#7465b3', '#a15489', '#bb6053', '#b8882c', '#567923', '#008671'][Number(name.slice('--chart-cat-'.length)) - 1]!
+    : ({ '--surface-page': '#ffffff', '--text': '#2e3034', '--text-muted': '#6e7178', '--border': '#e4e5e8', '--surface-card': '#ffffff' })[name] ?? '#ffffff', 'light');
+  const vars = mermaidThemeVariables(theme);
+  expect(vars['primaryColor']).toBe(theme.fills[0]);
+  expect(vars['secondaryColor']).toBe(theme.fills[1]);
+  expect(vars['tertiaryColor']).toBe(theme.fills[2]);
+  expect(new Set([vars['primaryColor'], vars['secondaryColor'], vars['tertiaryColor']]).size).toBe(3);
+  expect(vars['primaryColor']).not.toBe('#e7e9eb');
+  expect(vars['primaryBorderColor']).toBe(theme.strokes[0]);
+  expect(vars['secondaryBorderColor']).toBe(theme.strokes[1]);
+  expect(vars['tertiaryBorderColor']).toBe(theme.strokes[2]);
+  expect(vars['background']).toBe(theme.canvas);
+  expect(vars['primaryTextColor']).toBe(theme.nodeText);
+});

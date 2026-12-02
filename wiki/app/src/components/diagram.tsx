@@ -126,7 +126,8 @@ export function DiagramSection({ context }: { readonly context: SectionContext }
   );
   // One picture, one place: the renderers are a choice inside the figure, not three tabs beside each other — the page's
   // own tabs stay for the page's sections (madarch-64o5.83). The same figure fills the window on a press, and Escape
-  // closes it (madarch-64o5.134).
+  // closes it (madarch-64o5.134). The body is the modal's filling part, so the picture takes its whole height instead of
+  // hanging under a fixed frame with the rest of the modal empty (madarch-47vw.15).
   return (
     <Stack>
       <InlineGroup>
@@ -143,7 +144,7 @@ export function DiagramSection({ context }: { readonly context: SectionContext }
       <Dialog open={full} onOpenChange={setFull}>
         <DialogContent size="window" closeLabel={t('knowledge.close')}>
           <DialogHeader><DialogTitle>{t('knowledge.fullScreen')}</DialogTitle></DialogHeader>
-          <DialogBody data-testid="diagram-fullscreen-body">{full ? picture : null}</DialogBody>
+          <DialogBody fill data-testid="diagram-fullscreen-body">{full ? picture : null}</DialogBody>
         </DialogContent>
       </Dialog>
     </Stack>

@@ -2467,12 +2467,28 @@ ul.ui-plain-list, ul.ui-plain-list > li { list-style: none; padding-left: 0; }
 
 /* A diagram at full screen (madarch-64o5.129): the kit's dialog takes the window, and the picture takes the dialog's
    body — the panes that size themselves to their frame fill it. */
+/* The window-sized modal's body is the picture's own frame: it takes every pixel the header leaves, and the picture
+   inside it stretches to that height instead of standing at its standing height with empty space beneath
+   (madarch-47vw.15). */
 .dg-fullscreen { width: min(96vw, 1900px); max-width: none; height: 92dvh; max-height: none; }
-.dg-fullscreen-body { min-height: 0; height: 100%; overflow: auto; }
-.dg-fullscreen-body > div { height: 100%; }
-.dg-fullscreen-body .dg-likec4-view { height: 100%; min-height: 360px; }
+.dg-fullscreen-body {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  height: auto;
+  overflow: hidden;
+}
+.dg-fullscreen-body > div { min-height: 0; height: 100%; }
+.dg-fullscreen-body [data-testid="diagram-picture"] { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.dg-fullscreen-body [data-testid="diagram-picture"] > * { flex: 1 1 auto; min-height: 0; }
+.dg-fullscreen-body .dg-likec4-view { flex: 1 1 auto; height: 100%; min-height: 360px; }
+/* Mermaid keeps its zoom bar at the top and gives the picture the rest of the modal, never its standing 72vh cap. */
+.dg-fullscreen-body [data-testid="mermaid-pane-zoom"] { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.dg-fullscreen-body [data-testid="mermaid-pane-zoom"] > .dg-zoom-bar { flex: none; }
+.dg-fullscreen-body [data-testid="mermaid-pane-zoom"] > .dg-frame-box { flex: 1 1 auto; min-height: 0; max-height: none; }
+/* archify's own page is the picture: its frame and its iframe take the whole body. */
+.dg-fullscreen-body .dg-frame-box { flex: 1 1 auto; min-height: 0; max-height: none; }
 .dg-fullscreen-body .dg-iframe { height: 100%; }
-.dg-fullscreen-body .dg-frame-box { max-height: none; }
 
 /* The entity journal uses the same surfaces and density as the rest of the wiki. */
 [data-journal="navigation"] { margin-bottom: 1rem; }

@@ -11,45 +11,40 @@ import { Metadata } from '../ui/typography.js';
 import { DiagramScaled, DiagramZoomBar, DiagramZoomBox } from '../ui/drawing.js';
 import type { MermaidAnswer } from '../diagram-types.js';
 import { readDiagramTheme, type DiagramTheme } from '../diagram-theme.js';
+import { useScheme } from '../diagram-scheme.js';
 import { fitScale, pans, zoomStep, type Size } from '../diagram-zoom.js';
 
-/** Mermaid's theme variables, from the kit's palette: the renderer has no access to the tokens itself. */
+/**
+ * Mermaid's theme variables, from the kit's palette: the renderer has no access to the tokens itself. Each of the three
+ * node slots takes its own categorical hue, so the picture's nodes, clusters and their classes never collapse into one
+ * grey (madarch-47vw.15).
+ */
 export function mermaidThemeVariables(theme: DiagramTheme): Record<string, string> {
+  const fill = (at: number): string => theme.fills[at % theme.fills.length]!;
+  const stroke = (at: number): string => theme.strokes[at % theme.strokes.length]!;
   return {
     background: theme.canvas,
-    primaryColor: theme.nodeFill,
+    primaryColor: fill(0),
     primaryTextColor: theme.nodeText,
-    primaryBorderColor: theme.nodeBorder,
-    secondaryColor: theme.nodeFill,
+    primaryBorderColor: stroke(0),
+    secondaryColor: fill(1),
     secondaryTextColor: theme.nodeText,
-    secondaryBorderColor: theme.nodeBorder,
-    tertiaryColor: theme.nodeFill,
+    secondaryBorderColor: stroke(1),
+    tertiaryColor: fill(2),
     tertiaryTextColor: theme.nodeText,
-    tertiaryBorderColor: theme.nodeBorder,
-    mainBkg: theme.nodeFill,
-    nodeBorder: theme.nodeBorder,
+    tertiaryBorderColor: stroke(2),
+    mainBkg: fill(0),
+    nodeBorder: stroke(0),
     nodeTextColor: theme.nodeText,
     lineColor: theme.edge,
     textColor: theme.nodeText,
     titleColor: theme.nodeText,
     edgeLabelBackground: theme.edgeLabelBg,
-    clusterBkg: theme.canvas,
-    clusterBorder: theme.nodeBorder,
+    clusterBkg: fill(1),
+    clusterBorder: stroke(1),
     fontFamily: 'var(--font-sans)',
     fontSize: '15px',
   };
-}
-
-/** The scheme on screen, so a picture drawn in one scheme is drawn again in the other. */
-function useScheme(): 'light' | 'dark' {
-  const [scheme, setScheme] = useState<'light' | 'dark'>(() => (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = (): void => setScheme(query.matches ? 'dark' : 'light');
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return scheme;
 }
 
 export function MermaidPane({ answer, open }: { readonly answer: MermaidAnswer | undefined; readonly open: (path: string) => void }): ReactElement {
