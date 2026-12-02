@@ -3,7 +3,7 @@ import { withSpan } from '../obs/trace.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import type { PublishedEdge, PublishedKind } from '../graphql/manifest.js';
 import { visibleSourcePath } from '../knowledge/product-pinned-source.js';
-import { loadAssertions, loadAssertionsBatch, type AssertionReadRequest, type AssertionSqlSelector, type StoredAssertion } from './assertion-read.js';
+import { activeExistenceSql, loadAssertions, loadAssertionsBatch, type AssertionReadRequest, type AssertionSqlSelector, type StoredAssertion } from './assertion-read.js';
 import {
   AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_ATTEMPT_OPERATION, AGENT_JOURNAL_ENTRY,
   AGENT_JOURNAL_ENTRY_ASSERTION, AGENT_JOURNAL_ENTRY_ATTEMPT,
@@ -28,7 +28,7 @@ interface JournalSnapshot {
   } | undefined;
   readonly question: { readonly kind: string; readonly text: string; readonly answer?: string; readonly resolvedAt?: string } | undefined;
   readonly relations: readonly PublishedEdge[];
-  isVisible(uid: string): Promise<boolean>;
+  readonly vertexKinds: readonly string[];
   author(uid: string): Promise<unknown>;
 }
 
@@ -275,23 +275,52 @@ async function readQuestions(options: JournalSnapshot, page: number, members: re
   }))).filter(row => row !== null);
 }
 
+async function visibleRelationTargets(
+  { tx, snapshot }: JournalSnapshot, rows: readonly { target: string; target_kind: string }[],
+): Promise<ReadonlySet<number>> {
+  const visible = new Set<number>();
+  const byKind = new Map<string, Set<number>>();
+  for (const row of rows) {
+    const id = Number(row.target);
+    if (row.target_kind === 'system.assertion') {
+      // The relation query already checked the assertion header in this snapshot.
+      visible.add(id);
+      continue;
+    }
+    const ids = byKind.get(row.target_kind) ?? new Set<number>();
+    ids.add(id);
+    byKind.set(row.target_kind, ids);
+  }
+  if (byKind.size === 0) return visible;
+  const members = await journalMembers(tx, [...byKind.values()].flatMap(ids => [...ids]), snapshot.projectMergedSubjects === true);
+  const values = await loadAssertionsBatch(tx, [...byKind].map(([kind, ids]) => ({
+    sort: 'vertex', kind, properties: ['$exists'], subjectIds: [...ids], originalSubjectIds: members,
+  })), { ...snapshot, currentValues: true });
+  for (const batch of values) {
+    for (const row of batch) if (row.selected && row.value === true) visible.add(row.subjectId);
+  }
+  return visible;
+}
+
 /** Relations are owned by their source page. Read their histories only while the other endpoint is visible. */
 async function pageRelations(options: JournalSnapshot, page: number, members: readonly number[]): Promise<AssertionReadRequest[]> {
   const { tx, relations, snapshot } = options;
   if (relations.length === 0) return [];
-  const { rows } = await journalQuery<{ id: string; kind: string; target: string }>(tx, 'relations', `
-    SELECT e.id::text, kind.name AS kind, target.uid::text AS target
+  const { rows } = await journalQuery<{ id: string; kind: string; target: string; target_kind: string }>(tx, 'relations', `
+    SELECT e.id::text, kind.name AS kind, target.id::text AS target, target_kind.name AS target_kind
     FROM unnest($1::bigint[]) member(id)
     JOIN edge e ON e.from_node=member.id
     JOIN entity kind ON kind.id=e.entity_id AND kind.name=ANY($2::text[])
     JOIN node target ON target.id=graph_edge_endpoint(e.id,e.to_node,'to',$3::bigint,$4::timestamptz,$5::timestamptz)
-    WHERE graph_edge_endpoint(e.id,e.from_node,'from',$3::bigint,$4::timestamptz,$5::timestamptz)=$6::bigint`,
-  [members, relations.map(edge => edge.name), snapshot.contexts[0], snapshot.validAt, snapshot.recordedAt, page]);
-  const targets = [...new Set(rows.map(row => row.target))];
-  const visible = new Set((await Promise.all(targets.map(async uid => await options.isVisible(uid) ? uid : null))).filter(uid => uid !== null));
+    JOIN entity target_kind ON target_kind.id=target.entity_id
+    WHERE graph_edge_endpoint(e.id,e.from_node,'from',$3::bigint,$4::timestamptz,$5::timestamptz)=$6::bigint
+      AND CASE WHEN target_kind.name='system.assertion' THEN ${activeExistenceSql('vertex', 'target', [], snapshot)}
+               ELSE target_kind.name=ANY($7::text[]) END`,
+  [members, relations.map(edge => edge.name), snapshot.contexts[0], snapshot.validAt, snapshot.recordedAt, page, options.vertexKinds]);
+  const visible = await visibleRelationTargets(options, rows);
   const byKind = new Map<string, number[]>();
   for (const row of rows) {
-    if (!visible.has(row.target)) continue;
+    if (!visible.has(Number(row.target))) continue;
     const ids = byKind.get(row.kind) ?? [];
     ids.push(Number(row.id));
     byKind.set(row.kind, ids);

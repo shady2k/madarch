@@ -1574,8 +1574,8 @@ export class ReadContext {
       !this.published.edges.some(edge => edge.name === 'question-about') ? undefined : {
         kind: binding.kind, text: questionText, answer: binding.fields['answerText'], resolvedAt: binding.fields['resolvedAt'],
       };
-    const declaredRelations = graphContractOf(this.manifest).edge;
-    const pageRelations = new Set(declaredRelations.filter(edge => edge.capability !== 'system' &&
+    const declaredContract = graphContractOf(this.manifest);
+    const pageRelations = new Set(declaredContract.edge.filter(edge => edge.capability !== 'system' &&
       (edge.from.includes(kind.name) || edge.from.includes('any'))).map(edge => edge.name));
     return await readPageJournal({
       tx: this.tx,
@@ -1584,7 +1584,7 @@ export class ReadContext {
         resolvedAssertionIds: this.resolutionAssertionIds, includeEvidence: false },
       question,
       relations: this.published.edges.filter(edge => pageRelations.has(edge.name)),
-      isVisible: async id => await this.metadataEntityRow(id) !== null,
+      vertexKinds: withAssertionContract(withManifestContract(declaredContract)).vertex.map(kind => kind.name),
       activeQuestionEdge: question === undefined ? 'FALSE' : this.active('edge', 'e', new Set(['question-about'])),
       author: async id => await this.root('entity', { id, lang }),
       file: fileKind === undefined || !fileKind.fields.some(field => field.name === fileRole.path) ? undefined : {
