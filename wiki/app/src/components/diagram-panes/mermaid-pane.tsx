@@ -11,7 +11,6 @@ import { Metadata } from '../ui/typography.js';
 import { DiagramScaled, DiagramZoomBar, DiagramZoomBox } from '../ui/drawing.js';
 import type { MermaidAnswer } from '../diagram-types.js';
 import { readDiagramTheme, type DiagramTheme } from '../diagram-theme.js';
-import { useScheme } from '../diagram-scheme.js';
 import { fitScale, pans, zoomStep, type Size } from '../diagram-zoom.js';
 
 /**
@@ -45,6 +44,18 @@ export function mermaidThemeVariables(theme: DiagramTheme): Record<string, strin
     fontFamily: 'var(--font-sans)',
     fontSize: '15px',
   };
+}
+
+/** The scheme on screen, so a picture drawn in one scheme is drawn again in the other. */
+function useScheme(): 'light' | 'dark' {
+  const [scheme, setScheme] = useState<'light' | 'dark'>(() => (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  useEffect(() => {
+    const query = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (): void => setScheme(query.matches ? 'dark' : 'light');
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
+  return scheme;
 }
 
 export function MermaidPane({ answer, open }: { readonly answer: MermaidAnswer | undefined; readonly open: (path: string) => void }): ReactElement {

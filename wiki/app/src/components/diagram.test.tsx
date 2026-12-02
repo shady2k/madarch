@@ -71,23 +71,21 @@ test('the LikeC4 palette is the kit tokens, not its own blue, and forces no sing
 });
 
 test('every kind takes its own categorical colour, not one grey for all', async () => {
-  const { likeC4KindPaints, likeC4PaintCss } = await import('./diagram-panes/likec4-pane.js');
-  const { diagramPalette } = await import('./diagram-theme.js');
-  const theme = diagramPalette((name) => name.startsWith('--chart-cat-')
-    ? ['#3a92cb', '#7465b3', '#a15489', '#bb6053', '#b8882c', '#567923', '#008671'][Number(name.slice('--chart-cat-'.length)) - 1]!
-    : ({ '--surface-page': '#ffffff', '--text': '#2e3034', '--text-muted': '#6e7178', '--border': '#e4e5e8' })[name] ?? '#ffffff', 'light');
-  const view = { views: { index: { nodes: [{ id: 'n0', kind: 'person' }, { id: 'n1', kind: 'database' }, { id: 'n2', kind: 'person' }] } } };
-  const paints = likeC4KindPaints(view, theme);
-  expect(paints.get('n0')).toEqual(paints.get('n2'));
-  expect(paints.get('n0')!.fill).not.toBe(paints.get('n1')!.fill);
-  expect(paints.get('n0')!.stroke).not.toBe(paints.get('n1')!.stroke);
-  for (const paint of paints.values()) expect(paint.fill).toMatch(/^rgb\(/u);
+  const { likeC4KindSlots, likeC4PaintCss } = await import('./diagram-panes/likec4-pane.js');
+  const view = { views: { index: { nodes: [{ id: 'n0', kind: 'person' }, { id: 'n1', kind: 'database' }, { id: 'n2', kind: 'person' }, { id: 'n3', kind: 'file' }] } } };
+  const slots = likeC4KindSlots(view);
+  expect(slots.get('n0')).toBe(slots.get('n2'));
+  expect(new Set(slots.values()).size).toBe(3);
   // The shadow root gets rules, not inline styles: a node the runtime mounts late still takes its colour.
-  const css = likeC4PaintCss(view, theme, 'n0');
-  expect(css).toContain('[data-id="n1"]');
-  expect(css).toContain(paints.get('n1')!.fill);
-  expect(css).toContain(`[data-id="n0"] { --likec4-palette-fill: ${theme.focusFill}`);
-  expect(css.match(/\[data-id=/gu)).toHaveLength(3);
+  const css = likeC4PaintCss(view, 'n0');
+  for (const id of ['n0', 'n1', 'n2', 'n3']) expect(css).toContain(`[data-id="${id}"]`);
+  expect(css.match(/\[data-id=/gu)).toHaveLength(4);
+  // Each kind's fill is a mix of the kit's own categorical token, and the mix's own strength follows the scheme in CSS,
+  // so a scheme switch recolours the picture with no listener.
+  expect(css).toContain('color-mix(in srgb, var(--chart-cat-');
+  expect(css).toContain('@media (prefers-color-scheme: dark)');
+  expect(css).toContain('--dg-fill: 18%;');
+  expect(css).toContain('--dg-fill: 30%;');
   // The runtime's own element carries the colour name; the rule stands on the node around it, which its shapes inherit.
   expect(css).not.toContain('data-likec4-color');
 });

@@ -9,7 +9,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DIAGRAM_CATEGORY_TOKENS, diagramPalette, type DiagramTheme } from '../components/diagram-theme.js';
+import { DIAGRAM_CATEGORY_TOKENS, DIAGRAM_TINT, tintOf } from '../components/diagram-theme.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -71,14 +71,22 @@ function schemes(): { light: Record<string, string>; dark: Record<string, string
   return { light, dark };
 }
 
-/** The palette the renderers are handed, in one scheme: the module's own builder over the sheet's tokens. */
-function palette(vars: Record<string, string>, scheme: 'light' | 'dark'): DiagramTheme {
+/** The node colours the renderers are handed in one scheme: the module's own tint over the sheet's tokens. */
+function palette(vars: Record<string, string>, scheme: 'light' | 'dark'): { fills: string[]; strokes: string[]; canvas: string; nodeText: string; edgeLabelBg: string; focusFill: string } {
   const resolve = (name: string): string => {
     let value = vars[name] ?? '';
-    for (let at = 0; at < 8 && /^var\((--[a-z0-9-]+)\)$/u.test(value); at += 1) value = vars[/^var\((--[a-z0-9-]+)\)$/u.exec(value)![1]!] ?? value;
+    while (/^var\((--[a-z0-9-]+)\)$/u.test(value)) value = vars[/^var\((--[a-z0-9-]+)\)$/u.exec(value)![1]!] ?? value;
     return value;
   };
-  return diagramPalette(resolve, scheme);
+  const canvas = resolve('--surface-page');
+  return {
+    fills: DIAGRAM_CATEGORY_TOKENS.map((name) => tintOf(canvas, resolve(name), DIAGRAM_TINT.fill[scheme])),
+    strokes: DIAGRAM_CATEGORY_TOKENS.map((name) => tintOf(canvas, resolve(name), DIAGRAM_TINT.stroke[scheme])),
+    canvas,
+    nodeText: resolve('--text'),
+    edgeLabelBg: resolve('--surface-card'),
+    focusFill: resolve('--surface-soft'),
+  };
 }
 
 /** A colour's WCAG contrast against a token that may be translucent, laid over the canvas the way it paints. */

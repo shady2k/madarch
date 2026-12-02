@@ -8,8 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { Metadata, Stack } from '../ui/typography.js';
 import type { LikeC4Answer } from '../diagram-types.js';
 import { linkOfNode } from '../diagram-links.js';
-import { readDiagramTheme, type DiagramTheme } from '../diagram-theme.js';
-import { useScheme } from '../diagram-scheme.js';
+import { DIAGRAM_CATEGORY_TOKENS, DIAGRAM_TINT } from '../diagram-theme.js';
 
 const MODEL_VIEW = {
   viewId: "index",
@@ -55,14 +54,6 @@ export const LIKE_C4_THEME_CSS = `/* Unlayered, so these win over the runtime's 
   --likec4-palette-loContrast: var(--text-secondary) !important;
 }`;
 
-/** The bucket a likec4 node paints itself from: the fill, the border and the two label inks of the kit's palette. */
-export interface LikeC4Paint {
-  readonly fill: string;
-  readonly stroke: string;
-  readonly ink: string;
-  readonly muted: string;
-}
-
 /** A code-point comparison, so the palette's order is the same on every machine. */
 function byCodePoint(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
@@ -82,35 +73,43 @@ export function likeC4Kinds(view: unknown): ReadonlyMap<string, string> {
 }
 
 /**
- * One paint per kind, in code-point order: each kind takes its own categorical hue, so two kinds never collapse into one
- * grey node (madarch-47vw.15). A kind keeps its colour across pictures of the same product.
+ * Each node's categorical slot, by element id, in code-point order of the kinds: two kinds never share a slot, so two
+ * kinds never collapse into one grey node (madarch-47vw.15). A kind keeps its slot across pictures of the same product.
  */
-export function likeC4KindPaints(view: unknown, theme: DiagramTheme): ReadonlyMap<string, LikeC4Paint> {
+export function likeC4KindSlots(view: unknown): ReadonlyMap<string, number> {
   const kinds = likeC4Kinds(view);
   const order = [...new Set(kinds.values())].sort(byCodePoint);
-  const paints = new Map<string, LikeC4Paint>();
-  for (const [id, kind] of kinds) {
-    const at = order.indexOf(kind) % theme.fills.length;
-    paints.set(id, { fill: theme.fills[at]!, stroke: theme.strokes[at]!, ink: theme.nodeText, muted: theme.edge });
-  }
-  return paints;
+  const slots = new Map<string, number>();
+  for (const [id, kind] of kinds) slots.set(id, order.indexOf(kind) % DIAGRAM_CATEGORY_TOKENS.length);
+  return slots;
+}
+
+/** A CSS string literal's content: a quote or a backslash escaped, a line break as a space. */
+function cssText(value: string): string {
+  let text = '';
+  for (const char of value) text += char === '"' || char === '\\' ? `\\${char}` : char === '\n' ? ' ' : char;
+  return text;
 }
 
 /**
  * The shadow root's colour rules: every node takes its kind's categorical fill and border, and the page's own entity the
- * focus pair. Rules rather than inline styles, because the runtime mounts its nodes after this sheet is written
- * (madarch-47vw.15).
+ * focus pair (madarch-47vw.15). Rules rather than inline styles, because the runtime mounts its nodes after this sheet is
+ * written; and each fill is a mix of the kit's own token, so a scheme switch recolours the picture with no listener.
  */
-export function likeC4PaintCss(view: unknown, theme: DiagramTheme, focus: string): string {
+export function likeC4PaintCss(view: unknown, focus: string): string {
+  const tint = `.likec4-root { --dg-fill: ${String(DIAGRAM_TINT.fill.light)}%; --dg-stroke: ${String(DIAGRAM_TINT.stroke.light)}%; }
+@media (prefers-color-scheme: dark) { .likec4-root { --dg-fill: ${String(DIAGRAM_TINT.fill.dark)}%; --dg-stroke: ${String(DIAGRAM_TINT.stroke.dark)}%; } }`;
+  const paint = (at: number): [string, string] => {
+    const name = DIAGRAM_CATEGORY_TOKENS[at % DIAGRAM_CATEGORY_TOKENS.length]!;
+    return [`color-mix(in srgb, var(${name}) var(--dg-fill), var(--surface-page))`, `color-mix(in srgb, var(${name}) var(--dg-stroke), var(--surface-page))`];
+  };
   // The runtime's own element carries the colour name (`data-likec4-color`); the node around it is the element its shapes
   // inherit from, and it is the one the server's view names, so the rule stands there.
-  const rule = (id: string, fill: string, stroke: string): string => {
-    const name = id.replace(/["\\\n]/gu, (char) => (char === '\n' ? ' ' : `\\${char}`));
-    return `.likec4-root [data-id="${name}"] { --likec4-palette-fill: ${fill} !important; --likec4-palette-stroke: ${stroke} !important; }`;
-  };
-  const paints = likeC4KindPaints(view, theme);
-  const lines = [...paints.entries()].filter(([id]) => id !== focus).map(([id, paint]) => rule(id, paint.fill, paint.stroke));
-  if (focus !== '') lines.push(rule(focus, theme.focusFill, theme.focusBorder));
+  const rule = (id: string, fill: string, stroke: string): string =>
+    `.likec4-root [data-id="${cssText(id)}"] { --likec4-palette-fill: ${fill} !important; --likec4-palette-stroke: ${stroke} !important; }`;
+  const slots = likeC4KindSlots(view);
+  const lines = [tint, ...[...slots.entries()].filter(([id]) => id !== focus).map(([id, at]) => rule(id, ...paint(at)))];
+  if (focus !== '') lines.push(rule(focus, 'var(--surface-soft)', 'var(--text)'));
   return lines.join('\n');
 }
 
@@ -143,7 +142,6 @@ export function LikeC4Pane({ answer, open }: { readonly answer: LikeC4Answer | u
   const [pane, setPane] = useState<ReactElement | null>(null);
   const [failed, setFailed] = useState<string | undefined>(undefined);
   const themeId = useId();
-  const scheme = useScheme();
   const key = answer === undefined ? '' : JSON.stringify(answer.links ?? {}).length + String(answer.view === undefined);
   useEffect(() => {
     if (answer === undefined) return;
@@ -188,12 +186,12 @@ export function LikeC4Pane({ answer, open }: { readonly answer: LikeC4Answer | u
       colours.dataset['madarchLikec4Colours'] = 'true';
       root.append(colours);
     }
-    colours.textContent = likeC4PaintCss(answer?.view, readDiagramTheme(), answer?.root ?? '');
+    colours.textContent = likeC4PaintCss(answer?.view, answer?.root ?? '');
     // A node whose shown name is its last segment carries the whole path as its hover text (madarch-64o5.96).
     for (const [id, title] of Object.entries(answer?.titles ?? {})) {
       root.querySelector<HTMLElement>(`[data-id="${id}"]`)?.setAttribute('title', title);
     }
-  }, [pane, themeId, answer, scheme]);
+  }, [pane, themeId, answer]);
 
   if (answer === undefined) return <Metadata>{t('knowledge.loadingPicture')}</Metadata>;
   if (failed !== undefined) return <Metadata>{failed}</Metadata>;
