@@ -3,7 +3,7 @@ import * as engineStageRegistry from '../src/fill/stages/index.js';
 import { StageRegistry } from '../src/fill/registry.js';
 import { createHash } from 'node:crypto';
 import { afterAll, expect, test, spyOn } from 'bun:test';
-import { cpSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -13,7 +13,7 @@ import { manifestDeclaration, withManifestContract } from '../src/graph/manifest
 import { EMPTY_CONTRACT, generatedTableName, assertionValueTableName } from '../src/graph/contract.js';
 import { validateProductManifests, publishValidatedManifests, readPublishedManifest, publicationFingerprint } from '../src/graph/manifest-publication.js';
 import { writeFolderManifest } from './catalog-folder-fixture.js';
-import { createManifestWatch } from '../src/product/manifest-watch.js';
+import { createManifestWatch, MANIFEST_QUIET_MS } from '../src/product/manifest-watch.js';
 import { publishedManifestOf } from '../src/graphql/manifest.js';
 import { graphqlSchemaOf } from '../src/graphql/schema.js';
 import { readKindAssertions } from '../src/graph/records.js';
@@ -861,6 +861,94 @@ test('reports all invalid declarations with full paths and retains the last vali
   } finally { watch.stop(); await owner.close(); }
 }, 30_000);
 
+/** Waits for a moment the watcher must reach, or fails: a test says which change it waits for, not how long. */
+async function untilPublished(ready: () => boolean, what: string): Promise<void> {
+  for (let attempt = 0; attempt < 400; attempt += 1) {
+    if (ready()) return;
+    await Bun.sleep(25);
+  }
+  throw new Error(`${what} was not published within 10 000 ms`);
+}
+
+test('a change outside the catalogue publishes nothing, and a settled edit publishes once', async () => {
+  const folder = fixture();
+  const publications: string[] = [];
+  const reports: string[] = [];
+  const watcher = createManifestWatch([folder], async (value) => { publications.push(JSON.stringify(value.manifest.groups.get('fixture'))); }, (line) => { reports.push(line); });
+  try {
+    await watcher.refresh(folder);
+    expect(reports).toEqual([]);
+    publications.length = 0;
+    // A product is a Git checkout, and git writes `.git/index` for a command that only reads the worktree: that file is
+    // no part of the catalogue, so reading it must not publish one (madarch-64o5.209).
+    execFileSync('git', ['status', '--porcelain'], { cwd: folder });
+    for (let index = 0; index < 8; index += 1) {
+      const temporary = join(folder, '.git', `watched-${String(index)}.tmp`);
+      writeFileSync(temporary, 'x');
+      renameSync(temporary, join(folder, '.git', `watched-${String(index)}`));
+    }
+    await Bun.sleep(MANIFEST_QUIET_MS * 6);
+    expect(publications, 'a change outside the catalogue published it').toEqual([]);
+    // Edit only catalog.yaml; do not recreate the kinds folder.
+    const catalog = join(folder, 'madarch/catalog.yaml');
+    writeFileSync(catalog, readFileSync(catalog, 'utf8').replace('en: Fixture', 'en: Changed'));
+    await untilPublished(() => publications.length > 0, `${join(folder, 'madarch/catalog.yaml')}:1: the edited catalogue`);
+    await Bun.sleep(MANIFEST_QUIET_MS * 6);
+    expect(publications.length, 'catalogue-only edit publishes once').toBe(1);
+    expect(publications[0]).toContain('Changed');
+    // A kind's own declaration is the catalogue too, and it stands in its own folder: that edit publishes as well.
+    publications.length = 0;
+    writeFileSync(join(folder, 'madarch/kinds/fixture/fixture/term.yaml'), 'source: document\nterms: ["docs/*.md"]\ntitle: label\n');
+    await untilPublished(() => publications.length > 0, `${join(folder, 'madarch/kinds/fixture/fixture/term.yaml')}:1: the edited declaration`);
+    await Bun.sleep(MANIFEST_QUIET_MS * 6);
+    expect(publications.length, 'one settled declaration is one publication').toBe(1);
+  } finally { watcher.stop(); }
+}, 30_000);
+
+test('watcher sees templates and workspace, but ignores undeclared plugin files', async () => {
+  const folder = fixture();
+  let publications = 0;
+  const watcher = createManifestWatch([folder], async () => { publications++; }, () => {});
+  try {
+    mkdirSync(join(folder, 'other'));
+    writeFileSync(join(folder, 'other/contract.json'), '{}');
+    await Bun.sleep(MANIFEST_QUIET_MS * 3);
+    expect(publications).toBe(0);
+    writeFileSync(join(folder, 'templates/add.yaml'), 'title: example\n');
+    await untilPublished(() => publications === 1, 'new template');
+    renameSync(join(folder, 'templates'), join(folder, 'templates-away'));
+    await untilPublished(() => publications === 2, 'template folder move');
+    writeFileSync(join(folder, 'workspace.tmp'), 'schemaVersion: 1\nid: example\nname: changed\n');
+    renameSync(join(folder, 'workspace.tmp'), join(folder, 'workspace.yaml'));
+    await untilPublished(() => publications === 3, 'atomic workspace edit');
+  } finally { watcher.stop(); }
+}, 30_000);
+
+test('continuous edits have a bounded wait and active publication coalesces trailing edits', async () => {
+  const folder = fixture();
+  let publications = 0;
+  let release: (() => void) | undefined;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const watcher = createManifestWatch([folder], async () => { publications++; if (publications === 1) await held; }, () => {});
+  try {
+    const path = join(folder, 'madarch/workflows.yaml');
+    for (let i = 0; i < 30 && publications === 0; i++) {
+      writeFileSync(path, `workflows: {}\n# ${i}\n`);
+      await Bun.sleep(80);
+    }
+    expect(publications, 'continuous writes start publication before they settle').toBe(1);
+    for (let i = 0; i < 5; i++) {
+      writeFileSync(path, `workflows: {}\n# trailing ${i}\n`);
+      await Bun.sleep(250);
+    }
+    expect(publications).toBe(1);
+    release!();
+    await untilPublished(() => publications === 2, 'coalesced trailing publication');
+    await Bun.sleep(MANIFEST_QUIET_MS * 3);
+    expect(publications).toBe(2);
+  } finally { release?.(); watcher.stop(); }
+}, 30_000);
+
 test('filesystem watcher publishes a valid edit and refuses invalid edits without losing metadata', async () => {
   const folder = fixture();
   const owner = await createTestDatabaseOwner({ graphContract: withManifestContract(EMPTY_CONTRACT) });
@@ -965,6 +1053,18 @@ test('an absent kinds manifest is valid without publishing a catalogue, but inva
   if (invalid.ok) throw new Error('invalid workflow accepted without kinds');
   expect(invalid.findings.some((one) => one.file === join(folder, 'madarch', 'workflows.yaml'))).toBe(true);
 });
+
+test('moving a declared plugin folder reports its missing manifest', async () => {
+  const folder = fixture();
+  mkdirSync(join(folder, 'plugins/words'), { recursive: true });
+  writeFolderManifest(folder, `plugins:\n  - id: words\n    version: "1"\n    path: plugins/words\n    inputs: [term]\n    outputs: [term]\n    closure: [main.ts]\nkinds:\n  term:\n    source: document\n    terms: ["docs/*.md"]\n`);
+  const reports: string[] = [];
+  const watcher = createManifestWatch([folder], async () => {}, line => reports.push(line));
+  try {
+    renameSync(join(folder, 'plugins/words'), join(folder, 'plugins/moved'));
+    await untilPublished(() => reports.some(line => line.includes('plugins/words/plugin.json')), 'moved plugin diagnostic');
+  } finally { watcher.stop(); }
+}, 30_000);
 
 test('named plugin manifests use the existing plugin validator for missing and malformed files', () => {
   const folder = fixture();

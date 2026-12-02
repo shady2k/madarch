@@ -28,7 +28,8 @@ beforeAll(async () => {
   mkdirSync(join(folder, 'templates'), { recursive: true });
   writeFileSync(join(folder, 'templates/entity.yaml'), 'template: entity\nsections: []\n');
   writeFileSync(join(folder, 'madarch/catalog.yaml'), readFileSync(join(fixtures, 'fixture-product-catalog.yaml')));
-  writeFileSync(join(kinds, 'demo.file.yaml'), readFileSync(join(fixtures, 'fixture-product-demo.file.yaml')));
+  writeFileSync(join(kinds, 'demo.file.yaml'), readFileSync(join(fixtures, 'fixture-product-demo.file.yaml'), 'utf8')
+    .replace('key:\n', '- {name: removed_at, type: timestamp, nullable: true, producers: [agent]}\nkey:\n'));
   writeFileSync(join(kinds, 'demo.repository.yaml'), readFileSync(join(fixtures, 'fixture-product-demo.repository.yaml'), 'utf8')
     .replace('key:\n', '- {name: last_change, type: timestamp, nullable: true, producers: [agent]}\nkey:\n'));
   const env = gitEnv(SAMPLE_IDENTITY);
@@ -52,6 +53,61 @@ async function graphql(query: string, variables?: Record<string, unknown>): Prom
   if (body.errors !== undefined) throw new Error(`HTTP ${status}: ${body.errors.map(({ message }) => message).join('\n')}`);
   return body.data as Record<string, unknown>;
 }
+
+test('a Home page shares the filtered file count across aliases and keeps every section exact', async () => {
+  const repository = { kind: 'demo.repository', key: { name: 'r1' } };
+  await owner.transaction('write', async tx => {
+    await bindTestWriteCapability(tx, contract);
+    const file = (path: string, values: VertexDraft['values']): VertexDraft => ({
+      kind: 'demo.file', key: { path }, keyEdges: { repository }, values, producer: 'fixture', producerVersion: '1',
+    });
+    await publishGraphDrafts(tx, contract, {
+      vertices: [
+        { ...repository, values: {}, producer: 'fixture', producerVersion: '1' },
+        file('a.ts', { lines: 10, language: 'z' }),
+        file('b.ts', { lines: 20, language: 'ä' }),
+        file('c.ts', {}),
+        file('gone.ts', { lines: 100, language: 'removed', removed_at: '2000-01-01T00:00:00Z' }),
+      ],
+      removals: [],
+    });
+  });
+  let countQueries = 0;
+  const counted: DatabaseOwner = {
+    ...owner,
+    transaction: (kind, work) => owner.transaction(kind, tx => work({
+      ...tx,
+      query: (sql, values) => {
+        if (sql.includes('SELECT count(*)::int AS n FROM v')) countQueries += 1;
+        return tx.query(sql, values);
+      },
+    })),
+  };
+  const answer = await executeGraphql(counted, { folder }, { query: `query Page {
+    header: home { kind label }
+    files: allDemoFileAggregate(where: {removedAt: {_is_null: true}}) { count }
+    languages: allDemoFileAggregate(where: {removedAt: {_is_null: true}}) { count groupBy(field: "language") { key count } }
+    repositories: allDemoRepository(first: 1) { edges { node { label demoFileRepositoryOf { totalCount } } } }
+    buckets: allDemoFileAggregate(where: {removedAt: {_is_null: true}}) { count histogram(field: "lines", bounds: [10, 20]) { from to count } }
+    largest: allDemoFileAggregate(where: {removedAt: {_is_null: true}}) { count topN(field: "lines", n: 2) { node { label } value } }
+    changed: allDemoFileAggregate(where: {removedAt: {_is_null: true}}) { count topN(field: "lines", n: 1) { node { label } value } }
+  }` });
+  expect(answer.body.errors).toBeUndefined();
+  expect(answer.body.data).toEqual({
+    header: null,
+    files: { count: 3 },
+    languages: { count: 3, groupBy: [{ key: 'z', count: 1 }, { key: 'ä', count: 1 }, { key: null, count: 1 }] },
+    repositories: { edges: [{ node: { label: 'r1', demoFileRepositoryOf: { totalCount: 4 } } }] },
+    buckets: { count: 3, histogram: [
+      { from: null, to: 10, count: 0 },
+      { from: 10, to: 20, count: 1 },
+      { from: 20, to: null, count: 1 },
+    ] },
+    largest: { count: 3, topN: [{ node: { label: 'b.ts' }, value: 20 }, { node: { label: 'a.ts' }, value: 10 }] },
+    changed: { count: 3, topN: [{ node: { label: 'b.ts' }, value: 20 }] },
+  });
+  expect(countQueries).toBe(1);
+});
 
 test('kind aggregates and instances count entities once across producers and translations', async () => {
   const names = ['aggregate-one', 'aggregate-two', 'aggregate-three'] as const;
