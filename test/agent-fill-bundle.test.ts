@@ -35,8 +35,12 @@ plugins:
     try {
       seedStarterSet(root);
       const document = parse(starterManifestText());
-      // doc.term's key-edge names an edge that belongs to doc.term; a copied kind keeps no role the example does not declare.
-      const { terms: _terms, semantics: _semantics, 'key-edges': _keyEdges, ...base } = document.kinds['doc.term'];
+      // The examples supply their own fields and key and declare no term relations.
+      const {
+        terms: _terms, semantics: _semantics, naming: _naming,
+        'key-edges': _keyEdges, 'duplicate-subject-edge': _duplicateSubjectEdge,
+        ...base
+      } = document.kinds['doc.term'];
       document.kinds['example.topic'] = {
         ...base, id: 'example.topic', definition: 'A topic supported by graph evidence.',
         source: 'graph',
