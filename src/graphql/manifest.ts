@@ -8,7 +8,7 @@ import { withAssertionContract } from '../graph/system-contract.js';
  * schema generator sees one complete declaration per kind and per edge and needs no other product file.
  */
 import { productPageTemplate } from '../knowledge/page-template-kind.js';
-import { deferredEdgesOf } from '../product/manifest/kinds.js';
+import { declaredEdgeFields, declaredKindFields, deferredEdgesOf } from '../product/manifest/kinds.js';
 import type { FieldType } from '../graph/contract.js';
 import type { EdgeDecl, FieldDecl, KindsManifest, KindDecl, PluginFieldDecl } from '../product/manifest/kinds.js';
 
@@ -61,26 +61,9 @@ function fieldOf(declared: FieldDecl | PluginFieldDecl): PublishedField {
   };
 }
 
-/** A kind's fields: its manifest declares some and the plugins that fill it declare the rest; a name is stated once. */
+/** A kind's fields: the declaration's, complete with the fields its plugins' contracts add (see `declaredKindFields`). */
 function fieldsOf(kind: KindDecl, manifest: KindsManifest): PublishedField[] {
-  const fields: PublishedField[] = [];
-  const named = new Set<string>();
-  for (const declared of kind.fields ?? []) {
-    if (named.has(declared.name)) continue;
-    named.add(declared.name);
-    fields.push(fieldOf(declared));
-  }
-  for (const plugin of manifest.plugins?.values() ?? []) {
-    for (const output of plugin.contract?.vertices ?? []) {
-      if (output.kind !== kind.name) continue;
-      for (const declared of output.fields) {
-        if (named.has(declared.name)) continue;
-        named.add(declared.name);
-        fields.push(fieldOf(declared));
-      }
-    }
-  }
-  return fields;
+  return declaredKindFields(kind, manifest).map(fieldOf);
 }
 
 /** The natural key the plugin that fills a kind declares, for a manifest declaration that leaves its own out. */
@@ -92,26 +75,9 @@ function keyOf(kind: KindDecl, manifest: KindsManifest): readonly string[] {
   return [];
 }
 
-/** An edge's attributes: the manifest's own typed fields and the arrays the filling plugin's contract declares, each name once. */
+/** An edge's attributes: its declaration's, complete with the attributes its plugins' contracts add. */
 function edgeFieldsOf(edge: EdgeDecl, manifest: KindsManifest): PublishedField[] {
-  const fields: PublishedField[] = [];
-  const named = new Set<string>();
-  for (const declared of edge.fields) {
-    if (named.has(declared.name)) continue;
-    named.add(declared.name);
-    fields.push(fieldOf(declared));
-  }
-  for (const plugin of manifest.plugins?.values() ?? []) {
-    for (const output of plugin.contract?.edges ?? []) {
-      if (output.kind !== edge.name) continue;
-      for (const declared of output.fields ?? []) {
-        if (named.has(declared.name)) continue;
-        named.add(declared.name);
-        fields.push(fieldOf(declared));
-      }
-    }
-  }
-  return fields;
+  return declaredEdgeFields(edge, manifest).map(fieldOf);
 }
 
 /**
