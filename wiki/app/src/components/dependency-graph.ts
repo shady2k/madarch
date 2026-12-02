@@ -36,10 +36,16 @@ const PAGE_NODES = 16;
 const PAGE_EDGES = 36;
 const LABEL_LENGTH = 64;
 const LINK_LENGTH = 128;
+const MERMAID_LABEL_ESCAPES = new Set(['#', '"', '<', '>', '&', '%', '`']);
 
 /** Mermaid recognizes numeric escapes in quoted text. Keep the label on one line and within the diagram budget. */
 function quoted(label: string): string {
-  return `"${label.replace(/[\x00-\x1f\x7f]/gu, ' ').replace(/[#"<>&%]/gu, (character) => `#${character.charCodeAt(0)};`)}"`;
+  const escaped = [...label].map((character) => {
+    const code = character.charCodeAt(0);
+    if (code < 32 || code === 127) return ' ';
+    return MERMAID_LABEL_ESCAPES.has(character) ? `#${code};` : character;
+  }).join('');
+  return `"${escaped}"`;
 }
 
 /** One kind, when the answer holds the fields the graph needs. */

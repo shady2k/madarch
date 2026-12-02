@@ -105,7 +105,7 @@ function answerFor(query: string, variables: Record<string, unknown>): unknown {
     },
     navigation: cataloguePage === 'kind' ? {
       ...navigation,
-      kinds: [{ ...navigation.kinds[0], kind: 'code.database', many: 'Databases' }],
+      kinds: [{ ...navigation.kinds[0], many: 'Databases' }],
     } : navigation,
   } };
   // The frame's product menu reads the served products through the same API; it is the frame's answer, not a page's.
@@ -124,9 +124,9 @@ function answerFor(query: string, variables: Record<string, unknown>): unknown {
     data: {
       s_header: { id: ID, kind: 'catalogue', label: 'A kind' },
       ...(cataloguePage === 'kind' ? {
-        s_fillKind: { name: 'code.database' },
+        s_fillKind: { name: 'a.b' },
         s_facts: { definition: 'Storage for structured data' },
-        s_dependencies: { name: 'code.database', label: 'Database' },
+        s_dependencies: { name: 'a.b', label: 'Database' },
       } : {}),
       ...(cataloguePage === 'graph' ? { s_dependencies: { kinds: largeCatalogue } } : {}),
       s_records: {
