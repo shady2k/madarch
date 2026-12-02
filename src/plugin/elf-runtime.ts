@@ -314,7 +314,7 @@ function isNixLdShim(interpreter: string, real: string | undefined): boolean {
  * needs followed in turn; and, when the interpreter is nix-ld's shim, the host's `NIX_LD` and `NIX_LD_LIBRARY_PATH`
  * with what they point at. A library the reader cannot find is named as a problem, never silently left out.
  */
-export function runtimeSandbox(runtime: string, env: HostEnv = process.env, options: { readonly platform?: string } = {}): RuntimeSandbox {
+export function runtimeSandbox(runtime: string, env: HostEnv = process.env, options: { readonly platform?: string; readonly nixPaths?: { readonly store: string; readonly currentSystem: string } } = {}): RuntimeSandbox {
   const platform = options.platform ?? `${process.platform}-${process.arch}`;
   const mounts = new Set<string>();
   const problems: string[] = [];
@@ -322,13 +322,13 @@ export function runtimeSandbox(runtime: string, env: HostEnv = process.env, opti
   // NixOS keeps every library and the loader in /nix/store, often behind links whose farm entries are not all readable
   // (the credstore entry is a dangling bind source). Binding the store whole, as buildFHSEnv does, covers the runtime
   // and every library without asking bwrap to bind each link; /run/current-system covers the system profile.
-  const wholeNixStore = platform.startsWith('linux-') && existsSync('/nix/store');
-  if (wholeNixStore) {
-    mounts.add('/nix/store');
-    if (existsSync('/run/current-system')) mounts.add('/run/current-system');
-  }
+  const { store, currentSystem } = options.nixPaths ?? { store: '/nix/store', currentSystem: '/run/current-system' };
+  const wholeNixStore = platform.startsWith('linux-') && existsSync(store);
+  const coveredRoots = wholeNixStore ? [store, ...(existsSync(currentSystem) ? [currentSystem] : [])] : [];
+  for (const root of coveredRoots) mounts.add(root);
+  const covered = (path: string): boolean => coveredRoots.some((root) => path === root || path.startsWith(`${root}/`));
   const addFolder = (folder: string): void => {
-    if (wholeNixStore && (folder === '/nix/store' || folder.startsWith('/nix/store/') || folder === '/run/current-system' || folder.startsWith('/run/current-system/'))) return;
+    if (covered(folder)) return;
     if (bindableFolder(folder)) mounts.add(folder);
   };
   const addPath = (file: string, directory = false): void => {
@@ -453,6 +453,8 @@ export function runtimeSandbox(runtime: string, env: HostEnv = process.env, opti
         }
         // Include every farm entry, not only DT_NEEDED: a plugin may dlopen any of these names later.
         addPath(folder, true);
+        const realFolder = realOf(folder);
+        if (covered(resolve(folder)) || (realFolder !== undefined && covered(realFolder))) continue;
         try {
           // One span for the folder's entries: a span for each library of a store path would bury the mounts it found.
           withSpanSync('fs.readdir', { 'file.path': folder }, (span) => {

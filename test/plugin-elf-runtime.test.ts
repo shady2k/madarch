@@ -5,7 +5,7 @@
  * stand outside `/lib` and the assertion is that their own folders are bound.
  */
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readElfDynamic, runtimeSandbox } from '../src/plugin/elf-runtime.js';
@@ -144,6 +144,104 @@ describe('a runtime outside /lib', () => {
     const resolved = RuntimeOf(runtime);
     expect(resolved.refusal).toContain('is no ELF file');
     expect(resolved.refusal).toContain(runtime);
+  });
+});
+
+describe('runtime and tool binds', () => {
+  test.each([true, false])('deduplicates dependency binds with emptyRoot=%s', (emptyRoot) => {
+    const root = scratch();
+    const loader = join(root, 'loader');
+    mkdirSync(loader);
+    writeFileSync(join(loader, 'ld.so'), elf64());
+    const runtime = join(root, 'runtime');
+    writeFileSync(runtime, elf64({ interpreter: join(loader, 'ld.so') }));
+    const list = args({ ...spec(runtime), emptyRoot, tools: [{ name: 'test', executable: runtime }] });
+    const samePathBinds: string[] = [];
+    for (let i = 0; i < list.length - 2; i++) {
+      if (list[i] === '--ro-bind' && list[i + 1] === list[i + 2]) samePathBinds.push(list[i + 1]!);
+    }
+    expect(samePathBinds.filter((folder) => folder === loader)).toHaveLength(1);
+    expect(samePathBinds).toEqual([...samePathBinds].sort((a, b) => a < b ? -1 : a > b ? 1 : 0));
+  });
+});
+
+describe('whole Nix store', () => {
+  test('absent Nix paths retain the refusal for a dangling farm entry', () => {
+    const root = scratch();
+    const store = join(root, 'absent-store');
+    const currentSystem = join(root, 'absent-system');
+    const farm = join(root, 'farm');
+    mkdirSync(farm);
+    const shim = join(root, 'nix-ld');
+    writeFileSync(shim, elf64());
+    const runtime = join(root, 'runtime');
+    writeFileSync(runtime, elf64({ interpreter: shim }));
+    const broken = join(farm, 'credstore');
+    symlinkSync('/missing/credstore', broken);
+    const resolved = runtimeSandbox(runtime, { NIX_LD: shim, NIX_LD_LIBRARY_PATH: farm }, { platform: 'linux-x64', nixPaths: { store, currentSystem } });
+    expect(resolved.mounts).not.toContain(store);
+    expect(resolved.mounts).not.toContain(currentSystem);
+    expect(resolved.refusal).toContain('src/plugin/elf-runtime.ts:1:');
+    expect(resolved.refusal).toContain(broken);
+  });
+
+  test.each([true, false])('binds Nix paths in sorted order with tools and emptyRoot=%s', (emptyRoot) => {
+    const root = scratch();
+    const store = join(root, 'z-store');
+    const currentSystem = join(root, 'a-system');
+    mkdirSync(store);
+    mkdirSync(currentSystem);
+    const runtime = join(root, 'runtime');
+    writeFileSync(runtime, elf64());
+    const resolved = runtimeSandbox(runtime, {}, { platform: 'linux-x64', nixPaths: { store, currentSystem } });
+    const list = bwrapArguments({ ...spec(runtime), emptyRoot, env: {}, tools: [{ name: 'test', executable: runtime }] }, { bwrap: 'bwrap', seccompFile: 'seccomp.bpf', syncFd: 3, seccompFd: 4, rootUid: undefined, runtime: resolved });
+    expect(list.includes('--tmpfs') && list.indexOf('--tmpfs') === 4).toBe(emptyRoot);
+    expect(list).toContain('--remount-ro');
+    const binds: string[] = [];
+    for (let i = 0; i < list.length - 2; i++) {
+      if (list[i] === '--ro-bind' && list[i + 1] === list[i + 2]) binds.push(list[i + 1]!);
+    }
+    expect(binds).toContain(store);
+    expect(binds).toContain(currentSystem);
+    expect(binds).toEqual([...binds].sort((a, b) => a < b ? -1 : a > b ? 1 : 0));
+    expect(new Set(binds).size).toBe(binds.length);
+  });
+
+  test('covered farms do not inspect dangling entries and retain external links', () => {
+    const root = scratch();
+    const store = join(root, 'nix/store');
+    const currentSystem = join(root, 'run/current-system');
+    const farm = join(store, 'farm/lib');
+    mkdirSync(farm, { recursive: true });
+    mkdirSync(join(root, 'lib64'), { recursive: true });
+    mkdirSync(join(root, 'run'), { recursive: true });
+    symlinkSync(join(store, 'farm'), currentSystem);
+    writeFileSync(join(store, 'nix-ld'), elf64());
+    writeFileSync(join(store, 'loader'), elf64());
+    symlinkSync(join(store, 'nix-ld'), join(root, 'lib64/ld.so'));
+    symlinkSync('/missing/credstore', join(farm, 'credstore'));
+    const runtime = join(root, 'runtime');
+    writeFileSync(runtime, elf64({ interpreter: join(root, 'lib64/ld.so') }));
+    const env = { NIX_LD: join(store, 'loader'), NIX_LD_LIBRARY_PATH: join(currentSystem, 'lib') };
+    const inaccessible = join(farm, 'inaccessible');
+    mkdirSync(inaccessible);
+    chmodSync(inaccessible, 0);
+    let result: ReturnType<typeof runtimeSandbox>;
+    try {
+      result = runtimeSandbox(runtime, env, { platform: 'linux-x64', nixPaths: { store, currentSystem } });
+    } finally {
+      chmodSync(inaccessible, 0o700);
+    }
+    expect(result.refusal).toBeUndefined();
+    expect(result.problems).toEqual([]);
+    expect(result.environment).toEqual(env);
+    expect(result.mounts).toContain(store);
+    expect(result.mounts).toContain(currentSystem);
+    expect(result.mounts).toContain(join(root, 'lib64'));
+    expect(result.mounts.some((path) => path.startsWith(`${store}/`))).toBe(false);
+    const withoutSystem = runtimeSandbox(runtime, { ...env, NIX_LD_LIBRARY_PATH: farm }, { platform: 'linux-x64', nixPaths: { store, currentSystem: join(root, 'absent') } });
+    expect(withoutSystem.problems).toEqual([]);
+    expect(withoutSystem.mounts).not.toContain(join(root, 'absent'));
   });
 });
 
