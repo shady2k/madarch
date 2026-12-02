@@ -1,4 +1,3 @@
-import { readPinnedGraphContract } from '../src/product/fill-stages.js';
 import { prepareStore } from '../src/adapters/prepare-store.js';
 /**
  * A fill that says what it is doing (madarch-8bdc.2.5, item 1): its trace is
@@ -7,7 +6,8 @@ import { prepareStore } from '../src/adapters/prepare-store.js';
  * The fixture is a product the test makes itself.
  */
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runFill } from '../src/fill/run.js';
@@ -16,8 +16,36 @@ import { readFillProgress } from '../src/obs/progress.js';
 import { readTraceSpans, traceReportOf, TraceSpanReader } from '../src/obs/trace-report.js';
 import { closeTrace, openTrace, traceFiles } from '../src/obs/trace.js';
 import { settingsPath } from '../src/knowledge/settings.js';
-import { writeProduct } from './fixtures/code-stages/repository.js';
+import { seedRepositoryPlugins } from './enabled-plugins-fixture.js';
+import { gitEnv } from './git-env.js';
+import { commitProduct, SAMPLE_IDENTITY } from './knowledge-fixture.js';
 import { createTestDatabaseOwner } from './test-database.js';
+
+/** One pinned source repository is enough to produce a real Git span and publish progress. */
+function writeTraceProduct(root: string): string {
+  const repository = join(root, 'source');
+  mkdirSync(repository);
+  writeFileSync(join(repository, 'main.ts'), 'export const value = 1;\n');
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repository, env: gitEnv(SAMPLE_IDENTITY) });
+  commitProduct(repository, 'Add the trace fixture source');
+
+  const product = join(root, 'product');
+  mkdirSync(join(product, 'repos'), { recursive: true });
+  symlinkSync(repository, join(product, 'repos', 'source'), 'dir');
+  writeFileSync(join(product, 'workspace.yaml'), [
+    'schemaVersion: 1',
+    'id: 5b0f1c3e-2d44-4a91-9f60-0c7a1e8b2d55',
+    'name: trace-product',
+    'repos:',
+    '  - name: source',
+    '    url: file:///source',
+    '',
+  ].join('\n'));
+  seedRepositoryPlugins(product);
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: product, env: gitEnv(SAMPLE_IDENTITY) });
+  commitProduct(product, 'Declare the trace fixture product');
+  return product;
+}
 
 describe('a fill writes its trace beside the store', () => {
   test('reopening queued evidence preserves both streams and their mirror', () => {
@@ -59,28 +87,21 @@ describe('a fill writes its trace beside the store', () => {
     const previousOutput = process.env['MADARCH_TRACE_OUTPUT'];
     let queue: Awaited<ReturnType<typeof openFillRunQueue>> | undefined;
     try {
-      const { product } = writeProduct(root);
+      const product = writeTraceProduct(root);
       const store = join(root, 'store');
       const mirror = join(root, 'mirror');
       const runId = 'run-fill-trace';
-      await prepareStore(owner, { contract: await readPinnedGraphContract(product) });
       process.env['MADARCH_TRACE_OUTPUT'] = mirror;
       queue = await openFillRunQueue(owner);
       expect((await enqueueFillRun(queue, { product, store, runId })).created).toBe(true);
       const first = await claimFillRun(queue);
       if (first === null) throw new Error(`${store}:1: the fixture's initial fill claim was not taken`);
       expect(first.attempt).toBe(0);
-      // The fixture's repository is code alone (madarch-stm0.14): a repository, its directories, its files and the one
-      // link table are what this file's assertions read from it. The kinds a whole-catalogue fill also plans — the
-      // commit history, comments, documents, SQL tables — publish nothing here that this file states, so they only pay
-      // for planning and for units no assertion reads. The trace, its mirror, the byte budget and the progress fold are
-      // the subject, and they are the same statements over the smaller plan.
-      // A retried unit also waits no wall clock: the retry delay belongs to the fill-retry work's own file
-      // (test/fill-run-recovery.test.ts), and five seconds of it here is a file that misses its bound on a loaded
-      // runner while asserting nothing about the wait.
+      // Real repository turns exercise the trace, byte budget and progress fold. File, directory and history facts
+      // have their own tests, as does the wall-clock delay of a retried unit in test/fill-run-recovery.test.ts.
       const fill = {
         product, database: owner, runId, store, workers: 2, maxPasses: 100_000,
-        targets: { kinds: ['code.repository', 'code.directory', 'code.file', 'code.gitlink'] },
+        targets: { kinds: ['code.repository'], pluginsOnly: true },
         limits: { retryDelayMs: 0 },
       };
       const interrupted = new Error(`${product}:1: the fixture interrupted preparation before the run was planned`);
@@ -96,8 +117,7 @@ describe('a fill writes its trace beside the store', () => {
       for (const stream of streams) expect(stream.bytes.length).toBeGreaterThan(1);
       // The bound the retry is held to is one its whole record fits under: the machine's byte bound now applies while
       // the run writes (ALX-2211), the generation a retry reopened counts toward it, and a line that does not fit is
-      // dropped. This fixture's retry writes about eight megabytes of spans, so a one-byte bound would leave the run's
-      // own steps out of the trace it reopens.
+      // dropped. A one-byte bound would leave the run's own steps out of the trace it reopens.
       const budget = 24 * 1024 * 1024;
       writeFileSync(settings, JSON.stringify({ traceRetentionBytes: budget }));
       // Make the real queue retry due without waiting through its delay.

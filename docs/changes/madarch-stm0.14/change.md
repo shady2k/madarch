@@ -68,20 +68,10 @@ before the list, the matrix row and the evidence row are removed.
 
 ## Preserved contracts
 
-- fill-orchestrator/plan: a run still plans its units from the declared stages, and the kinds a
-  caller asks for still narrow that plan (`RunFillOptions.targets`); this file now asks for the four
-  code kinds its repository holds, so its plan is nine units and eleven passes instead of twelve
-  units and fifteen passes.
-- fill-orchestrator/attempt: a worker still follows one unit through a lease, a draft, a validation
-  and a publication, and the run's trace still names `attempt.execute`, `db.transaction`,
-  `process.git`, `fill.run`, `fill.step` and `fill.unit` with every unit span's
-  `madarch.retriesLeft`.
-- fill-orchestrator/completion: a run still finishes with what it covered — the `succeeded` state,
-  the published units the progress fold counts and the pass it stands at — and the trace's
-  `trace.summary` still reports zero dropped bytes under the 24 MiB bound.
-- fill-queue/claim: the file still drives a real queued run: a settled failed attempt is retried by
-  the queue's own claim, and the reopened evidence keeps both the store's and the mirror's trace and
-  log streams and grows them.
+- fill-orchestrator/plan: The run plans units from its declared stages and narrows them to the requested kinds. This file now requests `code.repository` and runs three units.
+- fill-orchestrator/attempt: A worker follows a unit through a lease, draft, validation and publication. The trace includes `attempt.execute`, `db.transaction`, `process.git`, `fill.run`, `fill.step` and `fill.unit`, with `madarch.retriesLeft` on every unit span.
+- fill-orchestrator/completion: The run succeeds, the progress fold reports published units and the current pass, and `trace.summary` reports zero dropped bytes under the 24 MiB bound.
+- fill-queue/claim: The queue claims a failed attempt's retry, which reopens and grows the store's and the mirror's trace and log streams.
 
 ## Coverage
 
@@ -111,3 +101,38 @@ None.
 - The required complete-file job reports the file's runner measurement against the 15 s exit bound,
   so the list, the matrix row and the evidence row are either removed with that number or kept with
   it recorded.
+
+## Acceptance evidence
+
+ALX-2441 follows up on `6a4945695`.
+
+The file already used the suite's shared PostgreSQL server. Its two short cases took milliseconds.
+The queued retry case spent most of its time preparing a code-stage fixture and filling kinds
+whose facts the trace checks never read.
+
+The fixture now commits one source file and uses the repository-plugin starter files. The real
+queued retry requests only `code.repository` through deterministic plugins. The first attempt still
+fails during preparation, and the retry still prepares the pinned contract before it publishes.
+The fixture's template database supplies the system schema and queue for the first attempt, so that
+attempt can omit the separate preparation of the full pinned contract.
+
+All three cases and their assertions remain. They check retention during reopen, both streams in
+the store and the mirror, the append after a real queue retry, the byte budget, trace fields and
+named Git and execution spans, the fill report, and the live and cached progress folds.
+
+With PostgreSQL binaries already installed, three uninstrumented baseline runs on
+`alx1717-stm0-14` (2 vCPU, arm64, Bun 1.4.2, plugins confined) took 8.86, 8.95 and 9.33 s.
+Single runs with temporary phase timing gave the following comparison.
+
+| Phase | Baseline | Only `code.repository` | Smaller fixture and one pinned schema preparation |
+| --- | ---: | ---: | ---: |
+| Fixture creation | 1 600 ms | 1 613 ms | 604 ms |
+| Initial pinned schema preparation | 448 ms | 463 ms | Omitted |
+| Retried fill | 5 984 ms | 2 779 ms | 3 020 ms |
+| Units in the retried fill | 9 | 3 | 3 |
+| Complete file | 9.41 s | 6.38 s | 5.18 s |
+
+The committed runner timing and required separate CI job remain in place pending a green
+complete-file GitHub runner sample at or below 15 s, a fresh confirmation and verified required
+shard coverage. The box timings above provide a before-and-after comparison in the same
+environment.
