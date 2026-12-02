@@ -419,13 +419,13 @@ function fillRefusalCode(message: string): string | undefined {
     }, true, true),
     problems: guarded('list the problems', async (request) => {
       // A reader that leaves takes its own read with it: the bound covers a read nobody waits for any more (ALX-2081).
-      const listing = await product.problems(request.signal).catch((error: unknown) => {
+      const countOnly = new URL(request.url).searchParams.get('count') === '1';
+      const listing = await product.problems(request.signal, countOnly).catch((error: unknown) => {
         if (request.signal.aborted && error === request.signal.reason) return undefined;
         throw error;
       });
       if (listing === undefined) return { response: new Response(null, { status: 499 }) };
-      const count = new URL(request.url).searchParams.get('count');
-      if (count === '1') return { response: json(200, { open: listing.open, closed: listing.closed, dismissed: listing.dismissed, sections: listing.sections }) };
+      if (countOnly) return { response: json(200, { open: listing.open, closed: listing.closed, dismissed: listing.dismissed, sections: listing.sections }) };
       return { response: json(200, listing) };
     }),
     sources: guarded('list the sources', async () => ({ response: json(200, await product.sources()) })),

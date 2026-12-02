@@ -239,7 +239,7 @@ interface LayoutEdge {
 }
 
 /** The laid-out `index` view of a LikeC4 model, or undefined when the model holds none. */
-export function layoutOf(likec4: LikeC4Picture): { nodes: readonly LayoutNode[]; edges: readonly LayoutEdge[] } | undefined {
+function layoutOf(likec4: LikeC4Picture): { nodes: readonly LayoutNode[]; edges: readonly LayoutEdge[] } | undefined {
   const views = (likec4.view as { views?: Record<string, { nodes?: readonly LayoutNode[]; edges?: readonly LayoutEdge[] }> } | null)?.views;
   const view = views?.['index'];
   return view?.nodes === undefined ? undefined : { nodes: view.nodes, edges: view.edges ?? [] };
@@ -288,15 +288,58 @@ export function archifySublabel(text: string, width: number): string {
   return `…${tail}`;
 }
 
-/** The archify document of a laid-out view: every node a component at LikeC4's position, every edge a connection. */
-export function archifyDocument(graph: DiagramGraph, liked: LikeC4Picture): Record<string, unknown> {
-  const layout = layoutOf(liked);
-  if (layout === undefined) throw new Error(`${import.meta.filename}:1: the LikeC4 layout holds no "index" view, so archify has no picture to draw`);
+/** Put a small one-hop neighbourhood in columns, leaving the routes and edge labels to Archify. */
+function archifyNeighbourhoodLayout(graph: DiagramGraph): ReturnType<typeof layoutOf> {
+  const root = graph.entity.id;
+  if (graph.nodes.length > 12 || graph.edges.some(edge => edge.from !== root && edge.to !== root)) return undefined;
+  const incoming = new Set(graph.edges.filter(edge => edge.to === root).map(edge => edge.from));
+  const ids = new Map(graph.nodes.map((node, index) => [node.id, likec4Id(index)]));
+  const left = graph.nodes.filter(node => node.id !== root && incoming.has(node.id));
+  const right = graph.nodes.filter(node => node.id !== root && !incoming.has(node.id));
+  const width = Math.max(180, ...graph.nodes.map(node => Math.ceil(archifyTextUnits(node.label || node.id) * 7 + 32)));
+  const gap = Math.max(140, ...graph.edges.map(edge => Math.ceil(archifyTextUnits(edge.label) * 5.5 + 48)));
+  const edgeNeighbour = (edge: DiagramEdge): string => edge.from === root ? edge.to : edge.from;
+  const connectionsPerNeighbour = new Map<string, number>();
+  for (const edge of graph.edges) {
+    const neighbour = edgeNeighbour(edge);
+    connectionsPerNeighbour.set(neighbour, (connectionsPerNeighbour.get(neighbour) ?? 0) + 1);
+  }
+  const stride = Math.max(104, 60 + Math.max(0, ...connectionsPerNeighbour.values()) * 18);
+  const rows = Math.max(1, left.length, right.length);
+  const centerX = left.length === 0 ? 0 : width + gap;
+  const rootHeight = Math.max(60, Math.max(left.length, right.length) * 14);
+  const column = (nodes: readonly DiagramNode[], x: number): LayoutNode[] => nodes.map((node, index) => ({
+    id: ids.get(node.id)!, title: node.label || node.id, x, y: ((rows - nodes.length) / 2 + index) * stride, width, height: 60,
+  }));
+  const neighbours = [...column(left, 0), ...column(right, centerX + width + gap)];
+  const positions = new Map(neighbours.map(node => [node.id, node]));
+  const placed = new Map<string, number>();
+  return {
+    nodes: [{ id: ids.get(root)!, title: graph.entity.label || root, x: centerX, y: (rows - 1) * stride / 2 - (rootHeight - 60) / 2, width, height: rootHeight },
+      ...neighbours],
+    edges: graph.edges.map((edge, index) => {
+      const neighbour = edgeNeighbour(edge);
+      const position = positions.get(ids.get(neighbour)!)!;
+      const ordinal = placed.get(neighbour) ?? 0;
+      placed.set(neighbour, ordinal + 1);
+      return {
+        id: `e${String(index)}`, source: ids.get(edge.from)!, target: ids.get(edge.to)!, label: edge.both ? `${edge.label} ⇄` : edge.label,
+        // Keep the label in the empty gap between columns, even when the router takes a vertical detour.
+        labelBBox: { x: (position.x! + centerX + width) / 2, y: position.y! + 30 + (ordinal - (connectionsPerNeighbour.get(neighbour)! - 1) / 2) * 18 },
+      };
+    }),
+  };
+}
+
+/** The archify document preserves the neighbourhood's nodes and connections in the renderer's own format. */
+export async function archifyDocument(graph: DiagramGraph): Promise<Record<string, unknown>> {
   const occurrences = likec4Occurrences(graph);
-  const order = new Map(occurrences.nodes.map((node, at) => [node.id, at]));
+  const layout = archifyNeighbourhoodLayout(occurrences) ?? layoutOf(await likec4PictureOf(graph));
+  if (layout === undefined) throw new Error(`${import.meta.filename}:1: the LikeC4 layout holds no "index" view, so archify has no picture to draw`);
+  const nodes = new Map(occurrences.nodes.map((node, at) => [likec4Id(at), node]));
   const componentIds = new Map<string, string>();
   const components = layout.nodes.map((node, at) => {
-    const own = occurrences.nodes.find((one) => likec4Id(order.get(one.id) ?? -1) === node.id);
+    const own = nodes.get(node.id);
     const id = own === undefined ? `c${String(at)}` : `node_${likec4Name(own.id)}`;
     componentIds.set(node.id, id);
     const width = Math.round(node.width ?? 160);
@@ -315,7 +358,6 @@ export function archifyDocument(graph: DiagramGraph, liked: LikeC4Picture): Reco
     };
   });
   if (components.length === 0) throw new Error(`${import.meta.filename}:1: the laid-out view holds no node, and an archify document needs at least one`);
-  const byId = new Map(graph.nodes.map((node) => [node.id, node]));
   const connections = layout.edges.map((edge, at) => {
     const from = componentIds.get(edge.source);
     const to = componentIds.get(edge.target);
@@ -327,7 +369,7 @@ export function archifyDocument(graph: DiagramGraph, liked: LikeC4Picture): Reco
       route: 'auto' as const,
     };
   }).filter((one) => 'from' in one);
-  const title = byId.get(graph.entity.id)?.label ?? graph.entity.label ?? graph.entity.id;
+  const title = graph.entity.label || graph.entity.id;
   return {
     schema_version: 1,
     diagram_type: 'architecture',

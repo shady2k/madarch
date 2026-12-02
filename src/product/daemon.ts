@@ -950,6 +950,7 @@ export async function serveDaemon(options: { home?: string; port: number }): Pro
     const activePublications = new Set<Promise<void>>();
     let manifests: ReturnType<typeof createManifestWatch> | undefined;
     let watch: UpdateWatch | undefined;
+    const problemWarmups: Promise<void>[] = [];
     let stopping = false;
     const beginStop = (): void => {
       stopping = true;
@@ -957,7 +958,7 @@ export async function serveDaemon(options: { home?: string; port: number }): Pro
       manifests?.stop();
       publicationAbort.abort(new Error(`${import.meta.path}:792: the daemon is stopping; manifest publication was cancelled`));
     };
-    const publishOne = async (value: ValidatedManifests): Promise<void> => {
+    const publishOne = async (value: ValidatedManifests, preparingStartup: boolean): Promise<void> => {
       publicationAbort.signal.throwIfAborted();
       setManifestPublicationState(value.folder, { status: 'pending' });
       const terminal = startupBegin('catalogue.publish');
@@ -966,14 +967,19 @@ export async function serveDaemon(options: { home?: string; port: number }): Pro
         publicationAbort.signal.throwIfAborted();
         setManifestPublicationState(value.folder, { status: 'published' });
         terminal('ok');
+        if (preparingStartup) {
+          problemWarmups.push(server.prepareProblemCount(value.folder, publicationAbort.signal).catch((error: unknown) => {
+            if (!publicationAbort.signal.aborted) console.error(`${value.folder}:1: the initial Problems count could not be prepared: ${String(error)}`);
+          }));
+        }
       } catch (error) {
         terminal('error');
         setManifestPublicationState(value.folder, { status: 'failed', message: String(error) });
         throw error;
       }
     };
-    const publish = (value: ValidatedManifests): Promise<void> => {
-      const work = publishOne(value);
+    const publish = (value: ValidatedManifests, preparingStartup = false): Promise<void> => {
+      const work = publishOne(value, preparingStartup);
       activePublications.add(work);
       void work.then(() => activePublications.delete(work), () => activePublications.delete(work));
       return work;
@@ -992,6 +998,7 @@ export async function serveDaemon(options: { home?: string; port: number }): Pro
           beginStop();
           await publication;
           await Promise.allSettled([...activePublications]);
+          await Promise.all(problemWarmups);
           await fills.stop();
         },
       },
@@ -1002,7 +1009,7 @@ export async function serveDaemon(options: { home?: string; port: number }): Pro
     const publication = (async () => {
       for (const value of validated) {
         if (stopping) return;
-        try { await publish(value); }
+        try { await publish(value, true); }
         catch (error) { console.error(`${value.folder}:1: the manifest catalogue could not be published: ${String(error)}`); }
       }
       if (!stopping) {

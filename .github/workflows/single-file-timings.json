@@ -549,6 +549,7 @@
     "test/w128-shots.test.ts": 7900,
     "test/w129-shots.test.ts": 8100,
     "test/w136-shots.test.ts": 8600,
+    "test/wiki-assets.test.ts": 9818,
     "test/wiki-catalogue-e2e.test.ts": 7400,
     "test/wiki-chrome-e2e.test.ts": 8200,
     "test/wiki-diagram-links-e2e.test.ts": 7800,

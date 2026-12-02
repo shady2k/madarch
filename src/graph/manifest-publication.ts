@@ -679,8 +679,14 @@ export async function readPublishedManifest(tx: SqlExecutor, selector: import('.
  * The revision never moves on a fact: it names the catalogue's publication, and `fingerprint` says whether it covers the
  * whole published catalogue (declarations and templates) or only the declaration.
  */
-export async function readPublishedManifestWithRevision(tx: SqlExecutor, selector: import('./records.js').AssertionRecordSelector = {}): Promise<{ manifest: KindsManifest; revision: string; fingerprint: boolean } | undefined> {
+export async function readPublishedManifestWithRevision(tx: SqlExecutor, selector: import('./records.js').AssertionRecordSelector = {}, cached?: Map<string, KindsManifest>): Promise<{ manifest: KindsManifest; revision: string; fingerprint: boolean } | undefined> {
   return await withSpan('manifest.readPublished', {}, async () => {
+    if (cached !== undefined && cached.size > 0) {
+      const rows = await readKindAssertions(tx, 'vertex', 'manifest.catalogue', ['publication_fingerprint'], selector);
+      const revision = rows.find(one => one.key['name'] === 'product')?.values['publication_fingerprint'];
+      const manifest = typeof revision === 'string' ? cached.get(revision) : undefined;
+      if (manifest !== undefined) return { manifest, revision: String(revision), fingerprint: true };
+    }
     const rows = await readKindAssertions(tx, 'vertex', 'manifest.catalogue', ['declaration', 'publication_fingerprint'], selector);
     const row = rows.find(one => one.key['name'] === 'product');
     const value = row?.values['declaration'];
@@ -688,6 +694,10 @@ export async function readPublishedManifestWithRevision(tx: SqlExecutor, selecto
     const text = String(value);
     const manifest = decode(JSON.parse(text)) as KindsManifest;
     const fingerprint = row?.values['publication_fingerprint'];
+    if (cached !== undefined && typeof fingerprint === 'string' && fingerprint !== '') {
+      cached.set(fingerprint, manifest);
+      if (cached.size > 4) cached.delete(cached.keys().next().value!);
+    }
     return typeof fingerprint === 'string' && fingerprint !== ''
       ? { manifest, revision: fingerprint, fingerprint: true }
       : { manifest, revision: sha256Hex(new TextEncoder().encode(text)), fingerprint: false };

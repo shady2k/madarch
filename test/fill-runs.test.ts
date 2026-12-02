@@ -64,6 +64,9 @@ test('named run keeps generations after replacement and derives real facts, grou
   });
   const detail = await readFillRunDetail(owner, 'history', { now: 2000, detail: true });
   expect(detail).toMatchObject({ records: 7, publishedUnits: 1, elapsedMs: 1000, remainingMs: 1000, phase: 'running', final: false, groups: [{ kind: 'doc.term', group: 'docs', plugin: 'terms', done: 1, total: 1, state: 'published', phase: 'done' }] });
+  expect(await readFillRunDetail(owner, 'history', { now: 2000 })).toMatchObject({
+    selected: ['doc.term'], totalUnits: 2, failedUnits: 0, publishedUnits: 1, recordCount: 7, groups: detail!.groups,
+  });
   // A subsequent generation owns the unit's current pointer. History still reads this run's generation.
   await owner.transaction('write', async (tx) => {
     const unitUid = await readUnitGraphUidIn(tx, 'terms-unit', 1);
@@ -73,7 +76,10 @@ test('named run keeps generations after replacement and derives real facts, grou
   expect((await writeOrchestration(owner, tx => replaceStaleGenerationIn(tx, { unitId: 'terms-unit', runId: 'newer', inputsDigest: 'fixture', retries: 0, at: 3000 }))).ok).toBe(true);
   expect((await readRunUnitHistory(owner, 'history')).map((unit) => unit.unitId)).toContain('terms-unit');
   expect((await readRunUnits(owner, 'history')).map((unit) => unit.unitId)).not.toContain('terms-unit');
-  expect((await readFillRunDetail(owner, 'history', { now: 2000 }))?.selected).toEqual(['doc.term']);
+  expect(await readFillRunDetail(owner, 'history', { now: 2000 })).toMatchObject({
+    selected: ['doc.term'], totalUnits: 2, failedUnits: 0, publishedUnits: 0, recordCount: 0,
+    groups: [{ kind: 'doc.term', done: 0, total: 1, state: 'stale' }],
+  });
 
 });
 test('a stale historical scoped control cannot pause or stop a newer run', async () => {

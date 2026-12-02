@@ -56,6 +56,8 @@ export interface GraphqlProduct {
   readonly readText?: (ask: { readonly repository: string; readonly path: string; readonly blob: string; readonly moved: boolean; readonly from: number; readonly to?: number; readonly fromColumn?: number }) => Promise<Record<string, unknown> | undefined>;
   /** The published manifest, when the caller already holds it; left out, it is read inside the operation's snapshot. */
   readonly manifest?: KindsManifest;
+  /** The worker's bounded cache of immutable, fingerprinted declarations. */
+  readonly manifests?: Map<string, KindsManifest>;
   readonly sourceProduct?: { readonly own: string; readonly linked: readonly string[] };
   readonly readPinnedText?: (repository: string, path: string, exclude: readonly string[], range: import('../knowledge/product-pinned-source.js').SourceRange) => Promise<Record<string, unknown> | undefined>;
   readonly folder: string;
@@ -388,7 +390,7 @@ export async function executeGraphql(owner: DatabaseOwner, product: GraphqlProdu
       if (prepared !== undefined) {
         see = prepared;
       } else {
-        const published = await readPublishedManifestWithRevision(tx);
+        const published = await readPublishedManifestWithRevision(tx, {}, product.manifests);
         see = prepare(published ?? missingManifest(product.folder), document, operation);
       }
       // The product's page templates are the graph's entities (the owner's decision of 2026-11-15): read in this page's

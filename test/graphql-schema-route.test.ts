@@ -84,6 +84,23 @@ test('POST /graphql refuses a query deeper than six levels', async () => {
   expect(answer.body.errors[0].extensions.code).toBe('LIMIT_DEPTH');
 });
 
+test('the plain GraphQL service queries preserve aliases and schema refusals', async () => {
+  const listed = await post({ query: 'query History { recent: fillRuns }', operationName: 'History' });
+  expect(listed).toEqual({ status: 200, body: { data: { recent: [] } } });
+  const aliased = await post({ query: '{ __proto__: fillRuns }' });
+  expect(aliased.body.data).toEqual({ ['__proto__']: [] });
+  const invalid = await post({ query: 'query History { fillRuns { runId } }', operationName: 'History' });
+  expect(invalid.status).toBe(400);
+  expect(invalid.body.errors).toHaveLength(1);
+  const status = await post({ query: 'query Status { current: fillStatus }', operationName: 'Status' });
+  expect(status.status).toBe(200);
+  expect(status.body.errors).toBeUndefined();
+  expect(status.body.data.current.product).toMatchObject({ name: 'schema-route' });
+  const invalidStatus = await post({ query: '{ fillStatus(selected: "unknown") }' });
+  expect(invalidStatus.status).toBe(400);
+  expect(invalidStatus.body.errors).toHaveLength(1);
+});
+
 test('POST /graphql refuses a body that is not an operation', async () => {
   const answer = await post({ nope: true });
   expect(answer.status).toBe(400);

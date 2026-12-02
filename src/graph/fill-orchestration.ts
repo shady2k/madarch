@@ -8,8 +8,8 @@ import { byCodePoint } from '../model/order.js';
 import { raise, here, withLocation } from '../fill/fsm-core.js';
 import { withSpan } from '../obs/trace.js';
 import { FACT_RANK_FIELDS } from '../fill/facts.js';
-import { advanceRun, advanceRunIn, edgeRowsIn, fillStateSelection, readRecordsIn, readRun, readRunGraphUidIn, readRunIn, readUnitGraphUidIn, readUnitsNamedIn, type FillStateDatabase, type FillStateSnapshotDatabase } from './fill-state.js';
-import { isFinalUnitState } from '../fill/fsm.js';
+import { advanceRun, advanceRunIn, edgeRowsIn, fillStateSelection, readRecordsIn, readRun, readRunGraphUidIn, readRunIn, readRunNodeIn, readUnitGraphUidIn, readUnitsNamedIn, type FillStateDatabase, type FillStateSnapshotDatabase } from './fill-state.js';
+import { isFinalUnitState, UNIT_STATES } from '../fill/fsm.js';
 import type { RunJobState } from '../fill/queue.js';
 import { readKindAssertions as readSelectedKindAssertions, type AssertionRecord } from './records.js';
 import { EMPTY_CONTRACT, type GraphContract } from './contract.js';
@@ -922,9 +922,20 @@ export async function readRunPauseSetting(database:FillStateSnapshotDatabase,run
 
 /** One run's pause setting inside the caller's own transaction: the resume writes and reads it under one fence. */
 export async function readRunPauseSettingIn(tx:SqlExecutor,runId:string):Promise<RunPauseSetting>{
- const uid=await readRunGraphUidIn(tx,runId);if(uid===undefined)return {afterTokens:null,reason:null,resumeRevision:null};
- const row=await read(tx,'system.run',uid),after=row?.values.pause_after_tokens,reason=row?.values.pause_reason,resumed=row?.values.pause_resume_revision;
+ const uid=await readRunGraphUidIn(tx,runId);
+ const identity=uid===undefined?undefined:await runIdentityByUid(tx,uid);
+ if(identity===undefined)return {afterTokens:null,reason:null,resumeRevision:null};
+ const [row]=await readSelectedKindAssertions(tx,'vertex','system.run',['pause_after_tokens','pause_reason','pause_resume_revision'],{...fillStateSelection,identities:[identity]});
+ const after=row?.values.pause_after_tokens,reason=row?.values.pause_reason,resumed=row?.values.pause_resume_revision;
  return {afterTokens:after==null?null:Number(after),reason:reason==null?null:String(reason),resumeRevision:resumed==null?null:Number(resumed)};
+}
+
+async function runIdentityByUid(tx:SqlExecutor,uid:string) {
+ return await withSpan('graph.orchestration.runIdentity',{'db.system':'postgres'},async()=>{
+  const {rows}=await tx.query<{id:string;uid:string;key:Record<string,unknown>}>(`SELECT id::text AS id,uid::text AS uid,key FROM node WHERE uid=$1::uuid`,[uid]);
+  const row=rows[0];
+  return row===undefined?undefined:{...row,id:Number(row.id)};
+ });
 }
 
 /**
@@ -975,7 +986,7 @@ export async function askRunStop(database:OrchestratorDatabase,request:{
   let queueState:RunJobState|undefined;
   const readQueue=request.queueState;
   if(readQueue!==undefined){
-   const units=await runUnits(tx,request.runId,uid);
+   const units=await runUnits(tx,request.runId);
    const unitIds=units.filter(unit=>!isFinalUnitState(String(unit.values.state))).map(unit=>String(unit.values.unit_name));
    // A PostgreSQL statement error aborts the subtransaction, not the write-locked transaction that saves Stop.
    queueState=await withSpan('graph.stop.queue-read',{},async()=>{
@@ -1054,22 +1065,30 @@ async function runStagePlansIn(tx:SqlExecutor,runId:string):Promise<readonly Run
  const uid=await readRunGraphUidIn(tx,runId);if(!uid)return [];
  return (await related(tx,'system.run-stage','system.run-stage-run',uid)).map(row=>({runId,stageId:String(row.values.stage_name),plannedAt:Number(row.values.planned_at),units:Number(row.values.units),publications:Number(row.values.publications)})).sort((a,b)=>byCodePoint(a.stageId,b.stageId));
 }
-/** A run's units, from the run: its own `system.unit-run` edges name them. The run's node uid is passed when the caller has read it already. */
-async function runUnits(tx:SqlExecutor,runId:string,knownUid?:string):Promise<AssertionRecord[]>{
- const uid=knownUid??await readRunGraphUidIn(tx,runId);if(!uid)return [];
- const run=await read(tx,'system.run',uid);if(!run)return [];
- return await readRecordsIn(tx,'vertex','system.unit',unitFields,(await edgeRowsIn(tx,'system.unit-run','to',[run.id])).map(edge=>edge.from));
+/** A run's own `system.unit-run` edges name its units. Reuse the active run record when the caller already holds it. */
+async function runUnits(tx:SqlExecutor,runId:string,properties:readonly string[]=unitFields,knownRun?:AssertionRecord):Promise<AssertionRecord[]>{
+ const run=knownRun??await readRunNodeIn(tx,runId);if(!run)return [];
+ return await readRecordsIn(tx,'vertex','system.unit',properties,(await edgeRowsIn(tx,'system.unit-run','to',[run.id])).map(edge=>edge.from));
+}
+/** The complete operation of each published unit, in the same edge order the detailed read uses. */
+async function completedOperations(tx: SqlExecutor, units: readonly AssertionRecord[], properties: readonly string[]) {
+ const links=await edgeRowsIn(tx,'system.operation-unit','to',units.filter(unit=>unit.values['state']==='published').map(unit=>unit.id));
+ const operations=await readRecordsIn(tx,'vertex','system.operation',properties,links.map(link=>link.from));
+ const completed=new Map(operations.filter(operation=>operation.values['key']==='complete').map(operation=>[operation.id,operation]));
+ const byUnit=new Map<number,AssertionRecord>();
+ for(const link of links){
+  const operation=completed.get(link.from);
+  if(operation!==undefined&&!byUnit.has(link.to))byUnit.set(link.to,operation);
+ }
+ return byUnit;
 }
 /** The publications of a run's published units: their operations are read once, not a unit at a time. */
 async function publications(tx:SqlExecutor,runId:string):Promise<{record:PublicationRecord;stageId:string}[]>{
- const units=(await runUnits(tx,runId)).filter(unit=>unit.values['state']==='published');
- if(units.length===0)return [];
- const links=await edgeRowsIn(tx,'system.operation-unit','to',units.map(unit=>unit.id));
- const operations=await readRecordsIn(tx,'vertex','system.operation',fields['system.operation']??[],links.map(link=>link.from));
- const held=new Map(operations.map(operation=>[operation.id,operation]));
+ const units=await runUnits(tx,runId);
+ const byUnit=await completedOperations(tx,units,['key','digest']);
  const out:{record:PublicationRecord;stageId:string}[]=[];
  for(const unit of units){
-  const terminal=links.filter(link=>link.to===unit.id).map(link=>held.get(link.from)).find(operation=>operation!==undefined&&operation.values['key']==='complete');
+  const terminal=byUnit.get(unit.id);
   if(terminal===undefined)continue;
   out.push({record:{unitId:String(unit.values['unit_name']),generation:Number(unit.values['generation']),digest:String(terminal.values.digest),facts:Number(unit.values['produced']??0),publishedAt:Number(unit.values['published_at']??unit.values['updated_at']??0)},stageId:String(unit.values['stage_name'])});
  }
@@ -1089,6 +1108,22 @@ export async function readRunPublicationTotals(database: FillStateSnapshotDataba
   return snapshotTransaction(database, async (tx) => {
     const rows = await publications(tx, runId);
     return { units: rows.length, facts: rows.reduce((sum, row) => sum + row.record.facts, 0) };
+  });
+}
+
+/** The history list reads each unit's group and state in one snapshot, including superseded generations. */
+export async function readRunListFacts(database: FillStateSnapshotDatabase, runId: string) {
+  return snapshotTransaction(database, async (tx) => {
+    const rows = await runUnits(tx, runId, ['state', 'planned_at', 'plan_stage_unit_name', 'produced']);
+    const published = await completedOperations(tx, rows, ['key']);
+    return {
+      units: rows.map(({ values, uid }) => {
+        const state = UNIT_STATES.find(state => state === values['state']);
+        if (state === undefined) raise(`graph system.unit, vertex ${uid}: unknown state ${String(values['state'])}`);
+        return { state, group: values['planned_at'] === undefined ? undefined : String(values['plan_stage_unit_name']) };
+      }),
+      publications: { units: published.size, facts: rows.reduce((sum, row) => sum + (published.has(row.id) ? Number(row.values['produced'] ?? 0) : 0), 0) },
+    };
   });
 }
 /**
@@ -1127,9 +1162,9 @@ function stageUnitPartsOf(values:Readonly<Record<string,unknown>>):{readonly plu
  */
 export async function readRunEntityCounts(database:FillStateSnapshotDatabase,runId:string):Promise<RunEntityCounts>{
  return await snapshotTransaction(database,async tx=>{
-  const run=await readRunGraphUidIn(tx,runId);
+  const run=await readRunNodeIn(tx,runId);
   if(run===undefined)return NO_ENTITY_COUNTS;
-  const units=(await runUnits(tx,runId,run)).flatMap(record=>{
+  const units=(await runUnits(tx,runId,unitFields,run)).flatMap(record=>{
    const parts=stageUnitPartsOf(record.values);
    return parts===undefined?[]:[{uid:record.uid,plugin:parts.plugin,kind:parts.kind}];
   });
@@ -1167,7 +1202,7 @@ export async function readRunEntityCounts(database:FillStateSnapshotDatabase,run
     )
     SELECT kind,plugin,count(DISTINCT entity) FILTER (WHERE began>=(SELECT seq FROM run_line))::text AS created,
       count(DISTINCT entity) FILTER (WHERE began<(SELECT seq FROM run_line))::text AS updated
-    FROM started GROUP BY GROUPING SETS ((kind,plugin),(kind)) ORDER BY kind COLLATE "C",plugin COLLATE "C"`,[JSON.stringify(units.map(unit=>({unit_uid:unit.uid,plugin:unit.plugin,kind:unit.kind}))),run]));
+    FROM started GROUP BY GROUPING SETS ((kind,plugin),(kind)) ORDER BY kind COLLATE "C",plugin COLLATE "C"`,[JSON.stringify(units.map(unit=>({unit_uid:unit.uid,plugin:unit.plugin,kind:unit.kind}))),run.uid]));
   const producers:RunEntityCount[]=[],totals:RunEntityKindTotal[]=[];
   for(const row of rows.rows){
    const counted={created:Number(row.created),updated:Number(row.updated)};

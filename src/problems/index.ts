@@ -11,7 +11,7 @@ import type { GraphReader } from '../knowledge/graph-read.js';
 import type { Finding } from '../product/manifest/kinds.js';
 import type { Resolution } from '../knowledge/resolve.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
-import type { Problem, ProblemInput } from '../loop/views.js';
+import type { Problem, ProblemInput, ProblemListing } from '../loop/views.js';
 import { listProblems } from '../loop/views.js';
 import type { Unplaced } from '../loop/plan.js';
 import { readCodeSnapshot, evaluateCode } from './code.js';
@@ -103,7 +103,7 @@ async function readEvidenceProblems(input: CollectInput): Promise<{ drafts: Prob
 }
 
 /** Collects the three sections: code rules over the graph, an explicit note for retired Markdown question rules, the wiki's own findings. */
-export async function collectProblems(input: CollectInput): Promise<Awaited<ReturnType<typeof listProblems>>> {
+export async function collectProblems(input: CollectInput): Promise<ProblemListing> {
   const notes: ProblemNote[] = [];
   const drafts: ProblemDraft[] = [];
   const evidenceProblems = readEvidenceProblems(input);
@@ -153,16 +153,20 @@ export async function collectProblems(input: CollectInput): Promise<Awaited<Retu
     ...(input.dismissed === undefined ? {} : { dismissed: input.dismissed }),
     extraProblems: drafts.concat(evidence.drafts).map(problemOf),
   });
+  return { ...listing, notes: [...notes, ...listing.notes].map((note) => readerNote(note, input.productFolder)) };
+}
+
+export async function linkProblemTasks(listing: ProblemListing, graph: GraphReader, manifest: KindsManifest): Promise<ProblemListing> {
   // «Создать задачу» already opened a task for some of these problems: each row links to its task instead of offering a
   // second one (madarch-64o5.104). A task of a problem the page no longer lists is not linked, and is not judged here.
-  const tasks = await graphProblemTasks(input.graph, input.manifest, async () => {
+  const tasks = await graphProblemTasks(graph, manifest, async () => {
     const keys = listing.problems.flatMap(({ entity }) => typeof entity?.key === 'string' ? [entity.key] : []);
-    const byKey = await input.graph.findMany(keys);
+    const byKey = await graph.findMany(keys);
     return listing.problems.map((problem) => {
       const key = problem.entity?.key;
       const targets = typeof key === 'string' ? byKey.get(key) ?? [] : [];
       const target = targets[0];
-      if (targets.length > 1 || (target !== undefined && target.uid === undefined)) throw new Error(`${input.manifest.file}:1: problem ${problem.rule} requires an unambiguous graph target UID`);
+      if (targets.length > 1 || (target !== undefined && target.uid === undefined)) throw new Error(`${manifest.file}:1: problem ${problem.rule} requires an unambiguous graph target UID`);
       return { id: problem.id, rule: problem.rule, fingerprint: problemFingerprint(problem, target?.uid ?? null) };
     });
   });
@@ -170,7 +174,7 @@ export async function collectProblems(input: CollectInput): Promise<Awaited<Retu
     const task = tasks.get(problem.id);
     return task === undefined ? problem : { ...problem, task: { label: task.title, href: task.href, key: `task:${task.uid}` } };
   });
-  return { ...listing, problems, notes: [...notes, ...listing.notes].map((note) => readerNote(note, input.productFolder)) };
+  return { ...listing, problems };
 }
 
 ;

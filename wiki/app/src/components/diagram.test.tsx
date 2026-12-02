@@ -90,7 +90,11 @@ test('every kind takes its own categorical colour, not one grey for all', async 
 
 test('a picture fills the window on a press, and the same figure lets a reader leave it', async () => {
   const previousFetch = globalThis.fetch;
-  globalThis.fetch = (async () => new Response('<!doctype html><svg></svg>', { headers: { 'content-type': 'text/html' } })) as unknown as typeof fetch;
+  const fetches: string[] = [];
+  globalThis.fetch = (async (url: string) => {
+    fetches.push(url);
+    return new Response('<!doctype html><svg></svg>', { headers: { 'content-type': 'text/html' } });
+  }) as unknown as typeof fetch;
   window.localStorage.setItem('madarch-wiki-diagram', 'archify');
   const container = document.createElement('div');
   document.body.append(container);
@@ -112,8 +116,11 @@ test('a picture fills the window on a press, and the same figure lets a reader l
     expect(body?.className).toContain('flex-1');
     const iframe = body?.querySelector<HTMLIFrameElement>('[data-testid="diagram-picture"] .dg-frame-box iframe.dg-iframe');
     expect(iframe?.getAttribute('src')).toContain('format=archify');
+    expect(iframe?.getAttribute('src')).toContain('present=1');
+    expect(fetches.filter(url => String(url).includes('format=archify'))).toEqual([]);
     await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await Promise.resolve(); });
     expect(document.querySelector('[data-testid="diagram-fullscreen-body"]')).toBeNull();
+    expect(container.querySelector('iframe')?.getAttribute('src')).not.toContain('present=1');
   } finally {
     await act(async () => { root.unmount(); });
     container.remove();
