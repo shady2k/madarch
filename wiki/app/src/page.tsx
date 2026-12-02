@@ -3,7 +3,7 @@
  * each by the component it names, and a `tabs` section holding the sections it groups.
  */
 import type { ReactElement } from 'react';
-import { sectionOpenFor, titleIn, type ComposedSection, type PageComposition } from '../../../src/page-contract/index.js';
+import { CATALOGUE_KIND, sectionOpenFor, titleIn, type ComposedSection, type PageComposition } from '../../../src/page-contract/index.js';
 import { useTranslation } from 'react-i18next';
 import { Disclosure, DisclosureSummary } from './components/ui/disclosure.js';
 import { Alert, AlertDescription, AlertTitle } from './components/ui/alert.js';
@@ -86,6 +86,7 @@ export function PageView({ composition, data, runtime }: { readonly composition:
   // no heading over nothing (madarch-64o5.83).
   const drawsNothing = (section: ComposedSection): boolean =>
     section.component === 'relations' && edgesOf(at(data[section.id], section.params['path'])).length === 0;
+  const kindHelp = composition.kindRecords === undefined ? null : runtime.base + entityAddress(CATALOGUE_KIND, composition.kindRecords.id);
   const render = (section: ComposedSection): ReactElement | null => {
     if (drawsNothing(section)) return null;
     const context: SectionContext = {
@@ -116,6 +117,9 @@ export function PageView({ composition, data, runtime }: { readonly composition:
     const collapsed = named && !sectionOpenFor(section, runtime.role);
     return (
       <PageSection key={section.id} data-section={section.id}>
+        {kindHelp !== null && section.component === 'table' ? (
+          <InlineGroup><TextLink href={kindHelp} {...follow(runtime.open, kindHelp)}>{t('knowledge.aboutKind')}</TextLink></InlineGroup>
+        ) : null}
         {collapsed
           ? (
             <Disclosure data-testid="collapsed-section" data-section-id={section.id}>

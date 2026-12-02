@@ -2272,6 +2272,7 @@ export class ReadContext {
       name: value.name,
       label: this.catalogueTitle(value, lang),
       id: value.uid,
+      area: String(value.entry['area'] ?? ''),
       derivesFrom: value.derivesFrom.map((dependency) => {
         const held = data.byName.get(dependency);
         return { name: dependency, label: held === undefined ? dependency : this.catalogueTitle(held, lang), id: held?.uid ?? dependency };

@@ -82,9 +82,32 @@ const requests: { query: string; variables: Record<string, unknown> }[] = [];
 const pageReads = (): { query: string; variables: Record<string, unknown> }[] => requests.filter((one) => !one.query.includes('bootstrap') && !one.query.includes('products'));
 let readerRole = 'everything';
 let previousLanguage: string;
+let cataloguePage: 'kind' | 'graph' | undefined;
+
+const catalogueTemplates = ['entity', 'catalogue', 'catalogue-entity', 'catalogue-code-file'].map((name) => ({
+  name, body: readFileSync(new URL(`../../../catalog/templates/pages/${name}.yaml`, import.meta.url), 'utf8'),
+}));
+const catalogueKindId = (index: number): string => `00000000-0000-0000-0000-${String(index).padStart(12, '0')}`;
+const largeCatalogue = Array.from({ length: 505 }, (_, index) => ({
+  id: catalogueKindId(index),
+  name: `category.kind-${String(index).padStart(3, '0')}`,
+  label: `Kind ${index} with a localized description of its name`,
+  area: index < 500 ? 'code' : 'design',
+})).map((kind, index, all) => ({
+  ...kind,
+  derivesFrom: index === 0 ? [] : [all[index - 1]],
+}));
 
 function answerFor(query: string, variables: Record<string, unknown>): unknown {
-  if (query.includes('bootstrap')) return { data: { bootstrap, navigation } };
+  if (query.includes('bootstrap')) return { data: {
+    bootstrap: cataloguePage === undefined ? bootstrap : {
+      ...bootstrap, catalogueTemplate: 'catalogue-entity', templates: [...bootstrap.templates, ...catalogueTemplates],
+    },
+    navigation: cataloguePage === 'kind' ? {
+      ...navigation,
+      kinds: [{ ...navigation.kinds[0], many: 'Databases' }],
+    } : navigation,
+  } };
   // The frame's product menu reads the served products through the same API; it is the frame's answer, not a page's.
   if (query.includes('products')) return { data: { products: { current: 'shop', products: [] } } };
   if (query.includes('s_results: searchGroups')) {
@@ -100,6 +123,12 @@ function answerFor(query: string, variables: Record<string, unknown>): unknown {
   return {
     data: {
       s_header: { id: ID, kind: 'catalogue', label: 'A kind' },
+      ...(cataloguePage === 'kind' ? {
+        s_fillKind: { name: 'a.b' },
+        s_facts: { definition: 'Storage for structured data' },
+        s_dependencies: { name: 'a.b', label: 'Database' },
+      } : {}),
+      ...(cataloguePage === 'graph' ? { s_dependencies: { kinds: largeCatalogue } } : {}),
       s_records: {
         instances: {
           totalCount: 3,
@@ -113,6 +142,7 @@ function answerFor(query: string, variables: Record<string, unknown>): unknown {
 
 beforeEach(async () => {
   requests.length = 0;
+  cataloguePage = undefined;
   readerRole = 'everything';
   previousLanguage = i18n.language;
   await i18n.changeLanguage('en');
@@ -154,6 +184,83 @@ async function render(): Promise<{ container: HTMLElement; close: () => Promise<
   await settle();
   return { container, close: async () => { await act(async () => { root.unmount(); }); container.remove(); } };
 }
+
+test('the sidebar kind opens its records and fill action, with a link to kind help', async () => {
+  cataloguePage = 'kind';
+  window.history.pushState({}, '', '/');
+  const page = await render();
+  try {
+    await act(async () => { page.container.querySelector<HTMLButtonElement>('[data-testid="nav-group"]')?.click(); });
+    const link = page.container.querySelector<HTMLAnchorElement>('[data-testid="nav-kind"]');
+    expect(link?.textContent).toContain('Databases');
+    await act(async () => { link?.click(); });
+    await settle();
+    expect(window.location.pathname).toBe(`/e/catalogue/${ID}`);
+    const article = page.container.querySelector('[data-testid="page"]');
+    expect(article?.querySelector('[data-testid="fill-kind"]')?.textContent).toContain('Fill this kind');
+    expect(article?.querySelector('[data-section="records"]')?.textContent).toContain('one');
+    expect(Boolean(article?.querySelector('[data-section="facts"]'))).toBe(false);
+    expect(Boolean(article?.querySelector('[data-section="dependencies"]'))).toBe(false);
+    expect(window.location.search).toBe('?view=records');
+    expect(pageReads().at(-1)?.query).not.toContain('s_dependencies');
+    const about = article?.querySelector<HTMLAnchorElement>(`a[href="/e/catalogue/${ID}"]`);
+    expect(about?.textContent).toBe('About the kind');
+    await act(async () => { about?.click(); });
+    await settle();
+    const help = page.container.querySelector('[data-testid="page"]');
+    expect(help?.querySelector('[data-section="facts"]')?.textContent).toContain('Storage for structured data');
+    expect(Boolean(help?.querySelector('[data-section="dependencies"]'))).toBe(true);
+    expect(page.container.querySelector('[data-testid="nav-catalogue"]')?.getAttribute('href')).toBe('/p/catalogue');
+    await act(async () => { page.container.querySelector<HTMLAnchorElement>('[data-testid="nav-kind"]')?.click(); });
+    await settle();
+    expect(page.container.querySelector('[data-section="records"]')?.textContent).toContain('one');
+  } finally {
+    await page.close();
+    window.history.pushState({}, '', '/');
+  }
+});
+
+test('the catalogue only sends a bounded area diagram to Mermaid', async () => {
+  cataloguePage = 'graph';
+  const mermaid = (await import('mermaid')).default;
+  const initialize = spyOn(mermaid, 'initialize').mockImplementation(() => {});
+  const draw = spyOn(mermaid, 'render').mockResolvedValue({ svg: '<svg></svg>', diagramType: 'flowchart-v2' });
+  window.history.pushState({}, '', '/p/catalogue');
+  const page = await render();
+  try {
+    expect(page.container.querySelector('[data-section="dependencies"]')?.textContent).toContain('Dependency graph');
+    const source = draw.mock.calls.at(-1)?.[1];
+    expect(source).toBeDefined();
+    expect(source!.length).toBeLessThan(10_000);
+    expect(source).toContain('Kind 0 with a localized');
+    expect(source).not.toContain('Kind 504 with a localized');
+    await act(async () => { page.container.querySelector<HTMLButtonElement>('[data-testid="dependencies-next"]')?.click(); });
+    await settle();
+    const next = draw.mock.calls.at(-1)?.[1];
+    expect(next).not.toBe(source);
+    expect(next).toContain('Kind 15 with a localized');
+    expect(next).toContain('Kind 16 with a localized');
+
+    const area = page.container.querySelector('[data-testid="dependencies-area"]');
+    await act(async () => {
+      area?.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }));
+    });
+    const design = document.querySelector<HTMLElement>('[data-testid="dependencies-area-design"]');
+    expect(Boolean(design)).toBe(true);
+    await act(async () => { design?.click(); });
+    await settle();
+    const switched = draw.mock.calls.at(-1)?.[1];
+    expect(switched).toContain('Kind 504 with a localized');
+    expect(switched).toContain('Kind 499 with a localized');
+    expect(switched).not.toContain('Kind 0 with a localized');
+    expect(switched!.length).toBeLessThan(10_000);
+  } finally {
+    await page.close();
+    draw.mockRestore();
+    initialize.mockRestore();
+    window.history.pushState({}, '', '/');
+  }
+});
 
 test('one page view is one operation, after one bootstrap', async () => {
   expect(window.location.pathname).toBe('/');

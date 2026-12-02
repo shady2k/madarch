@@ -7,7 +7,7 @@
  * product templates at their own addresses (`/p/catalogue`, `/p/glossary`, `/p/problems`, `/p/sources`, `/p/settings`,
  * `/p/runs`, `/p/prepare`), and one fill run is another (`/p/run?run=<id>`). The kit is the frame's own placeholder.
  */
-import type { PageAddress } from '../../../src/page-contract/index.js';
+import { CATALOGUE_KIND, type PageAddress } from '../../../src/page-contract/index.js';
 
 /**
  * The frame's own sections, by the address each stands at. The app answers `/`, `/e/` and `/p/` (decision 0036, section
@@ -104,6 +104,11 @@ export function entityAddress(kind: string, id: string): string {
   return `/e/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`;
 }
 
+/** The kind's product records, using the table declared by its catalogue template. */
+export function kindRecordsAddress(id: string): string {
+  return `${entityAddress(CATALOGUE_KIND, id)}?view=records`;
+}
+
 export function entityJournalAddress(kind: string, id: string, run?: string): string {
   const query = new URLSearchParams({ view: 'journal' });
   if (run !== undefined) query.set('run', run);
@@ -122,8 +127,12 @@ export function parseAddress(pathname: string, search: string, base: string): Ap
   if (path === '/src') return { page: { ...shared, template: 'source' }, home: false, unknown: false, frame: null };
   if (path === '' || path === '/') return { page: { ...shared, home: true }, home: true, unknown: false, frame: null };
   const entity = path.match(/^\/e\/([^/]+)\/([^/]+)\/?$/u);
-  if (entity !== null) return { page: { ...shared, kind: decode(entity[1]!), id: decode(entity[2]!),
-    ...(query.get('view') === 'journal' ? { view: 'journal' as const } : {}) }, home: false, unknown: false, frame: null };
+  if (entity !== null) {
+    const kind = decode(entity[1]!);
+    const view = query.get('view');
+    const entityView = view === 'journal' || (view === 'records' && kind === CATALOGUE_KIND) ? view : undefined;
+    return { page: { ...shared, kind, id: decode(entity[2]!), ...(entityView === undefined ? {} : { view: entityView }) }, home: false, unknown: false, frame: null };
+  }
   // The old fill address opens the catalogue's selection mode: the separate fill list page is gone.
   if (path === '/p/fill') return { page: { ...shared, template: 'catalogue', params: { ...params, select: '1' } }, home: false, unknown: false, frame: null };
   const template = path.match(/^\/p\/([^/]+)\/?$/u);

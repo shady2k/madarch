@@ -33,7 +33,7 @@ export interface PageAddress {
   /** The entity's kind as the graph answers it (`catalogue` for a catalogue entity). */
   readonly kind?: string;
   readonly id?: string;
-  readonly view?: 'journal';
+  readonly view?: 'journal' | 'records';
   /** `/p/<template>`: a template bound to no entity. */
   readonly template?: string;
   /** `/`: the page is the bootstrap's home entity. */
@@ -57,6 +57,7 @@ export interface PageComposition {
   readonly findings: readonly TemplateFinding[];
   /** The entity whose journal view can be opened from this page. */
   readonly journal?: { readonly kind: string; readonly id: string; readonly open: boolean };
+  readonly kindRecords?: { readonly id: string };
 }
 
 /** The alias one section's data answers under. */
@@ -190,7 +191,17 @@ export function composePage(bootstrap: Bootstrap, address: PageAddress): PageCom
   if (resolved.resolved === undefined) return empty;
   const role = address.role ?? EVERY_ROLE;
   const lang = address.lang;
-  const sections = resolved.resolved.sections.filter((section) => sectionShownFor(section, role));
+  const visible = resolved.resolved.sections.filter((section) => sectionShownFor(section, role));
+  const kindId = address.kind === CATALOGUE_KIND && address.view === 'records' ? address.id : undefined;
+  const records = kindId === undefined ? undefined
+    : visible.find((section) => section.component === 'table' && (section.id === 'records' || section.params['path'] === 'instances'));
+  // Reuse the table and commands from the product's own template, including the templates of existing products.
+  const kindRecords = records === undefined || kindId === undefined ? undefined : { id: kindId };
+  const sections = records === undefined ? visible : [
+    ...visible.filter((section) => section.component === 'header' || section.component === 'fill-kind'),
+    records,
+    ...visible.filter((section) => section.component === 'authored' && section.params['mode'] === 'create'),
+  ];
   const subjectSections = sections.filter((section) => section.on === 'subject' && (section.query ?? '').trim() !== '');
   if (subjectSections.length > 0 && address.id === undefined) {
     return { ...empty, findings: [...findings, { file: 'templates', line: 1, path: '', message: `the page's sections read its entity, and the address names none (${subjectSections.map((one) => one.id).join(', ')})` }] };
@@ -297,7 +308,7 @@ export function composePage(bootstrap: Bootstrap, address: PageAddress): PageCom
     : declared.length === 0
       ? `{\n${parts.join('\n')}\n}`
       : `query Page(${declared.map(([name, type]) => `$${name}: ${type}`).join(', ')}) {\n${parts.join('\n')}\n}`;
-  return { template, operation, variables: values, sections: composed, findings, ...(journal === undefined ? {} : { journal }) };
+  return { template, operation, variables: values, sections: composed, findings, ...(journal === undefined ? {} : { journal }), ...(kindRecords === undefined ? {} : { kindRecords }) };
 }
 
 /** A root section's query, its continuation lines aligned under the alias it answers. */

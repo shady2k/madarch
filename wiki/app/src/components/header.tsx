@@ -10,7 +10,7 @@ import { Badge } from './ui/badge.js';
 import { PageBreadcrumb, type TrailCrumb } from './ui/breadcrumb.js';
 import { InlineGroup, Metadata, PageHeader, PageHeading, PageTitle } from './ui/typography.js';
 import { follow } from './relations.js';
-import { entityAddress, PAGE_ADDRESSES } from '../address.js';
+import { entityAddress, kindRecordsAddress, PAGE_ADDRESSES } from '../address.js';
 import type { SectionContext } from './types.js';
 
 interface TrailParams {
@@ -76,7 +76,7 @@ function crumbsOf(context: SectionContext, catalogue: string, title: string, kin
     return trail === null ? [{ label: title }] : trailCrumbs(trail);
   }
   const held = context.navigation?.kinds.find((one) => one.kind === kind);
-  const address = held === undefined || held.entryId === null ? PAGE_ADDRESSES.catalogue : entityAddress(CATALOGUE_KIND, held.entryId);
+  const address = held === undefined || held.entryId === null ? PAGE_ADDRESSES.catalogue : kindRecordsAddress(held.entryId);
   const head = linkTo(context, address, held?.many ?? kindWord(kind, context));
   // A page whose graph answers its containers walks them, each a link; a code page walks its folder trail (madarch-64o5.134).
   if (chain.length > 0) return [head, ...chain, { label: title }];
