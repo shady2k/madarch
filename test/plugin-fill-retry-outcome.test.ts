@@ -84,10 +84,10 @@ function fixture(mode: Mode) {
       cardinality: { from: { min: 0, max: 1 }, to: { min: 0, max: null } },
       labels: { en: { out: 'belongs to', in: 'contains' }, ru: { out: 'принадлежит', in: 'содержит' } } }],
   } : {};
-  if (mode === 'budget') kinds['code.repository'] = {
-    source: 'graph', key: ['name'], fields: [{ name: 'name', type: 'text', producers: ['person'] }], 'derives-from': [],
-  };
-  writeFolderManifest(product, stringify({ language: 'en', kinds, plugins, ...fileCatalogue }));
+  const repository = mode === 'budget' ? {
+    'code.repository': { source: 'graph', key: ['name'], fields: [{ name: 'name', type: 'text', producers: ['person'] }] },
+  } : {};
+  writeFolderManifest(product, stringify({ language: 'en', kinds: { ...kinds, ...repository }, plugins, ...fileCatalogue }));
   const releases = plugins.map(({ id, path }) => ({ id, path, version: '1.0.0', closure: closureOf(join(product, path)).hash }));
   writeFileSync(join(product, 'madarch/plugins.lock'), stringify({ plugins: releases }));
   commit(product, mode);
