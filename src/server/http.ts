@@ -55,7 +55,7 @@ import type { Graphs } from './graphs.js';
 import { createGraphs } from './graphs.js';
 import type { SourceStoreResult, SourceStores } from './sources.js';
 import { createSourceStores, sourceNameProblem } from './sources.js';
-import { API } from '../knowledge/addresses.js';
+import { API, productWikiBase } from '../knowledge/addresses.js';
 import { createWikiPart, serveAppAssets, type WikiPart } from './wiki-app.js';
 import { productsHomePage, type HomeProduct } from './home-page.js';
 import { MANIFEST_FILE, readProduct } from '../product/manifest.js';
@@ -521,7 +521,7 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
       return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Madarch</title></head><body><p>No product is served yet: run <code>madarch init [folder]</code> to start a product.</p></body></html>', { headers: { 'content-type': 'text/html; charset=utf-8' } });
     }
     if (opensPage(request) && manifestPublicationReady(productEntries.get(name)!.product.folder)) knowledgeHost.of(productEntries.get(name)!.product.folder).warm();
-    return new Response(null, { status: 302, headers: { location: `/products/${encodeURIComponent(name)}/`, 'cache-control': 'no-store' } });
+    return new Response(null, { status: 302, headers: { location: productWikiBase(name) + '/', 'cache-control': 'no-store' } });
   };
   /** One built app file at the home's own /assets and /fonts: the stylesheet of a product's wiki names its fonts by absolute path; anything else is a named 404, never an app shell. */
   const serveHomeAssets = (request: Request, pathname: string): Response => {
@@ -585,8 +585,9 @@ const notServed = (message: string): Response => Response.json({ message }, { st
     const forwarded = new Request(forwardedUrl, request);
     // The product's own address prefix, for the pages it answers: its handler sees the path after the prefix, so a
     // diagram's links could not otherwise stand under it (madarch-64o5.98).
-    forwarded.headers.set('x-madarch-base', `/products/${encodeURIComponent(name)}`);
-    let answered = await withProductPrefix(await entry.handler(forwarded), `/products/${encodeURIComponent(name)}`);
+    const base = productWikiBase(name);
+    forwarded.headers.set('x-madarch-base', base);
+    let answered = await withProductPrefix(await entry.handler(forwarded), base);
     // A browser that reaches a path the product's wiki does not serve gets the home's page, never the API's JSON.
     if (wantsHtml(request) && answered.status === 404 && (answered.headers.get('content-type') ?? '').includes('application/json')) {
       answered = notServedFor(request, `the wiki of the product ${JSON.stringify(name)} serves no such path`);

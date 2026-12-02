@@ -423,8 +423,8 @@ function flock(descriptor: number, operation: number): number {
  * opened answers at once; a lock another process still holds at the deadline is an error naming the file, so a stuck
  * start or stop is never a silent wait. The descriptor it answers is the hold.
  */
-async function holdLock(path: string, mode: number, wait: { readonly what: string; readonly deadlineMs: number }): Promise<number> {
-  const terminal = startupBegin(path.endsWith(USERS_LOCK_FILE) ? 'cluster.lock.users' : 'cluster.lock.start', join(dirname(path), 'pgdata'));
+async function holdLock(path: string, mode: number, wait: { readonly what: string; readonly deadlineMs: number; readonly instructionFiles?: boolean }): Promise<number> {
+  const terminal = wait.instructionFiles ? () => {} : startupBegin(path.endsWith(USERS_LOCK_FILE) ? 'cluster.lock.users' : 'cluster.lock.start', join(dirname(path), 'pgdata'));
   try {
     const fd = openLock(path);
     const deadline = Date.now() + wait.deadlineMs;
@@ -434,7 +434,8 @@ async function holdLock(path: string, mode: number, wait: { readonly what: strin
       if (Date.now() >= deadline) {
         closeLock(fd);
         terminal('busy');
-        throw new Error(`${path}:1: ${wait.what} waited ${String(wait.deadlineMs)} ms and the lock is still held: another process of madarch is using ${dirname(path)}, and it is either still starting or still stopping that store's PostgreSQL server (src/adapters/postgres-cluster.ts)`);
+        const reason = wait.instructionFiles ? 'another process is updating the agent instruction files' : `another process of madarch is using ${dirname(path)}, and it is either still starting or still stopping that store's PostgreSQL server`;
+        throw new Error(`${path}:1: ${wait.what} waited ${String(wait.deadlineMs)} ms and the lock is still held: ${reason} (src/adapters/postgres-cluster.ts)`);
       }
       await Bun.sleep(LOCK_POLL_MS);
   }
@@ -458,6 +459,14 @@ function releaseLock(fd: number): void {
     // A descriptor the system already closed holds no lock: nothing is left to give back.
   }
   closeLock(fd);
+}
+
+/** A per-store lock for generated files that is independent of any graph lock. */
+export async function withInstructionFileLock<T>(store: string, work: () => Promise<T>): Promise<T> {
+  const path = join(dirname(store), 'agent-instructions.lock');
+  const fd = await holdLock(path, LOCK_EX, { what: 'agent instruction publication', deadlineMs: 10_000, instructionFiles: true });
+  try { return await work(); }
+  finally { releaseLock(fd); }
 }
 
 /**

@@ -4,8 +4,8 @@
  * transaction commits, and a process that serves pages hears it on one long-lived `LISTEN` connection instead of
  * asking the store again on a timer.
  *
- * The notification is a signal, never the answer. Its payload names only the scopes a publication touched, and a
- * reader that hears it reads the revisions and the bounded deltas the graph's own commit path offers. Two scopes are
+ * The notification is a signal, never the answer. Its payload names the scopes a publication touched and, when the
+ * payload has room, the changed kinds. A reader that hears it reads the revisions and bounded deltas the commit offers. Two scopes are
  * told apart so a page reads only what it shows: `catalogue` (the published manifest's declarations, from which the
  * GraphQL schema and the navigation derive) and `fact` (the product's own kinds). A third, `run`, is a publication of
  * the fill's own orchestration kinds, which the run page and the frame's indicator follow. Removing a scope from this
@@ -59,12 +59,15 @@ export function changeScopesOf(kinds: Iterable<string>): readonly ChangeScope[] 
 }
 
 /** One notification's payload: the scopes it moves. Stable so a burst of the same publication coalesces. */
-export function changePayloadOf(scopes: readonly ChangeScope[]): string {
-  return JSON.stringify({ scopes: [...scopes].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0)) });
+export function changePayloadOf(scopes: readonly ChangeScope[], kinds?: readonly string[]): string {
+  const base = { scopes: [...scopes].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0)) };
+  const payload = JSON.stringify({ ...base, kinds });
+  // PostgreSQL limits the payload to less than 8,000 bytes. Omitted kinds tell filtered listeners to refresh conservatively.
+  return Buffer.byteLength(payload) < 8_000 ? payload : JSON.stringify(base);
 }
 
 /** The scopes one payload names, or none when it is not this channel's payload. */
-export function scopesOfPayload(payload: string): readonly ChangeScope[] {
+export function scopesOfPayload(payload: string, includesKind?: (kind: string) => boolean): readonly ChangeScope[] {
   let held: unknown;
   try {
     held = JSON.parse(payload) as unknown;
@@ -72,8 +75,10 @@ export function scopesOfPayload(payload: string): readonly ChangeScope[] {
     return [];
   }
   if (typeof held !== 'object' || held === null) return [];
-  const listed = (held as { scopes?: unknown }).scopes;
+  const { scopes: listed, kinds } = held as { scopes?: unknown; kinds?: unknown };
   if (!Array.isArray(listed)) return [];
+  if (includesKind !== undefined && !listed.includes('catalogue') && Array.isArray(kinds)
+      && !kinds.some(kind => typeof kind === 'string' && includesKind(kind))) return [];
   return CHANGE_SCOPES.filter((scope) => listed.includes(scope));
 }
 
@@ -83,11 +88,12 @@ export function scopesOfPayload(payload: string): readonly ChangeScope[] {
  * moves no declared kind — a valuation of the assertion log alone concerns no page.
  */
 export async function announceGraphChange(executor: SqlExecutor, kinds: Iterable<string>): Promise<void> {
-  const scopes = changeScopesOf(kinds);
+  const changed = [...new Set(kinds)].sort();
+  const scopes = changeScopesOf(changed);
   await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
     const sql = 'SELECT pg_notify($1, $2)';
     span.setAttribute('db.sql.bytes', Buffer.byteLength(sql));
-    const answer = await executor.query(sql, [CHANGE_CHANNEL, changePayloadOf(scopes)]);
+    const answer = await executor.query(sql, [CHANGE_CHANNEL, changePayloadOf(scopes, changed)]);
     span.setAttribute('db.rows', answer.rows.length);
     return answer;
   });
@@ -97,6 +103,8 @@ export async function announceGraphChange(executor: SqlExecutor, kinds: Iterable
 export interface ChangeWatchOptions {
   /** How long a burst of notifications is collected before it is handed over once, in milliseconds. */
   readonly coalesceMs?: number;
+  /** Limit fact wakes to matching kinds. Catalogue changes and notices without kind lists always wake the reader. */
+  readonly includesKind?: (kind: string) => boolean;
   /** A connection failure the listener recovered from, or one it could not: a store that is gone is said here. */
   readonly onError?: (error: Error) => void;
   /**
@@ -154,7 +162,9 @@ export async function listenForGraphChanges(connection: PoolConfig, onChange: (s
     if (closed) return;
     const held = new Client({ ...connection });
     client = held;
-    held.on('notification', (message) => { if (message.channel === CHANGE_CHANNEL && message.payload !== undefined) collect(scopesOfPayload(message.payload)); });
+    held.on('notification', (message) => {
+      if (message.channel === CHANGE_CHANNEL && message.payload !== undefined) collect(scopesOfPayload(message.payload, options.includesKind));
+    });
     held.on('error', (error: Error) => {
       if (closed) return;
       options.onError?.(error);

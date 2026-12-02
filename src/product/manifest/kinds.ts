@@ -2576,7 +2576,7 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
     if (isRecord(raw['edges'])) for (const [property, value] of Object.entries(raw['edges'])) {
       if (!isRecord(value) || typeof value['kind'] !== 'string' || (value['direction'] !== 'from' && value['direction'] !== 'to') || Object.keys(value).some((key) => key !== 'kind' && key !== 'direction' && key !== 'fields')) { bindingProblem(['edges', property], 'an edge binding is {kind,direction:from|to}'); sound = false; continue; }
       const edge = edges.get(value['kind']);
-      if (edge === undefined || !edge[value['direction']].includes(kind.name)) { bindingProblem(['edges', property], `edge "${value['kind']}" does not declare "${kind.name}" at ${value['direction']}`); sound = false; continue; }
+      if (edge === undefined || !edge[value['direction']].some(name => name === 'any' || name === kind.name)) { bindingProblem(['edges', property], `edge "${value['kind']}" does not declare "${kind.name}" at ${value['direction']}`); sound = false; continue; }
       const compositeRole = `${role}.${property}`;
       const knownEdgeRole = ROLE_BINDING_SCHEMA.anyOf.some((schema) => schema.properties.role.const === compositeRole);
       const permittedEdgeFields = knownEdgeRole ? semanticRoleFields(compositeRole) : undefined;

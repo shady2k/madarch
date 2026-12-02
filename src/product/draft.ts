@@ -37,8 +37,8 @@ const FOLDERS = ['docs', 'model', 'skills', 'prototypes', 'repos'];
 const TRACKED_FOLDERS = ['docs', 'model', 'skills', 'prototypes'];
 
 /** The markers around the part of `AGENTS.md` madarch's commands maintain. */
-const MAINTAINED_OPEN = '<!-- product:maintained -->';
-const MAINTAINED_CLOSE = '<!-- /product:maintained -->';
+export const MAINTAINED_OPEN = '<!-- product:maintained -->';
+export const MAINTAINED_CLOSE = '<!-- /product:maintained -->';
 
 /**
  * The constitution `init` writes: the folders and what each is for. It names

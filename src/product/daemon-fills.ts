@@ -12,11 +12,15 @@ import type { RunStatus } from '../fill/orchestrator.js';
 import type { FillStateDatabase } from '../graph/fill-state.js';
 import { withManifestContract } from '../graph/manifest-contract.js';
 import type { ValidatedManifests } from '../graph/manifest-publication.js';
+import type { ChangeListener } from '../graph/change-notifications.js';
+import { constitutionBindings } from '../graph/constitution-bindings.js';
+import { instructionKindsInclude } from '../graph/constitution.js';
+import { clearAgentInstructions, watchAgentInstructions } from './agent-instructions.js';
 import { fillIsolation } from '../plugin/sandbox-probe.js';
 
 export interface DaemonFills {
   /** Publishes validated metadata without starting a fill. */
-  publishManifests(validated: ValidatedManifests, signal?: AbortSignal): Promise<void>;
+  publishManifests(validated: ValidatedManifests, signal?: AbortSignal, wikiOrigin?: string): Promise<void>;
   /** Runs one product's fill through `runFill` and answers what the host answered. */
   run(request: FillRunRequest): Promise<FillRunResult | RefusedFillRun>;
   /** One run's status, or null when the store holds no such run. */
@@ -38,6 +42,7 @@ interface HeldStore {
   readonly storeFolder: string;
   readonly owner: Awaited<ReturnType<typeof openFillDatabase>>;
   fillState: FillStateDatabase;
+  instructions?: { readonly folder: string; kinds: ReadonlySet<string>; readonly listener: Promise<ChangeListener> };
   service?: FillOrchestratorService;
   /** True while one of this store's runs is in flight: the store's fill is one run at a time. */
   running?: boolean;
@@ -158,7 +163,7 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
     return result;
   };
   return {
-    publishManifests(validated: ValidatedManifests, requestedSignal?: AbortSignal): Promise<void> {
+    publishManifests(validated: ValidatedManifests, requestedSignal?: AbortSignal, wikiOrigin?: string): Promise<void> {
       const signal = requestedSignal === undefined ? publicationAbort.signal : AbortSignal.any([publicationAbort.signal, requestedSignal]);
       const work = (async () => {
         signal.throwIfAborted();
@@ -186,6 +191,28 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
         } catch (error) {
           terminal('error');
           throw error;
+        }
+        const bindings = constitutionBindings(validated.manifest);
+        const report = options.log ?? console.error;
+        if (bindings === undefined) {
+          const previous = held.instructions;
+          delete held.instructions;
+          await (await previous?.listener)?.close();
+          await clearAgentInstructions(validated.folder, storeDatabasePath(folder), report);
+        } else if (held.instructions?.folder === validated.folder) {
+          held.instructions.kinds = bindings.kinds;
+        } else {
+          try {
+            await (await held.instructions?.listener)?.close();
+            const listener = watchAgentInstructions(held.owner, validated.folder, storeDatabasePath(folder),
+              kind => held.instructions !== undefined && instructionKindsInclude(held.instructions.kinds, kind), report, wikiOrigin);
+            held.instructions = { folder: validated.folder, kinds: bindings.kinds, listener };
+            await listener;
+          }
+          catch (error) {
+            delete held.instructions;
+            report(`${validated.folder}:1: could not start the agent instruction watcher: ${String(error)}`);
+          }
         }
       })();
       publications.add(work);
@@ -259,6 +286,7 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
           } catch (error) { failure ??= error; }
         }
         for (const held of stores.values()) {
+          try { await (await held.instructions?.listener)?.close(); } catch (error) { failure ??= error; }
           if (held.service !== undefined) {
             const service = held.service;
             held.service = undefined;

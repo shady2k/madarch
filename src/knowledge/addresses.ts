@@ -35,6 +35,7 @@ export const SETTINGS_ADDRESS = '/settings';
 export const entityAddress = (key: string): string => `${ENTITY_ADDRESS_BASE}${addressName(key)}`;
 /** One entity's own page, addressed by its kind and its stable id (decision 0036, section 7): `/e/<kind>/<id>`. */
 export const entityPageAddress = (kind: string, id: string): string => `${ENTITY_ADDRESS_BASE}${encodeURIComponent(kind)}/${encodeURIComponent(id)}`;
+export const productWikiBase = (folder: string): string => `/products/${addressName(folder)}`;
 export function sourceAddress(repo: string | null, path: string, line?: number): string {
   const query = new URLSearchParams();
   if (repo !== null) query.set('repo', repo);
