@@ -122,7 +122,7 @@ import type { DevelopmentRequest } from '../graph/door-contract.js';
 import { GraphRefusal } from '../graph/validation.js';
 import { manifestPublicationState, waitForManifestPublication } from '../product/manifest-publication-state.js';
 import { withManifestContract } from '../graph/manifest-contract.js';
-import { Kind, parse, valueFromASTUntyped, type DocumentNode } from 'graphql';
+import { getOperationAST, Kind, parse, valueFromASTUntyped, type DocumentNode, type SelectionSetNode } from 'graphql';
 import { publishedManifestOf } from '../graphql/manifest.js';
 import { SchemaRefusal } from '../graphql/names.js';
 import { graphqlSchemaOf } from '../graphql/schema.js';
@@ -273,6 +273,25 @@ interface PausedRun {
 /** What the source view answers for one file: its text at the commit read, or why the graph holds none of that version. */
 export type SourceRead = { readonly text: string; readonly commit: string | null };
 
+/** Only a root source selection needs repository revisions, including one reached through a fragment. */
+function requestsSource(document: DocumentNode, name: string | null | undefined): boolean {
+  const operation = getOperationAST(document, name);
+  if (operation == null) return false;
+  const seen = new Set<string>();
+  const pending: SelectionSetNode[] = [operation.selectionSet];
+  while (pending.length > 0) {
+    for (const selection of pending.pop()!.selections) {
+      if (selection.kind === Kind.FIELD && selection.name.value === 'source') return true;
+      if (selection.kind === Kind.INLINE_FRAGMENT) pending.push(selection.selectionSet);
+      if (selection.kind !== Kind.FRAGMENT_SPREAD || seen.has(selection.name.value)) continue;
+      seen.add(selection.name.value);
+      const fragment = document.definitions.find(definition => definition.kind === Kind.FRAGMENT_DEFINITION && definition.name.value === selection.name.value);
+      if (fragment?.kind === Kind.FRAGMENT_DEFINITION) pending.push(fragment.selectionSet);
+    }
+  }
+  return false;
+}
+
 export class KnowledgeProduct {
   private static readonly traceReader = new TraceSpanReader();
   /** The store the reads are made on: a snapshot of the primary store, or an empty one before any fill (see `fill-protocol.ts`). */
@@ -371,6 +390,7 @@ export class KnowledgeProduct {
   }
 
   private opening: Promise<void> | undefined;
+  private readonly initialPins = new WeakMap<DatabaseOwner, Promise<void>>();
   private storeOpening: Promise<DatabaseOwner | null> | undefined;
   /** The store's fill-run queue, opened with the store and closed with it (madarch-8bdc.9). */
   private fillQueue: Awaited<ReturnType<typeof openFillRunQueue>> | undefined;
@@ -451,9 +471,11 @@ export class KnowledgeProduct {
    * root travel with it: the read worker answers the logs page from the machine's own files, and a descriptor without
    * them answers `Query.logs` with null, which the non-nullable field refuses (madarch-64o5.200).
    */
-  async readDescriptor(withSources = false): Promise<ReadDescriptor> {
-    await this.open();
-    await this.followStoreFill();
+  async readDescriptor(withSources?: boolean): Promise<ReadDescriptor> {
+    // A GraphQL page reads its own snapshot. A source request needs the linked repositories' pins and fill state.
+    const graphOnly = withSources === false;
+    await this.open(graphOnly);
+    if (!graphOnly) await this.followStoreFill();
     const store = this.storeFolder();
     const endpoint = clusterEndpoint(clusterPaths(storeDatabasePath(store)).socketDir);
     const product = withSources ? this.product() : undefined;
@@ -580,7 +602,7 @@ export class KnowledgeProduct {
     return {transaction:owner.transaction.bind(owner),graphContract};
   }
 
-  private async open(): Promise<DatabaseOwner> {
+  private async open(graphOnly = false): Promise<DatabaseOwner> {
     if (this.closed) throw new Error('the wiki is shutting down');
     const publication = manifestPublicationState(this.folder);
     if (publication?.status === 'pending') throw new WikiReadError('The catalogue is being published. Please wait.');
@@ -600,8 +622,6 @@ export class KnowledgeProduct {
         await owner.ready;
         if (manifests?.ok && manifests.value !== undefined) await publishValidatedManifests(owner, manifests.value, withManifestContract(publicationContract));
         await this.ensureStoreTables(owner);
-        await this.loadPins(owner);
-        // The publication the pins were read at: the first answer does not read them again (followStoreFill).
         this.storeStamp = await readStoreStamp(owner).catch(() => undefined);
       } catch (error) {
         // An owner that failed to open is given back: a retry must not leave a connection behind per request.
@@ -617,7 +637,19 @@ export class KnowledgeProduct {
       this.opening = undefined;
       throw error;
     }
-    return this.reader!.owner;
+    const owner = this.reader!.owner;
+    if (!graphOnly) {
+      let loaded = this.initialPins.get(owner);
+      if (loaded === undefined) {
+        loaded = this.loadPins(owner).catch(error => {
+          this.initialPins.delete(owner);
+          throw error;
+        });
+        this.initialPins.set(owner, loaded);
+      }
+      await loaded;
+    }
+    return owner;
   }
 
   /**
@@ -736,8 +768,7 @@ export class KnowledgeProduct {
   async graphqlSchema(): Promise<string> {
     // What the graph holds, never the checkout: an edit start has not published is no schema this product serves, and
     // the SDL answers the very schema POST /graphql reads.
-    const owner: DatabaseOwner = await this.open();
-    await this.followStoreFill();
+    const owner: DatabaseOwner = await this.open(true);
     const manifest = await owner.transaction('snapshot', async (tx) => await readPublishedManifest(tx));
     const file = join(this.options.productFolder, KINDS_FILE);
     if (manifest === undefined) throw new WikiReadError(`${file}:1: the graph holds no published manifest: open the product once so its catalogue is published`);
@@ -755,8 +786,11 @@ export class KnowledgeProduct {
    */
   async graphql(operation: { readonly query: string; readonly variables?: Readonly<Record<string, unknown>>; readonly operationName?: string | null; readonly lang?: string }, service: { readonly products?: () => unknown } = {}): Promise<{ readonly status: number; readonly body: MessageBody }> {
     try {
-      const answer = await readWorker(this.readDescriptor(true).then((descriptor): { kind: 'graphql'; descriptor: ReadDescriptor; operation: typeof operation } => ({ kind: 'graphql', descriptor, operation })), this.readDeadlineMs);
-      return await this.fillServiceFields(operation, answer, service);
+      let document: DocumentNode | undefined;
+      try { document = parse(operation.query); } catch { /* the executor returns the schema refusal */ }
+      const withSources = document !== undefined && requestsSource(document, operation.operationName);
+      const answer = await readWorker(this.readDescriptor(withSources).then((descriptor): { kind: 'graphql'; descriptor: ReadDescriptor; operation: typeof operation } => ({ kind: 'graphql', descriptor, operation })), this.readDeadlineMs);
+      return await this.fillServiceFields(operation, document, answer, service);
     } catch (error) {
       return { status: 200, body: { errors: [{ message: error instanceof Error ? error.message : String(error), extensions: { code: error instanceof Error && error.name === 'TimeoutError' ? 'TIMEOUT' : 'FAILED' } }] } };
     }
@@ -767,11 +801,9 @@ export class KnowledgeProduct {
    * `fillPlan` are the layer that owns the state, not the graph's — the one read API answers them here, where the
    * product and the server's product list live, and the response keys the operation asked for carry them.
    */
-  private async fillServiceFields(operation: { readonly query: string; readonly variables?: Readonly<Record<string, unknown>> }, answer: { readonly status: number; readonly body: MessageBody }, service: { readonly products?: () => unknown }): Promise<{ readonly status: number; readonly body: MessageBody }> {
+  private async fillServiceFields(operation: { readonly variables?: Readonly<Record<string, unknown>> }, document: DocumentNode | undefined, answer: { readonly status: number; readonly body: MessageBody }, service: { readonly products?: () => unknown }): Promise<{ readonly status: number; readonly body: MessageBody }> {
     const body = answer.body as Record<string, unknown>;
-    if (answer.status !== 200 || body['errors'] !== undefined) return answer;
-    let document: DocumentNode;
-    try { document = parse(operation.query); } catch { return answer; }
+    if (answer.status !== 200 || body['errors'] !== undefined || document === undefined) return answer;
     const definition = document.definitions.find((one) => one.kind === Kind.OPERATION_DEFINITION);
     if (definition === undefined || definition.kind !== Kind.OPERATION_DEFINITION) return answer;
     const data = (body['data'] === null || typeof body['data'] !== 'object' ? {} : body['data']) as Record<string, unknown>;
@@ -912,7 +944,7 @@ export class KnowledgeProduct {
   private async warmReader(): Promise<void> {
     const product = this.product();
     if ('message' in product) return;
-    await this.open().catch(() => undefined);
+    await this.open(true).catch(() => undefined);
 
   }
 
@@ -3203,6 +3235,7 @@ export class KnowledgeProduct {
   async sources(): Promise<SourcesListing> {
     const product = this.product();
     if ('message' in product) throw new WikiReadError(product.message);
+    await this.open();
     const repositories: SourceRepository[] = [
       { name: null, present: headCommitOf(product.folder) !== undefined, filled: this.pins.size > 0 },
       ...this.repositories().map((repository) => ({ name: repository.name, present: repository.present, filled: this.pins.has(repository.name) })),
