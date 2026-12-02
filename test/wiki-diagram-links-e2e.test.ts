@@ -117,7 +117,7 @@ run('a diagram press under a products home', () => {
         view: { ...view, views: { ...view.views, index: { ...index, nodes: index.nodes.map((node) => ({ ...node, shape: 'document' })) } } },
       }),
       mermaid: JSON.stringify({ format: 'mermaid', source: mermaidText(graph) }),
-      archify: await renderArchify(archifyDocument(graph, liked), graph),
+      archify: await renderArchify(await archifyDocument(graph), graph),
     };
   }, 300_000);
 

@@ -84,6 +84,14 @@ test('POST /graphql refuses a query deeper than six levels', async () => {
   expect(answer.body.errors[0].extensions.code).toBe('LIMIT_DEPTH');
 });
 
+test('the GraphQL history query preserves aliases and schema refusals', async () => {
+  const listed = await post({ query: 'query History { recent: fillRuns }', operationName: 'History' });
+  expect(listed).toEqual({ status: 200, body: { data: { recent: [] } } });
+  const invalid = await post({ query: 'query History { fillRuns { runId } }', operationName: 'History' });
+  expect(invalid.status).toBe(400);
+  expect(invalid.body.errors).toHaveLength(1);
+});
+
 test('POST /graphql refuses a body that is not an operation', async () => {
   const answer = await post({ nope: true });
   expect(answer.status).toBe(400);

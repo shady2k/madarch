@@ -5,6 +5,7 @@ import type { SqlExecutor } from '../sql-driver.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 import { withSpan } from '../obs/trace.js';
 import { raise } from '../model/raise.js';
+import { byCodePoint } from '../model/order.js';
 import { checkRoleProperties, semanticRoleFields } from '../model/semantic-role-protocol.js';
 import { loadAssertionsBatch, type StoredAssertion } from './assertion-read.js';
 import { listDisputeSlots } from './dispute-read.js';
@@ -166,14 +167,14 @@ export async function readKindAssertions(tx: SqlExecutor, sort: 'vertex' | 'edge
 }
 type SemanticRecord = Omit<AssertionRecord, 'key'>;
 
-interface SemanticRequest { readonly role: string; readonly fields: readonly string[]; readonly edgeRole?: string }
+interface SemanticRequest { readonly role: string; readonly fields: readonly string[]; readonly edgeRole?: string; readonly subjectIds?: readonly number[] }
 async function semanticRecordBatch(tx: SqlExecutor, requests: readonly SemanticRequest[], published?: KindsManifest): Promise<SemanticRecord[][]> {
   const { readPublishedManifest } = await import('./manifest-publication.js');
   const { graphContractOf } = await import('../fill/stages/plugin-contract.js');
   const manifest = published ?? await readPublishedManifest(tx);
   if (manifest === undefined) throw new Error(`${import.meta.path}:113: semantic graph reads require the published manifest`);
   const contract = graphContractOf(manifest);
-  const plans = requests.map(({ role, fields, edgeRole }) => {
+  const plans = requests.map(({ role, fields, edgeRole, subjectIds }) => {
     const binding = manifest.semanticBindings?.get(role);
     if (binding === undefined) throw new Error(`${manifest.file}:1: semantic-bindings.${role} is required by this read`);
     const edge = edgeRole === undefined ? undefined : binding.edges?.[edgeRole];
@@ -187,12 +188,12 @@ async function semanticRecordBatch(tx: SqlExecutor, requests: readonly SemanticR
     const actualFields = [...new Set(fields.map(field => mappings[field]!))];
     for (const field of actualFields) if (!declaration.fields.some(candidate => candidate.name === field)) throw new Error(`${manifest.file}:${binding.line}: semantic role ${role} names undeclared field ${kind}.${field}`);
     const keys = 'key' in declaration ? declaration.key : [];
-    return { role, edgeRole, binding, edge, mappings, keys, request: { sort, kind, fields: actualFields.filter(field => !keys.includes(field)) } satisfies AssertionRecordRequest };
+    return { role, edgeRole, binding, edge, mappings, keys, request: { sort, kind, fields: actualFields.filter(field => !keys.includes(field)), ...(subjectIds === undefined ? {} : { subjectIds }) } satisfies AssertionRecordRequest };
   });
   // One semantic record is its current value: the caller reads `values` or the rows that are `selected`, never the
   // history a filled store keeps for a page's opinions, so the read asks for the rows of a current-value answer alone
   // and the statement sorts what it will return rather than a whole kind's history (ALX-2081).
-  const batches = await readKindsAssertions(tx, plans.map(plan => plan.request), { contract, currentValues: true });
+  const batches = await readKindsAssertions(tx, plans.map(plan => plan.request), { contract, currentValues: true, includeEvidence: false });
   return plans.map(({ role, edgeRole, binding, edge, mappings, keys }, index) => batches[index]!.map(row => {
     const values: Record<string,unknown> = {};
     for (const [semantic, actual] of Object.entries(mappings)) {
@@ -290,6 +291,33 @@ function repositoryFactOf(r:SemanticRecord,contains:readonly SemanticRecord[],fs
  */
 export async function repositoryFactsAll(owner:DatabaseOwner,_declared?:ReadonlySet<string>):Promise<readonly RepositoryFacts[]> { return await withSpan('records.repositoryFacts',{},async()=>await owner.transaction('snapshot',async tx=>{ const [repositories=[]]=await semanticRecordBatch(tx,[{role:'repository',fields:repoFields}]);if(repositories.length===0)return [];const [contains=[],fs=[],dirs=[],history=[],asIsEdges=[],commits=[]]=await semanticRecordBatch(tx,[{role:'repository',fields:[],edgeRole:'contains'},{role:'file',fields:[]},{role:'directory',fields:[]},{role:'repository',fields:[],edgeRole:'history'},{role:'repository',fields:[],edgeRole:'asIs'},{role:'commit',fields:['hash']}]);return repositories.map(r=>repositoryFactOf(r,contains,fs,dirs,history,asIsEdges,commits)).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);})); }
 export async function repositoryFacts(owner:DatabaseOwner,name:string,_declared?:ReadonlySet<string>):Promise<RepositoryFacts|null> { return await withSpan('records.repositoryFacts',{},async()=>await owner.transaction('snapshot',async tx=>{ const [repositories=[]]=await semanticRecordBatch(tx,[{role:'repository',fields:repoFields}]);const r=repositories.find(r=>r.values['name']===name);if(r===undefined)return null;const [contains=[],fs=[],dirs=[],history=[],asIsEdges=[],commits=[]]=await semanticRecordBatch(tx,[{role:'repository',fields:[],edgeRole:'contains'},{role:'file',fields:[]},{role:'directory',fields:[]},{role:'repository',fields:[],edgeRole:'history'},{role:'repository',fields:[],edgeRole:'asIs'},{role:'commit',fields:['hash']}]);return repositoryFactOf(r,contains,fs,dirs,history,asIsEdges,commits);})); }
+
+/** A pin needs the current commit and the history length, without the repository's file tree or its other commits. */
+export async function repositoryPins(owner: DatabaseOwner, manifest: KindsManifest) {
+  return await withSpan('records.repositoryPins', {}, () => owner.transaction('snapshot', async tx => {
+    const [repositories = []] = await semanticRecordBatch(tx, [{ role: 'repository', fields: ['name', 'url', 'history_shallow'] }], manifest);
+    if (repositories.length === 0) return [];
+    const [headEdges = [], history = []] = await semanticRecordBatch(tx, [
+      { role: 'repository', fields: [], edgeRole: 'asIs' },
+      { role: 'repository', fields: [], edgeRole: 'history' },
+    ], manifest);
+    const [heads = []] = await semanticRecordBatch(tx, [{ role: 'commit', fields: ['hash', 'commit_date'], subjectIds: headEdges.flatMap(edge => edge.to === undefined ? [] : [edge.to]) }], manifest);
+    const byNode = new Map(heads.map(head => [head.id, head]));
+    const commits = new Map<number, number>();
+    for (const edge of history) if (edge.from !== undefined) commits.set(edge.from, (commits.get(edge.from) ?? 0) + 1);
+    return repositories.map(repository => {
+      const target = headEdges.find(edge => edge.from === repository.id)?.to;
+      const head = target === undefined ? undefined : byNode.get(target);
+      const hash = text(scalar(head, 'hash')) ?? '';
+      const count = commits.get(repository.id) ?? 0;
+      return {
+        name: String(repository.values['name']), url: text(repository.values['url']) ?? '', scope: String(repository.id),
+        head: hash, commit: hash, commitDate: text(scalar(head, 'commit_date')),
+        commits: count, filledCommits: repository.values['history_shallow'] === true ? 0 : count,
+      };
+    }).sort((left, right) => byCodePoint(left.name, right.name));
+  }));
+}
 function gitClock(value:unknown,offset:number):string { if(value==null)return '';const local=new Date(new Date(String(value)).getTime()+offset*60000).toISOString().slice(0,19);return `${local}${offset<0?'-':'+'}${String(Math.floor(Math.abs(offset)/60)).padStart(2,'0')}:${String(Math.abs(offset)%60).padStart(2,'0')}`; }
 function commitRecord(hash:string,commits:readonly SemanticRecord[],parents:readonly SemanticRecord[],authoredEdges:readonly SemanticRecord[],authors:readonly SemanticRecord[]):CommitRecord|null {
  const c=commits.find(c=>c.values['hash']===hash);if(c===undefined)return null;
@@ -384,9 +412,12 @@ async function currentEvidenceTargets(tx: SqlExecutor, now: string): Promise<{ i
     const { rows } = await tx.query<{ id: string; uid: string; kind: string }>(`
       WITH targets AS MATERIALIZED (
         SELECT DISTINCT e.to_node
-        FROM edge e JOIN assertion a ON a.assertion_id=e.from_node
+        FROM edge e
+        CROSS JOIN LATERAL (
+          SELECT 1 FROM assertion a WHERE a.assertion_id=e.from_node AND ${currentEvidenceAssertion}
+          OFFSET 0
+        ) active
         WHERE e.entity_id=(SELECT id FROM entity WHERE name='system.assertion-evidence')
-          AND ${currentEvidenceAssertion}
       )
       SELECT n.id::text,n.uid::text,k.name AS kind
       FROM targets JOIN node n ON n.id=targets.to_node JOIN entity k ON k.id=n.entity_id`, [now]);

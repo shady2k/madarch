@@ -1,6 +1,6 @@
 /** A named run's durable projection; trace usage never supplies lifecycle or identity. */
 import { type FillStateSnapshotDatabase, readRun, readRunUnitHistory, type RunRecord } from '../graph/fill-state.js';
-import { readProgress, readRunEntityCounts, readRunPauseSetting, readRunPlans, readRunPublicationTotals } from '../graph/fill-orchestration.js';
+import { readProgress, readRunEntityCounts, readRunListFacts, readRunPauseSetting, readRunPlans, readRunPublicationTotals } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
 import type { AgentUsageAccuracy, AgentUsageReport, AgentUsageRecord } from '../graph/agent-usage.js';
 import { runUsageOf, type RunObservedUsage } from '../adapters/agent-usage.js';
@@ -83,25 +83,38 @@ export function usageReportOf(usage: RunObservedUsage): AgentUsageReport {
 export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId: string, options: FillRunDetailOptions) {
   const run = options.record === undefined ? await readRun(owner, runId) : options.record;
   if (run === null) return null;
-  const [units, plans, publications, pause, detail] = await Promise.all([
-    readRunUnitHistory(owner, runId), readRunPlans(owner, runId, { history: true }), readRunPublicationTotals(owner, runId),
+  const [facts, pause, detail] = await Promise.all([
+    options.detail === true
+      ? Promise.all([readRunUnitHistory(owner, runId), readRunPlans(owner, runId, { history: true }), readRunPublicationTotals(owner, runId)]).then(([units, plans, publications]) => {
+        const groups = new Map(plans.map(plan => [`${plan.unitId}@${plan.generation}`, plan.stageUnitId]));
+        return { units: units.map(unit => ({ state: unit.state, group: groups.get(`${unit.unitId}@${unit.generation}`) })), publications, history: units };
+      })
+      : readRunListFacts(owner, runId).then(result => ({ ...result, history: [] })),
     // The run's own pause, as its page reads it: why it stands paused — the soft budget's own words or nothing — and the
     // spend it pauses after next, so a reader is not left with a paused run and no bound to add to (owner's decision,
     // 2026-11-30).
     readRunPauseSetting(owner, runId),
     options.detail === true ? Promise.all([readProgress(owner, runId), readProducerOutcomes(owner, { runId }), readRunEntityCounts(owner, runId)]) : undefined,
   ]);
+  const { units, publications } = facts;
   const phase = runPhaseOf(run.state);
   const finished = isFinalRunPhase(phase);
   const selected = run.context.selection;
   // CLI fills record the original request in the configuration snapshot rather than in the run's selection rows.
   const targets = options.summary?.selection;
   const statePriority: readonly (UnitState | 'superseded')[] = ['running', 'waiting_children', 'ready', 'planned', 'retry_wait', 'failed', 'blocked', 'cancelled', 'stale', 'superseded', 'skipped'];
+  const byGroup = new Map<string, UnitState[]>();
+  for (const unit of units) {
+    if (unit.group === undefined) continue;
+    const states = byGroup.get(unit.group) ?? [];
+    states.push(unit.state);
+    byGroup.set(unit.group, states);
+  }
   const groups = (selected?.groups ?? []).map((group) => {
-    const ids = new Set(plans.filter((plan) => plan.stageUnitId === group.stageUnitId).map((plan) => `${plan.unitId}@${plan.generation}`));
-    const matching = units.filter((unit) => ids.has(`${unit.unitId}@${unit.generation}`));
-    const state = matching.length === 0 ? 'unplanned' : matching.every((unit) => unit.state === 'published') ? 'published' : statePriority.find((held) => matching.some((unit) => unit.state === held))!;
-    return { kind: group.kind, group: group.group, plugin: group.plugin, done: matching.filter((unit) => unit.state === 'published').length, total: matching.length, state, phase: state === 'unplanned' ? 'waiting' : state === 'published' ? 'done' : state === 'superseded' ? SKIPPED_UNIT_PHASE : unitPhaseOf(state as import('../fill/fsm.js').UnitState) };
+    const matching = byGroup.get(group.stageUnitId) ?? [];
+    const done = matching.filter(state => state === 'published').length;
+    const state = matching.length === 0 ? 'unplanned' : done === matching.length ? 'published' : statePriority.find(held => matching.some(state => state === held))!;
+    return { kind: group.kind, group: group.group, plugin: group.plugin, done, total: matching.length, state, phase: state === 'unplanned' ? 'waiting' : state === 'published' ? 'done' : state === 'superseded' ? SKIPPED_UNIT_PHASE : unitPhaseOf(state) };
   });
   const completed = units.filter((unit) => unit.state === 'published').length;
   const elapsedMs = Math.max(0, (finished || run.state === 'paused' ? run.updatedAt : options.now) - run.createdAt);
@@ -147,7 +160,7 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
     unit.state === 'blocked' || unit.state === 'skipped' ? blockedBecause.get(`${unit.unitId}@${unit.generation}`) : undefined;
   return {
     ...summary,
-    units: units.map((unit) => ({ unitId: unit.unitId, stage: unit.stageId, scope: unit.scopeKey, status: unit.state, phase: unitPhaseOf(unit.state), final: isFinalUnitPhase(unitPhaseOf(unit.state)), ...(unit.context.skippedBecause === undefined || unit.context.skippedBecause === null ? {} : { skippedBecause: unit.context.skippedBecause }), ...(blockCause(unit) === undefined ? {} : { blockedBecause: blockCause(unit)! }), generation: unit.generation, attempts: unit.context.attempt })),
+    units: facts.history.map((unit) => ({ unitId: unit.unitId, stage: unit.stageId, scope: unit.scopeKey, status: unit.state, phase: unitPhaseOf(unit.state), final: isFinalUnitPhase(unitPhaseOf(unit.state)), ...(unit.context.skippedBecause === undefined || unit.context.skippedBecause === null ? {} : { skippedBecause: unit.context.skippedBecause }), ...(blockCause(unit) === undefined ? {} : { blockedBecause: blockCause(unit)! }), generation: unit.generation, attempts: unit.context.attempt })),
     events: events.map((event) => ({ seq: event.seq, at: new Date(event.at).toISOString(), stage: event.stage, unitId: event.unitId, type: event.kind, summary: shown(event.summary) })),
     records: publications.facts,
     outcomes: outcomes.map((outcome) => ({ unitId: outcome.unitId, generation: outcome.generation, kind: outcome.kind, plugin: outcome.plugin, outcome: outcome.outcome, produced: outcome.produced, ...(outcome.reason === undefined ? {} : { reason: outcome.reason }) })),

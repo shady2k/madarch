@@ -213,7 +213,7 @@ export class GraphReader {
     return `${decl.kind}:${keyValues.length === 0 || (decl.keyEdges?.length ?? 0) > 0 ? uid : keyValues.join('/')}`;
   }
 
-  private async records(tx: OuterTransaction, sort: 'vertex' | 'edge', kind: string, fields: readonly string[], subjectIds?: readonly number[], options?: Pick<AssertionRecordSelector, 'includeEvidence' | 'matchIdentity'>): Promise<import('../graph/records.js').AssertionRecord[]> {
+  private async records(tx: OuterTransaction, sort: 'vertex' | 'edge', kind: string, fields: readonly string[], subjectIds?: readonly number[], options?: Pick<AssertionRecordSelector, 'includeEvidence' | 'matchIdentity' | 'currentValues'>): Promise<import('../graph/records.js').AssertionRecord[]> {
     const contract = this.contract;
     return await readKindAssertions(tx, sort, kind, fields, { ...options, validAt: await this.validAt(), ...(contract === undefined ? {} : { contract }), ...(subjectIds === undefined ? {} : { subjectIds }), ...(sort === 'vertex' ? { repositoryKinds: this.repositoryKinds(kind) } : {}) });
   }
@@ -521,7 +521,7 @@ export class GraphReader {
     if (decl === undefined) return { total: 0, rows: [] };
     const fields = decl.columns.filter(field => ['path', 'repositoryName', 'class', 'lines'].includes(field) && !decl.key.includes(field));
     return await this.run(async tx => {
-      const records = await this.records(tx, 'vertex', decl.kind, fields, undefined, { includeEvidence: false });
+      const records = await this.records(tx, 'vertex', decl.kind, fields, undefined, { includeEvidence: false, currentValues: true });
       const rows = records.flatMap(record => {
         const properties = { ...record.key, ...record.values };
         const path = String(properties['path']);

@@ -76,13 +76,17 @@ export async function templateAssertionsRevision(executor: SqlExecutor, manifest
   const { name: kindName } = productPageTemplate(manifest);
   const span = startSpan('graph.templates.revision', { 'madarch.kind': kindName });
   try {
-    const result = await executor.query<{ held: string; newest: string | null }>(`SELECT count(*)::text AS held,max(a.recorded_sequence)::text AS newest
-      FROM assertion a
-      JOIN assertion_vertex_subject attachment ON attachment.assertion_id=a.assertion_id
-      JOIN edge subject ON subject.id=attachment.subject_edge_id
-      JOIN node n ON n.id=subject.to_node
-      JOIN entity k ON k.id=n.entity_id
-      WHERE k.name=$1`, [kindName]);
+    const result = await executor.query<{ held: string; newest: string | null }>(`SELECT count(*)::text AS held,max(held.recorded_sequence)::text AS newest
+      FROM node n
+      CROSS JOIN LATERAL (
+        SELECT a.recorded_sequence
+        FROM edge subject
+        JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=subject.id
+        JOIN assertion a ON a.assertion_id=attachment.assertion_id
+        WHERE subject.to_node=n.id AND subject.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
+        OFFSET 0
+      ) held
+      WHERE n.entity_id=(SELECT id FROM entity WHERE name=$1)`, [kindName]);
     const row = result.rows[0];
     return `${row?.held ?? '0'}/${row?.newest ?? '-'}`;
   } finally { span.end(); }

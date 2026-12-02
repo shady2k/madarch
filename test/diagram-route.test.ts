@@ -203,13 +203,13 @@ test('an unknown format, a depth below one and a missing entity are refused by t
 
 test('the archify renderer is taken from the vendor tree and run from the scratch folder', async () => {
   const { archifyVendorFolder, ARCHIFY_RENDERER } = await import('../src/render/archify-vendor.js');
-  const { archifyDocument, diagramGraphOf, likec4PictureOf, renderArchify } = await import('../src/render/diagram.js');
+  const { archifyDocument, diagramGraphOf, renderArchify } = await import('../src/render/diagram.js');
   const { existsSync } = await import('node:fs');
   const vendor = archifyVendorFolder();
   if (vendor === undefined) throw new Error('no vendor folder holds the archify renderer');
   expect(existsSync(join(vendor, ...ARCHIFY_RENDERER))).toBe(true);
   const graph = diagramGraphOf(neighbourhood, 1, 12);
-  const document = archifyDocument(graph, await likec4PictureOf(graph));
+  const document = await archifyDocument(graph);
   let copied = false;
   const page = await renderArchify(document, graph, { started: (_pid, folder) => { copied = existsSync(join(folder, 'archify', 'renderers', 'architecture', 'render-architecture.mjs')) && existsSync(join(folder, 'archify', 'assets', 'template.html')); } });
   expect(copied).toBe(true);

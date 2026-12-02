@@ -56,7 +56,7 @@ async function readSupports(tx: SqlExecutor, contract: GraphContract, targets: r
     const sources = new Map<string, boolean>();
     for (const [kind, links] of groupBy(rows, row => row.kind)) {
       const ids = [...new Set(links.map(row => Number(row.source_id)))];
-      const assertions = groupBy(await loadAssertions(tx, 'vertex', kind, ['$exists'], ids), row => row.subjectId);
+      const assertions = groupBy(await loadAssertions(tx, 'vertex', kind, ['$exists'], ids, undefined, 'values'), row => row.subjectId);
       for (const id of ids) {
         const selection = selectAssertions(assertions.get(id) ?? [], selector);
         sources.set(String(id), !selection.contested && selection.selected?.value === true);
@@ -66,7 +66,7 @@ async function readSupports(tx: SqlExecutor, contract: GraphContract, targets: r
     const siblings = sourceIds.length === 0 ? [] : (await tx.query<{ id: string; source_id: string }>(
       `SELECT e.id::text AS id,e.${there}::text AS source_id FROM edge e JOIN entity k ON k.id=e.entity_id WHERE e.${there}=ANY($1::bigint[]) AND k.name=$2`,
       [sourceIds, roles.edgeKind])).rows;
-    const assertions = groupBy(await loadAssertions(tx, 'edge', roles.edgeKind, ['$exists'], siblings.map(row => Number(row.id))), row => row.subjectId);
+    const assertions = groupBy(await loadAssertions(tx, 'edge', roles.edgeKind, ['$exists'], siblings.map(row => Number(row.id)), undefined, 'values'), row => row.subjectId);
     const edgeStates = new Map(siblings.map(edge => [edge.id, selectAssertions(assertions.get(Number(edge.id)) ?? [], selector)]));
     const sourceEdges = groupBy(siblings, edge => edge.source_id);
     const targetEdges = groupBy(rows, row => row.target_id);
@@ -203,7 +203,7 @@ export async function readEvidenceStates(
       const metadata = declaration.evidence;
       const identity = identityTarget(metadata);
       const fields = [...new Set([metadata?.digestField, metadata?.contentField].filter((field): field is string => field !== undefined && !declaration.key.includes(field)))];
-      const assertions = groupBy(await loadAssertions(tx, 'vertex', kind, identity ? [...fields, '$exists'] : fields, subjects.map(target => Number(target.id))), row => row.subjectId);
+      const assertions = groupBy(await loadAssertions(tx, 'vertex', kind, identity ? [...fields, '$exists'] : fields, subjects.map(target => Number(target.id)), undefined, 'values'), row => row.subjectId);
       for (const target of subjects) for (const field of fields) {
         const selection = selectAssertions((assertions.get(Number(target.id)) ?? []).filter(row => row.property === field), selector);
         if (selection.contested) issues.get(target.uid)!.push(`${import.meta.path}:121: evidence field ${field} is contested`);

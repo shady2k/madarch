@@ -211,12 +211,12 @@ export function assertionRevision(rows: readonly StoredAssertion[]): string {
 }
 
 /** Numeric ids are internal joins only; all exposed identities are graph uids. */
-export async function loadAssertions(executor: SqlExecutor, sort: 'vertex' | 'edge', kind: string, properties: readonly string[], subjectIds?: readonly number[], selector?: AssertionSqlSelector): Promise<StoredAssertion[]> {
-  return (await loadAssertionsBatch(executor, [{ sort, kind, properties, ...(subjectIds === undefined ? {} : { subjectIds }) }], selector))[0]!;
+export async function loadAssertions(executor: SqlExecutor, sort: 'vertex' | 'edge', kind: string, properties: readonly string[], subjectIds?: readonly number[], selector?: AssertionSqlSelector, projection?: 'values'): Promise<StoredAssertion[]> {
+  return (await loadAssertionsBatch(executor, [{ sort, kind, properties, ...(subjectIds === undefined ? {} : { subjectIds }) }], selector, projection))[0]!;
 }
 
 /** One statement reads independent typed requests without merging their field or subject boundaries. */
-export async function loadAssertionsBatch(executor: SqlExecutor, requests: readonly AssertionReadRequest[], selector?: AssertionSqlSelector): Promise<StoredAssertion[][]> {
+export async function loadAssertionsBatch(executor: SqlExecutor, requests: readonly AssertionReadRequest[], selector?: AssertionSqlSelector, projection?: 'values'): Promise<StoredAssertion[][]> {
   return await withSpan('graph.assertions.read', { 'madarch.requests': requests.length, 'graph.kinds': JSON.stringify(requests.map(request => request.kind)), 'graph.subject.counts': JSON.stringify(requests.map(request => request.subjectIds?.length ?? -1)) }, async span => {
     const currentInstant = selector?.currentStatement === true ? 'statement_timestamp()' : 'transaction_timestamp()';
     const result: StoredAssertion[][] = requests.map(() => []);
@@ -323,9 +323,14 @@ export async function loadAssertionsBatch(executor: SqlExecutor, requests: reado
       GROUP BY r.request_index,r.original_subject_node)`;
     const includeEvidence = selector?.includeEvidence !== false;
     const firstEvidenceLink = selector?.firstEvidenceLink === true;
+    // When selecting support values, the source is part of assertion identity while the author, unit, operation and
+    // attached evidence are not read. Skip their per-assertion lookup and keep the same typed value and time bounds.
+    const lineageColumns = projection === 'values'
+      ? `NULL::text AS author,NULL::text AS unit,NULL::text AS operation_uid,ARRAY[]::text[] AS evidence,'[]'::jsonb AS evidence_attachments`
+      : `lineage.author,lineage.unit,lineage.operation_uid,lineage.evidence,lineage.evidence_attachments${firstEvidenceLink ? ',lineage.first_evidence_link' : ''}`;
     const sql = `WITH batches AS MATERIALIZED (${selection})${repositories}
-SELECT batches.*${selector?.currentInstallation ? ',batches.valid_from::text AS installation_start,batches.valid_to::text AS installation_end' : ''},lineage.author,lineage.unit,lineage.operation_uid,lineage.evidence,lineage.evidence_attachments${firstEvidenceLink ? ',lineage.first_evidence_link' : ''}${valueBranches.length === 0 ? ',NULL::jsonb AS value,NULL::text AS value_type' : ',value_row.value,value_row.value_type'}${repositories === '' ? ",'[]'::jsonb AS repository_targets" : ",coalesce(repositories.targets,'[]'::jsonb) AS repository_targets"}
-  FROM batches
+SELECT batches.*${selector?.currentInstallation ? ',batches.valid_from::text AS installation_start,batches.valid_to::text AS installation_end' : ''},${lineageColumns}${valueBranches.length === 0 ? ',NULL::jsonb AS value,NULL::text AS value_type' : ',value_row.value,value_row.value_type'}${repositories === '' ? ",'[]'::jsonb AS repository_targets" : ",coalesce(repositories.targets,'[]'::jsonb) AS repository_targets"}
+  FROM batches${projection === 'values' ? '' : `
   LEFT JOIN LATERAL (
     SELECT (SELECT value FROM unnest(array_agg(target.uid::text) FILTER (WHERE k.name='system.assertion-author')) AS scalar(value)) AS author,
            (SELECT value FROM unnest(array_agg(target.uid::text ORDER BY lineage.id) FILTER (WHERE k.name='system.assertion-unit')) AS scalar(value) LIMIT 1) AS unit,
@@ -339,7 +344,7 @@ SELECT batches.*${selector?.currentInstallation ? ',batches.valid_from::text AS 
     FROM edge lineage JOIN entity k ON k.id=lineage.entity_id JOIN node target ON target.id=lineage.to_node${firstEvidenceLink ? ' JOIN entity target_kind ON target_kind.id=target.entity_id' : ''}
     WHERE lineage.from_node=batches.assertion_id
       AND k.name IN ('system.assertion-author','system.assertion-unit','system.assertion-operation'${includeEvidence || firstEvidenceLink ? ",'system.assertion-evidence'" : ''})
-  ) lineage ON TRUE${valueBranches.length === 0 ? '' : `
+  ) lineage ON TRUE`}${valueBranches.length === 0 ? '' : `
   LEFT JOIN LATERAL (SELECT value,value_type FROM (${valueBranches.join(' UNION ALL ')}) v) value_row ON TRUE`}${repositories === '' ? '' : `
   LEFT JOIN repositories ON repositories.request_index=batches.request_index AND repositories.original_subject_node=batches.original_subject_id`}${selector?.currentValues === true ? `
   WHERE batches.active OR batches.selected` : ''}

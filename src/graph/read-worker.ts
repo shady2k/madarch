@@ -1,10 +1,10 @@
 /** The CPU read, fold, layout and HTML work lives off the API event loop. */
 import { createPostgresDatabaseOwner, type DatabaseOwner } from '../adapters/database-owner.js';
 import { withSpan } from '../obs/trace.js';
-import { readPublishedManifest } from '../graph/manifest-publication.js';
+import { readPublishedManifestWithRevision } from '../graph/manifest-publication.js';
 import { publishedManifestOf } from '../graphql/manifest.js';
-import { graphqlSchemaOf } from '../graphql/schema.js';
-import { executeGraphql, structureRevisionOf } from '../graph/graphql-execute.js';
+import { executeGraphql } from '../graph/graphql-execute.js';
+import type { KindsManifest } from '../product/manifest/kinds.js';
 import { declareFileTextQueue, readFileTextByBlob } from '../knowledge/file-texts.js';
 import { readProduct } from '../product/manifest.js';
 import { productRepositoryId } from '../product/identity.js';
@@ -23,6 +23,7 @@ declare const self: Worker;
 const stage = (name: string): void => self.postMessage({ kind: 'stage', stage: name });
 // Exact picture inputs include all labels, links, folds and language-specific words. Reads still take a fresh snapshot.
 const pictures = new Map<string, DiagramAnswer>();
+const manifests = new Map<string, KindsManifest>();
 /**
  * Answers by the graph's own write revision, checked before the read. `assertion.recorded_sequence` is assigned by the
  * database on every write and is unique, so its maximum names the revision a freshly read graph is at: the same
@@ -49,13 +50,12 @@ async function neighbourhood(owner: DatabaseOwner, folder: string, asked: Extrac
       span.setAttribute('db.rows', answer.rows.length);
       return answer;
     });
-    const manifest = await readPublishedManifest(tx);
+    const manifest = (await readPublishedManifestWithRevision(tx, {}, manifests))?.manifest;
     if (manifest === undefined) throw new Error(`${folder}/madarch/catalog.yaml:1: the graph holds no published manifest`);
     const published = publishedManifestOf(manifest);
     // The templates are the graph's entities (the owner's decision of 2026-11-15), read in this page's own snapshot.
     const templates = await readPublishedTemplates(tx, manifest);
-    const structure = structureRevisionOf(graphqlSchemaOf(published), templates.templates.templates);
-    return await new ReadContext(tx, manifest, published, folder, asked.request.lang, structure, templates.templates, templates.files, new Map(templates.templates.templates.map((one) => [one.name, one.body])), templates.findings).diagramNeighbourhood(asked.request.entity, asked.request.depth ?? DIAGRAM_DEPTH, asked.request.lang, asked.request.aggregateAbove ?? DIAGRAM_AGGREGATE_ABOVE);
+    return await new ReadContext(tx, manifest, published, folder, asked.request.lang, '', templates.templates, templates.files, new Map(templates.templates.templates.map((one) => [one.name, one.body])), templates.findings).diagramNeighbourhood(asked.request.entity, asked.request.depth ?? DIAGRAM_DEPTH, asked.request.lang, asked.request.aggregateAbove ?? DIAGRAM_AGGREGATE_ABOVE);
   });
 }
 async function diagram(asked: Extract<ReadWork, {kind: 'diagram'}>, owner?: DatabaseOwner): Promise<DiagramAnswer> {
@@ -70,25 +70,32 @@ async function diagram(asked: Extract<ReadWork, {kind: 'diagram'}>, owner?: Data
   const graph = diagramGraphOf(hood, asked.request.depth ?? DIAGRAM_DEPTH, asked.request.aggregateAbove ?? DIAGRAM_AGGREGATE_ABOVE, asked.request.base ?? '');
   const key = JSON.stringify({ graph, format: asked.request.format });
   const cached = pictures.get(key);
-  if (cached !== undefined) return cached;
+  if (cached !== undefined) {
+    if (warmKey !== undefined) rememberPicture(warmKey, cached);
+    return cached;
+  }
   stage(`laying out (${asked.request.format})`);
   let answer: DiagramAnswer;
   if (asked.request.format === 'mermaid') {
     answer = { status: 200, body: { format: 'mermaid', entity: graph.entity, depth: graph.depth, folded: graph.folded, truncated: graph.truncated, source: mermaidText(graph) } };
-  } else {
+  } else if (asked.request.format === 'likec4') {
     const liked = await likec4PictureOf(graph);
-    if (asked.request.format === 'likec4') answer = { status: 200, body: { format: 'likec4', entity: graph.entity, depth: graph.depth, folded: graph.folded, truncated: graph.truncated, workspace: liked.workspace, view: liked.view, links: liked.links, titles: liked.titles, root: liked.root } };
-    else answer = { status: 200, html: await renderArchify(archifyDocument(graph, liked), graph, { timeoutMs: asked.deadlineMs ?? 30_000, started: (pid, folder) => self.postMessage({ kind: 'renderer', pid, folder }), stopped: () => self.postMessage({ kind: 'renderer' }) }) };
+    answer = { status: 200, body: { format: 'likec4', entity: graph.entity, depth: graph.depth, folded: graph.folded, truncated: graph.truncated, workspace: liked.workspace, view: liked.view, links: liked.links, titles: liked.titles, root: liked.root } };
+  } else {
+    const document = await archifyDocument(graph);
+    answer = { status: 200, html: await renderArchify(document, graph, { timeoutMs: asked.deadlineMs ?? 30_000, started: (pid, folder) => self.postMessage({ kind: 'renderer', pid, folder }), stopped: () => self.postMessage({ kind: 'renderer' }) }) };
   }
   const bytes = Buffer.byteLength('html' in answer ? answer.html : JSON.stringify('body' in answer ? answer.body : answer));
   if (bytes > DIAGRAM_MAX_BYTES) return { status: 200, code: 'TOO_LARGE', error: `${import.meta.path}:1: the diagram answer is over ${String(DIAGRAM_MAX_BYTES)} bytes` };
   if (pictures.size >= 8) pictures.delete(pictures.keys().next().value!);
   pictures.set(key, answer);
-  if (warmKey !== undefined) {
-    if (warm.size >= 8) warm.delete(warm.keys().next().value!);
-    warm.set(warmKey, answer);
-  }
+  if (warmKey !== undefined) rememberPicture(warmKey, answer);
   return answer;
+}
+
+function rememberPicture(key: string, answer: DiagramAnswer): void {
+  warm.set(key, answer);
+  if (warm.size > 8) warm.delete(warm.keys().next().value!);
 }
 /**
  * The logs page's read inside the read worker (madarch-64o5.88): the same page of every log the product keeps, filtered
@@ -157,7 +164,7 @@ self.onmessage = async (event: MessageEvent<ReadWork>) => {
     let answer: unknown;
     if (asked.kind === 'graphql') {
       texts = fileTextOf(asked.descriptor);
-      answer = await executeGraphql(owner!, { folder: asked.descriptor.folder, deadlineMs: asked.deadlineMs ?? 30_000, readText: texts.read, readPinnedText: texts.pinned, ...(texts.identity === undefined ? {} : { sourceProduct: texts.identity }), logs: logsReaderOf(asked.descriptor) }, asked.operation);
+      answer = await executeGraphql(owner!, { folder: asked.descriptor.folder, deadlineMs: asked.deadlineMs ?? 30_000, manifests, readText: texts.read, readPinnedText: texts.pinned, ...(texts.identity === undefined ? {} : { sourceProduct: texts.identity }), logs: logsReaderOf(asked.descriptor) }, asked.operation);
     } else answer = await diagram(asked, owner);
     await texts?.close();
     self.postMessage({ kind: 'read-complete', answer });

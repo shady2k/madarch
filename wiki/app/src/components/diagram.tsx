@@ -70,6 +70,7 @@ export function DiagramSection({ context }: { readonly context: SectionContext }
     }
   }, [t]);
   const ask = useCallback(async (format: Tab): Promise<void> => {
+    if (format === 'archify') return; // The iframe loads this HTML document itself.
     const key = address(format);
     if (id === '' || answers[key] !== undefined) return;
     const stop = new AbortController();
@@ -103,7 +104,7 @@ export function DiagramSection({ context }: { readonly context: SectionContext }
   const picture = (
     <div data-testid="diagram-picture">
       {tab === 'archify' ? (
-        <ArchifyPane src={address('archify')} root={root} open={context.open} />
+        <ArchifyPane src={`${address('archify')}${full ? '&present=1' : ''}`} root={root} open={context.open} />
       ) : held === undefined ? (
         <Paragraph>{t('knowledge.loadingPicture')}</Paragraph>
       ) : 'failed' in held ? (

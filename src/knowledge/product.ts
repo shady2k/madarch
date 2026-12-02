@@ -1,5 +1,5 @@
 import { readRunAgentExchanges } from '../fill/agent-exchange.js';
-import { readKindAssertions } from '../graph/records.js';
+import { readKindAssertions, repositoryPins } from '../graph/records.js';
 import { authoredImportHost } from '../adapters/authored-import.js';
 import { withSpanSync } from '../obs/trace.js';
 /**
@@ -99,7 +99,7 @@ import type { RepositoryPin as PinnedRepositoryPin } from '../plugin/repository-
 import type { FileTextResult } from './file-text-shape.js';
 import { planRefresh, type RefreshPlan } from '../loop/plan.js';
 import { type ProblemListing, type TaskRow } from '../loop/views.js';
-import { collectProblems } from '../problems/index.js';
+import { collectProblems, linkProblemTasks } from '../problems/index.js';
 import { defaultSettings } from '../problems/types.js';
 import { WikiReadError } from './read-error.js';
 import { sourcesListing, type SourceRepository, type SourcesListing } from './sources.js';
@@ -188,6 +188,13 @@ const WATCH_RETRY_MS = 2_000;
  * all of them made every page wait for a connection and answer TIMEOUT, so it is given two.
  */
 const PROBLEMS_CONNECTIONS = 2;
+
+interface ProblemRead {
+  readonly manifest: KindsManifest;
+  readonly owner: DatabaseOwner;
+  readonly key: string;
+  readonly started: number;
+}
 
 /**
  * The answers of `branches`, waited for to the last: one failure is the answer's failure, and no branch is left running
@@ -290,6 +297,18 @@ function requestsSource(document: DocumentNode, name: string | null | undefined)
     }
   }
   return false;
+}
+
+/** A plain history query names only a built-in scalar field, independent of the product's generated types. */
+function fillHistoryResponseKey(document: DocumentNode, name: string | null | undefined): string | undefined {
+  if (document.definitions.length !== 1) return undefined;
+  const operation = getOperationAST(document, name);
+  if (operation?.operation !== 'query' || operation.variableDefinitions?.length || operation.directives?.length
+    || operation.selectionSet.selections.length !== 1) return undefined;
+  const [field] = operation.selectionSet.selections;
+  if (field?.kind !== Kind.FIELD || field.name.value !== 'fillRuns' || field.arguments?.length
+    || field.directives?.length || field.selectionSet !== undefined) return undefined;
+  return field.alias?.value ?? field.name.value;
 }
 
 export class KnowledgeProduct {
@@ -440,12 +459,12 @@ export class KnowledgeProduct {
    * The Problems listing, kept until the inputs the Problems page reads change (madarch-m38l.19). A status poll reads
    * it; a page's badge reads it; the Problems page, the first reader of a product and a background refresh collect it.
    */
-  private problemsCache: { key: string; sequence: number; listing: ProblemListing } | undefined;
+  private readonly problemsCache = new Map<'count' | 'listing', { key: string; sequence: number; listing: ProblemListing }>();
   /**
    * The listing being collected for a key: a reader that asks while it runs waits for the same work, never a second walk.
    * Its readers are counted, so one of them leaving cancels that reader's wait and not the listing of the others (ALX-2100).
    */
-  private problemsFlight: { key: string; started: number; read: SharedRead<ProblemListing> } | undefined;
+  private readonly problemsFlight = new Map<'count' | 'listing', { key: string; read: SharedRead<ProblemListing> }>();
   /** Every listing that has not answered yet, a superseded key's included: a reset or a close waits for all of them. */
   private readonly problemsReads = new Set<SharedRead<ProblemListing>>();
   /** The product's own two connections, shared by every listing: a changed key adds a walk, never two more connections. */
@@ -603,10 +622,10 @@ export class KnowledgeProduct {
     return {transaction:owner.transaction.bind(owner),graphContract};
   }
 
-  private async open(graphOnly = false): Promise<DatabaseOwner> {
+  private async open(graphOnly = false, publishedForPreparation = false): Promise<DatabaseOwner> {
     if (this.closed) throw new Error('the wiki is shutting down');
     const publication = manifestPublicationState(this.folder);
-    if (publication?.status === 'pending') throw new WikiReadError('The catalogue is being published. Please wait.');
+    if (publication?.status === 'pending' && !publishedForPreparation) throw new WikiReadError('The catalogue is being published. Please wait.');
     if (publication?.status === 'failed') throw new WikiReadError(`The catalogue could not be published: ${publication.message}`);
     this.lastUse = Date.now();
     this.opening ??= (async () => {
@@ -739,17 +758,18 @@ export class KnowledgeProduct {
 
   /** The manifest one graph revision was read as: the whole parse stands for the revision, not for a page. */
   private manifestMemo: { seq: number; folder: string; read: ReturnType<typeof readKindsFrom> } | undefined;
+  private readonly publishedManifests = new Map<string, KindsManifest>();
   /** The kind counts one graph revision answered: a poll reads them again only after a publication moves the revision. */
   private readonly kindCountsCache = new KindCountsCache();
 
   /** The product's kinds manifest and the declaration files beside it, read from the graph: absent when the graph holds none. */
-  private async manifestRead(folder: string): Promise<ReturnType<typeof readKindsFrom>> {
+  private async manifestRead(folder: string, graphOnly = false): Promise<ReturnType<typeof readKindsFrom>> {
     const seq = this.reader?.seq ?? 0;
     const held = this.manifestMemo;
     if (held !== undefined && held.seq === seq && held.folder === folder) return held.read;
     const manifest = !existsSync(storeDatabasePath(this.storeFolder()))
       ? undefined
-      : await (await this.open()).run(async (tx) => await readPublishedManifest(tx));
+      : (await (await this.open(graphOnly)).transaction('snapshot', tx => readPublishedManifestWithRevision(tx, {}, this.publishedManifests)))?.manifest;
     const read: ReturnType<typeof readKindsFrom> = manifest === undefined
       ? { present: false, file: join(folder, KINDS_FILE) }
       : { present: true, manifest };
@@ -789,6 +809,10 @@ export class KnowledgeProduct {
     try {
       let document: DocumentNode | undefined;
       try { document = parse(operation.query); } catch { /* the executor returns the schema refusal */ }
+      const historyKey = document === undefined ? undefined : fillHistoryResponseKey(document, operation.operationName);
+      if (historyKey !== undefined && (await this.manifestRead(this.folder, true)).present) {
+        return { status: 200, body: { data: { [historyKey]: await this.fillRuns() } } };
+      }
       const withSources = document !== undefined && requestsSource(document, operation.operationName);
       const answer = await readWorker(this.readDescriptor(withSources).then((descriptor): { kind: 'graphql'; descriptor: ReadDescriptor; operation: typeof operation } => ({ kind: 'graphql', descriptor, operation })), this.readDeadlineMs);
       return await this.fillServiceFields(operation, document, answer, service);
@@ -998,29 +1022,16 @@ export class KnowledgeProduct {
       this.replacePins([]);
       return;
     }
-    const manifest = await owner.run(tx => readPublishedManifest(tx));
+    const manifest = (await owner.transaction('snapshot', tx => readPublishedManifestWithRevision(tx, {}, this.publishedManifests)))?.manifest;
     if (manifest === undefined) throw new WikiReadError('the graph has no published manifest for repository reads');
-    const kinds = graphKindsOf(manifest);
-    const reader = new GraphReader(owner, this.validAt, undefined, undefined, kinds.declared, kinds.generated, kinds.edges, graphContractOf(manifest));
-    const held = await reader.repositoryFactsAll().catch((error: unknown) => {
+    const held = await repositoryPins(owner, manifest).catch((error: unknown) => {
       // A store that cannot answer is said, never read as "this product has no repository".
       this.options.errorLog?.(`the knowledge wiki could not read the repositories of ${this.options.productFolder}: ${error instanceof Error ? error.message : String(error)}`);
       return [];
     });
-    const next: RepositoryPin[] = [];
-    for (const facts of held) {
-      const commit = facts.asIsCommit ?? '';
-      const at = commit === '' ? undefined : await reader.commitFacts(facts.name, commit).catch(() => null);
-      // The history pass's own opinion of the repository: a shallow clone is not the whole history.
-      const shallow = facts.historyShallow === true;
-      next.push({
-        name: facts.name, url: facts.url, scope: facts.nodeId, head: commit, commit,
-        effectiveTime: at?.commitDate ?? new Date().toISOString(),
-        commits: facts.counts.commits,
-        filledCommits: shallow ? 0 : facts.counts.commits,
-      });
-    }
-    this.replacePins(next);
+    this.replacePins(held.map(({ commitDate, ...pin }) => ({ ...pin,
+      effectiveTime: commitDate ?? new Date().toISOString(),
+    })));
   }
 
   private replacePins(pins:readonly RepositoryPin[]):void {
@@ -2379,7 +2390,7 @@ export class KnowledgeProduct {
       this.countsMemo = undefined;
       this.manifestMemo = undefined;
       this.kindCountsCache.clear();
-      this.problemsCache = undefined;
+      this.problemsCache.clear();
       this.pins.clear();
       this.fill = { state: 'idle' };
       this.fillRun = undefined;
@@ -2938,7 +2949,7 @@ export class KnowledgeProduct {
    * groups and its counts from the graph alone. A named run also reads its trace, journal and unit details.
    */
   async fillRuns(runId?: string) {
-    const owner: DatabaseOwner = await this.open();
+    const owner: DatabaseOwner = await this.open(true);
     const product = this.product();
     if ('message' in product) throw new WikiReadError(product.message);
     const named = runId !== undefined;
@@ -3217,8 +3228,18 @@ export class KnowledgeProduct {
     throw new LoopRefusal(410, `${resolve(this.folder, 'madarch/catalog.yaml')}:1: authored entities now live in the database. Open the kind in the catalogue and use New or Edit, or use madarch entity. Lifecycle operations are not available on this path.`);
   }
 
-  async problems(signal?: AbortSignal): Promise<ProblemListing> {
-    return await this.problemListing(signal);
+  async problems(signal?: AbortSignal, countOnly = false): Promise<ProblemListing> {
+    return await this.problemListing(signal, countOnly);
+  }
+
+  /** Build the exact badge for the committed catalogue before the daemon announces that the product is ready. */
+  async prepareProblemCount(signal: AbortSignal): Promise<void> {
+    if (!existsSync(storeDatabasePath(this.storeFolder()))) return;
+    const started = Date.now();
+    const owner = await this.open(false, true);
+    const manifest = (await owner.transaction('snapshot', tx => readPublishedManifestWithRevision(tx, {}, this.publishedManifests)))?.manifest;
+    if (manifest === undefined) return;
+    await this.problemsFor({ manifest, owner, key: await this.problemsKey(), started }, signal, true);
   }
 
   /**
@@ -3249,7 +3270,7 @@ export class KnowledgeProduct {
   }
 
   /** The listing the dismissal reads: collected once per key, from the graph and the manifest. */
-  private async problemListing(signal?: AbortSignal): Promise<ProblemListing> {
+  private async problemListing(signal?: AbortSignal, countOnly = false): Promise<ProblemListing> {
     // The read's whole budget starts here: its manifest, the revision the key names and the store are one read (ALX-2100).
     const started = Date.now();
     const product = this.product();
@@ -3261,7 +3282,7 @@ export class KnowledgeProduct {
     if (!read.present) return { problems: [], categories: [], sections: { code: 0, documents: 0, wiki: 0 }, open: 0, closed: 0, dismissed: 0, notes: [{ message: `the product has no ${file} in the graph yet: start a fill to read the product repository` }] };
     const owner: DatabaseOwner = await this.open();
     try {
-      return await this.problemsFor(await this.problemsKey(), owner, started, signal);
+      return await this.problemsFor({ manifest: read.manifest, owner, key: await this.problemsKey(), started }, signal, countOnly);
     } catch (error) {
       // A read its reader left is that reader's own outcome; a read that met its deadline is said as the timeout it is.
       // An empty listing would tell the reader there are no problems, show a `0` count and answer a problem that exists
@@ -3293,34 +3314,41 @@ export class KnowledgeProduct {
   }
 
   /** Collects the listing once per key: a reader that asks while it runs waits for the same collection. */
-  private problemsFor(key: string, owner: DatabaseOwner, started: number, signal?: AbortSignal): Promise<ProblemListing> {
-    if (this.problemsCache?.key === key) return Promise.resolve(this.problemsCache.listing);
+  private problemsFor(input: ProblemRead, signal: AbortSignal | undefined, countOnly: boolean): Promise<ProblemListing> {
+    const { key } = input;
+    const mode = countOnly ? 'count' : 'listing';
+    const full = this.problemsCache.get('listing');
+    if (full?.key === key) return Promise.resolve(full.listing);
+    const cached = this.problemsCache.get(mode);
+    if (cached?.key === key) return Promise.resolve(cached.listing);
     signal?.throwIfAborted();
-    if (this.problemsFlight?.key !== key || !this.problemsFlight.read.acceptsReaders) this.startProblems(key, owner, started);
-    return this.problemsFlight!.read.join(signal);
+    const flight = this.problemsFlight.get(mode);
+    if (flight?.key === key && flight.read.acceptsReaders) return flight.read.join(signal);
+    return this.startProblems(mode, input).join(signal);
   }
 
   /**
    * Starts the walk for a key as one shared read (ALX-2100): its readers come and go on their own signals, and the walk
    * ends with the last of them or at the product's deadline, whichever comes first.
    */
-  private startProblems(key: string, owner: DatabaseOwner, started: number): void {
+  private startProblems(mode: 'count' | 'listing', input: ProblemRead): SharedRead<ProblemListing> {
+    const { key } = input;
     const sequence = (this.problemsSequence += 1);
     const read = sharedRead<ProblemListing>(async (leaving) => {
-      const listing = await this.collectProblems(owner, started, leaving);
+      const base = mode === 'count' ? undefined : await this.problemsFor(input, leaving, true);
+      const listing = await this.collectProblems(input, leaving, base);
       leaving.throwIfAborted();
-      if (this.problemsCache === undefined || this.problemsCache.sequence < sequence) this.problemsCache = { key, sequence, listing };
-      // The body is not made again for a listing that landed: its count is read from this cache by every answer
-      // (`statusLive`), so the count appears on the next poll without re-reading a single file (madarch-u3vw.8).
+      if ((this.problemsCache.get(mode)?.sequence ?? 0) < sequence) this.problemsCache.set(mode, { key, sequence, listing });
       return listing;
     });
-    const flight = { key, started, read };
+    const flight = { key, read };
     this.problemsReads.add(read);
-    this.problemsFlight = flight;
+    this.problemsFlight.set(mode, flight);
     void read.promise.then(() => undefined, () => undefined).then(() => {
       this.problemsReads.delete(read);
-      if (this.problemsFlight === flight) this.problemsFlight = undefined;
+      if (this.problemsFlight.get(mode) === flight) this.problemsFlight.delete(mode);
     });
+    return read;
   }
 
   /**
@@ -3328,17 +3356,12 @@ export class KnowledgeProduct {
    * deadline from the request's start, and it holds at most `PROBLEMS_CONNECTIONS` of the store's connections — the
    * product's own two, however many listings are walked at once — so a slow problems read cannot starve the pages.
    */
-  private async collectProblems(owner: DatabaseOwner, started: number, signal: AbortSignal): Promise<ProblemListing> {
-    const product = this.product();
-    if ('message' in product) throw new WikiReadError(product.message);
-    const read = await this.manifestRead(product.folder);
-    if (!read.present) throw new WikiReadError(`the product has no ${join(product.folder, KINDS_FILE)}: the wiki shows the kinds that file declares`);
-    const manifest = read.manifest;
+  private async collectProblems({ owner, started, manifest }: ProblemRead, signal: AbortSignal, base?: ProblemListing): Promise<ProblemListing> {
     const kinds = graphKindsOf(manifest);
     const budget = Math.max(1, this.readDeadlineMs - (Date.now() - started));
     const bound = boundedReadOwner(owner, { deadlineMs: budget, connections: PROBLEMS_CONNECTIONS, share: this.problemsConnections, signal });
     try {
-      return await this.problemsUnder(bound.owner, manifest, kinds);
+      return await this.problemsUnder(bound.owner, manifest, kinds, base);
     } finally {
       // The first failure ends the read, not its other branches: close waits for every one of them (ALX-2100).
       await bound.close();
@@ -3346,26 +3369,21 @@ export class KnowledgeProduct {
   }
 
   /** The listing's own reads, made through an owner that already carries its bound. */
-  private async problemsUnder(owner: DatabaseOwner, manifest: KindsManifest, kinds: ReturnType<typeof graphKindsOf>): Promise<ProblemListing> {
+  private async problemsUnder(owner: DatabaseOwner, manifest: KindsManifest, kinds: ReturnType<typeof graphKindsOf>, base?: ProblemListing): Promise<ProblemListing> {
     const graph = new GraphReader(owner, () => this.validAt(), undefined, undefined, kinds.declared, kinds.generated, kinds.edges, graphContractOf(manifest), manifest);
+    if (base !== undefined) return await linkProblemTasks(base, graph, manifest);
     const repository = this.singleRepository();
-    // Every branch is waited for: the first failure fails the listing, and the others end with the read's own abort
-    // instead of running on past the deadline it was given (ALX-2100).
-    const [dismissals, markdownRead, documents] = await allOrFirst([
-      graphProblemDismissals(graph),
-      graphMarkdownEntities(graph, pageOpinionKinds(manifest, kinds.generated)),
-      documentOpinions(graph, manifest),
-    ] as const);
+    const dismissals = await graphProblemDismissals(graph);
     const dismissed = new Set(dismissals.map((item) => item.id));
-    const markdown = new Map(markdownRead.entities.map((entity) => [entity.id, entity] as const));
-    const resolver = new Resolver({
-      graph,
-      documents,
-      markdown,
-      declared: (kind) => manifest.kinds.has(kind),
-      repositories: () => [...this.pins.keys()].sort(byCodePoint),
-      locate: () => undefined,
-    });
+    // A product with no statement links needs no resolver inputs. Load them on its first link.
+    let resolver: Promise<Resolver> | undefined;
+    const openResolver = async (): Promise<Resolver> => {
+      const [markdownRead, documents] = await allOrFirst([
+        graphMarkdownEntities(graph, pageOpinionKinds(manifest, kinds.generated)), documentOpinions(graph, manifest),
+      ] as const);
+      return new Resolver({ graph, documents, markdown: new Map(markdownRead.entities.map(entity => [entity.id, entity])),
+        declared: kind => manifest.kinds.has(kind), repositories: () => [...this.pins.keys()].sort(byCodePoint), locate: () => undefined });
+    };
     return await collectProblems({
       productFolder: this.options.productFolder, owner, manifest,
       // The listing reads the same revision every other read does: a fill that lands meanwhile changes the next listing, not this one.
@@ -3373,7 +3391,7 @@ export class KnowledgeProduct {
       findingKinds: [...manifest.kinds.values()].filter((kind) => kind.findings === true).map((kind) => kind.name).sort(),
       settings: manifest.problems ?? defaultSettings(),
       ...(repository === undefined ? {} : { repository }),
-      resolve: (url) => resolver.resolve(url), findings: manifest.findings,
+      resolve: async url => (await (resolver ??= openResolver())).resolve(url), findings: manifest.findings,
       ...(this.writer.plan === undefined ? {} : { unplaced: this.writer.plan.unplaced }),
       dismissed,
     });

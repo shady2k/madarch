@@ -225,7 +225,7 @@ test('Problems without documents lists and counts every finding, even after a ta
   const requests = spans.filter(span => span.name === 'http.request' && span.attributes['url.path'] === '/api/problems')
     .sort((a, b) => a.start - b.start);
   const fileReads = spans.filter(span => span.name === 'graph.records.kind' && span.attributes['graph.kind'] === 'code.file');
-  // One read for the original file facts, two for each cold response once a task is linked (two and four targets),
-  // and zero for the count that reuses the completed listing.
-  expect(requests.slice(2).map(request => fileReads.filter(span => span.traceId === request.traceId).length)).toEqual([1, 2, 2, 0]);
+  // The cold count reads file facts once even after a task is linked. The full listing also loads its link targets.
+  // A count for the same revision reuses the completed listing without reading any file facts again.
+  expect(requests.slice(2).map(request => fileReads.filter(span => span.traceId === request.traceId).length)).toEqual([1, 1, 2, 0]);
 }, 120_000);

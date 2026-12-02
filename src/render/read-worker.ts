@@ -106,7 +106,7 @@ class ReadPool {
   /** An idle worker of this program, taken from the pool and referenced again, or none. */
   private takeIdle(workerUrl: URL | undefined): ReadThread | undefined {
     const wanted = programOf(workerUrl);
-    const at = this.idle.findIndex(worker => worker.readWorkerUrl === wanted);
+    const at = this.idle.findLastIndex(worker => worker.readWorkerUrl === wanted);
     if (at === -1) return undefined;
     const [held] = this.idle.splice(at, 1);
     held!.ref();

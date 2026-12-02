@@ -293,6 +293,10 @@ export class ReadContext {
   private readonly aggregateCounts = new Map<string, Promise<number>>();
   private readonly validAt: string;
   private readonly recordedAt: string;
+  private readonly declaredContract: ReturnType<typeof graphContractOf>;
+  private readonly readContract: ReturnType<typeof graphContractOf>;
+  private readonly visibleRelations: readonly string[];
+  private readonly structuralRelations: readonly string[];
   private contexts: readonly number[];
   private layersReady: Promise<void> | undefined;
   private disputeSlots: readonly DisputeSlot[] = [];
@@ -350,6 +354,11 @@ export class ReadContext {
     this.validAt = selectors.validAt ?? new Date().toISOString();
     this.recordedAt = selectors.recordedAt ?? new Date().toISOString();
     this.contexts = [selectors.context ?? 1];
+    this.declaredContract = graphContractOf(manifest);
+    const catalogueContract = withManifestContract(this.declaredContract);
+    this.readContract = withAssertionContract(catalogueContract);
+    this.visibleRelations = catalogueContract.edge.map(kind => kind.name);
+    this.structuralRelations = this.readContract.edge.filter(kind => kind.capability === 'system').map(kind => kind.name);
     this.published = published;
     this.lang = lang ?? manifest.language ?? 'en';
     this.fallbackLang = manifest.language ?? 'en';
@@ -466,7 +475,7 @@ export class ReadContext {
 
   private async revisionOf(entity: EntityValue): Promise<string | null> {
     if (!isPersonAuthored(this.manifest.kinds.get(entity.kind))) return null;
-    const contract = withAssertionContract(withManifestContract(graphContractOf(this.manifest)));
+    const contract = this.readContract;
     const vertex = contract.vertex.find(({ name }) => name === entity.kind);
     if (vertex === undefined) return null;
     const properties = ['$exists', ...vertex.fields.map(({ name }) => name)];
@@ -580,7 +589,7 @@ export class ReadContext {
       const layers = await contextLayers(this.tx, String(this.contexts[0]));
       this.contexts = layers.map((layer) => Number(layer.id));
       this.contextRecordedThrough = Object.fromEntries(layers.map((layer) => [Number(layer.id), layer.recordedThrough]));
-      this.disputeSlots = await listDisputeSlots(this.tx, withAssertionContract(withManifestContract(graphContractOf(this.manifest))), {
+      this.disputeSlots = await listDisputeSlots(this.tx, this.readContract, {
         validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough,
       });
       this.resolutionAssertionIds = this.disputeSlots.flatMap(slot => slot.dispute.selectedAssertionUid === null ? [] : [slot.dispute.selectedAssertionUid]);
@@ -596,20 +605,16 @@ export class ReadContext {
     return `graph_merge_target(${id},${this.contexts[0]},'${this.validAt}'::timestamptz,'${this.recordedAt}'::timestamptz)`;
   }
   private active(sort: 'vertex' | 'edge', alias: string, kinds?: ReadonlySet<string>): string {
-    const contract = withAssertionContract(withManifestContract(graphContractOf(this.manifest)));
-    const structural = contract.edge.filter((kind) => kind.capability === 'system').map((kind) => kind.name);
-    const names = contract[sort].map((kind) => kind.name).filter((name) => kinds === undefined || kinds.has(name));
-    return (sort==='vertex'&&this.hasMerges?`${this.canonicalNode(alias+'.id')}=${alias}.id AND `:'')+activeExistenceSql(sort, alias, names, { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, resolvedAssertionIds: this.resolutionAssertionIds, projectMergedSubjects: this.hasMerges }, sort === 'edge' ? structural : []);
+    const names = this.readContract[sort].map(kind => kind.name).filter(name => kinds === undefined || kinds.has(name));
+    return (sort==='vertex'&&this.hasMerges?`${this.canonicalNode(alias+'.id')}=${alias}.id AND `:'')+activeExistenceSql(sort, alias, names, { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, resolvedAssertionIds: this.resolutionAssertionIds, projectMergedSubjects: this.hasMerges }, sort === 'edge' ? this.structuralRelations : []);
   }
   /**
    * The same active subjects as one set (decision 0039, item 25): a whole kind's membership is decided in one pass
    * instead of a correlated existence test for every candidate row. A reader joins it on the subject's id.
    */
   private activeSet(sort: 'vertex' | 'edge', kinds?: ReadonlySet<string>, structuralSubjects = kinds === undefined || kinds.has('system.assertion')): string {
-    const contract = withAssertionContract(withManifestContract(graphContractOf(this.manifest)));
-    const structural = contract.edge.filter((kind) => kind.capability === 'system').map((kind) => kind.name);
-    const names = contract[sort].map((kind) => kind.name).filter((name) => kinds === undefined || kinds.has(name));
-    return activeSubjectsSql(sort, names, { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, resolvedAssertionIds: this.resolutionAssertionIds, projectMergedSubjects: this.hasMerges, structuralSubjects }, sort === 'edge' ? structural : []);
+    const names = this.readContract[sort].map(kind => kind.name).filter(name => kinds === undefined || kinds.has(name));
+    return activeSubjectsSql(sort, names, { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, resolvedAssertionIds: this.resolutionAssertionIds, projectMergedSubjects: this.hasMerges, structuralSubjects }, sort === 'edge' ? this.structuralRelations : []);
   }
   /** A merged read answers only the entities that are their own canonical target, exactly as `active` states it. */
   private canonicalAlias(alias: string): string {
@@ -910,7 +915,7 @@ export class ReadContext {
            JOIN node assertion ON assertion.id=lineage.from_node JOIN node target ON target.id=lineage.to_node
            WHERE assertion.uid=ANY($1::uuid[]) ORDER BY lineage.discriminator COLLATE "C"`, [[...rows.keys()]]));
         const evidence = links.rows.map(link => ({ ...link, ...JSON.parse(link.discriminator) as { relation: string; locator: Record<string, unknown> } }));
-        const states = await readEvidenceStates(this.tx, withAssertionContract(withManifestContract(graphContractOf(this.manifest))),
+        const states = await readEvidenceStates(this.tx, this.readContract,
           evidence.map(link => ({ targetUid: link.uid, locator: link.locator, assertion: rows.get(link.assertion_uid)! })),
           { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough }, evidenceSupportRoles(this.manifest.semanticBindings));
         for (const id of rows.keys()) this.evidenceCache.set(id, []);
@@ -970,7 +975,7 @@ export class ReadContext {
     const slot = this.disputeSlots.find(slot => slot.rows.some(candidate => candidate.id === row.id));
     if (slot === undefined) return null;
     const { dispute } = slot;
-    const contract = withAssertionContract(withManifestContract(graphContractOf(this.manifest)));
+    const contract = this.readContract;
     const selectors = { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough };
     const resolution = async (uid: string) => {
       let pending = this.resolutionAssertions.get(uid);
@@ -1300,9 +1305,6 @@ export class ReadContext {
     const links: DiagramLink[] = [];
     const kindWords = new Map<string, string>();
     const kindPages = new Map<string, string>();
-    // The catalogue answers the folded nodes' page: the kind's entry lists every entity the node stands for.
-    const catalogue = await this.catalogueData().catch(() => undefined);
-    const visibleEdges = withManifestContract(graphContractOf(this.manifest)).edge.map((edge) => edge.name);
     const found = await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
       const statementSql = `WITH around AS (
          SELECT 'out' AS side, CASE WHEN en.name = '${MANIFEST_RELATION_EDGE}' THEN e.discriminator ELSE en.name END AS relation,
@@ -1326,7 +1328,7 @@ export class ReadContext {
        )
        SELECT * FROM counted WHERE rn <= $2::int ORDER BY side, relation, kind, rn`;
       span.setAttribute('db.sql.bytes', Buffer.byteLength(statementSql));
-      const answer = await this.tx.query<Record<string, unknown>>(statementSql, [id, Math.max(1, first), visibleEdges]);
+      const answer = await this.tx.query<Record<string, unknown>>(statementSql, [id, Math.max(1, first), this.visibleRelations]);
       span.setAttribute('db.rows', answer.rows.length);
       return answer;
     });
@@ -1337,12 +1339,15 @@ export class ReadContext {
       held.push(row);
       sample.set(key, held);
     }
+    // A folded group's link only needs the catalogue entry's UID.
+    const hasFold = [...sample.values()].some(rows => Number(rows[0]?.['total'] ?? 0) > first);
+    const catalogue = hasFold ? new Map((await this.catalogueKinds().catch(() => [])).map(entry => [entry.name, entry.uid])) : undefined;
     for (const [key, rows] of sample) {
       const [side, relation, kind] = key.split('\u0000') as ['in' | 'out', string, string];
       const total = Number(rows[0]?.['total'] ?? rows.length);
       groups.set(key, { relation, side, kind, total, label: this.relationWord(relation, lang, side === 'in' && rows[0]?.['metadata'] !== true), ...(rows[0]?.['metadata'] === true ? { canonicalLabel: true } : {}), nodes: rows.map((row) => String(row['uid'])) });
-      const entry = catalogue?.byName.get(kind);
-      if (entry !== undefined) kindPages.set(kind, `/e/catalogue/${encodeURIComponent(entry.uid)}`);
+      const entry = catalogue?.get(kind);
+      if (entry !== undefined) kindPages.set(kind, `/e/catalogue/${encodeURIComponent(entry)}`);
       const label = this.kindWord(kind, lang);
       kindWords.set(kind, label);
       for (const row of rows) {
@@ -1424,7 +1429,7 @@ export class ReadContext {
       for (const [, held] of byType) {
         const sql = new Sql();
         const ids = sql.param(held.ids, '::bigint[]');
-        const visibleEdges = sql.param(withManifestContract(graphContractOf(this.manifest)).edge.map((edge) => edge.name), '::text[]');
+        const visibleEdges = sql.param(this.visibleRelations, '::text[]');
         const parts: string[] = [
           held.direction === 'in'
             ? `SELECT e.to_node AS target, CASE WHEN en.name = '${MANIFEST_RELATION_EDGE}' THEN e.discriminator ELSE en.name END AS relation, e.id::text AS source_id, e.from_node AS other
@@ -1630,7 +1635,7 @@ export class ReadContext {
       !this.published.edges.some(edge => edge.name === 'question-about') ? undefined : {
         kind: binding.kind, text: questionText, answer: binding.fields['answerText'], resolvedAt: binding.fields['resolvedAt'],
       };
-    const declaredContract = graphContractOf(this.manifest);
+    const declaredContract = this.declaredContract;
     const pageRelations = new Set(declaredContract.edge.filter(edge => edge.capability !== 'system' &&
       (edge.from.includes(kind.name) || edge.from.includes('any'))).map(edge => edge.name));
     return await readPageJournal({
@@ -1640,7 +1645,7 @@ export class ReadContext {
         resolvedAssertionIds: this.resolutionAssertionIds, includeEvidence: false },
       question,
       relations: this.published.edges.filter(edge => pageRelations.has(edge.name)),
-      vertexKinds: withAssertionContract(withManifestContract(declaredContract)).vertex.map(kind => kind.name),
+      vertexKinds: this.readContract.vertex.map(kind => kind.name),
       activeQuestionEdge: question === undefined ? 'FALSE' : this.active('edge', 'e', new Set(['question-about'])),
       author: async id => await this.root('entity', { id, lang }),
       file: fileKind === undefined || !fileKind.fields.some(field => field.name === fileRole.path) ? undefined : {

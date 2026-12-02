@@ -43,6 +43,8 @@ import { dirname, join as joinPath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Value } from 'typebox/value';
 import { createHmac } from 'node:crypto';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import type { Clock } from '../history-types.js';
 import type { AsyncQueryDatabase } from '../query-types.js';
 import type { CompiledModel } from '../model/compile.js';
@@ -70,6 +72,36 @@ import { stripEngineLocation } from './engine-location.js';
 
 /** The largest body the server reads: 50 MB, far past any compiled model sent so far. */
 const MAX_BODY_BYTES = 50 * 1024 * 1024;
+const gzipBody = promisify(gzip);
+const GZIP_TYPES = new Set(['text/css', 'text/html', 'text/javascript', 'application/json', 'image/svg+xml']);
+
+/** Compress public build assets and rendered diagrams after the products home has rewritten their links. */
+async function compressWikiResponse(request: Request, response: Response): Promise<Response> {
+  const pathname = new URL(request.url).pathname;
+  const productEnd = pathname.startsWith('/products/') ? pathname.indexOf('/', '/products/'.length) : -1;
+  const path = productEnd < 0 ? pathname : pathname.slice(productEnd);
+  if (request.method !== 'GET' || response.status !== 200 || response.body === null || response.headers.has('content-encoding')
+    || (!path.startsWith('/assets/') && path !== '/render/diagram')) return response;
+  const type = response.headers.get('content-type')?.split(';', 1)[0]?.trim();
+  if (type === undefined || !GZIP_TYPES.has(type)) return response;
+
+  response.headers.append('vary', 'Accept-Encoding');
+  const encodings = new Map<string, number>();
+  for (const item of (request.headers.get('accept-encoding') ?? '').toLowerCase().split(',')) {
+    const [name, ...parameters] = item.split(';');
+    const weight = parameters.map(value => value.trim()).find(value => value.startsWith('q='));
+    const quality = weight === undefined ? 1 : Number(weight.slice(2));
+    encodings.set(name!.trim(), quality > 0 && quality <= 1 ? quality : 0);
+  }
+  if ((encodings.get('gzip') ?? encodings.get('*') ?? 0) === 0) return response;
+
+  const body = await response.arrayBuffer();
+  const compressed = body.byteLength < 1024 ? undefined : await gzipBody(new Uint8Array(body));
+  if (compressed === undefined || compressed.byteLength >= body.byteLength) return new Response(body, response);
+  response.headers.set('content-encoding', 'gzip');
+  response.headers.delete('content-length');
+  return new Response(new Uint8Array(compressed), response);
+}
 
 /** The only protocol version this server speaks. */
 const PROTOCOL_VERSION = 1;
@@ -166,6 +198,8 @@ export interface StartedServer {
   port: number;
   /** The base URL, no trailing slash. */
   url: string;
+  /** Prepare the Problems badge from a committed catalogue before it is announced to readers. */
+  prepareProblemCount(productFolder: string, signal: AbortSignal): Promise<void>;
   /** Stops serving and closes the graphs and the sources' histories. */
   stop(): Promise<void>;
 }
@@ -551,7 +585,7 @@ const notServed = (message: string): Response => Response.json({ message }, { st
     server = Bun.serve({
       hostname: options.host ?? '127.0.0.1',
       port: options.port ?? 4180,
-      fetch: (request) => (options.productHome === undefined ? handle(request) : handleProductsHome(request)),
+      fetch: async (request) => await compressWikiResponse(request, await (options.productHome === undefined ? handle(request) : handleProductsHome(request))),
       // A wiki's change stream goes quiet for minutes; the idle default would
       // end it. 255 s between incoming frames, plus the stream's own 30 s
       // comments, keeps one long-lived request alive without polling.
@@ -575,6 +609,7 @@ const notServed = (message: string): Response => Response.json({ message }, { st
     hostname: server.url.hostname,
     port: server.url.port === '' ? (options.port ?? 4180) : Number(server.url.port),
     url: server.url.origin,
+    prepareProblemCount: (productFolder, signal) => knowledgeHost.of(productFolder).prepareProblemCount(signal),
     async stop(): Promise<void> {
       await fillChild?.stop();
       server.stop(true);
