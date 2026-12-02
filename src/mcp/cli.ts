@@ -53,7 +53,7 @@ const MCP_USAGE = [
   '',
   '  --product <path>  the product folder (the current folder when left out)',
   '  --home <path>     the products home',
-  '  --as-person      authorize this client to resolve disputes as the local user',
+  '  --as-person      authorize this client to resolve disputes and merge or unmerge as the local user',
   '  --help, -h        print this text and exit',
 ].join('\n');
 

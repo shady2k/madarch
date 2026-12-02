@@ -13,7 +13,7 @@ import { productsHome, type DraftEnv } from '../product/home.js';
 import { WriteRefusal, evidenceOf, type WriteSource } from '../graph/graph-writes.js';
 import type { ProducerBinding } from '../graph/producer-binding.js';
 import type { GraphContract } from '../graph/contract.js';
-import { catalogueRequests, developmentRequests, isDevelopmentTool, parseDevelopmentRequest, readRequests, inputSchema, parseRequest, resolveDisputeRequest, type DevelopmentTool } from '../graph/door-contract.js';
+import { catalogueRequests, developmentRequests, isDevelopmentTool, mergeDuplicatesRequest, parseDevelopmentRequest, readRequests, inputSchema, parseRequest, resolveDisputeRequest, unmergeRequest, type DevelopmentTool } from '../graph/door-contract.js';
 import { GraphRefusal } from '../graph/validation.js';
 import { renderDiagram } from '../render/diagram-render.js';
 import { schemaSummary } from '../graph/schema-summary.js';
@@ -43,7 +43,19 @@ const TOOL_DESCRIPTIONS = {
   put_edge: 'State an evidenced edge using the generated edge contract.',
   retract: 'Withdraw this source’s evidenced entity or edge assertions.',
   graph_resolve_dispute: 'Record an authenticated person’s decision pinned to exact candidate assertions. Changed candidates are refused; operationKey replay returns the original receipt.',
+  graph_merge_duplicates: 'Decide whether two entities of the same kind are duplicates, using their declared names and the named relation kinds. An uncertain decision opens a question.',
+  graph_unmerge: 'Undo a retained merge. Supply explicit allocations if later assertions cannot be assigned to the restored members automatically.',
 };
+
+const personDecisionRequests = {
+  graph_resolve_dispute: resolveDisputeRequest,
+  graph_merge_duplicates: mergeDuplicatesRequest,
+  graph_unmerge: unmergeRequest,
+};
+
+function isPersonDecisionTool(name: string): name is keyof typeof personDecisionRequests {
+  return Object.hasOwn(personDecisionRequests, name);
+}
 
 const DEVELOPMENT_DESCRIPTIONS: Record<DevelopmentTool, string> = {
   impact: 'Find transitive dependants of a file, directory, module or component within depth and node limits.',
@@ -55,7 +67,7 @@ const DEVELOPMENT_DESCRIPTIONS: Record<DevelopmentTool, string> = {
 /** Advertised and executed contracts are generated from the same published catalogue. */
 export function productTools(contract: GraphContract, revision?: string): readonly McpToolDefinition[] {
   const writes = catalogueRequests(contract);
-  const requests = { ...readRequests, ...writes, graph_resolve_dispute: resolveDisputeRequest };
+  const requests = { ...readRequests, ...writes, ...personDecisionRequests };
   const tools = Object.entries(TOOL_DESCRIPTIONS).map(([name, description]) => ({
     name, description, inputSchema: inputSchema(requests[name as keyof typeof TOOL_DESCRIPTIONS], Object.hasOwn(writes, name) ? contract.valueTypes : undefined, Object.hasOwn(writes, name)),
   }));
@@ -66,16 +78,36 @@ export function productTools(contract: GraphContract, revision?: string): readon
 }
 
 /** One tool call of the product session, its refusal answered as the tool's own content. */
-export async function callProductTool(product: KnowledgeProduct, source: WriteSource, name: string, input: unknown, hostBinding?: ProducerBinding): Promise<UnitToolAnswer> {
+export async function callProductTool(product: KnowledgeProduct, source: WriteSource, name: string, inputValue: unknown, hostBinding?: ProducerBinding): Promise<UnitToolAnswer> {
   return await withSpan('mcp.product', { 'mcp.tool': name, 'mcp.producer': source.producer }, async () => {
     try {
       if (isDevelopmentTool(name)) {
-        const answer = await product.developmentRead(parseDevelopmentRequest(name, input));
+        const answer = await product.developmentRead(parseDevelopmentRequest(name, inputValue));
         return { answer, isError: false };
       }
       if (!Object.hasOwn(TOOL_DESCRIPTIONS, name)) throw new GraphRefusal('/tool', Object.keys(TOOL_DESCRIPTIONS).join(', '), name);
-      const requests = { ...(Object.hasOwn(readRequests, name) || name === 'graph_resolve_dispute' ? readRequests : catalogueRequests(await product.requestContract())), graph_resolve_dispute: resolveDisputeRequest };
-      const args = parseRequest(requests[name as keyof typeof requests], input) as Record<string, unknown>;
+      if (isPersonDecisionTool(name)) {
+        if (!hostBinding) throw new GraphRefusal('/tool', 'a retained person grant (start local MCP with --as-person to authorize decisions)', name, 'SOURCE_FORBIDDEN');
+        if (name === 'graph_resolve_dispute') {
+          const { operationKey, evidence, ...input } = parseRequest(resolveDisputeRequest, inputValue);
+          const answer = await product.resolveDispute(source, { ...input, evidence: evidenceOf(evidence) }, operationKey, hostBinding);
+          return { answer, isError: false };
+        }
+        if (name === 'graph_merge_duplicates') {
+          const { operationKey, contractVersion, preconditions, evidence, ...input } = parseRequest(mergeDuplicatesRequest, inputValue);
+          const answer = await product.decideDuplicates(source, operationKey, {
+            kind: 'merge-duplicates', contractVersion, preconditions, input: { ...input, evidence: evidenceOf(evidence) },
+          }, hostBinding);
+          return { answer, isError: false };
+        }
+        const { operationKey, contractVersion, preconditions, evidence, ...input } = parseRequest(unmergeRequest, inputValue);
+        const answer = await product.decideDuplicates(source, operationKey, {
+          kind: 'unmerge', contractVersion, preconditions, input: { ...input, evidence: evidenceOf(evidence) },
+        }, hostBinding);
+        return { answer, isError: false };
+      }
+      const requests = Object.hasOwn(readRequests, name) ? readRequests : catalogueRequests(await product.requestContract());
+      const args = parseRequest(requests[name as keyof typeof requests], inputValue) as Record<string, unknown>;
       const contractVersion = args['contractVersion'] as string | undefined;
       const checks = args.preconditions as { readonly uid: string; readonly recordedSequence: string }[] | undefined;
       if (name === 'graph_schema') return schemaSummary(await product.graphqlSchema(), await product.requestContract(), args);
@@ -113,15 +145,7 @@ export async function callProductTool(product: KnowledgeProduct, source: WriteSo
         if ('html' in answer) return { answer: { format: 'archify', html: answer.html }, isError: false };
         return { answer: answer.body, isError: false };
       }
-      if (!hostBinding && name === 'graph_resolve_dispute') {
-        throw new GraphRefusal('/tool', 'a retained person grant (start local MCP with --as-person to authorize decisions)', name, 'SOURCE_FORBIDDEN');
-      }
       if (!hostBinding) throw new WriteRefusal('SOURCE_FORBIDDEN a retained host source grant is required');
-      if (name === 'graph_resolve_dispute') {
-        const request = args as unknown as { operationKey: string; questionUid: string; chosenAssertionUid: string; expectedCandidates: string[]; rationale: string; evidence: unknown };
-        const answer = await product.resolveDispute(source, { questionUid: request.questionUid, chosenAssertionUid: request.chosenAssertionUid, expectedCandidates: request.expectedCandidates, rationale: request.rationale, evidence: evidenceOf(request.evidence) }, request.operationKey, hostBinding);
-        return { answer, isError: false };
-      }
       if (name === 'put_entity') {
         const answer = await product.putEntity(source, {
           kind: String(args['kind'] ?? ''),
@@ -183,8 +207,8 @@ export async function serveProductMcp(options: {
       onClientInfo: (info) => { client = info.name; },
       call: async (name, args, requestId) => {
         if (['put_entity', 'put_edge', 'retract'].includes(name)) agent ??= await product.provisionAgentBinding(session);
-        if (name === 'graph_resolve_dispute' && options.allowPersonDecisions) resolver ??= await product.provisionPersonDecisionBinding();
-        return await callProductTool(product, { ...agentSource(client, session, options.trustedPrincipal), operationId: requestId }, name, args, name === 'graph_resolve_dispute' ? resolver : agent);
+        if (isPersonDecisionTool(name) && options.allowPersonDecisions) resolver ??= await product.provisionPersonDecisionBinding();
+        return await callProductTool(product, { ...agentSource(client, session, options.trustedPrincipal), operationId: requestId }, name, args, isPersonDecisionTool(name) ? resolver : agent);
       },
       streams: { input: options.input ?? process.stdin, write: (text) => { (options.output ?? process.stdout).write(text); } },
     });

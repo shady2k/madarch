@@ -58,7 +58,7 @@ import { PluginManifest, pluginManifestLine } from '../../plugin/closure.js';
 import { FIELD_TYPES, fieldTypeOf, type FieldType, type KeyEdgeContract, type EdgeCardinality, type EdgeWords, type VertexContract, type EdgeContract } from '../../graph/contract.js';
 import { byCodePoint } from '../../model/order.js';
 import { validateDeclaredJsonSchema } from '../../graph/value-validation.js';
-import { checkValueTypes, resolveValueSchema, JSON_DIALECT, type JsonSchema, type ValueTypes, type ValueTypeDeclaration } from '../../graph/value-types.js';
+import { checkValueTypes, resolveValueSchema, JSON_DIALECT, type JsonSchema, type ValueTypes } from '../../graph/value-types.js';
 import { systemKindPresentation } from './system-catalogue.js';
 
 /** The manifest's place in the product repository. */
@@ -2024,9 +2024,7 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
           const field: FieldDecl | undefined = fields.find(field => field.name === name);
           if (typeof name !== 'string' || field === undefined) { problem(['naming', role], 'a naming slot names a declared field'); continue; }
           if (role === 'synonyms') {
-            const type: ValueTypeDeclaration | undefined = field.valueType === undefined ? undefined : valueTypes[field.valueType];
-            const schema = type?.schema;
-            if (field.type !== 'json' || type?.storage !== 'json' || schema?.['type'] !== 'array' || !isRecord(schema['items']) || schema['items']['type'] !== 'string' || schema['prefixItems'] !== undefined) {
+            if (!isSynonymField(field, valueTypes)) {
               problem(['naming', role], 'synonyms requires a named registry JSON value type with type: array and items: {type: string}, without prefixItems');
               continue;
             }
@@ -2825,6 +2823,24 @@ export function declaredKindFields(kind: KindDecl, manifest: KindsManifest): rea
   const declared = kind.fields ?? [];
   const named = new Set(declared.map((field) => field.name));
   return [...declared, ...pluginFieldsOf(manifest, kind.name, 'vertex').filter((field) => !named.has(field.name))];
+}
+
+function isSynonymField(field: FieldDecl, valueTypes: KindsManifest['valueTypes']): boolean {
+  if (field.type !== 'json' || valueTypes === undefined) return false;
+  const ref = field.schema?.['$ref'];
+  const type = typeof ref === 'string'
+    ? Object.values(valueTypes).find(entry => entry.schema['$id'] === ref)
+    : field.valueType === undefined ? undefined : valueTypes[field.valueType];
+  if (type?.storage !== 'json') return false;
+  const schema = resolveValueSchema(type.schema, valueTypes);
+  if (schema?.['type'] !== 'array' || schema['prefixItems'] !== undefined || !isRecord(schema['items'])) return false;
+  return resolveValueSchema(schema['items'], valueTypes)?.['type'] === 'string';
+}
+
+/** A legacy catalogue may declare a typed synonyms field without a naming slot. */
+export function synonymFieldOf(kind: KindDecl, valueTypes: KindsManifest['valueTypes']): string | undefined {
+  if (kind.naming !== undefined) return kind.naming.synonyms;
+  return kind.fields?.find(field => field.name === 'synonyms' && isSynonymField(field, valueTypes))?.name;
 }
 
 /** An edge's complete field declarations, merged the way a kind's are. */

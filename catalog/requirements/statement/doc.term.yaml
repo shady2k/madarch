@@ -20,6 +20,11 @@ relation-constraints:
 template-policy: page
 source: graph
 origin: person
+title: name
+naming:
+  label: name
+  synonyms: synonyms
+duplicate-subject-edge: term.in-domain
 fields:
 - name: identifier
   type: text

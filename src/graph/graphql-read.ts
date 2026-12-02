@@ -29,7 +29,7 @@ import { identityDisplayFields, PERSON_DISPLAY_LABEL_VERSION, SYSTEM_QUESTION, w
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
 import { withSpan } from '../obs/trace.js';
 import { byCodePoint } from '../model/order.js';
-import { fileTextKind, homeKind, isPersonAuthored, type KindsManifest } from '../product/manifest/kinds.js';
+import { fileTextKind, homeKind, isPersonAuthored, synonymFieldOf, type KindsManifest } from '../product/manifest/kinds.js';
 import { fieldNameOf, kindTypeNameOf, typeNameOf } from '../graphql/names.js';
 import { publishedRelationWords, type PublishedEdge, type PublishedField, type PublishedKind, type PublishedManifest } from '../graphql/manifest.js';
 import { templatesOf, type ProductTemplates } from './product-templates.js';
@@ -677,10 +677,11 @@ export class ReadContext {
     const declared = this.manifest.kinds.get(kind.name);
     const naming = declared?.naming;
     const field = (name: string | undefined) => kind.fields.find(field => field.name === name);
+    const synonyms = declared === undefined ? undefined : field(synonymFieldOf(declared, this.manifest.valueTypes));
     const labels = naming === undefined
       ? [...new Set([field(declared?.title), ...kind.key.map(field).filter(key => key?.type === 'text')])]
       : [field(naming.label)];
-    return { labels: labels.filter(label => label !== undefined), synonyms: field(naming?.synonyms) };
+    return { labels: labels.filter(label => label !== undefined), synonyms };
   }
 
   /** Filter and order visible names in SQL. Only the requested page and one overflow row leave PostgreSQL. */
@@ -721,7 +722,7 @@ export class ReadContext {
     const values = fields.map(field => {
       const table = assertionValueTableName(field.kind, 'vertex', field.property);
       const typed = field.priority === null ? 'NULL::text AS label, v.value::jsonb AS synonyms' : "NULLIF(v.value::text, '') AS label, NULL::jsonb AS synonyms";
-      return `SELECT p.subject_id, p.property, p.id, p.priority, ${typed}
+      return `SELECT p.subject_id, p.original_subject_id, p.property, p.id, p.priority, ${typed}
         FROM preferred p JOIN "${table}" v USING (assertion_id)
         WHERE p.kind=${sql.param(field.kind, '::text')} AND p.property=${sql.param(field.property, '::text')}`;
     });
@@ -748,13 +749,13 @@ export class ReadContext {
       WHERE a.context_id=ANY(${context}) AND a.recorded_at<=${recorded}
         AND (NOT f.localized OR a.language IS NULL OR a.language IN (${lang}, ${fallback}))
     ), preferred AS MATERIALIZED (
-      SELECT DISTINCT ON (subject_id, property) subject_id, property, assertion_id, id, kind, priority
+      SELECT DISTINCT ON (subject_id, property) subject_id, original_subject_id, property, assertion_id, id, kind, priority
       FROM (${selection}) selected WHERE selected.selected
       ORDER BY subject_id, property, language_rank, valid_from DESC, recorded_sequence DESC, id COLLATE "C" DESC
     ), field_values AS MATERIALIZED (
       ${values.join(' UNION ALL ')}
     ), labels AS (
-      SELECT DISTINCT ON (subject_id) subject_id, property, id, label, ${contains('label')} AS matches
+      SELECT DISTINCT ON (subject_id) subject_id, original_subject_id, property, id, label, ${contains('label')} AS matches
       FROM field_values WHERE label IS NOT NULL ORDER BY subject_id, priority
     ), aliases AS (
       SELECT DISTINCT ON (v.subject_id) v.subject_id, v.property, v.id, s.value
@@ -764,10 +765,11 @@ export class ReadContext {
       WHERE ${contains('s.value')} ORDER BY v.subject_id, s.position
     ), hits AS (
       SELECT n.id, n.uid, n.kind, coalesce(l.label, n.uid::text) AS label, l.id AS label_assertion,
-        CASE WHEN l.matches THEN l.id ELSE s.id END AS match_assertion,
-        CASE WHEN l.matches THEN l.property ELSE s.property END AS match_field,
-        CASE WHEN l.matches THEN l.label ELSE s.value END AS match_value
+        CASE WHEN preferred_label THEN l.id ELSE s.id END AS match_assertion,
+        CASE WHEN preferred_label THEN l.property ELSE s.property END AS match_field,
+        CASE WHEN preferred_label THEN l.label ELSE s.value END AS match_value
       FROM active_vertices n LEFT JOIN labels l ON l.subject_id=n.id LEFT JOIN aliases s ON s.subject_id=n.id
+      CROSS JOIN LATERAL (SELECT l.matches AND (s.id IS NULL OR l.original_subject_id=n.id) AS preferred_label) match
       WHERE l.matches OR s.id IS NOT NULL
     )
     SELECT id::text, uid::text, kind, label, label_assertion, match_assertion, match_field, match_value FROM hits

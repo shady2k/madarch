@@ -41,7 +41,7 @@ test('advertised tool schemas contain closed per-kind values and typed recursive
   expect(json).toContain('minProperties');
   expect(json).toContain('required');
   expect(json).toContain('anyOf');
-  expect(tools.map(tool => tool.name)).toEqual(['graph_schema', 'graph_query', 'render_diagram', 'put_entity', 'put_edge', 'retract', 'graph_resolve_dispute']);
+  expect(tools.map(tool => tool.name)).toEqual(['graph_schema', 'graph_query', 'render_diagram', 'put_entity', 'put_edge', 'retract', 'graph_resolve_dispute', 'graph_merge_duplicates', 'graph_unmerge']);
 });
 
 test('development tool schemas bind the publication revision and advertise the request defaults', () => {
@@ -110,6 +110,16 @@ test('the everything draft lists compact, self-contained MCP schemas and admits 
       invalid = { ...write, values: { description: 42 } };
       yield call(4, 'put_entity', valid);
       yield call(5, 'put_entity', invalid);
+      yield call(6, 'put_entity', {
+        kind: 'doc.term', key: { identifier: 'payment-approval' },
+        keyEdges: { 'doc.term-subject': { kind: 'domain', key: { name: 'Payments' } } },
+        values: { name: 'Payment approval', definition: 'Verification before payment.', synonyms: ['Cleared payment'] },
+        evidence: write.evidence,
+      });
+      const listed = reply(2).result as { tools: McpToolDefinition[] };
+      const search = listed.tools.find(tool => tool.name === 'search')?.inputSchema.properties as { contractVersion: { const: string } };
+      yield call(7, 'search', { text: 'cleared payment', kinds: ['doc.term'], contractVersion: search.contractVersion.const });
+      yield call(8, 'graph_unmerge', { mergeUid: id, operationKey: 'unauthorized-unmerge', reason: 'Fixture', evidence: write.evidence });
     }
 
     const env = { ...process.env, ...identity };
@@ -142,6 +152,11 @@ test('the everything draft lists compact, self-contained MCP schemas and admits 
     }
     expect(resultOf(4)).toMatchObject({ isError: false, content: { kind: 'domain', uid: expect.any(String) } });
     expect(resultOf(5)).toMatchObject({ isError: true, content: { error: { code: 'SCHEMA_INVALID', path: '/values/description', actual: 42 } } });
+    expect(resultOf(6)).toMatchObject({ isError: false, content: { kind: 'doc.term' } });
+    expect(resultOf(7)).toMatchObject({ isError: false, content: {
+      hits: [{ entity: { kind: 'doc.term', kindLabel: 'Glossary term' }, match: { field: 'synonyms', value: 'Cleared payment' } }],
+    } });
+    expect(resultOf(8)).toMatchObject({ isError: true, content: { error: { code: 'SOURCE_FORBIDDEN' } } });
   } finally {
     try { await closeProduct?.(); } finally { rmSync(home, { recursive: true, force: true }); }
   }
