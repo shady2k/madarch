@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { readKinds } from '../src/product/manifest/kinds.js';
 import { planManifestFill } from '../src/plugin/fill-declarations.js';
 import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
+import { readProgress } from '../src/graph/fill-orchestration.js';
 import { readKindAssertions } from '../src/graph/records.js';
 import { byCodePoint } from '../src/model/order.js';
 import { digestOf, fixture, open } from './plugin-fill-scenario-fixture.js';
@@ -20,8 +21,9 @@ test('2,603 fully covered Files fill without scheduling the available general ag
   try {
     // No adapter or token cap is supplied; merely available agent capability cannot require either.
     const result = await run('Files', 'files-covered');
-    expect(result.ok).toBe(true); if (!result.ok) throw new Error(JSON.stringify(result));
-    expect(result.state).toBe('succeeded');
+    if (!result.ok || result.state !== 'succeeded') {
+      throw new Error(`the Files fill did not succeed: ${JSON.stringify(result)}`);
+    }
     expect(result.units.filter(unit => unit.stageId === 'plugin-turns').map(unit => unit.unitId)).toEqual(['plugin-turns/finalize-retirements', 'plugin-turns/scenarios:Files']);
     const actual = await rows('Files');
     expect(actual).toHaveLength(2603);
@@ -45,5 +47,11 @@ test('2,603 fully covered Files fill without scheduling the available general ag
       expect.objectContaining({ unitId: 'plugin-turns/finalize-retirements', kind: 'finalize-retirements', outcome: 'empty', produced: 0 }),
       expect.objectContaining({ kind: 'Files', outcome: 'completed', produced: 2603 }),
     ]);
+  } catch (error) {
+    const events = await readProgress(owner, 'files-covered');
+    if (error instanceof Error) {
+      error.message += `\n${events.map(event => `${event.kind} ${event.unitId}: ${event.summary}`).join('\n')}`;
+    }
+    throw error;
   } finally { await owner.close(); }
 }, 300_000);
