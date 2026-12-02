@@ -113,10 +113,13 @@ export async function callProductTool(product: KnowledgeProduct, source: WriteSo
         if ('html' in answer) return { answer: { format: 'archify', html: answer.html }, isError: false };
         return { answer: answer.body, isError: false };
       }
+      if (!hostBinding && name === 'graph_resolve_dispute') {
+        throw new GraphRefusal('/tool', 'a retained person grant (start local MCP with --as-person to authorize decisions)', name, 'SOURCE_FORBIDDEN');
+      }
       if (!hostBinding) throw new WriteRefusal('SOURCE_FORBIDDEN a retained host source grant is required');
       if (name === 'graph_resolve_dispute') {
         const request = args as unknown as { operationKey: string; questionUid: string; chosenAssertionUid: string; expectedCandidates: string[]; rationale: string; evidence: unknown };
-        const answer = await product.resolveDispute(source, { questionUid: request.questionUid, chosenAssertionUid: request.chosenAssertionUid, expectedCandidates: request.expectedCandidates, rationale: request.rationale, evidence: evidenceOf(request.evidence) }, request.operationKey, hostBinding!);
+        const answer = await product.resolveDispute(source, { questionUid: request.questionUid, chosenAssertionUid: request.chosenAssertionUid, expectedCandidates: request.expectedCandidates, rationale: request.rationale, evidence: evidenceOf(request.evidence) }, request.operationKey, hostBinding);
         return { answer, isError: false };
       }
       if (name === 'put_entity') {
@@ -163,6 +166,7 @@ export async function serveProductMcp(options: {
   productFolder: string; home?: string; env?: DraftEnv;
   trustedPrincipal?: WriteSource['principal'];
   resolverBinding?: ProducerBinding;
+  allowPersonDecisions?: boolean;
   input?: AsyncIterable<string | Uint8Array>; output?: { write(text: string): void };
 }): Promise<number> {
   const env = options.env ?? process.env;
@@ -171,7 +175,7 @@ export async function serveProductMcp(options: {
   let client = 'mcp-client';
   try {
     let agent: ProducerBinding | undefined;
-    const resolver = options.resolverBinding;
+    let resolver = options.resolverBinding;
     const { contract, revision } = await product.requestCatalogue();
     await serveUnitMcp({
       tools: productTools(contract, revision),
@@ -179,6 +183,7 @@ export async function serveProductMcp(options: {
       onClientInfo: (info) => { client = info.name; },
       call: async (name, args, requestId) => {
         if (['put_entity', 'put_edge', 'retract'].includes(name)) agent ??= await product.provisionAgentBinding(session);
+        if (name === 'graph_resolve_dispute' && options.allowPersonDecisions) resolver ??= await product.provisionPersonDecisionBinding();
         return await callProductTool(product, { ...agentSource(client, session, options.trustedPrincipal), operationId: requestId }, name, args, name === 'graph_resolve_dispute' ? resolver : agent);
       },
       streams: { input: options.input ?? process.stdin, write: (text) => { (options.output ?? process.stdout).write(text); } },

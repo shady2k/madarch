@@ -111,7 +111,7 @@ import type { ProblemLink } from '../problems/types.js';
 import { entityPageAddress } from './addresses.js';
 import { noRunUsage, readKindUsage, readRunObservedUsage, readRunObservedUsages, type KindUsageView } from '../adapters/agent-usage.js';
 import type { AgentUsageReport } from '../graph/agent-usage.js';
-import { personBinding, personOperationBinding, agentBinding } from '../graph/system-installation.js';
+import { personBinding, personDecisionBinding, personOperationBinding, agentBinding } from '../graph/system-installation.js';
 import { authoredEntity } from '../graph/authored.js';
 import type { GraphContract } from '../graph/contract.js';
 import { importAuthored } from './import-authored.js';
@@ -874,6 +874,15 @@ export class KnowledgeProduct {
     if (!manifest) throw new WriteRefusal('the graph holds no published manifest');
     const who = whoIsTheUser(this.folder, undefined, { ...process.env, ...this.options.env });
     return await agentBinding(owner, withAssertionContract(writeContractOf(manifest)), session, who.ok ? who.identity.name : undefined);
+  }
+
+  /** Only the local host may opt the transport into decisions by its retained person. */
+  async provisionPersonDecisionBinding(): Promise<ProducerBinding> {
+    const owner: DatabaseOwner = await this.open();
+    const manifest = await owner.transaction('snapshot', tx => readPublishedManifest(tx));
+    if (!manifest) throw new WriteRefusal('the graph holds no published manifest');
+    const who = whoIsTheUser(this.folder, undefined, { ...process.env, ...this.options.env });
+    return await personDecisionBinding(owner, withAssertionContract(writeContractOf(manifest)), who.ok ? who.identity.name : undefined);
   }
 
   /** An authenticated person's value-pinned decision uses the same durable fence and receipt as writes. */

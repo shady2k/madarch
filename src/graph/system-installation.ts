@@ -116,6 +116,12 @@ export async function personBinding(owner: DatabaseOwner, contract: GraphContrac
   return bindGraphProducer(owner, contract, { principal: person.principal, ...writableSlots(contract) });
 }
 
+/** The local person can decide disputes with a grant separate from ordinary writes. */
+export async function personDecisionBinding(owner: DatabaseOwner, contract: GraphContract, authorName?: string): Promise<ProducerBinding> {
+  const { person } = await installSystemSources(owner, withSystemContract(contract), authorName);
+  return bindGraphProducer(owner, contract, { principal: person.principal, ...writableSlots(contract), actions: ['resolve'] });
+}
+
 /** The MCP host assigns a stable agent source; client names never select its identity. */
 export async function agentBinding(owner: DatabaseOwner, contract: GraphContract, session: string, authorName?: string): Promise<ProducerBinding> {
   const agent = await installAgentSession(owner, contract, session, authorName);
