@@ -2,11 +2,12 @@
 import { withSpan } from '../obs/trace.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { startupBinding } from './manifest-publication.js';
-import { readKindAssertions } from './records.js';
-import { publishGraphDrafts } from './write.js';
+import { installationReadSelection, readKindAssertions } from './records.js';
+import { publishGraphDrafts, writeAssertions } from './write.js';
+import { announceGraphChange } from './change-notifications.js';
 import { homedir, userInfo } from 'node:os';
 import type { DatabaseOwner } from '../adapters/database-owner.js';
-import type { GraphContract, VertexDraft, EdgeDraft } from './contract.js';
+import type { GraphContract, VertexDraft } from './contract.js';
 import { PERSON_DISPLAY_LABEL_VERSION, withSystemContract, withAssertionContract } from './system-contract.js';
 import { registerGraphPrincipal, bindGraphProducer, type GraphPrincipal, type ProducerBinding } from './producer-binding.js';
 export interface InstalledSource {
@@ -27,16 +28,30 @@ function installationUid(): string {
 }
 function identity(parts: readonly string[]): string { return createHash('sha256').update(JSON.stringify(parts)).digest('hex'); }
 function localIdentity(): string { return identity([String(userInfo().uid), homedir()]); }
-async function install(owner: DatabaseOwner, contract: GraphContract, kind: string, key: string, values: Record<string, string>, links: readonly EdgeDraft[] = []): Promise<string> {
+async function install(owner: DatabaseOwner, contract: GraphContract, kind: string, key: string, values: Record<string, string>): Promise<string> {
   return await withSpan('graph.system.install', { 'graph.system.kind': kind }, async () => await owner.transaction('write', async (tx) => await withSpan('graph.system.install.transaction', {}, async () => {
     await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`system-installation:${kind}:${key}`]);
     const installed = await startupBinding(tx, contract, 'system-installation');
-    const now = (await tx.query<{ now: string }>('SELECT clock_timestamp()::text AS now')).rows[0]!.now;
-    const found = (await readKindAssertions(tx, 'vertex', kind, ['installation'], { validAt: now, recordedAt: now })).filter(record => record.values['installation'] === key);
-    if (found.length > 1) throw new Error(`${import.meta.path}:37: duplicate retained ${kind} installation ${key}`);
-    const uid = found[0]?.uid ?? installationUid();
-    const draft: VertexDraft = { kind, key: {}, uid, values: { installation: key, ...values }, selectedFields: Object.keys({ installation: key, ...values }), producer: 'system', producerVersion: '1' };
-    await publishGraphDrafts(tx, installed.contract, { vertices: [draft], edges: links, removals: [] });
+    const metadata = { installation: key, ...values };
+    const fields = Object.keys(metadata);
+    const found = (await readKindAssertions(tx, 'vertex', kind, fields, { ...installationReadSelection, contract: installed.contract })).filter(record => record.values['installation'] === key);
+    if (found.length > 1) throw new Error(`${import.meta.path}:38: duplicate retained ${kind} installation ${key}`);
+    const existing = found[0];
+    const uid = existing?.uid ?? installationUid();
+    if (existing === undefined) {
+      const draft: VertexDraft = { kind, key: {}, uid, values: metadata, selectedFields: fields, producer: 'system', producerVersion: '1' };
+      await publishGraphDrafts(tx, installed.contract, { vertices: [draft], removals: [] });
+    } else {
+      // An existing installation retains its existence interval. Only changed metadata is asserted.
+      const changed = Object.entries(metadata).filter(([property, value]) => !existing.selectedAssertions.some(assertion =>
+        assertion.property === property && assertion.source === installed.binding.sourceUid && assertion.value === value));
+      if (changed.length > 0) {
+        await writeAssertions(tx, installed.contract, changed.map(([property, value]) => ({
+          sort: 'vertex', kind, subjectId: String(existing.id), property, operation: 'assert', value,
+        })));
+        await announceGraphChange(tx, [kind]);
+      }
+    }
     await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
     return uid;
   })));

@@ -23,7 +23,7 @@ function countedOwner(owner: TestDatabaseOwner): { readonly owner: TestDatabaseO
   counting.transaction = async (kind, work) => await owner.transaction(kind, async tx => {
     const query = tx.query.bind(tx);
     tx.query = async <Row extends object = Record<string, unknown>>(sql: string, values?: readonly unknown[]) => {
-      if (sql.includes("k.name IN ('system.product','plugin')")) discovery += 1;
+      if (sql.includes("k.name='system.product' AND n.context_id=1")) discovery += 1;
       if (values?.[0] === INSTALLATION_LOCK) locks += 1;
       return await query<Row>(sql, values);
     };

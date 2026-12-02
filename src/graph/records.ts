@@ -41,6 +41,8 @@ export interface AssertionRecordSelector {
   readonly currentStatement?: boolean;
   /** Use transaction visibility for immediate fill control records when neither as-of time is supplied. */
   readonly currentFillState?: boolean;
+  /** Use transaction visibility for immediate installation records under the graph write lock. */
+  readonly currentInstallation?: boolean;
   /**
    * Read the rows a current-value answer is made of instead of every history row: the selected assertion of each
    * stream and the ones that still stand. Only a caller that reads `selected`/`active`/`values`/`selectedAssertions`
@@ -51,6 +53,11 @@ export interface AssertionRecordSelector {
   /** Keep matching identities before reading their assertion fields and evidence. */
   readonly matchIdentity?: (identity: Pick<AssertionRecord, 'uid' | 'key'>) => boolean;
 }
+
+/** Current installation state keeps source and context fences, expiry, and exact validity boundaries. */
+export const installationReadSelection = {
+  currentInstallation: true, currentStatement: true, currentValues: true, includeEvidence: false,
+} satisfies AssertionRecordSelector;
 
 /** The subjects of one batch, per sort: dispute judgement is asked for these and for no others (madarch-47vw.8). */
 function requestedSubjects(requests: readonly AssertionRecordRequest[], identities: readonly (readonly { id: number }[])[]): { vertex: number[]; edge: number[] } {

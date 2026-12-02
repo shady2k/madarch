@@ -2,15 +2,15 @@
 import { extname, isAbsolute, join, resolve } from 'node:path';
 import { reconcileDisputes } from './disputes.js';
 import { withSpan } from '../obs/trace.js';
-import { readKindAssertions, readKindsAssertions, type AssertionRecord } from './records.js';
+import { installationReadSelection, readKindAssertions, readKindsAssertions, type AssertionRecord } from './records.js';
 import type { DatabaseOwner } from '../adapters/database-owner.js';
 import type { SqlExecutor } from '../sql-driver.js';
-import { graphContractVersion, type EdgeDraft, type EdgeRemovalDraft, type GraphContract, type VertexDraft, type VertexRemovalDraft } from '../graph/contract.js';
+import { assertionValueTableName, graphContractVersion, type EdgeDraft, type EdgeRemovalDraft, type GraphContract, type VertexDraft, type VertexRemovalDraft } from '../graph/contract.js';
 import { MANIFEST_CAPABILITY, MANIFEST_CONTRACT, manifestDeclaration, MANIFEST_DEPENDS_ON, MANIFEST_RELATION_EDGE, withManifestContract } from '../graph/manifest-contract.js';
-import { acquireGraphWriteLock, bindWriteCapability, bootstrapWriteIdentity, preparePublicationContract, publishGraphDrafts, resolveEntityRefs, writeAssertion, writeAssertions, type GraphDrafts, type WriteCapability } from '../graph/write.js';
+import { acquireGraphWriteLock, bindWriteCapability, bootstrapWriteIdentity, preparePublicationContract, publishGraphDrafts, publishStartupOperation, resolveEntityRefs, writeAssertion, writeAssertions, type GraphDrafts, type WriteCapability } from '../graph/write.js';
 import { newUid } from './uid.js';
 import { runningVersion } from '../product/version.js';
-import { withAssertionContract } from './system-contract.js';
+import { vertexKindPresentSql, withAssertionContract } from './system-contract.js';
 import { sha256Hex } from './digest.js';
 import { byCodePoint } from '../model/order.js';
 import { canonicalJson } from '../model/canonical.js';
@@ -49,7 +49,8 @@ export interface ValidatedManifests {
 export type ManifestValidation = { readonly ok: true; readonly value: ValidatedManifests | undefined } | { readonly ok: false; readonly findings: readonly Finding[]; readonly templatePaths: readonly string[] };
 
 /** What the installation of one producer resolved to in one store, while that store stands. */
-interface InstalledBinding { readonly productId: number; readonly productUid: string; readonly sourceId: number; readonly sourceUid: string }
+interface InstalledBinding { readonly productId: number; readonly productUid: string; readonly sourceUid: string }
+interface InstallationIdentity extends Record<string, unknown> { readonly id: number; readonly uid: string; readonly key: Record<string, unknown> }
 /**
  * The installation a producer wrote once: its product and plugin identities were discovered from
  * the graph and its metadata asserted, and neither moves afterwards — a plugin's identity is its
@@ -63,6 +64,33 @@ interface InstalledBinding { readonly productId: number; readonly productUid: st
  */
 const installedBindings = new WeakMap<DatabaseOwner, { readonly token: string; readonly value: Map<string, InstalledBinding> }>();
 const pendingBindings = new WeakMap<SqlExecutor, Promise<void>>();
+
+async function readStartupInstallations(tx: SqlExecutor, contract: GraphContract, products: readonly InstallationIdentity[], producer: string, installation: string): Promise<{ product: AssertionRecord | undefined; plugin: AssertionRecord | undefined }> {
+  // A historical value only identifies candidates. The batch resolves their current existence and key.
+  // Include every candidate even when this process remembers an installation.
+  const identities = (await tx.query<InstallationIdentity>(`
+    SELECT DISTINCT n.id,n.uid::text,n.key
+    FROM "${assertionValueTableName('plugin', 'vertex', 'installation')}" value
+    JOIN assertion_vertex_subject attachment USING (assertion_id)
+    JOIN edge subject ON subject.id=attachment.subject_edge_id
+    JOIN node n ON n.id=CASE WHEN ${vertexKindPresentSql('system.merge')}
+      THEN graph_assertion_target(subject.to_node,value.assertion_id,1,statement_timestamp(),statement_timestamp())
+      ELSE subject.to_node END
+    WHERE value.value=$1
+    ORDER BY n.id`, [installation])).rows;
+  const [productsRead, pluginsRead] = await readKindsAssertions(tx, [
+    { sort: 'vertex', kind: 'system.product', fields: [], identities: products },
+    { sort: 'vertex', kind: 'plugin', fields: ['installation', 'scope', 'version', 'label'], identities },
+  ], { ...installationReadSelection, contract });
+  const productUid = products[0]?.uid;
+  const plugins = pluginsRead!.filter(record => productUid !== undefined
+    && record.values['installation'] === installation && record.values['scope'] === productUid);
+  if (plugins.length > 1) {
+    const uids = plugins.map(record => record.uid).sort(byCodePoint);
+    throw new Error(`${import.meta.path}:90: ambiguous installed engine plugin ${producer} for product ${productUid}: ${uids.join(', ')}`);
+  }
+  return { product: productsRead![0], plugin: plugins[0] };
+}
 
 /**
  * The grant a trusted host source writes under: its producer names the source, and the one writer refuses a kind whose
@@ -101,11 +129,8 @@ async function installStartupBinding(tx: SqlExecutor, declared: GraphContract, p
     if (installed !== undefined) {
       // What is remembered is what this process installed; what it may not skip is whether that installation
       // still stands as it wrote it — the product, the plugin and the plugin's own metadata, read as one batch.
-      const [product, plugin] = (await readKindsAssertions(tx, [
-        { sort: 'vertex', kind: 'system.product', fields: [], identities: [{ id: installed.productId, uid: installed.productUid, key: {} }] },
-        { sort: 'vertex', kind: 'plugin', fields: ['installation', 'scope', 'version', 'label'], identities: [{ id: installed.sourceId, uid: installed.sourceUid, key: {} }] },
-      ], await publicationReadSelector(tx, contract))).map(records => records[0]);
-      const stands = product !== undefined && product.activeSources.length > 0 && plugin !== undefined && plugin.activeSources.includes(installed.sourceUid)
+      const { product, plugin } = await readStartupInstallations(tx, contract, [{ id: installed.productId, uid: installed.productUid, key: {} }], producer, metadata.installation);
+      const stands = product !== undefined && product.activeSources.length > 0 && plugin?.uid === installed.sourceUid && plugin.activeSources.includes(installed.sourceUid)
         && Object.entries({ ...metadata, scope: installed.productUid }).every(([property, value]) => plugin.selectedAssertions.some(assertion => assertion.property === property && assertion.source === installed.sourceUid && assertion.value === value));
       if (stands) {
         const binding: WriteCapability = { productUid: installed.productUid, sourceUid: installed.sourceUid, principalUid: installed.sourceUid, operationUid: operationUid ?? newUid(), context: 1, scope: installed.productUid, contractVersion: prepared.version, ...(servedCapability === undefined ? {} : { capability: servedCapability }), permissions: permissions ?? hostPermissions };
@@ -114,7 +139,7 @@ async function installStartupBinding(tx: SqlExecutor, declared: GraphContract, p
         if (operationUid === undefined) {
           // The operation is the engine's own lineage: it is written under the host's rights, never a caller's narrower grant.
           bindWriteCapability(tx, { ...binding, permissions: hostPermissions });
-          await publishOperation(tx, contract, binding, installed.sourceUid, combined);
+          await publishStartupOperation(tx, contract, startupAuthorExistence(plugin), combined);
         }
         bindWriteCapability(tx, binding);
         if (firstAdmission !== undefined && combined === undefined) await publishGraphDrafts(tx, contract, firstAdmission);
@@ -123,19 +148,12 @@ async function installStartupBinding(tx: SqlExecutor, declared: GraphContract, p
       remembered!.delete(key);
     }
     await tx.query('SELECT pg_advisory_xact_lock($1::bigint)', [739141]);
-    const identities = (await tx.query<{ id: string; uid: string; key: Record<string, unknown>; kind: string }>(
-      "SELECT n.id::text,n.uid::text,n.key,k.name AS kind FROM node n JOIN entity k ON k.id=n.entity_id WHERE k.name IN ('system.product','plugin') ORDER BY n.uid")).rows;
-    const products = identities.filter(row => row.kind === 'system.product');
-    if (products.length > 1) throw new Error(`${import.meta.path}:54: installation has more than one product identity`);
+    const products = (await tx.query<InstallationIdentity>(
+      "SELECT n.id,n.uid::text,n.key FROM node n JOIN entity k ON k.id=n.entity_id WHERE k.name='system.product' AND n.context_id=1 ORDER BY n.uid")).rows;
+    if (products.length > 1) throw new Error(`${import.meta.path}:153: installation has more than one product identity: ${products.map(product => product.uid).sort(byCodePoint).join(', ')}`);
     const productUid = products[0]?.uid ?? newUid();
     const installation = metadata.installation;
-    const records = await readKindsAssertions(tx, [
-      { sort: 'vertex', kind: 'system.product', fields: [], identities: products.map(row => ({ ...row, id: Number(row.id) })) },
-      { sort: 'vertex', kind: 'plugin', fields: ['installation', 'scope', 'version', 'label'], identities: identities.filter(row => row.kind === 'plugin').map(row => ({ ...row, id: Number(row.id) })) },
-    ], await publicationReadSelector(tx, contract));
-    const plugins = records[1]!.filter(record => record.values['installation'] === installation && record.values['scope'] === productUid);
-    if (plugins.length > 1) throw new Error(`${import.meta.path}:62: ambiguous installed engine plugin ${producer}`);
-    const plugin = plugins[0];
+    const { product, plugin } = await readStartupInstallations(tx, contract, products, producer, installation);
     const sourceUid = plugin?.uid ?? newUid();
     const ownsOperation = operationUid === undefined;
     operationUid ??= newUid();
@@ -146,36 +164,28 @@ async function installStartupBinding(tx: SqlExecutor, declared: GraphContract, p
     ];
     for (const [kind, uid] of missing) await bootstrapWriteIdentity(tx, kind, uid, productUid);
     const made = missing.length === 0 ? [] : (await tx.query<{ id: string; uid: string }>('SELECT id::text,uid::text FROM node WHERE uid=ANY($1::uuid[])', [missing.map(([, uid]) => uid)])).rows;
-    const ids = new Map([...identities, ...made].map(row => [row.uid, row.id]));
+    const ids = new Map([...products, ...made].map(row => [row.uid, String(row.id)]));
+    if (plugin !== undefined) ids.set(plugin.uid, String(plugin.id));
     const binding: WriteCapability = { productUid, sourceUid, principalUid: sourceUid, operationUid, context: 1, scope: productUid, contractVersion: prepared.version, ...(servedCapability === undefined ? {} : { capability: servedCapability }), permissions: permissions ?? hostPermissions };
     bindWriteCapability(tx, { ...binding, permissions: hostPermissions });
     const assert = async (kind: string, uid: string, property: string, value: unknown): Promise<void> => {
       await writeAssertion(tx, contract, { sort: 'vertex', kind, subjectId: ids.get(uid)!, property, operation: 'assert', value });
     };
-    if ((records[0]![0]?.activeSources.length ?? 0) === 0) await assert('system.product', productUid, '$exists', true);
-    if (!plugin?.activeSources.includes(sourceUid)) await assert('plugin', sourceUid, '$exists', true);
-    if (ownsOperation) await publishOperation(tx, contract, binding, sourceUid);
+    if ((product?.activeSources.length ?? 0) === 0) await assert('system.product', productUid, '$exists', true);
+    if (plugin === undefined) await assert('plugin', sourceUid, '$exists', true);
+    if (ownsOperation) await publishStartupOperation(tx, contract, startupAuthorExistence(plugin));
     const changedMetadata = Object.entries({ installation, scope: productUid, version: metadata.version, label: producer })
       .filter(([property, value]) => !plugin?.selectedAssertions.some(assertion => assertion.property === property && assertion.source === sourceUid && assertion.value === value));
     if (changedMetadata.length) await writeAssertions(tx, contract, changedMetadata.map(([property, value]) => ({sort:'vertex',kind:'plugin',subjectId:ids.get(sourceUid)!,property,operation:'assert',value})));
     bindWriteCapability(tx, binding);
-    const productId = ids.get(productUid), sourceId = ids.get(sourceUid);
-    if (productId !== undefined && sourceId !== undefined) remembered?.set(key, { productId: Number(productId), productUid, sourceId: Number(sourceId), sourceUid });
+    remembered?.set(key, { productId: Number(ids.get(productUid)!), productUid, sourceUid });
     if (firstAdmission !== undefined) await publishGraphDrafts(tx, contract, firstAdmission);
     return { contract, binding };
   });
 }
 
-/** The operation one write transaction runs under: the lineage every assertion it writes is attributed to. */
-async function publishOperation(tx: SqlExecutor, contract: GraphContract, binding: WriteCapability, sourceUid: string, firstAdmission?: GraphDrafts): Promise<void> {
-  const operation = { kind: 'system.operation', uid: binding.operationUid, key: {} };
-  const producer = { producer: sourceUid, producerVersion: binding.contractVersion ?? 'system' };
-  await publishGraphDrafts(tx, contract, {
-    ...firstAdmission,
-    vertices: [{ ...operation, values: {}, ...producer }, ...(firstAdmission?.vertices ?? [])],
-    edges: [{ kind: 'system.operation-author', from: operation, to: { kind: 'plugin', uid: sourceUid, key: {} }, ...producer }, ...(firstAdmission?.edges ?? [])],
-    removals: firstAdmission?.removals ?? [],
-  });
+function startupAuthorExistence(plugin: AssertionRecord | undefined) {
+  return plugin?.selectedAssertions.find(assertion => assertion.property === '$exists' && assertion.value === true);
 }
 
 

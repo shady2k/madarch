@@ -37,6 +37,8 @@ export interface AssertionSqlSelector {
   readonly currentStatement?: boolean;
   /** Fill control records take effect when visible to PostgreSQL. Explicit as-of times still apply both bounds. */
   readonly currentFillState?: boolean;
+  /** Immediate installation records use transaction visibility under the graph write lock. */
+  readonly currentInstallation?: boolean;
   readonly validAt?: string;
   readonly recordedAt?: string;
   readonly contexts?: readonly number[];
@@ -56,9 +58,10 @@ export function assertionSelectionSql(raw: string, selector: AssertionSqlSelecto
   const currentTime = selector.currentStatement === true ? 'statement_timestamp()' : 'transaction_timestamp()';
   const valid = selector.validAt === undefined ? currentTime : `${bind(selector.validAt)}::timestamptz`;
   const recorded = selector.recordedAt === undefined ? currentTime : `${bind(selector.recordedAt)}::timestamptz`;
-  const currentFillState = selector.currentFillState === true && selector.validAt === undefined && selector.recordedAt === undefined;
-  const recordedVisible = currentFillState ? 'TRUE' : `r.recorded_at<=${recorded}`;
-  const validStarted = currentFillState ? 'TRUE' : `(raw_row).valid_from<=${valid}`;
+  const currentState = (selector.currentFillState === true || selector.currentInstallation === true)
+    && selector.validAt === undefined && selector.recordedAt === undefined;
+  const recordedVisible = currentState ? 'TRUE' : `r.recorded_at<=${recorded}`;
+  const validStarted = currentState ? 'TRUE' : `(raw_row).valid_from<=${valid}`;
   const validNotEnded = `((raw_row).valid_to IS NULL OR (raw_row).valid_to>${valid})`;
   const cutoffs = Object.entries(selector.contextRecordedThrough ?? {}).filter(([,seq]) => seq !== null).map(([id,seq]) => {
     if (!Number.isSafeInteger(Number(id)) || BigInt(seq!) < 0n) throw new Error(`${import.meta.path}:44: invalid context recorded cutoff`);
@@ -100,7 +103,7 @@ export function assertionSelectionSql(raw: string, selector: AssertionSqlSelecto
     SELECT active.*,active_pick AND row_number() OVER (
       PARTITION BY (raw_row).request_index,(raw_row).subject_id,(raw_row).property,(raw_row).language,active_pick
       ORDER BY ((raw_row).id=ANY(${array(selector.resolvedAssertionIds ?? [],'text')})) DESC,
-        ${currentFillState ? '' : '(raw_row).valid_from DESC,'}(raw_row).recorded_sequence::bigint DESC,(raw_row).id COLLATE "C" DESC)=1 AS selection_pick
+        ${currentState ? '' : '(raw_row).valid_from DESC,'}(raw_row).recorded_sequence::bigint DESC,(raw_row).id COLLATE "C" DESC)=1 AS selection_pick
     FROM active
   ), flags AS (
     SELECT selected.*,
@@ -111,7 +114,7 @@ export function assertionSelectionSql(raw: string, selector: AssertionSqlSelecto
     FROM selected WINDOW identity AS (PARTITION BY (raw_row).request_index,(raw_row).id)
   ) SELECT (raw_row).*,active_flag AS active,selected_flag AS selected${selector.diagnostics ? `,
       layer IS NOT NULL AS diagnostic_context,
-      ${currentFillState ? 'TRUE' : `(raw_row).recorded_at<=${recorded}`} AS diagnostic_recorded,
+      ${currentState ? 'TRUE' : `(raw_row).recorded_at<=${recorded}`} AS diagnostic_recorded,
       ${validStarted} AND ${validNotEnded} AS diagnostic_valid,
       NOT (${validStarted}) AS diagnostic_valid_before,
       NOT ${validNotEnded} AS diagnostic_valid_after,
@@ -312,7 +315,7 @@ export async function loadAssertionsBatch(executor: SqlExecutor, requests: reado
     const includeEvidence = selector?.includeEvidence !== false;
     const firstEvidenceLink = selector?.firstEvidenceLink === true;
     const sql = `WITH batches AS MATERIALIZED (${selection})${repositories}
-SELECT batches.*,lineage.author,lineage.unit,lineage.operation_uid,lineage.evidence,lineage.evidence_attachments${firstEvidenceLink ? ',lineage.first_evidence_link' : ''}${valueBranches.length === 0 ? ',NULL::jsonb AS value,NULL::text AS value_type' : ',value_row.value,value_row.value_type'}${repositories === '' ? ",'[]'::jsonb AS repository_targets" : ",coalesce(repositories.targets,'[]'::jsonb) AS repository_targets"}
+SELECT batches.*${selector?.currentInstallation ? ',batches.valid_from::text AS installation_start,batches.valid_to::text AS installation_end' : ''},lineage.author,lineage.unit,lineage.operation_uid,lineage.evidence,lineage.evidence_attachments${firstEvidenceLink ? ',lineage.first_evidence_link' : ''}${valueBranches.length === 0 ? ',NULL::jsonb AS value,NULL::text AS value_type' : ',value_row.value,value_row.value_type'}${repositories === '' ? ",'[]'::jsonb AS repository_targets" : ",coalesce(repositories.targets,'[]'::jsonb) AS repository_targets"}
   FROM batches
   LEFT JOIN LATERAL (
     SELECT (SELECT value FROM unnest(array_agg(target.uid::text) FILTER (WHERE k.name='system.assertion-author')) AS scalar(value)) AS author,
@@ -340,6 +343,7 @@ SELECT batches.*,lineage.author,lineage.unit,lineage.operation_uid,lineage.evide
         first_evidence_link?: StoredAssertion['firstEvidenceLink'] | null;
         operation: 'assert' | 'retract'; valid_from: string | Date; valid_to: string | Date | null;
         recorded_at: string | Date; recorded_sequence: string;
+        installation_start?: string; installation_end?: string | null;
     }>(sql, parameters);
     if (selector !== undefined && (selector.diagnostics ?? process.env['MADARCH_TRACE_SELECTION'] === '1')) {
       const count = (predicate: (row: typeof rows[number]) => boolean) => JSON.stringify(requests.map((_, index) => rows.filter(row => row.request_index === index && row.property === '$exists' && predicate(row)).length));
@@ -363,7 +367,7 @@ SELECT batches.*,lineage.author,lineage.unit,lineage.operation_uid,lineage.evide
         subjectId: Number(row.subject_id), property: row.property, context: Number(row.context_id), language: row.language,
         source: row.source, author: row.author, unit: row.unit, operationUid: row.operation_uid, evidence: row.evidence, evidenceAttachments: row.evidence_attachments, repositoryTargets: row.repository_targets,
         ...(row.first_evidence_link == null ? {} : { firstEvidenceLink: row.first_evidence_link }),
-        value: row.value_type === 'bigint' && typeof row.value === 'string' && Number.isSafeInteger(Number(row.value)) ? Number(row.value) : row.value_type==='timestamp with time zone'&&typeof row.value==='string' ? new Date(row.value).toISOString() : row.value instanceof Date ? row.value.toISOString() : row.value, operation: row.operation, validFrom: text(row.valid_from), validTo: row.valid_to === null ? null : text(row.valid_to),
+        value: row.value_type === 'bigint' && typeof row.value === 'string' && Number.isSafeInteger(Number(row.value)) ? Number(row.value) : row.value_type==='timestamp with time zone'&&typeof row.value==='string' ? new Date(row.value).toISOString() : row.value instanceof Date ? row.value.toISOString() : row.value, operation: row.operation, validFrom: row.installation_start ?? text(row.valid_from), validTo: row.valid_to === null ? null : row.installation_end ?? text(row.valid_to),
         recordedAt: text(row.recorded_at), recordedSequence: BigInt(row.recorded_sequence),
       } satisfies StoredAssertion;
         Object.defineProperty(assertion, 'toJSON', { value: assertionJSON });

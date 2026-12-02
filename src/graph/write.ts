@@ -34,8 +34,8 @@ function isFillControlEndpoint(relation: string, kind: string): boolean {
  return fillControlRelations.has(relation) && fillControlEndpoints.has(kind);
 }
 
-interface ActivityTarget { uid: string; kind: string; error: string; currentFillState?: boolean }
-const activityKey = (uid: string, currentFillState?: boolean): string => currentFillState ? `fill:${uid}` : uid;
+interface ActivityTarget { uid: string; kind: string; error: string; currentFillState?: boolean; validAt?: string }
+const activityKey = (uid: string, currentFillState?: boolean, validAt?: string): string => validAt !== undefined ? `${uid}@${validAt}` : currentFillState ? `fill:${uid}` : uid;
 
 /** A kind whose fields a write may scan for mention tokens, as the writer declares them. */
 interface MentionFieldKind {readonly name:string;readonly fields:readonly FieldContract[];readonly evidence?:VertexContract['evidence']}
@@ -413,6 +413,7 @@ async function admitAssertionInputs(executor:SqlExecutor,declared:GraphContract,
  });
 }
 export interface GraphDrafts {readonly vertices:readonly VertexDraft[];readonly removals:readonly VertexRemovalDraft[];readonly edges?:readonly EdgeDraft[];readonly edgeRemovals?:readonly EdgeRemovalDraft[]}
+interface StartupOperation { readonly vertex: VertexDraft; readonly author: EdgeDraft; readonly validFrom: string }
 interface BatchNode extends Record<string,unknown> {id:string;uid:string;kind:string;key:Record<string,unknown>;scope:string;parents:{kind:string;uid:string;edge:string;direction:string}[]}
 interface BatchAssertion extends AssertionInput {uid:string;id?:string;repeat?:boolean;field:FieldContract;mentions:ReturnType<typeof scanMentions>}
 /** Fixed phases: local validation → identities (UID_IDENTITY_CONFLICT)
@@ -422,7 +423,7 @@ interface BatchAssertion extends AssertionInput {uid:string;id?:string;repeat?:b
  * admission (IMMUTABLE_KEY, IMMUTABLE_EVIDENCE, digest and content locators)
  * → removals. Within a phase, reject the first draft in input order.
  * Admit at one instant and keep database work set based (0039.25–29). */
-async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,drafts:GraphDrafts,context:number):Promise<number>{
+async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,drafts:GraphDrafts,context:number,startup?:StartupOperation):Promise<number>{
  return await withSpan('graph.write.publishBatch',{},async()=>{
  const {contract,version}=prepared;let binding=requireWriteCapability(executor);checkBindingRevision(binding,version,context);
  const kinds=new Map(contract.vertex.map(kind=>[kind.name,kind]));
@@ -517,9 +518,10 @@ async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,draft
  for(const birth of births){const held=nodes.get(birth.uid);if(!held||held.kind!==birth.kind||held.scope!==birth.scope||!sameValue(held.key,birth.key))throw new Error(`${WHERE}:42: UID_IDENTITY_CONFLICT ${birth.uid}`);}
  const activeBirths=new Set(drafts.vertices.flatMap((draft,index)=>(draft.validFrom===undefined||Date.parse(draft.validFrom)<=instant)&&(draft.validTo==null||Date.parse(draft.validTo)>instant)?[vertexUids[index]!]:[]));
  const needActive=new Map<string,ActivityTarget>();
- const getEndpoint=async(ref:EntityRefDraft,error='MISSING_ENDPOINT',currentFillState=false):Promise<BatchNode>=>{
+ const getEndpoint=async(ref:EntityRefDraft,error='MISSING_ENDPOINT',currentFillState=false,validAt?:string):Promise<BatchNode>=>{
   const uid=await referenceUid(ref);const node=nodes.get(uid);if(!node||node.kind!==ref.kind)throw new Error(`${WHERE}:73: ${error} ${ref.kind} ${uid}`);
-  if(!(activeBirths.has(uid)))needActive.set(activityKey(uid,currentFillState),{uid,kind:ref.kind,error,currentFillState});return node;
+  const activeBirth = validAt === undefined ? activeBirths.has(uid) : uid === startup?.vertex.uid;
+  if(!activeBirth)needActive.set(activityKey(uid,currentFillState,validAt),{uid,kind:ref.kind,error,currentFillState,validAt});return node;
  };
  const edgeInputs:{uid:string;kind:string;from:string;to:string;discriminator:string}[]=[];
  const addEdge=(kind:string,from:BatchNode,to:BatchNode,discriminator:string)=>{const uid=edgeUid(kind,from.uid,to.uid,discriminator);edgeInputs.push({uid,kind,from:from.id,to:to.id,discriminator});return uid;};
@@ -537,8 +539,9 @@ async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,draft
  for(const draft of drafts.edges??[]){const kind=contract.edge.find(k=>k.name===draft.kind)!;
   if(!endpointKindNames(kind.from,contract.vertex).includes(draft.from.kind)||!endpointKindNames(kind.to,contract.vertex).includes(draft.to.kind))throw new Error(`${WHERE}:158: ENDPOINT_KIND ${draft.kind}`);
   const current=(ref:EntityRefDraft)=>draft.validFrom===undefined&&draft.validTo==null&&isFillControlEndpoint(draft.kind,ref.kind);
-  const from=await getEndpoint(draft.from,'MISSING_ENDPOINT',current(draft.from));
-  const to=await getEndpoint(draft.to,'MISSING_ENDPOINT',current(draft.to));const uid=addEdge(draft.kind,from,to,draft.discriminator??'');
+  const validAt=draft===startup?.author?startup.validFrom:undefined;
+  const from=await getEndpoint(draft.from,'MISSING_ENDPOINT',current(draft.from),validAt);
+  const to=await getEndpoint(draft.to,'MISSING_ENDPOINT',current(draft.to),validAt);const uid=addEdge(draft.kind,from,to,draft.discriminator??'');
   const common={sort:'edge' as const,kind:draft.kind,subjectId:'',edgeUid:uid,operation:'assert' as const,evidence:draft.evidence,validFrom:draft.validFrom,validTo:draft.validTo};
   plans.push({...common,property:'$exists',value:true});written++;
   for(const [property,value] of Object.entries(draft.values??{})){plans.push({...common,property,value,language:draft.lang});written++;}
@@ -573,26 +576,27 @@ async function checkBatchActivity(executor:SqlExecutor,needActive:Map<string,Act
  return await withSpan('graph.write.checkBatchActivity',{},async()=>{
  if(needActive.size===0)return;
  const targets=[...needActive.values()];
- const values:unknown[]=[JSON.stringify(targets.map(({uid,kind,currentFillState})=>({uid,kind,id:nodes.get(uid)!.id,current_fill:currentFillState===true}))),context];
+ const values:unknown[]=[JSON.stringify(targets.map(({uid,kind,currentFillState,validAt})=>({uid,kind,id:nodes.get(uid)!.id,current_fill:currentFillState===true,valid_at:validAt ?? null}))),context];
  const fillKinds=[...new Set(targets.filter(input=>input.currentFillState).map(input=>input.kind))].sort(byCodePoint);
  const currentChecks=fillKinds.map(kind=>{
   const kindParameter=`$${values.push(kind)}::text`;
   const selected=activeFillSubjectsSql('vertex',kind,`SELECT id FROM inputs WHERE current_fill AND kind=${kindParameter}`,context);
-  return `UNION ALL SELECT ${kindParameter},visible.id,TRUE FROM (${selected}) visible`;
+  return `UNION ALL SELECT ${kindParameter},visible.id,TRUE,NULL::timestamptz FROM (${selected}) visible`;
  }).join('\n ');
- const inactive=(await executor.query<{uid:string;current_fill:boolean}>(`WITH inputs AS MATERIALIZED (
- SELECT * FROM jsonb_to_recordset($1::jsonb) input(uid uuid,id bigint,kind text,current_fill boolean)
+ const inactive=(await executor.query<{uid:string;current_fill:boolean;valid_at:string|null}>(`WITH inputs AS MATERIALIZED (
+ SELECT * FROM jsonb_to_recordset($1::jsonb) input(uid uuid,id bigint,kind text,current_fill boolean,valid_at text)
  ), kinds AS MATERIALIZED (
- SELECT kind,array_agg(id) AS ids FROM inputs WHERE NOT current_fill GROUP BY kind
+ SELECT kind,valid_at,array_agg(id) AS ids FROM inputs WHERE NOT current_fill GROUP BY kind,valid_at
  ), validation_time AS MATERIALIZED (
  SELECT ${ENDPOINT_VALIDATION_INSTANT} AS instant
  ), active AS MATERIALIZED (
- SELECT kinds.kind,selected.id,FALSE AS current_fill FROM kinds CROSS JOIN validation_time
- CROSS JOIN LATERAL graph_vertex_active_ids_batch(kinds.kind,$2::bigint,kinds.ids,validation_time.instant,NULL::bigint) selected(id)
+ SELECT kinds.kind,selected.id,FALSE AS current_fill,kinds.valid_at::timestamptz AS valid_at FROM kinds CROSS JOIN validation_time
+ CROSS JOIN LATERAL graph_vertex_active_ids_batch(kinds.kind,$2::bigint,kinds.ids,coalesce(kinds.valid_at::timestamptz,validation_time.instant),NULL::bigint) selected(id)
  ${currentChecks}
- ) SELECT input.uid::text,input.current_fill FROM inputs input WHERE NOT EXISTS(
- SELECT 1 FROM active WHERE active.kind=input.kind AND active.id=input.id AND active.current_fill=input.current_fill)`,values)).rows;
- if(inactive.length){const missing=new Set(inactive.map(node=>activityKey(node.uid,node.current_fill)));const first=[...needActive].find(([key])=>missing.has(key))![1];throw new Error(`${WHERE}:73: ${first.error} ${first.kind} ${first.uid}`);}
+ ) SELECT input.uid::text,input.current_fill,input.valid_at FROM inputs input WHERE NOT EXISTS(
+ SELECT 1 FROM active WHERE active.kind=input.kind AND active.id=input.id AND active.current_fill=input.current_fill
+   AND active.valid_at IS NOT DISTINCT FROM input.valid_at::timestamptz)`,values)).rows;
+ if(inactive.length){const missing=new Set(inactive.map(node=>activityKey(node.uid,node.current_fill,node.valid_at ?? undefined)));const first=[...needActive].find(([key])=>missing.has(key))![1];throw new Error(`${WHERE}:599: ${first.error} ${first.kind} ${first.uid}`);}
  });
 }
 async function checkBatchScope(executor:SqlExecutor,contract:GraphContract,binding:WriteCapability,subjectNodes:string[],plannedEdges:string[],context:number):Promise<void>{
@@ -759,7 +763,33 @@ async function insertBatchAssertions(executor:SqlExecutor,prepared:PreparedContr
  });
 }
 
+/** Publish newly generated startup lineage at a time when the engine installation stands. */
+export async function publishStartupOperation(executor: SqlExecutor, declared: GraphContract, authorExistence: Pick<AssertionInput, 'validFrom' | 'validTo'> | undefined, firstAdmission?: GraphDrafts): Promise<void> {
+ const binding = requireWriteCapability(executor);
+ const contract = preparePublicationContract(declared).contract;
+ await acquireGraphWriteLock(executor);
+ const { instant } = await immutableCatalogue(executor, contract);
+ const authorStart = authorExistence?.validFrom;
+ // The normal write instant has millisecond precision. An author start in the same millisecond may be later.
+ const validFrom = authorStart !== undefined && Date.parse(authorStart) >= instant ? authorStart : new Date(instant).toISOString();
+ const validTo = authorExistence?.validTo;
+ const producer = { producer: binding.sourceUid, producerVersion: binding.contractVersion };
+ const vertex: VertexDraft = { kind: 'system.operation', uid: binding.operationUid, key: {}, values: {}, validFrom, validTo, ...producer };
+ const author: EdgeDraft = {
+  kind: 'system.operation-author', from: vertex, to: { kind: 'plugin', uid: binding.sourceUid, key: {} }, validFrom, validTo, ...producer,
+ };
+ await publishDrafts(executor, contract, {
+  ...firstAdmission,
+  vertices: [vertex, ...(firstAdmission?.vertices ?? [])],
+  edges: [author, ...(firstAdmission?.edges ?? [])],
+  removals: firstAdmission?.removals ?? [],
+ }, binding.context, { vertex, author, validFrom });
+}
+
 export async function publishGraphDrafts(executor:SqlExecutor,declared:GraphContract,drafts:GraphDrafts,context=1,_options:Record<string,unknown>={}):Promise<number>{
+ return await publishDrafts(executor,declared,drafts,context);
+}
+async function publishDrafts(executor:SqlExecutor,declared:GraphContract,drafts:GraphDrafts,context:number,startup?:StartupOperation):Promise<number>{
  return await withSpan('graph.publish',{},async()=>{
  const prepared=preparePublicationContract(declared);const {contract}=prepared;checkBindingRevision(requireWriteCapability(executor),prepared.version,context);
  const checkFields=(kind:{readonly name:string;readonly fields:readonly FieldContract[]},values:Readonly<Record<string,unknown>>):void=>{
@@ -778,7 +808,7 @@ export async function publishGraphDrafts(executor:SqlExecutor,declared:GraphCont
   for(const [property,value] of Object.entries(draft.values??{}))if(fieldScansMentions(kind,property))scanMentions(value,'/values');
  }catch(error){if(error instanceof Error){error.message+=`; subject ${draft.kind} ${draft.uid??canonicalJson(draft.key)}`;throw error;}throw error;}}
  for(const draft of drafts.edges??[]){const kind=contract.edge.find(kind=>kind.name===draft.kind);if(!kind)throw new Error(`${WHERE}:198: UNKNOWN_EDGE ${draft.kind}`);checkRef(draft.from);checkRef(draft.to);checkFields(kind,draft.values??{});}
- let written=await publishBatch(executor,prepared,drafts,context);
+ let written=await publishBatch(executor,prepared,drafts,context,startup);
  if(drafts.removals.length)written+=await removeEntities(executor,contract,drafts.removals,context);
  for(const draft of drafts.edgeRemovals??[]){const from=await endpoint(executor,contract,draft.from,context,isFillControlEndpoint(draft.kind,draft.from.kind));const to=await endpoint(executor,contract,draft.to,context,isFillControlEndpoint(draft.kind,draft.to.kind));const edge=(await executor.query<{id:string}>(`SELECT e.id::text AS id FROM edge e JOIN entity k ON k.id=e.entity_id WHERE k.name=$1 AND e.from_node=$2::bigint AND e.to_node=$3::bigint AND e.discriminator=$4 AND e.context_id=$5`,[draft.kind,from.id,to.id,draft.discriminator??'',context])).rows[0];if(edge&&await withdrawEdge(executor,contract,draft.kind,edge.id,context,draft.evidence))written++;}
  // The one writer raises the wake for the publication it keeps (ALX-2181): inside this transaction, so PostgreSQL
