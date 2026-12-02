@@ -286,6 +286,7 @@ export class ReadContext {
   private readonly fieldsByType = new Map<string, Map<string, PublishedField>>();
   private readonly relationByType = new Map<string, Map<string, { edge: PublishedEdge; side: 'from' | 'to' }>>();
   private readonly titles = new Map<string, string>();
+  private readonly aggregateCounts = new Map<string, Promise<number>>();
   private readonly validAt: string;
   private readonly recordedAt: string;
   private contexts: readonly number[];
@@ -1061,6 +1062,13 @@ export class ReadContext {
       const first = clampFirst(args.first);
       const parents = sql.param([...ids], '::bigint[]');
       const kindName = sql.param(edge.name, '::text');
+      const ends = side === 'from' ? edge.to : edge.from;
+      const unrestricted = this.active('vertex', 'n2');
+      // Edges published under an earlier declaration can still reach other kinds. Use the narrower lookup when the
+      // endpoint matches the current declaration and keep the same existence check for older endpoints and wildcards.
+      const otherActive = ends.includes('any') || ends.length === 0 ? unrestricted
+        : `CASE WHEN en2.name=ANY(${sql.param(ends, '::text[]')}) THEN ${this.active('vertex', 'n2', new Set(ends))}
+           ELSE ${unrestricted} END`;
       const projections = edge.fields.map((field) => {
         const expr = this.edgeValueExpr(edge, field, sql, lang);
         return field.type === 'bigint' ? `${expr} AS "attr_${field.name}", (${expr})::text AS "attr_out_${field.name}"` : `${expr} AS "attr_${field.name}", ${expr} AS "attr_out_${field.name}"`;
@@ -1076,9 +1084,10 @@ export class ReadContext {
                   n2.key AS other_key, en2.name AS other_entity${projections === '' ? '' : `, ${projections}`}
            FROM ${this.effectiveEdges()} e
            JOIN entity en ON en.id = e.entity_id AND en.name = ${kindName}
-           JOIN node n2 ON n2.id = ${otherColumn} AND ${this.active('vertex', 'n2')}
+           JOIN node n2 ON n2.id = ${otherColumn}
            JOIN entity en2 ON en2.id = n2.entity_id
-           WHERE ${parentColumn} = ANY(${parents}) AND ${this.active('edge', 'e')}${where === '' ? '' : ` AND (${where})`}
+           WHERE ${parentColumn} = ANY(${parents}) AND ${otherActive}
+             AND ${this.active('edge', 'e', new Set([edge.name]))}${where === '' ? '' : ` AND (${where})`}
          ), counted AS (
            SELECT filtered.*, count(*) OVER (PARTITION BY parent) AS total FROM filtered
          ), rows AS (
@@ -1556,7 +1565,7 @@ export class ReadContext {
       const statementSql = `WITH filtered AS (
          SELECT n.id::text AS node_id, n.uid::text AS uid, n.key, en.name AS entity${selectOrder === '' ? '' : `, ${selectOrder}`}
          FROM node n JOIN entity en ON en.id = n.entity_id
-         WHERE en.name = ${kindName} AND ${this.active('vertex', 'n')}${where === '' ? '' : ` AND (${where})`}
+         WHERE en.name = ${kindName} AND ${this.active('vertex', 'n', new Set([kind.name]))}${where === '' ? '' : ` AND (${where})`}
        ), rows AS (
          SELECT * FROM filtered${after === '' ? '' : ` WHERE ${after}`}
        ), ranked AS (
@@ -1592,7 +1601,7 @@ export class ReadContext {
       if (product === undefined) return null;
       const rows = await this.tx.query<Record<string, unknown>>(
         `SELECT n.id::text AS node_id, n.uid::text AS uid, n.key, en.name AS entity
-         FROM node n JOIN entity en ON en.id = n.entity_id WHERE en.name = $1 AND n.key=$2::jsonb AND ${this.active('vertex', 'n')}`,
+         FROM node n JOIN entity en ON en.id = n.entity_id WHERE en.name = $1 AND n.key=$2::jsonb AND ${this.active('vertex', 'n', new Set([kind.name]))}`,
         [kind.name, JSON.stringify(product.key)],
       );
       if (rows.rows[0] === undefined) return null;
@@ -1878,30 +1887,100 @@ export class ReadContext {
    */
   private aggregateSource(aggregate: AggregateValue, field: PublishedField | undefined): { sql: string; params: unknown[] } {
     const sql = new Sql();
-    const kindName = sql.param(aggregate.kind.name, '::text');
-    const where = this.vertexWhere(aggregate.kind, aggregate.where, sql, 'n', aggregate.lang);
-    const value = field === undefined ? 'NULL' : this.fieldExpr(aggregate.kind, field, 'n', sql, aggregate.lang);
+    const { kind, lang } = aggregate;
+    const kindName = sql.param(kind.name, '::text');
+    const fields = new Map<PublishedField, string>();
+    const column = (field: PublishedField) => {
+      const alias = fields.get(field) ?? `field_${fields.size}`;
+      fields.set(field, alias);
+      return `n.${alias}`;
+    };
+    const where = this.vertexWhere(kind, aggregate.where, sql, 'n', lang, column);
+    const value = field === undefined ? 'NULL' : column(field);
+    const columns = [...fields];
+    // Merge the membership and each field's one row per subject in a single group by id. Joining the independent
+    // selections lets PostgreSQL underestimate every side and compare every selected field row with every member.
+    const slots = (wanted?: PublishedField) => columns.map(([field, alias]) =>
+      `${field === wanted ? 'value' : `NULL${castOf(field.type)}`} AS ${alias}`).join(', ');
+    const rows = columns.length === 0 ? 'members' : `(
+      SELECT node_id, ${columns.map(([, alias]) => `(array_agg(${alias}) FILTER (WHERE ${alias} IS NOT NULL))[1] AS ${alias}`).join(', ')}
+      FROM (
+        SELECT node_id, true AS member, ${slots()} FROM members
+        ${columns.map(([field]) => `UNION ALL SELECT subject_id, false, ${slots(field)} FROM (${this.aggregateValues(kind, field, sql, lang)}) opinions`).join('\n')}
+      ) fields GROUP BY node_id HAVING bool_or(member)
+    )`;
     return {
-      sql: `SELECT n.id AS node_id, ${value} AS value
-            FROM node n JOIN entity en ON en.id = n.entity_id
-            WHERE en.name = ${kindName} AND ${this.active('vertex', 'n')}${where === '' ? '' : ` AND (${where})`}`,
+      sql: `WITH members AS MATERIALIZED (
+              SELECT n.id AS node_id FROM node n
+              JOIN (${this.activeSet('vertex', new Set([kind.name]))}) active ON active.subject_id=n.id
+              WHERE n.entity_id=(SELECT id FROM entity WHERE name=${kindName})${this.canonicalAlias('n')}
+            )
+            SELECT n.node_id, ${value} AS value FROM ${rows} n
+            ${where === '' ? '' : `WHERE ${where}`}`,
       params: sql.params,
     };
+  }
+
+  /** Select the field's opinion across the kind before joining it to the filtered set. */
+  private aggregateValues(kind: PublishedKind, field: PublishedField, sql: Sql, lang: string | undefined): string {
+    const table = assertionValueTableName(kind.name, 'vertex', field.name);
+    const property = sql.param(field.name, '::text');
+    const { validAt, recordedAt, contexts, contextRecordedThrough, resolutionAssertionIds } = this;
+    const projected = this.hasMerges && !kind.key.includes(field.name);
+    const recorded = sql.param(recordedAt, '::timestamptz');
+    const subject = projected
+      ? `graph_assertion_target(link.to_node,a.assertion_id,${sql.param(contexts[0], '::bigint')},${sql.param(validAt, '::timestamptz')},${recorded})`
+      : 'link.to_node';
+    const localized = field.type === 'text';
+    const primary = localized ? sql.param(lang ?? this.lang, '::text') : '';
+    const fallback = localized ? sql.param(this.fallbackLang, '::text') : '';
+    // Assertions have exactly one typed value. Retractions have none and must still compete in their stream.
+    const visibleContexts = sql.param(contexts, '::bigint[]');
+    const kindName = sql.param(kind.name, '::text');
+    const selected = assertionSelectionSql(`
+      SELECT 0 AS request_index, a.assertion_id, statement.uid::text AS id, link.to_node AS original_subject_id,
+             ${subject} AS subject_id, a.property, a.context_id, a.language, a.operation,
+             a.valid_from, a.valid_to, a.recorded_at, a.recorded_sequence, source.to_node AS source,
+             ${localized ? `CASE a.language WHEN ${primary} THEN 0 WHEN ${fallback} THEN 1 ELSE 2 END` : '0'} AS language_rank
+      FROM (
+        SELECT assertion_id FROM "${table}"
+        UNION ALL SELECT assertion_id FROM assertion
+          WHERE property=${property} AND operation='retract'
+            AND context_id=ANY(${visibleContexts}) AND recorded_at<=${recorded}
+      ) candidate
+      JOIN assertion a USING (assertion_id)
+      JOIN assertion_vertex_subject attachment USING (assertion_id)
+      JOIN edge link ON link.id=attachment.subject_edge_id
+      JOIN node original ON original.id=link.to_node AND original.entity_id=(SELECT id FROM entity WHERE name=${kindName})
+      JOIN node statement ON statement.id=a.assertion_id
+      JOIN edge source ON source.from_node=a.assertion_id
+        AND source.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
+      ${localized ? `WHERE a.language IS NULL OR a.language IN (${primary}, ${fallback})` : ''}`,
+    { validAt, recordedAt, contexts, contextRecordedThrough, resolvedAssertionIds: resolutionAssertionIds, projectMergedSubjects: projected, currentValues: true },
+    value => sql.param(value, ''));
+    return `SELECT DISTINCT ON (opinion.subject_id) opinion.subject_id, typed.value
+      FROM (${selected}) opinion LEFT JOIN "${table}" typed USING (assertion_id)
+      WHERE opinion.selected
+      ORDER BY opinion.subject_id, opinion.language_rank, opinion.valid_from DESC, opinion.recorded_sequence DESC, opinion.id COLLATE "C" DESC`;
   }
 
   /** One field of an aggregate, read over the kind's agreed values in one statement. */
   private async aggregateField(aggregate: AggregateValue, name: string, args: Record<string, unknown>): Promise<unknown> {
     const { kind, lang } = aggregate;
     if (name === 'count') {
+      const key = JSON.stringify([kind.name, lang ?? this.lang, aggregate.where]);
+      const held = this.aggregateCounts.get(key);
+      if (held !== undefined) return await held;
       const filtered = this.aggregateSource(aggregate, undefined);
-      const found = await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
-        const statementSql = `WITH v AS (${filtered.sql}) SELECT count(*)::int AS n FROM v`;
+      const statementSql = `WITH v AS (${filtered.sql}) SELECT count(*)::int AS n FROM v`;
+      const count = withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
         span.setAttribute('db.sql.bytes', Buffer.byteLength(statementSql));
         const answer = await this.tx.query<{ n: number }>(statementSql, filtered.params);
         span.setAttribute('db.rows', answer.rows.length);
-        return answer;
+        return Number(answer.rows[0]?.n ?? 0);
       });
-      return Number(found.rows[0]?.n ?? 0);
+      this.aggregateCounts.set(key, count);
+      return await count;
     }
     const fieldName = typeof args['field'] === 'string' ? args['field'] : '';
     const field = this.fieldsByType.get(kindTypeNameOf(kind.name))?.get(fieldName);
@@ -1912,7 +1991,7 @@ export class ReadContext {
       const limit = boundedInteger(args['limit'], 20, 0, 20, '/limit');
       const found = await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
         const statementSql = `WITH v AS (${filtered.sql}) SELECT to_jsonb(value) AS key, count(*)::int AS n FROM v
-         GROUP BY value ORDER BY n DESC, value ASC NULLS LAST LIMIT ${String(limit)}`;
+         GROUP BY value ORDER BY n DESC, value ${field.type === 'text' ? 'COLLATE "C" ' : ''}ASC NULLS LAST LIMIT ${String(limit)}`;
         span.setAttribute('db.sql.bytes', Buffer.byteLength(statementSql));
         const answer = await this.tx.query<{ key: unknown; n: number }>(statementSql, filtered.params);
         span.setAttribute('db.rows', answer.rows.length);
@@ -2353,7 +2432,7 @@ export class ReadContext {
   }
 
   /** The `<Type>Where` of one kind, as SQL over the agreed values. */
-  private vertexWhere(kind: PublishedKind, where: Readonly<Record<string, unknown>> | undefined, sql: Sql, alias: string, lang: string | undefined): string {
+  private vertexWhere(kind: PublishedKind, where: Readonly<Record<string, unknown>> | undefined, sql: Sql, alias: string, lang: string | undefined, valueOf = (field: PublishedField) => this.fieldExpr(kind, field, alias, sql, lang)): string {
     if (where === undefined || where === null) return '';
     const type = kindTypeNameOf(kind.name);
     const clauses: string[] = [];
@@ -2361,7 +2440,7 @@ export class ReadContext {
       const field = this.fieldsByType.get(type)?.get(name);
       if (field === undefined) throw new GraphRefusal(`/where/${name}`, `field of ${kind.name}`, name);
       if (filter === null || typeof filter !== 'object' || Array.isArray(filter)) throw new GraphRefusal(`/where/${name}`, 'filter object', filter);
-      const expr = this.fieldExpr(kind, field, alias, sql, lang);
+      const expr = valueOf(field);
       for (const [operator, value] of Object.entries(filter as Record<string, unknown>)) {
         const clause = compareClause(expr, field.type, operator, value, sql);
         if (clause !== undefined) clauses.push(clause);
