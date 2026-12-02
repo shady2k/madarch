@@ -2481,14 +2481,14 @@ ul.ui-plain-list, ul.ui-plain-list > li { list-style: none; padding-left: 0; }
 .dg-fullscreen-body > div { min-height: 0; height: 100%; }
 .dg-fullscreen-body [data-testid="diagram-picture"] { display: flex; flex-direction: column; min-height: 0; height: 100%; }
 .dg-fullscreen-body [data-testid="diagram-picture"] > * { flex: 1 1 auto; min-height: 0; }
-.dg-fullscreen-body .dg-likec4-view { flex: 1 1 auto; height: 100%; min-height: 360px; }
+.dg-fullscreen-body .dg-likec4-view { height: 100%; min-height: 0; }
 /* Mermaid keeps its zoom bar at the top and gives the picture the rest of the modal, never its standing 72vh cap. */
 .dg-fullscreen-body [data-testid="mermaid-pane-zoom"] { display: flex; flex-direction: column; min-height: 0; height: 100%; }
 .dg-fullscreen-body [data-testid="mermaid-pane-zoom"] > .dg-zoom-bar { flex: none; }
-.dg-fullscreen-body [data-testid="mermaid-pane-zoom"] > .dg-frame-box { flex: 1 1 auto; min-height: 0; max-height: none; }
+.dg-fullscreen-body [data-testid="mermaid-pane-zoom"] > .dg-frame-box { flex: 1 1 0; height: 100%; }
 /* archify's own page is the picture: its frame and its iframe take the whole body. */
 .dg-fullscreen-body .dg-frame-box { flex: 1 1 auto; min-height: 0; max-height: none; }
-.dg-fullscreen-body .dg-iframe { height: 100%; }
+.dg-fullscreen-body .dg-iframe { height: 100%; min-height: 0; }
 
 /* The entity journal uses the same surfaces and density as the rest of the wiki. */
 [data-journal="navigation"] { margin-bottom: 1rem; }

@@ -73,8 +73,8 @@ export function likeC4Kinds(view: unknown): ReadonlyMap<string, string> {
 }
 
 /**
- * Each node's categorical slot, by element id, in code-point order of the kinds: two kinds never share a slot, so two
- * kinds never collapse into one grey node (madarch-47vw.15). A kind keeps its slot across pictures of the same product.
+ * Each node's categorical slot, by element id, in code-point order of the kinds present in the view. The palette
+ * repeats when a view contains more kinds than slots.
  */
 export function likeC4KindSlots(view: unknown): ReadonlyMap<string, number> {
   const kinds = likeC4Kinds(view);
@@ -103,10 +103,9 @@ export function likeC4PaintCss(view: unknown, focus: string): string {
     const name = DIAGRAM_CATEGORY_TOKENS[at % DIAGRAM_CATEGORY_TOKENS.length]!;
     return [`color-mix(in srgb, var(${name}) var(--dg-fill), var(--surface-page))`, `color-mix(in srgb, var(${name}) var(--dg-stroke), var(--surface-page))`];
   };
-  // The runtime's own element carries the colour name (`data-likec4-color`); the node around it is the element its shapes
-  // inherit from, and it is the one the server's view names, so the rule stands there.
+  // React Flow identifies the wrapper. LikeC4 sets the palette on the nested colour-bearing element itself.
   const rule = (id: string, fill: string, stroke: string): string =>
-    `.likec4-root [data-id="${cssText(id)}"] { --likec4-palette-fill: ${fill} !important; --likec4-palette-stroke: ${stroke} !important; }`;
+    `.likec4-root [data-id="${cssText(id)}"] [data-likec4-color] { --likec4-palette-fill: ${fill} !important; --likec4-palette-stroke: ${stroke} !important; }`;
   const slots = likeC4KindSlots(view);
   const lines = [tint, ...[...slots.entries()].filter(([id]) => id !== focus).map(([id, at]) => rule(id, ...paint(at)))];
   if (focus !== '') lines.push(rule(focus, `var(${DIAGRAM_TOKENS.focusFill})`, `var(${DIAGRAM_TOKENS.focusBorder})`));

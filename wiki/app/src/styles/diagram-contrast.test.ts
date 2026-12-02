@@ -9,7 +9,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DIAGRAM_CATEGORY_TOKENS, DIAGRAM_TINT, tintOf } from '../components/diagram-theme.js';
+import { DIAGRAM_CATEGORY_TOKENS, DIAGRAM_TINT, DIAGRAM_TOKENS, tintOf } from '../components/diagram-theme.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -72,20 +72,22 @@ function schemes(): { light: Record<string, string>; dark: Record<string, string
 }
 
 /** The node colours the renderers are handed in one scheme: the module's own tint over the sheet's tokens. */
-function palette(vars: Record<string, string>, scheme: 'light' | 'dark'): { fills: string[]; strokes: string[]; canvas: string; nodeText: string; edgeLabelBg: string; focusFill: string } {
+function palette(vars: Record<string, string>, scheme: 'light' | 'dark') {
   const resolve = (name: string): string => {
     let value = vars[name] ?? '';
     while (/^var\((--[a-z0-9-]+)\)$/u.test(value)) value = vars[/^var\((--[a-z0-9-]+)\)$/u.exec(value)![1]!] ?? value;
     return value;
   };
-  const canvas = resolve('--surface-page');
+  const canvas = resolve(DIAGRAM_TOKENS.canvas);
   return {
     fills: DIAGRAM_CATEGORY_TOKENS.map((name) => tintOf(canvas, resolve(name), DIAGRAM_TINT.fill[scheme])),
     strokes: DIAGRAM_CATEGORY_TOKENS.map((name) => tintOf(canvas, resolve(name), DIAGRAM_TINT.stroke[scheme])),
     canvas,
-    nodeText: resolve('--text'),
-    edgeLabelBg: resolve('--surface-card'),
-    focusFill: resolve('--surface-soft'),
+    nodeText: resolve(DIAGRAM_TOKENS.nodeText),
+    nodeMuted: resolve(DIAGRAM_TOKENS.nodeMuted),
+    edgeLabelBg: resolve(DIAGRAM_TOKENS.edgeLabelBg),
+    edgeLabelText: resolve(DIAGRAM_TOKENS.edgeLabelText),
+    focusFill: resolve(DIAGRAM_TOKENS.focusFill),
   };
 }
 
@@ -97,13 +99,14 @@ function ratio(text: string, ground: string, canvas: string): number {
 
 describe('the diagram palette holds AA contrast in both schemes', () => {
   for (const [scheme, vars] of Object.entries(schemes()) as ['light' | 'dark', Record<string, string>][]) {
-    test(`${scheme}: a node's label reads against every categorical fill, an edge label against its chip, the focus node against its fill`, () => {
+    test(`${scheme}: node labels and sublabels read against every categorical and focus fill`, () => {
       const held = palette(vars, scheme);
-      const grounds: [string, string][] = [...held.fills.map((fill, at): [string, string] => [`node ${String(at + 1)}`, fill]), ['edge label', held.edgeLabelBg], ['focus node', held.focusFill]];
-      for (const [what, ground] of grounds) {
-        const value = ratio(held.nodeText, ground, held.canvas);
-        expect(value, `${scheme} ${what}: ${held.nodeText} on ${ground}`).toBeGreaterThanOrEqual(4.5);
+      for (const ground of [...held.fills, held.focusFill]) {
+        for (const ink of [held.nodeText, held.nodeMuted]) {
+          expect(ratio(ink, ground, held.canvas), `${scheme} ${ink} on ${ground}`).toBeGreaterThanOrEqual(4.5);
+        }
       }
+      expect(ratio(held.edgeLabelText, held.edgeLabelBg, held.canvas), `${scheme} edge label`).toBeGreaterThanOrEqual(4.5);
     });
   }
 
@@ -139,7 +142,7 @@ describe('the diagram palette holds AA contrast in both schemes', () => {
 
   test('the palette names every token the renderers are handed', () => {
     const { light } = schemes();
-    for (const name of ['--surface-page', '--surface-card', '--surface-soft', '--text', '--text-muted', '--border', ...DIAGRAM_CATEGORY_TOKENS]) {
+    for (const name of [...Object.values(DIAGRAM_TOKENS), ...DIAGRAM_CATEGORY_TOKENS]) {
       expect(light[name], name).toBeDefined();
     }
   });

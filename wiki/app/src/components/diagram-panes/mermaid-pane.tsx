@@ -14,9 +14,8 @@ import { readDiagramTheme, type DiagramTheme } from '../diagram-theme.js';
 import { fitScale, pans, zoomStep, type Size } from '../diagram-zoom.js';
 
 /**
- * Mermaid's theme variables, from the kit's palette: the renderer has no access to the tokens itself. Each of the three
- * node slots takes its own categorical hue, so the picture's nodes, clusters and their classes never collapse into one
- * grey (madarch-47vw.15).
+ * Mermaid's theme variables supply the common palette. Mermaid uses one background and border for ordinary flowchart
+ * nodes. Server-generated kind classes assign the categorical colours.
  */
 export function mermaidThemeVariables(theme: DiagramTheme): Record<string, string> {
   const fill = (at: number): string => theme.fills[at % theme.fills.length]!;
@@ -44,6 +43,12 @@ export function mermaidThemeVariables(theme: DiagramTheme): Record<string, strin
     fontFamily: 'var(--font-sans)',
     fontSize: '15px',
   };
+}
+
+function mermaidKindStyles(theme: DiagramTheme): string {
+  return theme.fills.map((fill, slot) =>
+    `g.node.madarch-kind-${String(slot)} .label-container { fill: ${fill} !important; stroke: ${theme.strokes[slot]!} !important; }`
+  ).join('\n');
 }
 
 /** The scheme on screen, so a picture drawn in one scheme is drawn again in the other. */
@@ -77,7 +82,15 @@ export function MermaidPane({ answer, open }: { readonly answer: MermaidAnswer |
     void (async () => {
       try {
         const mermaid = (await import('mermaid')).default;
-        mermaid.initialize({ startOnLoad: false, securityLevel: 'loose', theme: 'base', themeVariables: mermaidThemeVariables(readDiagramTheme()), flowchart: { curve: 'linear', useMaxWidth: false, htmlLabels: false } });
+        const theme = readDiagramTheme();
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: 'loose',
+          theme: 'base',
+          themeVariables: mermaidThemeVariables(theme),
+          themeCSS: mermaidKindStyles(theme),
+          flowchart: { curve: 'linear', useMaxWidth: false, htmlLabels: false },
+        });
         const drawn = await mermaid.render(`diagram-${String(Math.random()).slice(2)}`, source);
         if (!alive) return;
         bind.current = drawn.bindFunctions === undefined ? undefined : (element: Element) => drawn.bindFunctions?.(element);

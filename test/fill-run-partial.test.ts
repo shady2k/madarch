@@ -47,7 +47,8 @@ test('a paused run ends with what it published: the same run, its facts kept, it
   expect(units.every((unit) => unit.context.attempt === 0)).toBe(true);
   // Nothing it had published is withdrawn: the run's own records and published units are the same after the end.
   const after = await readFillRunDetail(owner, 'partial-run', { now: 12_000 });
-  expect(after?.records).toBe(before?.records);
+  if (before === null || after === null || !('recordCount' in before) || !('recordCount' in after)) throw new Error('missing run summary');
+  expect(after.recordCount).toBe(before.recordCount);
   expect(after?.publishedUnits).toBe(before?.publishedUnits);
   const events = (await readProgress(owner, 'partial-run')).slice(eventsBefore);
   expect(events.some((event) => event.kind === 'run-completed-partial')).toBe(true);

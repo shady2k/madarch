@@ -1,8 +1,7 @@
 /** A named run's durable projection; trace usage never supplies lifecycle or identity. */
 import { type FillStateSnapshotDatabase, readRun, readRunUnitHistory, type RunRecord } from '../graph/fill-state.js';
-import { readProgress, readRunEntityCounts, readRunPauseSetting, readRunPlans, readRunPublicationCount, readRunPublicationFacts, type RunEntityCounts } from '../graph/fill-orchestration.js';
+import { readProgress, readRunEntityCounts, readRunPauseSetting, readRunPlans, readRunPublicationTotals } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
-import type { ProducerRunOutcome } from '../fill/producer-outcomes.js';
 import type { AgentUsageAccuracy, AgentUsageReport, AgentUsageRecord } from '../graph/agent-usage.js';
 import { runUsageOf, type RunObservedUsage } from '../adapters/agent-usage.js';
 import { byCodePoint } from '../model/order.js';
@@ -16,8 +15,7 @@ export interface FillRunDetailOptions {
   readonly agentUsage?: AgentUsageReport | null;
   readonly summary?: FillRunView;
   /**
-   * Read the run's own detail: what each producer answered, and what the run wrote in entities (madarch-64o5.106). The
-   * runs list leaves it out, so a history of many runs spends no read on each one's entities.
+   * Read the run's journal, generations and producer outcomes for its own page.
    */
   readonly detail?: boolean;
   /**
@@ -85,18 +83,14 @@ export function usageReportOf(usage: RunObservedUsage): AgentUsageReport {
 export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId: string, options: FillRunDetailOptions) {
   const run = options.record === undefined ? await readRun(owner, runId) : options.record;
   if (run === null) return null;
-  const [units, events, plans, publishedUnits, records, outcomes, counts, pause] = await Promise.all([
-    readRunUnitHistory(owner, runId), readProgress(owner, runId), readRunPlans(owner, runId, { history: true }), readRunPublicationCount(owner, runId), readRunPublicationFacts(owner, runId),
-    options.detail === true ? readProducerOutcomes(owner, { runId }) : Promise.resolve([] as readonly ProducerRunOutcome[]),
-    options.detail === true ? readRunEntityCounts(owner, runId) : Promise.resolve<RunEntityCounts>({ producers: [], totals: [] }),
+  const [units, plans, publications, pause, detail] = await Promise.all([
+    readRunUnitHistory(owner, runId), readRunPlans(owner, runId, { history: true }), readRunPublicationTotals(owner, runId),
     // The run's own pause, as its page reads it: why it stands paused — the soft budget's own words or nothing — and the
     // spend it pauses after next, so a reader is not left with a paused run and no bound to add to (owner's decision,
     // 2026-11-30).
     readRunPauseSetting(owner, runId),
+    options.detail === true ? Promise.all([readProgress(owner, runId), readProducerOutcomes(owner, { runId }), readRunEntityCounts(owner, runId)]) : undefined,
   ]);
-  // The journal is shown the way the Logs page shows the engine's texts: an event an older engine wrote keeps the place
-  // it failed in and loses the file that engine was bundled into. The stored event itself is read, never rewritten.
-  const shown = engineDisplay(options.product);
   const phase = runPhaseOf(run.state);
   const finished = isFinalRunPhase(phase);
   const selected = run.context.selection;
@@ -110,28 +104,12 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
     return { kind: group.kind, group: group.group, plugin: group.plugin, done: matching.filter((unit) => unit.state === 'published').length, total: matching.length, state, phase: state === 'unplanned' ? 'waiting' : state === 'published' ? 'done' : state === 'superseded' ? SKIPPED_UNIT_PHASE : unitPhaseOf(state as import('../fill/fsm.js').UnitState) };
   });
   const completed = units.filter((unit) => unit.state === 'published').length;
-  // Why a generation stands blocked, from the run's own durable words: the last `unit-blocked` event of that unit
-  // generation, which every step that blocks a unit writes in the block's own transaction. A reader of the unit no
-  // longer has to read the whole journal to learn what stopped it (madarch-47vw.8).
-  const blockedBecause = new Map<string, string>();
-  for (const event of events) {
-    if (event.kind !== 'unit-blocked' || event.unitId === '' || event.generation === null) continue;
-    blockedBecause.set(`${event.unitId}@${event.generation}`, shown(event.summary));
-  }
-  /** The cause a generation was blocked for, when the run's journal holds one for that generation. */
-  const blockCause = (unit: { readonly unitId: string; readonly generation: number; readonly state: string }): string | undefined => {
-    // The cause belongs to the generation that was blocked: a generation that ended as skipped keeps it, so a reader
-    // of the finished run sees why the unit was left out rather than the run's own reason for skipping it. A
-    // generation that was unblocked and published afterwards holds none, and a history without the event has none.
-    if (unit.state !== 'blocked' && unit.state !== 'skipped') return undefined;
-    return blockedBecause.get(`${unit.unitId}@${unit.generation}`);
-  };
   const elapsedMs = Math.max(0, (finished || run.state === 'paused' ? run.updatedAt : options.now) - run.createdAt);
   // A changing plan is an approximation, not a promised completion time.
   const remainingMs = run.state === 'succeeded' ? 0
     : run.state === 'running' && run.context.planningClosed && completed > 0 && completed < units.length
       ? Math.round(elapsedMs * (units.length - completed) / completed) : null;
-  return {
+  const summary = {
     runId, state: run.state, phase, final: finished, startedAt: new Date(run.createdAt).toISOString(), updatedAt: new Date(run.updatedAt).toISOString(),
     // The revision a page's pause, resume and partial presses are made against: the run's own last movement, so a duplicate
     // or stale click is answered from the record instead of adding a budget twice (owner's decision, 2026-11-30).
@@ -145,13 +123,35 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
     vertex: selected === undefined ? targets?.vertex ?? null : selected.vertex ?? null,
     groups,
     ...(options.summary === undefined ? {} : { summary: options.summary }),
+    publishedUnits: publications.units,
+    agentUsage: options.summary?.agentUsage ?? options.agentUsage ?? null,
+  };
+  if (detail === undefined) return {
+    ...summary,
+    totalUnits: units.length,
+    failedUnits: units.filter(unit => unitPhaseOf(unit.state) === 'failed').length,
+    recordCount: publications.facts,
+  };
+
+  const [events, outcomes, counts] = detail;
+  // The journal uses the same display paths as the Logs page.
+  const shown = engineDisplay(options.product);
+  const blockedBecause = new Map<string, string>();
+  for (const event of events) {
+    if (event.kind === 'unit-blocked' && event.unitId !== '' && event.generation !== null) {
+      blockedBecause.set(`${event.unitId}@${event.generation}`, shown(event.summary));
+    }
+  }
+  // A skipped generation keeps its last block cause. An unblocked and published generation has no block cause.
+  const blockCause = (unit: { readonly unitId: string; readonly generation: number; readonly state: string }): string | undefined =>
+    unit.state === 'blocked' || unit.state === 'skipped' ? blockedBecause.get(`${unit.unitId}@${unit.generation}`) : undefined;
+  return {
+    ...summary,
     units: units.map((unit) => ({ unitId: unit.unitId, stage: unit.stageId, scope: unit.scopeKey, status: unit.state, phase: unitPhaseOf(unit.state), final: isFinalUnitPhase(unitPhaseOf(unit.state)), ...(unit.context.skippedBecause === undefined || unit.context.skippedBecause === null ? {} : { skippedBecause: unit.context.skippedBecause }), ...(blockCause(unit) === undefined ? {} : { blockedBecause: blockCause(unit)! }), generation: unit.generation, attempts: unit.context.attempt })),
     events: events.map((event) => ({ seq: event.seq, at: new Date(event.at).toISOString(), stage: event.stage, unitId: event.unitId, type: event.kind, summary: shown(event.summary) })),
-    records, publishedUnits, agentUsage: options.summary?.agentUsage ?? options.agentUsage ?? null,
-    ...(options.detail === true ? {
-      outcomes: outcomes.map((outcome) => ({ unitId: outcome.unitId, generation: outcome.generation, kind: outcome.kind, plugin: outcome.plugin, outcome: outcome.outcome, produced: outcome.produced, ...(outcome.reason === undefined ? {} : { reason: outcome.reason }) })),
-      entities: counts.producers,
-      entityTotals: counts.totals,
-    } : {}),
+    records: publications.facts,
+    outcomes: outcomes.map((outcome) => ({ unitId: outcome.unitId, generation: outcome.generation, kind: outcome.kind, plugin: outcome.plugin, outcome: outcome.outcome, produced: outcome.produced, ...(outcome.reason === undefined ? {} : { reason: outcome.reason }) })),
+    entities: counts.producers,
+    entityTotals: counts.totals,
   };
 }

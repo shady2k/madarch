@@ -34,8 +34,8 @@ test('paused Stop after worker exit uses canonical cancellation without loading 
   expect(domainReads).toBe(1);
   expect((await readRun(owner, 'paused-run'))?.state).toBe('cancelled');
   expect((await readRunUnits(owner, 'paused-run'))[0]?.state).toBe('cancelled');
-  const detail = await readFillRunDetail(owner, 'paused-run', { now: Date.now() });
-  expect(detail?.events.map((event) => event.type)).toContain('run-cancelled');
+  const detail = await readFillRunDetail(owner, 'paused-run', { now: Date.now(), detail: true });
+  expect(detail).toMatchObject({ events: expect.arrayContaining([expect.objectContaining({ type: 'run-cancelled' })]) });
   expect(detail?.remainingMs).toBeNull();
   expect(detail).toMatchObject({ phase: 'stopped', final: true, groups: [{ state: 'cancelled', phase: 'cancelled' }] });
 });

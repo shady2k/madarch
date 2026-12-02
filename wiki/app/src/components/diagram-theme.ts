@@ -18,6 +18,7 @@ export interface DiagramTheme {
   readonly strokes: readonly string[];
   readonly nodeBorder: string;
   readonly nodeText: string;
+  readonly nodeMuted: string;
   readonly edge: string;
   readonly edgeLabelBg: string;
   readonly edgeLabelText: string;
@@ -31,6 +32,7 @@ export const DIAGRAM_TOKENS = {
   canvas: '--surface-page',
   nodeBorder: '--border',
   nodeText: '--text',
+  nodeMuted: '--diagram-text-muted',
   edge: '--text-muted',
   edgeLabelBg: '--surface-card',
   edgeLabelText: '--text',
@@ -114,6 +116,7 @@ export function readDiagramTheme(): DiagramTheme {
     strokes: tints(DIAGRAM_TINT.stroke[scheme]),
     nodeBorder: token(DIAGRAM_TOKENS.nodeBorder),
     nodeText: token(DIAGRAM_TOKENS.nodeText),
+    nodeMuted: token(DIAGRAM_TOKENS.nodeMuted),
     edge: token(DIAGRAM_TOKENS.edge),
     edgeLabelBg: token(DIAGRAM_TOKENS.edgeLabelBg),
     edgeLabelText: token(DIAGRAM_TOKENS.edgeLabelText),

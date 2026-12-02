@@ -1085,7 +1085,12 @@ export async function readRunPlanningSnapshot(database:FillStateSnapshotDatabase
  });
 }
 export async function readRunPublicationCount(database:FillStateSnapshotDatabase,runId:string):Promise<number>{return snapshotTransaction(database,async tx=>(await publications(tx,runId)).length);}
-export async function readRunPublicationFacts(database:FillStateSnapshotDatabase,runId:string):Promise<number>{return snapshotTransaction(database,async tx=>(await publications(tx,runId)).reduce((sum,row)=>sum+row.record.facts,0));}
+export async function readRunPublicationTotals(database: FillStateSnapshotDatabase, runId: string): Promise<{ units: number; facts: number }> {
+  return snapshotTransaction(database, async (tx) => {
+    const rows = await publications(tx, runId);
+    return { units: rows.length, facts: rows.reduce((sum, row) => sum + row.record.facts, 0) };
+  });
+}
 /**
  * The plugin and the kind one unit fills, from its own name and its plan's. A unit's name is the stage's path and the
  * plan's unit id (`plugin-turns/disk:code.file`), and the plan records that id whole in `plan_stage_unit_name`; the

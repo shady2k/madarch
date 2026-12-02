@@ -32,6 +32,7 @@ function lightTheme(fills: readonly string[], strokes: readonly string[]): Diagr
     strokes,
     nodeBorder: '#e4e5e8',
     nodeText: '#2e3034',
+    nodeMuted: '#5c5e66',
     edge: '#6e7178',
     edgeLabelBg: '#ffffff',
     edgeLabelText: '#2e3034',

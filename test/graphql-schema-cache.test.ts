@@ -54,7 +54,7 @@ afterAll(async () => {
  * One page's read, with the spans it made: the derivations of the published model and the reads of its templates are what
  * this file counts.
  */
-async function read(label: string): Promise<{ data: unknown; derives: number; templates: number }> {
+async function read(label: string): Promise<{ data: unknown; derives: number; templates: number; catalogue: number; home: number }> {
   traceIndex += 1;
   const trace = openTrace({ store: join(root, 'traces'), runId: `${label}-${String(traceIndex)}`, console: false });
   try {
@@ -66,6 +66,8 @@ async function read(label: string): Promise<{ data: unknown; derives: number; te
       data: (answer.body as { data?: unknown }).data,
       derives: spans.filter((span) => span.name === 'graphql.schema.derive').length,
       templates: spans.filter((span) => span.name === 'graph.templates.read').length,
+      catalogue: spans.filter((span) => span.name === 'graph.catalogue.read').length,
+      home: spans.filter((span) => span.name === 'graph.home.read').length,
     };
   } finally {
     closeTrace(trace);
@@ -75,6 +77,8 @@ async function read(label: string): Promise<{ data: unknown; derives: number; te
 test('a second operation at the same catalogue revision derives no model, and the answers are the same', async () => {
   const first = await read('first');
   expect(first.derives).toBe(1);
+  expect(first.catalogue).toBe(0);
+  expect(first.home).toBe(1);
   const second = await read('second');
   expect(second.derives).toBe(0);
   expect(second.data).toEqual(first.data);
