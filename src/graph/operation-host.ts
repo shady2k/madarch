@@ -2,7 +2,8 @@
 import { AGENT_USAGE, AGENT_USAGE_RUN, AGENT_USAGE_UNIT } from './system-contract.js';
 import { publishAgentUsage, type AgentUsageRecord } from './agent-usage.js';
 import { assertOutcomeApplicability } from './applicability.js';
-import {withFillStateIn,readRunGraphUidIn,readUnitGraphUidIn,readUnitGenerationIn,edgeRowsIn,fillStateSelection,type GraphWriteContext} from './fill-state.js';
+import {withFillStateIn,readRunGraphUidIn,readUnitGraphUidIn,readUnitGenerationIn,edgeRowsIn,readNodeIdIn,readRecordsIn,fillStateSelection,type GraphWriteContext} from './fill-state.js';
+import {SQL_TRANSACTION_KINDS} from '../sql-driver.js';
 import {readConfirmedDeferredIn} from './fill-orchestration.js';
 import {readSealedParentsIn} from './fill-orchestration.js';
 import {startupBinding} from './manifest-publication.js';
@@ -192,6 +193,66 @@ export async function operationReceipt(tx:OuterTransaction,_contract:GraphContra
     const fields=await selectedFields(tx,'system.operation',receipt.uid,['canonical_request','digest','result'],context);
     return {uid:receipt.uid,canonicalRequest:fields.canonical_request as string,digest:fields.digest as string,result:fields.result as string|undefined};
   });
+}
+
+/** One recorded receipt's body as its reader holds it: the request as written and the answer as recorded. */
+function recordedJson(text:string):unknown{
+ if(text==='')return undefined;
+ try{return JSON.parse(text);}catch{return undefined;}
+}
+/** What one operation body states as facts: its asserted vertices and edges, never the retirements it also names. */
+function bodyFacts(operation:{readonly vertices?:unknown;readonly edges?:unknown}):number{
+ return (Array.isArray(operation.vertices)?operation.vertices.length:0)+(Array.isArray(operation.edges)?operation.edges.length:0);
+}
+/**
+ * What one receipt admitted, counted the way the turn counts its own answer: a plain batch by its body, a final batch
+ * only by the groups its recorded answer marked `applied`. A group a barrier deferred wrote nothing, so it is no fact.
+ */
+function receiptFacts(request:string,result:string):number{
+ const asked=recordedJson(request) as {readonly request?:unknown}|undefined;
+ const body=asked?.request;
+ if(body===null||typeof body!=='object')return 0;
+ const held=body as {readonly vertices?:unknown;readonly edges?:unknown;readonly groups?:unknown};
+ if(!Array.isArray(held.groups))return bodyFacts(held);
+ const applied=new Set<string>();
+ const answer=recordedJson(result) as {readonly groups?:unknown}|undefined;
+ if(Array.isArray(answer?.groups))for(const group of answer.groups){
+  const one=group as {readonly key?:unknown;readonly status?:unknown};
+  if(typeof one.key==='string'&&one.status==='applied')applied.add(one.key);
+ }
+ let facts=0;
+ for(const group of held.groups){
+  const one=group as {readonly key?:unknown;readonly operation?:unknown};
+  if(typeof one.key!=='string'||!applied.has(one.key)||one.operation===null||typeof one.operation!=='object')continue;
+  facts+=bodyFacts(one.operation as {readonly vertices?:unknown;readonly edges?:unknown});
+ }
+ return facts;
+}
+/**
+ * How many facts this unit's generation already admitted (madarch-47vw.11), counted from the receipts its own
+ * `system.operation-unit` links hold.
+ *
+ * A fact and the receipt that admitted it are one transaction: a turn that wrote its answer and ended before it could
+ * state the unit's outcome leaves the receipts behind, and a later attempt of the same generation reads the graph's own
+ * facts, writes no delta and would otherwise report nothing — the CI flake that lost `produced=2603` for `Files`. The
+ * count is the one the turn itself keeps, asserted vertices and edges, never the writer's `written` (which counts
+ * retirements as well) and never the number of operations; every receipt is counted once, whichever attempt of the
+ * generation admitted it, and a final batch counts only the groups its answer marked `applied`. The read is one
+ * snapshot for the whole generation, with batched reads for its receipt links and records.
+ */
+export async function readUnitOperationFacts(owner:DatabaseOwner,unitUid:string):Promise<number>{
+ return await owner.transaction(SQL_TRANSACTION_KINDS.snapshot,async tx=>await countUnitOperationFacts(tx,unitUid));
+}
+/** The generation's receipts, counted in the caller's snapshot: the count one read above serves a whole turn. */
+async function countUnitOperationFacts(tx:OuterTransaction,unitUid:string):Promise<number>{
+ return await withSpan('graph.operation.facts',{},async()=>{
+  const unit=await readNodeIdIn(tx,unitUid);
+  if(unit===undefined)return 0;
+  const receipts=await readRecordsIn(tx,'vertex','system.operation',['canonical_request','result'],(await edgeRowsIn(tx,'system.operation-unit','to',[unit])).map(link=>link.from));
+  let facts=0;
+  for(const receipt of receipts)facts+=receiptFacts(String(receipt.values['canonical_request']??''),String(receipt.values['result']??''));
+  return facts;
+ });
 }
 
 interface OperationPreflight {
