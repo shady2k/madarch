@@ -104,6 +104,12 @@ export function entityAddress(kind: string, id: string): string {
   return `/e/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`;
 }
 
+export function entityJournalAddress(kind: string, id: string, run?: string): string {
+  const query = new URLSearchParams({ view: 'journal' });
+  if (run !== undefined) query.set('run', run);
+  return `${entityAddress(kind, id)}?${query}`;
+}
+
 /** An address read from the app's own path and query, with the base the app is served under taken away. */
 export function parseAddress(pathname: string, search: string, base: string): AppAddress {
   const path = pathname.startsWith(base) ? pathname.slice(base.length) : pathname;
@@ -116,7 +122,8 @@ export function parseAddress(pathname: string, search: string, base: string): Ap
   if (path === '/src') return { page: { ...shared, template: 'source' }, home: false, unknown: false, frame: null };
   if (path === '' || path === '/') return { page: { ...shared, home: true }, home: true, unknown: false, frame: null };
   const entity = path.match(/^\/e\/([^/]+)\/([^/]+)\/?$/u);
-  if (entity !== null) return { page: { ...shared, kind: decode(entity[1]!), id: decode(entity[2]!) }, home: false, unknown: false, frame: null };
+  if (entity !== null) return { page: { ...shared, kind: decode(entity[1]!), id: decode(entity[2]!),
+    ...(query.get('view') === 'journal' ? { view: 'journal' as const } : {}) }, home: false, unknown: false, frame: null };
   // The old fill address opens the catalogue's selection mode: the separate fill list page is gone.
   if (path === '/p/fill') return { page: { ...shared, template: 'catalogue', params: { ...params, select: '1' } }, home: false, unknown: false, frame: null };
   const template = path.match(/^\/p\/([^/]+)\/?$/u);

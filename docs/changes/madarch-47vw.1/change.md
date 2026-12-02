@@ -80,9 +80,13 @@ the acceptance order and the stated budget.
 
 ## Where it is seen
 
-Kind: request
-Place: the agent-fill MCP session and the existing generated GraphQL schema
+Kind: screen
+Place: the entity page’s Agent journal view in the wiki and the agent-fill MCP session
+Mockup: docs/changes/madarch-47vw.1/journal.html
 
 - During an agent fill, the agent can open a question through `open_question` and receives its UID.
 - When an agent turn ends, its normalized cards and plan can be read through the generated `/graphql` types.
 - A retry of the same unit: a second attempt stands beside the first, and the operations of each name their own.
+
+- Open Agent journal on an entity page to inspect the run, its attempts and Questions and answers. The view and checks
+  are described in [Reading the agent journal on an entity page](journal-read.md).

@@ -33,6 +33,7 @@ export interface PageAddress {
   /** The entity's kind as the graph answers it (`catalogue` for a catalogue entity). */
   readonly kind?: string;
   readonly id?: string;
+  readonly view?: 'journal';
   /** `/p/<template>`: a template bound to no entity. */
   readonly template?: string;
   /** `/`: the page is the bootstrap's home entity. */
@@ -54,6 +55,8 @@ export interface PageComposition {
   readonly variables: Record<string, unknown>;
   readonly sections: readonly ComposedSection[];
   readonly findings: readonly TemplateFinding[];
+  /** The entity whose journal view can be opened from this page. */
+  readonly journal?: { readonly kind: string; readonly id: string; readonly open: boolean };
 }
 
 /** The alias one section's data answers under. */
@@ -90,6 +93,24 @@ export function templatesOf(bootstrap: Bootstrap): { templates: Map<string, Temp
 }
 
 const PAGING_TYPES: Readonly<Record<string, string>> = { first: 'Int', after: 'String' };
+
+const journalSections: readonly ComposedSection[] = [
+  { id: 'header', alias: 's_header', component: 'header', on: 'root', replace: false, params: { kindPath: 'kind' }, line: 1 },
+  { id: 'journal', alias: 's_journal', component: 'agent-journal', on: 'root', replace: false, params: {}, line: 1 },
+];
+
+const journalOperation = `query PageJournal($id: ID!, $lang: String, $run: String) {
+  s_header: entity(id: $id, lang: $lang) { id kind label }
+  s_journal: pageJournal(id: $id, lang: $lang, run: $run) {
+    runs selectedRun
+    attempts {
+      id unit number dropped
+      entries { position kind state tool label path }
+      changes { id field language relation operation before after }
+    }
+    questions { id kind text response answerAuthor { label } }
+  }
+}`;
 
 /** A value read at a dot path: `a.0.b`, `.` and the empty string stand for the value itself. */
 export function valueAt(value: unknown, path: string): unknown {
@@ -144,8 +165,17 @@ function variablesUsed(text: string): Set<string> {
  * variable the address cannot bind, or a section whose query uses a variable nobody declares.
  */
 export function composePage(bootstrap: Bootstrap, address: PageAddress): PageComposition {
-  const read = templatesOf(bootstrap);
   const template = templateFor(bootstrap, address);
+  const journal = address.template === undefined && address.home !== true && address.id !== undefined &&
+    address.kind !== undefined && address.kind !== CATALOGUE_KIND
+    ? { kind: address.kind, id: address.id, open: address.view === 'journal' } : undefined;
+  if (journal?.open === true) {
+    const variables: Record<string, unknown> = { id: journal.id };
+    if (address.lang !== undefined) variables['lang'] = address.lang;
+    if (address.params?.['run'] !== undefined) variables['run'] = address.params['run'];
+    return { template, operation: journalOperation, variables, sections: journalSections, findings: [], journal };
+  }
+  const read = templatesOf(bootstrap);
   const used = new Set<string>();
   let name: string | undefined = template;
   while (name !== undefined && !used.has(name)) {
@@ -267,7 +297,7 @@ export function composePage(bootstrap: Bootstrap, address: PageAddress): PageCom
     : declared.length === 0
       ? `{\n${parts.join('\n')}\n}`
       : `query Page(${declared.map(([name, type]) => `$${name}: ${type}`).join(', ')}) {\n${parts.join('\n')}\n}`;
-  return { template, operation, variables: values, sections: composed, findings };
+  return { template, operation, variables: values, sections: composed, findings, ...(journal === undefined ? {} : { journal }) };
 }
 
 /** A root section's query, its continuation lines aligned under the alias it answers. */

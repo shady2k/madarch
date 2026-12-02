@@ -11,6 +11,8 @@ import type { StartedServer } from '../src/server/http.js';
 import { startPreparedServer } from './prepared-server.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY, makeProduct } from './knowledge-fixture.js';
+import { productStoreFolder } from '../src/product/store.js';
+import { journalFolder } from '../src/writer/journal.js';
 
 /** Every read route section 8 deletes, as the app addressed it (`<id>` stands for any entity id). */
 const REMOVED: readonly string[] = [
@@ -44,6 +46,7 @@ const WRITE_ONLY: readonly string[] = ['/api/authored?kind=note'];
 
 let work = '';
 let server: StartedServer | undefined;
+let diagnostics = '';
 
 beforeAll(async () => {
   work = mkdtempSync(join(tmpdir(), 'madarch-removed-routes-'));
@@ -55,7 +58,8 @@ beforeAll(async () => {
   execFileSync('git', ['add', '-A'], { cwd: repository, env });
   execFileSync('git', ['-c', 'commit.gpgsign=false', 'commit', '-qm', 'first'], { cwd: repository, env });
   const home = join(work, 'products');
-  makeProduct(home, 'shop', repository, 'shop-code');
+  const product = makeProduct(home, 'shop', repository, 'shop-code');
+  diagnostics = journalFolder(productStoreFolder(product, join(work, 'store')));
   const app = join(work, 'app');
   mkdirSync(app);
   writeFileSync(join(app, 'index.html'), '<!doctype html><title>app</title>');
@@ -95,4 +99,15 @@ test('the one read API answers, and the routes section 8 keeps are served', asyn
   expect(graphql.status).toBe(200);
   expect((await fetch(`${server!.url}/products/shop/api/status`)).status).toBe(200);
   expect((await fetch(`${server!.url}/products/shop/api/product`)).status).toBe(200);
+}, 60_000);
+
+test('the diagnostic journal still reads legacy JSONL', async () => {
+  const run = 'run-diagnostic-fixture';
+  const record = { schema: 'madarch.agent-journal@1', unit: 'product:shop', run, kind: 'tool-call',
+    tool: 'fixture', response: 'legacy diagnostics' };
+  mkdirSync(diagnostics, { recursive: true });
+  writeFileSync(join(diagnostics, `${run}.jsonl`), JSON.stringify(record) + '\n');
+  const response = await fetch(`${server!.url}/products/shop/api/journal?id=product%3Ashop&run=${run}`);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ run, records: [record], problems: [] });
 }, 60_000);

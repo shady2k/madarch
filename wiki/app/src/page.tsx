@@ -7,7 +7,7 @@ import { sectionOpenFor, titleIn, type ComposedSection, type PageComposition } f
 import { useTranslation } from 'react-i18next';
 import { Disclosure, DisclosureSummary } from './components/ui/disclosure.js';
 import { Alert, AlertDescription, AlertTitle } from './components/ui/alert.js';
-import { BulletList, ListItem, PageArticle, PageSection, SectionTitle } from './components/ui/typography.js';
+import { BulletList, InlineGroup, ListItem, PageArticle, PageSection, SectionTitle, TextLink } from './components/ui/typography.js';
 import { HeaderSection } from './components/header.js';
 import { at } from './components/format.js';
 import { edgesOf } from './components/connection.js';
@@ -15,7 +15,7 @@ import { FactsSection } from './components/facts.js';
 import { FactSection } from './components/fact.js';
 import { DetailsSection } from './components/details.js';
 import { TextSection } from './components/text.js';
-import { RelationsSection } from './components/relations.js';
+import { follow, RelationsSection } from './components/relations.js';
 import { TableSection } from './components/table.js';
 import { BarsSection } from './components/bars.js';
 import { TreemapSection } from './components/treemap.js';
@@ -39,9 +39,10 @@ import { SourcesSection } from './components/sources.js';
 import { ProductOverviewSection } from './components/overview.js';
 import { RepositoriesSection } from './components/repositories.js';
 import { SettingsSection } from './components/settings.js';
+import { AgentJournalSection } from './components/agent-journal.js';
 import type { MachineSettings, SectionContext } from './components/types.js';
 import type { Navigation } from './client.js';
-import type { OpenPage } from './address.js';
+import { entityAddress, entityJournalAddress, type OpenPage } from './address.js';
 
 export interface PageRuntime {
   readonly base: string;
@@ -119,21 +120,29 @@ export function PageView({ composition, data, runtime }: { readonly composition:
           ? (
             <Disclosure data-testid="collapsed-section" data-section-id={section.id}>
               <DisclosureSummary><SectionTitle>{title}</SectionTitle></DisclosureSummary>
-              {componentOf(section, context, composition.sections)}
+              {componentOf(section, context, composition.sections, composition.journal)}
             </Disclosure>
           )
           : (
             <>
               {named ? <SectionTitle>{title}</SectionTitle> : null}
-              {componentOf(section, context, composition.sections)}
+              {componentOf(section, context, composition.sections, composition.journal)}
             </>
           )}
       </PageSection>
     );
   };
   const findings = runtime.findings ?? [];
+  const journal = composition.journal;
+  const switchView = journal === undefined ? null : runtime.base + (journal.open
+    ? entityAddress(journal.kind, journal.id) : entityJournalAddress(journal.kind, journal.id));
   return (
     <PageArticle data-testid="page">
+      {switchView === null ? null : (
+        <InlineGroup data-journal="navigation">
+          <TextLink href={switchView} {...follow(runtime.open, switchView)}>{t(journal?.open ? 'journal.entity' : 'journal.title')}</TextLink>
+        </InlineGroup>
+      )}
       {findings.length === 0 ? null : (
         <Alert variant="problem" data-testid="template-findings">
           <AlertTitle>{t('knowledge.templateFindings')}</AlertTitle>
@@ -149,7 +158,7 @@ export function PageView({ composition, data, runtime }: { readonly composition:
   );
 }
 
-function componentOf(section: ComposedSection, context: SectionContext, sections: readonly ComposedSection[]): ReactElement {
+function componentOf(section: ComposedSection, context: SectionContext, sections: readonly ComposedSection[], journal: PageComposition['journal']): ReactElement {
   switch (section.component) {
     case 'header': return <HeaderSection context={context} />;
     case 'facts': return <FactsSection context={context} />;
@@ -163,6 +172,7 @@ function componentOf(section: ComposedSection, context: SectionContext, sections
     case 'diagram': return <DiagramSection context={context} />;
     case 'source': return <SourceSection context={context} />;
     case 'source-page': return <SourcePageSection context={context} />;
+    case 'agent-journal': return <AgentJournalSection context={context} entity={journal} />;
     case 'file-text': return <FileTextSection context={context} />;
     case 'tabs': return <TabsSection context={context} sections={sections} />;
     case 'search': return <SearchSection context={context} />;

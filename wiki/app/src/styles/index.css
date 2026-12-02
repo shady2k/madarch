@@ -2473,3 +2473,26 @@ ul.ui-plain-list, ul.ui-plain-list > li { list-style: none; padding-left: 0; }
 .dg-fullscreen-body .dg-likec4-view { height: 100%; min-height: 360px; }
 .dg-fullscreen-body .dg-iframe { height: 100%; }
 .dg-fullscreen-body .dg-frame-box { max-height: none; }
+
+/* The entity journal uses the same surfaces and density as the rest of the wiki. */
+[data-journal="navigation"] { margin-bottom: 1rem; }
+[data-journal="picker"], [data-journal="questions"] { margin-block: 0.75rem; }
+[data-journal="summary"] { cursor: pointer; }
+[data-journal="choices"], [data-journal="group"] { padding-inline-start: 1rem; }
+[data-journal="choices"], [data-journal="calls"], [data-journal="group"], [data-journal="questions"] {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+[data-journal="attempt"], [data-journal="question-card"], [data-journal="call-card"] {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: 0.75rem;
+}
+[data-journal="attempt"] { padding: 1rem; }
+[data-journal="call-card"] { border-radius: var(--radius-row); padding: 0.5rem; }
+[data-journal="call"] { margin-bottom: 0; }
+[data-journal="tool"], [data-journal="path"] { font-family: var(--font-mono); }
+[data-journal="path"], [data-journal="field"], [data-journal="value"] { overflow-wrap: anywhere; }
+[data-journal="value"], [data-journal="response"] { white-space: pre-wrap; }
+[data-journal="changes"] { margin-top: 0.5rem; }

@@ -2,7 +2,7 @@
 import { expect, test } from 'bun:test';
 import { entityHref } from './components/connection.js';
 import { basePathOf } from './client.js';
-import { entityAddress, parseAddress } from './address.js';
+import { entityAddress, entityJournalAddress, parseAddress } from './address.js';
 
 test('a products home keeps the base out of the page address', () => {
   expect(basePathOf('/products/shop/e/k/1')).toBe('/products/shop');
@@ -67,4 +67,10 @@ test('a source address binds the current source template and preserves its line 
   expect(parseAddress('/products/shop/src', '?repo=core&path=src%2Fx.ts&line=12', '/products/shop')).toMatchObject({
     page: { template: 'source', params: { repo: 'core', path: 'src/x.ts', line: '12' } }, unknown: false, frame: null,
   });
+});
+
+test('the journal view binds an explicit empty run without selecting the latest', () => {
+  expect(entityJournalAddress('demo.page', 'its/id', '')).toBe('/e/demo.page/its%2Fid?view=journal&run=');
+  const { page } = parseAddress('/products/demo/e/demo.page/its%2Fid', '?view=journal&run=&lang=ru', '/products/demo');
+  expect(page).toMatchObject({ id: 'its/id', view: 'journal', lang: 'ru', params: { run: '' } });
 });
