@@ -63,14 +63,35 @@ function context(id: string, depth = 1, aggregateAbove = 12, language = 'en'): S
   }
 });
 
-test('the LikeC4 palette is the kit tokens, not its own blue', () => {
-  expect(LIKE_C4_THEME_CSS).toContain('--likec4-palette-fill: var(--surface-active)');
-  expect(LIKE_C4_THEME_CSS).toContain('--likec4-palette-stroke: var(--border)');
+test('the LikeC4 palette is the kit tokens, not its own blue, and forces no single grey on the nodes', () => {
+  expect(LIKE_C4_THEME_CSS).toContain('--likec4-palette-hiContrast: var(--text)');
+  expect(LIKE_C4_THEME_CSS).toContain('--likec4-palette-loContrast: var(--text-secondary)');
+  expect(LIKE_C4_THEME_CSS).not.toContain('--likec4-palette-fill: var(--surface-active) !important');
+  expect(LIKE_C4_THEME_CSS).not.toContain('--likec4-palette-stroke: var(--border) !important');
+});
+
+test('every kind takes its own categorical colour, not one grey for all', async () => {
+  const { likeC4KindSlots, likeC4PaintCss } = await import('./diagram-panes/likec4-pane.js');
+  const view = { views: { index: { nodes: [{ id: 'n0', kind: 'person' }, { id: 'n1', kind: 'database' }, { id: 'n2', kind: 'person' }, { id: 'n3', kind: 'file' }] } } };
+  const slots = likeC4KindSlots(view);
+  expect(slots.get('n0')).toBe(slots.get('n2'));
+  expect(new Set(slots.values()).size).toBe(3);
+  // The shadow root gets rules, not inline styles: a node the runtime mounts late still takes its colour.
+  const css = likeC4PaintCss(view, 'n0');
+  for (const id of ['n0', 'n1', 'n2', 'n3']) expect(css).toContain(`[data-id="${id}"] [data-likec4-color]`);
+  expect(css.match(/\[data-id=/gu)).toHaveLength(4);
+  // Each kind's fill is a mix of the kit's own categorical token, and the mix's own strength follows the scheme in CSS,
+  // so a scheme switch recolours the picture with no listener.
+  expect(css).toContain('color-mix(in srgb, var(--chart-cat-');
+  expect(css).toContain('@media (prefers-color-scheme: dark)');
+  expect(css).toContain('--dg-fill: 18%;');
+  expect(css).toContain('--dg-fill: 30%;');
 });
 
 test('a picture fills the window on a press, and the same figure lets a reader leave it', async () => {
-  globalThis.fetch = (async () => new Response(JSON.stringify({ code: 'FAILED' }), { status: 500 })) as unknown as typeof fetch;
-  try { window.localStorage.removeItem('madarch-wiki-diagram'); } catch { /* no storage */ }
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response('<!doctype html><svg></svg>', { headers: { 'content-type': 'text/html' } })) as unknown as typeof fetch;
+  window.localStorage.setItem('madarch-wiki-diagram', 'archify');
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
@@ -80,11 +101,23 @@ test('a picture fills the window on a press, and the same figure lets a reader l
     const press = container.querySelector('[data-testid="diagram-fullscreen"]');
     expect(press).not.toBeNull();
     await act(async () => { press?.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); });
-    expect(document.querySelector('[data-testid="diagram-fullscreen-body"]')).not.toBeNull();
+    const modal = document.querySelector('[role="dialog"]');
+    expect(modal).not.toBeNull();
+    expect(modal?.className).toContain('dg-fullscreen');
+    const body = document.querySelector('[data-testid="diagram-fullscreen-body"]');
+    expect(body).not.toBeNull();
+    // The body is the modal's filling part: the picture stretches to the height it is given, never a fixed frame with the
+    // rest of the modal left empty (madarch-47vw.15).
+    expect(body?.className).toContain('dg-fullscreen-body');
+    expect(body?.className).toContain('flex-1');
+    const iframe = body?.querySelector<HTMLIFrameElement>('[data-testid="diagram-picture"] .dg-frame-box iframe.dg-iframe');
+    expect(iframe?.getAttribute('src')).toContain('format=archify');
     await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await Promise.resolve(); });
     expect(document.querySelector('[data-testid="diagram-fullscreen-body"]')).toBeNull();
   } finally {
     await act(async () => { root.unmount(); });
     container.remove();
+    window.localStorage.removeItem('madarch-wiki-diagram');
+    globalThis.fetch = previousFetch;
   }
 });

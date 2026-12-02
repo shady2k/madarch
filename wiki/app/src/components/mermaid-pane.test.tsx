@@ -21,6 +21,26 @@ mock.module('mermaid', () => ({
 const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { MermaidPane } = await import('../components/diagram-panes/mermaid-pane.js');
+import type { DiagramTheme } from '../components/diagram-theme.js';
+
+/** The palette the test paints the renderer with: seven distinct categorical fills, the kit's light-scheme tokens. */
+function lightTheme(fills: readonly string[], strokes: readonly string[]): DiagramTheme {
+  return {
+    scheme: 'light',
+    canvas: '#ffffff',
+    fills,
+    strokes,
+    nodeBorder: '#e4e5e8',
+    nodeText: '#2e3034',
+    nodeMuted: '#5c5e66',
+    edge: '#6e7178',
+    edgeLabelBg: '#ffffff',
+    edgeLabelText: '#2e3034',
+    focusFill: '#f7f7f8',
+    focusBorder: '#2e3034',
+  };
+}
+
 
 afterAll(() => { GlobalRegistrator.unregister(); });
 
@@ -74,4 +94,20 @@ test('Fit measures the box cap, not the picture it just fitted, and is idempoten
     container.remove();
     (globalThis as { ResizeObserver?: unknown }).ResizeObserver = undefined;
   }
+});
+
+test('the three node slots take their own categorical hues, never one grey', async () => {
+  const { mermaidThemeVariables } = await import('./diagram-panes/mermaid-pane.js');
+  const theme = lightTheme(['rgb(220, 235, 246)', 'rgb(230, 227, 241)', 'rgb(246, 232, 238)'], ['rgb(147, 195, 226)', 'rgb(179, 170, 213)', 'rgb(200, 159, 183)']);
+  const vars = mermaidThemeVariables(theme);
+  expect(vars['primaryColor']).toBe(theme.fills[0]);
+  expect(vars['secondaryColor']).toBe(theme.fills[1]);
+  expect(vars['tertiaryColor']).toBe(theme.fills[2]);
+  expect(new Set([vars['primaryColor'], vars['secondaryColor'], vars['tertiaryColor']]).size).toBe(3);
+  expect(vars['primaryColor']).not.toBe('#e7e9eb');
+  expect(vars['primaryBorderColor']).toBe(theme.strokes[0]);
+  expect(vars['secondaryBorderColor']).toBe(theme.strokes[1]);
+  expect(vars['tertiaryBorderColor']).toBe(theme.strokes[2]);
+  expect(vars['background']).toBe(theme.canvas);
+  expect(vars['primaryTextColor']).toBe(theme.nodeText);
 });

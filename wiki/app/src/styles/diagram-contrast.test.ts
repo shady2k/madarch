@@ -1,12 +1,15 @@
 /**
- * The diagram palette's contrast (madarch-64o5.96): every renderer draws node labels, edge labels and the focus node
- * from the kit's tokens of the scheme, so the pairs are computed here from tokens.css itself and held to WCAG AA (4.5:1
- * for text). A scheme whose token pair drops under it fails this test, not a walk.
+ * The diagram palette's contrast and its colour (madarch-64o5.96, madarch-47vw.15): every renderer draws node labels,
+ * edge labels and the focus node from the kit's tokens of the scheme, so the pairs are computed here from tokens.css
+ * itself and held to WCAG AA (4.5:1 for text); and the node fills are the kit's categorical hues, tinted over the page, so
+ * distinct kinds never collapse into one grey. A scheme whose token pair drops under AA, or whose palette loses its hues,
+ * fails this test, not a walk.
  */
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DIAGRAM_CATEGORY_TOKENS, DIAGRAM_TINT, DIAGRAM_TOKENS, tintOf } from '../components/diagram-theme.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -68,14 +71,24 @@ function schemes(): { light: Record<string, string>; dark: Record<string, string
   return { light, dark };
 }
 
-/** The palette the renderers are handed, in one scheme. */
-function palette(vars: Record<string, string>): { canvas: string; nodeFill: string; nodeText: string; edgeLabelBg: string; focusFill: string } {
+/** The node colours the renderers are handed in one scheme: the module's own tint over the sheet's tokens. */
+function palette(vars: Record<string, string>, scheme: 'light' | 'dark') {
   const resolve = (name: string): string => {
     let value = vars[name] ?? '';
-    for (let at = 0; at < 8 && /^var\((--[a-z0-9-]+)\)$/u.test(value); at += 1) value = vars[/^var\((--[a-z0-9-]+)\)$/u.exec(value)![1]!] ?? value;
+    while (/^var\((--[a-z0-9-]+)\)$/u.test(value)) value = vars[/^var\((--[a-z0-9-]+)\)$/u.exec(value)![1]!] ?? value;
     return value;
   };
-  return { canvas: resolve('--surface-page'), nodeFill: resolve('--surface-active'), nodeText: resolve('--text'), edgeLabelBg: resolve('--surface-card'), focusFill: resolve('--surface-soft') };
+  const canvas = resolve(DIAGRAM_TOKENS.canvas);
+  return {
+    fills: DIAGRAM_CATEGORY_TOKENS.map((name) => tintOf(canvas, resolve(name), DIAGRAM_TINT.fill[scheme])),
+    strokes: DIAGRAM_CATEGORY_TOKENS.map((name) => tintOf(canvas, resolve(name), DIAGRAM_TINT.stroke[scheme])),
+    canvas,
+    nodeText: resolve(DIAGRAM_TOKENS.nodeText),
+    nodeMuted: resolve(DIAGRAM_TOKENS.nodeMuted),
+    edgeLabelBg: resolve(DIAGRAM_TOKENS.edgeLabelBg),
+    edgeLabelText: resolve(DIAGRAM_TOKENS.edgeLabelText),
+    focusFill: resolve(DIAGRAM_TOKENS.focusFill),
+  };
 }
 
 /** A colour's WCAG contrast against a token that may be translucent, laid over the canvas the way it paints. */
@@ -85,14 +98,32 @@ function ratio(text: string, ground: string, canvas: string): number {
 }
 
 describe('the diagram palette holds AA contrast in both schemes', () => {
-  for (const [scheme, vars] of Object.entries(schemes())) {
-    test(`${scheme}: a node's label reads against its node, an edge label against its chip, the focus node against its fill`, () => {
-      const held = palette(vars);
-      for (const [what, ground] of [['node', held.nodeFill], ['edge label', held.edgeLabelBg], ['focus node', held.focusFill]] as const) {
-        const value = ratio(held.nodeText, ground, held.canvas);
-        expect({ scheme, what, contrast: value }).toMatchObject({ contrast: expect.any(Number) });
-        expect(value, `${scheme} ${what}: ${held.nodeText} on ${ground}`).toBeGreaterThanOrEqual(4.5);
+  for (const [scheme, vars] of Object.entries(schemes()) as ['light' | 'dark', Record<string, string>][]) {
+    test(`${scheme}: node labels and sublabels read against every categorical and focus fill`, () => {
+      const held = palette(vars, scheme);
+      for (const ground of [...held.fills, held.focusFill]) {
+        for (const ink of [held.nodeText, held.nodeMuted]) {
+          expect(ratio(ink, ground, held.canvas), `${scheme} ${ink} on ${ground}`).toBeGreaterThanOrEqual(4.5);
+        }
       }
+      expect(ratio(held.edgeLabelText, held.edgeLabelBg, held.canvas), `${scheme} edge label`).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+
+  for (const [scheme, vars] of Object.entries(schemes()) as ['light' | 'dark', Record<string, string>][]) {
+    test(`${scheme}: the node fills keep the kit's hues apart, never one grey for every node`, () => {
+      const held = palette(vars, scheme);
+      expect(held.fills).toHaveLength(DIAGRAM_CATEGORY_TOKENS.length);
+      expect(held.strokes).toHaveLength(DIAGRAM_CATEGORY_TOKENS.length);
+      expect(new Set(held.fills).size, `${scheme} fills: ${held.fills.join(', ')}`).toBe(DIAGRAM_CATEGORY_TOKENS.length);
+      expect(new Set(held.strokes).size, `${scheme} strokes: ${held.strokes.join(', ')}`).toBe(DIAGRAM_CATEGORY_TOKENS.length);
+      // A hue, not a grey: the three channels of a fill must not sit within a few steps of each other.
+      for (const [at, fill] of held.fills.entries()) {
+        const channels = [colourOf(fill)!.r, colourOf(fill)!.g, colourOf(fill)!.b];
+        expect(Math.max(...channels) - Math.min(...channels), `${scheme} fill ${String(at + 1)}: ${fill}`).toBeGreaterThanOrEqual(10);
+      }
+      // The tints stay apart from the page they are laid on, so a node reads as a node.
+      for (const fill of held.fills) expect(fill, `${scheme}: ${fill} on ${held.canvas}`).not.toBe(held.canvas);
     });
   }
 
@@ -111,7 +142,7 @@ describe('the diagram palette holds AA contrast in both schemes', () => {
 
   test('the palette names every token the renderers are handed', () => {
     const { light } = schemes();
-    for (const name of ['--surface-page', '--surface-active', '--surface-card', '--surface-soft', '--text', '--text-muted', '--border']) {
+    for (const name of [...Object.values(DIAGRAM_TOKENS), ...DIAGRAM_CATEGORY_TOKENS]) {
       expect(light[name], name).toBeDefined();
     }
   });

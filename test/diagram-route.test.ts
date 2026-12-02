@@ -69,6 +69,8 @@ test('the Mermaid format answers the server\'s source with a click per node that
   expect(body.source.match(/^  n\d+ (?:<-->|-->)\|/gmu)).toHaveLength(2);
   expect(body.source).toContain('click n0 href "/e/code.repository/1"');
   expect(body.source).toContain('click n1 href "/e/code.file/2"');
+  expect(body.source).toContain('class n1,n2 madarch-kind-0');
+  expect(body.source).toContain('class n0 madarch-focus');
 });
 
 test('the LikeC4 format answers the workspace and its laid-out view, with each node\'s page', async () => {

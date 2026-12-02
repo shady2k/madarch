@@ -69,6 +69,7 @@
   --text: #2e3034;
   --text-secondary: #5c5e66;
   --text-muted: #6e7178;
+  --diagram-text-muted: var(--text-secondary);
   --code-ink: #2e3034;
   --code-bg: var(--surface-code);
   --border: #e4e5e8;
@@ -129,6 +130,7 @@
     --text: #e5e5e5;
     --text-secondary: #b6b6b6;
     --text-muted: #a0a0a0;
+    --diagram-text-muted: #d4d4d4;
     --code-ink: #e5e5e5;
     --code-bg: var(--surface-code);
     --border: #444444;
