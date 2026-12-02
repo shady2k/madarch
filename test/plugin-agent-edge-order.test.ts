@@ -23,6 +23,7 @@ import { makeProduct } from './knowledge-fixture.js';
 import { sha256Hex } from '../src/graph/digest.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { bindTestWriteCapability } from './write-capability-fixture.js';
+import { installsAgentQuestions } from '../src/graph/agent-journal.js';
 
 const roots: string[] = [];
 afterAll(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }); });
@@ -45,14 +46,17 @@ let sequence = 0;
 const pending = new Map();
 const ask = (method, params) => new Promise((resolve) => { const id = 'fake-' + ++sequence; pending.set(id, resolve); send({id, method, params}); });
 let servers = [];
-/** The unit's typed submission (ALX-2178, PR 1): its facts and its final marker, never the chat text. */
-const submit = async (answer) => {
+const mcp = async (method, params) => {
   const server = servers.find((one) => typeof one.url === 'string');
   if (server === undefined) throw new Error('the session was given no MCP server: ' + JSON.stringify(servers));
   const headers = Object.fromEntries((server.headers ?? []).map((each) => [each.name, each.value]));
-  const response = await fetch(server.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name: 'submit_result', arguments: answer } }) });
+  const response = await fetch(server.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: ++sequence, method, params }) });
   if (!response.ok) throw new Error('the MCP server answered HTTP ' + response.status + ': ' + await response.text());
-  const reply = await response.json();
+  return await response.json();
+};
+/** The unit's typed submission (ALX-2178, PR 1): its facts and its final marker, never the chat text. */
+const submit = async (answer) => {
+  const reply = await mcp('tools/call', { name: 'submit_result', arguments: answer });
   return JSON.parse(((reply.result ?? {}).content ?? []).map((block) => block.text ?? '').join(''));
 };
 createInterface({ input: process.stdin }).on('line', async (line) => {
@@ -92,13 +96,21 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const edges = contract.edges.filter((edge) => edge.kind.startsWith('probe.')).map((edge) => ({ kind: edge.kind, from: { kind: edge.from, key: keyOf(edge.from) }, to: { kind: edge.to, key: keyOf(edge.to) }, evidence: vertex.evidence }));
     const result = ok ? { vertices: [vertex], edges, end: { state: 'complete' } } : { end: { state: 'partial', cause: JSON.stringify({ kind, a, b, outside, write }) } };
     send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'usage_update', used: 31, size: 1000 } } });
-    await submit(result);
+    const submitted = await submit(result);
+    if (process.argv[2] === 'third-party-questions') {
+      if (!submitted.receipt) throw new Error('fixture submission was refused: ' + JSON.stringify(submitted));
+      const listed = await mcp('tools/list', {});
+      const tools = listed.result?.tools?.map(tool => tool.name) ?? [];
+      if (!tools.includes('submit_result') || tools.includes('open_question')) {
+        throw new Error('wrong tools for a third-party plugin: ' + JSON.stringify(tools));
+      }
+    }
     send({ id: m.id, result: { stopReason: 'end_turn' } });
   }
 });
 `;
 
-function fixture(agent: boolean) {
+function fixture(agent: boolean, questions = false) {
   const root = mkdtempSync(join(tmpdir(), 'madarch-agent-fill-'));
   roots.push(root);
   const repo = join(root, 'repo');
@@ -159,11 +171,13 @@ plugins:
   for (const key of ['catalog', 'value-types', 'groups', 'properties', 'purposes', 'roles']) manifest.set(key, starter[key]);
   // The engine reads files and repositories through its semantic roles, and the roles name the starter's edges
   // (madarch-64o5.74): without the bindings every file read fails at the manifest's first line.
-  const semanticRoles = ['file', 'repository'];
+  const semanticRoles = ['file', 'repository', ...(questions ? ['question'] : [])];
   manifest.set('semantic-bindings', Object.fromEntries(semanticRoles.map((role) => [role, starter['semantic-bindings'][role]])));
   const starterEdges = new Map((starter['edges'] as { name: string }[]).map((edge) => [edge.name, edge]));
-  manifest.setIn(['edges'], [...(manifest.toJS() as { edges: Record<string, unknown>[] }).edges, ...['code.file-repository', 'code.renamed-from', 'code.history'].map((name) => starterEdges.get(name))]);
-  for (const name of ['code.repository', 'product-profile', 'code.directory', 'code.file', 'code.gitlink', 'code.commit', 'code.author', 'code.blob']) {
+  const edges = [...(manifest.toJS() as { edges: Record<string, unknown>[] }).edges, ...['code.file-repository', 'code.renamed-from', 'code.history'].map((name) => starterEdges.get(name))];
+  if (questions) edges.push({ ...starterEdges.get('question-about'), to: ['probe.summary'] });
+  manifest.setIn(['edges'], edges);
+  for (const name of ['code.repository', 'product-profile', 'code.directory', 'code.file', 'code.gitlink', 'code.commit', 'code.author', 'code.blob', ...(questions ? ['question'] : [])]) {
     manifest.setIn(['kinds', name], starter.kinds[name]);
   }
   writeFolderManifest(product, manifest.toString());
@@ -183,6 +197,27 @@ plugins:
   return { root, home, product, repo, closure, fake, manifestText };
 }
 
+test('a third-party agent plugin receives no open_question tool even when the catalogue allows questions about its output', async () => {
+  const f = fixture(true, true);
+  const contract = await readPinnedGraphContract(f.product);
+  expect(installsAgentQuestions(contract, 'probe.summary', 'question')).toBe(true);
+  const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
+  try {
+    await prepareStore(owner, { contract });
+    await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, contract);
+      await publishGraphDrafts(tx, contract, { vertices: [{ kind: 'system.content-snapshot', key: { digest: alphaDigest }, values: { content: alphaContent }, producer: 'fixture', producerVersion: '1' }], removals: [] });
+    });
+    const run = await runFill({
+      product: f.product, targets: { kinds: ['probe.summary'], requested: ['probe.summary'] },
+      tokenCap: 1_000, database: owner, prepareContract: async contract => { await prepareStore(owner, { contract }); },
+      home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, f.closure], steps: ['plugin-turns'], unconfined: true,
+      pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'third-party-questions'] }, connect: connectAcpAgent },
+    });
+    if (!run.ok || run.state !== 'succeeded') throw new Error(JSON.stringify(run));
+    expect(run.units.find(unit => unit.unitId === 'plugin-turns/probe-summary:probe.summary')?.state).toBe('published');
+  } finally { await owner.close(); }
+}, 120_000);
 
 describe.skipIf(sandboxProblem !== undefined)('catalogue agent dependency edges', () => {
   test('the first fill publishes an edge in its later endpoint turn', async () => {

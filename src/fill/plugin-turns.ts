@@ -56,7 +56,7 @@ import { installsAgentQuestions, type AgentQuestionScope } from '../graph/agent-
 import { AgentJournalRecorder } from './agent-journal.js';
 import type { RunBudgetPause } from './run-budget-pause.js';
 import type { PluginContractDeclaration, PluginEdgeRange, PluginEdgeResult } from '../plugin/protocol.js';
-import type { OperationPrecondition } from '../graph/operation-host.js';
+import { readUnitOperationFacts, type OperationPrecondition } from '../graph/operation-host.js';
 
 /** The store one turn reads and writes, as the graph's own reads name it: the process's one owner, never a second. */
 export type GraphOwner = Parameters<typeof producerEntities>[0];
@@ -74,6 +74,13 @@ export interface PluginTurnWiring {
   /** The runtime binds run, unit and principal; producers cannot choose authority. */
   readonly executeOperation?: <Result>(unit: string, key: string, request: unknown, apply: (tx: import('../history-types.js').OuterTransaction, context: import('../graph/operation-host.js').OperationWriteContext) => Promise<Result>, preconditions?: readonly OperationPrecondition[], agentSubmission?: true) => Promise<Result>;
   readonly openAgentQuestion?: StageContext['openAgentQuestion'];
+  /**
+   * This unit generation's graph identity: the subject its operation receipts stand under (madarch-47vw.11). The turn
+   * counts the facts those receipts admitted, so a retry of a generation whose first attempt wrote its answer and ended
+   * before its outcome reports the work the graph holds instead of nothing. Absent in a wiring with no graph identity (a
+   * conformance probe, a fixture), where the turn reports what its own attempt wrote.
+   */
+  readonly operationUnitUid?: string;
   /** Host-owned adapter configuration, present only for a pressed agent fill. */
   readonly agent?: PluginAgentOptions;
   readonly productFolder: string;
@@ -446,8 +453,15 @@ export function recordedRepositoryOf(manifest: KindsManifest, keyEdges: Readonly
  * files producer stored it. The plugin never sees a folder (decision 0035, item 9). The host records each request it
  * answers — and each it refuses — in the unit's `RequestLog`, so the answerer states no sizes of its own.
  */
-type SnapshotVertex = import('../plugin/protocol.js').PluginEntityRef & { readonly values: Readonly<Record<string, unknown>> };
+type SnapshotVertex = import('../plugin/protocol.js').PluginEntityRef & {
+  readonly values: Readonly<Record<string, unknown>>;
+  readonly assertionUids: Readonly<Record<string, string>>;
+};
 type FileEntry = { readonly path: string; readonly repository?: string | undefined; readonly keyEdges: NonNullable<SnapshotVertex['keyEdges']> };
+type ValueWithAssertion = Awaited<ReturnType<NonNullable<PluginAgentOptions['readFileFact']>>>;
+type PluginGraphReader = GraphAnswerer & {
+  readonly valueWithAssertion?: (...args: Parameters<GraphAnswerer['value']>) => Promise<ValueWithAssertion>;
+};
 
 export function createPluginGraphCache() {
   return {
@@ -465,7 +479,7 @@ function memoize<Answer>(cache: Map<string, Promise<Answer>>, key: string, read:
   return held;
 }
 
-export function pluginGraphAnswerer(wiring: Pick<PluginTurnWiring, 'owner' | 'manifest' | 'contract' | 'sourceUid' | 'pinnedRepositories'>, cache = createPluginGraphCache()): GraphAnswerer {
+export function pluginGraphAnswerer(wiring: Pick<PluginTurnWiring, 'owner' | 'manifest' | 'contract' | 'sourceUid' | 'pinnedRepositories'>, cache = createPluginGraphCache()): PluginGraphReader {
   const pinned = wiring.pinnedRepositories === undefined ? undefined : new Set(wiring.pinnedRepositories);
   const vertices = (snapshot: import('../graph/plugin-turns.js').PluginSnapshot, kind: string, keysOnly = false) => {
     const identity = canonicalJsonDigest({ snapshot, kind, keysOnly });
@@ -474,15 +488,21 @@ export function pluginGraphAnswerer(wiring: Pick<PluginTurnWiring, 'owner' | 'ma
       return [canonicalEntity(reference), { ...row, ...reference }];
     })));
   };
-  const value: GraphAnswerer['value'] = async (kind, key, field, keyEdges, snapshot) => {
-    if (snapshot !== undefined) {
-      const declaration = wiring.contract.vertex.find(vertex => vertex.name === kind);
-      const keysOnly = declaration?.evidence?.immutable === true && declaration.key.includes(field);
-      const vertex = (await vertices(snapshot, kind, keysOnly)).get(canonicalEntity({ kind, key, ...(keyEdges == null ? {} : { keyEdges }) }));
-      return vertex === undefined ? null : vertex.key[field] ?? vertex.values[field] ?? null;
+  const readValue = async (includeAssertion: boolean, ...[kind, key, field, keyEdges, snapshot]: Parameters<GraphAnswerer['value']>): Promise<ValueWithAssertion> => {
+    if (snapshot == null) {
+      const [answer] = await pluginGraphValues(wiring.owner, wiring.contract, kind, field, [{ key, ...(keyEdges == null ? {} : { keyEdges }) }], includeAssertion);
+      if (!answer!.ok) throw new Error(answer!.message);
+      const { value, assertionUid } = answer!;
+      return { value, ...(assertionUid === undefined ? {} : { assertionUid }) };
     }
-    return await pluginGraphValue(wiring.owner, wiring.contract, kind, key, field, keyEdges);
+    const declaration = wiring.contract.vertex.find(vertex => vertex.name === kind);
+    const keysOnly = declaration?.evidence?.immutable === true && declaration.key.includes(field);
+    const vertex = (await vertices(snapshot, kind, keysOnly)).get(canonicalEntity({ kind, key, ...(keyEdges == null ? {} : { keyEdges }) }));
+    const value = vertex?.key[field] ?? vertex?.values[field] ?? null;
+    const assertionUid = includeAssertion ? vertex?.assertionUids[field] : undefined;
+    return { value, ...(assertionUid === undefined ? {} : { assertionUid }) };
   };
+  const value: GraphAnswerer['value'] = async (...args) => (await readValue(false, ...args)).value;
   return {
     ownFacts: async (query) => producerOwnFacts(wiring, query),
     files: async (pattern, snapshot, paths) => {
@@ -524,6 +544,7 @@ export function pluginGraphAnswerer(wiring: Pick<PluginTurnWiring, 'owner' | 'ma
       return files.map(file => sdkReference({ kind: 'code.file', key: { path: file.path }, keyEdges: file.keyEdges }));
     },
     value,
+    valueWithAssertion: (...args) => readValue(true, ...args),
     values: async reads => {
       const groups = new Map<string, { indices: number[]; lookups: PluginValueRead[] }>();
       const answers: GraphValueAnswer[] = [];
@@ -569,8 +590,8 @@ export function pluginGraphAnswerer(wiring: Pick<PluginTurnWiring, 'owner' | 'ma
 }
 
 /** Replay the same plugin read during execution, publication, and cache validation. */
-export async function answerPluginGraphQuery(answerer: GraphAnswerer, text: string): Promise<readonly unknown[]> {
-  const request = JSON.parse(text) as { read: string; method: keyof GraphAnswerer | 'values'; args: unknown[] };
+export async function answerPluginGraphQuery(answerer: PluginGraphReader, text: string): Promise<readonly unknown[]> {
+  const request = JSON.parse(text) as { read: string; method: keyof PluginGraphReader; args: unknown[] };
   if (request.read !== 'plugin') throw new Error(`${import.meta.path}:1: expected a plugin graph read`);
   switch (request.method) {
     case 'files': {
@@ -578,6 +599,7 @@ export async function answerPluginGraphQuery(answerer: GraphAnswerer, text: stri
       return [await answerer.files(pattern, snapshot ?? undefined, paths)];
     }
     case 'value': return [await answerer.value(...request.args as Parameters<GraphAnswerer['value']>)];
+    case 'valueWithAssertion': return [await answerer.valueWithAssertion!(...request.args as Parameters<GraphAnswerer['value']>)];
     case 'values': {
       const reads = request.args[0] as readonly PluginValueRead[];
       if (answerer.values !== undefined) return [await answerer.values(reads)];
@@ -595,8 +617,8 @@ export async function answerPluginGraphQuery(answerer: GraphAnswerer, text: stri
   }
 }
 
-export function trackedPluginAnswerer(graph: { query(text: string): Promise<readonly unknown[]> }): GraphAnswerer {
-  const read = async <T>(method: keyof GraphAnswerer | 'values', args: readonly unknown[]): Promise<T> => {
+export function trackedPluginAnswerer(graph: { query(text: string): Promise<readonly unknown[]> }): PluginGraphReader {
+  const read = async <T>(method: keyof PluginGraphReader, args: readonly unknown[]): Promise<T> => {
     const supplied = [...args];
     while (supplied.length > 0 && supplied[supplied.length - 1] === undefined) supplied.pop();
     return (await withSpan('graph.plugin-turns.trackedPluginAnswerer', {}, async () => await graph.query(JSON.stringify({ read: 'plugin', method, args: supplied }))))[0] as T;
@@ -630,6 +652,7 @@ export function trackedPluginAnswerer(graph: { query(text: string): Promise<read
   };
   return {
     files: (...args) => read('files', args),
+    valueWithAssertion: (...args) => read('valueWithAssertion', args),
     value: (kind, key, field, keyEdges, snapshot) => new Promise((resolve, reject) => {
       if (pending.length === 0) setImmediate(flush);
       pending.push({ lookup: { kind, key, field, keyEdges, snapshot }, resolve, reject });
@@ -774,7 +797,19 @@ function pinnedTreeFiles(source: PluginTurnWiring['snapshots'], pins: Awaited<Re
   return files;
 }
 
-export async function runPluginTurn(wiring: PluginTurnWiring, id: string, completeOutcome: (outcome: import('./producer-outcomes.js').ProducerOutcomeDraft) => void, progress?: (note: string, fraction?: number) => void, signal?: AbortSignal, graph?: GraphAnswerer, runId?: string, partition?: Partial<KeyPartition> & { readonly plan?: (partitions: readonly KeyPartition[], incomplete: boolean, refine: boolean) => void; readonly refinement?: (partitions: readonly KeyPartition[]) => void }): Promise<void> {
+/**
+ * The facts this unit's generation already admitted (madarch-47vw.11), read once from its operation receipts: the unit's
+ * outcome states what the graph holds under its identity, so a retry that finds its work recorded reports that work
+ * rather than nothing, and a turn that wrote part of an answer before it stopped reports the whole. A wiring with no
+ * graph identity keeps this attempt's own count.
+ */
+async function admittedUnitFacts(wiring: PluginTurnWiring, attempt: number): Promise<number> {
+  const unitUid = wiring.operationUnitUid;
+  if (unitUid === undefined) return attempt;
+  return await readUnitOperationFacts(wiring.owner, unitUid);
+}
+
+export async function runPluginTurn(wiring: PluginTurnWiring, id: string, completeOutcome: (outcome: import('./producer-outcomes.js').ProducerOutcomeDraft) => void, progress?: (note: string, fraction?: number) => void, signal?: AbortSignal, graph?: PluginGraphReader, runId?: string, partition?: Partial<KeyPartition> & { readonly plan?: (partitions: readonly KeyPartition[], incomplete: boolean, refine: boolean) => void; readonly refinement?: (partitions: readonly KeyPartition[]) => void }): Promise<void> {
   const { PluginHost, RequestLog: PluginRequestLog } = await import('../plugin/host.js');
   const { RELEASE_CLOSURE_HASHES } = await import('../plugin/release-closures.js');
   const unit = unitOf(wiring, id);
@@ -1122,7 +1157,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   let journalCalls = 0;
   const questionFields = wiring.manifest.semanticBindings?.get(SYSTEM_QUESTION)?.fields;
   const questionTextField = questionFields?.['questionText'];
-  const questionScope: AgentQuestionScope | undefined = wiring.agent === undefined || edgeOnly ||
+  const questionScope: AgentQuestionScope | undefined = unit.plugin.id !== 'agent-fill' || wiring.agent === undefined || edgeOnly ||
     questionTextField === undefined || questionTextField === questionFields?.['answerText'] || questionTextField === questionFields?.['resolvedAt'] ||
     !installsAgentQuestions(wiring.contract, unit.kind.name, questionTextField) || wiring.openAgentQuestion === undefined
     ? undefined : {
@@ -1165,20 +1200,12 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const attempt = wiring.agentUsage?.operationAttempt;
   const exchange = wiring.traces === undefined || runId === undefined || attempt === undefined
     ? wiring.agent?.exchange : { run: runId, traces: wiring.traces, ...attempt };
-  const fileFacts = new Map<string, Promise<Map<string, Awaited<ReturnType<typeof pluginSnapshotVertices>>[number]>>>();
-  const journalFileAccess = journal === undefined ? undefined : pluginInvocationAccess({
+  // The host opens the same authorized field at the same snapshot, with provenance in the tracked answer.
+  const journalFileAccess = journal === undefined || baseGraph.valueWithAssertion === undefined ? undefined : pluginInvocationAccess({
     ...reconciliationGraph,
-    value: async (kind, key, field, keyEdges, snapshot) => {
-      if (snapshot !== undefined) {
-        const records = await memoize(fileFacts, canonicalJsonDigest({ snapshot, kind }), async () =>
-          new Map((await pluginSnapshotVertices(wiring.owner, snapshot, kind)).map(row =>
-            [canonicalEntity({ kind, key: row.key, ...(row.keyEdges === undefined ? {} : { keyEdges: row.keyEdges }) }), row])));
-        const record = records.get(canonicalEntity({ kind, key, ...(keyEdges === undefined ? {} : { keyEdges }) }));
-        return { value: record?.key[field] ?? record?.values[field] ?? null, assertionUid: record?.assertionUids[field] };
-      }
-      const [fact] = await pluginGraphValues(wiring.owner, wiring.contract, kind, field, [{ key, ...(keyEdges === undefined ? {} : { keyEdges }) }], true);
-      if (fact === undefined) throw new Error(`${location}: graph file lookup returned no answer`);
-      if (!fact.ok) throw new Error(fact.message);
+    value: async (...args) => {
+      const [kind, key, field, keyEdges] = args;
+      const fact = await baseGraph.valueWithAssertion!(...args);
       if (pinnedFiles !== undefined && kind === 'code.file' && field === 'blob' && pinnedFile(key, keyEdges) !== fact.value) return { value: null };
       return fact;
     },
@@ -1193,8 +1220,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       ...(meter === undefined ? {} : { meter }),
       ...(exchange === undefined ? {} : { exchange }),
       ...(breaker === undefined ? {} : { breaker }),
-      ...(journal === undefined ? {} : { journal, readFileFact: async (file, field) =>
-        await journalFileAccess!.graph.value(file.kind, file.key, field, file.keyEdges) as Awaited<ReturnType<NonNullable<PluginAgentOptions['readFileFact']>>>,
+      ...(journal === undefined ? {} : { journal }),
+      ...(journalFileAccess === undefined ? {} : { readFileFact: async (file, field) =>
+        await journalFileAccess.graph.value(file.kind, file.key, field, file.keyEdges) as ValueWithAssertion,
       }),
       ...(wiring.pause === undefined ? {} : { notice: () => wiring.pause?.takeNotice() }),
       onSession: (report: PluginAgentReport) => { agentReport = report; wiring.agent?.onSession?.(report); },
@@ -1375,7 +1403,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       }
       if (outcome.result.end.state === 'inapplicable') {
         if (edgeOnly) throw new Error(`${location}: an edge-only output cannot mark vertex applicability`);
-        if (asserted !== 0) throw new Error(`${location}: inapplicable result cannot contain instances`);
+        if (await admittedUnitFacts(wiring, asserted) !== 0) throw new Error(`${location}: inapplicable result cannot contain instances`);
         const execute = wiring.executeOperation;
         if (execute === undefined) throw new Error(`${location}: applicability operation authority is unavailable`);
         if (wholeProduct) await execute(id,'applicability',outcome.result.end,async tx => {
@@ -1387,7 +1415,6 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         completeOutcome({plugin:unit.plugin.id,kind:unit.kind.name,outcome:'inapplicable',produced:0,end:'inapplicable',problems:0,reason:outcome.result.end.searched});
         return;
       }
-      producedCount = asserted;
       // The places the unit could not read are its problems, with their file, line and cause: one unreadable file never
       // makes the rest of the answer a silence, and the reason is where a person finds what was left out. A partial unit
       // keeps its cause and its places alike, so a file-specific problem is never hidden under the general cause.
@@ -1399,7 +1426,8 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       const partialReason = outcome.result.end.state === 'partial'
         ? (problemsText === undefined ? outcome.result.end.cause : `${outcome.result.end.cause}; ${problemsText}`)
         : undefined;
-      const producedEntries = asserted;
+      const producedEntries = await admittedUnitFacts(wiring, asserted);
+      producedCount = producedEntries;
       if (!edgeOnly && producedEntries > 0) {
         const execute = wiring.executeOperation;
         if (execute === undefined || wiring.sourceUid === undefined) throw new Error(`${location}: applicability operation authority is unavailable`);
@@ -1634,6 +1662,7 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
           ...(context.writeAgentJournal === undefined ? {} : { writeJournal: context.writeAgentJournal }),
         } }),
         sourceUid: context.operationSourceUid,
+        ...(context.operationUnitUid === undefined ? {} : { operationUnitUid: context.operationUnitUid }),
         openAgentQuestion: context.openAgentQuestion,
         executeOperation: context.executeOperation === undefined ? undefined : (_unit, key, request, apply, preconditions, agentSubmission) => context.executeOperation!(key, request, apply, preconditions, agentSubmission),
       };

@@ -8,17 +8,18 @@
  * agent's model is reached over the network too, so a fill with an agent runs unconfined today (madarch-64o5.110 gives
  * the agent session its own environment). The choice is the fill's, never the process's environment.
  */
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connectAcpAgent } from '../src/fill/acp.js';
 import { runFill } from '../src/fill/run.js';
-import { pluginTurnAuthority, type PluginTurnWiring } from '../src/fill/plugin-turns.js';
+import { answerPluginGraphQuery, createPluginGraphCache, pluginGraphAnswerer, pluginTurnAuthority, type PluginTurnWiring } from '../src/fill/plugin-turns.js';
+import { answerMembership } from '../src/fill/read-record.js';
 import { executeGraphql } from '../src/graph/graphql-execute.js';
 import { byCodePoint } from '../src/model/order.js';
-import { readProgress } from '../src/graph/fill-orchestration.js';
+import { readProgress, readUnitReads } from '../src/graph/fill-orchestration.js';
 import { readPinnedGraphContract } from '../src/product/fill-stages.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
 import { createTestDatabaseOwner, prepareTestStore } from './test-database.js';
@@ -327,9 +328,10 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
           JOIN entity relation ON relation.id=e.entity_id AND relation.name='system.assertion-author'
           JOIN node author ON author.id=e.to_node JOIN entity kind ON kind.id=author.entity_id WHERE q.uid=$1::uuid`,
           [domainTurn.journal?.opened.uid]);
-        const reads = await tx.query<{ path: string; property: string }>(`
-          SELECT file.key->>'path' AS path, a.property FROM edge entry
+        const reads = await tx.query<{ path: string; property: string; uid: string }>(`
+          SELECT file.key->>'path' AS path, a.property, target.uid::text AS uid FROM edge entry
           JOIN entity ek ON ek.id=entry.entity_id AND ek.name='system.agent-journal-entry-assertion'
+          JOIN node target ON target.id=entry.to_node
           JOIN assertion a ON a.assertion_id=entry.to_node JOIN assertion_vertex_subject s ON s.assertion_id=a.assertion_id
           JOIN edge subject ON subject.id=s.subject_edge_id JOIN node file ON file.id=subject.to_node`);
         return { question: question.rows, author: author.rows, reads: reads.rows };
@@ -337,7 +339,30 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
       expect(recorded.question.map(row => row.kind)).toEqual(['question-about', 'system.agent-journal-question-attempt']);
       expect(recorded.question[0]?.target).toBe(domainTurn.journal?.targetUid);
       expect(recorded.author).toEqual([{ kind: 'agent' }]);
-      expect(recorded.reads).toEqual([{ path: 'src/orders/create-order.ts', property: 'blob' }]);
+      expect(recorded.reads).toEqual([{ path: 'src/orders/create-order.ts', property: 'blob', uid: expect.any(String) }]);
+      const domainUnit = run.units.find(unit => unit.unitId === 'plugin-turns/agent-fill:domain')!;
+      const dependencies = await readUnitReads(owner, domainUnit.unitId, domainUnit.generation);
+      const blobRead = dependencies.find(read => JSON.parse(read.query).method === 'valueWithAssertion');
+      expect(blobRead).toBeDefined();
+      const request = JSON.parse(blobRead!.query);
+      expect(request.args.slice(0, 3)).toEqual(['code.file', { path: 'src/orders/create-order.ts' }, 'blob']);
+      expect(request.args[4]).toBeDefined();
+      const cache = createPluginGraphCache();
+      const wiring = { owner, manifest: declarations.manifest, contract: graphContractOf(declarations.manifest) };
+      const reader = pluginGraphAnswerer(wiring, cache);
+      await reader.files('**/*', request.args[4]);
+      const txSpy = spyOn(owner, 'transaction');
+      try {
+        const replayed = await answerPluginGraphQuery(pluginGraphAnswerer(wiring, cache), blobRead!.query);
+        expect(replayed).toEqual([{
+          value: domainTurn.source && (domainTurn.source as { data: { source: { blob: string } } }).data.source.blob,
+          assertionUid: recorded.reads[0]!.uid,
+        }]);
+        expect(answerMembership(blobRead!.query, replayed)).toBe(blobRead!.membership);
+        expect(txSpy).not.toHaveBeenCalled();
+      } finally {
+        txSpy.mockRestore();
+      }
       const person = await personBinding(owner, graphContractOf(declarations.manifest), 'Fixture editor');
       const edited = await owner.transaction('write', tx =>
         authoredEntity(tx, declarations.manifest, 'fixture', person, 'edit', 'question', {

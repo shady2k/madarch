@@ -41,59 +41,74 @@ function bytesOf(entry: AgentJournalEntry): number {
   return Buffer.byteLength(JSON.stringify({ kind: entry.kind, state: entry.state ?? null, tool: entry.tool ?? null, label: entry.label ?? null, assertionUid: entry.assertionUid ?? null }), 'utf8');
 }
 
-/** One card, kept by the transport's `toolCallId` so updates of one call never become a second call. */
-interface Card {
-  readonly tool: string;
-  state: AgentJournalEntryState;
-  readonly assertionUid?: string;
-}
-
 /**
- * One attempt's journal while its turn runs. `plan` replaces the section the previous complete plan stated; `toolCall`
- * moves the card of a call the host already confirmed; `snapshot` answers what fits the budget, in acceptance order.
+ * One attempt's journal while its turn runs. Only entries admitted within the budget are retained, in acceptance order.
  */
 export class AgentJournalRecorder {
-  private cards = new Map<string, Card>();
-  /** Acceptance order: the plan steps of the last plan, and the cards, as the host met them. */
-  private order: ({ readonly sort: 'plan'; readonly index: number } | { readonly sort: 'card'; readonly id: string })[] = [];
-  private plan: readonly { readonly label: string; readonly state: AgentJournalEntryState }[] = [];
+  private readonly cards = new Map<string, AgentJournalEntry>();
+  private entries: AgentJournalEntry[] = [];
+  private bytes = 0;
+  private planBytes = 0;
+  private droppedPlan = 0;
+  private droppedCalls = 0;
+
+  private admit(entry: AgentJournalEntry, bytes: number): boolean {
+    if (this.entries.length >= MAX_STEPS || this.bytes + bytes > AGENT_JOURNAL_MAX_BYTES) return false;
+    this.entries.push(entry);
+    this.bytes += bytes;
+    return true;
+  }
 
   /** The last complete plan: it replaces the previous one, and an empty plan clears the section. */
   planOf(entries: unknown): void {
-    const steps = Array.isArray(entries) ? entries : [];
-    const kept = steps.flatMap(step => step !== null && typeof step === 'object'
-      ? [{ label: planLabelOf((step as { content?: unknown }).content), state: planStateOf((step as { status?: unknown }).status) }]
-      : []);
-    this.plan = kept;
-    this.order = this.order.filter(item => item.sort !== 'plan');
-    kept.forEach((_, index) => this.order.push({ sort: 'plan', index }));
+    this.entries = this.entries.filter(entry => entry.kind !== 'plan-step');
+    this.bytes -= this.planBytes;
+    this.planBytes = 0;
+    this.droppedPlan = 0;
+    if (!Array.isArray(entries)) return;
+    for (const step of entries) {
+      if (step === null || typeof step !== 'object') continue;
+      if (this.entries.length >= MAX_STEPS) {
+        this.droppedPlan += 1;
+        continue;
+      }
+      const { content, status } = step as { content?: unknown; status?: unknown };
+      const entry: AgentJournalEntry = { kind: 'plan-step', label: planLabelOf(content), state: planStateOf(status) };
+      const bytes = bytesOf(entry);
+      if (this.admit(entry, bytes)) this.planBytes += bytes;
+      else this.droppedPlan += 1;
+    }
   }
 
   /** A call the host answered: a supported tool of madarch's own, with the state the host read from its answer. */
   toolCall(id: string, tool: string, state: AgentJournalEntryState, assertionUid?: string): void {
     const held = this.cards.get(id);
     if (held === undefined) {
-      this.cards.set(id, { tool, state, ...(assertionUid === undefined ? {} : { assertionUid }) });
-      this.order.push({ sort: 'card', id });
+      if (this.entries.length >= MAX_STEPS) {
+        this.droppedCalls += 1;
+        return;
+      }
+      const card: AgentJournalEntry = { kind: 'tool-call', tool, state, ...(assertionUid === undefined ? {} : { assertionUid }) };
+      if (this.admit(card, bytesOf(card))) this.cards.set(id, card);
+      else this.droppedCalls += 1;
       return;
     }
-    // One call keeps one card: an update moves it, and never renames a tool the host already confirmed.
-    held.state = state;
+    const card = { ...held, state };
+    const index = this.entries.indexOf(held);
+    const bytes = bytesOf(card);
+    this.bytes -= bytesOf(held);
+    if (this.bytes + bytes > AGENT_JOURNAL_MAX_BYTES) {
+      this.entries.splice(index, 1);
+      this.cards.delete(id);
+      this.droppedCalls += 1;
+      return;
+    }
+    this.bytes += bytes;
+    this.entries[index] = card;
+    this.cards.set(id, card);
   }
 
   snapshot(): AgentJournalSnapshot {
-    const entries: AgentJournalEntry[] = [];
-    let bytes = 0;
-    let dropped = 0;
-    for (const item of this.order) {
-      const entry: AgentJournalEntry = item.sort === 'plan'
-        ? { kind: 'plan-step', ...this.plan[item.index]! }
-        : { kind: 'tool-call', ...this.cards.get(item.id)! };
-      const size = bytesOf(entry);
-      if (entries.length >= MAX_STEPS || bytes + size > AGENT_JOURNAL_MAX_BYTES) { dropped += 1; continue; }
-      entries.push(entry);
-      bytes += size;
-    }
-    return { entries, dropped };
+    return { entries: [...this.entries], dropped: this.droppedPlan + this.droppedCalls };
   }
 }

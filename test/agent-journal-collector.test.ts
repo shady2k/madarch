@@ -45,13 +45,30 @@ test('one call keeps one card, and an update moves it instead of adding another'
 
 test('the journal keeps the exchange’s own budget and states what it left out', () => {
   const journal = new AgentJournalRecorder();
-  journal.planOf(Array.from({ length: 400 }, () => step('Read graph')));
+  const omittedStep = { get content(): never { throw new Error('an omitted step was normalized'); } };
+  journal.planOf([...Array.from({ length: 300 }, () => step('Read graph')), ...Array(100).fill(omittedStep)]);
+  journal.toolCall('omitted', 'graph_query', 'completed');
   const snapshot = journal.snapshot();
   expect(snapshot.entries).toHaveLength(300);
-  expect(snapshot.dropped).toBe(100);
+  expect(snapshot.dropped).toBe(101);
   // The record count binds first: 300 records of the vocabulary this journal admits stay far below the byte bound the
   // exchange set, so the byte bound is a ceiling a well-formed journal never reaches rather than a second cut.
   expect(Buffer.byteLength(JSON.stringify(snapshot.entries), 'utf8')).toBeLessThan(AGENT_JOURNAL_MAX_BYTES);
+  journal.planOf([step('Submit facts')]);
+  expect(journal.snapshot()).toEqual({ entries: [{ kind: 'plan-step', label: 'Submit facts', state: 'pending' }], dropped: 1 });
+  journal.planOf([]);
+  journal.toolCall('accepted', 'submit_result', 'completed');
+  expect(journal.snapshot()).toEqual({ entries: [{ kind: 'tool-call', tool: 'submit_result', state: 'completed' }], dropped: 1 });
+  expect(snapshot.entries).toHaveLength(300);
+});
+
+test('a card exceeding the UTF-8 budget is dropped as it arrives', () => {
+  const journal = new AgentJournalRecorder();
+  const oversized = '界'.repeat(45_000);
+  expect(oversized.length).toBeLessThan(AGENT_JOURNAL_MAX_BYTES);
+  journal.toolCall('oversized', oversized, 'completed');
+  journal.toolCall('small', 'graph_query', 'completed');
+  expect(journal.snapshot()).toEqual({ entries: [{ kind: 'tool-call', tool: 'graph_query', state: 'completed' }], dropped: 1 });
 });
 
 test('a plan step the protocol states oddly is still a step, and a state outside the protocol is pending', () => {

@@ -17,6 +17,8 @@ import { createOperationHost, initializeOperationScope } from '../src/graph/oper
 import { loadAssertions } from '../src/graph/assertion-read.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
 import { pluginGraphValues } from '../src/graph/plugin-turns.js';
+import { answerPluginGraphQuery, pluginGraphAnswerer, trackedPluginAnswerer } from '../src/fill/plugin-turns.js';
+import { answerMembership } from '../src/fill/read-record.js';
 import { bindWriteCapability, publishGraphDrafts, type GraphDrafts } from '../src/graph/write.js';
 import { newUid } from '../src/graph/uid.js';
 import type { ClaimedJob } from '../src/fill/queue.js';
@@ -212,11 +214,32 @@ test('a file can retire before or after its reading card is published', async ()
       await publishGraphDrafts(tx, contract, drafts);
     });
     await publish({ vertices: files.map(file => ({ ...file, values: { blob: 'fixture-blob' } })), removals: [] });
-    const facts = await pluginGraphValues(owner, contract, fileKind, 'blob', files, true);
+    const manifest = {
+      file: 'fixture', roles: new Map(), properties: new Map(), kinds: new Map(), groups: new Map(),
+      excludeDocuments: [], ignoreBlocks: [], findings: [],
+    };
+    const answerer = pluginGraphAnswerer({ owner, manifest, contract });
+    const tracked: { query: string; membership: string }[] = [];
+    const replay = (query: string) => answerPluginGraphQuery(answerer, query);
+    const reader = trackedPluginAnswerer({ query: async query => {
+      const rows = await replay(query);
+      tracked.push({ query, membership: answerMembership(query, rows) });
+      return rows;
+    } });
+    const facts = [];
+    for (const file of files) facts.push(await reader.valueWithAssertion!(file.kind, file.key, 'blob'));
     const entries = facts.map(fact => {
-      if (!fact.ok || fact.assertionUid === undefined) throw new Error('fixture blob has no assertion');
+      if (fact.assertionUid === undefined) throw new Error('fixture blob has no assertion');
       return { kind: 'tool-call' as const, tool: 'read_file', state: 'completed' as const, assertionUid: fact.assertionUid };
     });
+    const before = tracked[0]!;
+    expect(answerMembership(before.query, await replay(before.query))).toBe(before.membership);
+    await publish({ vertices: [{ ...files[0]!, values: { blob: 'updated-blob' } }], removals: [] });
+    const updated = await replay(before.query);
+    expect(updated).toEqual([{ value: 'updated-blob', assertionUid: expect.any(String) }]);
+    expect(answerMembership(before.query, updated)).not.toBe(before.membership);
+    const unchanged = tracked[1]!;
+    expect(answerMembership(unchanged.query, await replay(unchanged.query))).toBe(unchanged.membership);
     await publish({ vertices: [], removals: [files[0]!] });
     await host.writeAgentJournal({ entries, dropped: 0 });
     await publish({ vertices: [], removals: [files[1]!] });
