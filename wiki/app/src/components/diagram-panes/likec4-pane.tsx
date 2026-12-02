@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { Metadata, Stack } from '../ui/typography.js';
 import type { LikeC4Answer } from '../diagram-types.js';
 import { linkOfNode } from '../diagram-links.js';
-import { DIAGRAM_CATEGORY_TOKENS, DIAGRAM_TINT } from '../diagram-theme.js';
+import { DIAGRAM_CATEGORY_TOKENS, DIAGRAM_TINT, DIAGRAM_TOKENS } from '../diagram-theme.js';
 
 const MODEL_VIEW = {
   viewId: "index",
@@ -109,7 +109,7 @@ export function likeC4PaintCss(view: unknown, focus: string): string {
     `.likec4-root [data-id="${cssText(id)}"] { --likec4-palette-fill: ${fill} !important; --likec4-palette-stroke: ${stroke} !important; }`;
   const slots = likeC4KindSlots(view);
   const lines = [tint, ...[...slots.entries()].filter(([id]) => id !== focus).map(([id, at]) => rule(id, ...paint(at)))];
-  if (focus !== '') lines.push(rule(focus, 'var(--surface-soft)', 'var(--text)'));
+  if (focus !== '') lines.push(rule(focus, `var(${DIAGRAM_TOKENS.focusFill})`, `var(${DIAGRAM_TOKENS.focusBorder})`));
   return lines.join('\n');
 }
 
