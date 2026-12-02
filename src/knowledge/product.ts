@@ -425,6 +425,7 @@ export class KnowledgeProduct {
   private changeApplying = false;
   /** The store's wake is asked for again after a store that was not ready (ALX-2181): a page stays open meanwhile. */
   private changeRetry: ReturnType<typeof setTimeout> | undefined;
+  private changeWatchNeedsRefresh = false;
   private writer: WriterState = { state: 'idle', agent: null, units: [] };
   private writerAgent: { close(): Promise<void> } | undefined;
   private installing: Promise<unknown> | undefined;
@@ -1138,7 +1139,7 @@ export class KnowledgeProduct {
       const store = this.storeFolder();
       const endpoint = clusterEndpoint(clusterPaths(storeDatabasePath(store)).socketDir);
       listener = await listenForGraphChanges({ ...endpoint, user: CLUSTER_USER, database: 'madarch', application_name: 'madarch-wiki-watch' }, (scopes) => { this.applyStoreChange(scopes); }, {
-        onListening: async () => { await this.resyncStoreRevisions(); },
+        onListening: async () => { await this.resyncStoreRevisions(true); },
       });
     } catch (error) {
       this.options.errorLog?.(`the knowledge wiki could not hear the commits of ${this.options.productFolder}: ${error instanceof Error ? error.message : String(error)}`);
@@ -1155,6 +1156,7 @@ export class KnowledgeProduct {
   /** The store was not ready when the wake was asked for: it is asked for again while a page is open. */
   private scheduleWatchRetry(): void {
     if (this.closed || this.changeRetry !== undefined || this.listeners.size === 0) return;
+    this.changeWatchNeedsRefresh = true;
     this.changeRetry = setTimeout(() => {
       this.changeRetry = undefined;
       void this.startChangeWatch();
@@ -1164,6 +1166,7 @@ export class KnowledgeProduct {
 
   /** Stops the store's wake: the last page that listened left, and the observation lives exactly as long as they do. */
   private async stopChangeWatch(): Promise<void> {
+    this.changeWatchNeedsRefresh = false;
     if (this.changeRetry !== undefined) { clearTimeout(this.changeRetry); this.changeRetry = undefined; }
     const held = this.changeListener;
     if (held === undefined) return;
@@ -1232,12 +1235,16 @@ export class KnowledgeProduct {
    * compared on every (re)connection. Which scope moved is not recorded anywhere the wake did not name it, so an
    * unexplained movement widens every scope: a page reads again, which is what not knowing costs, never staleness.
    */
-  private async resyncStoreRevisions(): Promise<void> {
+  private async resyncStoreRevisions(listening = false): Promise<void> {
     const owner = this.reader?.owner;
     if (this.closed || owner === undefined || this.listeners.size === 0) return;
     const stamp = await readStoreStamp(owner).catch(() => undefined);
-    if (stamp === undefined || stamp === this.storeStamp) return;
-    this.adoptStoreStamp(owner, stamp);
+    if (stamp === undefined || this.closed || this.reader?.owner !== owner || this.listeners.size === 0) return;
+    // Reopening a cold reader can adopt the new stamp before LISTEN. Pages that waited still need a refresh.
+    const refresh = listening && this.changeWatchNeedsRefresh;
+    if (stamp === this.storeStamp && !refresh) return;
+    if (refresh) this.changeWatchNeedsRefresh = false;
+    if (stamp !== this.storeStamp) this.adoptStoreStamp(owner, stamp);
     this.notifyScopes(CHANGE_SCOPES);
   }
 
