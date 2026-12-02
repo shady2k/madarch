@@ -158,12 +158,11 @@ test('public MCP resolution authenticates person, refuses stale values, replays 
     expect(untrusted.isError).toBe(true);
     expect(JSON.stringify(untrusted.answer)).toContain('SOURCE_FORBIDDEN');
     const personCli = [...cli, '--as-person'];
-    const changedOverStdio = await resolveOverStdio(personCli, { ...args, expectedCandidates: [question.candidates[0], '00000000-0000-7000-8000-000000000001'] });
+    const changedOverStdio = await resolveOverStdio(personCli, { ...args, operationKey: 'stale-stdio', expectedCandidates: [question.candidates[0], '00000000-0000-7000-8000-000000000001'] });
     expect(changedOverStdio).toMatchObject({ isError: true, answer: { error: { message: expect.stringContaining('REVISION_CONFLICT') } } });
     expect((await view())?.state).toBe('OPEN');
     const accepted = await resolveOverStdio(personCli, args);
-    expect(accepted.isError).toBe(false);
-    expect(accepted.answer).toMatchObject({ kind: 'system.dispute-resolution', written: 1 });
+    expect(accepted).toMatchObject({ isError: false, answer: { kind: 'system.dispute-resolution', written: 1 } });
     const uid = (accepted.answer as { uid: string }).uid;
     expect((await view())?.resolution).toBe(uid);
     await publishValidatedManifests(owner, manifests);

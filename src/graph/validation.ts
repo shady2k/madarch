@@ -2,7 +2,7 @@
 import type { FieldContract } from './contract.js';
 
 export interface GraphRefusalBody {
-  readonly code: 'SCHEMA_INVALID' | 'TARGET_MISSING' | 'END_KIND_INVALID' | 'CONTRACT_CONFLICT';
+  readonly code: 'SCHEMA_INVALID' | 'TARGET_MISSING' | 'END_KIND_INVALID' | 'CONTRACT_CONFLICT' | 'SOURCE_FORBIDDEN';
   readonly path: string;
   readonly expected: string;
   readonly actual: unknown;
