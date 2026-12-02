@@ -92,6 +92,13 @@ function compareSequence(left: StoredAssertion, right: StoredAssertion): number 
   return left.recordedSequence < right.recordedSequence ? -1 : left.recordedSequence > right.recordedSequence ? 1 : 0;
 }
 
+function lastValueAt(history: readonly StoredAssertion[], at: number): StoredAssertion | undefined {
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const row = history[index]!;
+    if (Date.parse(row.validFrom) <= at && (row.validTo === null || Date.parse(row.validTo) > at)) return row;
+  }
+}
+
 /** A diff compares the same field, language and source at the event's effective time. */
 function previousValues(rows: readonly StoredAssertion[], wanted: ReadonlySet<string>, snapshot: Snapshot): Map<string, StoredAssertion> {
   const streams = new Map<string, Map<number, StoredAssertion[]>>();
@@ -103,8 +110,7 @@ function previousValues(rows: readonly StoredAssertion[], wanted: ReadonlySet<st
     if (wanted.has(row.id)) {
       const at = Date.parse(row.validFrom);
       for (const layer of snapshot.contexts) {
-        const preceding = stream.get(layer)?.findLast(candidate =>
-          Date.parse(candidate.validFrom) <= at && (candidate.validTo === null || Date.parse(candidate.validTo) > at));
+        const preceding = lastValueAt(stream.get(layer) ?? [], at);
         if (preceding === undefined) continue;
         previous.set(row.id, preceding);
         break;
