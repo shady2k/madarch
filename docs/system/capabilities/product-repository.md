@@ -70,6 +70,32 @@ folder behind.
 - When: `madarch new` is run
 - Then: it exits 1 naming what git said, and the folder it made is gone
 
+## Requirement: graph-agent-instructions — The graph supplies a product's agent instructions
+
+The product catalogue's `agent-instructions` and `instruction-*` semantic
+bindings shall name the entities, edges, fields and in-force status used to
+generate the instructions. In the starter catalogue an in-force constitution
+attached to the product by `constitution-product` supplies the generated
+section of `AGENTS.md`. Its body is followed by in-force principles,
+practices and code conventions connected by outgoing `linksTo` edges.
+A status of `active` or an omitted status is in force. The
+`precedence` list orders linked rules by name or by `kind:name`, highest
+precedence first. Rules it omits follow in kind order (principle, practice,
+code convention) and then by name in code point order.
+
+The section shall identify the source constitution in the product wiki
+and direct edits to the graph. It shall refresh after graph edits and link
+changes. The product's daemon shall also refresh it from committed
+publications and reconcile it when it starts or reconnects. The section shall
+be removed when the product no longer has an in-force constitution. Existing
+draft markers and other instructions shall be preserved. `CLAUDE.md` shall
+include `@AGENTS.md` so both agents read the same generated text.
+
+### Scenario: edit-and-retire-a-linked-practice
+- Given: a product constitution links to several rules in a stated precedence order
+- When: a linked practice is edited and then marked `retired` in the graph
+- Then: the edit updates its instruction in place, retirement removes it, and the other linked rules keep their order
+
 ## Requirement: manifest — A product is read from its manifest and keeps its id
 The manifest `workspace.yaml` is how madarch and an agent recognise a product
 repository. When a product folder is read, its manifest shall be read by
