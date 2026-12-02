@@ -26,10 +26,10 @@ for the whole fill. That is the loop of ALX-2087 on `f63a3be9a`: 1 482 514 `fs.r
 A watch now publishes a catalogue only for a change to a path the catalogue is read from — `madarch/catalog.yaml`, the
 kind declarations under `madarch/kinds/`, `madarch/workflows.yaml`, `madarch/plugins.lock`, the retired
 `madarch/kinds.yaml` layout, the plugin manifests and contracts the catalogue declares (`…/plugin.json`,
-`…/contract.json`) and the page templates its kinds name — and only once the folder has been quiet for
-`MANIFEST_QUIET_MS` (150 ms). A save that arrives as several events is one publication, and a stream that never settles
-publishes nothing at all, so the catalogue that stands keeps answering instead of every reader waiting for one that is
-always being written. A change at a path the catalogue does not hold publishes nothing; an event that names no path is
+`…/contract.json`), `workspace.yaml`, and YAML templates under `templates/`. A save that arrives as several events
+is published after 150 ms of quiet; continuous edits start a publication after at most 1,800 ms, unless one is already
+running. Edits during an active publication coalesce into at most one trailing pass. A change at a path the catalogue
+does not hold publishes nothing; an event that names no path is
 still read whole, because nothing says what moved.
 
 ## Rationale
@@ -61,7 +61,7 @@ of its own.
 
 ## Preserved contracts
 
-- product-wiki/live: an edit to the catalogue's own files still reaches the open wiki, now one publication after the folder has been quiet for 150 ms rather than one per event, and far inside the two seconds the requirement allows.
+- product-wiki/live: an edit to the catalogue's own files starts publication after 150 ms of quiet or at most 1,800 ms of continuous edits when no publication is active; an active publication coalesces later edits into one trailing pass.
 - server/serves-wiki: a served product's pages are read from the catalogue the daemon published, and a product whose catalogue is being published or could not be published answers 503 naming that reason instead of a broken page.
 
 ## Coverage
