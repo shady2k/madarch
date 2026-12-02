@@ -15,7 +15,7 @@ import { newUid } from '../src/graph/uid.js';
 import { readKindAssertions } from '../src/graph/records.js';
 import { readFillRunDetail, usageReportOf } from '../src/knowledge/fill-runs.js';
 import { failRequestedFill } from '../src/knowledge/fill-run.js';
-import { appendProgress, readProgress, writeOrchestration, readFillEnd, writeFillEnd } from '../src/graph/fill-orchestration.js';
+import { appendProgress, appendProgresses, readProgress, writeOrchestration, readFillEnd, writeFillEnd } from '../src/graph/fill-orchestration.js';
 import { recordUnitPlanIn } from '../src/graph/fill-orchestration.js';
 import type { KindDecl, PluginDecl, KindsManifest } from '../src/product/manifest/kinds.js';
 import { pluginsFillingKind } from '../src/fill/plugin-turns.js';
@@ -34,7 +34,7 @@ test('a requested selection survives planning and is read by exact durable run i
   await createRun(owner, { runId: 'requested', product: 'shop', at: 1000, selection: { selected: ['docs'], order: ['doc.term'] } });
   await advanceRun(owner, { runId: 'requested', event: { type: 'plan', at: 1100, configuration: 'fixture' } });
   expect((await readRun(owner, 'requested'))?.context.selection).toEqual({ selected: ['docs'], order: ['doc.term'], groups: [] });
-  const detail = await readFillRunDetail(owner, 'requested', { now: 2000 });
+  const detail = await readFillRunDetail(owner, 'requested', { now: 2000, detail: true });
   expect(detail).toMatchObject({ runId: 'requested', state: 'planning', selected: ['docs'], order: ['doc.term'], elapsedMs: 1000, remainingMs: null, records: 0, events: [], units: [] });
   expect(await readFillRunDetail(owner, 'missing', { now: 2000 })).toBeNull();
 });
@@ -62,7 +62,7 @@ test('named run keeps generations after replacement and derives real facts, grou
       fillEdge('system.operation-unit', 'system.operation', operationUid, 'system.unit', unitUid),
     ]);
   });
-  const detail = await readFillRunDetail(owner, 'history', { now: 2000 });
+  const detail = await readFillRunDetail(owner, 'history', { now: 2000, detail: true });
   expect(detail).toMatchObject({ records: 7, publishedUnits: 1, elapsedMs: 1000, remainingMs: 1000, phase: 'running', final: false, groups: [{ kind: 'doc.term', group: 'docs', plugin: 'terms', done: 1, total: 1, state: 'published', phase: 'done' }] });
   // A subsequent generation owns the unit's current pointer. History still reads this run's generation.
   await owner.transaction('write', async (tx) => {
@@ -124,8 +124,8 @@ test('paused Stop after worker exit uses canonical cancellation without loading 
   expect(domainReads).toBe(1);
   expect((await readRun(owner, 'paused-run'))?.state).toBe('cancelled');
   expect((await readRunUnits(owner, 'paused-run'))[0]?.state).toBe('cancelled');
-  const detail = await readFillRunDetail(owner, 'paused-run', { now: Date.now() });
-  expect(detail?.events.map((event) => event.type)).toContain('run-cancelled');
+  const detail = await readFillRunDetail(owner, 'paused-run', { now: Date.now(), detail: true });
+  expect(detail).toMatchObject({ events: expect.arrayContaining([expect.objectContaining({ type: 'run-cancelled' })]) });
   expect(detail?.remainingMs).toBeNull();
   expect(detail).toMatchObject({ phase: 'stopped', final: true, groups: [{ state: 'cancelled', phase: 'cancelled' }] });
 });
@@ -261,6 +261,10 @@ test('the run history batches spend in one SQL statement and the named run reads
     for (const [runId, at] of [['run-a', 1000], ['run-b', 2000], ['run-c', 3000]] as const) {
       await createRun(graph, { runId, product: 'usage-fixture', at });
     }
+    const journal = await appendProgresses(graph, Array.from({ length: 64 }, (_, index) => ({
+      runId: 'run-a', at: 1000 + index, stage: '', unitId: '', generation: null,
+      kind: 'run-started' as const, summary: `Event ${index}: ${'x'.repeat(2048)}`,
+    })));
     const spend = {
       unit: 'glossary:doc.term', plugin: 'glossary', pluginVersion: '1.0.0', kind: 'doc.term', field: 'definition',
       model: 'sonnet', inputTokens: 80, outputTokens: 20, cachedWriteTokens: 5, cachedReadTokens: 50, totalTokens: 155,
@@ -272,7 +276,9 @@ test('the run history batches spend in one SQL statement and the named run reads
       { ...spend, run: 'run-b', generation: 1, attempt: 1, turn: 2, inputTokens: 0, outputTokens: 0, cachedWriteTokens: 0, cachedReadTokens: 0, totalTokens: 0, reported: false, estimate: false },
     ]);
     const lookup = assertionValueTableName(AGENT_USAGE, 'vertex', 'run_name');
+    const progressSummary = assertionValueTableName('system.progress', 'vertex', 'summary');
     let usageQueries = 0;
+    let progressQueries = 0;
     const counted = new Proxy(graph, {
       get(target, property, receiver) {
         if (property === 'transaction') return (mode: 'snapshot', work: Parameters<DatabaseOwner['transaction']>[1]) =>
@@ -280,6 +286,7 @@ test('the run history batches spend in one SQL statement and the named run reads
             get(executor, key, executorReceiver) {
               if (key === 'query') return (sql: string, parameters?: readonly unknown[]) => {
                 if (sql.includes(lookup)) usageQueries += 1;
+                if (sql.includes(progressSummary)) progressQueries += 1;
                 return executor.query(sql, parameters);
               };
               return Reflect.get(executor, key, executorReceiver);
@@ -301,7 +308,15 @@ test('the run history batches spend in one SQL statement and the named run reads
     }, product, () => []);
     const list = (await part.fillRuns(new Request('http://wiki.test/api/fill-runs'))).response;
     expect(list.status).toBe(200);
-    const listed = (await list.json()).runs;
+    const listing = await list.text();
+    expect(progressQueries).toBe(0);
+    expect(Buffer.byteLength(listing)).toBeLessThan(50_000);
+    const listed = JSON.parse(listing).runs;
+    for (const run of listed) {
+      expect(run).not.toHaveProperty('events');
+      expect(run).not.toHaveProperty('units');
+      expect(run).not.toHaveProperty('records');
+    }
     expect(listed.map((run: { runId: string; agentUsage: { totalTokens: number } }) =>
       [run.runId, run.agentUsage.totalTokens])).toEqual([['run-c', 0], ['run-b', 355], ['run-a', 155]]);
     expect(listed[0].agentUsage).toMatchObject({ accuracy: 'unknown', incomplete: false });
@@ -314,7 +329,12 @@ test('the run history batches spend in one SQL statement and the named run reads
     expect(existsSync(join(store, 'traces'))).toBe(false);
     const named = (await part.fillRuns(new Request('http://wiki.test/api/fill-runs?run=run-a'))).response;
     expect(named.status).toBe(200);
-    expect((await named.json()).run.agentUsage).toMatchObject({ totalTokens: 155, turns: 1 });
+    const { run } = await named.json();
+    expect(run.agentUsage).toMatchObject({ totalTokens: 155, turns: 1 });
+    expect(run.events.map((event: { summary: string }) => event.summary)).toEqual(journal.map(event => event.summary));
+    expect(run.units).toEqual([]);
+    expect(run.records).toBe(0);
+    expect(progressQueries).toBeGreaterThan(0);
     expect(usageQueries).toBe(1);
     expect(existsSync(join(store, 'traces'))).toBe(false);
   } finally {
@@ -415,7 +435,7 @@ test('one run reads the agent exchanges madarch kept beside its trace', async ()
     const runs = await product.fillRuns('agent-run');
     expect(runs).toHaveLength(1);
     expect(runs[0]?.runId).toBe('agent-run');
-    expect(runs[0]?.agentExchanges).toMatchObject([{ unit: 'agent-fill:doc.term', agent: 'fixture-agent', state: 'turned', given: { files: ['repo/docs/a.md'] } }]);
+    expect(runs[0]).toMatchObject({ agentExchanges: [{ unit: 'agent-fill:doc.term', agent: 'fixture-agent', state: 'turned', given: { files: ['repo/docs/a.md'] } }] });
   } finally {
     rmSync(store, { recursive: true, force: true });
   }
@@ -468,11 +488,14 @@ test('entity counts name what a run created and what it changed, whatever the st
     expect(await readRunEntityCounts(counted, 'counted')).toEqual({ producers: [{ plugin: 'disk', kind: 'code.file', created: 1, updated: 1 }], totals: [{ kind: 'code.file', created: 1, updated: 1 }] });
     // The run's own detail carries the same read, and its list entry spends nothing on entities.
     const detail = await readFillRunDetail(counted, 'counted', { now: Date.now(), detail: true });
-    expect(detail?.entities).toEqual([{ plugin: 'disk', kind: 'code.file', created: 1, updated: 1 }]);
-    expect(detail?.entityTotals).toEqual([{ kind: 'code.file', created: 1, updated: 1 }]);
-    expect(detail?.outcomes).toEqual([]);
-    expect((await readFillRunDetail(counted, 'counted', { now: Date.now() }))?.entities).toBeUndefined();
-    expect((await readFillRunDetail(counted, 'counted', { now: Date.now() }))?.entityTotals).toBeUndefined();
+    expect(detail).toMatchObject({
+      entities: [{ plugin: 'disk', kind: 'code.file', created: 1, updated: 1 }],
+      entityTotals: [{ kind: 'code.file', created: 1, updated: 1 }],
+      outcomes: [],
+    });
+    const summary = await readFillRunDetail(counted, 'counted', { now: Date.now() });
+    expect(summary).not.toHaveProperty('entities');
+    expect(summary).not.toHaveProperty('entityTotals');
   } finally { await counted.close(); }
 });
 
@@ -577,7 +600,9 @@ test('a saved run shows its journal failure and drops the file its engine was bu
   const summary = `the run failed: src/plugin/agent.ts:1: ${bundle}: the agent answer is no JSON`;
   await createRun(owner, { runId: 'packaged-journal', product: 'shop', at: 12_000 });
   await appendProgress(owner, { runId: 'packaged-journal', at: 12_001, stage: '', unitId: '', generation: null, kind: 'run-failed', summary });
-  const detail = await readFillRunDetail(owner, 'packaged-journal', { now: 13_000, product: '/work/product' });
-  expect(detail?.events.map((event) => event.summary)).toContain('the run failed: src/plugin/agent.ts:1: the agent answer is no JSON');
+  const detail = await readFillRunDetail(owner, 'packaged-journal', { now: 13_000, product: '/work/product', detail: true });
+  expect(detail).toMatchObject({ events: expect.arrayContaining([expect.objectContaining({
+    summary: 'the run failed: src/plugin/agent.ts:1: the agent answer is no JSON',
+  })]) });
   expect((await readProgress(owner, 'packaged-journal')).map((event) => event.summary)).toContain(summary);
 });

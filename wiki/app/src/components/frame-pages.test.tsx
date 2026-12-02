@@ -78,13 +78,10 @@ const SETTINGS = {
   agentNames: { 'claude-code': 'Claude Code' },
   bounds: { turns: 12, minutes: 20, toolCalls: 40, writeAttempts: 3, maxDomains: 8, editorialRequestsPerPage: 2 },
   pauseAfterTokens: 200_000,
-  // What the two dangerous actions would remove and keep (madarch-64o5.136, section 16).
-  danger: {
-    rewrite: { agentPages: ['docs/product.md'], keptPages: ['docs/handbook.md'] },
-    fresh: { store: ['graph'], agentPages: ['docs/product.md'], keptPages: ['docs/handbook.md'], unansweredQuestions: ['Q-1'], keptAnswers: ['A-1'] },
-  },
   busy: false,
 };
+const RESET = { store: ['graph'], agentPages: ['docs/product.md'], keptPages: ['docs/handbook.md'], unansweredQuestions: ['Q-1'], keptAnswers: ['A-1'] };
+let pendingReset: ReturnType<typeof Promise.withResolvers<Response>> | undefined;
 
 /** What `/api/graph-verdicts` answers: the saved report and one page of the rows a person still has to look at. */
 const VERDICTS = {
@@ -110,6 +107,7 @@ function answer(body: unknown): Response {
 
 beforeEach(async () => {
   requests.length = 0;
+  pendingReset = undefined;
   readerAnswer = { role: 'all', asked: true, roles: ['architect', 'all'], pluginsUnconfined: null, pluginIsolation: { capable: true, reason: 'plugins run isolated on this machine' } };
   agentOffers = [{ id: 'claude-code', label: 'Claude Code', installed: true, auth: 'configured', authSource: '/home/person/.claude/.credentials.json', authDetail: '', where: '/opt/claude', version: null, install: null }];
   await setWikiLanguage('ru');
@@ -124,7 +122,8 @@ beforeEach(async () => {
     if (url.pathname.endsWith('/api/sources')) return answer(SOURCES);
     if (url.pathname.endsWith('/api/product-settings')) return answer(SETTINGS);
     if (url.pathname.endsWith('/api/graph-verdicts')) return answer(VERDICTS);
-    if (url.pathname.endsWith('/api/rewrite-pages') || url.pathname.endsWith('/api/start-fresh')) return answer({ plan: SETTINGS.danger.fresh, fill: {} });
+    if (url.pathname.endsWith('/api/reset')) return await (pendingReset?.promise ?? answer(RESET));
+    if (url.pathname.endsWith('/api/rewrite-pages') || url.pathname.endsWith('/api/start-fresh')) return answer({ plan: RESET, fill: {} });
     if (url.pathname.endsWith('/api/agents')) return answer({ agents: agentOffers, chosen: null });
     if (url.pathname.endsWith('/api/settings')) {
       if (method === 'POST') {
@@ -314,12 +313,17 @@ test('the settings page shows the graph verdicts, the bounds, where the product 
     // Dangerous actions: no agent, so rewriting says why; starting over asks first and confirms the plan it showed.
     expect(text).toContain('Начать с нуля');
     expect(page.container.querySelector('[data-testid="danger-rewrite-needs-agent"]')).not.toBeNull();
+    expect(requests.some((one) => one.path.endsWith('/api/reset'))).toBe(false);
+    pendingReset = Promise.withResolvers<Response>();
     await act(async () => { (page.container.querySelector('[data-testid="danger-fresh-open"]') as HTMLButtonElement).click(); });
     expect(page.container.querySelector('[data-testid="danger-dialog"]')).not.toBeNull();
+    expect(requests.filter((one) => one.path.endsWith('/api/reset')).map((one) => one.method)).toEqual(['GET']);
+    expect(page.container.querySelector('[data-testid="danger-confirm"]')).toBeNull();
+    await act(async () => { pendingReset!.resolve(answer(RESET)); });
     expect(page.container.querySelector('[data-testid="danger-questions"]')?.textContent).toContain('1');
     await act(async () => { (page.container.querySelector('[data-testid="danger-confirm"]') as HTMLButtonElement).click(); });
     await settle();
-    expect(requests.some((one) => one.path.endsWith('/api/start-fresh') && one.method === 'POST' && (one.body as { preview?: { store?: string[] } }).preview?.store?.[0] === 'graph')).toBe(true);
+    expect(requests.find((one) => one.path.endsWith('/api/start-fresh') && one.method === 'POST')?.body).toEqual({ preview: RESET });
     expect(page.opened).toContain('/');
   } finally {
     await page.close();

@@ -2379,16 +2379,6 @@ export class KnowledgeProduct {
   }
 
   /**
-   * What the two local resets of the settings page would do, for the confirmation: the pages the agent wrote, the pages
-   * kept because a person wrote them, the graph store and the questions left unanswered. The resets touch no file the
-   * product's own repository holds: the engine holds no copy of the starter set to put back (madarch-64o5.3).
-   */
-  async dangerPlan(): Promise<{ rewrite: { agentPages: string[]; keptPages: string[] }; fresh: ResetPlan }> {
-    const plan = await this.resetPlan();
-    return { rewrite: { agentPages: plan.agentPages, keptPages: plan.keptPages }, fresh: plan };
-  }
-
-  /**
    * «Rewrite the pages»: removes the pages the agent wrote and keeps the graph, then runs a fill so the agent writes them
    * again. Nothing a person wrote is touched. Refused while a fill runs and when no agent is chosen (nothing could write them).
    */
@@ -2433,7 +2423,7 @@ export class KnowledgeProduct {
 
   /**
    * What the product settings page shows: the agent and the model chosen for it, the page language, the writer's bounds,
-   * where the product's files and its derived store are on this machine, and what the two local resets would do.
+   * and where the product's files and its derived store are on this machine.
    */
   async settingsView(): Promise<{
     product: { name: string; id: string };
@@ -2448,22 +2438,11 @@ export class KnowledgeProduct {
     bounds: WriterBounds;
     /** The optional soft pause a fill takes once it observed this many tokens; null when the pause is off. */
     pauseAfterTokens: number | null;
-    danger: Awaited<ReturnType<KnowledgeProduct['dangerPlan']>>;
-    /** Why the two resets cannot say what they would do (a `docs` folder that is a link out of the product, say); both are then refused. */
-    dangerError?: string;
     busy: boolean;
   }> {
     const product = this.product();
     if ('message' in product) throw new WikiReadError(product.message);
     const read = await this.manifestRead(product.folder);
-    let danger: Awaited<ReturnType<KnowledgeProduct['dangerPlan']>>;
-    let dangerError: string | undefined;
-    try {
-      danger = await this.dangerPlan();
-    } catch (error) {
-      dangerError = error instanceof Error ? error.message : String(error);
-      danger = { rewrite: { agentPages: [], keptPages: [] }, fresh: { store: [], agentPages: [], keptPages: [], unansweredQuestions: [], keptAnswers: [] } };
-    }
     return {
       product: { name: product.name, id: product.id },
       folder: product.folder,
@@ -2475,8 +2454,6 @@ export class KnowledgeProduct {
       bounds: { ...WRITER_BOUNDS, editorialRequestsPerPage: this.editorialRequestsPerPage() },
       /** The optional pause a fill takes after this many tokens; null when it is off (owner's decision, 2026-11-30). */
       pauseAfterTokens: this.pauseAfterTokens(),
-      danger,
-      ...(dangerError === undefined ? {} : { dangerError }),
       busy: this.running !== undefined,
     };
   }
@@ -2938,9 +2915,7 @@ export class KnowledgeProduct {
 
   /**
    * Canonical history, never inferred from trace size or local status. The listing names each run's durable state, its
-   * groups, its units and its counts from the graph alone (ALX-2160): it reads no run's trace, so a history of many fills
-   * beside the live trace `/api/status` already holds costs no trace file. Only the one named run — the run's own page —
-   * reads its trace.
+   * groups and its counts from the graph alone. A named run also reads its trace, journal and unit details.
    */
   async fillRuns(runId?: string) {
     const owner: DatabaseOwner = await this.open();
@@ -2961,8 +2936,7 @@ export class KnowledgeProduct {
     for (const run of listed) {
       const summary = (await this.runViewOf(run!.runId, undefined, { traces: named, record: run, storeRun, usage: usageReportOf(usages.get(run!.runId) ?? noRunUsage(run!.runId)) }))!;
       const detail = (await readFillRunDetail(owner, run!.runId, { now: (this.options.now?.() ?? new Date()).getTime(), summary, detail: named, record: run, product: this.options.productFolder }))!;
-      const exchanges = named ? readRunAgentExchanges(join(this.storeFolder(), 'traces'), run!.runId).units : [];
-      runs.push({ ...detail, agentExchanges: exchanges });
+      runs.push(named ? { ...detail, agentExchanges: readRunAgentExchanges(join(this.storeFolder(), 'traces'), run!.runId).units } : detail);
     }
     return runs;
   }

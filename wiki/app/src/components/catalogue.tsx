@@ -23,7 +23,7 @@ import { ChoiceMenu } from './ui/choice-menu.js';
 import { Skeleton } from './ui/skeleton.js';
 import { ResponsiveContents } from './ui/table-of-contents.js';
 import { FieldLabel, InlineGroup, ListItem, Paragraph, PlainList, SectionTitle, SmallTitle, Stack, Text, TextLink } from './ui/typography.js';
-import { readFillPlan, useCommandRead, useChangeStream, type FillPlanError, type FillPlanView, type FillRunDetail } from './command.js';
+import { readFillPlan, useCommandRead, useChangeStream, type FillPlanError, type FillPlanView, type FillRunSummary } from './command.js';
 import { fetchFillRuns } from '../client.js';
 import { fieldLabel, filledBy, planKindOf } from './plan-words.js';
 import { PluginNames } from './plugin-names.js';
@@ -80,7 +80,7 @@ type KindState = 'never' | 'filled' | 'failed';
  * failed or cancelled unit says the fill did not finish the kind. A kind the newest run never reached, or reached while
  * waiting or running, keeps the graph's own verdict.
  */
-function failedKinds(runs: readonly FillRunDetail[]): Set<string> {
+function failedKinds(runs: readonly FillRunSummary[]): Set<string> {
   const seen = new Set<string>();
   const failed = new Set<string>();
   for (const run of runs) {
@@ -142,7 +142,7 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
   // The fill's own record of each kind: the newest run that reached a kind says whether a fill left it failed, and the
   // graph's count says whether it holds anything of the kind (madarch-64o5.133). The runs are read through the one
   // read API, as the rest of the page's data is (madarch-64o5.136 restore).
-  const runs = useCommandRead<{ runs: readonly FillRunDetail[] }>('fill-runs', (signal) => fetchFillRuns(context.base, undefined, signal));
+  const runs = useCommandRead('fill-runs', (signal) => fetchFillRuns(context.base, signal));
   useChangeStream(context.base, () => { runs.reload(); });
   const failed = failedKinds(runs.data?.runs ?? []);
 

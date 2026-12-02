@@ -17,7 +17,7 @@ import { sandboxSetupProblem } from '../src/plugin/sandbox.js';
 import type { StartedServer } from '../src/server/http.js';
 import { startPreparedServer } from './prepared-server.js';
 import { createKnowledgePart } from '../src/server/knowledge.js';
-import type { KnowledgeProduct } from '../src/knowledge/product.js';
+import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { gitEnv } from './git-env.js';
 import { useExtractedGlossary } from './extracted-glossary-fixture.js';
 import { parseDocument } from 'yaml';
@@ -62,6 +62,36 @@ describe('fill request settings', () => {
     refused: (status, error) => ({ response: Response.json({ error }, { status }) }),
     errorLog: () => undefined,
   }, { folder: join(tmpdir(), 'madarch-fill-selection-settings') } as KnowledgeProduct, () => []);
+
+  test('product settings load without a reset preview and the preview is available on demand', async () => {
+    const folder = join(tmpdir(), 'madarch-settings-preview');
+    const plan = { store: ['graph'], agentPages: [], keptPages: [], unansweredQuestions: [], keptAnswers: [] };
+    let previews = 0;
+    const product = Object.assign(Object.create(KnowledgeProduct.prototype) as KnowledgeProduct, {
+      options: { productFolder: folder },
+      product: () => ({ name: 'shop', id: 'shop', folder }),
+      manifestRead: async () => ({ present: false }),
+      storeFolder: () => folder,
+      chosenAgent: () => null,
+      modelRoles: () => ({}),
+      editorialRequestsPerPage: () => 2,
+      pauseAfterTokens: () => null,
+      resetPlan: async () => { previews += 1; return plan; },
+    });
+    const routes = createKnowledgePart({
+      json: (status, body) => Response.json(body, { status }),
+      refused: (status, error) => ({ response: Response.json({ error }, { status }) }),
+      errorLog: () => undefined,
+    }, product, () => []);
+    const settings = (await routes.productSettings(new Request('http://wiki.test/api/product-settings'))).response;
+    expect(settings.status).toBe(200);
+    expect(previews).toBe(0);
+    expect(await settings.json()).not.toHaveProperty('danger');
+    const preview = (await routes.reset(new Request('http://wiki.test/api/reset'))).response;
+    expect(preview.status).toBe(200);
+    expect(await preview.json()).toEqual(plan);
+    expect(previews).toBe(1);
+  });
 
   for (const [field, value] of [['agent', 42], ['tokenCap', -1]] as const) {
     test(`refuses invalid ${field} instead of silently ignoring it`, async () => {
