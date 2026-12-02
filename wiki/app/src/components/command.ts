@@ -160,9 +160,6 @@ export interface ProductSettingsAnswer {
   /** The cap a fill runs under when the person names none (madarch-64o5.90). */
   /** The optional soft pause: the spend after which a fill pauses; null when the pause is off (owner's decision, 2026-11-30). */
   readonly pauseAfterTokens: number | null;
-  /** What the two dangerous actions would remove and keep: the plan the page shows before a press. */
-  readonly danger?: { readonly rewrite: DangerPlanAnswer; readonly fresh: ResetPlanAnswer };
-  readonly dangerError?: string;
   readonly busy: boolean;
   readonly own?: boolean;
 }
@@ -222,11 +219,9 @@ export const rewritePages = (base: string): Promise<{ plan: ResetPlanAnswer; fil
 export const startFresh = (base: string, preview: ResetPlanAnswer): Promise<unknown> =>
   command(base, '/api/start-fresh', { method: 'POST', body: JSON.stringify({ preview }) });
 
-/** What one of the two dangerous actions removes and keeps, as the settings answer states it. */
-export interface DangerPlanAnswer {
-  readonly agentPages: readonly string[];
-  readonly keptPages: readonly string[];
-}
+/** Previews the reset command via `GET /api/reset` for its confirmation. */
+export const previewReset = (base: string, signal: AbortSignal): Promise<ResetPlanAnswer> =>
+  command(base, '/api/reset', { signal });
 
 /** The reset plan the server confirms before it starts a product over. */
 export interface ResetPlanAnswer {
@@ -482,8 +477,8 @@ export interface FillRunEntityKindTotal {
   readonly updated: number;
 }
 
-/** `GET /api/fill-runs?run=<id>`: one run's durable state, its groups, its events, its usage and its agent exchanges. */
-export interface FillRunDetail {
+/** A run's durable state, progress and aggregate counts. */
+interface FillRunHeader {
   readonly runId: string;
   readonly state: string;
   /** The public run phase (queued, running, paused, succeeded, partial, failed, stopped). */
@@ -503,10 +498,21 @@ export interface FillRunDetail {
   readonly order: readonly string[] | null;
   readonly vertex: string | null;
   readonly groups: readonly FillRunGroup[];
+  readonly publishedUnits: number;
+}
+
+/** A row of the fill history. */
+export interface FillRunSummary extends FillRunHeader {
+  readonly totalUnits: number;
+  readonly failedUnits: number;
+  readonly recordCount: number;
+}
+
+/** `GET /api/fill-runs?run=<id>`: the run's units, journal, usage and agent exchanges. */
+export interface FillRunDetail extends FillRunHeader {
   readonly units: readonly { readonly unitId: string; readonly stage: string; readonly scope: string; readonly status: string; readonly phase: string; readonly skippedBecause?: string; readonly generation: number; readonly attempts: number }[];
   readonly events: readonly FillRunEvent[];
   readonly records: number;
-  readonly publishedUnits: number;
   /** What each producer answered, and what the run wrote in entities: read for the run's own page, absent in a listing. */
   readonly outcomes?: readonly FillRunOutcome[];
   readonly entities?: readonly FillRunEntityCount[];
@@ -701,7 +707,7 @@ export const readSources = (base: string, signal?: AbortSignal): Promise<Sources
 export const readFillStatus = (base: string, signal?: AbortSignal): Promise<FillStatusAnswer> => command<FillStatusAnswer>(base, '/api/status', signal === undefined ? {} : { signal });
 
 /** The past runs, newest first. */
-export const readFillRuns = (base: string, signal?: AbortSignal): Promise<{ runs: readonly FillRunDetail[] }> => command(base, '/api/fill-runs', signal === undefined ? {} : { signal });
+export const readFillRuns = (base: string, signal?: AbortSignal): Promise<{ runs: readonly FillRunSummary[] }> => command(base, '/api/fill-runs', signal === undefined ? {} : { signal });
 
 /** One run, by its id. */
 export const readFillRun = (base: string, runId: string, signal?: AbortSignal): Promise<{ run: FillRunDetail }> => command(base, `/api/fill-runs${searchString({ run: runId })}`, signal === undefined ? {} : { signal });

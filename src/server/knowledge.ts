@@ -605,7 +605,7 @@ function fillRefusalCode(message: string): string | undefined {
         try { body = await request.json(); } catch (error) { return refused(400, { message: `${product.folder}:1: the request body is not JSON: ${(error as Error).message}` }); }
         const preview = (body as { preview?: unknown } | null)?.preview;
         if (preview !== undefined) {
-          if (preview === null || typeof preview !== 'object' || (['store', 'agentPages', 'keptPages', 'unansweredQuestions', 'keptAnswers'] as const).some((key) => !Array.isArray((preview as Record<string, unknown>)[key]) || ((preview as Record<string, unknown>)[key] as unknown[]).some((entry) => typeof entry !== 'string'))) return refused(400, { message: `${product.folder}:1: preview is the complete reset plan read from product settings` });
+          if (preview === null || typeof preview !== 'object' || (['store', 'agentPages', 'keptPages', 'unansweredQuestions', 'keptAnswers'] as const).some((key) => !Array.isArray((preview as Record<string, unknown>)[key]) || ((preview as Record<string, unknown>)[key] as unknown[]).some((entry) => typeof entry !== 'string'))) return refused(400, { message: `${product.folder}:1: preview is the complete reset plan returned by GET /api/reset` });
           expected = preview as ResetPlan;
         }
       }
@@ -805,7 +805,7 @@ function fillRefusalCode(message: string): string | undefined {
         try { body = await request.json(); } catch (error) { return refused(400, { message: `the request body is not JSON: ${(error as Error).message}` }); }
         const preview = (body as { preview?: unknown } | null)?.preview;
         if (preview !== undefined) {
-          if (preview === null || typeof preview !== 'object' || (['store', 'agentPages', 'keptPages', 'unansweredQuestions', 'keptAnswers'] as const).some((key) => !Array.isArray((preview as Record<string, unknown>)[key]) || ((preview as Record<string, unknown>)[key] as unknown[]).some((entry) => typeof entry !== 'string'))) return refused(400, { message: 'preview is the complete reset plan read from product settings' });
+          if (preview === null || typeof preview !== 'object' || (['store', 'agentPages', 'keptPages', 'unansweredQuestions', 'keptAnswers'] as const).some((key) => !Array.isArray((preview as Record<string, unknown>)[key]) || ((preview as Record<string, unknown>)[key] as unknown[]).some((entry) => typeof entry !== 'string'))) return refused(400, { message: 'preview is the complete reset plan returned by GET /api/reset' });
           expected = preview as ResetPlan;
         }
       }

@@ -268,8 +268,10 @@ test('a blocked child settles its parent and dependants, and the finished run re
   const pass = await schedulerPass(orchestrator, { runId: id });
   expect(pass.admitted).toBe(0);
   expect(pass.run.state).toBe('failed');
-  const detail = await readFillRunDetail(owner, id, { now: 30 });
-  expect(detail?.units.find(unit => unit.unitId === 'modules/left')).toMatchObject({ status: 'skipped', blockedBecause: reason });
+  const detail = await readFillRunDetail(owner, id, { now: 30, detail: true });
+  expect(detail).toMatchObject({ units: expect.arrayContaining([expect.objectContaining({
+    unitId: 'modules/left', status: 'skipped', blockedBecause: reason,
+  })]) });
   const events = await readProgress(owner, id);
   expect(events.filter(event => event.kind === 'unit-blocked').map(event => event.unitId)).toEqual(['modules/left', 'modules/middle', 'modules/leaf']);
   expect(events.filter(event => event.kind === 'unit-failed' && event.unitId === 'modules/root')).toEqual([

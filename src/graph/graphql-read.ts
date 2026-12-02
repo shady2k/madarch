@@ -88,11 +88,14 @@ export interface EntityValue {
   readonly catalogue?: CatalogueValue;
 }
 
-/** One catalogue entry, read from what the product's start published into the graph. */
-export interface CatalogueValue {
+interface CatalogueIdentity {
   readonly nodeId: string;
   readonly uid: string;
   readonly name: string;
+}
+
+/** One catalogue entry, read from what the product's start published into the graph. */
+export interface CatalogueValue extends CatalogueIdentity {
   readonly entry: Readonly<Record<string, unknown>>;
   readonly taken: boolean;
   readonly plugins: readonly string[];
@@ -316,6 +319,8 @@ export class ReadContext {
   private catalogueRead: { byName: Map<string, CatalogueValue>; byId: Map<string, CatalogueValue> } | undefined;
   /** The pending catalogue read: the frame's roots ask for it together, and it is answered once. */
   private cataloguePending: Promise<{ byName: Map<string, CatalogueValue>; byId: Map<string, CatalogueValue> }> | undefined;
+  private catalogueKindsPending: Promise<readonly CatalogueIdentity[]> | undefined;
+  private homePending: Promise<Record<string, unknown> | undefined> | undefined;
 
   constructor(
     private readonly tx: OuterTransaction,
@@ -1636,20 +1641,37 @@ export class ReadContext {
   }
 
   private async home(lang: string | undefined): Promise<unknown> {
+    this.homePending ??= this.readHome();
+    const row = await this.homePending;
+    if (row === undefined) return null;
+    if (String(row['entity']) === 'manifest.kind') await this.catalogueData();
+    return this.entityFromRow(row, lang) ?? null;
+  }
+
+  private async readHome(): Promise<Record<string, unknown> | undefined> {
     return await withSpan('graph.home.read', {}, async () => {
       const kind = homeKind(this.manifest);
-      if (kind === undefined) return null;
+      if (kind === undefined) return undefined;
       const product = productEntityOf(this.folder, { home: kind }, undefined);
-      if (product === undefined) return null;
+      if (product === undefined) return undefined;
       const rows = await this.tx.query<Record<string, unknown>>(
         `SELECT n.id::text AS node_id, n.uid::text AS uid, n.key, en.name AS entity
          FROM node n JOIN entity en ON en.id = n.entity_id WHERE en.name = $1 AND n.key=$2::jsonb AND ${this.active('vertex', 'n', new Set([kind.name]))}`,
         [kind.name, JSON.stringify(product.key)],
       );
-      if (rows.rows[0] === undefined) return null;
-      if (String(rows.rows[0]['entity']) === 'manifest.kind') await this.catalogueData();
-      return this.entityFromRow(rows.rows[0], lang) ?? null;
+      return rows.rows[0];
     });
+  }
+
+  /** An identity absent from this SQL snapshot cannot contribute a visible fact at any graph time. */
+  private async kindsWithNodes(names: readonly string[]): Promise<Set<string>> {
+    const { rows } = await withSpan('db.query', { 'db.system': 'postgres' }, () => this.tx.query<{ name: string }>(
+      `SELECT en.name
+       FROM entity en
+       WHERE en.name = ANY($1::text[]) AND EXISTS (SELECT 1 FROM node WHERE entity_id = en.id)`,
+      [names],
+    ));
+    return new Set(rows.map(({ name }) => name));
   }
 
   /** Search over labels and text fields, one union of every kind's text; the total is before the cursor. */
@@ -1661,13 +1683,7 @@ export class ReadContext {
     if (kinds.length === 0) return [];
     // An unfilled product declares many kinds without vertices. Exclude them before generating field expressions.
     // The probe checks stored identities. The search below still applies the read snapshot's visibility.
-    const { rows } = await this.tx.query<{ name: string }>(
-      `SELECT en.name
-       FROM entity en
-       WHERE en.name = ANY($1::text[]) AND EXISTS (SELECT 1 FROM node WHERE entity_id = en.id)`,
-      [kinds.map(({ name }) => name)],
-    );
-    const present = new Set(rows.map(({ name }) => name));
+    const present = await this.kindsWithNodes(kinds.map(({ name }) => name));
     const sql = new Sql();
     const pattern = sql.param(`%${text}%`, '::text');
     const prefix = sql.param(`${text}%`, '::text');
@@ -1838,7 +1854,7 @@ export class ReadContext {
       ownTemplates: [
         ...[...this.productTemplates.own.entries()].map(([id, template]) => ({ id, template })),
         // A catalogue entry's page is its kind's catalogue template, when the product names one for that kind.
-        ...[...((await this.catalogueData()).byName.values())]
+        ...(await this.catalogueKinds())
           .map((entry) => ({ id: entry.uid, template: this.productTemplates.catalogueOf.get(entry.name) }))
           .filter((one): one is { id: string; template: string } => one.template !== undefined),
       ].sort((left, right) => byCodePoint(left.id, right.id)),
@@ -1857,8 +1873,9 @@ export class ReadContext {
    */
   private async navigation(lang: string | undefined): Promise<unknown> {
     const language = lang ?? this.lang;
-    const counts = await this.vertexCounts();
-    const catalogue = await this.catalogueData();
+    const visible = [...this.manifest.kinds.values()].filter((kind) => kind.templatePolicy !== 'none');
+    const counts = await this.vertexCounts(visible.map(kind => kind.name));
+    const catalogue = new Map((await this.catalogueKinds()).map(({ name, uid }) => [name, uid]));
     // The product's own name is the home entity's label, as the top bar and the product card show it.
     const home = entityOf(await this.home(language));
     const groups = [...this.manifest.groups.values()]
@@ -1869,19 +1886,18 @@ export class ReadContext {
         open: group.open === true,
         parent: group.parent ?? null,
       }));
-    const kinds = [...this.manifest.kinds.values()]
-      .filter((kind) => kind.templatePolicy !== 'none')
+    const kinds = visible
       .map((kind) => ({
         kind: kind.name,
         one: kind.labels?.[language]?.one ?? kind.labels?.[this.fallbackLang]?.one ?? kind.name,
         many: kind.labels?.[language]?.many ?? kind.labels?.[this.fallbackLang]?.many ?? kind.name,
         definition: kind.descriptions?.[language] ?? kind.descriptions?.[this.fallbackLang] ?? null,
-        taken: catalogue.byName.has(kind.name),
+        taken: catalogue.has(kind.name),
         authored: isPersonAuthored(kind),
         group: kind.group ?? null,
         nav: kind.nav ?? null,
         count: counts.get(kind.name) ?? 0,
-        entryId: catalogue.byName.get(kind.name)?.uid ?? null,
+        entryId: catalogue.get(kind.name) ?? null,
         purpose: kind.purpose ?? null,
         audience: kind.audience === undefined ? null : [...kind.audience],
       }));
@@ -1892,12 +1908,14 @@ export class ReadContext {
   }
 
   /**
-   * The entities the graph holds of each kind the product takes, in one statement. A kind that records when an entity
-   * left the product (a removal timestamp) counts the entities still here: a path that left the tree is history, not a
-   * file, and the sidebar and the pages say the same number.
+   * Count visible vertices in one aggregate. Narrow its existence tables to kinds with identities in the snapshot.
    */
-  private async vertexCounts(): Promise<Map<string, number>> {
-    const names = this.published.kinds.map((kind) => kind.name);
+  private async vertexCounts(wanted: readonly string[]): Promise<Map<string, number>> {
+    const published = new Set(this.published.kinds.map(kind => kind.name));
+    const candidates = wanted.filter(kind => published.has(kind));
+    if (candidates.length === 0) return new Map();
+    const present = await this.kindsWithNodes(candidates);
+    const names = candidates.filter(kind => present.has(kind));
     if (names.length === 0) return new Map();
     const sql = new Sql();
     const kinds = sql.param(names, '::text[]');
@@ -2268,24 +2286,34 @@ export class ReadContext {
     return await this.cataloguePending;
   }
 
+  private async catalogueIdentities(kind: 'manifest.kind' | 'manifest.field'): Promise<readonly CatalogueIdentity[]> {
+    const { rows } = await withSpan('db.query', { 'db.system': 'postgres' }, () => this.tx.query<CatalogueIdentity>(
+      `WITH active AS (${this.activeSet('vertex', new Set([kind]))})
+       SELECT n.id::text AS "nodeId", n.uid::text AS uid, n.key->>'name' AS name
+       FROM node n JOIN entity e ON e.id=n.entity_id JOIN active ON active.subject_id=n.id WHERE e.name=$1${this.canonicalAlias('n')}`, [kind]));
+    return rows;
+  }
+
+  private catalogueKinds(): Promise<readonly CatalogueIdentity[]> {
+    this.catalogueKindsPending ??= this.catalogueIdentities('manifest.kind');
+    return this.catalogueKindsPending;
+  }
+
   private async readCatalogue(): Promise<{ byName: Map<string, CatalogueValue>; byId: Map<string, CatalogueValue> }> {
     return await withSpan('graph.catalogue.read', {}, async () => {
       if (this.catalogueRead !== undefined) return this.catalogueRead;
       const byName = new Map<string, CatalogueValue>();
       const byId = new Map<string, CatalogueValue>();
-      const declarations = async (kind: string) => {
-        const identities = await this.tx.query<Record<string, unknown>>(
-          `WITH active AS (${this.activeSet('vertex', new Set([kind]))})
-           SELECT n.id::text AS node_id, n.uid::text AS uid, n.key->>'name' AS name
-           FROM node n JOIN entity e ON e.id=n.entity_id JOIN active ON active.subject_id=n.id WHERE e.name=$1${this.canonicalAlias('n')}`, [kind]);
-        const assertions = await loadAssertions(this.tx, 'vertex', kind, ['declaration'], identities.rows.map((row) => Number(row['node_id'])), { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, projectMergedSubjects: this.hasMerges, resolvedAssertionIds: this.resolutionAssertionIds });
-        return { rows: identities.rows.map((row): Record<string, unknown> => {
-          const value = this.selection(assertions.filter((one) => one.subjectId === Number(row['node_id']))).selected?.value;
+      const declarations = async (kind: 'manifest.kind' | 'manifest.field', identities: readonly CatalogueIdentity[]) => {
+        const assertions = await loadAssertions(this.tx, 'vertex', kind, ['declaration'], identities.map(row => Number(row.nodeId)), { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, projectMergedSubjects: this.hasMerges, resolvedAssertionIds: this.resolutionAssertionIds });
+        return identities.map(row => {
+          const value = this.selection(assertions.filter(one => one.subjectId === Number(row.nodeId))).selected?.value;
           return { ...row, declaration: value === undefined ? undefined : JSON.parse(String(value)) };
-        }) };
+        });
       };
-      const kinds = await declarations('manifest.kind');
-      const fieldRows = await declarations('manifest.field');
+      const kindIdentities = await this.catalogueKinds();
+      const kinds = await declarations('manifest.kind', kindIdentities);
+      const fieldRows = await declarations('manifest.field', await this.catalogueIdentities('manifest.field'));
       const dependencies = await this.tx.query<Record<string, unknown>>(
         // A dependency edge is one kind whose two ends are the same kind, so the sets stay inside those kinds.
         `WITH vertex_active AS (${this.activeSet('vertex', new Set(['manifest.kind']))}), edge_active AS (${this.activeSet('edge', new Set([MANIFEST_DEPENDS_ON]))})
@@ -2299,7 +2327,7 @@ export class ReadContext {
          ORDER BY dependent, prerequisite`,
       );
       const fieldsByKind = new Map<string, CatalogueFieldValue[]>();
-      for (const row of fieldRows.rows) {
+      for (const row of fieldRows) {
         const declaration = row['declaration'] as Record<string, unknown> | undefined;
         if (declaration === undefined || typeof declaration['kind'] !== 'string') continue;
         const list = fieldsByKind.get(declaration['kind']) ?? [];
@@ -2319,13 +2347,13 @@ export class ReadContext {
         derives.set(dependent, [...(derives.get(dependent) ?? []), prerequisite]);
         derivedBy.set(prerequisite, [...(derivedBy.get(prerequisite) ?? []), dependent]);
       }
-      for (const row of kinds.rows) {
-        const name = String(row['name'] ?? '');
+      for (const row of kinds) {
+        const name = row.name;
         const declaration = (row['declaration'] ?? {}) as Record<string, unknown>;
         const entry = (declaration['catalog'] ?? declaration) as Record<string, unknown>;
         const value: CatalogueValue = {
-          nodeId: String(row['node_id']),
-          uid: String(row['uid']),
+          nodeId: row.nodeId,
+          uid: row.uid,
           name,
           entry,
           taken: declaration['taken'] === true,

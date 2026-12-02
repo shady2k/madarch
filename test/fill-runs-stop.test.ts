@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test';
 import { createTestDatabaseOwner } from './test-database.js';
 import { advanceChainIn, advanceRun, advanceRunIn, createRun, createRunIn, createUnitIn, fillEdge, openChainIn, putFillVertexIn, readProductFillState, readRun, readUnitGraphUidIn } from '../src/graph/fill-state.js';
-import { appendProgress, readRunPublicationFacts, recordUnitPlanIn, writeOrchestration } from '../src/graph/fill-orchestration.js';
+import { appendProgress, readRunPublicationTotals, recordUnitPlanIn, writeOrchestration } from '../src/graph/fill-orchestration.js';
 import { readKindAssertions } from '../src/graph/records.js';
 import { newUid } from '../src/graph/uid.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
@@ -154,9 +154,9 @@ test('a listing names the history from the graph and reads no run\'s trace', asy
       expect(run.summary?.wallMs).toBe(new Date(run.updatedAt).getTime() - new Date(run.startedAt).getTime());
     }
     const archive = listed.find((run) => run.runId === 'archive')!;
-    expect(archive).toMatchObject({ state: 'running', publishedUnits: 1, records: 7, units: [{ unitId: 'archive-unit', status: 'published' }] });
-    expect(listed.find((run) => run.runId === 'unreadable')?.units.find((unit) => unit.unitId === 'unreadable-unit'))
-      .toMatchObject({ status: 'blocked', blockedBecause: 'the unit is blocked: the fixture says so' });
+    expect(archive).toMatchObject({ state: 'running', publishedUnits: 1, recordCount: 7, totalUnits: 1 });
+    expect(archive).not.toHaveProperty('units');
+    expect((await product.fillRuns('archive'))[0]).toMatchObject({ records: 7, units: [{ unitId: 'archive-unit', status: 'published' }] });
 
     // The run's own page reads its trace: the live one follows the bytes the fill appends, and the unreadable one fails.
     expect((await product.fillRuns('live'))[0]?.summary?.spans).toBe(2);
@@ -223,7 +223,7 @@ test('a confirmed stop ends the paused run a status poll read back', async () =>
     expect((await controls()).filter((held) => held.runId === 'paused-run'), 'a paused run takes no control').toEqual([]);
     expect(existsSync(join(store, 'pause.json'))).toBe(false);
     expect((await readProductFillState(owner, name)).chain?.state).not.toBe('active');
-    expect(await readRunPublicationFacts(owner, 'paused-run')).toBe(7);
+    expect(await readRunPublicationTotals(owner, 'paused-run')).toMatchObject({ facts: 7 });
     expect((await readRun(owner, 'pressed-next'))?.state).toBe('created');
   } finally {
     rmSync(work, { recursive: true, force: true });

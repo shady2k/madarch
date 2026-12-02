@@ -4,7 +4,7 @@
  */
 import type { Bootstrap } from '../../../src/page-contract/index.js';
 import { reportOffline, reportOnline } from './connection.js';
-import { CommandError, offlineWords, type FillPlanView, type FillRunDetail, type FillStatusAnswer } from './components/command.js';
+import { CommandError, offlineWords, type FillPlanView, type FillRunSummary, type FillStatusAnswer } from './components/command.js';
 import { withSpan } from './trace.js';
 import { graphRefusalMessage } from './graph-refusal.js';
 
@@ -217,8 +217,8 @@ export async function fetchFillStatus(base: string, signal?: AbortSignal): Promi
 }
 
 /** The product's fill runs, newest first, or one run by its id. */
-export async function fetchFillRuns(base: string, run?: string, signal?: AbortSignal): Promise<{ readonly runs: readonly FillRunDetail[] }> {
-  return { runs: await serviceField<readonly FillRunDetail[]>(base, 'query FillRuns($run: String) { fillRuns(run: $run) }', { run: run ?? null }, 'fillRuns', signal) };
+export async function fetchFillRuns(base: string, signal?: AbortSignal): Promise<{ readonly runs: readonly FillRunSummary[] }> {
+  return { runs: await serviceField<readonly FillRunSummary[]>(base, 'query FillRuns { fillRuns }', {}, 'fillRuns', signal) };
 }
 
 /** The plan one selection would run: its kinds, their plugins and what the agent takes. */
