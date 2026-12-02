@@ -1563,8 +1563,10 @@ export class ReadContext {
 
     const declaredFile = fileTextKind(this.manifest);
     const fileRole = declaredFile?.fileText ?? catalogueFileTextRole();
-    const fileKind = declaredFile?.name ?? fileRole.kind;
-    const filePath = this.published.kinds.find(one => one.name === fileKind)?.fields.find(field => field.name === fileRole.path);
+    const fileKind = this.published.kinds.find(one => one.name === (declaredFile?.name ?? fileRole.kind));
+    // Git preserves removed files as historical entities. Older catalogues declare the timestamp without a role.
+    const removalField = declaredFile?.fileText?.['removed-at'] ?? 'removed_at';
+    const removedAt = fileKind?.fields.find(field => field.name === removalField && field.type === 'timestamp')?.name;
     const exclusions = declaredFile?.exclude ?? fileTextExclusions(this.manifest);
     const binding = this.manifest.semanticBindings?.get(SYSTEM_QUESTION);
     const questionText = binding?.fields['questionText'];
@@ -1585,17 +1587,8 @@ export class ReadContext {
       isVisible: async id => await this.metadataEntityRow(id) !== null,
       activeQuestionEdge: question === undefined ? 'FALSE' : this.active('edge', 'e', new Set(['question-about'])),
       author: async id => await this.root('entity', { id, lang }),
-      file: fileKind === undefined || filePath === undefined ? undefined : {
-        kind: fileKind, blob: fileRole.blob,
-        path: async id => {
-          const row = await this.metadataEntityRow(id);
-          // The card names the historical file identity. A merged-away identity has no visible path of its own.
-          if (row === null || row['uid'] !== id || row['entity'] !== fileKind) return null;
-          const target = this.entityFromRow(row, lang);
-          if (target === undefined) return null;
-          const { value } = await this.fieldRead(target, filePath);
-          return typeof value === 'string' && visibleSourcePath(value, exclusions) ? value : null;
-        },
+      file: fileKind === undefined || !fileKind.fields.some(field => field.name === fileRole.path) ? undefined : {
+        kind: fileKind, blob: fileRole.blob, path: fileRole.path, removedAt, exclusions,
       },
     }, Number(page.nodeId), kind, run, [...new Set([lang ?? this.lang, this.fallbackLang, null])]);
   }

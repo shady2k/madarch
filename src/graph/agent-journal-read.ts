@@ -2,6 +2,7 @@
 import { withSpan } from '../obs/trace.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import type { PublishedEdge, PublishedKind } from '../graphql/manifest.js';
+import { visibleSourcePath } from '../knowledge/product-pinned-source.js';
 import { loadAssertions, loadAssertionsBatch, type AssertionReadRequest, type AssertionSqlSelector, type StoredAssertion } from './assertion-read.js';
 import {
   AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_ATTEMPT_OPERATION, AGENT_JOURNAL_ENTRY,
@@ -18,7 +19,13 @@ interface JournalSnapshot {
   readonly tx: SqlExecutor;
   readonly snapshot: Snapshot;
   readonly activeQuestionEdge: string;
-  readonly file: { readonly kind: string; readonly blob: string; path(uid: string): Promise<string | null> } | undefined;
+  readonly file: {
+    readonly kind: PublishedKind;
+    readonly blob: string;
+    readonly path: string;
+    readonly removedAt?: string;
+    readonly exclusions: readonly string[];
+  } | undefined;
   readonly question: { readonly kind: string; readonly text: string; readonly answer?: string; readonly resolvedAt?: string } | undefined;
   readonly relations: readonly PublishedEdge[];
   isVisible(uid: string): Promise<boolean>;
@@ -51,41 +58,61 @@ function cutoff(snapshot: Snapshot, context: number): bigint | null {
   return value == null ? null : BigInt(value);
 }
 
-function visibleHistory(row: StoredAssertion, snapshot: Snapshot): boolean {
+function recordedInSnapshot(row: StoredAssertion, snapshot: Snapshot): boolean {
   const through = cutoff(snapshot, row.context);
   return snapshot.contexts.includes(row.context) && (through === null || row.recordedSequence <= through) &&
-    Date.parse(row.recordedAt) <= Date.parse(snapshot.recordedAt) && Date.parse(row.validFrom) <= Date.parse(snapshot.validAt);
+    Date.parse(row.recordedAt) <= Date.parse(snapshot.recordedAt);
 }
 
 async function journalQuery<Row extends Record<string, unknown>>(tx: SqlExecutor, scope: string, sql: string, params: readonly unknown[]) {
   return await withSpan(`graph.agent-journal.${scope}`, {}, () => tx.query<Row>(sql, params));
 }
 
-/** Start at the page and follow only merge memberships that can supply its assertions, including undone merges. */
-async function pageMembers(tx: SqlExecutor, page: number, merged: boolean): Promise<number[]> {
-  if (!merged) return [page];
+/** Follow only the target set's merge memberships, including undone merges that can reallocate its assertions. */
+async function journalMembers(tx: SqlExecutor, targets: readonly number[], merged: boolean): Promise<readonly number[]> {
+  if (!merged) return targets;
   const { rows } = await journalQuery<{ id: string }>(tx, 'members', `
     WITH RECURSIVE members(id) AS (
-      SELECT $1::bigint
+      SELECT unnest($1::bigint[])
       UNION
       SELECT sibling.to_node FROM members
       JOIN edge membership ON membership.to_node=members.id
         AND membership.entity_id=(SELECT id FROM entity WHERE name='system.merge-member')
       JOIN edge sibling ON sibling.from_node=membership.from_node AND sibling.entity_id=membership.entity_id
     )
-    SELECT id::text FROM members`, [page]);
+    SELECT id::text FROM members`, [targets]);
   return rows.map(row => Number(row.id));
 }
 
-function compact(row: StoredAssertion | undefined): string | null {
+function assertionText(row: StoredAssertion | undefined): string | null {
   if (row === undefined || row.operation === 'retract') return null;
-  const value = typeof row.value === 'string' ? row.value : JSON.stringify(row.value);
-  if (value === undefined) return null;
-  if (value.length <= 240) return value;
-  // Keep a complete code point at the cut and signal the omitted part of the value.
-  const last = value.charCodeAt(239);
-  const prefix = value.slice(0, last >= 0xD800 && last <= 0xDBFF ? 239 : 240);
-  return prefix + '…';
+  return typeof row.value === 'string' ? row.value : JSON.stringify(row.value) ?? null;
+}
+
+function compactValue(value: string | null, at: number): string | null {
+  const width = 240;
+  if (value === null || value.length <= width) return value;
+  let start = Math.max(0, at - 80);
+  const first = value.charCodeAt(start);
+  if (first >= 0xDC00 && first <= 0xDFFF) start -= 1;
+  const left = start === 0 ? '' : '…';
+  let end = start + width - left.length;
+  if (end >= value.length) return left + value.slice(start);
+  end -= 1;
+  const last = value.charCodeAt(end - 1);
+  if (last >= 0xD800 && last <= 0xDBFF) end -= 1;
+  return left + value.slice(start, end) + '…';
+}
+
+function compactChange(previous: StoredAssertion | undefined, row: StoredAssertion) {
+  const before = assertionText(previous);
+  const after = assertionText(row);
+  let at = 0;
+  if (before !== null && after !== null && before !== after) {
+    const length = Math.min(before.length, after.length);
+    while (at < length && before[at] === after[at]) at += 1;
+  }
+  return { before: compactValue(before, at), after: compactValue(after, at) };
 }
 
 function compareSequence(left: StoredAssertion, right: StoredAssertion): number {
@@ -101,24 +128,31 @@ function lastValueAt(history: readonly StoredAssertion[], at: number): StoredAss
 
 /** A diff compares the same field, language and source at the event's effective time. */
 function previousValues(rows: readonly StoredAssertion[], wanted: ReadonlySet<string>, snapshot: Snapshot): Map<string, StoredAssertion> {
-  const streams = new Map<string, Map<number, StoredAssertion[]>>();
+  const streams = new Map<string, Map<number, Map<number, StoredAssertion[]>>>();
   const previous = new Map<string, StoredAssertion>();
   for (const row of rows) {
     const key = JSON.stringify([row.subject.type, row.subjectId, row.property, row.language, row.source]);
-    const stream = streams.get(key) ?? new Map<number, StoredAssertion[]>();
+    const stream = streams.get(key) ?? new Map<number, Map<number, StoredAssertion[]>>();
     streams.set(key, stream);
     if (wanted.has(row.id)) {
       const at = Date.parse(row.validFrom);
-      for (const layer of snapshot.contexts) {
-        const preceding = lastValueAt(stream.get(layer) ?? [], at);
-        if (preceding === undefined) continue;
-        previous.set(row.id, preceding);
-        break;
+      let selected: StoredAssertion | undefined;
+      for (const origin of stream.values()) {
+        // The nearest recorded layer shadows its parents for this original subject even outside its validity interval.
+        const nearest = snapshot.contexts.find(layer => origin.has(layer));
+        const prior = nearest === undefined ? undefined : lastValueAt(origin.get(nearest)!, at);
+        if (prior?.operation !== 'assert') continue;
+        if (selected === undefined || Date.parse(prior.validFrom) > Date.parse(selected.validFrom) ||
+          (Date.parse(prior.validFrom) === Date.parse(selected.validFrom) && compareSequence(prior, selected) > 0)) selected = prior;
       }
+      if (selected !== undefined) previous.set(row.id, selected);
     }
-    const history = stream.get(row.context) ?? [];
+    const original = row.originalSubjectId ?? row.subjectId;
+    const origin = stream.get(original) ?? new Map<number, StoredAssertion[]>();
+    const history = origin.get(row.context) ?? [];
     history.push(row);
-    stream.set(row.context, history);
+    origin.set(row.context, history);
+    stream.set(original, origin);
   }
   return previous;
 }
@@ -140,7 +174,37 @@ async function readAttempts(tx: SqlExecutor, history: readonly StoredAssertion[]
   return { byOperation, fields };
 }
 
-async function readEntries(options: JournalSnapshot, ids: readonly number[]) {
+async function readFilePaths(options: JournalSnapshot, uids: readonly string[], languages: readonly (string | null)[]) {
+  const { tx, snapshot, file } = options;
+  const paths = new Map<string, string>();
+  if (file === undefined || uids.length === 0) return paths;
+  const { rows } = await journalQuery<{ id: string; uid: string }>(tx, 'file-targets', `
+    SELECT n.id::text, n.uid::text
+    FROM node n
+    WHERE n.uid=ANY($1::uuid[]) AND n.entity_id=(SELECT id FROM entity WHERE name=$2)
+      AND CASE WHEN $3::boolean THEN graph_merge_target(n.id,$4::bigint,$5::timestamptz,$6::timestamptz)=n.id ELSE true END`,
+  [uids, file.kind.name, snapshot.projectMergedSubjects === true, snapshot.contexts[0], snapshot.validAt, snapshot.recordedAt]);
+  const targets = rows.map(row => Number(row.id));
+  if (targets.length === 0) return paths;
+  // Start the assertion scan from these identities and their aliases, even when projection is enabled.
+  const members = await journalMembers(tx, targets, snapshot.projectMergedSubjects === true);
+  const properties = ['$exists', file.path, ...(file.removedAt === undefined ? [] : [file.removedAt])];
+  const [values] = await loadAssertionsBatch(tx, [{
+    sort: 'vertex', kind: file.kind.name, properties, subjectIds: targets, originalSubjectIds: members,
+    unprojectedProperties: file.kind.key,
+  }], { ...snapshot, currentValues: true });
+  const fields = selectedFields(values!);
+  for (const row of rows) {
+    const held = fields.get(Number(row.id));
+    if (field(held, '$exists')?.value !== true) continue;
+    if (file.removedAt !== undefined && field(held, file.removedAt)?.value != null) continue;
+    const path = field(held, file.path, languages)?.value;
+    if (typeof path === 'string' && visibleSourcePath(path, file.exclusions)) paths.set(row.uid, path);
+  }
+  return paths;
+}
+
+async function readEntries(options: JournalSnapshot, ids: readonly number[], languages: readonly (string | null)[]) {
   const { tx, snapshot, file } = options;
   if (ids.length === 0) return [];
   const { rows } = await journalQuery<{ entry: string; attempt: string; target: string | null }>(tx, 'entries', `
@@ -166,7 +230,7 @@ async function readEntries(options: JournalSnapshot, ids: readonly number[]) {
     WHERE link.to_node=ANY($1::bigint[]) AND link.entity_id=(SELECT id FROM entity WHERE name=$2)
       AND link.context_id=ANY($4::bigint[])`,
   [ids, AGENT_JOURNAL_ENTRY_ATTEMPT, AGENT_JOURNAL_ENTRY_ASSERTION, snapshot.contexts, snapshot.recordedAt,
-    file?.kind ?? null, file?.blob ?? null, snapshot.validAt, JSON.stringify(snapshot.contextRecordedThrough ?? {})]);
+    file?.kind.name ?? null, file?.blob ?? null, snapshot.validAt, JSON.stringify(snapshot.contextRecordedThrough ?? {})]);
   const fields = selectedFields(await loadAssertions(tx, 'vertex', AGENT_JOURNAL_ENTRY,
     ['$exists', 'position', 'kind', 'state', 'tool', 'label'], rows.map(row => Number(row.entry)),
     { ...snapshot, projectMergedSubjects: false, currentValues: true }));
@@ -179,7 +243,7 @@ async function readEntries(options: JournalSnapshot, ids: readonly number[]) {
       tool: field(held, 'tool')?.value ?? null, label: field(held, 'label')?.value ?? null }];
   });
   const targets = [...new Set(entries.flatMap(row => row.target === null ? [] : [row.target]))];
-  const paths = new Map(await Promise.all(targets.map(async uid => [uid, await file?.path(uid)] as const)));
+  const paths = await readFilePaths(options, targets, languages);
   return entries.map(({ target, ...entry }) => ({ ...entry, path: target === null ? null : paths.get(target) ?? null }))
     .sort((left, right) => left.position - right.position);
 }
@@ -243,19 +307,20 @@ export async function readPageJournal(
   languages: readonly (string | null)[],
 ) {
   const { tx, snapshot } = options;
-  const members = await pageMembers(tx, page, snapshot.projectMergedSubjects === true);
+  const members = await journalMembers(tx, [page], snapshot.projectMergedSubjects === true);
   const questions = await readQuestions(options, page, members, languages);
   const relations = await pageRelations(options, page, members);
   const historyRows = await loadAssertionsBatch(tx, [{
     sort: 'vertex', kind: kind.name, properties: ['$exists', ...kind.fields.map(field => field.name)],
     subjectIds: [page], originalSubjectIds: members, unprojectedProperties: kind.key,
   }, ...relations], snapshot);
-  const history = historyRows.flat().filter(row => visibleHistory(row, snapshot)).sort(compareSequence);
-  const { byOperation, fields } = await readAttempts(tx, history, snapshot);
+  const history = historyRows.flat().filter(row => recordedInSnapshot(row, snapshot)).sort(compareSequence);
+  const effective = history.filter(row => Date.parse(row.validFrom) <= Date.parse(snapshot.validAt));
+  const { byOperation, fields } = await readAttempts(tx, effective, snapshot);
   const runs = new Map<string, number[]>();
   const facts = new Map<number, StoredAssertion[]>();
   const attemptInfo = new Map<number, { id: string; unit: string; number: number; dropped: number }>();
-  for (const row of history) {
+  for (const row of effective) {
     const id = byOperation.get(row.operationUid);
     if (id === undefined) continue;
     const held = fields.get(id);
@@ -285,7 +350,7 @@ export async function readPageJournal(
   const changes = ids.flatMap(id => facts.get(id)!);
   const previous = previousValues(history, new Set(changes.map(row => row.id)), snapshot);
   const entries = new Map<number, Awaited<ReturnType<typeof readEntries>>>();
-  for (const entry of await readEntries(options, ids)) {
+  for (const entry of await readEntries(options, ids, languages)) {
     const held = entries.get(entry.attempt) ?? [];
     held.push(entry);
     entries.set(entry.attempt, held);
@@ -297,7 +362,7 @@ export async function readPageJournal(
       changes: facts.get(id)!.map(row => ({
         id: row.id, field: row.property, language: row.language, operation: row.operation.toUpperCase(),
         relation: row.subject.type === 'edge' ? row.subject.kind : null,
-        before: compact(previous.get(row.id)), after: compact(row),
+        ...compactChange(previous.get(row.id), row),
       })),
     })),
   };
