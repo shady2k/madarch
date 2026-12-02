@@ -365,10 +365,9 @@ test('refuses another live claim: another unit, another generation', async () =>
   try {
     await record(opened, [{ key: 'g1', status: 'deferred' }]);
     await publishUnit(opened, opened.originalUid);
-    // Three other claims are live at once: a unit of its own, another generation of the barrier, and a second
-    // attempt of this very generation. A lease alone is not the authority the barrier's replay rests on.
+    // A lease of another unit or another barrier generation confers no replay authority.
     for (const data of [{ unitId: 'plugin-turns/disk:other', generation: 1 }, { unitId: BARRIER_UNIT, generation: 2 }]) {
-      await opened.queue.enqueue({ queue: declaration.name, data });
+      await opened.queue.enqueue({ queue: declaration.name, data, startAfter: new Date(0) });
     }
     const claims = await opened.queue.claim({ queue: declaration.name, limit: 2 });
     expect(claims).toHaveLength(2);

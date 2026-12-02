@@ -12,7 +12,7 @@ import { createTestDatabaseOwner, type TestDatabaseOwner } from './test-database
 import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
 import { prepareQueueSchema } from '../src/adapters/schemas/queue.js';
 import { EMPTY_CONTRACT, generatedTableName } from '../src/graph/contract.js';
-import { agentJournalAttemptUid } from '../src/graph/agent-journal.js';
+import { agentJournalAttemptUid, agentJournalEntryUid } from '../src/graph/agent-journal.js';
 import { createOperationHost, initializeOperationScope } from '../src/graph/operation-host.js';
 import { loadAssertions } from '../src/graph/assertion-read.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
@@ -222,10 +222,13 @@ test('a file can retire before or after its reading card is published', async ()
     await publish({ vertices: [], removals: [files[1]!] });
     const visible = await pluginGraphValues(owner, contract, fileKind, 'blob', files);
     expect(visible).toEqual([{ ok: true, value: null }, { ok: true, value: null }]);
-    const retained = await owner.transaction('snapshot', async tx => (await tx.query<{ uid: string }>(`
-      SELECT n.uid::text AS uid FROM edge e JOIN entity k ON k.id=e.entity_id JOIN node n ON n.id=e.to_node
-      WHERE k.name='system.agent-journal-entry-assertion' ORDER BY e.id`)).rows.map(row => row.uid));
-    expect(retained).toEqual(entries.map(entry => entry.assertionUid));
+    const retained = await owner.transaction('snapshot', async tx => (await tx.query<{ entry: string; assertion: string }>(`
+      SELECT origin.uid::text AS entry, target.uid::text AS assertion FROM edge e JOIN entity k ON k.id=e.entity_id
+      JOIN node origin ON origin.id=e.from_node JOIN node target ON target.id=e.to_node
+      WHERE k.name='system.agent-journal-entry-assertion'`)).rows);
+    const attempt = agentJournalAttemptUid({ unitGeneration: 0, job: job!.id, jobAttempt: job!.attempt });
+    expect(new Map(retained.map(row => [row.entry, row.assertion]))).toEqual(new Map(entries.map((entry, index) =>
+      [agentJournalEntryUid(attempt, index), entry.assertionUid])));
   } finally {
     await queue.stop();
     await owner.close();
