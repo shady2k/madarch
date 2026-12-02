@@ -144,7 +144,7 @@ async function withServerLock(socketDir: string, key: string, work: () => Promis
  * stamps them under: the graph's own stamp is the contract's, the others stand
  * once the module or queue preparation finished.
  */
-const TEMPLATE_SCHEMAS = ['one-graph', 'one-graph-revision', 'history', 'queue:pgboss'] as const;
+const TEMPLATE_SCHEMAS = ['one-graph', 'one-graph-revision', 'queue:pgboss'] as const;
 
 /**
  * Whether a database holds a finished preparation of one contract. A row in

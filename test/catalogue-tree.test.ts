@@ -8,6 +8,7 @@ import { executeGraphql } from '../src/graph/graphql-execute.js';
 import { publishValidatedManifests, validateProductManifests } from '../src/graph/manifest-publication.js';
 import { publicationContractOf } from '../src/graph/publication-contract.js';
 import { seedStarterSet } from '../src/knowledge/seed.js';
+import { byCodePoint } from '../src/model/order.js';
 import { starterManifestText } from './catalog-folder-fixture.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
@@ -83,7 +84,9 @@ test('the published starter catalogue has one root, including the protected prob
       };
       for (const name of dependencies.keys()) visit(name);
       expect(problem.derivesFrom.edges.map(({ node }) => node.name)).toEqual(['system.product']);
-      expect(product.derivedBy.edges.map(({ node }) => node.name)).toEqual(expect.arrayContaining(['product', 'system.problem']));
+      const derivedNames = product.derivedBy.edges.map(({ node }) => node.name);
+      expect(derivedNames).toEqual(expect.arrayContaining(['product', 'system.problem']));
+      expect(derivedNames).toEqual([...derivedNames].sort(byCodePoint));
     } finally { await owner.close(); }
   } finally { rmSync(folder, { recursive: true, force: true }); }
 });
