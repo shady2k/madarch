@@ -483,7 +483,7 @@ export function pluginGraphAnswerer(wiring: Pick<PluginTurnWiring, 'owner' | 'ma
   const pinned = wiring.pinnedRepositories === undefined ? undefined : new Set(wiring.pinnedRepositories);
   const vertices = (snapshot: import('../graph/plugin-turns.js').PluginSnapshot, kind: string, keysOnly = false) => {
     const identity = canonicalJsonDigest({ snapshot, kind, keysOnly });
-    return memoize(cache.vertices, identity, async () => new Map((await pluginSnapshotVertices(wiring.owner, snapshot, kind, keysOnly)).map((row) => {
+    return memoize(cache.vertices, identity, async () => new Map((await pluginSnapshotVertices(wiring.owner, snapshot, kind, keysOnly, { includeAssertionUids: true })).map((row) => {
       const reference = sdkReference({ kind, key: row.key, ...(row.keyEdges === undefined ? {} : { keyEdges: row.keyEdges }) });
       return [canonicalEntity(reference), { ...row, ...reference }];
     })));
@@ -1153,8 +1153,6 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   // is over. A unit whose plugin has no agent part, or a run that states no journal writer, keeps none.
   const journal = wiring.agentUsage?.writeJournal === undefined || wiring.agent === undefined || unit.plugin.contract?.agent === undefined
     ? undefined : new AgentJournalRecorder();
-  /** The calls the graph server answered, counted so two calls of one tool are two cards. */
-  let journalCalls = 0;
   const questionFields = wiring.manifest.semanticBindings?.get(SYSTEM_QUESTION)?.fields;
   const questionTextField = questionFields?.['questionText'];
   const questionScope: AgentQuestionScope | undefined = unit.plugin.id !== 'agent-fill' || wiring.agent === undefined || edgeOnly ||
@@ -1192,8 +1190,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         submit: async (input) => await submission.submit(input),
         ...(questionScope === undefined ? {} : { openQuestion: (targetUid, reason) => wiring.openAgentQuestion!(targetUid, reason, questionScope) }),
         ...(journal === undefined ? {} : { onToolCall: (tool: string, isError: boolean) => {
-          journalCalls += 1;
-          journal.toolCall(`${tool}#${String(journalCalls)}`, tool, isError ? 'failed' : 'completed');
+          journal.toolResult(tool, isError ? 'failed' : 'completed');
         } }),
         ...(breaker === undefined ? {} : { breaker, onTrip }),
       });

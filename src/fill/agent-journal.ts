@@ -7,7 +7,7 @@
  * - a step of the agent's LAST complete plan: its position and state, and a label that is one of the engine's own static
  *   categories, or the words that say no description was shown. An empty plan clears the section;
  * - a card of a call the HOST confirmed — the name of a tool madarch itself answered, never the agent's title for it —
- *   and its state. Updates of one `toolCallId` move the same card instead of adding another;
+ *   and its final state;
  * - the budget is the exchange's own (300 records, 128 KiB of UTF-8): a record that does not fit is dropped, the count of
  *   what was dropped is stated, and a reader is never shown less than the journal holds without being told.
  */
@@ -45,7 +45,6 @@ function bytesOf(entry: AgentJournalEntry): number {
  * One attempt's journal while its turn runs. Only entries admitted within the budget are retained, in acceptance order.
  */
 export class AgentJournalRecorder {
-  private readonly cards = new Map<string, AgentJournalEntry>();
   private entries: AgentJournalEntry[] = [];
   private bytes = 0;
   private planBytes = 0;
@@ -80,32 +79,14 @@ export class AgentJournalRecorder {
     }
   }
 
-  /** A call the host answered: a supported tool of madarch's own, with the state the host read from its answer. */
-  toolCall(id: string, tool: string, state: AgentJournalEntryState, assertionUid?: string): void {
-    const held = this.cards.get(id);
-    if (held === undefined) {
-      if (this.entries.length >= MAX_STEPS) {
-        this.droppedCalls += 1;
-        return;
-      }
-      const card: AgentJournalEntry = { kind: 'tool-call', tool, state, ...(assertionUid === undefined ? {} : { assertionUid }) };
-      if (this.admit(card, bytesOf(card))) this.cards.set(id, card);
-      else this.droppedCalls += 1;
-      return;
-    }
-    const card = { ...held, state };
-    const index = this.entries.indexOf(held);
-    const bytes = bytesOf(card);
-    this.bytes -= bytesOf(held);
-    if (this.bytes + bytes > AGENT_JOURNAL_MAX_BYTES) {
-      this.entries.splice(index, 1);
-      this.cards.delete(id);
+  /** Record the host's final answer once per call. Progress updates arrive through the agent protocol. */
+  toolResult(tool: string, state: Extract<AgentJournalEntryState, 'completed' | 'failed'>, assertionUid?: string): void {
+    if (this.entries.length >= MAX_STEPS) {
       this.droppedCalls += 1;
       return;
     }
-    this.bytes += bytes;
-    this.entries[index] = card;
-    this.cards.set(id, card);
+    const card: AgentJournalEntry = { kind: 'tool-call', tool, state, ...(assertionUid === undefined ? {} : { assertionUid }) };
+    if (!this.admit(card, bytesOf(card))) this.droppedCalls += 1;
   }
 
   snapshot(): AgentJournalSnapshot {

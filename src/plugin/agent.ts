@@ -179,7 +179,6 @@ export class PluginAgentBridge {
       const checkSession = (id: string): void => {
         if (sessionId === undefined || id !== sessionId || this.closed) throw new Error(`${WHERE}: file request names no active agent session`);
       };
-      let fileReads = 0;
       try {
         // No workspace and no file tools (owner's decision, 2026-11-15; decision 0038): the agent runs in an empty scratch
         // folder, writes nothing, and its one file read is a blob the graph names, answered by the host. A path that is no
@@ -217,7 +216,7 @@ export class PluginAgentBridge {
               const repository = file.keyEdges?.['code.file-repository']?.key['name'];
               if (typeof repository !== 'string') throw new Error(`${WHERE}: graph file ${name} lacks its repository key edge`);
               const content = await this.readAgentFile(repository, blob, params.line ?? undefined, params.limit ?? undefined);
-              this.options.journal?.toolCall(`read_file#${++fileReads}`, 'read_file', 'completed', fact.assertionUid);
+              this.options.journal?.toolResult('read_file', 'completed', fact.assertionUid);
               // Which file the unit opened, and how much it was shown, is the record's own answer to «what did it do».
               exchange?.fileOpen({
                 repository, path: String(file.key[roles.path]),

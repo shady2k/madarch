@@ -344,8 +344,19 @@ export async function successfulPluginSnapshot(owner: DatabaseOwner, runId: stri
   return await withSpan('graph.successfulPluginSnapshot', {}, () => owner.transaction('snapshot', tx => completedSnapshot(tx, runId, '', undefined, scope)));
 }
 
+type PluginSnapshotVertex = {
+  readonly key: import('../plugin/protocol.js').PluginKeyValues;
+  readonly keyEdges?: Readonly<Record<string, import('../plugin/protocol.js').PluginEntityRef>>;
+  readonly values: Readonly<Record<string, unknown>>;
+};
+type PluginSnapshotVertexWithAssertions = PluginSnapshotVertex & {
+  readonly assertionUids: Readonly<Record<string, string>>;
+};
+
 /** Read the captured unit's publication, or the standing facts at its boundary if requested. */
-export async function pluginSnapshotVertices(owner: DatabaseOwner, snapshot: PluginSnapshot, kind: string, keysOnly = false): Promise<readonly { readonly key: import('../plugin/protocol.js').PluginKeyValues; readonly keyEdges?: Readonly<Record<string, import('../plugin/protocol.js').PluginEntityRef>>; readonly values: Readonly<Record<string, unknown>>; readonly assertionUids: Readonly<Record<string, string>> }[]> {
+export function pluginSnapshotVertices(owner: DatabaseOwner, snapshot: PluginSnapshot, kind: string, keysOnly?: boolean): Promise<readonly PluginSnapshotVertex[]>;
+export function pluginSnapshotVertices(owner: DatabaseOwner, snapshot: PluginSnapshot, kind: string, keysOnly: boolean, options: { readonly includeAssertionUids: true }): Promise<readonly PluginSnapshotVertexWithAssertions[]>;
+export async function pluginSnapshotVertices(owner: DatabaseOwner, snapshot: PluginSnapshot, kind: string, keysOnly = false, options?: { readonly includeAssertionUids: true }): Promise<readonly PluginSnapshotVertex[]> {
   return await withSpan('graph.pluginSnapshotVertices', {}, () => owner.transaction('snapshot', async tx => {
     const { readPublishedManifest } = await import('./manifest-publication.js');
     const { graphContractOf } = await import('../fill/stages/plugin-contract.js');
@@ -391,9 +402,12 @@ export async function pluginSnapshotVertices(owner: DatabaseOwner, snapshot: Plu
     return nodes.rows.map(node => {
       const ref = references === undefined ? undefined : sdkReference(references.get(Number(node.id))!);
       const selected = valuesByNode.get(node.uid) ?? [];
-      const values = Object.fromEntries(selected.map(row => [row.property, row.value]));
-      const assertionUids = Object.fromEntries(selected.map(row => [row.property, row.id]));
-      return { key: node.key, ...(ref?.keyEdges === undefined ? {} : { keyEdges: ref.keyEdges }), values, assertionUids };
+      return {
+        key: node.key,
+        ...(ref?.keyEdges === undefined ? {} : { keyEdges: ref.keyEdges }),
+        values: Object.fromEntries(selected.map(row => [row.property, row.value])),
+        ...(options?.includeAssertionUids === true ? { assertionUids: Object.fromEntries(selected.map(row => [row.property, row.id])) } : {}),
+      };
     });
   }));
 }

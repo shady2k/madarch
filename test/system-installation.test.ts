@@ -16,8 +16,9 @@ test('startup installs protected system kinds and retains the local person acros
     expect(after.system.uid).toBe(before.system.uid);
     const kinds = await owner.transaction('snapshot', async (tx) => await tx.query<{ name: string }>("SELECT name FROM entity WHERE sort = 'node'"));
     expect(kinds.rows.map((row) => row.name)).toEqual(expect.arrayContaining(SYSTEM_CONTRACT.vertex.map((kind) => kind.name)));
-    expect(() => withSystemContract({ vertex: [{ ...SYSTEM_CONTRACT.vertex[0]!, key: ['label'] }], edge: [], dictionary: [] })).toThrow('protected system');
-    const overlay = withSystemContract({ vertex: [{ ...SYSTEM_CONTRACT.vertex[0]!, fields: [...SYSTEM_CONTRACT.vertex[0]!.fields, { name: 'detail', type: 'text', nullable: true }] }], edge: [], dictionary: [] });
+    const runKind = SYSTEM_CONTRACT.vertex.find((kind) => kind.name === 'run')!;
+    expect(() => withSystemContract({ vertex: [{ ...runKind, key: ['label'] }], edge: [], dictionary: [] })).toThrow('protected system');
+    const overlay = withSystemContract({ vertex: [{ ...runKind, fields: [...runKind.fields, { name: 'detail', type: 'text', nullable: true }] }], edge: [], dictionary: [] });
     expect(overlay.vertex.find((kind) => kind.name === 'run')?.fields.map((field) => field.name)).toEqual(['label', 'detail']);
     expect(before.person.uid[14]).toBe('7');
     const lineage = await owner.transaction('snapshot', tx => tx.query<{ kind: string }>("SELECT DISTINCT target_kind.name AS kind FROM edge e JOIN entity relation ON relation.id=e.entity_id JOIN node target ON target.id=e.to_node JOIN entity target_kind ON target_kind.id=target.entity_id WHERE relation.name IN ('system.assertion-source','system.assertion-author')"));

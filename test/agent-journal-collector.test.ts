@@ -32,13 +32,14 @@ test('a plan step carries a static category or says no description is shown, and
   expect(JSON.stringify(journal.snapshot())).not.toContain(marker);
 });
 
-test('one call keeps one card, and an update moves it instead of adding another', () => {
+test('each final host answer keeps one card, including repeated uses of a tool', () => {
   const journal = new AgentJournalRecorder();
-  journal.toolCall('call-1', 'graph_query', 'in_progress');
-  journal.toolCall('call-1', 'graph_query', 'completed');
-  journal.toolCall('call-2', 'submit_result', 'completed');
+  journal.toolResult('graph_query', 'completed');
+  journal.toolResult('graph_query', 'failed');
+  journal.toolResult('submit_result', 'completed');
   expect(journal.snapshot().entries).toEqual([
     { kind: 'tool-call', tool: 'graph_query', state: 'completed' },
+    { kind: 'tool-call', tool: 'graph_query', state: 'failed' },
     { kind: 'tool-call', tool: 'submit_result', state: 'completed' },
   ]);
 });
@@ -47,7 +48,7 @@ test('the journal keeps the exchange’s own budget and states what it left out'
   const journal = new AgentJournalRecorder();
   const omittedStep = { get content(): never { throw new Error('an omitted step was normalized'); } };
   journal.planOf([...Array.from({ length: 300 }, () => step('Read graph')), ...Array(100).fill(omittedStep)]);
-  journal.toolCall('omitted', 'graph_query', 'completed');
+  journal.toolResult('graph_query', 'completed');
   const snapshot = journal.snapshot();
   expect(snapshot.entries).toHaveLength(300);
   expect(snapshot.dropped).toBe(101);
@@ -57,7 +58,7 @@ test('the journal keeps the exchange’s own budget and states what it left out'
   journal.planOf([step('Submit facts')]);
   expect(journal.snapshot()).toEqual({ entries: [{ kind: 'plan-step', label: 'Submit facts', state: 'pending' }], dropped: 1 });
   journal.planOf([]);
-  journal.toolCall('accepted', 'submit_result', 'completed');
+  journal.toolResult('submit_result', 'completed');
   expect(journal.snapshot()).toEqual({ entries: [{ kind: 'tool-call', tool: 'submit_result', state: 'completed' }], dropped: 1 });
   expect(snapshot.entries).toHaveLength(300);
 });
@@ -66,8 +67,8 @@ test('a card exceeding the UTF-8 budget is dropped as it arrives', () => {
   const journal = new AgentJournalRecorder();
   const oversized = '界'.repeat(45_000);
   expect(oversized.length).toBeLessThan(AGENT_JOURNAL_MAX_BYTES);
-  journal.toolCall('oversized', oversized, 'completed');
-  journal.toolCall('small', 'graph_query', 'completed');
+  journal.toolResult(oversized, 'completed');
+  journal.toolResult('graph_query', 'completed');
   expect(journal.snapshot()).toEqual({ entries: [{ kind: 'tool-call', tool: 'graph_query', state: 'completed' }], dropped: 1 });
 });
 
@@ -82,9 +83,9 @@ test('a plan step the protocol states oddly is still a step, and a state outside
 
 test('a plan that follows cards keeps the acceptance order of the records', () => {
   const journal = new AgentJournalRecorder();
-  journal.toolCall('call-1', 'graph_query', 'completed');
+  journal.toolResult('graph_query', 'completed');
   journal.planOf([step('Check evidence', 'in_progress')]);
-  journal.toolCall('call-2', 'submit_result', 'completed');
+  journal.toolResult('submit_result', 'completed');
   expect(journal.snapshot().entries.map(entry => entry.tool ?? entry.label)).toEqual(['graph_query', 'Check evidence', 'submit_result']);
   // A plan arriving again takes its own place in the order: the records already accepted do not move.
   journal.planOf([step('Submit facts', 'completed')]);
