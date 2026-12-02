@@ -68,7 +68,7 @@ export interface FillRoleOptions {
   readonly openStore: (databaseFolder: string) => Promise<StoreOwner>;
   /** Ends the loop after this many actions a claim did not answer — a test drives the role by its own signals. */
   readonly idle?: () => boolean;
-  /** The process that started this one: the role ends when it is gone, so a server's fill process never outlives it. */
+  /** The parent API. On its exit the role finishes a claimed agent run and takes no more jobs. */
   readonly parentPid?: number;
   /**
    * Ends the file-read plugin sessions this process opened: the role's own module hands it in, so a reader that a plugin
@@ -95,6 +95,11 @@ export function nextOpenRetryDelay(previous?: number): number {
   return Math.min(MAX_OPEN_RETRY_MS, (previous ?? OPEN_RETRY_MS / 2) * 2);
 }
 
+/** Report to the supervising API when a future restart can leave this role in charge of the run. */
+function reportAgentClaim(active: boolean): void {
+  try { process.send?.({ agentClaim: active }); } catch { /* an exited server no longer receives IPC */ }
+}
+
 /** Whether a process is still there: one this process may not signal counts as there. */
 function alive(pid: number): boolean {
   try {
@@ -114,6 +119,8 @@ interface RoleState {
   readonly databaseFolders: Set<string>;
   running?: Awaited<ReturnType<typeof startKnowledgeFill>>;
   ending: boolean;
+  keepClaim: boolean;
+  draining: boolean;
 }
 
 /**
@@ -132,9 +139,9 @@ async function stopQueues(state: RoleState): Promise<void> {
  * Runs the role until the process ends: every watched store is asked for a job in turn, and a job is run at once and
  * settled — completed when the fill ended, failed (the queue retries it once) when it did not.
  *
- * A role a server started ends with it (madarch-8bdc.12): the parent is looked for every `PARENT_CHECK_MS`, never only
- * between passes, because a pass can stand in a store's open or a claim for as long as the store takes — a role left
- * alive then keeps the store's PostgreSQL server up for a server nothing serves.
+ * An API-started role checks its parent during work as well as between claims. If an agent started, this worker
+ * keeps its claim and the agent's tools until settlement. A replacement API can read and control that same run
+ * through the store while this worker drains.
  */
 export async function runFillRole(options: FillRoleOptions): Promise<number> {
   const log = options.log ?? ((line: string) => console.log(line));
@@ -143,7 +150,7 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
   const openingRetries = new Map<string, { delay: number; after: number }>();
   /** When each store's fill-run queue was last swept for claims nothing holds. */
   const lastSweep = new Map<string, number>();
-  const state: RoleState = { owners: new Set(), queues: new Map(), databaseFolders: new Set(), ending: false };
+  const state: RoleState = { owners: new Set(), queues: new Map(), databaseFolders: new Set(), ending: false, keepClaim: false, draining: false };
   const closeReadSessions = options.closeReadSessions ?? closeFileTextSessions;
   /**
    * Ends the file-read sessions within the same budget the stores get: a plugin session that never closes would keep the
@@ -155,11 +162,16 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
   };
   /** Ends the role now: what it opened is given up, so the last close of a store stops its server. */
   const end = async (exitCode = 0): Promise<void> => {
-    if (state.ending) return;
+    if (state.ending || state.draining) return;
+    if (state.keepClaim) {
+      state.draining = true;
+      reportAgentClaim(true);
+      log('madarch fill: the API server ended; the current agent run keeps its claim until settlement');
+      return;
+    }
     state.ending = true;
-    // The budget covers the whole ending and starts with it. The api role that started this one stops it with `SIGTERM`
-    // and kills it with `SIGKILL` 300 ms later (`src/server/http.ts`), so a wait before the stores' stop request — the
-    // file-read sessions' close, up to `ENDING_MS / 2` — would end this role with a store only it opened still running.
+    // The API allows an ordinary fill role 300 ms to stop before sending SIGKILL (src/server/http.ts). Start the
+    // stores' stop request immediately so an open file-read session cannot outlast the process that holds its store.
     const deadline = Date.now() + ENDING_MS;
     // Nothing is started from here on: the start of a server is synchronous, and the stop below may not wait for one.
     refuseStarts();
@@ -186,7 +198,7 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
     process.exit(exitCode);
   };
   const watcher = options.parentPid === undefined ? undefined : setInterval(() => {
-    if (!alive(options.parentPid!)) void end();
+    if ((process.platform !== 'win32' && process.ppid !== options.parentPid) || !alive(options.parentPid!)) void end();
   }, PARENT_CHECK_MS);
   watcher?.unref?.();
   // A role asked to stop (the server that started it stops it with SIGTERM, the way `madarch serve` does) gives its stores
@@ -194,7 +206,12 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
   const signals: readonly NodeJS.Signals[] = ['SIGTERM', 'SIGINT'];
   const onSignal = (signal: NodeJS.Signals): void => { void end(signal === 'SIGINT' ? 130 : 143); };
   for (const signal of signals) process.on(signal, onSignal);
-  const withoutSignals = (): void => { for (const signal of signals) process.off(signal, onSignal); };
+  const onMessage = (message: unknown): void => { if (message === 'shutdown-api') void end(); };
+  if (options.parentPid !== undefined) process.on('message', onMessage);
+  const withoutSignals = (): void => {
+    for (const signal of signals) process.off(signal, onSignal);
+    process.off('message', onMessage);
+  };
   /**
    * Gives the stores up when the role ends by saying so (`idle`, or a signal of the caller's): a role that ends must not
    * leave a store's PostgreSQL server running with nothing to serve it, which is what the parent's death must not either
@@ -222,11 +239,12 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
   try {
     for (;;) {
       if (state.ending) return 0;
-      if (options.idle?.() === true) {
+      if (state.draining || options.idle?.() === true) {
         await giveUp();
         return 0;
       }
       for (const storeFolder of storeFoldersOf(options.knowledgeRoot)) {
+        if (state.ending || state.draining) break;
         let held = watched.get(storeFolder);
         if (held === undefined) {
           if (performance.now() < (openingRetries.get(storeFolder)?.after ?? 0)) continue;
@@ -332,6 +350,8 @@ async function runOne(options: FillRoleOptions, state: RoleState, held: Watched,
   } finally {
     // Nothing touches a job this attempt settled: the beat stops before the loop asks for the next one.
     await heartbeat.stop();
+    if (state.keepClaim) reportAgentClaim(false);
+    state.keepClaim = false;
   }
 }
 
@@ -412,6 +432,11 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
       // The claimed job is the run's own lock: the fill heartbeats it, and the run is recoverable when this
       // process ends without settling it (decision 0039, item 12).
       claim: { queueService: held.queue, queue: FILL_RUN_QUEUE, job },
+      onAgentTurn: () => {
+        if (state.keepClaim) return;
+        state.keepClaim = true;
+        reportAgentClaim(true);
+      },
       ...(data.agent === undefined ? {} : { pluginAgent: data.agent === null ? null : pluginAgentOptions(data.agent, process.env, join(held.storeFolder, 'agent-runs'), { ...(data.model === undefined ? {} : { model: data.model }), ...(data.reasoning === undefined ? {} : { reasoning: data.reasoning }) }) }),
       ...(data.tokenCap === undefined ? {} : { tokenCap: data.tokenCap }),
       database: owner,

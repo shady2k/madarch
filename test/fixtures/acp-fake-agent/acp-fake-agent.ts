@@ -74,6 +74,8 @@ const option = (name: string): string | undefined => {
   return index === -1 ? undefined : argv[index + 1];
 };
 const scenario = option('scenario') ?? 'default';
+const recoveryScenario = scenario.startsWith('recovery-');
+let loaded = false;
 const record = option('record');
 const scriptPath = option('script');
 const modelsMode = option('models');
@@ -447,6 +449,18 @@ async function runPrompt(id: number | string, sessionId: string, text: string): 
     respond(id, { stopReason: 'end_turn' });
     return;
   }
+  if (recoveryScenario && (!loaded || scenario === 'recovery-crash-loop')) {
+    chunk(sessionId, 'Work before the interruption.');
+    if (scenario === 'recovery-rate-limit') {
+      // OpenCode ACP publishes these fields in the JSON-RPC error data.
+      send({ jsonrpc: '2.0', id, error: { code: -32603, message: 'Rate limit reached', data: {
+        service: 'session', errorName: 'provider.rate-limit', status: 429, retryAfterMs: 250,
+      } } });
+      return;
+    }
+    process.stdout.write('', () => process.exit(1));
+    return;
+  }
   if (scenario === 'silent') {
     // A turn that sends nothing and never answers, and that ignores the cancel as well: what the caller's own
     // bound alone can end.
@@ -463,7 +477,7 @@ async function runPrompt(id: number | string, sessionId: string, text: string): 
     chunk(sessionId, 'slow');
     return;
   }
-  if (scenario === 'helper') {
+  if (scenario === 'helper' || scenario === 'silent-tree') {
     pendingPrompt = { id, sessionId, text, turn };
     // The helper inherits the agent's own stdout and stderr, so it holds the
     // client's pipes open as a real adapter's helper process does: a client
@@ -576,7 +590,7 @@ lines.on('line', (line: string) => {
       }
       respond(message.id, {
         protocolVersion: scenario === 'old-protocol' ? 99 : 1,
-        agentCapabilities: { loadSession: false, promptCapabilities: { image: false }, ...(scenario === 'no-http-mcp' ? {} : { mcpCapabilities: { http: true, sse: true } }) },
+        agentCapabilities: { loadSession: recoveryScenario && scenario !== 'recovery-unsupported', promptCapabilities: { image: false }, ...(scenario === 'no-http-mcp' ? {} : { mcpCapabilities: { http: true, sse: true } }) },
         agentInfo: { name: 'fake-agent', title: 'Fake ACP agent', version: '1.0.0' },
         authMethods: [{ id: 'local', name: 'Local credentials', description: 'Use the credentials on this machine' }],
       });
@@ -612,6 +626,18 @@ lines.on('line', (line: string) => {
       if (scenario === 'deaf') lines.pause();
       return;
     }
+    case 'session/load': {
+      const sessionId = String(message.params?.sessionId);
+      if (!recoveryScenario || scenario === 'recovery-missing' || sessionId !== 'fake-session-1') {
+        send({ jsonrpc: '2.0', id: message.id, error: { code: -32603, message: 'Session not found', data: { details: 'Session not found' } } });
+        return;
+      }
+      loaded = true;
+      notify('session/update', { sessionId, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'A previously accepted task.' } } });
+      chunk(sessionId, 'History replay must not enter the live prompt.');
+      respond(message.id, { models: { currentModelId: 'fake-model-1', availableModels: [] } });
+      return;
+    }
     case 'session/prompt': {
       const params = message.params ?? {};
       void runPrompt(message.id as number, String(params.sessionId), String((params.prompt as { text?: string }[] | undefined)?.[0]?.text ?? ''));
@@ -634,7 +660,7 @@ lines.on('line', (line: string) => {
     }
     case 'session/cancel': {
       // The `silent` scenario ignores the cancel too: a turn only the caller can end is the whole point of it.
-      if (scenario === 'silent') return;
+      if (scenario === 'silent' || scenario === 'silent-tree') return;
       const params = message.params ?? {};
       if (pendingPrompt !== undefined && pendingPrompt.sessionId === String(params.sessionId)) {
         const stopped = pendingPrompt;

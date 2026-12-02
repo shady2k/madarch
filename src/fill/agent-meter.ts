@@ -220,6 +220,8 @@ export interface MeterTurnOptions {
   /** The model the session uses, as the adapter names it; null when it names none. */
   readonly model?: AcpModelState | string | null;
   readonly accounting?: AcpUsageAccounting;
+  /** Retains the cumulative baseline when a replacement connection loads the same session. */
+  readonly sessionIdentity?: object;
 }
 
 /**
@@ -233,7 +235,7 @@ export class AgentMeter {
   readonly #settled: AgentUsageRecord[] = [];
   readonly #tokens = emptyCounts();
   readonly #cost = new Map<string, number>();
-  readonly #sessions = new WeakMap<MeterableSession, SessionBaseline>();
+  readonly #sessions = new WeakMap<object, SessionBaseline>();
   readonly #manualBaseline = newBaseline();
   #manualTurn: Turn | undefined;
   #context: { readonly used: number; readonly size: number } | undefined;
@@ -403,10 +405,11 @@ export class AgentMeter {
    * ended, and the stop is the caller's to end the unit with.
    */
   async runTurn(session: MeterableSession, prompt: string, options: MeterTurnOptions & { readonly signal?: AbortSignal } = {}): Promise<{ readonly result: AcpPromptResult; readonly stop: AgentUsageStop | undefined }> {
-    let baseline = this.#sessions.get(session);
+    const identity = options.sessionIdentity ?? session;
+    let baseline = this.#sessions.get(identity);
     if (baseline === undefined) {
       baseline = newBaseline();
-      this.#sessions.set(session, baseline);
+      this.#sessions.set(identity, baseline);
     }
     const turn = this.#begin(options, baseline);
     const controller = new AbortController();

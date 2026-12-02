@@ -1,5 +1,5 @@
 /** Host-side ACP agent bridge: graph-only reads, explicit writes and validated extraction results. */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Value } from 'typebox/value';
@@ -8,12 +8,13 @@ import { agentExchangeFolder, AgentExchangeRecorder } from '../fill/agent-exchan
 import { englishOnly } from './english-task.js';
 import { byCodePoint } from '../model/order.js';
 import { choicesOf, type AgentPreferences } from '../fill/acp-choices.js';
-import type { AcpAgentSpec, AcpConnection, AcpMcpServer, ConnectAcpOptions } from '../fill/acp.js';
+import { AcpConnectionLost, AcpRateLimit, type AcpAgentSpec, type AcpConnection, type AcpMcpServer, type ConnectAcpOptions } from '../fill/acp.js';
+import { AcpRecovery } from './agent-recovery.js';
 import { log } from '../obs/log.js';
 import type { AgentMeter } from '../fill/agent-meter.js';
 import type { AgentSubmissionView } from '../fill/agent-submit.js';
 import type { TurnBreaker } from '../fill/turn-breaker.js';
-import { startSpan, withSpan } from '../obs/trace.js';
+import { startSpan, withSpan, withSpanSync } from '../obs/trace.js';
 import type { PluginManifest } from './closure.js';
 import { UnitBoundStop } from '../fill/unit-bound.js';
 import type { GraphAnswerer } from './host.js';
@@ -67,7 +68,12 @@ export interface PluginAgentOptions {
   readonly fileText?: FileTextRole;
   /** Repository identities mapped to writable host folders. Missing identities cannot be written. */
   readonly repositories?: Readonly<Record<string, string>>;
+  /** Product-owned agent folder. Callers that omit it use ephemeral sessions. */
   readonly cwd?: string;
+  /** The plugin, run and inputs owning a recoverable session in the host store. */
+  readonly recovery?: { readonly folder: string; readonly plugin: string; readonly run: string; readonly inputs: string };
+  /** The queue worker keeps the current claim after an API restart once an ACP turn has started. */
+  readonly onTurnStarted?: () => void;
   /**
    * The MCP servers the agent's session is given (owner's decision, 2026-11-15): madarch's own graph server for a fill,
    * whose reads the agent makes itself instead of being handed a list of files.
@@ -173,18 +179,37 @@ export class PluginAgentBridge {
       // The agent asks its MCP server for graph context, rather than receiving a second file inventory.
       const prompt = `${this.part.prompt}\nTask: ${JSON.stringify(englishOnly(task ?? null))}`;
       exchange?.setGiven({ prompt, task: englishOnly(task ?? null), files: [...byPath.keys()].sort(byCodePoint) });
+      const scope = this.options.recovery;
+      let recovery: AcpRecovery | undefined;
+      const meterIdentity = {};
       let connection: PluginAgentConnection | undefined;
+      const disconnect = async (): Promise<void> => {
+        if (connection === undefined) return;
+        const held = connection;
+        connection = undefined;
+        this.connections.delete(held);
+        await held.close();
+      };
       let sessionId: string | undefined;
       /** The empty folder the agent runs in: made for the session, and removed with it. */
       let workspace: string | undefined;
+      let completed = false;
       const checkSession = (id: string): void => {
         if (sessionId === undefined || id !== sessionId || this.closed) throw new Error(`${WHERE}: file request names no active agent session`);
       };
       try {
         // The agent runs in an empty scratch folder. File reads use MCP unless the plugin explicitly requests graph file
         // reads through ACP, in which case only blobs under its virtual roots are available.
-        workspace = mkdtempSync(join(tmpdir(), 'madarch-agent-session-'));
-        connection = await this.options.connect(this.options.adapter, {
+        if (scope !== undefined) {
+          recovery = new AcpRecovery(scope.folder, scope.plugin, this.options.adapter.id, scope.run, unitId, prompt, undefined, scope.inputs);
+          workspace = recovery.workspace;
+          const folder = workspace;
+          withSpanSync('fs.mkdir', { 'file.path': folder }, () => mkdirSync(folder, { recursive: true, mode: 0o700 }));
+        } else {
+          workspace = mkdtempSync(join(tmpdir(), 'madarch-agent-session-'));
+        }
+        const sessionOptions = { cwd: workspace, ...(this.options.mcpServers === undefined ? {} : { mcpServers: this.options.mcpServers }) };
+        const connectOptions: ConnectAcpOptions = {
           cwd: workspace, env: this.options.environment,
           ...(acpReadFiles ? { files: {
             readTextFile: async (params) => {
@@ -245,6 +270,7 @@ export class PluginAgentBridge {
             this.options.onActivity?.(unitId);
             log.debug('plugin agent update', { unitId, kind: update.kind });
             exchange?.step(update);
+            if (update.kind === 'message' && update.text !== undefined) recovery?.heard(update.text);
             // The agent's last complete plan replaces the previous one; its words never enter the journal, only the
             // position, the state and — when they match exactly — one of the engine's own static categories.
             if (update.kind === 'plan') this.options.journal?.planOf((update.raw as { entries?: unknown } | null)?.entries);
@@ -252,45 +278,84 @@ export class PluginAgentBridge {
             // agent's next answer, and its abort is the same bounded cancel an aborted turn takes.
             if (this.options.breaker?.stop() !== undefined && !controller.signal.aborted) controller.abort();
           },
-        });
-        this.connections.add(connection);
-        if (this.paused) connection.freeze?.();
-        if (this.closed) throw new Error(`${WHERE}: bridge closed during runner startup`);
-        await connection.initialize();
-        const session = await connection.newSession({ cwd: workspace, ...(this.options.mcpServers === undefined ? {} : { mcpServers: this.options.mcpServers }) });
-        sessionId = session.sessionId;
-        const choices = choicesOf(session);
-        for (const kind of ['model', 'reasoning'] as const) {
-          const wanted = this.options.preferences?.[kind];
-          if (wanted === undefined) continue;
-          const choice = choices[kind];
-          if (choice === null || !choice.values.some((value) => value.value === wanted)) throw new Error(`${WHERE}: agent does not offer ${kind} ${wanted}`);
-          if (choice.configId === null) await session.setModel(wanted);
-          else await session.setConfigOption(choice.configId, wanted);
-        }
-        // One snapshot of the model, taken when this turn's prompt is sent and used by everything that names the model
-        // afterwards — the meter's rows, the exchange record, the span and the run's report (madarch-stm0.15): a turn is
-        // never signed with one answer and recorded with another.
-        const model = session.modelState();
-        exchange?.setSession(session.sessionId, model.effective);
+        };
+        const open = async () => {
+          connection = await this.options.connect(this.options.adapter, connectOptions);
+          this.connections.add(connection);
+          if (this.paused) connection.freeze?.();
+          if (this.closed) throw new Error(`${WHERE}: bridge closed during runner startup`);
+          await connection.initialize();
+          controller.signal.throwIfAborted();
+          const saved = recovery?.sessionId;
+          if (saved !== undefined) {
+            sessionId = saved;
+            if (connection.loadSession === undefined) return recovery!.contextLost('the connection does not offer session/load');
+            try { return await connection.loadSession(saved, sessionOptions); }
+            catch (error) {
+              if (error instanceof AcpConnectionLost || error instanceof AcpRateLimit || controller.signal.aborted) throw error;
+              return recovery!.contextLost((error as Error).message);
+            }
+          }
+          const session = await connection.newSession(sessionOptions);
+          sessionId = session.sessionId;
+          const choices = choicesOf(session);
+          for (const kind of ['model', 'reasoning'] as const) {
+            const wanted = this.options.preferences?.[kind];
+            if (wanted === undefined) continue;
+            const choice = choices[kind];
+            if (choice === null || !choice.values.some((value) => value.value === wanted)) throw new Error(`${WHERE}: agent does not offer ${kind} ${wanted}`);
+            if (choice.configId === null) await session.setModel(wanted);
+            else await session.setConfigOption(choice.configId, wanted);
+          }
+          recovery?.opened(session.sessionId);
+          return session;
+        };
         const meter = this.options.meter;
-        // No prompt is asked under a spent bound: the unit ends with its reason before the model spends anything
-        // (owner's decision, 2026-11-15). Once four fifths are spent the agent is told to finish with what it has, in
-        // the words of its prompt and in every tool answer it reads.
-        const over = meter?.overBudget();
-        if (over !== undefined) throw new UnitBoundStop('tokens', over.message);
-        // A breaker that tripped before this turn's prompt asks nothing more: the unit ends with its reason.
-        const cut = this.options.breaker?.stop();
-        if (cut !== undefined) throw new UnitBoundStop(cut.bound === 'budget-pause' ? 'pause' : 'loop', cut.message);
-        // The cap's own notice stands until the bound ends the turn; the run's pause notice is delivered once, to this
-        // prompt or to a tool answer, whichever came first (review ALX-2214).
-        const notice = [meter?.wrapNotice(), this.options.notice?.()].filter((one): one is string => one !== undefined).join('\n\n');
-        const asked = notice === '' ? prompt : `${prompt}\n\n${notice}`;
-        const pendingUsage = meter?.runTurn(session, asked, { model, signal: controller.signal, ...(this.options.adapter.usageAccounting === undefined ? {} : { accounting: this.options.adapter.usageAccounting }) });
-        if (pendingUsage !== undefined) this.metering.add(pendingUsage);
-        const turn = pendingUsage === undefined ? undefined : await pendingUsage.finally(() => this.metering.delete(pendingUsage));
-        const answer = turn?.result ?? await session.prompt(asked, { signal: controller.signal });
-        const stop = turn?.stop ?? meter?.stop();
+        const checkBounds = (): void => {
+          controller.signal.throwIfAborted();
+          const over = meter?.overBudget();
+          if (over !== undefined) throw new UnitBoundStop('tokens', over.message);
+          const cut = this.options.breaker?.stop();
+          if (cut !== undefined) throw new UnitBoundStop(cut.bound === 'budget-pause' ? 'pause' : 'loop', cut.message);
+        };
+        const runPrompt = async () => {
+          let waitedForRateLimit = false;
+          for (;;) {
+            checkBounds();
+            this.options.onTurnStarted?.();
+            await recovery?.ready(controller.signal);
+            checkBounds();
+            try {
+              const session = await open();
+              checkBounds();
+              const model = session.modelState();
+              exchange?.setSession(session.sessionId, model.effective);
+              const text = recovery?.promptStarted === true && session.replayedPrompt !== false
+                ? 'Continue the admitted task from the restored session. Check the current graph and finish the submission.'
+                : prompt;
+              const notice = [meter?.wrapNotice(), this.options.notice?.()].filter((one): one is string => one !== undefined).join('\n\n');
+              const asked = notice === '' ? text : `${text}\n\n${notice}`;
+              recovery?.startingPrompt();
+              const pending = meter?.runTurn(session, asked, { model, sessionIdentity: meterIdentity, signal: controller.signal, ...(this.options.adapter.usageAccounting === undefined ? {} : { accounting: this.options.adapter.usageAccounting }) });
+              if (pending !== undefined) this.metering.add(pending);
+              const turn = pending === undefined ? undefined : await pending.finally(() => this.metering.delete(pending));
+              const answer = turn?.result ?? await session.prompt(asked, { signal: controller.signal });
+              return { session, model, answer, stop: turn?.stop ?? meter?.stop() };
+            } catch (error) {
+              checkBounds();
+              if (recovery === undefined || !(error instanceof AcpConnectionLost || error instanceof AcpRateLimit)) throw error;
+              await disconnect();
+              if (error instanceof AcpRateLimit) {
+                recovery.rateLimited(error.retryAfterMs);
+                if (waitedForRateLimit) throw new UnitBoundStop('answer', error.message);
+                waitedForRateLimit = true;
+              } else {
+                recovery.restarting();
+              }
+            }
+          }
+        };
+        const { session, model, answer, stop } = await runPrompt();
         const usage = session.usage();
         exchange?.answer(answer.text, answer.stopReason);
         exchange?.setUsage(usage);
@@ -336,6 +401,7 @@ export class PluginAgentBridge {
         const whole = validateUnitResult(this.outputs, result);
         if (!whole.ok) throw unusable(whole.refusal.message);
         if (submitted.dropped.length > 0) log.warn('plugin agent entries left out', { unitId, leftOut: submitted.dropped.length, of: `${String(submitted.vertices.length + submitted.edges.length + submitted.dropped.length)} entries` });
+        completed = true;
         log.info('plugin agent result validated', { unitId, vertices: submitted.vertices.length, edges: submitted.edges.length, leftOut: submitted.dropped.length });
         return result;
       } catch (error) {
@@ -347,14 +413,14 @@ export class PluginAgentBridge {
         }
         throw error;
       } finally {
-        this.activeUnits.delete(unitId);
         this.turns.delete(controller);
-        exchange?.finish();
-        if (connection !== undefined) { this.connections.delete(connection); await connection.close(); }
-        if (workspace !== undefined) {
-          const held = workspace;
-          workspace = undefined;
-          removeWorkspace(held);
+        try {
+          exchange?.finish();
+        } finally {
+          try { await disconnect(); }
+          finally { this.activeUnits.delete(unitId); }
+          if (completed || recovery?.sessionId === undefined) recovery?.clear();
+          if (workspace !== undefined && recovery === undefined) removeWorkspace(workspace);
         }
       }
     });
