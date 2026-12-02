@@ -142,7 +142,7 @@ test('stable affected slots bound every SQL statement by writes',async()=>{
  const small=await measure(10,reconcileDisputes);
  console.log('stable small',JSON.stringify({...small,statements:undefined}));
  // Reading the clock for each slot's two instants would add 380 queries.
- expect(small.independentClockReads).toBe(3);
+ expect(small.independentClockReads).toBe(2);
  const large=await measure(200,reconcileDisputes);
  console.log('stable large',JSON.stringify({...large,statements:undefined}));
  expect(large.endpointChecks).toBe(small.endpointChecks);
@@ -160,7 +160,7 @@ test('opening questions reads the same statements and rows per change',async()=>
  const smallSlots=10,largeSlots=200;
  const small=await measure(smallSlots,reconcileDisputes,true);
  console.log('changing small',JSON.stringify({...small,statements:undefined}));
- expect(small.independentClockReads).toBe(13);
+ expect(small.independentClockReads).toBe(12);
  const large=await measure(largeSlots,reconcileDisputes,true);
  console.log('changing large',JSON.stringify({...large,statements:undefined}));
  // Each new question validates its endpoints and refreshes the reconciliation snapshot.

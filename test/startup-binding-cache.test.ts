@@ -23,7 +23,7 @@ function countedOwner(owner: TestDatabaseOwner): { readonly owner: TestDatabaseO
   counting.transaction = async (kind, work) => await owner.transaction(kind, async tx => {
     const query = tx.query.bind(tx);
     tx.query = async <Row extends object = Record<string, unknown>>(sql: string, values?: readonly unknown[]) => {
-      if (sql.includes("k.name IN ('system.product','plugin')")) discovery += 1;
+      if (sql.includes("k.name='system.product' AND n.context_id=1")) discovery += 1;
       if (values?.[0] === INSTALLATION_LOCK) locks += 1;
       return await query<Row>(sql, values);
     };
@@ -35,7 +35,7 @@ function countedOwner(owner: TestDatabaseOwner): { readonly owner: TestDatabaseO
 const bind = async (database: TestDatabaseOwner, declared: GraphContract = contract, producer = 'probe') =>
   await database.transaction('write', async tx => await startupBinding(tx, declared, producer));
 
-test('repeated transactions bind the installation the store already holds, without reading it again', async () => {
+test('repeated transactions validate the remembered installation without rediscovering the product', async () => {
   const counted = countedOwner(await createTestDatabaseOwner());
   try {
     const first = await bind(counted.owner);
@@ -44,8 +44,7 @@ test('repeated transactions bind the installation the store already holds, witho
     counted.reset();
     const second = await bind(counted.owner);
     const third = await bind(counted.owner);
-    // The installation is not read again, and its lock is not taken again: both transactions bind from what
-    // the first one installed. The identities are the store's, and each transaction is still its own operation.
+    // Both transactions revalidate the installation under the graph lock and reuse the remembered product.
     expect(counted.discovery()).toBe(0);
     expect(counted.locks()).toBe(0);
     expect(second.binding.productUid).toBe(first.binding.productUid);

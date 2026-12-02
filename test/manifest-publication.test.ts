@@ -385,13 +385,14 @@ test('ALX-174 mark scope must name the store product, not its source identity sc
   } finally { await owner.close(); }
 }, 30_000);
 
-test('ALX-174 startup reads preserve sub-millisecond cutoffs', async () => {
+test('ALX-174 catalogue reads preserve sub-millisecond cutoffs across startup', async () => {
   const validated = publicationFixture();
   const owner = await createTestDatabaseOwner({ graphContract: withManifestContract(EMPTY_CONTRACT), authenticated: false });
   try {
     await owner.transaction('write', async tx => {
       const query = tx.query;
       const cutoffs: string[] = [];
+      let installationReads = 0;
       let lastReadCutoff: string | undefined;
       tx.query = async (sql, values) => {
         const result = await query.call(tx, sql, values);
@@ -400,7 +401,12 @@ test('ALX-174 startup reads preserve sub-millisecond cutoffs', async () => {
           // PostgreSQL's text timestamp keeps the microseconds the JS Date conversion drops.
           cutoffs.push(cutoff);
         }
-        if (sql.includes('WITH RECURSIVE context_path') && !sql.startsWith('SELECT marker.value') && cutoffs.length > 0) {
+        const installationRead = sql.includes('AS installation_start');
+        if (installationRead) {
+          installationReads++;
+          expect(sql).not.toContain('r.recorded_at<=');
+        }
+        if (!installationRead && sql.includes('WITH RECURSIVE context_path') && !sql.startsWith('SELECT marker.value') && cutoffs.length > 0) {
           const cutoff = cutoffs.at(-1)!;
           // A parameterized selector keeps the cutoff out of the SQL text; either place must carry it unchanged.
           expect(sql.includes(cutoff) || (values ?? []).some(value => value === cutoff)).toBe(true);
@@ -410,7 +416,7 @@ test('ALX-174 startup reads preserve sub-millisecond cutoffs', async () => {
           for (const match of sql.matchAll(/\$(\d+)::timestamptz/g)) expect((values ?? [])[Number(match[1]) - 1]).toBe(cutoff);
           expect(sql).not.toContain('transaction_timestamp()');
         }
-        if (sql.includes('AS request_index') && values?.length) {
+        if (!installationRead && sql.includes('AS request_index') && values?.length) {
           if (values.includes(cataloguePageTemplate().name)) {
             // Even an empty template kind needs a fresh cutoff after the preceding publication phase.
             expect(cutoffs.at(-1)).not.toBe(lastReadCutoff);
@@ -424,6 +430,7 @@ test('ALX-174 startup reads preserve sub-millisecond cutoffs', async () => {
       expect(second.binding.sourceUid).toBe(first.binding.sourceUid);
       const borrowed: typeof owner = { ...owner, transaction: async (_kind, body) => await body(tx) };
       expect(await publishValidatedManifests(borrowed, validated)).toBeGreaterThan(0);
+      expect(installationReads).toBeGreaterThanOrEqual(2);
       expect(cutoffs.length).toBeGreaterThan(2);
     });
   } finally { await owner.close(); }

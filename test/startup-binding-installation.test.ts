@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test';
 import { EMPTY_CONTRACT } from '../src/graph/contract.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
-import { requireWriteCapability, writeAssertion } from '../src/graph/write.js';
+import { publishGraphDrafts, requireWriteCapability, writeAssertion } from '../src/graph/write.js';
 import { readKindAssertions } from '../src/graph/records.js';
 import { publicationReadSelector } from '../src/graph/publication-contract.js';
 import { runningVersion } from '../src/product/version.js';
+import { newUid } from '../src/graph/uid.js';
+import { byCodePoint } from '../src/model/order.js';
 import type { SqlExecutor } from '../src/sql-driver.js';
 import { createTestDatabaseOwner } from './test-database.js';
 
@@ -81,6 +83,39 @@ test('rolled-back borrowed installation leaves no identities or metadata cached'
       expect(installed[0]!.uid).toBe(retried.binding.sourceUid);
       expect(installed[0]!.values).toMatchObject({ scope: host.binding.productUid, version: runningVersion(), label: 'rollback-installation' });
     });
+  } finally { await owner.close(); }
+});
+
+test('engine discovery excludes expired and retracted installations and refuses a live duplicate with either grant', async () => {
+  const owner = await createTestDatabaseOwner({ authenticated: false });
+  const name = 'disk';
+  const installation = JSON.stringify(['system-engine', name]);
+  try {
+    const { binding: original } = await owner.transaction('write', tx => startupBinding(tx, EMPTY_CONTRACT, name));
+    const expired = newUid(), revoked = newUid(), duplicate = newUid();
+    const references = { kind: 'plugin', key: {}, values: { installation, scope: original.productUid }, producer: name, producerVersion: '1' };
+    await owner.transaction('write', async tx => {
+      const { contract } = await startupBinding(tx, EMPTY_CONTRACT, name);
+      await publishGraphDrafts(tx, contract, { vertices: [
+        { ...references, uid: expired, validFrom: '1990-01-01T00:00:00.000Z', validTo: '1991-01-01T00:00:00.000Z' },
+        { ...references, uid: revoked },
+      ], removals: [] });
+      const { rows: [node] } = await tx.query<{ id: string }>('SELECT id::text FROM node WHERE uid=$1::uuid', [revoked]);
+      await writeAssertion(tx, contract, { sort: 'vertex', kind: 'plugin', subjectId: node!.id, property: 'installation', operation: 'retract' });
+    });
+    for (const grant of [undefined, [] as const]) {
+      const { binding } = await owner.transaction('write', tx => startupBinding(tx, EMPTY_CONTRACT, name, grant));
+      expect(binding.sourceUid).toBe(original.sourceUid);
+    }
+    await owner.transaction('write', async tx => {
+      const { contract } = await startupBinding(tx, EMPTY_CONTRACT, name);
+      await publishGraphDrafts(tx, contract, { vertices: [{ ...references, uid: duplicate }], removals: [] });
+    });
+    const uids = [original.sourceUid, duplicate].sort(byCodePoint).join(', ');
+    for (const grant of [undefined, [{ kind: 'plugin', properties: [], assert: false, retractOwn: false }]]) {
+      await expect(owner.transaction('write', tx => startupBinding(tx, EMPTY_CONTRACT, name, grant)))
+        .rejects.toThrow(`ambiguous installed engine plugin ${name} for product ${original.productUid}: ${uids}`);
+    }
   } finally { await owner.close(); }
 });
 
