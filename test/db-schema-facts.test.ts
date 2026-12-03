@@ -73,7 +73,56 @@ const OWNER: Fixture = {
   ],
 };
 
-const FIXTURES: readonly Fixture[] = [SCHEMA, OWNER];
+const EARLY: Fixture = {
+  path: 'src/a-early.ts',
+  lines: [
+    'export const DDL = `',
+    'CREATE INDEX early_idx ON declarations (id);',
+    'ALTER TABLE declarations ADD PRIMARY KEY (id);',
+    '`;',
+  ],
+};
+
+const DECLARATIONS: Fixture = {
+  path: 'src/z-declarations.ts',
+  lines: [
+    'const CHECK = "CHECK (id IN (1, 2) AND (note IS NULL OR NOT (id = 2)))\\n";',
+    'export const DDL = `CREATE TABLE declarations (',
+    '  id bigint, note text CONSTRAINT readable_note CHECK (note IS NULL OR note <> \'\'),',
+    '  n bigint DEFAULT ${',
+    '    defaultAmount',
+    '  },',
+    '  ${CHECK}',
+    ');',
+    'CREATE INDEX later_idx ON declarations (note);',
+    '`;',
+    'export const ONE_LINE = "CREATE TABLE escaped_a (id bigint);\\nCREATE TABLE escaped_b (id bigint);";',
+    'export const CONTINUED = "CREATE TABLE continued_a (id bigint); \\',
+    'CREATE TABLE continued_b (id bigint);";',
+  ],
+};
+
+const CONSTRAINTS: Fixture = {
+  path: 'src/constraints.ts',
+  lines: [
+    'export const DDL = `',
+    'CREATE TABLE targets (id bigint PRIMARY KEY, code bigint UNIQUE, UNIQUE (id, code), UNIQUE (code, id));',
+    'CREATE TABLE references_example (',
+    '  ref_id bigint REFERENCES targets, x bigint, y bigint,',
+    '  FOREIGN KEY (ref_id) REFERENCES targets (id),',
+    '  FOREIGN KEY (ref_id) REFERENCES targets (code),',
+    '  FOREIGN KEY (x, y) REFERENCES targets (id, code),',
+    '  FOREIGN KEY (x, y) REFERENCES targets (code, id),',
+    '  FOREIGN KEY (x, missing) REFERENCES targets (id, code),',
+    '  FOREIGN KEY (y, x) REFERENCES targets (id, missing),',
+    '  FOREIGN KEY (x, x) REFERENCES targets (id, id)',
+    ');',
+    'ALTER TABLE references_example ADD FOREIGN KEY (ref_id) REFERENCES targets (id);',
+    '`;',
+  ],
+};
+
+const FIXTURES: readonly Fixture[] = [SCHEMA, OWNER, EARLY, DECLARATIONS, CONSTRAINTS];
 
 /** The source one fixture file holds. */
 const sourceOf = (fixture: Fixture): string => fixture.lines.join('\n');
@@ -96,6 +145,7 @@ const statementLines = (fixture: Fixture, start: string): [number, number] => {
 interface Run {
   readonly answer: UnitResult;
   readonly digests: ReadonlyMap<string, string>;
+  readonly hashes: number;
 }
 
 /** Runs the plugin's extraction over the fixtures, the way the host answers its graph reads. */
@@ -104,7 +154,12 @@ async function run(): Promise<Run> {
   try {
     const pluginFolder = new URL('../plugins/db-schema/', import.meta.url);
     const source = readFileSync(new URL('main.ts', pluginFolder), 'utf8');
-    writeFileSync(join(folder, 'main.ts'), source.replace("from 'madarch-plugin-sdk'", "from './sdk.ts'"));
+    writeFileSync(join(folder, 'main.ts'), source
+      .replace("from 'madarch-plugin-sdk'", "from './sdk.ts'")
+      .replace("from 'node:crypto'", "from './hash.ts'"));
+    writeFileSync(join(folder, 'hash.ts'), `import { createHash as hash } from 'node:crypto';
+export let count = 0;
+export function createHash(algorithm) { count += 1; return hash(algorithm); }`);
     symlinkSync(new URL('node_modules', pluginFolder).pathname, join(folder, 'node_modules'), 'dir');
     const sdkPath = fileURLToPath(new URL('../src/plugin-sdk.ts', import.meta.url));
     writeFileSync(join(folder, 'sdk.ts'), `export { graphFileBlobs } from ${JSON.stringify(sdkPath)};
@@ -132,7 +187,8 @@ export async function definePlugin(value) { plugin = value; }`);
       },
     };
     const answer = await plugin.extract({ unitId: 'facts', kind: 'code.database', key: {}, inputs: { patterns: ['src/*.ts'] } }, context);
-    return { answer, digests: new Map([...texts].map(([path, text]) => [path, createHash('sha256').update(text).digest('hex')])) };
+    const { count } = await import(join(folder, 'hash.ts')) as { count: number };
+    return { answer, hashes: count, digests: new Map([...texts].map(([path, text]) => [path, createHash('sha256').update(text).digest('hex')])) };
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
@@ -150,7 +206,7 @@ const endName = (end: { key: Record<string, unknown>; keyEdges?: Record<string, 
 
 /** The foreign keys of the answer, sorted by their columns and then by the constraint that states them. */
 const foreignKeys = edges
-  .filter((edge) => edge.kind === 'code.foreign-key')
+  .filter((edge) => edge.kind === 'code.foreign-key' && endName(edge.from).startsWith('child.'))
   .map((edge) => ({ from: endName(edge.from), to: endName(edge.to), constraint: (edge.values?.['constraint'] ?? null) as string | null, position: edge.values?.['position'] as number, identity: String(edge.discriminator), evidence: edge.evidence }))
   .sort((left, right) => (left.from < right.from ? -1 : left.from > right.from ? 1
     : left.to < right.to ? -1 : left.to > right.to ? 1
@@ -239,4 +295,53 @@ test('the evidence names the exact source snapshot: the immutable blob, never an
   }
   // The database says what it can state of its migrations: this reader reads no migration source, so it is never "none".
   expect(vertex('code.database', 'app')?.values?.['migrations']).toBe('not-described');
+});
+
+test('snapshot hashing runs once per file even when several facts cite that file', () => {
+  expect(foreignKeys.length).toBeGreaterThan(FIXTURES.length);
+  expect(verdict.hashes).toBe(FIXTURES.length);
+});
+
+test('evidence uses original source lines across escapes, continuations and multiline substitutions', () => {
+  for (const [name, line] of [['escaped_a', 11], ['escaped_b', 11], ['continued_a', 12], ['continued_b', 13]] as const) {
+    expect(vertex('code.table', name)?.evidence).toMatchObject({ path: DECLARATIONS.path, lineStart: line, lineEnd: line });
+  }
+  expect(vertex('code.index', 'later_idx')?.evidence).toMatchObject({ path: DECLARATIONS.path, lineStart: 9, lineEnd: 9 });
+});
+
+test('early ALTER and CREATE INDEX leave CREATE TABLE and its column as the declaring evidence', () => {
+  const evidence = { path: DECLARATIONS.path, lineStart: 2, lineEnd: 8 };
+  expect(vertex('code.table', 'declarations')?.evidence).toMatchObject(evidence);
+  const id = vertices.find(one => one.kind === 'code.column' && one.key['name'] === 'id' && one.keyEdges?.['code.column-table']?.key['name'] === 'declarations');
+  expect(id?.evidence).toMatchObject(evidence);
+  const relation = edges.find(edge => edge.kind === 'code.declared-in' && edge.from.key['name'] === 'declarations');
+  expect(relation?.evidence).toMatchObject(evidence);
+  expect(relation?.to.key['path']).toBe(DECLARATIONS.path);
+  expect(vertex('code.index', 'early_idx')?.evidence).toMatchObject({ path: EARLY.path, lineStart: 2, lineEnd: 2 });
+});
+
+test('column and table CHECK values are SQL including the original Boolean grouping', () => {
+  expect(vertex('code.table', 'declarations')?.values?.['constraint']).toEqual([
+    'CHECK (id IN (1, 2) AND (note IS NULL OR NOT (id = 2)))',
+  ]);
+  const note = vertices.find(one => one.kind === 'code.column' && one.key['name'] === 'note' && one.keyEdges?.['code.column-table']?.key['name'] === 'declarations');
+  expect(note?.values?.['check']).toEqual(["note IS NULL OR note <> ''"]);
+});
+
+test('unnamed FK occurrences stay distinct after resolution and invalid composite keys emit no pairs', () => {
+  const keys = edges.filter(edge => edge.kind === 'code.foreign-key' && endName(edge.from).startsWith('references_example.'));
+  const groups = Map.groupBy(keys, edge => edge.discriminator);
+  const mappings = [...groups.values()].map(group => group.map(edge => [edge.from.key['name'], edge.to.key['name'], edge.values?.['position']]));
+  expect(mappings).toEqual([
+    [['ref_id', 'id', 0]],
+    [['ref_id', 'id', 0]],
+    [['ref_id', 'code', 0]],
+    [['x', 'id', 0], ['y', 'code', 1]],
+    [['x', 'code', 0], ['y', 'id', 1]],
+    [['ref_id', 'id', 0]],
+  ]);
+  const cause = verdict.answer.end.state === 'partial' ? verdict.answer.end.cause : '';
+  expect(cause).toContain(`${CONSTRAINTS.path}:9 foreign key (x, missing) names the column missing`);
+  expect(cause).toContain(`${CONSTRAINTS.path}:10 foreign key (y, x) references the column targets.missing`);
+  expect(cause).toContain(`${CONSTRAINTS.path}:11 foreign key (x, x)`);
 });

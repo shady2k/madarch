@@ -17,17 +17,22 @@ not a guess at it. The `db-schema` plugin now reads a foreign key as the constra
   constraint's file and line, and no edge puts the first column where the SQL named none.
 - **A stable identity and the pair's position.** `code.foreign-key` keeps the constraint's identity as its
   discriminator and states the pair's `position`, so two foreign keys between the same column pair stay two edges and a
-  composite key reads back as one constraint.
+  composite key reads back as one constraint. Unnamed constraints use the resolved ordered mapping and its occurrence
+  among identical mappings. A composite constraint publishes its edges only after validation of the whole mapping.
 - **Table constraints belong to the table.** A table-level `CHECK` and a composite `UNIQUE` are the table's
   `constraint` value, as the SQL writes them; neither is a property of one of its columns (a table `CHECK` used to be
   attached to the column when the table had exactly one).
 - **Migrations are stated as unread, never as absent.** The database's new `migrations` value is `not-described`: this
   reader reads the SQL of TypeScript literals and no migration source, so it can never claim `none` without proof.
-- **Evidence is the statement, pinned to the source.** Every fact's evidence is the statement that states it — the
-  `CREATE`, the `CREATE INDEX`, the `ALTER` that adds it — and its line comes from the byte offsets the PostgreSQL
-  parser states, read against its own UTF-8 text instead of the JavaScript string's code units. The evidence target
-  stays the immutable `code.blob` of that exact source, so a later version of the file is never shown under the old
-  locator.
+- **Evidence is the statement, pinned to the source.** Table and column evidence use their declaration even when
+  the extractor first found the table through an index or constraint. PostgreSQL byte offsets map to lines in the
+  original TypeScript source, including escaped strings, line continuations and multiline substitutions. The extractor
+  hashes each file once and carries its digest on every fact's evidence.
+- **The viewer can open that exact version.** Pass `AssertionEvidence.targetUid` as `evidenceTarget` to GraphQL
+  `source(repository:, path:, from:, to:, evidenceTarget:)`, with the path and inclusive lines from the evidence locator.
+  A returned range keeps the stored UTF-8 source and observes the file text byte limit. `null` means that revision or
+  path is unavailable. The snapshot's raw content field is private to the reader. Existing `source` requests without
+  `evidenceTarget` keep the file viewer's usual behavior.
 - **The graph's verdict follows the edge.** `code.foreign-key` joins two `code.column`s with `target_column` and
   `position`, and the verdict rule expected it between two `code.table`s with properties no producer writes.
 
@@ -41,8 +46,9 @@ mechanism tables, and any new plugin or stage: this change is the reading of the
 The catalogue already declared the edge between columns (`catalog/catalog.yaml`, `code.foreign-key`), and the plugin
 already emitted it, so the verdict rule was the stale half of that pair; it now reads what the graph holds. Everything
 else is the smallest change at the place that read the SQL wrongly: one record per constraint instead of one per column
-pair, the primary key order kept where the pair needs it, table constraints kept on the table, and byte lines instead of
-code-unit lines. Two values are added to the catalogue (`code.table.constraint`, `code.database.migrations`) because the
+pair, the primary key order kept where the pair needs it, and table constraints kept on the table. The PostgreSQL
+lexer's token offsets preserve the text of each `CHECK` expression, including the original Boolean grouping.
+Two values are added to the catalogue (`code.table.constraint`, `code.database.migrations`) because the
 pages need facts to show where they currently show nothing; no page template changed (flow C owns them).
 
 ## Preserved contracts
@@ -74,6 +80,8 @@ Reason: the change is the plugin's reading of the SQL and the shape of the facts
    unique or checked individually.
 4. A column and a foreign key added by `ALTER TABLE` open the `ALTER` statement as their evidence, and the lines they
    name are the file's own even when the SQL holds text of another script.
+5. After a schema file changes, opening the earlier evidence still answers the original source range. An excluded
+   path or unavailable snapshot returns `null`.
 
 ## DONE WHEN
 

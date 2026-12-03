@@ -26,7 +26,7 @@ import { createHash } from 'node:crypto';
  * answer's evidence names the immutable snapshot of that exact source, never another version of the file.
  */
 import { parse as parseTypeScript } from '@babel/parser';
-import { loadModule as loadPostgres, parseSync as parsePostgres, scanSync as scanPostgres } from 'libpg-query';
+import { loadModule as loadPostgres, parseSync as parsePostgres, scanSync as scanPostgres, type ScanToken } from 'libpg-query';
 import { definePlugin, graphFileBlobs, type EdgeResult, type ExtractContext, type Unit, type UnitResult, type VertexResult } from 'madarch-plugin-sdk';
 
 /** The kinds the plugin fills. */
@@ -51,6 +51,7 @@ const PLACEHOLDER = 'madarch_substitution';
 interface Place {
   readonly repository: string;
   readonly path: string;
+  readonly digest: string;
   readonly lineStart: number;
   readonly lineEnd: number;
 }
@@ -73,6 +74,7 @@ interface Column {
   unique: boolean;
   readonly checks: string[];
   readonly place: Place;
+  declaration?: Place;
 }
 
 /**
@@ -91,7 +93,6 @@ interface ForeignKeyPair {
  */
 interface ForeignKey {
   readonly name: string | null;
-  readonly identity: string;
   readonly targetTable: string;
   readonly pairs: readonly ForeignKeyPair[];
   readonly place: Place;
@@ -119,6 +120,7 @@ interface Table {
   readonly constraints: string[];
   /** The columns of the table's primary key, in the order the SQL states them; a reference may name them by omission. */
   readonly primaryKey: string[];
+  primaryKeyAmbiguous?: boolean;
   readonly notes: string[];
   declaration?: Place;
   readonly place: Place;
@@ -291,10 +293,10 @@ function expressionTextOf(expression: unknown): string | undefined {
  */
 const SCAN_CACHE = new Map<string, { holds: boolean; opens: boolean }>();
 
-function schemaTokensOf(text: string): { holds: boolean; opens: boolean } {
+function schemaTokensOf(text: string): { holds: boolean; opens: boolean; tokens?: readonly ScanToken[] } {
   const cached = SCAN_CACHE.get(text);
-  if (cached !== undefined) return cached;
-  let scanned: { tokens?: readonly { text?: string; keywordKind?: number; tokenName?: string }[] };
+  if (cached !== undefined && !cached.holds) return cached;
+  let scanned: ReturnType<typeof scanPostgres>;
   try {
     scanned = scanPostgres(text) as typeof scanned;
   } catch {
@@ -302,13 +304,13 @@ function schemaTokensOf(text: string): { holds: boolean; opens: boolean } {
     return { holds: false, opens: false };
   }
   const words: string[] = [];
-  for (const token of scanned.tokens ?? []) {
-    if (token.tokenName === 'SQL_COMMENT' || token.tokenName === 'C_COMMENT') continue;
-    if ((token.keywordKind ?? 0) > 0 && typeof token.text === 'string') words.push(token.text.toUpperCase());
+  const tokens = (scanned.tokens ?? []).filter(token => token.tokenName !== 'SQL_COMMENT' && token.tokenName !== 'C_COMMENT');
+  for (const token of tokens) {
+    if (token.keywordKind > 0) words.push(token.text.toUpperCase());
   }
   const answer = { holds: words.includes('CREATE') || words.includes('ALTER'), opens: opensSchemaStatement(words) };
   SCAN_CACHE.set(text, answer);
-  return answer;
+  return answer.holds ? { ...answer, tokens } : answer;
 }
 
 /**
@@ -333,8 +335,30 @@ interface Literal {
   readonly text: string;
   /** The line of the file the literal opens on. */
   readonly line: number;
+  /** Lines at offsets in the parser input, before converting its UTF-8 byte offsets. */
+  readonly sourceLines: readonly SourceLine[];
   /** Whether a substitution stood in the literal: what the SQL parser reads may then not be the statement. */
   readonly substituted: boolean;
+}
+
+interface SourceLine { readonly offset: number; readonly line: number }
+
+/** The cooked value already holds the decoded escapes. Count their widths only to locate physical line continuations. */
+function stringSourceLines(raw: string, firstLine: number): SourceLine[] {
+  const lines = [{ offset: 0, line: firstLine }];
+  if (!raw.includes('\n')) return lines;
+  const escapes = /\\(?:\r\n|u\{[\da-fA-F]+\}|u[\da-fA-F]{4}|x[\da-fA-F]{2}|[0-3][0-7]{1,2}|[4-7][0-7]|[\s\S])/g;
+  let consumed = 0;
+  let cooked = 0;
+  let line = firstLine;
+  for (const match of raw.matchAll(escapes)) {
+    const escape = match[0];
+    cooked += match.index - consumed;
+    consumed = match.index + escape.length;
+    if (escape.endsWith('\n')) lines.push({ offset: cooked, line: ++line });
+    else if (escape !== '\\\r') cooked += escape.startsWith('\\u{') && Number.parseInt(escape.slice(3, -1), 16) > 0xffff ? 2 : 1;
+  }
+  return lines;
 }
 
 /** The offsets one text's lines start at, so a position's line is a search rather than a walk from the file's start. */
@@ -414,7 +438,11 @@ function literalsOf(text: string, path: string, problems: Problem[], place: (lin
     if (type === 'StringLiteral') {
       const value = held['value'];
       const start = held['start'];
-      if (typeof value === 'string' && typeof start === 'number') found.push({ text: value, line: lineAt(starts, start), substituted: false });
+      const end = held['end'];
+      if (typeof value === 'string' && typeof start === 'number' && typeof end === 'number') {
+        const line = lineAt(starts, start);
+        found.push({ text: value, line, sourceLines: stringSourceLines(text.slice(start + 1, end - 1), line), substituted: false });
+      }
       return;
     }
     if (type === 'TemplateLiteral') {
@@ -424,6 +452,8 @@ function literalsOf(text: string, path: string, problems: Problem[], place: (lin
       if (Array.isArray(quasis) && typeof start === 'number') {
         let written = '';
         let allRead = true;
+        const line = lineAt(starts, start);
+        const sourceLines = [{ offset: 0, line }];
         for (const [at, element] of (quasis as unknown[]).entries()) {
           if (at > 0) {
             const expression = Array.isArray(expressions) ? expressions[at - 1] as Record<string, unknown> : undefined;
@@ -434,11 +464,17 @@ function literalsOf(text: string, path: string, problems: Problem[], place: (lin
           const held = value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : undefined;
           // The source text of a quasi is what the SQL parser needs; a cooked value has lost the escapes it wrote.
           const raw = typeof held?.['raw'] === 'string' ? (held['raw'] as string) : typeof held?.['cooked'] === 'string' ? (held['cooked'] as string) : undefined;
-          if (raw === undefined) { allRead = false; continue; }
+          const sourceStart = quasi?.['start'];
+          if (raw === undefined || typeof sourceStart !== 'number') { allRead = false; continue; }
+          let sourceLine = lineAt(starts, sourceStart);
+          sourceLines.push({ offset: written.length, line: sourceLine });
+          for (let at = raw.indexOf('\n'); at !== -1; at = raw.indexOf('\n', at + 1)) {
+            sourceLines.push({ offset: written.length + at + 1, line: ++sourceLine });
+          }
           written += raw;
         }
-        if (!allRead) problems.push(place(lineAt(starts, start)));
-        found.push({ text: written, line: lineAt(starts, start), substituted: Array.isArray(expressions) && expressions.length > 0 });
+        if (!allRead) problems.push(place(line));
+        else found.push({ text: written, line, sourceLines, substituted: Array.isArray(expressions) && expressions.length > 0 });
       }
       return;
     }
@@ -478,8 +514,8 @@ function offsetOf(node: PgNode, field: string): number {
 /** One place's evidence, as a claim or a vertex names it. */
 const repositoryRef = (name: string) => ({ kind: 'code.repository', key: { name } });
 
-function evidenceOf(place: Place): { target: ReturnType<typeof repositoryRef>; path: string; lineStart: number; lineEnd: number } {
-  return { target: repositoryRef(place.repository), path: place.path, lineStart: place.lineStart, lineEnd: place.lineEnd };
+function evidenceOf({ digest, path, lineStart, lineEnd }: Place) {
+  return { target: { kind: 'code.blob', key: { digest } }, digest, path, lineStart, lineEnd };
 }
 
 /** The column a table holds, made on first sight so a later ALTER TABLE can add to it. */
@@ -492,10 +528,11 @@ function columnOf(table: Table, name: string, place: Place): Column {
 }
 
 /** One `ColumnDef` added to a table. Its evidence is the statement that states it: the CREATE or the ALTER. */
-function readColumn(table: Table, definition: PgNode, statementPlace: Place, placeAt: (offset: number) => Place, problems: Problem[], where: (offset: number) => Problem): void {
+function readColumn(table: Table, definition: PgNode, statementPlace: Place, placeAt: (offset: number) => Place, checkAt: (offset: number) => string | undefined, problems: Problem[], where: (offset: number) => Problem): void {
   const name = definition['colname'];
   if (typeof name !== 'string' || name === '') return;
   const column = columnOf(table, name, statementPlace);
+  column.declaration = statementPlace;
   column.type = typeTextOf(only(definition, 'typeName'));
   const constraints = Array.isArray(definition['constraints']) ? (definition['constraints'] as unknown[]) : [];
   for (const element of constraints) {
@@ -510,7 +547,7 @@ function readColumn(table: Table, definition: PgNode, statementPlace: Place, pla
       if (text === undefined) problems.push(where(offsetOf(constraint, 'location')));
       else column.defaultText = text;
     } else if (type === 'CONSTR_CHECK') {
-      const text = expressionTextOf(constraint['raw_expr']);
+      const text = checkAt(offsetOf(constraint, 'location'));
       if (text === undefined) problems.push(where(offsetOf(constraint, 'location')));
       else column.checks.push(text);
     } else if (type === 'CONSTR_FOREIGN') {
@@ -526,12 +563,10 @@ function readColumn(table: Table, definition: PgNode, statementPlace: Place, pla
 function addPrimaryKey(table: Table, columns: readonly string[]): void {
   if (columns.length === 0) return;
   if (table.primaryKey.length === 0) table.primaryKey.push(...columns);
-  else if (table.primaryKey.join('\u0000') !== columns.join('\u0000')) table.notes.push(`unsupported second PRIMARY KEY (${columns.join(', ')}): the table states (${table.primaryKey.join(', ')})`);
-}
-
-/** What tells one foreign key's edges apart: the name the SQL gives it, or the statement it writes when it gives none. */
-function foreignKeyIdentity(name: string | null, sources: readonly string[], targetTable: string): string {
-  return name ?? `foreign key (${sources.join(', ')}) references ${targetTable}`;
+  else if (table.primaryKey.join('\u0000') !== columns.join('\u0000')) {
+    table.primaryKeyAmbiguous = true;
+    table.notes.push(`unsupported second PRIMARY KEY (${columns.join(', ')}): the table states (${table.primaryKey.join(', ')})`);
+  }
 }
 
 /**
@@ -551,11 +586,11 @@ function readForeignKey(table: Table, constraint: PgNode, sources: readonly stri
     return;
   }
   const pairs: ForeignKeyPair[] = sources.map((source, at) => ({ source, target: targets.length === 0 ? null : targets[at]! }));
-  table.foreignKeys.push({ name, identity: foreignKeyIdentity(name, sources, targetTable), targetTable, pairs, place: statementPlace, line });
+  table.foreignKeys.push({ name, targetTable, pairs, place: statementPlace, line });
 }
 
 /** One table-level constraint: a primary key, a unique key, a foreign key or a check, added to the table. */
-function readTableConstraint(table: Table, constraint: PgNode, statementPlace: Place, placeAt: (offset: number) => Place, problems: Problem[]): void {
+function readTableConstraint(table: Table, constraint: PgNode, statementPlace: Place, placeAt: (offset: number) => Place, checkAt: (offset: number) => string | undefined, problems: Problem[]): void {
   const type = constraint['contype'];
   if (type === 'CONSTR_PRIMARY' || type === 'CONSTR_UNIQUE') {
     const keys = keyColumnsOf(constraint);
@@ -578,7 +613,7 @@ function readTableConstraint(table: Table, constraint: PgNode, statementPlace: P
   }
   if (type === 'CONSTR_CHECK') {
     // A table CHECK is the table's constraint, whatever columns its expression names.
-    const text = expressionTextOf(constraint['raw_expr']);
+    const text = checkAt(offsetOf(constraint, 'location'));
     const line = placeAt(offsetOf(constraint, 'location')).lineStart;
     if (text === undefined) table.notes.push(`unsupported table CHECK at ${statementPlace.path}:${String(line)}`);
     else table.constraints.push(`CHECK (${text})`);
@@ -639,14 +674,14 @@ function databaseOf(model: Model, repository: string, place: Place): Database {
 }
 
 /** One statement of a literal, applied to the model. `lineOf` maps a byte offset of the literal to a file line. */
-function readStatement(database: Database, statement: PgNode, place: Place, lineOf: (offset: number) => number, problems: Problem[]): void {
+function readStatement(database: Database, statement: PgNode, place: Place, lineOf: (offset: number) => number, checkAt: (offset: number) => string | undefined, problems: Problem[]): void {
   const create = only(statement, 'CreateStmt');
   const index = only(statement, 'IndexStmt');
   const alter = only(statement, 'AlterTableStmt');
   // A column's or a constraint's own place inside the statement: the line its name stands on, not the table's first line.
   const placeAt = (offset: number): Place => {
     const line = lineOf(offset);
-    return { repository: place.repository, path: place.path, lineStart: line, lineEnd: line };
+    return { ...place, lineStart: line, lineEnd: line };
   };
   const where = (offset: number): Problem => ({ ...placeAt(offset), line: placeAt(offset).lineStart, message: 'a value of the statement could not be read as the SQL writes it' });
   if (create !== undefined) {
@@ -666,9 +701,9 @@ function readStatement(database: Database, statement: PgNode, place: Place, line
     table.declaration = place;
     for (const element of Array.isArray(create['tableElts']) ? (create['tableElts'] as unknown[]) : []) {
       const column = only(element, 'ColumnDef');
-      if (column !== undefined) { readColumn(table, column, place, placeAt, problems, where); continue; }
+      if (column !== undefined) { readColumn(table, column, place, placeAt, checkAt, problems, where); continue; }
       const constraint = only(element, 'Constraint');
-      if (constraint !== undefined) readTableConstraint(table, constraint, place, placeAt, problems);
+      if (constraint !== undefined) readTableConstraint(table, constraint, place, placeAt, checkAt, problems);
     }
     return;
   }
@@ -689,12 +724,12 @@ function readStatement(database: Database, statement: PgNode, place: Place, line
       const subtype = command['subtype'];
       if (subtype === 'AT_AddColumn') {
         const definition = only(command['def'], 'ColumnDef');
-        if (definition !== undefined) readColumn(table, definition, place, placeAt, problems, where);
+        if (definition !== undefined) readColumn(table, definition, place, placeAt, checkAt, problems, where);
         continue;
       }
       if (subtype === 'AT_AddConstraint') {
         const constraint = only(command['def'], 'Constraint');
-        if (constraint !== undefined) readTableConstraint(table, constraint, place, placeAt, problems);
+        if (constraint !== undefined) readTableConstraint(table, constraint, place, placeAt, checkAt, problems);
         continue;
       }
       problems.push(where(offsetOf(command, 'location')));
@@ -708,7 +743,7 @@ function readStatement(database: Database, statement: PgNode, place: Place, line
  * refuses is a problem naming its file and line; a literal that only mentions CREATE or ALTER inside other SQL is read
  * when it parses, and left alone when it does not.
  */
-function readLiteral(database: Database, literal: Literal, place: Place, problems: Problem[], startsAsStatement: boolean): void {
+function readLiteral(database: Database, literal: Literal, place: Place, problems: Problem[], startsAsStatement: boolean, tokens: readonly ScanToken[]): void {
   let answer: unknown;
   try {
     answer = parsePostgres(literal.text);
@@ -719,44 +754,60 @@ function readLiteral(database: Database, literal: Literal, place: Place, problem
   }
   const statements = answer !== null && typeof answer === 'object' ? (answer as Record<string, unknown>)['stmts'] : undefined;
   if (!Array.isArray(statements) || statements.length === 0) return;
-  const text = literal.text;
-  // The parser states byte offsets into the UTF-8 text it read: the lines come from those bytes, never from code units.
-  const lineAtByte = byteLinesOf(text);
-  const trimmedBytes = Buffer.byteLength(text.trimEnd());
+  const bytes = Buffer.from(literal.text, 'utf8');
+  const lineAtByte = sourceLinesOf(literal);
+  const tokenStarts = tokens.map(token => token.start);
+  const checkAt = (offset: number) => checkExpressionAt(tokens, tokenStarts, bytes, offset);
   for (const element of statements) {
     const held = element as Record<string, unknown>;
     const statement = held['stmt'];
     if (statement === null || typeof statement !== 'object') continue;
     const at = typeof held['stmt_location'] === 'number' ? held['stmt_location'] : 0;
     const length = typeof held['stmt_len'] === 'number' ? held['stmt_len'] : 0;
-    const openLine = lineAtByte(at);
-    const closeLine = length > 0 ? lineAtByte(at + length - 1) : lineAtByte(Math.max(0, trimmedBytes - 1));
-    const statementPlace: Place = { repository: place.repository, path: place.path, lineStart: place.lineStart + openLine - 1, lineEnd: place.lineStart + closeLine - 1 };
-    const offsetLine = (offset: number): number => place.lineStart + lineAtByte(offset) - 1;
-    readStatement(database, statement as PgNode, statementPlace, offsetLine, problems);
+    const last = length > 0 ? tokens[lineAt(tokenStarts, at + length) - 1] : tokens.at(-1);
+    const statementPlace: Place = { ...place, lineStart: lineAtByte(at), lineEnd: lineAtByte(Math.max(at, (last?.end ?? at) - 1)) };
+    if (literal.substituted && composedName(statement as PgNode)) {
+      problems.push({ repository: place.repository, path: place.path, line: statementPlace.lineStart, message: 'the table or index is named by a substitution, so the SQL does not state which one it creates: the literal is read as far as the names it holds' });
+    }
+    readStatement(database, statement as PgNode, statementPlace, lineAtByte, checkAt, problems);
   }
 }
 
 /**
- * The line one text's byte offset stands on, counted from 1: the PostgreSQL parser states offsets into the UTF-8 bytes
- * of the text, while a JavaScript string counts code units, so a comment in a script of another width would otherwise
- * move every line after it. The newline positions are read once and searched, not walked for every fact.
+ * Convert the mapped line starts from code units to parser bytes in one pass. A surrogate pair that crosses a
+ * continuation counts as one code point on the line where it started.
  */
-function byteLinesOf(text: string): (offset: number) => number {
-  const bytes = Buffer.from(text, 'utf8');
-  const newlines: number[] = [];
-  for (let at = 0; at < bytes.length; at += 1) if (bytes[at] === 0x0a) newlines.push(at);
-  return (offset: number): number => {
-    const stop = Math.max(0, Math.min(offset, bytes.length));
-    let low = 0;
-    let high = newlines.length;
-    while (low < high) {
-      const middle = Math.floor((low + high) / 2);
-      if (newlines[middle]! < stop) low = middle + 1;
-      else high = middle;
+function sourceLinesOf(literal: Literal): (offset: number) => number {
+  let offset = 0;
+  let bytes = 0;
+  const starts = literal.sourceLines.map(point => {
+    let stop = point.offset;
+    const before = literal.text.charCodeAt(stop - 1);
+    const after = literal.text.charCodeAt(stop);
+    if (before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff) stop += 1;
+    bytes += Buffer.byteLength(literal.text.slice(offset, stop));
+    offset = stop;
+    return bytes;
+  });
+  return offset => literal.sourceLines[lineAt(starts, offset) - 1]!.line;
+}
+
+/** Read CHECK from PostgreSQL's tokens so quoting, operator precedence and nested expressions survive intact. */
+function checkExpressionAt(tokens: readonly ScanToken[], starts: readonly number[], bytes: Buffer, offset: number): string | undefined {
+  let at = lineAt(starts, offset) - 1;
+  if (tokens[at]?.text.toUpperCase() === 'CONSTRAINT') at += 2;
+  const open = tokens[at + 1];
+  if (tokens[at]?.text.toUpperCase() !== 'CHECK' || open?.text !== '(') return undefined;
+  let depth = 1;
+  for (let next = at + 2; next < tokens.length; next += 1) {
+    const token = tokens[next]!;
+    if (token.text === '(') depth += 1;
+    if (token.text === ')') {
+      depth -= 1;
+      if (depth === 0) return bytes.subarray(open.end, token.start).toString('utf8').trim();
     }
-    return low + 1;
-  };
+  }
+  return undefined;
 }
 
 /** Whether a statement's object name is composed at run time: the substitution's placeholder stands where a name goes. */
@@ -768,24 +819,6 @@ function composedName(statement: PgNode): boolean {
       (key === 'relname' || key === 'schemaname' || key === 'idxname') && typeof value === 'string' && value.includes(PLACEHOLDER) || visit(value));
   };
   return visit(statement);
-}
-
-/** One statement of a literal that names its object at run time, as the problem that says so. */
-function composedProblems(literal: Literal, place: Place): Problem[] {
-  if (!literal.substituted) return [];
-  const problems: Problem[] = [];
-  try {
-    const answer = parsePostgres(literal.text) as { stmts?: readonly { stmt?: unknown; stmt_location?: number }[] } | undefined;
-    for (const element of answer?.stmts ?? []) {
-      const statement = element.stmt;
-      if (statement === null || typeof statement !== 'object') continue;
-      if (!composedName(statement as PgNode)) continue;
-      problems.push({ repository: place.repository, path: place.path, line: place.lineStart, message: 'the table or index is named by a substitution, so the SQL does not state which one it creates: the literal is read as far as the names it holds' });
-    }
-  } catch {
-    // The literal's own refusal is read once, by readLiteral, and named there.
-  }
-  return problems;
 }
 
 // ---- the unit's answer -----------------------------------------------------------------------
@@ -834,34 +867,32 @@ async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult>
   }
   const uniqueFiles = [...new Map(files.map((file) => [JSON.stringify([file.repository, file.path]), file])).values()]
     .sort((left, right) => compare(left.repository, right.repository) || compare(left.path, right.path));
-  files.splice(0, files.length, ...uniqueFiles);
-  if (files.length > 0) await loadPostgres();
-  context.progress(0, files.length, 'read the file vertices');
-  for (const [at, file] of files.entries()) {
+  if (uniqueFiles.length > 0) await loadPostgres();
+  const snapshots = new Map<string, VertexResult>();
+  const about: EdgeResult[] = [];
+  context.progress(0, uniqueFiles.length, 'read the file vertices');
+  for (const [at, file] of uniqueFiles.entries()) {
     if (at > 0 && at % 32 === 0) await new Promise<void>(resolve => setImmediate(resolve));
+    const digest = createHash('sha256').update(file.content).digest('hex');
+    const blob = { kind: 'code.blob', key: { digest } };
+    if (!snapshots.has(digest)) snapshots.set(digest, { ...blob, values: { content: file.content } });
+    const fileRef = { kind: 'code.file', key: { path: file.path }, keyEdges: { 'code.file-repository': repositoryRef(file.repository) } };
+    about.push({ kind: 'code.blob-about', from: blob, to: fileRef });
+    const original: Place = { repository: file.repository, path: file.path, digest, lineStart: 1, lineEnd: 1 };
     const literalProblems: Problem[] = [];
     const literalPlace = (line: number): Problem => ({ repository: file.repository, path: file.path, line, message: 'the TypeScript parser refused the file, so the SQL it holds was not read' });
     const literals = literalsOf(file.content, file.path, literalProblems, literalPlace);
     model.problems.push(...literalProblems);
-    const database = databaseOf(model, file.repository, { repository: file.repository, path: file.path, lineStart: 1, lineEnd: 1 });
+    const database = databaseOf(model, file.repository, original);
     for (const literal of literals) {
       const scanned = schemaTokensOf(literal.text);
-      if (!scanned.holds) continue;
-      const place: Place = { repository: file.repository, path: file.path, lineStart: literal.line, lineEnd: literal.line };
-      model.problems.push(...composedProblems(literal, place));
-      readLiteral(database, literal, place, model.problems, scanned.opens);
+      if (scanned.tokens === undefined) continue;
+      const place: Place = { ...original, lineStart: literal.line, lineEnd: literal.line };
+      readLiteral(database, literal, place, model.problems, scanned.opens, scanned.tokens);
     }
-    if ((at + 1) % 32 === 0 || at + 1 === files.length) context.progress(at + 1, files.length, file.path);
+    if ((at + 1) % 32 === 0 || at + 1 === uniqueFiles.length) context.progress(at + 1, uniqueFiles.length, file.path);
   }
-  const result = answerOf(model);
-  const snapshots = files.map(file => ({ digest: createHash('sha256').update(file.content).digest('hex'), content: file.content, about: [{ kind: 'code.file', key: { path: file.path }, keyEdges: { 'code.file-repository': repositoryRef(file.repository) } }] }));
-  for (const fact of [...(result.vertices ?? []), ...(result.edges ?? [])]) if (fact.evidence !== undefined) {
-    const content = files.find(file => file.repository === fact.evidence!.target.key['name'] && file.path === fact.evidence!.path)?.content;
-    if (content === undefined) throw new Error('schema evidence source content is missing');
-    const digest = createHash('sha256').update(content).digest('hex');
-    Object.assign(fact, { evidence: { ...fact.evidence, target: { kind: 'code.blob', key: { digest } }, digest } });
-  }
-  Object.assign(result, { vertices: [...new Map(snapshots.map(snapshot => [snapshot.digest, { kind: 'code.blob', key: { digest: snapshot.digest }, values: { content: snapshot.content } }])).values(), ...(result.vertices ?? [])], edges: [...snapshots.flatMap(snapshot => snapshot.about.map(to => ({ kind: 'code.blob-about', from: { kind: 'code.blob', key: { digest: snapshot.digest } }, to }))), ...(result.edges ?? [])] });
+  const result = answerOf(model, [...snapshots.values()], about);
   if (inputs.contract === undefined) return result;
   const output = inputs.contract.vertices.find((vertex) => vertex.kind === unit.kind || vertex.kind === 'code.blob');
   if (output === undefined) throw new Error(`no selected output contract for ${unit.kind}`);
@@ -891,6 +922,7 @@ function withoutValues({ values: _values, ...held }: VertexResult): VertexResult
  */
 function pairsOf(foreignKey: ForeignKey, target: Table, named: string): { pairs: readonly { source: string; target: string }[] } | { problem: string } {
   if (foreignKey.pairs.every((pair) => pair.target !== null)) return { pairs: foreignKey.pairs.map((pair) => ({ source: pair.source, target: pair.target! })) };
+  if (target.primaryKeyAmbiguous === true) return { problem: `${named} references ${target.name} without naming its columns, and that table states conflicting primary keys: the referenced columns cannot be proven` };
   if (target.primaryKey.length !== foreignKey.pairs.length) {
     const stated = target.primaryKey.length === 0 ? 'that table states no primary key' : `that table's primary key states ${String(target.primaryKey.length)} column${target.primaryKey.length === 1 ? '' : 's'}`;
     return { problem: `${named} references ${target.name} without naming its columns, and ${stated}: the referenced columns cannot be proven` };
@@ -899,9 +931,7 @@ function pairsOf(foreignKey: ForeignKey, target: Table, named: string): { pairs:
 }
 
 /** The vertices and edges of the model, and how the unit ended. */
-function answerOf(model: Model): UnitResult {
-  const vertices: VertexResult[] = [];
-  const edges: EdgeResult[] = [];
+function answerOf(model: Model, vertices: VertexResult[], edges: EdgeResult[]): UnitResult {
   const databases = [...model.databases.values()].filter((database) => database.tables.size > 0).sort((left, right) => compare(left.name, right.name));
   const databaseRef = (database: Database) => ({ kind: DATABASE_KIND, key: { name: database.name }, keyEdges: { 'code.database-repository': repositoryRef(database.repository) } });
   const tableRef = (database: Database, name: string) => ({ kind: TABLE_KIND, key: { name }, keyEdges: { 'code.table-database': databaseRef(database) } });
@@ -911,12 +941,14 @@ function answerOf(model: Model): UnitResult {
     const tables = [...database.tables.values()].sort((left, right) => compare(left.name, right.name));
     for (const table of tables) {
       const ref = tableRef(database, table.name);
-      vertices.push({ ...ref, values: tableValuesOf(database, table), evidence: evidenceOf(table.place) });
-      edges.push({ kind: DECLARED_IN, from: ref, to: { kind: 'code.file', key: { path: table.place.path }, keyEdges: { 'code.file-repository': repositoryRef(table.place.repository) } }, evidence: evidenceOf(table.place) });
+      const declared = table.declaration ?? table.place;
+      vertices.push({ ...ref, values: tableValuesOf(database, table), evidence: evidenceOf(declared) });
+      edges.push({ kind: DECLARED_IN, from: ref, to: { kind: 'code.file', key: { path: declared.path }, keyEdges: { 'code.file-repository': repositoryRef(declared.repository) } }, evidence: evidenceOf(declared) });
       for (const column of [...table.columns.values()].sort((left, right) => compare(left.name, right.name))) {
         const child = columnRef(database, table.name, column.name);
-        vertices.push({ ...child, values: columnValuesOf('', column), evidence: evidenceOf(column.place) });
-        edges.push({ kind: HAS_COLUMN, from: ref, to: child, evidence: evidenceOf(column.place) });
+        const declared = column.declaration ?? column.place;
+        vertices.push({ ...child, values: columnValuesOf('', column), evidence: evidenceOf(declared) });
+        edges.push({ kind: HAS_COLUMN, from: ref, to: child, evidence: evidenceOf(declared) });
       }
       for (const index of [...table.indexes.values()].sort((left, right) => compare(left.name, right.name))) {
         const child = { kind: INDEX_KIND, key: { name: index.name }, keyEdges: { 'code.index-table': ref } };
@@ -932,12 +964,9 @@ function answerOf(model: Model): UnitResult {
       }
     }
     for (const table of tables) {
-      const stated = new Set<string>();
+      const occurrences = new Map<string, number>();
+      const statedNames = new Set<string>();
       for (const foreignKey of table.foreignKeys) {
-        // An identical statement read twice states the same constraint once; the pairs it joins are its identity.
-        const identity = JSON.stringify([table.name, foreignKey.identity, foreignKey.pairs]);
-        if (stated.has(identity)) continue;
-        stated.add(identity);
         const where = { repository: foreignKey.place.repository, path: foreignKey.place.path, line: foreignKey.line };
         const named = foreignKey.name === null ? `foreign key (${foreignKey.pairs.map((pair) => pair.source).join(', ')})` : `foreign key ${foreignKey.name}`;
         const target = database.tables.get(foreignKey.targetTable);
@@ -950,16 +979,31 @@ function answerOf(model: Model): UnitResult {
           model.problems.push({ ...where, message: resolved.problem });
           continue;
         }
+        const missingSource = resolved.pairs.find(pair => table.columns.get(pair.source)?.declaration === undefined);
+        const missingTarget = resolved.pairs.find(pair => target.columns.get(pair.target)?.declaration === undefined);
+        const pairNames = resolved.pairs.map(pair => [pair.source, pair.target]);
+        const problem = missingSource !== undefined ? `names the column ${missingSource.source}, and the table ${table.name} declares none`
+          : missingTarget !== undefined ? `references the column ${target.name}.${missingTarget.target}, and the SQL declares none`
+          : new Set(pairNames.map(pair => JSON.stringify(pair))).size !== pairNames.length ? 'states the same column pair more than once'
+          : foreignKey.name !== null && statedNames.has(foreignKey.name) ? 'repeats a constraint name already declared on the table'
+          : undefined;
+        if (problem !== undefined) {
+          model.problems.push({ ...where, message: `${named} ${problem}` });
+          continue;
+        }
+        // Number identical unnamed mappings in declaration order, independently of other mappings and file line edits.
+        let discriminator: string;
+        if (foreignKey.name === null) {
+          const signature = JSON.stringify([target.name, pairNames]);
+          const occurrence = occurrences.get(signature) ?? 0;
+          occurrences.set(signature, occurrence + 1);
+          discriminator = JSON.stringify(['unnamed', target.name, pairNames, occurrence]);
+        } else {
+          statedNames.add(foreignKey.name);
+          discriminator = JSON.stringify(['named', foreignKey.name]);
+        }
         for (const [position, pair] of resolved.pairs.entries()) {
-          if (!table.columns.has(pair.source)) {
-            model.problems.push({ ...where, message: `${named} names the column ${pair.source}, and the table ${table.name} declares none` });
-            continue;
-          }
-          if (!target.columns.has(pair.target)) {
-            model.problems.push({ ...where, message: `${named} references the column ${target.name}.${pair.target}, and the SQL declares none` });
-            continue;
-          }
-          edges.push({ kind: FOREIGN_KEY, from: columnRef(database, table.name, pair.source), to: columnRef(database, target.name, pair.target), discriminator: foreignKey.identity, values: { constraint: foreignKey.name, target_column: pair.target, position }, evidence: evidenceOf(foreignKey.place) });
+          edges.push({ kind: FOREIGN_KEY, from: columnRef(database, table.name, pair.source), to: columnRef(database, target.name, pair.target), discriminator, values: { constraint: foreignKey.name, target_column: pair.target, position }, evidence: evidenceOf(foreignKey.place) });
         }
       }
     }

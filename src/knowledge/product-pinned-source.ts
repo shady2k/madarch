@@ -48,9 +48,9 @@ export function sourceRange(blob: string, options: SourceRange) {
   };
 }
 
-export function sourceTextOf(content: string, options: SourceRange) {
+export function sourceTextOf(content: string, options: SourceRange, retainedDigest?: string) {
   const bytes = Buffer.byteLength(content);
-  const blob = createHash('sha1').update(`blob ${bytes}\0`).update(content).digest('hex');
+  const blob = retainedDigest ?? createHash('sha1').update(`blob ${bytes}\0`).update(content).digest('hex');
   const { from, fromColumn = 1, to, moved } = sourceRange(blob, options);
   const lines = content.split('\n');
   if (lines.at(-1) === '') lines.pop();

@@ -33,12 +33,11 @@ export function boundFileText(text: string, firstLine: number, firstColumn = 1, 
   let index = 0;
   let lines = 0;
   let lineStart = 0;
-  while (index < text.length) {
-    const character = text[index]!;
+  for (const character of text) {
     const width = Buffer.byteLength(character, 'utf8');
     if (bytes + width > maxBytes) break;
     bytes += width;
-    index += 1;
+    index += character.length;
     if (character === '\n') { lines += 1; lineStart = index; }
   }
   // A whole line fits: cut after its break, and the next range starts the next line at its first column. Otherwise cut
