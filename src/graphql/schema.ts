@@ -583,7 +583,7 @@ class Builder {
       { name: 'search', type: 'EntityConnection!', args: [{ name: 'text', type: 'String!' }, { name: 'kinds', type: '[String!]' }, { name: 'first', type: 'Int' }, { name: 'after', type: 'String' }, { name: 'lang', type: 'String' }] },
       { name: 'bootstrap', type: 'Bootstrap!', args: [{ name: 'lang', type: 'String' }] },
       { name: 'navigation', type: 'Navigation!', args: [{ name: 'lang', type: 'String' }] },
-      { name: 'source', type: 'SourceText', args: [{ name: 'repository', type: 'String!' }, { name: 'path', type: 'String!' }, { name: 'from', type: 'Int' }, { name: 'to', type: 'Int' }, { name: 'fromColumn', type: 'Int' }, { name: 'blob', type: 'String' }] },
+      { name: 'source', type: 'SourceText', args: [{ name: 'repository', type: 'String!' }, { name: 'path', type: 'String!' }, { name: 'from', type: 'Int' }, { name: 'to', type: 'Int' }, { name: 'fromColumn', type: 'Int' }, { name: 'blob', type: 'String' }, { name: 'evidenceTarget', type: 'ID' }] },
       { name: 'templateFindings', type: '[TemplateFinding!]!' },
       { name: 'cochange', type: '[Cochange!]!', args: [{ name: 'id', type: 'ID!' }, { name: 'edge', type: 'String!' }, { name: 'first', type: 'Int' }, { name: 'lang', type: 'String' }] },
       { name: 'contributors', type: '[Cochange!]!', args: [{ name: 'id', type: 'ID!' }, { name: 'through', type: 'String!' }, { name: 'edge', type: 'String!' }, { name: 'first', type: 'Int' }, { name: 'lang', type: 'String' }] },

@@ -2592,7 +2592,7 @@ type Query {
   search(text: String!, kinds: [String!], first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): EntityConnection!
   bootstrap(lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Bootstrap!
   navigation(lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Navigation!
-  source(repository: String!, path: String!, from: Int, to: Int, fromColumn: Int, blob: String, context: Int, validAt: DateTime, recordedAt: DateTime): SourceText
+  source(repository: String!, path: String!, from: Int, to: Int, fromColumn: Int, blob: String, evidenceTarget: ID, context: Int, validAt: DateTime, recordedAt: DateTime): SourceText
   templateFindings(context: Int, validAt: DateTime, recordedAt: DateTime): [TemplateFinding!]!
   cochange(id: ID!, edge: String!, first: Int, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): [Cochange!]!
   contributors(id: ID!, through: String!, edge: String!, first: Int, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): [Cochange!]!

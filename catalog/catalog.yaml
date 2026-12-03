@@ -1394,7 +1394,7 @@ edges:
   to:
   - code.column
   repeats: true
-  discriminator: column
+  discriminator: constraint
   capability: db-schema
   labels:
     en:
@@ -1412,6 +1412,10 @@ edges:
   - name: constraint
     type: text
     nullable: true
+    producers:
+    - db-schema
+  - name: position
+    type: integer
     producers:
     - db-schema
   - name: on_delete

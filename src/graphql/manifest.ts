@@ -63,7 +63,9 @@ function fieldOf(declared: FieldDecl | PluginFieldDecl): PublishedField {
 
 /** A kind's fields: the declaration's, complete with the fields its plugins' contracts add (see `declaredKindFields`). */
 function fieldsOf(kind: KindDecl, manifest: KindsManifest): PublishedField[] {
-  return declaredKindFields(kind, manifest).map(fieldOf);
+  // A retained source file is read through Query.source, where the path and range can be checked.
+  const retainedContent = manifest.semanticBindings?.get('evidence-support')?.kind === kind.name ? kind.evidence?.contentField : undefined;
+  return declaredKindFields(kind, manifest).filter(field => field.name !== retainedContent).map(fieldOf);
 }
 
 /** The natural key the plugin that fills a kind declares, for a manifest declaration that leaves its own out. */

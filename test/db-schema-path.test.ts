@@ -43,6 +43,7 @@ import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { readRun, readRunUnits } from '../src/graph/fill-state.js';
 import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
+import { FILE_TEXT_MAX_BYTES } from '../src/knowledge/file-text-shape.js';
 
 const IDENTITY = { GIT_AUTHOR_NAME: 'Fixture', GIT_AUTHOR_EMAIL: 'fixture@example.test', GIT_COMMITTER_NAME: 'Fixture', GIT_COMMITTER_EMAIL: 'fixture@example.test' };
 const PLUGINS = fileURLToPath(new URL('..', import.meta.url));
@@ -193,7 +194,7 @@ describe.skipIf(sandboxProblem !== undefined)('the db-schema plugin on a source 
 });
 
 describe.skipIf(sandboxProblem !== undefined)('declared SQL scope and explicit parser limits', () => {
-  test('only declared files are read, duplicates are not merged, and unsupported constraints are table values', async () => {
+  test('only declared files are read, duplicates are not merged, and table constraints stay the table\'s', async () => {
     const sources: Record<string, string> = {
       'src/a.ts': "const META = 'madarch_meta'; export const sql = `CREATE TABLE ${META}.schema_stamp (id bigint PRIMARY KEY); CREATE TABLE sample (a text, b text, UNIQUE (a,b), CHECK (a <> b)); CREATE INDEX expression_idx ON sample ((lower(a))); CREATE INDEX opclass_idx ON sample (a text_pattern_ops); CREATE INDEX method_idx ON sample USING hash (a);`;",
       'src/b.ts': 'export const sql = `CREATE TABLE sample (fixture_only boolean)`;',
@@ -233,8 +234,8 @@ describe.skipIf(sandboxProblem !== undefined)('declared SQL scope and explicit p
       const tables = operations.flatMap(operation=>operation.vertices??[]).filter((v) => v.kind === 'code.table');
       expect(tables.map((v) => v.key['name']).sort()).toEqual(['known', 'madarch_meta.schema_stamp', 'sample']);
       const sample = tables.find((v) => v.key['name'] === 'sample');
-      expect(sample?.values?.['unsupported']).toContain('composite UNIQUE');
-      expect(sample?.values?.['unsupported']).toContain('table CHECK');
+      // A composite UNIQUE key and a CHECK the SQL writes for the table are the table's constraints, not a column's.
+      expect(sample?.values?.['constraint']).toEqual(['UNIQUE (a, b)', 'CHECK (a <> b)']);
       expect(sample?.values?.['unsupported']).toContain('expression index');
       expect(sample?.values?.['unsupported']).toContain('operator class');
       expect(sample?.values?.['unsupported']).toContain('access method hash');
@@ -243,6 +244,7 @@ describe.skipIf(sandboxProblem !== undefined)('declared SQL scope and explicit p
       const columns = operations.flatMap(operation=>operation.vertices??[]).filter((v) => v.kind === 'code.column' && v.keyEdges?.['code.column-table']?.key['name'] === 'sample');
       expect(columns.map((v) => v.key['name']).sort()).toEqual(['a', 'b']);
       expect(columns.every((v) => v.values?.['unique'] === false)).toBe(true);
+      expect(columns.every((v) => v.values?.['check'] === undefined || (v.values?.['check'] as unknown[]).length === 0)).toBe(true);
       expect(result.result.end.state).toBe('partial');
       if (result.result.end.state !== 'partial') throw new Error('expected source diagnostics');
       expect(result.result.end.cause).toContain('app/src/foreign-schema.ts:1');
@@ -382,6 +384,99 @@ describe.skipIf(sandboxProblem !== undefined)('a product database, filled from i
       expect((await reader.find('code.table:app/madarch_substitution')).length).toBe(0);
     } finally { await owner.close(); }
   }, 300_000);
+});
+
+test('GraphQL serves a bounded retained file range after the source changes', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'madarch-db-snapshot-'));
+  for (const file of STARTER_FILES) {
+    const path = join(folder, file.path);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, file.bytes ?? file.content);
+  }
+  const read = readKinds(folder);
+  if (!read.present) throw new Error(`${folder}/madarch/catalog.yaml:1: fixture manifest is absent`);
+  const contract = withManifestContract(graphContractOf(read.manifest));
+  const owner = await createTestDatabaseOwner({ graphContract: contract });
+  try {
+    const original = ['export const sql = `', 'CREATE TABLE old (id bigint);', '-- ' + 'x'.repeat(FILE_TEXT_MAX_BYTES - 7) + '😀tail', '`;', ''].join('\n');
+    const digest = createHash('sha256').update(original).digest('hex');
+    const current = 'export const sql = "CREATE TABLE new (id bigint);";\n';
+    const gitBlob = (source: string) => createHash('sha1').update(`blob ${Buffer.byteLength(source)}\0`).update(source).digest('hex');
+    const repository = { kind: 'code.repository', key: { name: 'app' } };
+    const fileAt = (path: string) => ({ kind: 'code.file', key: { path }, keyEdges: { 'code.file-repository': repository } });
+    const oldFile = fileAt('src/schema.ts');
+    const hiddenFile = fileAt('node_modules/fixture/hidden.ts');
+    const snapshot = { kind: 'code.blob', key: { digest } };
+    const about = { kind: 'code.blob-about', from: snapshot, to: oldFile };
+    const database = { kind: 'code.database', key: { name: 'app' }, keyEdges: { 'code.database-repository': repository } };
+    const table = { kind: 'code.table', key: { name: 'old' }, keyEdges: { 'code.table-database': database },
+      values: { schema: 'public' }, evidence: [{ target: snapshot, locator: { path: 'src/schema.ts', lineStart: 2, lineEnd: 2, digest } }] };
+    const producer = { producer: 'fixture', producerVersion: '1' };
+    await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, contract);
+      await publishGraphDrafts(tx, contract, {
+        vertices: [repository, { ...oldFile, values: { blob: gitBlob(original) } }, hiddenFile, database, table,
+          { ...snapshot, values: { content: original } }].map(vertex => ({ ...vertex, ...producer })),
+        edges: [about, { ...about, to: hiddenFile }].map(edge => ({ ...edge, ...producer })),
+        removals: [],
+      });
+    });
+    const product = {
+      manifest: read.manifest, folder, sourceProduct: { own: 'wiki', linked: ['app'] },
+      readText: async (ask: { blob: string }) => {
+        expect(ask.blob).toBe(gitBlob(current));
+        return { text: current, from: 1, blob: ask.blob, lines: 1, bytes: Buffer.byteLength(current), binary: false, complete: true };
+      },
+    };
+    const evidence = await executeGraphql(owner, product, { query: `{
+      allCodeTable(where: { name: { _eq: "old" } }) { edges { node { schemaAssertions {
+        evidence { targetUid locator target { details { name } } }
+      } } } }
+    }` });
+    expect(evidence.body.errors).toBeUndefined();
+    type Evidence = { targetUid: string; locator: { path: string; lineStart: number; lineEnd: number }; target: { details: { name: string }[] } };
+    const blob = (evidence.body.data as { allCodeTable: { edges: { node: { schemaAssertions: { evidence: Evidence[] }[] } }[] } })
+      .allCodeTable.edges[0]!.node.schemaAssertions[0]!.evidence[0]!;
+    expect(blob.locator).toMatchObject({ path: 'src/schema.ts', lineStart: 2, lineEnd: 2 });
+
+    // The current source has moved on and the old snapshot's support edge is historical.
+    await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, contract);
+      await publishGraphDrafts(tx, contract, {
+        vertices: [{ ...oldFile, ...producer, values: { blob: gitBlob(current) } }],
+        removals: [], edgeRemovals: [{ ...about, ...producer }],
+      });
+    });
+    const answer = await executeGraphql(owner, product, {
+      query: `query ($snapshot: ID!, $missing: ID!, $path: String!, $from: Int!, $to: Int!) {
+        current: source(repository: "app", path: "src/schema.ts") { text }
+        original: source(repository: "app", path: $path, evidenceTarget: $snapshot, from: $from, to: $to) { text blob from moved }
+        bounded: source(repository: "app", path: "src/schema.ts", evidenceTarget: $snapshot, from: 3, to: 3) { text complete next { line column } }
+        inverted: source(repository: "app", path: "src/schema.ts", evidenceTarget: $snapshot, from: 3, to: 2) { text }
+        missing: source(repository: "app", path: "src/schema.ts", evidenceTarget: $missing, from: 2, to: 2) { text }
+        excluded: source(repository: "app", path: "node_modules/fixture/hidden.ts", evidenceTarget: $snapshot, from: 2, to: 2) { text }
+        unrelated: source(repository: "app", path: "src/another.ts", evidenceTarget: $snapshot, from: 2, to: 2) { text }
+        inaccessible: source(repository: "other", path: "src/schema.ts", evidenceTarget: $snapshot, from: 2, to: 2, context: 1) { text }
+      }`, variables: { snapshot: blob.targetUid, missing: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+        path: blob.locator.path, from: blob.locator.lineStart, to: blob.locator.lineEnd },
+    });
+    expect(answer.body.errors).toBeUndefined();
+    expect(answer.body.data).toMatchObject({
+      current: { text: current },
+      original: { text: 'CREATE TABLE old (id bigint);\n', blob: digest, from: 2, moved: null },
+      bounded: { complete: false, next: { line: 3, column: FILE_TEXT_MAX_BYTES - 1 } },
+      inverted: null, missing: null, excluded: null, unrelated: null, inaccessible: null,
+    });
+    const data = answer.body.data as { bounded: { text: string } };
+    expect(Buffer.byteLength(data.bounded.text)).toBe(FILE_TEXT_MAX_BYTES);
+    expect(data.bounded.text.endsWith('😀')).toBe(true);
+    expect(blob.target.details.map(detail => detail.name)).toEqual(['digest']);
+    const raw = await executeGraphql(owner, product, { query: '{ allCodeBlob { edges { node { content } } } }' });
+    expect(raw.body.errors?.[0]?.extensions?.code).toBe('SCHEMA_INVALID');
+  } finally {
+    await owner.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 describe.skipIf(sandboxProblem !== undefined)('db-schema output in the table page index columns cell', () => {

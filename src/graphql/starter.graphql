@@ -844,6 +844,8 @@ type CodeForeignKeyEdge {
   targetColumnAssertions: [Assertion!]!
   constraint: String
   constraintAssertions: [Assertion!]!
+  position: Int
+  positionAssertions: [Assertion!]!
   onDelete: String
   onDeleteAssertions: [Assertion!]!
   onUpdate: String
@@ -2993,8 +2995,6 @@ type KindCodeBlob implements Entity {
   outgoing(first: Int, after: String): OutgoingConnection!
   digest: String
   digestAssertions: [Assertion!]!
-  content: String
-  contentAssertions: [Assertion!]!
   codeBlobAbout(first: Int, after: String): CodeBlobAboutConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
@@ -3523,6 +3523,8 @@ type KindCodeDatabase implements Entity {
   outgoing(first: Int, after: String): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
+  migrations: String
+  migrationsAssertions: [Assertion!]!
   path: String
   pathAssertions: [Assertion!]!
   codeDatabaseRepository(first: Int, after: String): CodeDatabaseRepositoryConnection!
@@ -5361,6 +5363,8 @@ type KindCodeTable implements Entity {
   schemaAssertions: [Assertion!]!
   unsupported: String
   unsupportedAssertions: [Assertion!]!
+  constraint: JSON
+  constraintAssertions: [Assertion!]!
   codeColumnTableOf(first: Int, after: String): CodeColumnTableConnection!
   codeDeclaredIn(first: Int, after: String): CodeDeclaredInConnection!
   codeHasColumn(first: Int, after: String): CodeHasColumnConnection!
@@ -12659,7 +12663,7 @@ type Query {
   search(text: String!, kinds: [String!], first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): EntityConnection!
   bootstrap(lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Bootstrap!
   navigation(lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Navigation!
-  source(repository: String!, path: String!, from: Int, to: Int, fromColumn: Int, blob: String, context: Int, validAt: DateTime, recordedAt: DateTime): SourceText
+  source(repository: String!, path: String!, from: Int, to: Int, fromColumn: Int, blob: String, evidenceTarget: ID, context: Int, validAt: DateTime, recordedAt: DateTime): SourceText
   templateFindings(context: Int, validAt: DateTime, recordedAt: DateTime): [TemplateFinding!]!
   cochange(id: ID!, edge: String!, first: Int, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): [Cochange!]!
   contributors(id: ID!, through: String!, edge: String!, first: Int, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): [Cochange!]!
@@ -12827,6 +12831,18 @@ input CodeForeignKeyEdgeOrder {
   nulls: NullsOrder
 }
 
+input CodeForeignKeyEdgePositionFilter {
+  _eq: Int
+  _neq: Int
+  _in: [Int!]
+  _nin: [Int!]
+  _lt: Int
+  _lte: Int
+  _gt: Int
+  _gte: Int
+  _is_null: Boolean
+}
+
 input CodeForeignKeyEdgeTargetColumnFilter {
   _eq: String
   _neq: String
@@ -12844,6 +12860,7 @@ input CodeForeignKeyEdgeTargetColumnFilter {
 input CodeForeignKeyEdgeWhere {
   targetColumn: CodeForeignKeyEdgeTargetColumnFilter
   constraint: CodeForeignKeyEdgeConstraintFilter
+  position: CodeForeignKeyEdgePositionFilter
   onDelete: CodeForeignKeyEdgeOnDeleteFilter
   onUpdate: CodeForeignKeyEdgeOnUpdateFilter
 }
@@ -13990,20 +14007,6 @@ input KindCodeAuthorWhere {
   email: KindCodeAuthorEmailFilter
 }
 
-input KindCodeBlobContentFilter {
-  _eq: String
-  _neq: String
-  _in: [String!]
-  _nin: [String!]
-  _contains: String
-  _like: String
-  _lt: String
-  _lte: String
-  _gt: String
-  _gte: String
-  _is_null: Boolean
-}
-
 input KindCodeBlobDigestFilter {
   _eq: String
   _neq: String
@@ -14026,7 +14029,6 @@ input KindCodeBlobOrder {
 
 input KindCodeBlobWhere {
   digest: KindCodeBlobDigestFilter
-  content: KindCodeBlobContentFilter
 }
 
 input KindCodeBrokerAddressesFilter {
@@ -14673,6 +14675,20 @@ input KindCodeCycleWhere {
   size: KindCodeCycleSizeFilter
 }
 
+input KindCodeDatabaseMigrationsFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
 input KindCodeDatabaseNameFilter {
   _eq: String
   _neq: String
@@ -14709,6 +14725,7 @@ input KindCodeDatabasePathFilter {
 
 input KindCodeDatabaseWhere {
   name: KindCodeDatabaseNameFilter
+  migrations: KindCodeDatabaseMigrationsFilter
   path: KindCodeDatabasePathFilter
 }
 
@@ -16950,6 +16967,12 @@ input KindCodeSymbolWhere {
   lineEnd: KindCodeSymbolLineEndFilter
 }
 
+input KindCodeTableConstraintFilter {
+  _eq: JSON
+  _neq: JSON
+  _is_null: Boolean
+}
+
 input KindCodeTableNameFilter {
   _eq: String
   _neq: String
@@ -17002,6 +17025,7 @@ input KindCodeTableWhere {
   name: KindCodeTableNameFilter
   schema: KindCodeTableSchemaFilter
   unsupported: KindCodeTableUnsupportedFilter
+  constraint: KindCodeTableConstraintFilter
 }
 
 input KindCodeTestCaseFrameworkFilter {
@@ -24840,6 +24864,7 @@ enum CatalogueEntityOrderField {
 enum CodeForeignKeyEdgeOrderField {
   targetColumn
   constraint
+  position
   onDelete
   onUpdate
 }
@@ -24989,7 +25014,6 @@ enum KindCodeAuthorOrderField {
 
 enum KindCodeBlobOrderField {
   digest
-  content
 }
 
 enum KindCodeBrokerOrderField {
@@ -25068,6 +25092,7 @@ enum KindCodeCycleOrderField {
 
 enum KindCodeDatabaseOrderField {
   name
+  migrations
   path
 }
 
@@ -25327,6 +25352,7 @@ enum KindCodeTableOrderField {
   name
   schema
   unsupported
+  constraint
 }
 
 enum KindCodeTestCaseOrderField {
