@@ -2,9 +2,9 @@
  * The neutral template of the entity-relations block (madarch-47vw.18): a product that declares no SQL at all — two
  * fixture kinds and the two relations between them — names the generic section, and the page it draws composes one
  * operation the schema accepts. The case then reads the picture the same way the browser does and holds the block's
- * promises: every box and row the answer holds is drawn, a page cut short is counted rather than shown as the whole
- * picture, and the read costs the same number of statements for a picture ten times larger — the block asks no question
- * per box or per row.
+ * promises: every box, row and link the answer holds is drawn — the loop of a box that links to itself and two
+ * constraints between the same ends included — a page cut short is counted rather than shown as the whole picture, and
+ * the read costs the same number of statements for a picture ten times larger: the block asks no question per box.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
@@ -196,7 +196,8 @@ kinds:
 /**
  * The neutral template: the page's own entity links to boxes, each box holds rows, and each box links to boxes again.
  * Both nested connections stand inside the box node — the deepest a page may ask at the graph's seven levels (decision
- * 0036, section 5) — so the block reads what the question answered and asks nothing itself.
+ * 0036, section 5) — so the block reads what the question answered and asks nothing itself. Every link row carries the
+ * edge it is (`edgeId`), so the picture keeps two constraints between the same ends apart.
  */
 const neutral = (first: number): string => `template: neutral
 extends: entity
@@ -221,7 +222,7 @@ sections:
             totalCount
           }
           links: related(edge: "fixture.links", inverse: false, kinds: ["fixture.box"], first: 10) {
-            edges { node { id kind label } }
+            edges { node { id kind label } edgeId }
             pageInfo { hasNextPage }
             totalCount
           }
@@ -238,6 +239,7 @@ sections:
     fieldMarksPath: node.marks
     nodeEdgesPath: node.links.edges
     edgeToPath: node.id
+    edgeIdPath: edgeId
     emptyText:
       en: Nothing links to this box.
       ru: С этим блоком ничего не связано.
@@ -271,6 +273,7 @@ let contract: ReturnType<typeof withManifestContract>;
 let held: HeldTemplates;
 let boxA = '';
 let boxB = '';
+let boxC = '';
 
 const box = (name: string) => ({ kind: 'fixture.box', key: { name } });
 const row = (code: string) => ({ kind: 'fixture.row', key: { code } });
@@ -339,17 +342,26 @@ beforeAll(async () => {
       vertices: [
         { ...box('a'), values: {}, ...IDENTITY },
         { ...box('b'), values: {}, ...IDENTITY },
+        { ...box('c'), values: {}, ...IDENTITY },
         { ...row('a1'), values: { marks: ['PK', 'NOT NULL'] }, ...IDENTITY },
-        { ...row('a2'), values: {}, ...IDENTITY },
         { ...row('b1'), values: { marks: ['UNIQUE'] }, ...IDENTITY },
+        { ...row('b2'), values: {}, ...IDENTITY },
+        { ...row('c1'), values: {}, ...IDENTITY },
       ],
       edges: [
         { kind: 'fixture.holds', from: box('a'), to: row('a1'), values: {}, ...IDENTITY },
-        { kind: 'fixture.holds', from: box('a'), to: row('a2'), values: {}, ...IDENTITY },
         { kind: 'fixture.holds', from: box('b'), to: row('b1'), values: {}, ...IDENTITY },
-        { kind: 'fixture.links', from: box('a'), to: box('b'), discriminator: 'one', values: { role: 'calls' }, ...IDENTITY },
+        { kind: 'fixture.holds', from: box('b'), to: row('b2'), values: {}, ...IDENTITY },
+        { kind: 'fixture.holds', from: box('c'), to: row('c1'), values: {}, ...IDENTITY },
+        // The page's own entity links to two boxes: both are the picture's boxes, whatever the order of the answer.
+        { kind: 'fixture.links', from: box('a'), to: box('b'), discriminator: 'to-b', values: { role: 'calls' }, ...IDENTITY },
+        { kind: 'fixture.links', from: box('a'), to: box('c'), discriminator: 'to-c', values: { role: 'reads' }, ...IDENTITY },
         // A box that links to itself: the picture draws the loop, and the layout never loops the placement.
         { kind: 'fixture.links', from: box('b'), to: box('b'), discriminator: 'self', values: {}, ...IDENTITY },
+        // Two constraints between the very same boxes, and the way back: a cycle and two parallel links.
+        { kind: 'fixture.links', from: box('b'), to: box('c'), discriminator: 'two-a', values: { role: 'first' }, ...IDENTITY },
+        { kind: 'fixture.links', from: box('b'), to: box('c'), discriminator: 'two-b', values: { role: 'second' }, ...IDENTITY },
+        { kind: 'fixture.links', from: box('c'), to: box('b'), discriminator: 'back', values: {}, ...IDENTITY },
       ],
       removals: [],
     }, 1, { author: 'fixture@1' });
@@ -360,6 +372,7 @@ beforeAll(async () => {
   for (const found of ids.rows) {
     if (found.name === 'a') boxA = found.uid;
     if (found.name === 'b') boxB = found.uid;
+    if (found.name === 'c') boxC = found.uid;
   }
 }, 120_000);
 
@@ -379,15 +392,28 @@ describe('the neutral template of the entity-relations block', () => {
     const { composition, model } = await page(20);
     expect(findings(composition)).toEqual([]);
     expect(composition.sections.map((one) => one.component)).toEqual(['entity-relations']);
-    // The page's entity links to one box, and that box holds its one row with the words it is marked with. The graph's
-    // `related` never answers its own origin, so the link between the box and itself is no row of this question; the
-    // block draws that loop, and the app's own cases hold it.
-    expect(model.nodes.map((one) => [one.id, one.label])).toEqual([[boxB, 'b']]);
-    expect(model.nodes[0]!.fields.map((field) => [field.label, field.marks])).toEqual([['b1', ['UNIQUE']]]);
+    // The page's entity links to two boxes; each holds its own rows. The loop of the box that links to itself is a row of
+    // its own answer now, and the two constraints between the same two boxes are two links — not one folded into the other.
+    expect(model.nodes.map((one) => [one.label, one.fields.map((field) => [field.label, field.marks])])).toEqual([
+      ['b', [['b1', ['UNIQUE']], ['b2', []]]],
+      ['c', [['c1', []]]],
+    ]);
+    const byId = new Map(model.nodes.map((one) => [one.id, one.label]));
+    const links = model.edges.map((edge) => [byId.get(edge.from.node) ?? edge.from.node, edge.from.field ?? '', byId.get(edge.to.node) ?? edge.to.node]);
+    expect(links).toEqual(expect.arrayContaining([
+      ['b', '', 'b'],
+      ['b', '', 'c'],
+      ['b', '', 'c'],
+      ['c', '', 'b'],
+    ]));
+    // Every drawn link is its own edge of the graph, and no two links share an identity.
+    const ids = model.edges.map((edge) => edge.id);
+    expect(ids.every((id) => typeof id === 'string' && id !== '')).toBe(true);
+    expect(new Set(ids).size).toBe(ids.length);
     expect(model.missing).toEqual({ rows: 0, edges: 0, pages: 0 });
   });
 
-  test('ten times the picture is drawn whole, and the read grows only by the connections it asks', async () => {
+  test('ten times the picture is drawn whole, and the read costs the statements of one picture', async () => {
     const { composition } = await page(20);
     // A read first builds the schema its own templates published; only the reads after it are compared.
     const read = async (): Promise<{ nodes: number; total: number; statements: number }> => {
@@ -405,7 +431,7 @@ describe('the neutral template of the entity-relations block', () => {
     };
     await read();
     const small = await read();
-    expect(small.total).toBe(1);
+    expect(small.total).toBe(2);
     await owner.transaction('write', async (tx) => {
       await bindTestWriteCapability(tx, contract);
       await publishGraphDrafts(tx, contract, {
@@ -422,24 +448,22 @@ describe('the neutral template of the entity-relations block', () => {
     });
     const large = await read();
     // Ten times the boxes, all of them asked for and all of them drawn: the page cuts nothing quietly.
-    expect(large.total).toBe(11);
-    expect(large.nodes).toBe(11);
+    expect(large.total).toBe(12);
+    expect(large.nodes).toBe(12);
     const drawn = (await page(20)).model;
-    expect(drawn.nodes).toHaveLength(11);
-    expect(drawn.nodes.every((node) => node.fields.length === 1)).toBe(true);
+    expect(drawn.nodes).toHaveLength(12);
+    expect(drawn.nodes.filter((node) => node.label.startsWith('ten-')).every((node) => node.fields.length === 1)).toBe(true);
     expect(drawn.missing).toEqual({ rows: 0, edges: 0, pages: 0 });
-    // What the read costs: the section asks one root field, and the graph answers each connection under a box with one
-    // statement of its own — three statements per box here (its rows, its links, and its own row), where a batched root
-    // would make the count constant. The bound is the measured shape: no field is read per row, and no connection is
-    // asked twice. A root that answers a picture in one read lowers it, and then this case says so.
-    expect(large.statements).toBeLessThanOrEqual(small.statements + 3 * (large.nodes - small.nodes));
-    expect(large.statements).toBeGreaterThan(small.statements);
+    // What the read costs: the section asks one root field, and every connection under every box is answered by the one
+    // statement its level shares — the boxes' rows and their links are each read once for the whole picture, so a hundred
+    // boxes cost what one costs. A read that grew with the picture would be a question per box, which this case refuses.
+    expect(large.statements).toBe(small.statements);
   }, 120_000);
 
   test('a list the question cut short is counted, never shown as the whole picture', async () => {
+    // The page's own box links to two others, so a page of one box leaves one out: the fixture itself cuts the list.
     const { model } = await page(1);
     expect(model.nodes).toHaveLength(1);
-    // The list the question cut is counted under the picture: the answer held more boxes than it asked for.
     expect(model.missing.pages).toBeGreaterThanOrEqual(1);
   });
 });

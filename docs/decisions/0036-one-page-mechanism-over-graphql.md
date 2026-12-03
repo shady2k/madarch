@@ -275,7 +275,7 @@ sections:
   `table { path* (a connection), columns*: [{ label*, path*, format, sortField }], filterFields,
   pageSize }`; `bars { path* (groups), labelPath, valuePath }`; `timeseries { path* (buckets) }`;
   `treemap { path*, areaPath*, colourPath, groupPath }`; `diagram { depth = 1, aggregateAbove = 12 }`;
-  `entity-relations { nodesPath, nodePath, fieldsPath, fieldPath, fieldMarksPath, edgesPath, nodeEdgesPath, fieldEdgesPath, edgeFromPath = from, edgeToPath = to, edgeLabelPath = label, morePath = pageInfo, emptyText }`;
+  `entity-relations { nodesPath, nodePath, fieldsPath, fieldPath, fieldMarksPath, edgesPath, nodeEdgesPath, fieldEdgesPath, edgeFromPath = from, edgeToPath = to, edgeLabelPath = label, edgeIdPath = edgeId, morePath = pageInfo, emptyText }`;
   `source { path* (evidence) }`; `tabs { sections*: [section ids] }`; `search { kinds }`;
   `catalogue`, `prepare`, `runs`, `first-run` and `sources` (no parameters); `fill-kind { kindPath* }`;
   `run { runVariable* }`; `authored { mode*: create|edit }`; `settings-form { group* }`; `problem-actions { path* }`. A template naming an unknown

@@ -279,6 +279,7 @@ type EntityConnection {
 type EntityEdge {
   cursor: String!
   node: Entity!
+  edgeId: ID
 }
 
 type GraphEdge {

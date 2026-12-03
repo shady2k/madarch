@@ -264,7 +264,9 @@ class Builder {
     ]);
     this.type('OutgoingEdge', [{ name: 'cursor', type: 'String!' }, { name: 'node', type: 'Outgoing!' }]);
     this.type('OutgoingConnection', connectionFields('OutgoingEdge'));
-    this.type('EntityEdge', [{ name: 'cursor', type: 'String!' }, { name: 'node', type: 'Entity!' }]);
+    // A `related` row names the edge the walk crossed, so a picture keeps two constraints between the same entities
+    // apart and draws an entity's own loop (madarch-47vw.18); a list that answers no edge leaves it empty.
+    this.type('EntityEdge', [{ name: 'cursor', type: 'String!' }, { name: 'node', type: 'Entity!' }, { name: 'edgeId', type: 'ID' }]);
     this.type('EntityConnection', connectionFields('EntityEdge'));
     this.type('PageTemplate', [{ name: 'name', type: 'String!' }, { name: 'body', type: 'String!' }]);
     this.type('BootstrapHome', [{ name: 'id', type: 'ID!' }, { name: 'kind', type: 'String!' }, { name: 'template', type: 'String!' }]);

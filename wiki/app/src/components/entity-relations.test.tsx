@@ -1,8 +1,8 @@
 /**
  * The entity-relations section (madarch-47vw.18): the neutral picture a template draws — the isolated box, the cycle, the
- * link from a box to itself, two links through different rows — and the three states a reader must tell apart: laying
- * out, genuinely empty, and failed. The keyboard walks the boxes and a press opens the page the graph names, through the
- * app's own navigation.
+ * link from a box to itself, two links through different rows, two constraints between the same ends — and the states a
+ * reader must tell apart: laying out, genuinely empty, cut short and failed. Every box's title and every row is a link of
+ * its own, so a press opens one page; the keyboard walks the boxes.
  */
 import { afterAll, beforeEach, expect, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
@@ -25,7 +25,7 @@ const DATA = {
   boxes: [
     {
       node: { id: 'a', kind: 'demo.service', label: 'Alpha' },
-      rows: { edges: [{ node: { id: 'a1', kind: 'demo.port', label: 'http' }, marks: ['required'], to: { edges: [{ to: 'b1' }] } }] },
+      rows: { edges: [{ node: { id: 'a1', kind: 'demo.port', label: 'http' }, marks: ['required'], to: { edges: [{ edgeId: 'row-link', to: 'b1' }] } }] },
     },
     {
       node: { id: 'b', kind: 'demo.service', label: 'Beta' },
@@ -37,10 +37,12 @@ const DATA = {
     { node: { id: 'c', kind: 'demo.service', label: 'Gamma' }, rows: { edges: [] } },
   ],
   links: [
-    { from: 'a', to: 'b', label: 'calls' },
-    { from: 'b', to: 'b' },
-    { from: 'a1', to: 'b1' },
-    { from: 'b', to: 'c' },
+    { edgeId: 'calls-1', from: 'a', to: 'b', label: 'calls' },
+    // A second constraint between the same ends, with the same words: it is drawn, not folded into the first.
+    { edgeId: 'calls-2', from: 'a', to: 'b', label: 'calls' },
+    { edgeId: 'loop', from: 'b', to: 'b' },
+    { edgeId: 'through-row', from: 'a1', to: 'b1' },
+    { edgeId: 'to-c', from: 'b', to: 'c' },
   ],
 };
 
@@ -79,11 +81,11 @@ async function settle(): Promise<void> {
   for (let at = 0; at < 20; at += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 }
 
-async function show(data: unknown, params?: Readonly<Record<string, unknown>>): Promise<HTMLDivElement> {
+async function show(data: unknown, params?: Readonly<Record<string, unknown>>, layout: typeof inARow = inARow): Promise<HTMLDivElement> {
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
-  await act(async () => { root.render(createElement(EntityRelationsSection, { context: context(data, params), layout: inARow })); });
+  await act(async () => { root.render(createElement(EntityRelationsSection, { context: context(data, params), layout })); });
   await settle();
   return container;
 }
@@ -91,6 +93,11 @@ async function show(data: unknown, params?: Readonly<Record<string, unknown>>): 
 /** One keyboard press, as a reader makes it on the focused box. */
 function press(element: Element, key: string): void {
   element.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+}
+
+/** One press with the left button, as a reader makes it on a link. */
+function click(element: Element): void {
+  element.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
 }
 
 test('the picture says it is being laid out, then draws every box, its rows and its links', async () => {
@@ -108,8 +115,9 @@ test('the picture says it is being laid out, then draws every box, its rows and 
   expect(container.querySelector('[data-testid="entity-relations-loading"]')).toBeNull();
   expect([...container.querySelectorAll('[data-testid="entity-relations-node"]')].map((node) => node.getAttribute('data-node'))).toEqual(['a', 'b', 'c']);
   expect([...container.querySelectorAll('[data-testid="entity-relations-row"]')].map((row) => row.getAttribute('data-row'))).toEqual(['a1', 'b1', 'b2']);
-  // A box, a box-to-itself loop and two links between rows: all four are drawn.
-  expect([...container.querySelectorAll('[data-testid="entity-relations-edge"]')]).toHaveLength(4);
+  // A box, a box-to-itself loop, a row-to-row link and two more links: all five are drawn, and the two constraints between
+  // the same boxes are two arrows.
+  expect([...container.querySelectorAll('[data-testid="entity-relations-edge"]')]).toHaveLength(5);
   // The box is announced by its own words and its kind; the row by its words and its marks.
   expect(container.querySelector('[data-node="a"]')?.getAttribute('aria-label')).toBe('Alpha, demo.service');
   expect(container.querySelector('[data-row="b2"]')?.getAttribute('aria-label')).toBe('events, stable');
@@ -118,12 +126,22 @@ test('the picture says it is being laid out, then draws every box, its rows and 
 test('an answer holding no entity is an honest empty state, in the template’s own words', async () => {
   const plain = await show({ boxes: [] });
   expect(plain.querySelector('[data-testid="entity-relations-empty"]')?.textContent).toBe('The graph answers no entity for this picture.');
+  expect(plain.querySelector('[data-testid="entity-relations-nothing-drawn"]')).toBeNull();
   const spoken = await show({ boxes: [] }, { ...PARAMS, emptyText: { en: 'No tables in this database.', ru: 'В этой базе нет таблиц.' } });
   expect(spoken.querySelector('[data-testid="entity-relations-empty"]')?.textContent).toBe('No tables in this database.');
 });
 
+test('an answer cut short before its first box says what it holds, never that the graph is empty', async () => {
+  const cut = { boxes: { edges: [], pageInfo: { hasNextPage: true } }, links: { edges: [], pageInfo: { hasNextPage: false } } };
+  const container = await show(cut, { ...PARAMS, nodesPath: 'boxes.edges', edgesPath: 'links.edges' });
+  expect(container.querySelector('[data-testid="entity-relations-empty"]')).toBeNull();
+  expect(container.querySelector('[data-testid="entity-relations-nothing-drawn"]')?.textContent).toBe('The answer holds no entity this picture can draw.');
+  expect(container.querySelector('[data-testid="entity-relations-missing-pages"]')?.textContent)
+    .toBe('1 list is shown as its first page only: the question asked for fewer rows than the graph holds.');
+});
+
 test('a link whose end the answer does not hold is counted under the picture, and the picture is still drawn', async () => {
-  const container = await show({ ...DATA, links: [...DATA.links, { from: 'gone', to: 'a' }] });
+  const container = await show({ ...DATA, links: [...DATA.links, { edgeId: 'dangling', from: 'gone', to: 'a' }] });
   expect([...container.querySelectorAll('[data-testid="entity-relations-node"]')]).toHaveLength(3);
   expect(container.querySelector('[data-testid="entity-relations-missing-edges"]')?.textContent).toBe('1 link is not drawn: its end is not in this answer.');
   expect(container.querySelector('[data-testid="entity-relations-missing-rows"]')).toBeNull();
@@ -137,13 +155,35 @@ test('a list the question cut short is said under the picture, so a page is neve
     .toBe('1 list is shown as its first page only: the question asked for fewer rows than the graph holds.');
 });
 
+test('a box and a row are links of their own: a press opens one page, and the address is the entity’s', async () => {
+  opened.length = 0;
+  const container = await show(DATA);
+  const alpha = container.querySelector('[data-node="a"]')!;
+  const row = container.querySelector('[data-row="a1"]')!;
+  expect(alpha.getAttribute('href')).toBe('/e/demo.service/a');
+  expect(row.getAttribute('href')).toBe('/e/demo.port/a1');
+  // A press on a row opens the row's entity once — never also the table the row stands in.
+  click(row);
+  expect(opened).toEqual(['/e/demo.port/a1']);
+  opened.length = 0;
+  click(alpha);
+  expect(opened).toEqual(['/e/demo.service/a']);
+  // The box's title is a link too: the picture of a box that names no kind opens nothing and carries no address.
+  const plain = await show({ boxes: [{ node: { id: 'x', label: 'Nameless' }, rows: { edges: [] } }], links: [] });
+  const nameless = plain.querySelector('[data-node="x"]')!;
+  expect(nameless.getAttribute('href')).toBeNull();
+  opened.length = 0;
+  click(nameless);
+  expect(opened).toEqual([]);
+});
+
 test('the arrow keys walk the boxes and Enter opens the page the graph names', async () => {
   opened.length = 0;
   const container = await show(DATA);
   const alpha = container.querySelector('[data-node="a"]')!;
   press(alpha, 'ArrowRight');
   expect(document.activeElement?.getAttribute('data-node') ?? null).toBe('b');
-  // A press on the box itself opens its page through the app's navigation; a row opens its own entity.
+  // A press on the box itself opens its page through the app's navigation; a row opens its own entity, once.
   press(alpha, 'Enter');
   press(container.querySelector('[data-row="a1"]')!, 'Enter');
   expect(opened).toEqual(['/e/demo.service/a', '/e/demo.port/a1']);
@@ -151,6 +191,32 @@ test('the arrow keys walk the boxes and Enter opens the page the graph names', a
   opened.length = 0;
   press(alpha, 'ArrowLeft');
   expect(opened).toEqual([]);
+});
+
+test('a new answer is never drawn in the previous answer’s layout', async () => {
+  const releases: (() => void)[] = [];
+  const delayed = async (model: RelationModel): Promise<RelationLayout> => {
+    await new Promise<void>((resolve) => { releases.push(resolve); });
+    return await inARow(model);
+  };
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => { root.render(createElement(EntityRelationsSection, { context: context(DATA), layout: delayed })); });
+  await act(async () => { releases[0]!(); });
+  await settle();
+  expect([...container.querySelectorAll('[data-testid="entity-relations-node"]')].map((node) => node.getAttribute('data-node'))).toEqual(['a', 'b', 'c']);
+  const next = {
+    boxes: [{ node: { id: 'x', kind: 'demo.service', label: 'Xi' }, rows: { edges: [] } }],
+    links: [],
+  };
+  // The answer changes while the previous picture is laid out: that frame shows the laying-out state, not the old boxes.
+  await act(async () => { root.render(createElement(EntityRelationsSection, { context: context(next), layout: delayed })); });
+  expect(container.querySelector('[data-testid="entity-relations-loading"]')).not.toBeNull();
+  expect(container.querySelector('[data-node="a"]')).toBeNull();
+  await act(async () => { releases[1]!(); });
+  await settle();
+  expect([...container.querySelectorAll('[data-testid="entity-relations-node"]')].map((node) => node.getAttribute('data-node'))).toEqual(['x']);
 });
 
 test('a layout that failed says why and offers the press again', async () => {

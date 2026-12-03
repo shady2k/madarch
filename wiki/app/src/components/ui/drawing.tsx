@@ -14,8 +14,8 @@ export const DrawingSurface = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivE
  * such picture has one place and a page component names no CSS class of its own (decision 0033, the UI boundary).
  */
 export type DrawingTone =
-  | 'nodes' | 'edges' | 'entity' | 'plainEntity' | 'row'
-  | 'entityBox' | 'rowGround' | 'labelGround'
+  | 'nodes' | 'edges' | 'entity' | 'plainEntity' | 'row' | 'head'
+  | 'entityBox' | 'rowGround' | 'headGround' | 'labelGround'
   | 'entityLabel' | 'rowLabel' | 'rowMarks' | 'edgeLabel'
   | 'edge' | 'selfEdge' | 'arrow' | 'separator';
 
@@ -25,8 +25,10 @@ const DRAWING_TONES: Record<DrawingTone, string> = {
   entity: 'er-node',
   plainEntity: 'er-node er-plain',
   row: 'er-row',
+  head: 'er-head',
   entityBox: 'dg-node',
   rowGround: 'er-row-bg',
+  headGround: 'er-head-bg',
   labelGround: 'dg-labelbg',
   entityLabel: 'dg-label',
   rowLabel: 'er-row-label',
@@ -48,6 +50,13 @@ export function Drawing(props: SVGProps<SVGSVGElement>) { return <svg {...props}
 export const DrawingGroup = forwardRef<SVGGElement, SVGProps<SVGGElement> & { readonly tone?: DrawingTone }>(function DrawingGroup({ tone, className, ...props }, ref) {
   return <g ref={ref} className={toneOf(tone, className)} {...props} />;
 });
+/**
+ * A part of a drawing that is a link of its own (madarch-47vw.18): an SVG anchor, so the box or row it draws carries a
+ * real address — copied, opened in a tab, announced as a link — and the app's own navigation takes the press.
+ */
+export function DrawingLink({ tone, className, ...props }: SVGProps<SVGAElement> & { readonly tone?: DrawingTone }) {
+  return <a className={toneOf(tone, className)} {...props} />;
+}
 export function DrawingPath({ tone, className, ...props }: SVGProps<SVGPathElement> & { readonly tone?: DrawingTone }) {
   return <path className={toneOf(tone, className)} {...props} />;
 }

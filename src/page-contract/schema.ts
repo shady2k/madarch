@@ -247,6 +247,11 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
       /** Inside an edge row: the link's own words (default `label`). */
       edgeLabelPath: { type: 'string' },
       /**
+       * Inside an edge row: the edge's own identity (default `edgeId`), so two links between the same two rows are two
+       * arrows and the same link answered twice is one. A row that names none is told apart by what it shows.
+       */
+      edgeIdPath: { type: 'string' },
+      /**
        * Beside each list: the connection's page info (default `pageInfo`), whose `hasNextPage` the block counts — a list
        * the question cut short is said under the picture, never shown as the whole one.
        */

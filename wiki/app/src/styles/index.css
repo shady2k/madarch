@@ -2265,11 +2265,14 @@ a.graph-diagram-element-label:hover {
    reader sees where they stand. */
 .er-node { cursor: pointer; }
 .er-plain { cursor: default; }
-.er-node:focus-visible, .er-row:focus-visible { outline: none; }
-.er-node:hover .dg-node, .er-node:focus-visible .dg-node { stroke: var(--text); stroke-width: 1.6; }
+.er-node:focus-visible, .er-row:focus-visible, .er-head:focus-visible { outline: none; }
+.er-node:hover .dg-node, .er-node:focus-within .dg-node { stroke: var(--text); stroke-width: 1.6; }
 .er-row { cursor: pointer; }
-.er-row-bg { fill: transparent; stroke: none; }
+.er-row-bg, .er-head-bg { fill: transparent; stroke: none; }
 .er-row:hover .er-row-bg, .er-row:focus-visible .er-row-bg { fill: var(--surface-hover); }
+.er-head { cursor: pointer; }
+.er-plain .er-head { cursor: default; }
+.er-head:hover .er-head-bg, .er-head:focus-visible .er-head-bg { fill: var(--surface-hover); }
 .er-row-label { font-size: 12px; }
 .er-row-marks { font-size: 10px; fill: var(--text-muted) !important; }
 .er-self { stroke-dasharray: 5 3; }

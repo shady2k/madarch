@@ -39,6 +39,11 @@ export interface RelationEdge {
   readonly from: RelationEnd;
   readonly to: RelationEnd;
   readonly label?: string;
+  /**
+   * The edge's own identity, when the answer names one: two constraints between the same two entities are two links, and
+   * the picture draws both. Only the same id answered twice is one link (madarch-47vw.18).
+   */
+  readonly id?: string;
 }
 
 /** What the data held and the picture cannot draw, so the page says it instead of showing a smaller picture silently. */
@@ -70,6 +75,7 @@ interface Paths {
   readonly edgeFromPath: string;
   readonly edgeToPath: string;
   readonly edgeLabelPath: string;
+  readonly edgeIdPath: string;
   readonly morePath: string;
 }
 
@@ -89,6 +95,7 @@ export function pathsOf(params: Readonly<Record<string, unknown>>): Paths {
     edgeFromPath: text(params, 'edgeFromPath', 'from'),
     edgeToPath: text(params, 'edgeToPath', 'to'),
     edgeLabelPath: text(params, 'edgeLabelPath', 'label'),
+    edgeIdPath: text(params, 'edgeIdPath', 'edgeId'),
     morePath: text(params, 'morePath', 'pageInfo'),
   };
 }
@@ -168,6 +175,9 @@ export function relationsOf(data: unknown, params: Readonly<Record<string, unkno
   const nodeRows: { row: unknown; node: RelationNode; fields: { row: unknown; field: RelationField }[] }[] = [];
   const boxes = new Set<string>();
   const owner = new Map<string, string>();
+  // A row's own id names the row inside its box: two entities never share an id in one answer, so the identity of every
+  // row is held once and a row is never searched for among the rows already drawn.
+  const rowIds = new Set<string>();
   let missingRows = 0;
   let pages = moreOf(data, paths.nodesPath, paths.morePath) ? 1 : 0;
   for (const row of rowsAt(data, paths.nodesPath)) {
@@ -180,7 +190,8 @@ export function relationsOf(data: unknown, params: Readonly<Record<string, unkno
     for (const fieldRow of rowsAt(row, paths.fieldsPath)) {
       const field = identityAt(fieldRow, paths.fieldPath);
       if (field === undefined) { missingRows += 1; continue; }
-      if (fieldRows.some((held) => held.field.id === field.id)) continue;
+      if (rowIds.has(field.id)) continue;
+      rowIds.add(field.id);
       const held = { ...field, marks: marksAt(fieldRow, paths.fieldMarksPath) };
       fields.push(held);
       fieldRows.push({ row: fieldRow, field: held });
@@ -213,10 +224,14 @@ export function relationsOf(data: unknown, params: Readonly<Record<string, unkno
     const to = endOf(toId, boxes, owner);
     if (from === undefined || to === undefined) { missingEdges += 1; continue; }
     const label = textAt(entry.row, paths.edgeLabelPath);
-    const key = JSON.stringify([from.node, from.field ?? '', to.node, to.field ?? '', label ?? '']);
+    const id = textAt(entry.row, paths.edgeIdPath);
+    // An answer that names its edge is deduplicated by that name alone: two constraints between the same two rows keep
+    // their own arrows, and the same edge listed under both of its ends is one arrow. An answer naming none falls back
+    // to what it shows — the ends and the words.
+    const key = id === undefined ? JSON.stringify([from.node, from.field ?? '', to.node, to.field ?? '', label ?? '']) : `id\u0000${id}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    edges.push({ from, to, ...(label === undefined ? {} : { label }) });
+    edges.push({ from, to, ...(label === undefined ? {} : { label }), ...(id === undefined ? {} : { id }) });
   }
   return { nodes, edges, missing: { rows: missingRows, edges: missingEdges, pages } };
 }

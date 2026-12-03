@@ -1,8 +1,8 @@
 /**
  * The entity-relations model (madarch-47vw.18): one neutral fixture holds every shape the block must draw — an entity no
- * link reaches, a cycle, a link from a box to itself, two links between the same boxes through different rows, and the
- * rows and links the answer cannot draw. The declaration the template writes is read as data, so the same case also holds
- * the parameters' defaults.
+ * link reaches, a cycle, a link from a box to itself, two links between the same boxes through different rows, two
+ * constraints between the very same ends, and the rows and links the answer cannot draw. The declaration the template
+ * writes is read as data, so the same case also holds the parameters' defaults.
  */
 import { describe, expect, test } from 'bun:test';
 import { relationsOf } from './entity-relations-model.js';
@@ -16,7 +16,7 @@ const data = {
     {
       node: service('a', 'Alpha'),
       rows: { edges: [
-        { node: port('a1', 'http'), marks: ['required'], to: { edges: [{ to: 'b' }] } },
+        { node: port('a1', 'http'), marks: ['required'], to: { edges: [{ edgeId: 'row-link', to: 'b' }] } },
       ] },
     },
     {
@@ -34,12 +34,17 @@ const data = {
     { node: { kind: 'demo.service', label: 'nameless' }, rows: { edges: [] } },
   ],
   links: [
-    { from: 'a', to: 'b', label: 'calls' },
-    { from: 'b', to: 'b' },
-    { from: 'a1', to: 'b1' },
-    { from: 'a', to: 'b2' },
+    { edgeId: 'calls-1', from: 'a', to: 'b', label: 'calls' },
+    // A second constraint between the very same ends and with the very same words: its own link, not a repeat.
+    { edgeId: 'calls-2', from: 'a', to: 'b', label: 'calls' },
+    // A box that links to itself: one link, drawn beside the box.
+    { edgeId: 'loop', from: 'b', to: 'b' },
+    { edgeId: 'through-row', from: 'a1', to: 'b1' },
+    { edgeId: 'to-row', from: 'a', to: 'b2' },
     // An end the answer does not hold: counted under the picture.
-    { from: 'gone', to: 'a' },
+    { edgeId: 'dangling', from: 'gone', to: 'a' },
+    // The same link answered twice — under both of its ends, say — is one link.
+    { edgeId: 'calls-1', from: 'a', to: 'b', label: 'calls' },
   ],
 };
 
@@ -71,13 +76,22 @@ describe('the entity-relations model', () => {
   test('a link from a row, a cycle, a self link and two links through different rows all stay', () => {
     const model = relationsOf(data, params);
     expect(model.edges).toEqual([
-      { from: { node: 'a' }, to: { node: 'b' }, label: 'calls' },
-      { from: { node: 'b' }, to: { node: 'b' } },
-      { from: { node: 'a', field: 'a1' }, to: { node: 'b', field: 'b1' } },
-      { from: { node: 'a' }, to: { node: 'b', field: 'b2' } },
+      { id: 'calls-1', from: { node: 'a' }, to: { node: 'b' }, label: 'calls' },
+      { id: 'calls-2', from: { node: 'a' }, to: { node: 'b' }, label: 'calls' },
+      { id: 'loop', from: { node: 'b' }, to: { node: 'b' } },
+      { id: 'through-row', from: { node: 'a', field: 'a1' }, to: { node: 'b', field: 'b1' } },
+      { id: 'to-row', from: { node: 'a' }, to: { node: 'b', field: 'b2' } },
       // The row's own link: its source is the row it was listed under, its end the box the row names.
-      { from: { node: 'a', field: 'a1' }, to: { node: 'b' } },
+      { id: 'row-link', from: { node: 'a', field: 'a1' }, to: { node: 'b' } },
     ]);
+  });
+
+  test('two links between the same ends are two links, and the same link twice is one', () => {
+    const model = relationsOf(data, params);
+    expect(model.edges.filter((edge) => edge.label === 'calls').map((edge) => edge.id)).toEqual(['calls-1', 'calls-2']);
+    // A link answered twice under its two ends is still one arrow, because the answer names the edge.
+    const twice = relationsOf({ ...data, links: [...data.links, { edgeId: 'to-row', from: 'b2', to: 'a' }] }, params);
+    expect(twice.edges.filter((edge) => edge.id === 'to-row')).toHaveLength(1);
   });
 
   test('a row and a link the answer cannot draw are counted, not dropped quietly', () => {
@@ -96,6 +110,18 @@ describe('the entity-relations model', () => {
     expect(model.missing).toEqual({ rows: 0, edges: 0, pages: 0 });
   });
 
+  test('an answer that names no edge is told apart by what it shows', () => {
+    const anonymous = {
+      boxes: [{ id: 'one', kind: 'demo.service', label: 'One', rows: [] }],
+      links: [{ from: 'one', to: 'one', label: 'same' }, { from: 'one', to: 'one', label: 'same' }, { from: 'one', to: 'one', label: 'other' }],
+    };
+    const model = relationsOf(anonymous, { nodesPath: 'boxes', edgesPath: 'links' });
+    expect(model.edges).toEqual([
+      { from: { node: 'one' }, to: { node: 'one' }, label: 'same' },
+      { from: { node: 'one' }, to: { node: 'one' }, label: 'other' },
+    ]);
+  });
+
   test('an answer holding no list of boxes is an empty picture, and no error', () => {
     expect(relationsOf({ boxes: null }, params)).toEqual({ nodes: [], edges: [], missing: { rows: 0, edges: 0, pages: 0 } });
     expect(relationsOf(null, params)).toEqual({ nodes: [], edges: [], missing: { rows: 0, edges: 0, pages: 0 } });
@@ -104,17 +130,12 @@ describe('the entity-relations model', () => {
   test('a list the question cut short is counted, not shown as the whole one', () => {
     const cut = {
       boxes: { edges: [{ node: service('a', 'Alpha'), rows: { edges: [] } }], pageInfo: { hasNextPage: false } },
-      links: { edges: [{ from: 'a', to: 'a' }], pageInfo: { hasNextPage: true } },
+      links: { edges: [{ edgeId: 'loop', from: 'a', to: 'a' }], pageInfo: { hasNextPage: true } },
     };
     const model = relationsOf(cut, { nodesPath: 'boxes.edges', nodePath: 'node', edgesPath: 'links.edges' });
     expect(model.nodes.map((node) => node.id)).toEqual(['a']);
     expect(model.missing.pages).toBe(1);
     // The page info the template does not ask for is no cut: the block does not guess one.
     expect(relationsOf(cut, { nodesPath: 'boxes.edges', nodePath: 'node', edgesPath: 'links.edges', morePath: '' }).missing.pages).toBe(0);
-  });
-
-  test('the same link answered twice is drawn once', () => {
-    const model = relationsOf({ ...data, links: [...data.links, { from: 'a', to: 'b', label: 'calls' }] }, params);
-    expect(model.edges.filter((edge) => edge.label === 'calls')).toHaveLength(1);
   });
 });
