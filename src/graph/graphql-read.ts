@@ -2485,15 +2485,24 @@ export class ReadContext {
            SELECT DISTINCT parent, id FROM reach WHERE level < ${sql.param(question.depth, '::int')}
          ), found AS (
            SELECT DISTINCT f.parent AS parent, e.id AS edge_id, n2.id::text AS other_id, n2.id::text AS node_id, n2.uid::text AS uid, n2.key, en2.name AS entity${selectOrder === '' ? '' : `, ${selectOrder}`}
-           FROM frontier f JOIN ${this.effectiveEdges()} e ON ${nearColumn} = f.id AND ${this.active('edge', 'e')}
+           FROM frontier f JOIN origins o ON o.parent = f.parent
+           JOIN ${this.effectiveEdges()} e ON ${nearColumn} = f.id AND ${this.active('edge', 'e')}
            JOIN entity en ON en.id = e.entity_id AND en.name = ${sql.param(question.edgeName, '::text')}
            JOIN node n2 ON n2.id = ${otherColumn} AND ${this.active('vertex', 'n2')}
            JOIN entity en2 ON en2.id = n2.entity_id
-           WHERE TRUE
+           -- A link from the entity to itself has its other end at the entity, so it is a row; a walk that comes back to
+           -- the entity it started at is no row of this question — the answer is what stands at the other end.
+           WHERE (n2.id <> o.id OR e.from_node = e.to_node)
              ${kinds.length === 0 ? '' : `AND en2.name = ANY(${sql.param(kinds, '::text[]')})`}
              ${where === '' ? '' : `AND (${where})`}
+         ), chosen AS (
+           -- One hop answers a link per row, so two constraints between the same entities stay apart. A deeper walk answers
+           -- the entities it reaches, once each: a second path to one entity is the same entity at the other end.
+           ${question.depth === 1
+             ? 'SELECT * FROM found'
+             : 'SELECT DISTINCT ON (parent, other_id) * FROM found ORDER BY parent, other_id, edge_id'}
          ), counted AS (
-           SELECT found.*, count(*) OVER (PARTITION BY parent) AS total FROM found
+           SELECT chosen.*, count(*) OVER (PARTITION BY parent) AS total FROM chosen
          ), rows AS (SELECT * FROM counted${after === '' ? '' : ` WHERE ${after}`}), ranked AS (
            SELECT rows.*, row_number() OVER (PARTITION BY parent ORDER BY ${rankOrder}, rows.other_id::bigint, rows.edge_id) AS rn FROM rows
          )
