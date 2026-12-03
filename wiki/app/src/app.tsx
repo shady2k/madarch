@@ -87,6 +87,15 @@ interface Loaded {
   readonly findings?: PageComposition['findings'];
 }
 
+/**
+ * A failure the frame states: the whole frame's (`address` undefined), or the page's own — an answer for an address the
+ * reader has left is not a failure of the page in front, and it must not hide that page's shapes (ALX-2621, finding 1).
+ */
+interface Failure {
+  readonly message: string;
+  readonly address?: string;
+}
+
 export function App(): ReactElement {
   const { i18n, t } = useTranslation();
   const language = normalizeLanguage(i18n.resolvedLanguage);
@@ -118,7 +127,7 @@ export function App(): ReactElement {
   const [changedKinds, setChangedKinds] = useState<ReadonlySet<string>>(new Set());
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const navigationRequest = useRef(0);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
   // The graph answered NO_MANIFEST: a product whose kinds manifest a fill has still to write (madarch-64o5.133).
   const [noManifest, setNoManifest] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -209,7 +218,7 @@ export function App(): ReactElement {
     bootstrapVersion.current += 1;
     if (read.bootstrap === undefined) {
       setNoManifest((read.codes ?? []).includes('NO_MANIFEST'));
-      setFailure(read.message ?? 'the bootstrap could not be read');
+      setFailure({ message: read.message ?? 'the bootstrap could not be read' });
       return undefined;
     }
     setNoManifest(false);
@@ -292,7 +301,7 @@ export function App(): ReactElement {
         }
         return;
       }
-      setFailure(answer.errors.map((error) => error.message).join('; '));
+      setFailure({ address: asked, message: answer.errors.map((error) => error.message).join('; ') });
       return;
     }
     setFailure(null);
@@ -305,7 +314,7 @@ export function App(): ReactElement {
   useEffect(() => {
     if (bootstrap === null) return;
     if (address.unknown) {
-      setFailure(`no page stands at ${window.location.pathname}`);
+      setFailure({ address: path, message: `no page stands at ${window.location.pathname}` });
       setLoaded(null);
       return;
     }
@@ -345,6 +354,10 @@ export function App(): ReactElement {
 
   const reload = useCallback((variables: Record<string, unknown>): void => {
     if (loaded === null) return;
+    // A reload is the page's own, so it is bound to the address in front: while an answer for that address walks, its ask
+    // is the page's answer, and a notice must not re-ask the page the reader left — that request would drop the answer in
+    // front and its own address lies elsewhere, leaving the page on its shapes for good (ALX-2621, finding 1).
+    if (loaded.address !== path) return;
     // A page whose sections ask the graph nothing (`fill`, `run`) is drawn from its own components' command reads: a
     // reload would send an empty operation, which the server refuses and the frame would show over the page (the review
     // of ALX-2200, finding 4). The page's sections read again through their own stream listener.
@@ -353,7 +366,7 @@ export function App(): ReactElement {
     // A key set to null drops the variable, as the connection's own default asks.
     for (const [key, value] of Object.entries(variables)) if (value === null) delete merged[key];
     void ask(loaded.composition, merged, loaded.address);
-  }, [ask, loaded]);
+  }, [ask, loaded, path]);
 
   /**
    * A change notice (ALX-2181): the notice says which scopes moved, and the frame reads only what they cover. The
@@ -403,6 +416,9 @@ export function App(): ReactElement {
   const section: FramePage | null = address.frame;
   // The page's own name when the address names a frame page or a template page; an entity's page trails its kind.
   const pageName = address.home ? t('knowledge.home') : section !== null ? frameWord(section, t) : templateTask(address.page.template, t);
+  // The failure the page in front states: the whole frame's, or the one an answer for this very address named. An answer
+  // for an address the reader has left says nothing here (ALX-2621, finding 1).
+  const shownFailure = failure !== null && (failure.address === undefined || failure.address === path) ? failure.message : null;
   // The tab's name: the product on its home, the page's own title once its answer stands, else the page's frame word.
   // The page's own name is read from the answer that stands for the address in front, never from the last page's.
   const loadedTitle = loaded === null || loaded.address !== path ? null : pageTitleOf(loaded.composition, loaded.data, language);
@@ -461,14 +477,15 @@ export function App(): ReactElement {
   }
   // The graph could not be read at all, the server cannot be reached, or the catalogue is being published: the frame
   // says so instead of a page.
-  if (bootstrap === null && (failure !== null || connection.offline || publication !== null)) {
+  const frameFailure = failure !== null && failure.address === undefined ? failure : null;
+  if (bootstrap === null && (frameFailure !== null || connection.offline || publication !== null)) {
     return (
       <ShellError>
         {connection.offline
           ? <ConnectionBanner lastDataAt={lastDataAt} />
           : publication !== null
             ? <PublicationNote publication={publication} />
-            : <Paragraph role="alert" data-testid="wiki-error">{failure}</Paragraph>}
+            : <Paragraph role="alert" data-testid="wiki-error">{frameFailure?.message}</Paragraph>}
       </ShellError>
     );
   }
@@ -533,15 +550,20 @@ export function App(): ReactElement {
                 <main data-testid="wiki-main">
                   <ConnectionBanner lastDataAt={lastDataAt} />
                   {publication === null || connection.offline ? null : <PublicationNote publication={publication} />}
-                  {failure === null ? null : (
+                  {shownFailure === null ? null : (
                     <Alert variant="problem" className="mb-4" data-testid="wiki-error">
-                      <AlertDescription>{failure}</AlertDescription>
+                      <AlertDescription>{shownFailure}</AlertDescription>
                     </Alert>
                   )}
                   <Stack className={connection.offline ? 'opacity-60 transition-opacity' : 'transition-opacity'} data-testid="page-content" data-stale={connection.offline ? 'true' : 'false'}>
                     {section === null ? null : <PageBreadcrumb label={t('knowledge.breadcrumb')} items={[{ label: frameWord(section, t) }]} />}
                     {page}
-                    {loaded === null ? (page === null && failure === null ? <PageLoading /> : null) : <PageView composition={loaded.composition} data={loaded.data} runtime={runtime} />}
+                    {/* The body is the answer of the address in front: a page that just moved shows its shapes while its
+                        answer walks, never the page the reader left (ALX-2610, flow C). A server that cannot be reached is
+                        the frame's own calm state, which keeps the last page the reader saw, dimmed and dated. */}
+                    {loaded === null || (loaded.address !== path && !connection.offline)
+                      ? (page === null && shownFailure === null ? <PageLoading /> : null)
+                      : <PageView composition={loaded.composition} data={loaded.data} runtime={runtime} />}
                   </Stack>
                 </main>
               </ShellDocument>

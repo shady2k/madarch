@@ -13,6 +13,8 @@ import {
   type Bootstrap, type TemplateFile,
 } from '../src/page-contract/index.js';
 import { validateNode } from '../src/page-contract/validate.js';
+import { placeholderQueries } from '../src/graph/template-check.js';
+import { readdirSync } from 'node:fs';
 import { entityTypeNameOf, typeNameOf } from '../src/graphql/names.js';
 import { starterSchema } from '../scripts/graphql-starter.js';
 import { parseDocument } from 'yaml';
@@ -96,6 +98,27 @@ describe('the starter templates', () => {
       expect({ name, findings: read.findings }).toEqual({ name, findings: [] });
       expect(read.template?.name).toBe(name);
     }
+  });
+
+  test('every page template of the starter reads with no finding, and none of them asks only __typename', () => {
+    // A section that draws no data states the sentence its reader sees, instead of the placeholder query that used to feed
+    // it a type name (ALX-2610, flow C). The placeholder is read from the query's AST, by the validator's own rule, so a
+    // genuine `__typename` beside a real selection is not refused and an inline fragment hiding one is caught (ALX-2621).
+    const failures: string[] = [];
+    const files: TemplateFile[] = [];
+    for (const file of readdirSync(PAGES).filter((one) => one.endsWith('.yaml')).sort()) {
+      const text = readFileSync(join(PAGES, file), 'utf8');
+      const read = readTemplate(text, { name: file.slice(0, -'.yaml'.length) });
+      for (const finding of read.findings) failures.push(`${finding.file}:${String(finding.line)}: ${finding.message}`);
+      if (read.template !== undefined) files.push(read.template);
+      for (const section of read.template?.sections ?? []) {
+        if ((section.query ?? '').trim() === '' && section.component === 'text' && section.params['emptyText'] === undefined) {
+          failures.push(`${file}: the section "${section.id}" holds no query and no emptyText`);
+        }
+      }
+    }
+    for (const finding of placeholderQueries(files)) failures.push(`${finding.file}:${String(finding.line)}: ${finding.message}`);
+    expect(failures).toEqual([]);
   });
 
   test('every template of the bootstrap resolves, and the catalogue template extends the base page', () => {
@@ -245,6 +268,39 @@ describe('the template schema', () => {
   test('a component\'s required parameter is refused when it is missing', () => {
     const read = readTemplate('template: probe\nsections:\n  - id: t\n    component: table\n    query: id\n    params:\n      path: rows\n', { name: 'probe' });
     expect(read.findings.some((one) => one.message.includes('names no "columns"'))).toBe(true);
+  });
+
+  test('an inherited object name is no component: the template says so and keeps its other findings', () => {
+    // A component named `constructor` finds the object's own property where the schema lives, and reading a schema that
+    // is not one threw before the findings a page states reached the reader (ALX-2621, finding 2). The name is refused
+    // where it stands, with the line, and the rest of the file is still read.
+    const text = 'template: probe\nsections:\n  - id: tables\n    component: constructor\n    query: id\n    params:\n      emptyText: { en: Not described }\n';
+    const read = readTemplate(text, { name: 'probe' });
+    const refused = read.findings.map((one) => `${one.file}:${String(one.line)}: ${one.path}: ${one.message}`);
+    expect(refused.some((one) => one.startsWith('templates/probe.yaml:4: sections.0.component:') && one.includes('"constructor"'))).toBe(true);
+    expect(read.template).toBeUndefined();
+  });
+
+  test('the query-free form stands only where the component draws its empty sentence', () => {
+    // A relation list of no rows is no relation: the page drops the section, so a section of that component that states
+    // no query and leans on its `emptyText` would hold nothing at all (ALX-2621, finding 6).
+    const relations = 'template: probe\nsections:\n  - id: backlinks\n    component: relations\n    params:\n      path: backlinks\n      emptyText: { en: Nothing links to it yet }\n';
+    const refused = readTemplate(relations, { name: 'probe' }).findings;
+    expect(refused).toHaveLength(1);
+    expect(refused[0]?.line).toBe(3);
+    expect(refused[0]?.message).toContain('that component draws no sentence of its own without an answer');
+    // A file's text with no address of its own says the sentence its template gave it, so that form stands.
+    const fileText = 'template: probe\nsections:\n  - id: source\n    component: file-text\n    params:\n      repositoryPath: repository\n      pathPath: path\n      emptyText: { en: No source yet }\n';
+    expect(readTemplate(fileText, { name: 'probe' }).findings).toEqual([]);
+  });
+
+  test('a section that holds nothing yet may state the sentence its reader sees instead of a query', () => {
+    // The honest empty state: the list the graph does not answer yet says so, and asks the graph nothing (ALX-2610, flow C).
+    const honest = 'template: probe\nsections:\n  - id: tables\n    component: text\n    params:\n      path: .\n      emptyText: { en: Not described, ru: Не описано }\n';
+    expect(readTemplate(honest, { name: 'probe' }).findings).toEqual([]);
+    const empty = readTemplate(honest, { name: 'probe' }).template?.sections[0];
+    expect(empty?.query).toBeUndefined();
+    expect(empty?.params['emptyText']).toEqual({ en: 'Not described', ru: 'Не описано' });
   });
 
   test('a template is its file\'s name, and a page needs at least one section of data', () => {

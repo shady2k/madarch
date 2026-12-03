@@ -7,6 +7,7 @@ import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CATALOGUE_KIND, titleIn, valueAt, type PageComposition } from '../../../../src/page-contract/index.js';
 import { Badge } from './ui/badge.js';
+import { Disclosure, DisclosureSummary } from './ui/disclosure.js';
 import { PageBreadcrumb, type TrailCrumb } from './ui/breadcrumb.js';
 import { InlineGroup, Metadata, PageHeader, PageHeading, PageTitle } from './ui/typography.js';
 import { follow } from './relations.js';
@@ -46,7 +47,15 @@ export function HeaderSection({ context }: { readonly context: SectionContext })
       {/* The trail already names the folders and the title the file: the path is not printed a second time (madarch-64o5.83). */}
       {path === '' || trail !== null ? heading : <PageHeading path={path}>{heading}</PageHeading>}
       {kind === undefined || kind === CATALOGUE_KIND ? null : <InlineGroup><Badge data-testid="page-kind">{kindWord(kind, context)}</Badge></InlineGroup>}
-      {provenance === undefined ? null : <Metadata>{provenance}</Metadata>}
+      {/* Where the page's statement comes from is the third layer: no revision stands in the title's face, and the proof
+          opens on a press exactly as the graph states it — the line names a file or a plugin as readily as a revision, so
+          it is never cut to a hash it does not hold (ALX-2621, finding 7). */}
+      {provenance === undefined ? null : (
+        <Disclosure data-testid="header-provenance">
+          <DisclosureSummary><Metadata>{t('knowledge.details.evidence')}</Metadata></DisclosureSummary>
+          <Metadata data-testid="header-provenance-line">{provenance}</Metadata>
+        </Disclosure>
+      )}
     </PageHeader>
   );
 }
@@ -70,17 +79,49 @@ function linkTo(context: SectionContext, address: string, label: string): TrailC
  */
 function crumbsOf(context: SectionContext, catalogue: string, title: string, kind: string | undefined, trail: Trail | null, chain: TrailCrumb[]): TrailCrumb[] {
   if (context.pageName !== null) return [{ label: context.pageName }];
-  if (kind === CATALOGUE_KIND) return [linkTo(context, PAGE_ADDRESSES.catalogue, catalogue), { label: title }];
+  if (kind === CATALOGUE_KIND) return withTitle([linkTo(context, PAGE_ADDRESSES.catalogue, catalogue)], title);
   if (kind === undefined) {
-    if (chain.length > 0) return [...chain, { label: title }];
+    if (chain.length > 0) return withTitle(chain, title);
     return trail === null ? [{ label: title }] : trailCrumbs(trail);
   }
   const held = context.navigation?.kinds.find((one) => one.kind === kind);
   const address = held === undefined || held.entryId === null ? PAGE_ADDRESSES.catalogue : kindRecordsAddress(held.entryId);
   const head = linkTo(context, address, held?.many ?? kindWord(kind, context));
   // A page whose graph answers its containers walks them, each a link; a code page walks its folder trail (madarch-64o5.134).
-  if (chain.length > 0) return [head, ...chain, { label: title }];
+  if (chain.length > 0) return withTitle([head, ...chain], title);
   return trail === null ? [head, { label: title }] : trailCrumbs(trail, head);
+}
+
+/**
+ * The trail with the page's own name last: the stops before it name where the page stands, and one place is one stop.
+ * The title states the page itself, so a stop of the same word is what the title already says — the repository of a
+ * database named after it stands in that page's summary, not twice in its trail (ALX-2621, finding 3).
+ */
+function withTitle(stops: readonly TrailCrumb[], title: string): TrailCrumb[] {
+  return [...uniqueStops(stops, title), { label: title }];
+}
+
+/**
+ * A trail never names one place twice: one address is one page, and two stops of one word are one place, because the
+ * reader cannot tell two same-named stops apart — a database is named after its repository, and a table's trail once
+ * read «madarch-checkout / madarch-checkout». The nearer stop states the place, so the walk up keeps its nearest
+ * container (ALX-2621, finding 3).
+ */
+function uniqueStops(stops: readonly TrailCrumb[], title?: string): TrailCrumb[] {
+  const words = new Set<string>(title === undefined ? [] : [title]);
+  const addresses = new Set<string>();
+  const kept: TrailCrumb[] = [];
+  for (let at = stops.length - 1; at >= 0; at -= 1) {
+    const stop = stops[at]!;
+    if (words.has(stop.label)) continue;
+    if (stop.href !== undefined) {
+      if (addresses.has(stop.href)) continue;
+      addresses.add(stop.href);
+    }
+    words.add(stop.label);
+    kept.unshift(stop);
+  }
+  return kept;
 }
 
 /** The containers the graph answered for the page, each a link: the template's `chainPath` names the list it reads. */
@@ -106,7 +147,9 @@ function chainOf(path: unknown, context: SectionContext): TrailCrumb[] {
 function trailCrumbs(trail: Trail, head?: TrailCrumb): TrailCrumb[] {
   const folders = foldersOf(trail.path);
   const parent = folders.at(-1);
-  const middle = [trail.repository, ...folders.slice(0, -1)].join(' / ');
+  // The repository is not named twice: a checkout whose files stand under a folder of its own name reads once.
+  const parts = [trail.repository, ...folders.slice(0, -1)].filter((part, at, all) => at === 0 || part !== all[at - 1]);
+  const middle = parts.join(' / ');
   const body: TrailCrumb[] = parent === undefined
     ? [{ label: trail.repository }]
     : middle === '' ? [{ label: parent }] : [{ label: middle }, { label: parent }];

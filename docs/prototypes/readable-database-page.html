@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Страница базы данных: читаемая подача</title>
+<style>
+  :root { --ink: #1c1c1e; --secondary: #4b4b50; --muted: #75757c; --line: #e3e3e6; --pill: #f2f2f4; --page: #fff; }
+  body { margin: 0; background: #fafafa; color: var(--ink); font: 16px/1.55 Inter, system-ui, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 24px 64px; background: var(--page); }
+  nav.trail { display: flex; gap: 6px; font-size: 13px; color: var(--secondary); }
+  nav.trail a { color: var(--secondary); text-decoration: none; }
+  h1 { font-size: 28px; margin: 12px 0 4px; }
+  .kind { display: inline-block; background: var(--pill); color: var(--secondary); border-radius: 6px; padding: 1px 8px; font-size: 12px; }
+  details > summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+  section { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 16px; }
+  h2 { font-size: 18px; margin: 0 0 12px; }
+  dl { display: grid; grid-template-columns: minmax(8rem, 14rem) 1fr; gap: 6px 24px; margin: 0; }
+  dt { font-size: 13px; color: var(--secondary); }
+  dd { margin: 0; }
+  table { width: 100%; border-collapse: collapse; }
+  td { border-top: 1px solid var(--line); padding: 6px 8px; vertical-align: top; }
+  .note { font-size: 13px; color: var(--muted); }
+  .pager { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <nav class="trail" aria-label="Хлебные крошки">
+    <a href="/e/catalogue/db">Базы данных</a> / <a href="/e/code.repository/r1">madarch-checkout</a> / <span>Таблицы</span>
+  </nav>
+  <h1>orders</h1>
+  <div><span class="kind">Таблица</span></div>
+
+  <!-- Третий слой: происхождение за нажатием, ревизия короткая -->
+  <details>
+    <summary>Откуда это известно</summary>
+    <p class="note">db-schema a1b2c3d</p>
+  </details>
+
+  <section>
+    <h2>Сведения</h2>
+    <dl>
+      <dt>Имя</dt><dd>orders</dd>
+      <dt>Схема</dt><dd>public</dd>
+      <dt>Столбцов</dt><dd>9</dd>
+    </dl>
+  </section>
+
+  <section>
+    <h2>Подробности</h2>
+    <dl>
+      <dt><code>id</code> ключ</dt>
+      <dd>uuid
+        <details>
+          <summary>Откуда это известно</summary>
+          <span class="note">Сказано db-schema · в plugins/db-schema/main.ts:458</span>
+        </details>
+      </dd>
+      <dt><code>customer_id</code></dt>
+      <dd>uuid
+        <details>
+          <summary>Откуда это известно</summary>
+          <span class="note">Сказано db-schema · в plugins/db-schema/main.ts:461</span>
+        </details>
+      </dd>
+    </dl>
+  </section>
+
+  <section>
+    <h2>Ссылаются · 2</h2>
+    <!-- Одна шапка на связь и её направление: пустой ячейки над строками нет, и одна сущность — одна ссылка -->
+    <table>
+      <tbody>
+        <tr><td><a href="/e/code.table/t1">order_items</a></td></tr>
+        <tr><td><a href="/e/code.table/t2">payments</a></td></tr>
+      </tbody>
+    </table>
+    <p class="pager" aria-hidden="true">Пейджер на одну страницу не рисуется</p>
+  </section>
+</main>
+</body>
+</html>

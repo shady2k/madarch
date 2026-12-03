@@ -763,6 +763,135 @@ for (const obsoleteError of [false, true]) {
   });
 }
 
+test('a page that just moved shows its shapes, never the body of the page the reader left', async () => {
+  window.history.pushState({}, '', `/e/catalogue/${ID}`);
+  const pending: ((value: Response) => void)[] = [];
+  globalThis.fetch = (async (url: string, init?: { body?: string }) => {
+    const path = String(url);
+    if (!path.endsWith('/graphql')) {
+      const command = path.includes('/api/settings')
+        ? { role: readerRole, asked: true, roles: ['analyst', 'everything'] }
+        : path.includes('/api/problems')
+          ? { open: 3, closed: 0, dismissed: 0, sections: { code: 3, documents: 0, wiki: 0 } }
+          : path.includes('/api/status') ? { fill: { state: 'idle' } } : {};
+      return new Response(JSON.stringify(command), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    const body = JSON.parse(init?.body ?? '{}') as { query: string; variables?: Record<string, unknown> };
+    if (body.query.includes('bootstrap')) return new Response(JSON.stringify(answerFor(body.query, body.variables ?? {})));
+    if (body.query.includes('products')) return new Response(JSON.stringify({ data: { products: { current: 'shop', products: [] } } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    return await new Promise<Response>((resolve) => { pending.push(resolve); });
+  }) as typeof fetch;
+  const page = await render();
+  try {
+    await act(async () => { pending[0]?.(new Response(JSON.stringify(answerFor('query page', {})))); });
+    await settle();
+    expect(page.container.querySelector('h1')?.textContent).toBe('A kind');
+    expect(page.container.textContent).toContain('one');
+    await act(async () => {
+      window.history.pushState({}, '', `/e/catalogue/00000000-0000-0000-0000-00000000beef`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await settle();
+    expect(pending).toHaveLength(2);
+    // The answer of the address in front is still walking: its shapes stand, and the page the reader left is gone.
+    expect(page.container.querySelector('[data-testid="page-loading"]')).not.toBeNull();
+    expect(page.container.querySelector('[data-testid="page"]')).toBeNull();
+    expect(page.container.querySelector('h1')?.textContent).not.toBe('A kind');
+    await act(async () => { pending[1]?.(new Response(JSON.stringify({ data: { s_header: { id: 'moved', kind: 'catalogue', label: 'The page moved to' } } }))); });
+    await settle();
+    expect(page.container.querySelector('h1')?.textContent).toBe('The page moved to');
+  } finally {
+    await page.close();
+  }
+});
+
+/** The frame's command reads, for a case that answers the graph itself. */
+function commandAnswerFor(path: string): Record<string, unknown> {
+  return path.includes('/api/settings')
+    ? { role: 'everything', asked: true, roles: ['everything'] }
+    : path.includes('/api/problems')
+      ? { open: 0, closed: 0, dismissed: 0, sections: {} }
+      : path.includes('/api/status') ? { fill: { state: 'idle' } }
+        : path.includes('/api/fill-plan') ? { order: [], kinds: [], catalogue: [], requiresAgent: false, unproduced: [] } : {};
+}
+
+/** The graph an app reads when a case holds the page's own answer back: the frame's reads answer, the page's wait. */
+function heldGraph(pending: ((value: Response) => void)[]): typeof fetch {
+  return (async (url: string, init?: { body?: string }) => {
+    const path = String(url);
+    if (!path.endsWith('/graphql')) {
+      return new Response(JSON.stringify(commandAnswerFor(path)), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    const body = JSON.parse(init?.body ?? '{}') as { query: string; variables?: Record<string, unknown> };
+    requests.push({ query: body.query, variables: body.variables ?? {} });
+    if (body.query.includes('bootstrap')) return new Response(JSON.stringify(answerFor(body.query, body.variables ?? {})));
+    if (body.query.includes('products')) return new Response(JSON.stringify({ data: { products: { current: 'shop', products: [] } } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    return await new Promise<Response>((resolve) => { pending.push(resolve); });
+  }) as unknown as typeof fetch;
+}
+
+test('a change notice never re-asks the page the reader left while the page in front walks (ALX-2621)', async () => {
+  CaseSource.all.length = 0;
+  (globalThis as { EventSource?: unknown }).EventSource = CaseSource as unknown as typeof EventSource;
+  window.history.pushState({}, '', `/e/a.b/${ID}`);
+  const pending: ((value: Response) => void)[] = [];
+  globalThis.fetch = heldGraph(pending);
+  /** The page's own operation: the frame's reads are neither the page nor its notice's reload. */
+  const pageOperations = (): number => requests.filter((one) => one.query.includes('s_header')).length;
+  const page = await render();
+  try {
+    await act(async () => { pending[0]?.(new Response(JSON.stringify(answerFor('query page', {})))); });
+    await settle();
+    expect(pageOperations()).toBe(1);
+    // The reader moves on, and the next page's answer walks.
+    await act(async () => {
+      window.history.pushState({}, '', '/e/a.b/00000000-0000-0000-0000-00000000beef');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await settle();
+    expect(pending).toHaveLength(2);
+    // A fact notice lands between the request and its answer: the page in front is the one whose answer walks, so the
+    // notice has nothing to re-ask and must not re-ask the page the reader left — that request would drop this answer
+    // and its own address lies elsewhere, leaving the page on its shapes for good (ALX-2621, finding 1).
+    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f2', run: 'r1', facts: 1 })); });
+    await settle();
+    expect(pageOperations()).toBe(2);
+    expect(page.container.querySelector('[data-testid="page-loading"]')).not.toBeNull();
+    await act(async () => { pending[1]?.(new Response(JSON.stringify({ data: { s_header: { id: 'moved', kind: 'a.b', label: 'The page in front' } } }))); });
+    await settle();
+    expect(page.container.querySelector('h1')?.textContent).toBe('The page in front');
+  } finally {
+    await page.close();
+  }
+});
+
+test('the failure of a page the reader left says nothing on the page in front (ALX-2621)', async () => {
+  window.history.pushState({}, '', `/e/a.b/${ID}`);
+  const pending: ((value: Response) => void)[] = [];
+  globalThis.fetch = heldGraph(pending);
+  const page = await render();
+  try {
+    // The page in front answers with a refusal: the frame states it over that page.
+    await act(async () => { pending[0]?.(new Response(JSON.stringify({ errors: [{ message: 'the graph refused this page' }] }))); });
+    await settle();
+    expect(page.container.querySelector('[data-testid="wiki-error"]')?.textContent).toContain('the graph refused this page');
+    // The reader moves on while the next answer walks: the refusal belongs to the address it was asked for, so the page
+    // in front shows its shapes instead of that error (ALX-2621, finding 1).
+    await act(async () => {
+      window.history.pushState({}, '', '/e/a.b/00000000-0000-0000-0000-00000000beef');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await settle();
+    expect(page.container.querySelector('[data-testid="wiki-error"]')).toBeNull();
+    expect(page.container.querySelector('[data-testid="page-loading"]')).not.toBeNull();
+    await act(async () => { pending[1]?.(new Response(JSON.stringify({ data: { s_header: { id: 'next', kind: 'a.b', label: 'The next page' } } }))); });
+    await settle();
+    expect(page.container.querySelector('h1')?.textContent).toBe('The next page');
+  } finally {
+    await page.close();
+  }
+});
+
 test('the brand is lowercase and the product block is a link with no chevron', async () => {
   const page = await render();
   try {

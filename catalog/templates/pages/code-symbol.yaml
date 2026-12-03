@@ -44,8 +44,6 @@ sections:
       en: 'Unavailable: the current catalogue does not declare a relation for this list.'
       ru: 'Недоступно: текущий каталог не объявляет связь для этого списка.'
   'on': root
-  query: |
-    __typename
 - id: callees
   component: text
   title:
@@ -57,8 +55,6 @@ sections:
       en: 'Unavailable: the current catalogue does not declare a relation for this list.'
       ru: 'Недоступно: текущий каталог не объявляет связь для этого списка.'
   'on': root
-  query: |
-    __typename
 - id: members
   component: text
   title:
@@ -70,8 +66,6 @@ sections:
       en: 'Unavailable: the current catalogue does not declare a relation for this list.'
       ru: 'Недоступно: текущий каталог не объявляет связь для этого списка.'
   'on': root
-  query: |
-    __typename
 - id: tests
   component: text
   title:
@@ -83,8 +77,6 @@ sections:
       en: 'Unavailable: the current catalogue does not declare a relation for this list.'
       ru: 'Недоступно: текущий каталог не объявляет связь для этого списка.'
   'on': root
-  query: |
-    __typename
 - id: implements
   component: text
   title:
@@ -96,8 +88,6 @@ sections:
       en: 'Unavailable: the current catalogue does not declare a relation for this list.'
       ru: 'Недоступно: текущий каталог не объявляет связь для этого списка.'
   'on': root
-  query: |
-    __typename
 - id: inherits
   component: text
   title:
@@ -109,5 +99,3 @@ sections:
       en: 'Unavailable: the current catalogue does not declare a relation for this list.'
       ru: 'Недоступно: текущий каталог не объявляет связь для этого списка.'
   'on': root
-  query: |
-    __typename

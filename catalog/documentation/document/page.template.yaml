@@ -29,6 +29,9 @@ page-template:
   body: body
 key:
 - name
+# The kind stands outside the sidebar's reading groups: its pages are the templates the product itself draws with, and the
+# Catalogue still lists it as a kind of the product (ALX-2610, flow C).
+nav: loop
 origin: person
 labels:
   en:

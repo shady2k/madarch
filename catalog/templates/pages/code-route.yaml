@@ -14,8 +14,6 @@ sections:
       en: 'Unavailable: the current catalogue does not declare a relation for this list.'
       ru: 'Недоступно: текущий каталог не объявляет связь для этого списка.'
   'on': root
-  query: |
-    __typename
 - id: routes
   component: text
   title:
@@ -27,5 +25,3 @@ sections:
       en: 'Unavailable: the current catalogue does not declare a relation for this list.'
       ru: 'Недоступно: текущий каталог не объявляет связь для этого списка.'
   'on': root
-  query: |
-    __typename
