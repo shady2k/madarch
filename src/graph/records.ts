@@ -484,26 +484,28 @@ export async function countEffectiveKinds(
   tx: SqlExecutor, names: readonly string[], contract: GraphContract, validAt?: string,
 ): Promise<Map<string, number>> {
   if (names.length === 0) return new Map();
-  const {now, merges} = (await tx.query<{now: Date | string; merges: boolean}>(`
-    SELECT transaction_timestamp() AS now, ${vertexKindPresentSql('system.merge')} AS merges`
-  )).rows[0]!;
-  const recordedAt = new Date(now).toISOString();
-  const valid = validAt ?? recordedAt;
-  const contexts = [1];
-  const disputes = await listDisputeSlots(tx, withAssertionContract(contract), {validAt: valid, recordedAt, contexts});
-  const resolvedAssertionIds = disputes.flatMap(({ dispute }) =>
-    dispute.selectedAssertionUid === null ? [] : [dispute.selectedAssertionUid]);
-  const active = activeSubjectsSql('vertex', names, {
-    validAt: valid, recordedAt, contexts, resolvedAssertionIds, projectMergedSubjects: merges, structuralSubjects: false,
+  return await withSpan('records.effectiveKindCounts', {}, async () => {
+    const {now, merges} = (await tx.query<{now: Date | string; merges: boolean}>(`
+      SELECT transaction_timestamp() AS now, ${vertexKindPresentSql('system.merge')} AS merges`
+    )).rows[0]!;
+    const recordedAt = new Date(now).toISOString();
+    const valid = validAt ?? recordedAt;
+    const contexts = [1];
+    const disputes = await listDisputeSlots(tx, withAssertionContract(contract), {validAt: valid, recordedAt, contexts});
+    const resolvedAssertionIds = disputes.flatMap(({ dispute }) =>
+      dispute.selectedAssertionUid === null ? [] : [dispute.selectedAssertionUid]);
+    const active = activeSubjectsSql('vertex', names, {
+      validAt: valid, recordedAt, contexts, resolvedAssertionIds, projectMergedSubjects: merges, structuralSubjects: false,
+    });
+    const canonical = merges ? ' AND graph_merge_target(n.id,1,$2::timestamptz,$3::timestamptz)=n.id' : '';
+    const result = await tx.query<{kind: string; n: string}>(`
+      WITH active AS MATERIALIZED (${active})
+      SELECT en.name AS kind,count(*)::text AS n
+      FROM active JOIN node n ON n.id=active.subject_id JOIN entity en ON en.id=n.entity_id
+      WHERE en.name=ANY($1::text[])${canonical}
+      GROUP BY en.name`, merges ? [names, valid, recordedAt] : [names]);
+    return new Map(result.rows.map(({kind, n}) => [kind, Number(n)]));
   });
-  const canonical = merges ? ' AND graph_merge_target(n.id,1,$2::timestamptz,$3::timestamptz)=n.id' : '';
-  const result = await tx.query<{kind: string; n: string}>(`
-    WITH active AS MATERIALIZED (${active})
-    SELECT en.name AS kind,count(*)::text AS n
-    FROM active JOIN node n ON n.id=active.subject_id JOIN entity en ON en.id=n.entity_id
-    WHERE en.name=ANY($1::text[])${canonical}
-    GROUP BY en.name`, merges ? [names, valid, recordedAt] : [names]);
-  return new Map(result.rows.map(({kind, n}) => [kind, Number(n)]));
 }
 
 export async function graphKindCounts(owner: DatabaseOwner): Promise<readonly {kind: string; count: number}[]> {
