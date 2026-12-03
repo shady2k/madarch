@@ -7,15 +7,56 @@ import { SyntaxToken } from './syntax-token.js';
 export const DrawingSurface = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement> & { width?: number | string; height?: number | string }>(function DrawingSurface({ width, height, style, ...props }, ref) {
   return <div ref={ref} style={{ width, height, ...style }} {...props} />;
 });
+
+/**
+ * The look a drawn shape wears in a picture of entities and the links between them (madarch-47vw.18). A caller names what
+ * a shape *is* — a box, a row inside one, an arrow — and the kit owns the class that draws it, so the appearance of every
+ * such picture has one place and a page component names no CSS class of its own (decision 0033, the UI boundary).
+ */
+export type DrawingTone =
+  | 'nodes' | 'edges' | 'entity' | 'plainEntity' | 'row'
+  | 'entityBox' | 'rowGround' | 'labelGround'
+  | 'entityLabel' | 'rowLabel' | 'rowMarks' | 'edgeLabel'
+  | 'edge' | 'selfEdge' | 'arrow' | 'separator';
+
+const DRAWING_TONES: Record<DrawingTone, string> = {
+  nodes: 'dg-nodes',
+  edges: 'dg-edges',
+  entity: 'er-node',
+  plainEntity: 'er-node er-plain',
+  row: 'er-row',
+  entityBox: 'dg-node',
+  rowGround: 'er-row-bg',
+  labelGround: 'dg-labelbg',
+  entityLabel: 'dg-label',
+  rowLabel: 'er-row-label',
+  rowMarks: 'er-row-marks',
+  edgeLabel: 'dg-edgelabel',
+  edge: 'dg-edge',
+  selfEdge: 'dg-edge er-self',
+  arrow: 'dg-headpath',
+  separator: 'dg-sep',
+};
+
+const toneOf = (tone: DrawingTone | undefined, className: string | undefined): string | undefined =>
+  cn(tone === undefined ? undefined : DRAWING_TONES[tone], className);
 export function ColourSwatch({ background, ...props }: HTMLAttributes<HTMLSpanElement> & { background: string }) {
   return <span style={{ background }} {...props} />;
 }
 export const EmbeddedFrame = forwardRef<HTMLIFrameElement, IframeHTMLAttributes<HTMLIFrameElement>>(function EmbeddedFrame(props, ref) { return <iframe ref={ref} {...props} />; });
 export function Drawing(props: SVGProps<SVGSVGElement>) { return <svg {...props} />; }
-export const DrawingGroup = forwardRef<SVGGElement, SVGProps<SVGGElement>>(function DrawingGroup(props, ref) { return <g ref={ref} {...props} />; });
-export function DrawingPath(props: SVGProps<SVGPathElement>) { return <path {...props} />; }
-export function DrawingRect(props: SVGProps<SVGRectElement>) { return <rect {...props} />; }
-export function DrawingText(props: SVGProps<SVGTextElement>) { return <text {...props} />; }
+export const DrawingGroup = forwardRef<SVGGElement, SVGProps<SVGGElement> & { readonly tone?: DrawingTone }>(function DrawingGroup({ tone, className, ...props }, ref) {
+  return <g ref={ref} className={toneOf(tone, className)} {...props} />;
+});
+export function DrawingPath({ tone, className, ...props }: SVGProps<SVGPathElement> & { readonly tone?: DrawingTone }) {
+  return <path className={toneOf(tone, className)} {...props} />;
+}
+export function DrawingRect({ tone, className, ...props }: SVGProps<SVGRectElement> & { readonly tone?: DrawingTone }) {
+  return <rect className={toneOf(tone, className)} {...props} />;
+}
+export function DrawingText({ tone, className, ...props }: SVGProps<SVGTextElement> & { readonly tone?: DrawingTone }) {
+  return <text className={toneOf(tone, className)} {...props} />;
+}
 /** A drawing's own definitions: the arrowheads and patterns its marks refer to by id. */
 export function DrawingDefinitions(props: SVGProps<SVGDefsElement>) { return <defs {...props} />; }
 export function DrawingMarker(props: SVGProps<SVGMarkerElement>) { return <marker {...props} />; }
