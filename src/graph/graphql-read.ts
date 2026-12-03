@@ -1405,7 +1405,21 @@ export class ReadContext {
     // A folded group's link only needs the catalogue entry's UID.
     const hasFold = [...sample.values()].some(rows => Number(rows[0]?.['total'] ?? 0) > first);
     const catalogue = hasFold ? new Map((await this.catalogueKinds().catch(() => [])).map(entry => [entry.name, entry.uid])) : undefined;
-    if (found.rows.some(row => row['kind'] === 'manifest.kind')) await this.catalogueData();
+    const catalogueNeighbours = new Map<string, CatalogueIdentity>();
+    for (const row of found.rows) {
+      if (row['kind'] !== 'manifest.kind') continue;
+      const uid = String(row['uid']);
+      if (uid === root.uid) continue;
+      catalogueNeighbours.set(uid, {
+        uid,
+        nodeId: String(row['node_id']),
+        name: String((row['key'] as { name: string }).name),
+      });
+    }
+    // Diagram labels use only the kind declarations. Fields and dependency edges are already outside this read.
+    const declarations = catalogueNeighbours.size === 0 ? []
+      : await this.catalogueDeclarations('manifest.kind', [...catalogueNeighbours.values()]);
+    const catalogueLabels = new Map(declarations.map(row => [row.uid, this.catalogueTitle(this.catalogueValue(row, []), lang)]));
     for (const [key, rows] of sample) {
       const [side, relation, kind] = key.split('\u0000') as ['in' | 'out', string, string];
       const total = Number(rows[0]?.['total'] ?? rows.length);
@@ -1421,7 +1435,8 @@ export class ReadContext {
         links.push(side === 'out' ? { from: root.uid, to: node.uid, relation } : { from: node.uid, to: root.uid, relation });
       }
     }
-    const labels = new Map(await Promise.all([...nodes].map(async ([uid, entity]) => [uid, await this.labelOf(entity)] as const)));
+    const labels = new Map(await Promise.all([...nodes].map(async ([uid, entity]) =>
+      [uid, catalogueLabels.get(uid) ?? await this.labelOf(entity)] as const)));
     const truncated = [...groups.values()].some((group) => group.total > (sample.get(`${group.side}\u0000${group.relation}\u0000${group.kind}`)?.length ?? 0));
     return { entity: root, nodes, links, labels, groups: [...groups.values()], kindWords, kindPages, truncated };
   }
@@ -2422,7 +2437,8 @@ export class ReadContext {
              WHERE e.to_node IN (SELECT other FROM mine) AND e.from_node <> (SELECT id FROM me) AND ${this.active('edge', 'e')}
          ),
          shared AS (SELECT node, count(DISTINCT other)::int AS n FROM sibling GROUP BY node)
-         SELECT node, n FROM shared WHERE n >= 2 ORDER BY n DESC, node::bigint ASC LIMIT ${String(first)}`,
+         SELECT node, n, (SELECT count(DISTINCT other)::int FROM mine) AS total
+         FROM shared WHERE n >= 2 ORDER BY n DESC, node::bigint ASC LIMIT ${String(first)}`,
         [uid, edgeName],
       );
       const ids = rows.rows.map((row) => String(row['node']));
@@ -2433,7 +2449,12 @@ export class ReadContext {
       )).rows;
       const byId = new Map(nodes.map((row) => [String(row['node_id']), this.entityFromRow(row, lang)]));
       return rows.rows
-        .map((row) => ({ node: byId.get(String(row['node'])), count: Number(row['n']) }))
+        .map((row) => ({
+          node: byId.get(String(row['node'])),
+          count: Number(row['n']),
+          total: Number(row['total']),
+          share: 100 * Number(row['n']) / Number(row['total']),
+        }))
         .filter((one) => one.node !== undefined);
     });
   }

@@ -8,6 +8,7 @@ import { writeAssertion } from '../src/graph/write.js';
 import { keyUid } from '../src/graph/uid.js';
 import { createHash } from 'node:crypto';
 import { bindTestWriteCapability } from './write-capability-fixture.js';
+import { byCodePoint } from '../src/model/order.js';
 /**
  * The GraphQL executor on a real store (decision 0036, sections 2 to 5): one fixture product, one prepared graph, and
  * the operations a page and an agent ask: a field, an edge both ways, a backlink, a contested value, a filtered and
@@ -318,7 +319,7 @@ describe('the GraphQL executor', () => {
   });
 
   test('an edge answers both ways with its record and attribute', async () => {
-    const from = await graphql(`query ($id: ID!) { entity(id: $id) { ... on KindDemoRepository { demoContains(first: 10) { totalCount edges { node { discriminator position node { ... on KindDemoFile { path } } } } } } } }`, { id: repositoryId });
+    const from = await graphql(`query ($id: ID!) { entity(id: $id) { ... on KindDemoRepository { demoContains(first: 10, orderBy: [{field: position}]) { totalCount edges { node { discriminator position node { ... on KindDemoFile { path } } } } } } } }`, { id: repositoryId });
     const repository = from['entity'] as Record<string, any>;
     expect(repository.demoContains.totalCount).toBe(3);
     expect(repository.demoContains.edges.map((edge: any) => edge.node.node.path)).toEqual(['a.ts', 'b.ts', 'c.ts']);
@@ -346,20 +347,23 @@ describe('the GraphQL executor', () => {
     expect(repository.urlAssertions.map((one: any) => one.source.id).sort()).toEqual(['3fc4ccfe-0000-7000-8000-000000000001', '7692c3ad-0000-7000-8000-000000000001']);
   });
 
-  test('details answer every declared field with its value, its mark and the opinions that hold it', async () => {
-    const data = await graphql(`query ($id: ID!) { entity(id: $id) { details { name type key value contested opinions { producer value } } } }`, { id: repositoryId });
+  test('details answer every declared field with its value, its mark and its assertions', async () => {
+    const data = await graphql(`query ($id: ID!) { entity(id: $id) { details { name type key value contested assertions { source { id } value selected } } } }`, { id: repositoryId });
     const details = (data['entity'] as Record<string, any>).details as Record<string, any>[];
     expect(details.map((one: Record<string, any>) => one.name)).toEqual(['archived', 'description', 'name', 'size', 'url']);
     const url = details.find((one: Record<string, any>) => one.name === 'url')!;
     expect(url.contested).toBe(true);
-    expect(url.value).toBeNull();
-    expect(url.opinions.map((one: Record<string, any>) => one.producer).sort()).toEqual(['one', 'two']);
+    expect(url.value).toBe('https://two.test');
+    expect(url.assertions.map((one: Record<string, any>) => one.source.id).sort(byCodePoint)).toEqual([
+      '3fc4ccfe-0000-7000-8000-000000000001', '7692c3ad-0000-7000-8000-000000000001',
+    ]);
+    expect(url.assertions.filter((one: Record<string, any>) => one.selected).map((one: Record<string, any>) => one.value)).toEqual(['https://two.test']);
     const size = details.find((one: Record<string, any>) => one.name === 'size')!;
     expect(size).toMatchObject({ type: 'integer', key: false, value: 2, contested: false });
     const key = details.find((one: Record<string, any>) => one.name === 'name')!;
     expect(key.key).toBe(true);
     expect(key.value).toBe('r1');
-    expect(key.opinions).toEqual([]);
+    expect(key.assertions.filter((one: Record<string, any>) => one.selected).map((one: Record<string, any>) => one.value)).toEqual(['r1']);
   });
 
   test('trail names the containers outermost first', async () => {
@@ -466,7 +470,7 @@ describe('the GraphQL executor', () => {
     const keyed = await graphql(`{ allDemoRepository(where: { name: { _eq: "r1" } }) { edges { node { demoFileRepositoryOf(first: 10) { totalCount edges { node { node { ... on KindDemoFile { path } } } } } } } } }`);
     const repository = (keyed['allDemoRepository'] as Record<string, any>).edges[0].node;
     expect(repository.demoFileRepositoryOf.totalCount).toBe(3);
-    expect(repository.demoFileRepositoryOf.edges.map((edge: any) => edge.node.node.path)).toEqual(['a.ts', 'b.ts', 'c.ts']);
+    expect(repository.demoFileRepositoryOf.edges.map((edge: any) => edge.node.node.path).sort(byCodePoint)).toEqual(['a.ts', 'b.ts', 'c.ts']);
     const agreed = await graphql(`query ($r1: ID!, $r2: ID!) { r1: entity(id: $r1) { ... on KindDemoRepository { demoFilePrimaryOf(first: 10) { totalCount edges { node { node { ... on KindDemoFile { path } } } } } backlinks(first: 20) { edges { node { relation } } } } } r2: entity(id: $r2) { ... on KindDemoRepository { demoFilePrimaryOf(first: 10) { totalCount } } } }`, { r1: repositoryId, r2: repository2Id });
     const r1 = agreed['r1'] as Record<string, any>;
     expect(r1.demoFilePrimaryOf.totalCount).toBe(1);
@@ -742,8 +746,8 @@ describe('the GraphQL executor', () => {
     const label = await counted.owner.transaction('snapshot', async (tx) => {
       const read = new ReadContext(tx, withoutTitle, publishedManifestOf(withoutTitle), folder, 'en', 'fixture', held.templates, held.files, held.bodies, held.findings);
       return await read.resolve(
-        { nodeId, uid: repositoryId, kind: 'demo.repository', key: { name: 'Not the canonical name' }, typeName: 'DemoRepository' },
-        {}, read, { parentType: { name: 'DemoRepository' }, fieldName: 'label' } as never,
+        { nodeId, uid: repositoryId, kind: 'demo.repository', key: { name: 'Not the canonical name' }, typeName: 'KindDemoRepository' },
+        {}, read, { parentType: { name: 'KindDemoRepository' }, fieldName: 'label' } as never,
       );
     });
     expect(label).toBe('r1');
@@ -951,17 +955,19 @@ test('a durable resolution selects the same value for fields, filters, order and
   const historical = await graphql(`query ($id: ID!, $at: DateTime!) { entity(id: $id, recordedAt: $at) { ... on KindDemoRepository { description contested } } }`, { id: repository3Id, at: resolvedAt });
   expect((historical['entity'] as Record<string, any>).description).toBe('Chosen resolution');
   expect((historical['entity'] as Record<string, any>).contested).not.toContain('description');
-  // A source can deny existence or withdraw only its own stream, not another source's live assertion.
+  // A newer false value is visible until its source withdraws it. The other source's true value then wins again.
   await owner.transaction('write', async tx => {
 
     await activateGraphProducer(tx, disputeContract, gb);
     await writeAssertion(tx, disputeContract, { sort: 'vertex', kind: 'demo.repository', subjectId: target, property: '$exists', operation: 'assert', value: false });
 
   });
-  const stillLive = await owner.transaction('snapshot', tx => readKindAssertions(tx, 'vertex', 'demo.repository', [], { contract: disputeContract, subjectIds: [Number(target)] }));
-  expect(stillLive).toHaveLength(1);
-  const existsRead = await graphql(`query ($id: ID!) { entity(id: $id) { id } }`, { id: repository3Id });
-  expect((existsRead['entity'] as Record<string, unknown>).id).toBe(repository3Id);
+  const readExists = () => graphql(`query ($id: ID!) {
+    entity(id: $id) { id }
+    allDemoRepositoryAggregate(where: { name: { _eq: "r3" } }) { count }
+  }`, { id: repository3Id });
+  expect(await owner.transaction('snapshot', tx => readKindAssertions(tx, 'vertex', 'demo.repository', [], { contract: disputeContract, subjectIds: [Number(target)] }))).toHaveLength(0);
+  expect(await readExists()).toMatchObject({ entity: null, allDemoRepositoryAggregate: { count: 0 } });
   await owner.transaction('write', async tx => {
 
     await activateGraphProducer(tx, disputeContract, gb);
@@ -969,6 +975,7 @@ test('a durable resolution selects the same value for fields, filters, order and
 
   });
   expect(await owner.transaction('snapshot', tx => readKindAssertions(tx, 'vertex', 'demo.repository', [], { contract: disputeContract, subjectIds: [Number(target)] }))).toHaveLength(1);
+  expect(await readExists()).toMatchObject({ entity: { id: repository3Id }, allDemoRepositoryAggregate: { count: 1 } });
 }, 30000);
 
 
