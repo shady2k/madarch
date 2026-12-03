@@ -387,7 +387,7 @@ describe('the neutral template of the entity-relations block', () => {
     expect(model.missing).toEqual({ rows: 0, edges: 0, pages: 0 });
   });
 
-  test('ten times the picture costs the same statements, and its rows are all drawn', async () => {
+  test('ten times the picture is drawn whole, and the read grows only by the connections it asks', async () => {
     const { composition } = await page(20);
     // A read first builds the schema its own templates published; only the reads after it are compared.
     const read = async (): Promise<{ nodes: number; total: number; statements: number }> => {

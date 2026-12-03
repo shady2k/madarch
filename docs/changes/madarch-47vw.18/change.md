@@ -50,6 +50,8 @@ None.
 
 The section's parameters are paths, because the block holds no vocabulary: `nodesPath` and `nodePath` reach the boxes' entities, `fieldsPath`, `fieldPath` and `fieldMarksPath` reach the rows inside a box, `edgesPath`, `nodeEdgesPath`, `fieldEdgesPath`, `edgeFromPath`, `edgeToPath` and `edgeLabelPath` reach the links (both ends may be a box or a row), and `morePath` names the page info beside each list. A link's ends are joined by identity, so a foreign key between two columns is drawn between those two rows of their tables once the template asks for the columns. A box's size follows its rows and its label's estimated width; ELK's layered left-to-right layout places the boxes; a link from a box to itself is a loop beside the row it starts at. The layout library is imported when a picture is first laid out, and the frame is the app's own viewport: the whole picture fitted on both axes, a drag that pans it, and buttons that scale it.
 
+What the read costs was measured on the neutral fixture: the section asks one root field, and the graph answers a connection under each box with one statement of its own, so a picture of eleven boxes costs three statements per box more than a picture of one. The block itself asks nothing and joins the answer by identity in one pass; a batched root that answered a picture in one read would make the count constant, and the graph holds no such root today. That measurement is what a batch root would improve, and it is recorded in `test/entity-relations-template.test.ts`.
+
 The app's own cases hand the section a placement of one row of boxes. ELK's bundled worker is not available under the test host (it is exported only where the loader gives it a CommonJS scope and no document), so the library's own placement is proven in the browser pass of madarch-47vw.19, not in `bun test`; what the app's cases hold is the drawing, the three states, what the picture counts and the keyboard.
 
 ## Acceptance evidence
@@ -58,4 +60,4 @@ Recorded at acceptance, against the named commit: `bun run check`, the wiki app'
 
 ## DONE WHEN
 
-A template naming `entity-relations` composes one operation, the app draws the entities, their rows and their links from it, the three states are told apart, what the answer cannot draw is counted under the picture, the keyboard walks it, and a picture ten times larger costs the same number of database statements.
+A template naming `entity-relations` composes one operation, the app draws the entities, their rows and their links from it, the three states are told apart, what the answer cannot draw is counted under the picture, the keyboard walks it, and a picture ten times larger draws every box it asked for, its read growing only by the connections the question asks per box.

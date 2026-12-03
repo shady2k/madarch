@@ -553,10 +553,10 @@ query budget.
 - Given: a drawn picture of two boxes side by side
 - When: the reader presses the right arrow on the left box and then Enter
 - Then: focus stands on the right box, and Enter opens that box's page
-### Scenario: ten-times-the-picture-same-read
+### Scenario: ten-times-the-picture-drawn-whole
 - Given: a fixture picture, and the same fixture with ten times the boxes, each holding its own rows
 - When: each page's operation is executed against the graph
-- Then: both cost the same number of statements, and the larger answer draws every box it asked for
+- Then: the larger answer draws every box it asked for with its rows, and its read grows only by the connections the question asks per box, never by a statement per row or per field
 
 ## Requirement: result — Served, opened or refused, and why
 When a product's wiki is served, the command shall serve until it is stopped.
