@@ -7,7 +7,7 @@
  * The bindings checked are the ones the product declares: its kinds' record templates, its catalogue and home
  * templates, and the base `entity` every unbound kind falls back to (against every kind).
  */
-import { buildSchema, parse, validate, visit } from 'graphql';
+import { Kind, buildSchema, parse, validate, visit, type DocumentNode, type SelectionSetNode } from 'graphql';
 import { publishedManifestOf } from '../graphql/manifest.js';
 import { graphqlSchemaOf } from '../graphql/schema.js';
 import { homeKind, type KindsManifest } from '../product/manifest/kinds.js';
@@ -16,6 +16,62 @@ import { composePage, templateFor, type Bootstrap, type PageAddress } from '../p
 import { resolveTemplate, type TemplateFile } from '../page-contract/template.js';
 import type { TemplateFinding } from '../page-contract/validate.js';
 import { templatesOf, type ProductTemplates } from './product-templates.js';
+
+/**
+ * The sections whose query asks the graph for nothing but a type name (ALX-2610, flow C): a `__typename`-only selection is
+ * the placeholder that used to satisfy the reader of a section that draws no data, and a page must state its honest empty
+ * sentence instead. Any alias of the field is the same field; `__typename` beside a real selection is a genuine ask.
+ */
+/**
+ * The placeholder queries of a product's files (ALX-2610, flow C): a section whose query asks the graph for nothing but a
+ * type name is the shape that used to satisfy the reader of a section that draws no data. A product's starter templates
+ * are held to this same rule, read from the AST rather than from the text (ALX-2621, finding 5).
+ */
+export function placeholderQueries(files: readonly TemplateFile[]): TemplateFinding[] {
+  const findings: TemplateFinding[] = [];
+  for (const file of files) {
+    for (const section of file.sections) {
+      const query = (section.query ?? '').trim();
+      if (query === '') continue;
+      let document: DocumentNode;
+      try {
+        // A section's query is a selection set, which the composer wraps in the operation it asks: `{ __typename }` is the
+        // smallest placeholder the graph answers.
+        document = parse(`{\n${query}\n}`);
+      } catch {
+        // A query that does not parse is refused where the page composes, with the section it stands in.
+        continue;
+      }
+      if (!asksOnlyTypeNames(document)) continue;
+      findings.push({
+        file: file.file,
+        line: section.line,
+        path: `sections.${section.id}.query`,
+        message: `the query of "${section.id}" asks only __typename: a section's data is the graph's answer to a selection of fields, and a section that holds nothing yet states the emptyText its reader sees`,
+      });
+    }
+  }
+  return findings;
+}
+
+/**
+ * Whether everything an operation asks is a type name: a `__typename` field, alone or as the whole of a selection. An
+ * inline fragment is the same ask as the selection it wraps, so `... on Entity { type: __typename }` asks a type name
+ * and nothing else (ALX-2621, finding 5).
+ */
+function asksOnlyTypeNames(document: DocumentNode): boolean {
+  const operations = document.definitions.filter((definition) => definition.kind === Kind.OPERATION_DEFINITION);
+  return operations.length > 0 && operations.every((operation) => onlyTypeNames(operation.selectionSet));
+}
+
+function onlyTypeNames(selectionSet: SelectionSetNode): boolean {
+  if (selectionSet.selections.length === 0) return false;
+  return selectionSet.selections.every((selection) => {
+    if (selection.kind === Kind.INLINE_FRAGMENT) return onlyTypeNames(selection.selectionSet);
+    return selection.kind === Kind.FIELD
+      && (selection.name.value === '__typename' || (selection.selectionSet !== undefined && onlyTypeNames(selection.selectionSet)));
+  });
+}
 
 /** The address a template is checked at: an id stands in for the page's entity, which the validity of a query never reads. */
 const PLACEHOLDER_ID = '00000000-0000-0000-0000-000000000000';
@@ -40,8 +96,8 @@ function bootstrapOf(templates: ProductTemplates): Bootstrap {
  * 2026-11-15): a page is judged against the templates of the revision it reads, and the folder is never opened here.
  */
 export function checkProductTemplates(files: readonly TemplateFile[], bodies: ReadonlyMap<string, string>, ownFindings: readonly TemplateFinding[], manifest?: KindsManifest): TemplateFinding[] {
-  if (manifest === undefined) return [...ownFindings];
-  const findings: TemplateFinding[] = [...ownFindings];
+  const findings: TemplateFinding[] = [...ownFindings, ...placeholderQueries(files)];
+  if (manifest === undefined) return findings;
   const read = { present: true as const, manifest };
   // A product with no templates draws no page: nothing of its own is checked, and nothing is refused for it.
   if (files.length === 0 && ownFindings.length === 0) return findings;

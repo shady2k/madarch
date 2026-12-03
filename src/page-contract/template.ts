@@ -84,6 +84,21 @@ function childOf(node: unknown, key: string): Node | undefined {
   return undefined;
 }
 
+/**
+ * The schema of a component the product names, or undefined for a name no component carries: an inherited name
+ * (`constructor`, `toString`) is no component, and reading its schema would throw before the template's own findings
+ * reach the reader (ALX-2621, finding 2).
+ */
+function schemaOf(component: string): (typeof COMPONENT_SCHEMAS)[ComponentName] | undefined {
+  if (!(Object.keys(COMPONENT_SCHEMAS) as string[]).includes(component)) return undefined;
+  return COMPONENT_SCHEMAS[component as ComponentName];
+}
+
+/** A parameter a component's schema declares, or undefined for a component or a parameter it does not take. */
+function componentParam(component: string, name: string): unknown {
+  return schemaOf(component)?.parameters[name];
+}
+
 /** The 1-based line a node starts on. */
 function lineOfText(text: string, node: Node | null | undefined): number {
   let line = 1;
@@ -130,15 +145,30 @@ export function readTemplate(text: string, options: { readonly name: string; rea
       const id = isScalar(idNode) ? String(idNode.value) : '';
       // The component's own parameters, judged at the node that holds them: a key the component does not take is a finding on that key.
       const paramsNode = childOf(sectionNode, 'params');
-      if (paramsNode !== undefined && (Object.keys(COMPONENT_SCHEMAS) as string[]).includes(component)) {
+      if (paramsNode !== undefined && schemaOf(component) !== undefined) {
         findings.push(...validateNode(text, paramsNode, parametersSchema(component as ComponentName), file, `sections.${id === '' ? String(at) : id}.params`));
       }
       const queryNode = childOf(sectionNode, 'query');
       // The command components (`fill`, `run`) and the page's own chrome (`tabs`, `search`, and a header whose title the
       // template states) read no graph data: their sections answer the page without a query.
       const queryFree = ['tabs', 'search', 'run', 'header', 'source-page', 'kinds', 'catalogue', 'prepare', 'runs', 'first-run', 'problem-actions', 'settings-form', 'sources', 'product-overview', 'repositories', 'logs'].includes(component);
-      if ((isScalar(queryNode) ? String(queryNode.value).trim() : '') === '' && !queryFree) {
-        findings.push({ file, line: lineOfText(text, sectionNode), path: `sections.${id === '' ? String(at) : id}`, message: `the section "${id}" draws the ${component} component and states no query: a section's data is the graph's answer to its query` });
+      // A section that draws no data says what its reader sees instead: its `emptyText` is the honest sentence of a list
+      // the graph does not answer yet. Without one the section is a stub, drawn over nothing (ALX-2610, flow C).
+      // The sentence is honest only where the component draws it: a query-free section of a component that draws nothing
+      // without an answer (a relation list with no rows is no relation) would stand empty, so the form is refused
+      // (ALX-2621, finding 6).
+      const emptyStated = childOf(paramsNode, 'emptyText') !== undefined && componentParam(component, 'emptyText') !== undefined;
+      const drawsEmpty = schemaOf(component)?.drawsEmptyWithoutQuery === true;
+      const honestEmpty = emptyStated && drawsEmpty;
+      if ((isScalar(queryNode) ? String(queryNode.value).trim() : '') === '' && !queryFree && !honestEmpty) {
+        findings.push({
+          file,
+          line: lineOfText(text, sectionNode),
+          path: `sections.${id === '' ? String(at) : id}`,
+          message: emptyStated
+            ? `the section "${id}" draws the ${component} component and states no query: that component draws no sentence of its own without an answer, so the section would hold nothing; its data is the graph's answer to its query`
+            : `the section "${id}" draws the ${component} component and states no query: a section's data is the graph's answer to its query, and a section that holds nothing yet states the emptyText its reader sees`,
+        });
       }
       const onNode = childOf(sectionNode, 'on');
       const on = isScalar(onNode) && onNode.value === 'root' ? 'root' : 'subject';

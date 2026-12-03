@@ -576,6 +576,7 @@
     "test/fill-ready-visibility.test.ts": 2399,
     "test/removed-routes.test.ts": 7880,
     "test/agent-journal-projection.test.ts": 3439,
-    "test/db-schema-facts.test.ts": 7141
+    "test/db-schema-facts.test.ts": 7141,
+    "test/template-placeholder-query.test.ts": 1281
   }
 }

@@ -67,7 +67,9 @@ test('unsupported lists say unavailable instead of claiming no entities exist', 
     for (const id of ids) {
       const section = page(kind).sections.find((one) => one.id === id);
       expect(section?.component).toBe('text');
-      expect(section?.query).toBe('__typename\n');
+      // The list the graph cannot answer asks it nothing and says the sentence its reader sees, instead of the
+      // `__typename` placeholder that used to feed the section a type name (ALX-2610, flow C).
+      expect(section?.query).toBeUndefined();
       expect(section?.params['emptyText']).toEqual({
         en: 'Unavailable: the current catalogue does not declare a relation for this list.',
         ru: 'Недоступно: текущий каталог не объявляет связь для этого списка.',

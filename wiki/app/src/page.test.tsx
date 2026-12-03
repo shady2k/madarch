@@ -124,6 +124,101 @@ test('a header the graph answered nothing for falls back to the section title', 
   }
 });
 
+test('the page\'s provenance stands behind a press exactly as the graph states it (ALX-2610)', async () => {
+  // The proof is the third layer: no revision stands in the page's face, and the line is never cut to a hash — it names
+  // a file or a plugin as readily as a revision, so the text behind the press is the answer's own (ALX-2621, finding 7).
+  const revision = 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0';
+  const page = await renderPage(
+    [section('header', 'header', { titlePath: 'label', provenancePath: 'origin' })],
+    { header: { label: 'orders', origin: `db-schema · migrations/202612031234.sql · ${revision}` } },
+  );
+  try {
+    // The page's face — its title and the stop under it — names no revision; the proof opens on a press.
+    expect(page.container.querySelector('[data-testid="page-title"]')?.textContent).toBe('orders');
+    expect(page.container.querySelector('[data-testid="trail"]')?.textContent ?? '').not.toContain(revision);
+    const proof = page.container.querySelector('[data-testid="header-provenance"]');
+    expect(proof?.tagName).toBe('DETAILS');
+    expect(proof?.hasAttribute('open')).toBe(false);
+    expect(proof?.querySelector('summary')?.textContent).toBe('Where it comes from');
+    expect(page.container.querySelector('[data-testid="header-provenance-line"]')?.textContent)
+      .toBe(`db-schema · migrations/202612031234.sql · ${revision}`);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a trail whose folder repeats the repository\'s name says it once (ALX-2610)', async () => {
+  const page = await renderPage(
+    [section('header', 'header', { titlePath: 'label', kindPath: 'kind', trail: { repository: 'repository', path: 'path' } })],
+    { header: { label: 'src/x.ts', kind: 'a.b', repository: 'madarch-checkout', path: 'madarch-checkout/src/x.ts' } },
+    { navigation },
+  );
+  try {
+    const trail = page.container.querySelector('[data-testid="trail"]')?.textContent ?? '';
+    expect(trail).not.toContain('madarch-checkout / madarch-checkout');
+    expect(trail).toContain('madarch-checkout');
+    // The trail ends where the file stands: its title is the heading below the trail, not another stop.
+    expect(trail.endsWith('src')).toBe(true);
+    expect(page.container.querySelector('h1')?.textContent).toBe('x.ts');
+  } finally {
+    await page.close();
+  }
+});
+
+test('the database route\'s trail names the place once: a database named after its repository (ALX-2621)', async () => {
+  // The database is named after the repository it is read from, and its chain is that repository: the trail reads the
+  // word once, and the repository's own link stays in the page's summary (the facts row) rather than beside the title.
+  const page = await renderPage(
+    [section('header', 'header', { titlePath: 'label', kindPath: 'kind', chainPath: 'trail' })],
+    {
+      header: {
+        id: '9',
+        kind: 'a.database',
+        label: 'madarch-checkout',
+        trail: [{ id: '1', kind: 'a.repository', label: 'madarch-checkout' }],
+      },
+    },
+    { navigation },
+  );
+  try {
+    const links = [...page.container.querySelectorAll('[data-testid="trail"] a')].map((one) => one.getAttribute('href'));
+    const trail = page.container.querySelector('[data-testid="trail"]')?.textContent ?? '';
+    expect(links).not.toContain('/e/a.repository/1');
+    expect(trail.split('madarch-checkout')).toHaveLength(2);
+    expect(page.container.querySelector('h1')?.textContent).toBe('madarch-checkout');
+  } finally {
+    await page.close();
+  }
+});
+
+test('a table\'s trail states a word its two ancestors share once, and keeps the nearest (ALX-2621)', async () => {
+  // The table's chain is repository then database, and the database carries the repository's own name: the reader cannot
+  // tell the two stops apart, so the nearer one states the place and the walk up still reaches it.
+  const page = await renderPage(
+    [section('header', 'header', { titlePath: 'label', kindPath: 'kind', chainPath: 'trail' })],
+    {
+      header: {
+        id: '9',
+        kind: 'a.table',
+        label: 'orders',
+        trail: [
+          { id: '1', kind: 'a.repository', label: 'madarch-checkout' },
+          { id: '2', kind: 'a.database', label: 'madarch-checkout' },
+        ],
+      },
+    },
+    { navigation },
+  );
+  try {
+    const links = [...page.container.querySelectorAll('[data-testid="trail"] a')].map((one) => one.getAttribute('href'));
+    // The kind's own page leads the trail, then the one place the two ancestors name.
+    expect(links).toEqual(['/p/catalogue', '/e/a.database/2']);
+    expect(page.container.querySelector('h1')?.textContent).toBe('orders');
+  } finally {
+    await page.close();
+  }
+});
+
 test('facts show each row at its path, and a number is written for the reader', async () => {
   const page = await renderPage(
     [section('facts', 'facts', { rows: [
@@ -153,6 +248,106 @@ test('a relation row names the relation and links to the entity at its other end
     // The graph supplies product vocabulary; the client does not translate relation identifiers.
     expect(page.container.textContent).toContain('belongs to the sample');
     expect(page.container.querySelector('a')?.getAttribute('href')).toBe('/e/a.b/1');
+  } finally {
+    await page.close();
+  }
+});
+
+test('a relation group draws no empty header row and no pager for a lone page (ALX-2610)', async () => {
+  const page = await renderPage(
+    [section('backlinks', 'relations', { path: 'backlinks', labelPath: 'relation' }, { query: 'backlinks(first: $backlinks_first, after: $backlinks_after)' })],
+    { backlinks: { backlinks: { totalCount: 1, pageInfo: { hasNextPage: false, endCursor: null }, edges: [{ node: { relation: 'sample.belongs', label: 'belongs to the sample', from: entity('1', 'src') } }] } } },
+  );
+  try {
+    // A one-column list needs no header at all: the empty cell said nothing (ALX-2610, flow C).
+    expect(page.container.querySelector('[data-testid="relation-group"] thead')).toBeNull();
+    expect(page.container.querySelectorAll('[data-testid="relation-group"] th')).toHaveLength(0);
+    // Nothing stands before or after this page, so no bar is drawn.
+    expect([...page.container.querySelectorAll('button')]).toHaveLength(0);
+  } finally {
+    await page.close();
+  }
+});
+
+test('two edges the catalogue words alike in one direction are one group, and each entity is linked once (ALX-2610)', async () => {
+  const page = await renderPage(
+    [section('backlinks', 'relations', { path: 'backlinks', labelPath: 'relation' })],
+    {
+      backlinks: { backlinks: { totalCount: 3, pageInfo: { hasNextPage: false, endCursor: null }, edges: [
+        { node: { relation: 'code.contains', edge: 'code.contains', inverse: false, label: 'contains', from: entity('1', 'src') } },
+        { node: { relation: 'code.holds', edge: 'code.holds', inverse: false, label: 'contains', from: entity('1', 'src') } },
+        { node: { relation: 'code.contains', edge: 'code.contains', inverse: false, label: 'contains', from: entity('2', 'docs') } },
+      ] } },
+    },
+  );
+  try {
+    expect(page.container.querySelectorAll('[data-testid="relation-group"]')).toHaveLength(1);
+    const links = [...page.container.querySelectorAll('[data-testid="relation-group"] a')].map((one) => one.getAttribute('href'));
+    expect(links).toEqual(['/e/a.b/1', '/e/a.b/2']);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a paged relation list pages through the edges it draws, and its pager counts them (ALX-2621)', async () => {
+  // Eleven edges reach one file and the section's page holds ten: collapsing by entity would draw two pages with the same
+  // link while the pager counted edges (ALX-2621, finding 4). A paged list keeps one row per edge — its unit is the row a
+  // reader sees — and a list the whole answer holds still says one entity once.
+  const edges = Array.from({ length: 10 }, (_, at) => ({
+    node: { relation: `code.imports.${String(at)}`, label: 'imports', inverse: false, from: entity('1', 'the same file') },
+  }));
+  const paged = await renderPage(
+    [section('backlinks', 'relations', { path: 'backlinks', labelPath: 'relation' }, { query: 'backlinks(first: $backlinks_first, after: $backlinks_after)' })],
+    { backlinks: { backlinks: { totalCount: 11, pageInfo: { hasNextPage: true, endCursor: 'c10' }, edges } } },
+  );
+  try {
+    expect(paged.container.querySelectorAll('[data-testid="relation-group"] tbody tr')).toHaveLength(10);
+    expect(paged.container.querySelector('[data-testid="relation-group"]')?.textContent).toContain('imports · 10');
+    // The pager counts the edges the connection holds, which is what its pages walk.
+    expect(paged.container.textContent).toContain('1 · 11');
+    expect([...paged.container.querySelectorAll('button')].some((one) => one.textContent === '→')).toBe(true);
+  } finally {
+    await paged.close();
+  }
+  const whole = await renderPage(
+    [section('backlinks', 'relations', { path: 'backlinks', labelPath: 'relation' })],
+    { backlinks: { backlinks: { totalCount: 10, pageInfo: { hasNextPage: false, endCursor: null }, edges } } },
+  );
+  try {
+    // The same ten edges, read whole: one entity, one row and one link.
+    expect(whole.container.querySelectorAll('[data-testid="relation-group"] tbody tr')).toHaveLength(1);
+  } finally {
+    await whole.close();
+  }
+});
+
+test('two relations the catalogue gave no words are two headings, never one (ALX-2621)', async () => {
+  // An empty localized label used to be the group's whole key, so every wordless relation of one direction fell into one
+  // heading: the answer's own relation keeps them apart.
+  const page = await renderPage(
+    [section('backlinks', 'relations', { path: 'backlinks', labelPath: 'relation' })],
+    { backlinks: { backlinks: { totalCount: 2, pageInfo: { hasNextPage: false, endCursor: null }, edges: [
+      { node: { relation: 'code.contains', edge: 'code.contains', inverse: false, from: entity('1', 'src') } },
+      { node: { relation: 'code.holds', edge: 'code.holds', inverse: false, from: entity('2', 'docs') } },
+    ] } } },
+  );
+  try {
+    expect(page.container.querySelectorAll('[data-testid="relation-group"]')).toHaveLength(2);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a section with no answer of its own says the sentence its template gave it (ALX-2621)', async () => {
+  // The query-free form is honest only where the component draws the sentence: a file's text with no address names its
+  // template's words instead of asking the reader for an address it never had (ALX-2621, finding 6).
+  const page = await renderPage(
+    [section('source', 'file-text', { repositoryPath: 'repository', pathPath: 'path', emptyText: { en: 'The source is not described yet.' } })],
+    { source: null },
+  );
+  try {
+    const held = page.container.querySelector('[data-testid="file-text-unaddressed"]');
+    expect(held?.textContent).toBe('The source is not described yet.');
   } finally {
     await page.close();
   }

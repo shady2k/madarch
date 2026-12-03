@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { at } from './format.js';
 import { formatValue, dateOf } from './format.js';
 import { Badge } from './ui/badge.js';
+import { Disclosure, DisclosureSummary } from './ui/disclosure.js';
 import { InlineCode } from './ui/inline-content.js';
 import { InlineGroup, Metadata, Text } from './ui/typography.js';
 import { DefinitionList, DefinitionTerm, DefinitionValue, Paragraph } from './ui/typography.js';
@@ -60,7 +61,14 @@ export function DetailsSection({ context }: { readonly context: SectionContext }
               {row.value === null || row.value === undefined
                 ? <Metadata>{t('knowledge.details.unstated')}</Metadata>
                 : <Text data-testid="detail-text">{valueText(row.value, typeof row.type === 'string' ? row.type : 'text', context.language)}</Text>}
-              {newest === undefined ? null : <Metadata data-testid="detail-source">{sourceLine(newest, t)}</Metadata>}
+              {/* Who stated the value and where it rests is the third layer: the value stands for the reader, the proof
+                  opens on a press (ALX-2610, flow C). */}
+              {newest === undefined ? null : (
+                <Disclosure data-testid="detail-source">
+                  <DisclosureSummary><Metadata>{t('knowledge.details.evidence')}</Metadata></DisclosureSummary>
+                  <Metadata data-testid="detail-source-line">{sourceLine(newest, t)}</Metadata>
+                </Disclosure>
+              )}
             </DefinitionValue>
           </Fragment>
         );

@@ -1497,7 +1497,8 @@
       "stated": "Сказано {{producer}}",
       "statedFor": "Сказано {{producer}} от имени {{author}}",
       "place": "в {{place}}",
-      "opinions": "мнений: {{count}}"
+      "opinions": "мнений: {{count}}",
+      "evidence": "Откуда это известно"
     },
     "bucket": {
       "under": "до {{to}} дн.",

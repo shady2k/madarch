@@ -169,7 +169,13 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
   };
 
   if (typeof repository !== 'string' || typeof path !== 'string') {
-    return <Paragraph data-testid="file-text-unaddressed">{t('knowledge.fileText.unaddressed')}</Paragraph>;
+    // A section that holds no answer of its own names no address: it says the sentence its template gave it, rather than
+    // asking the reader for an address the section never had (ALX-2621, finding 6).
+    return (
+      <Paragraph data-testid="file-text-unaddressed">
+        {localized(context.section.params['emptyText'], context.language) ?? t('knowledge.fileText.unaddressed')}
+      </Paragraph>
+    );
   }
   if (failure !== null) {
     return <Paragraph role="alert" data-testid="file-text-error">{failure}</Paragraph>;

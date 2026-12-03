@@ -10,7 +10,7 @@ import { titleIn } from '../../../../src/page-contract/index.js';
 import { useRef, useState } from 'react';
 import { Button } from './ui/button.js';
 import { PaginationBar, PaginationSummary } from './ui/filter-bar.js';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.js';
+import { Table, TableBody, TableCell, TableRow } from './ui/table.js';
 import { Metadata, Paragraph, SectionTitle, TextLink } from './ui/typography.js';
 import { at, localized } from './format.js';
 import { CommitLine, isCommit, type CommitNode } from './commit.js';
@@ -29,7 +29,8 @@ interface RelationRow {
 interface RelationGroup {
   readonly key: string;
   readonly word: string;
-  readonly rows: RelationRow[];
+  /** A connection's rows as the graph answered them: `{node}` for a connection, the row itself for a list. */
+  readonly rows: readonly Record<string, unknown>[];
   /** How many rows the relation holds, when the answer states a count beside its page. */
   readonly total?: number;
 }
@@ -42,17 +43,20 @@ export function RelationsSection({ context }: { readonly context: SectionContext
   const labelPath = typeof context.section.params['labelPath'] === 'string' ? context.section.params['labelPath'] : 'relation';
   // A section that asks one relation of its own (`related`) names the edge it read; a backlinks section reads them all.
   const named = typeof context.section.params['edge'] === 'string' ? String(context.section.params['edge']) : undefined;
-  const canPage = (context.section.query ?? '').includes(`$${context.section.id}_after`);
+  // A section that pages through its connection pages through the graph's edges: its rows are those edges, and the
+  // pager's count is their count (ALX-2621, finding 4). Collapsing two edges into one row reads the whole answer, so it
+  // is done only when the section holds the whole answer.
+  const paged = (context.section.query ?? '').includes(`$${context.section.id}_after`);
   const next = nextOf(connection);
   const groups = named === undefined
-    ? groupOf(edgesOf(connection))
+    ? groupOf(edgesOf(connection), paged)
     : [{
         key: `${named}\u0000${context.section.params['inverse'] === true ? 'in' : 'out'}`,
         // The words come from the published catalogue through the answer's `relationLabel`; a section that names an
         // edge and receives no words shows none, never the edge's key (owner's decision, 2026-11-15).
         word: String((connection as Record<string, unknown> | undefined)?.['relationLabel'] ?? ''),
-        rows: uniqueRows(edgesOf(connection)),
-        total: totalOf(connection) || uniqueRows(edgesOf(connection)).length,
+        rows: rowsOf(edgesOf(connection), paged),
+        total: totalOf(connection) || edgesOf(connection).length,
       }];
   // A relation with no rows is no relation: a zero count over nothing is not drawn as a group (madarch-64o5.83).
   const drawn = groups.filter((group) => group.rows.length > 0);
@@ -64,10 +68,8 @@ export function RelationsSection({ context }: { readonly context: SectionContext
       {drawn.map((group) => (
         <section key={group.key} data-testid="relation-group" data-relation={group.key}>
           <SectionTitle>{`${group.word} · ${String(group.total ?? group.rows.length)}`}</SectionTitle>
+          {/* A list of one column needs no header row: an empty cell over every relation says nothing (ALX-2610, flow C). */}
           <Table>
-            <TableHeader>
-              <TableRow><TableHead>{''}</TableHead></TableRow>
-            </TableHeader>
             <TableBody>
               {group.rows.map((row, at2) => (
                 <TableRow key={`${group.key}-${String(at2)}`}><TableCell>{otherOf(row, labelPath, context)}</TableCell></TableRow>
@@ -76,7 +78,8 @@ export function RelationsSection({ context }: { readonly context: SectionContext
           </Table>
         </section>
       ))}
-      {canPage ? (
+      {/* A pager is drawn only when a page stands before or after this one: a lone page needs no bar (ALX-2610, flow C). */}
+      {paged && (next.hasNext || page > 0) ? (
         <PaginationBar>
           <PaginationSummary>{`${String(page + 1)} · ${new Intl.NumberFormat(context.language).format(totalOf(connection))}`}</PaginationSummary>
           <Button size="icon-sm" aria-label={t('knowledge.previousPage')} disabled={page === 0 || context.busy} disabledReason={context.busy ? t('common.loading') : t('common.firstPage')} onClick={() => {
@@ -108,23 +111,41 @@ function uniqueRows(rows: readonly Record<string, unknown>[]): Record<string, un
   });
 }
 
-/** The rows of one connection, grouped by the relation they were read through, the fullest group first. */
-function groupOf(rows: readonly Record<string, unknown>[]): RelationGroup[] {
-  const groups = new Map<string, RelationGroup>();
+/**
+ * A group's rows: one per entity when the section holds the whole answer, one per edge when it is one page of a paged
+ * answer. A page of edges cannot be collapsed by entity without lying about its count — two pages would carry the same
+ * link while the pager counted edges (ALX-2621, finding 4).
+ */
+function rowsOf(rows: readonly Record<string, unknown>[], paged: boolean): Record<string, unknown>[] {
+  return paged ? [...rows] : uniqueRows(rows);
+}
+
+/**
+ * The rows of one connection, grouped by what they mean to the reader: a relation's words in the direction it was read,
+ * the fullest group first. Two edges that a kind's catalogue spells the same way in the same direction are one group, so
+ * the same entity is linked once under one heading (ALX-2610, flow C); the words, not the edge's key, are the heading.
+ * A relation the catalogue gave no words is grouped by its own key in that direction, never merged with another
+ * relation that happens to word nothing too (ALX-2621, finding 4).
+ */
+function groupOf(rows: readonly Record<string, unknown>[], paged: boolean): RelationGroup[] {
+  const groups = new Map<string, { key: string; word: string; rows: Record<string, unknown>[] }>();
   for (const outer of rows) {
     // A connection's row is `{node}`; the relation's own fields stand on that node, or on the row itself for a list.
-    const held = (outer['node'] ?? outer) as RelationRow;
-    const row = held;
-    const edge = typeof row.edge === 'string' ? row.edge : typeof row.relation === 'string' ? String(row.relation) : '';
-    const inverse = row.inverse === true;
-    const key = `${edge}\u0000${inverse ? 'in' : 'out'}`;
+    const row = (outer['node'] ?? outer) as RelationRow;
     // A heading is a relation's words as the published catalogue declares them (owner's decision, 2026-11-15): the
     // answer carries them, and the app holds no vocabulary and guesses none from the key.
-    const heldGroup = groups.get(key) ?? { key, word: typeof row.label === 'string' ? row.label : '', rows: [] };
-    heldGroup.rows.push(outer);
-    groups.set(key, heldGroup);
+    const word = typeof row.label === 'string' ? row.label : '';
+    const direction = row.inverse === true ? 'in' : 'out';
+    const relation = typeof row.relation === 'string' ? row.relation : typeof row.edge === 'string' ? row.edge : '';
+    const key = `${word === '' ? relation : word}\u0000${direction}`;
+    const held = groups.get(key) ?? { key, word, rows: [] };
+    held.rows.push(outer);
+    groups.set(key, held);
   }
-  return [...groups.values()].sort((left, right) => right.rows.length - left.rows.length || (left.word < right.word ? -1 : 1));
+  // One entity is one row, and one link: two edges that reach the same entity under one heading say it once.
+  return [...groups.values()]
+    .map((group) => ({ ...group, rows: rowsOf(group.rows, paged) }))
+    .sort((left, right) => right.rows.length - left.rows.length || (left.word < right.word ? -1 : 1));
 }
 
 /** The entity at the other end of one row, linked, or the commit's own line when the row is one. */

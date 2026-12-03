@@ -1497,7 +1497,8 @@
       "stated": "Stated by {{producer}}",
       "statedFor": "Stated by {{producer}} for {{author}}",
       "place": "at {{place}}",
-      "opinions": "{{count}} opinions"
+      "opinions": "{{count}} opinions",
+      "evidence": "Where it comes from"
     },
     "bucket": {
       "under": "under {{to}} days",

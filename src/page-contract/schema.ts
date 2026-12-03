@@ -40,7 +40,16 @@ const OPERATORS = ['_eq', '_neq', '_in', '_nin', '_contains', '_like', '_lt', '_
  * holds it; a text parameter is `{ en, ru }`, and `path` is a dot path into the section's data (a number stands for
  * an index, `.` or the empty string for the section's own data).
  */
-export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, { readonly parameters: Record<string, unknown>; readonly required: readonly string[] }>> = {
+export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
+  readonly parameters: Record<string, unknown>;
+  readonly required: readonly string[];
+  /**
+   * The component draws the section's `emptyText` when the section asks the graph nothing: the query-free form of a
+   * section is honest only there, and a section of any other component that states no query holds nothing at all
+   * (ALX-2621, finding 6).
+   */
+  readonly drawsEmptyWithoutQuery?: true;
+}>> = {
   header: {
     parameters: {
       titlePath: { type: 'string' },
@@ -89,11 +98,13 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, { readonly parame
     },
     required: ['rows'],
   },
-  text: { parameters: { path: { type: 'string' }, emptyText: LOCALIZED_TEXT_SCHEMA }, required: ['path'] },
+  text: { parameters: { path: { type: 'string' }, emptyText: LOCALIZED_TEXT_SCHEMA }, required: ['path'], drawsEmptyWithoutQuery: true },
   /** A file's text, by (repository, blob id) through the plugin host (madarch-u3vw.16): its range and its page's chunks. */
   'file-text': {
     parameters: { repositoryPath: { type: 'string' }, pathPath: { type: 'string' }, languagePath: { type: 'string' }, chunk: { type: 'number' }, emptyText: LOCALIZED_TEXT_SCHEMA },
     required: ['repositoryPath', 'pathPath'],
+    // A section with no answer of its own holds no address, and says the sentence it was given instead of asking for one.
+    drawsEmptyWithoutQuery: true,
   },
   /** One graph fact as a card (madarch-64o5.133): the kind it counts, the field its rows group by and how it is drawn. */
   fact: {
