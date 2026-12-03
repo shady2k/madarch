@@ -572,7 +572,7 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
   const oneContext = options.contexts.length === 1;
   // In one context, a subject with only true assertions is active if any of its streams is valid. Only subjects
   // with a false assertion or a retraction need source lineage and ranked stream selection.
-  const usePositiveSet = oneContext && (sort === 'vertex' || (edgeCandidates !== undefined && options.batchSelection === true));
+  const usePositiveSet = oneContext && sort === 'vertex';
   const sourceKind = "(SELECT id FROM entity WHERE name='system.assertion-source')";
   const valid = `valid_from<=${quote(options.validAt)}::timestamptz
     AND (valid_to IS NULL OR valid_to>${quote(options.validAt)}::timestamptz)`;

@@ -72,7 +72,9 @@ function requestedSubjects(requests: readonly AssertionRecordRequest[], identiti
 export async function readKindsAssertions(tx: SqlExecutor, requests: readonly AssertionRecordRequest[], selector: AssertionRecordSelector = {}): Promise<AssertionRecord[][]> {
   return await withSpan('graph.records.batch', {}, async () => {
     const suppliedIdentities = requests.every(request => request.identities !== undefined);
-    const hasMerges = suppliedIdentities || (await tx.query<{ present: boolean }>(`SELECT ${vertexKindPresentSql('system.merge')} AS present`)).rows[0]!.present;
+    // Fill snapshots can cheaply confirm the merge set is empty before reading known run records.
+    const hasMerges = (suppliedIdentities && selector.currentFillState !== true)
+      || (await tx.query<{ present: boolean }>(`SELECT ${vertexKindPresentSql('system.merge')} AS present`)).rows[0]!.present;
     const parameters: unknown[] = [];
     const param = (value: unknown): string => { parameters.push(value); return `$${parameters.length}`; };
     let contextParameter: string | undefined;
