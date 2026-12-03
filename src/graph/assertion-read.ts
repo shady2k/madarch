@@ -558,6 +558,7 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
   const eligibleHeader = `property='$exists' AND context_id=ANY(${contexts})
     AND recorded_at<=${quote(options.recordedAt)}::timestamptz AND ${sequenceFence('assertion')}`;
   const typedValues = values.join(' UNION ALL ');
+  const batch = options.batchSelection === true;
   // A typed value belongs to its subject's kind by the graph constraints. A retraction has no typed value
   // and must be checked against the requested kinds at the attachment.
   const seed = edgeCandidates === undefined
@@ -567,7 +568,7 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
       ) v
       CROSS JOIN LATERAL (
         SELECT * FROM assertion WHERE assertion_id=v.assertion_id AND ${eligibleHeader}
-        ${options.batchSelection === true ? '' : 'OFFSET 0'}
+        ${batch ? '' : 'OFFSET 0'}
       ) a
       CROSS JOIN LATERAL (
         ${sort === 'vertex'
@@ -585,10 +586,10 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
       CROSS JOIN LATERAL (
         SELECT assertion.* FROM assertion_edge_subject attachment
         JOIN assertion ON assertion.assertion_id=attachment.assertion_id
-        WHERE attachment.edge_id=held.id AND ${eligibleHeader} OFFSET 0
+        WHERE attachment.edge_id=held.id AND ${eligibleHeader} ${batch ? '' : 'OFFSET 0'}
       ) a
       LEFT JOIN LATERAL (
-        SELECT value FROM (${typedValues}) typed WHERE typed.assertion_id=a.assertion_id OFFSET 0
+        SELECT value FROM (${typedValues}) typed WHERE typed.assertion_id=a.assertion_id ${batch ? '' : 'OFFSET 0'}
       ) v ON true`;
   const resolved = options.resolvedAssertionIds?.length
     ? `SELECT id FROM node WHERE uid=ANY(ARRAY[${options.resolvedAssertionIds.map(quote).join(',')}]::uuid[])`
@@ -612,7 +613,7 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
     WHERE opinion.value IS TRUE AND ${valid}
       AND NOT EXISTS (SELECT 1 FROM needs_selection WHERE needs_selection.subject_node=opinion.subject_node)
       AND EXISTS (SELECT 1 FROM edge WHERE from_node=opinion.assertion_id AND entity_id=${sourceKind}
-        ${options.batchSelection === true ? '' : 'OFFSET 0'})
+        ${batch ? '' : 'OFFSET 0'})
   )` : ''}, eligible AS (
     SELECT opinion.*, s.to_node AS source FROM opinions opinion
     ${usePositiveSet ? 'JOIN needs_selection ON needs_selection.subject_node=opinion.subject_node' : ''}
