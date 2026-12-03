@@ -115,9 +115,9 @@ test('the picture says it is being laid out, then draws every box, its rows and 
   expect(container.querySelector('[data-testid="entity-relations-loading"]')).toBeNull();
   expect([...container.querySelectorAll('[data-testid="entity-relations-node"]')].map((node) => node.getAttribute('data-node'))).toEqual(['a', 'b', 'c']);
   expect([...container.querySelectorAll('[data-testid="entity-relations-row"]')].map((row) => row.getAttribute('data-row'))).toEqual(['a1', 'b1', 'b2']);
-  // A box, a box-to-itself loop, a row-to-row link and two more links: all five are drawn, and the two constraints between
-  // the same boxes are two arrows.
-  expect([...container.querySelectorAll('[data-testid="entity-relations-edge"]')]).toHaveLength(5);
+  // A box, a box-to-itself loop, a row-to-row link and two more links, plus the link the row itself names: all six are
+  // drawn, and the two constraints between the same boxes are two arrows.
+  expect([...container.querySelectorAll('[data-testid="entity-relations-edge"]')]).toHaveLength(6);
   // The box is announced by its own words and its kind; the row by its words and its marks.
   expect(container.querySelector('[data-node="a"]')?.getAttribute('aria-label')).toBe('Alpha, demo.service');
   expect(container.querySelector('[data-row="b2"]')?.getAttribute('aria-label')).toBe('events, stable');

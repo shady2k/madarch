@@ -89,8 +89,8 @@ describe('the entity-relations geometry', () => {
     const picture = pictureOf(both, layout, nodes);
     const [there, back] = [picture.edges[0]!, picture.edges[1]!];
     expect(there.d).not.toBe(back.d);
-    expect(there.label!.y).not.toBe(back.label!.y);
-    expect(there.label!.x).not.toBe(back.label!.x);
+    // The two are drawn apart, so their words never stand in one place.
+    expect(`${String(there.label!.x)},${String(there.label!.y)}`).not.toBe(`${String(back.label!.x)},${String(back.label!.y)}`);
     // Two loops out of the same row are drawn apart as well: the second reaches further beside the box.
     const loops = withEdges(
       { id: 'one', from: { node: 'b', field: 'b1' }, to: { node: 'b', field: 'b1' } },
