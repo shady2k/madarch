@@ -2638,11 +2638,13 @@ export class KnowledgeProduct {
     const read = await this.manifestRead(product.folder);
     // The one snapshot this answer states, taken once: a concurrent poll may publish a newer one mid-answer, and the
     // progress and the run must not come from two different revisions (ALX-2211).
-    const run = await this.runViewOf(undefined, runSnapshot, { traces: false }).catch(() => null);
-    // What the last run's trace and the store's producer results say: the fill's end state, read for the poll.
+    const [run, counts, kinds] = await Promise.all([
+      this.runViewOf(undefined, runSnapshot, { traces: false }).catch(() => null),
+      this.repositoryCounts(),
+      read.present ? this.kindCounts(read.manifest, statusSeq) : [],
+    ]);
     const runId = activeRunId ?? run?.runId;
     const outcomes = runId === undefined ? undefined : await this.producerOutcomes(owner, runId);
-    const counts = await this.repositoryCounts();
     const fill = await this.statusFill(activeRunId, { counts, run, outcomes }, runSnapshot);
     const manifestFile = join(product.folder, KINDS_FILE);
     const base: WikiStatus = {
@@ -2672,7 +2674,7 @@ export class KnowledgeProduct {
       manifest: base.filled ? 'ok' : 'not-filled',
       purposes: manifest.purposes === undefined ? undefined : [...manifest.purposes.values()].sort((a, b) => a.order - b.order || byCodePoint(a.id, b.id)).map((purpose) => ({ id: purpose.id, labels: { ...purpose.labels }, order: purpose.order, kinds: [...manifest.kinds.values()].filter((kind) => kind.purpose === purpose.id).map((kind) => kind.name) })),
       roles: Object.fromEntries([...manifest.roles.values()].map((role) => [role.name, { ...(role.open === undefined ? {} : { open: [...role.open] }), lead: [...role.lead] }])),
-      kinds: await this.kindCounts(manifest, statusSeq),
+      kinds,
     };
   }
 

@@ -1161,17 +1161,20 @@ export class ReadContext {
         const activeOther = sql.param(sharedMembers, '::bigint[]');
         const result = await withSpan('graph.edge.count', {}, () => this.tx.query<{ parent: string; total: string }>(`
           WITH candidates AS MATERIALIZED (
-            SELECT id, from_node, to_node FROM edge WHERE entity_id=(SELECT id FROM entity WHERE name=${kindName})
-              AND ${parentColumn.slice(2)}=ANY(${parents})
+            SELECT e.id, e.from_node, e.to_node FROM edge e
+            WHERE e.entity_id=(SELECT id FROM entity WHERE name=${kindName}) AND ${parentColumn}=ANY(${parents})
           ), active_edge AS MATERIALIZED (
-            ${this.activeSet('edge', new Set([edge.name]), false, 'SELECT id FROM candidates')}
-          ), active_other AS (SELECT unnest(${activeOther}) AS id)
+            SELECT jsonb_object_agg(subject_id::text,true) AS ids
+            FROM (${this.activeSet('edge', new Set([edge.name]), false, 'SELECT id FROM candidates')}) active
+          ), active_other AS (
+            SELECT jsonb_object_agg(subject_id::text,true) AS ids FROM unnest(${activeOther}) AS member(subject_id)
+          )
           SELECT ${parentColumn}::text AS parent, count(*)::text AS total
-          FROM candidates e JOIN active_edge ON active_edge.subject_id=e.id
-          JOIN node n2 ON n2.id=${otherColumn}
-          LEFT JOIN active_other ON active_other.id=n2.id
-          WHERE CASE WHEN n2.entity_id IN (SELECT id FROM entity WHERE name=ANY(${matchingKinds}))
-              THEN active_other.id IS NOT NULL
+          FROM candidates e
+          CROSS JOIN LATERAL (SELECT id, entity_id FROM node WHERE id=${otherColumn} OFFSET 0) n2
+          WHERE (SELECT ids FROM active_edge) ? e.id::text
+            AND CASE WHEN n2.entity_id IN (SELECT id FROM entity WHERE name=ANY(${matchingKinds}))
+              THEN (SELECT ids FROM active_other) ? n2.id::text
               ELSE ${unrestricted} END
           GROUP BY ${parentColumn}`, sql.params));
         this.edgeCache.set(key, new Map(result.rows.map(row => [row.parent, { rows: [], total: Number(row.total), assertions: new Map() }])));
@@ -1591,17 +1594,28 @@ export class ReadContext {
       if (!own && !this.sourceProduct?.linked.includes(repository) && this.sourceProduct !== undefined) return null;
       if (!own && kind !== undefined && declaration !== undefined && blobField !== undefined && pathField !== undefined && parent !== undefined) {
         const sql = new Sql();
+        const wantedPath = sql.param(path, '::text');
+        const narrow = !this.hasMerges && pathField.type === 'text';
+        const candidates = !narrow ? '' : `WITH candidates AS MATERIALIZED (
+          SELECT DISTINCT subject.to_node AS id
+          FROM "${assertionValueTableName(kind, 'vertex', pathField.name)}" path_opinion
+          JOIN assertion_vertex_subject attachment USING (assertion_id) JOIN edge subject ON subject.id=attachment.subject_edge_id
+          WHERE path_opinion.value=${wantedPath}
+        )`;
         const pathValue = this.fieldExpr(declaration, pathField, 'n', sql, undefined);
         const blobValue = this.fieldExpr(declaration, blobField, 'n', sql, undefined);
         const modeField = declaration.fields.find(one => one.name === 'mode');
         const modeValue = modeField === undefined ? 'NULL' : this.fieldExpr(declaration, modeField, 'n', sql, undefined);
         const found = await this.tx.query<{ blob: unknown; mode: unknown }>(
-          `SELECT ${blobValue} AS blob, ${modeValue} AS mode FROM node n JOIN entity k ON k.id=n.entity_id
+          `${candidates}
+           SELECT ${blobValue} AS blob, ${modeValue} AS mode FROM node n JOIN entity k ON k.id=n.entity_id
+           ${narrow ? 'JOIN candidates ON candidates.id=n.id' : ''}
            JOIN edge e ON e.${parent.direction === 'from' ? 'from_node' : 'to_node'}=n.id JOIN entity ek ON ek.id=e.entity_id
            JOIN node repository ON repository.id=e.${parent.direction === 'from' ? 'to_node' : 'from_node'}
            WHERE k.name=${sql.param(kind, '::text')} AND ek.name=${sql.param(parent.edge, '::text')}
-             AND repository.key->>'name'=${sql.param(repository, '::text')} AND ${pathValue}=${sql.param(path, '::text')}
-             AND ${this.active('vertex', 'n')} AND ${this.active('vertex', 'repository')} AND ${this.active('edge', 'e')} LIMIT 2`, sql.params);
+             AND repository.key->>'name'=${sql.param(repository, '::text')} AND ${pathValue}=${wantedPath}
+             AND ${this.active('vertex', 'n', new Set([kind]))} AND ${this.active('vertex', 'repository')}
+             AND ${this.active('edge', 'e', new Set([parent.edge]))} LIMIT 2`, sql.params);
         if (found.rows.length > 1 || ['120000', '160000'].includes(String(found.rows[0]?.mode))) return null;
         const candidate = found.rows[0]?.blob;
         if (typeof candidate === 'string' && candidate !== '') blob = candidate;
@@ -2091,19 +2105,21 @@ export class ReadContext {
     // selections lets PostgreSQL underestimate every side and compare every selected field row with every member.
     const slots = (wanted?: PublishedField) => columns.map(([field, alias]) =>
       `${field === wanted ? 'value' : `NULL${castOf(field.type)}`} AS ${alias}`).join(', ');
+    const active = await this.memberSet(kind.name, sql);
+    const narrow = !this.hasMerges && columns.length > 0 && await this.memberIds.get(kind.name) !== undefined;
     const rows = columns.length === 0 ? 'members' : `(
       SELECT node_id, ${columns.map(([, alias]) => `(array_agg(${alias}) FILTER (WHERE ${alias} IS NOT NULL))[1] AS ${alias}`).join(', ')}
       FROM (
         SELECT node_id, true AS member, ${slots()} FROM members
-        ${columns.map(([field]) => `UNION ALL SELECT subject_id, false, ${slots(field)} FROM (${this.aggregateValues(kind, field, sql, lang)}) opinions`).join('\n')}
+        ${columns.map(([field]) => `UNION ALL SELECT subject_id, false, ${slots(field)} FROM (${this.aggregateValues(kind, field, sql, lang, narrow)}) opinions`).join('\n')}
       ) fields GROUP BY node_id HAVING bool_or(member)
     )`;
-    const active = await this.memberSet(kind.name, sql);
     const members = !this.hasMerges ? `SELECT subject_id AS node_id FROM (${active}) active` : `
       SELECT n.id AS node_id FROM node n JOIN (${active}) active ON active.subject_id=n.id
       WHERE n.entity_id=(SELECT id FROM entity WHERE name=${sql.param(kind.name, '::text')})${this.canonicalAlias('n')}`;
     return {
-      sql: `WITH members AS MATERIALIZED (${members})
+      sql: `WITH members AS MATERIALIZED (${members})${narrow ? `,
+            member_lookup AS MATERIALIZED (SELECT jsonb_object_agg(node_id::text,true) AS ids FROM members)` : ''}
             SELECT n.* FROM ${rows} n
             ${where === '' ? '' : `WHERE ${where}`}`,
       params: sql.params,
@@ -2147,7 +2163,7 @@ export class ReadContext {
   }
 
   /** Select the field's opinion across the kind before joining it to the filtered set. */
-  private aggregateValues(kind: PublishedKind, field: PublishedField, sql: Sql, lang: string | undefined): string {
+  private aggregateValues(kind: PublishedKind, field: PublishedField, sql: Sql, lang: string | undefined, narrow: boolean): string {
     const table = assertionValueTableName(kind.name, 'vertex', field.name);
     const property = sql.param(field.name, '::text');
     const { validAt, recordedAt, contexts, contextRecordedThrough, resolutionAssertionIds } = this;
@@ -2161,7 +2177,7 @@ export class ReadContext {
     const fallback = localized ? sql.param(this.fallbackLang, '::text') : '';
     // Assertions have exactly one typed value. Retractions have none and must still compete in their stream.
     const visibleContexts = sql.param(contexts, '::bigint[]');
-    const kindName = this.hasMerges ? sql.param(kind.name, '::text') : undefined;
+    const kindName = narrow ? undefined : sql.param(kind.name, '::text');
     const valid = sql.param(validAt, '::timestamptz');
     const fences = Object.entries(contextRecordedThrough).flatMap(([context, sequence]) =>
       sequence === null ? [] : [`(a.context_id<>${sql.param(Number(context), '::bigint')} OR a.recorded_sequence<=${sql.param(sequence, '::bigint')})`]);
@@ -2184,12 +2200,11 @@ export class ReadContext {
       JOIN assertion a USING (assertion_id)
       JOIN assertion_vertex_subject attachment USING (assertion_id)
       JOIN edge link ON link.id=attachment.subject_edge_id
-      ${this.hasMerges
-        ? `JOIN node original ON original.id=link.to_node AND original.entity_id=(SELECT id FROM entity WHERE name=${kindName})`
-        : 'JOIN members member ON member.node_id=link.to_node'}
+      ${narrow ? '' : `JOIN node original ON original.id=link.to_node AND original.entity_id=(SELECT id FROM entity WHERE name=${kindName})`}
       JOIN edge source ON source.from_node=a.assertion_id
         AND source.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
       WHERE a.context_id=ANY(${visibleContexts}) AND a.recorded_at<=${recorded}
+      ${narrow ? 'AND (SELECT ids FROM member_lookup) ? link.to_node::text' : ''}
       ${fences.map(fence => `AND ${fence}`).join(' ')}
       ${localized ? `AND (a.language IS NULL OR a.language IN (${primary}, ${fallback}))` : ''}
     )${oneContext ? '' : `, layers AS (

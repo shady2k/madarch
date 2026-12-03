@@ -1359,25 +1359,47 @@ export async function appendProgresses(database:OrchestratorDatabase,events:read
  if(!events.length)return [];if(events.some(event=>event.runId!==events[0]!.runId))throw new Error(`${import.meta.path}: appendProgresses requires one run`);
  return transaction(database,'write',tx=>appendProgressBatchIn(tx,events));
 }
-export async function readProgressNotices(database:FillStateSnapshotDatabase,runId:string,sinceSeq:number):Promise<{readonly last:number;readonly events:readonly Pick<FillProgressEvent,'seq'|'unitId'|'summary'>[]}>{return snapshotTransaction(database,async tx=>{
- const uid=await readRunGraphUidIn(tx,runId);if(!uid)return {last:sinceSeq,events:[]};
- const ids=await progressSubjectsAfter(tx,uid,sinceSeq);
- if(ids.length===0)return {last:sinceSeq,events:[]};
- const selection = { ...fillStateSelection, includeEvidence: false };
- const cursors=await readSelectedKindAssertions(tx,'vertex','system.progress',['seq'],{...selection,subjectIds:ids});
- const last=cursors.reduce((latest,row)=>Math.max(latest,Number(row.values.seq)),sinceSeq);
- const candidates=await readSubjectsByValueIn(tx,'system.progress','kind','unit-published');
- const remaining=new Set(ids);
- const selected=candidates.filter(row=>remaining.has(row.id)).map(row=>row.id);
- if(selected.length===0)return {last,events:[]};
- const records=await readSelectedKindAssertions(tx,'vertex','system.progress',['seq','kind','unit_name','summary'],{...selection,subjectIds:selected});
- return {last,events:records.filter(({values:v})=>v.kind==='unit-published').map(({values:v})=>({seq:Number(v.seq),unitId:String(v.unit_name),summary:String(v.summary)})).sort((a,b)=>a.seq-b.seq)};
-});}
+/** Read notice payloads and the cursor past every visible event in the same snapshot. */
+export async function readProgressNotices(database: FillStateSnapshotDatabase, runId: string, sinceSeq: number): Promise<{
+  readonly last: number;
+  readonly events: readonly Pick<FillProgressEvent, 'seq' | 'unitId' | 'summary'>[];
+}> {
+  return await snapshotTransaction(database, async tx => {
+    const uid = await readRunGraphUidIn(tx, runId);
+    if (uid === undefined) return {last: sinceSeq, events: []};
+    const matches = await progressSubjectsAfter(tx, uid, sinceSeq);
+    const latest = matches[0];
+    if (latest === undefined) return {last: sinceSeq, events: []};
+
+    const selection = {...fillStateSelection, includeEvidence: false};
+    const [tip] = await readSelectedKindAssertions(tx, 'vertex', 'system.progress', ['seq'], {...selection, subjectIds: [latest.id]});
+    // A selected sequence equal to the historical upper bound proves the cursor. If that assertion was replaced
+    // or retired, check the other candidates before moving the cursor.
+    const last = tip?.values.seq === latest.seq ? latest.seq : (await readSelectedKindAssertions(
+      tx, 'vertex', 'system.progress', ['seq'], {...selection, subjectIds: matches.map(row => row.id)},
+    )).reduce((max, row) => Math.max(max, Number(row.values.seq)), sinceSeq);
+    const runSubjects = new Set(matches.map(row => row.id));
+    const possible = await readSubjectsByValueIn(tx, 'system.progress', 'kind', 'unit-published');
+    const subjectIds = possible.filter(({id}) => runSubjects.has(id)).map(({id}) => id);
+    if (subjectIds.length === 0) return {last, events: []};
+
+    const params: unknown[] = [subjectIds];
+    const param = (value: unknown) => `$${params.push(value)}`;
+    const selected = selectedVertexValuesSql('system.progress', ['$exists', 'seq', 'kind', 'unit_name', 'summary'],
+      'SELECT unnest($1::bigint[]) AS id', param, fillStateSelection);
+    const result = await withSpan('graph.progress.notices', {}, () => tx.query<{ properties: Record<string, unknown> }>(`
+      SELECT properties FROM (${selected}) events
+      WHERE properties->'$exists'='true'::jsonb AND properties->>'kind'='unit-published'
+      ORDER BY (properties->>'seq')::int`, params));
+    return {last, events: result.rows.map(({properties}) =>
+      ({seq: Number(properties.seq), unitId: String(properties.unit_name), summary: String(properties.summary)}))};
+  });
+}
 export async function readProgress(database:FillStateSnapshotDatabase,runId:string,options:{readonly limit?:number;readonly sinceSeq?:number}={}):Promise<readonly FillProgressEvent[]>{return snapshotTransaction(database,async tx=>{
  const uid=await readRunGraphUidIn(tx,runId);if(!uid)return [];
  // A reader that holds a cursor asks for the events after it (ALX-2181): the journal is filtered by the stored sequence
  // before any of it is read, so the cost of one notice is the events it is about, never the run's whole history.
- const after=options.sinceSeq===undefined?undefined:await progressSubjectsAfter(tx,uid,options.sinceSeq);
+ const after=options.sinceSeq===undefined?undefined:(await progressSubjectsAfter(tx,uid,options.sinceSeq)).map(row=>row.id);
  if(after!==undefined&&after.length===0)return [];
  const events=(after===undefined?await related(tx,'system.progress','system.progress-run',uid):await readKindAssertions(tx,'vertex','system.progress',fields['system.progress']!,undefined,after)).map(({values:v}):FillProgressEvent=>({runId,seq:Number(v.seq),at:Number(v.at),stage:String(v.stage),unitId:String(v.unit_name),generation:Number(v.generation)||null,kind:v.kind as ProgressKind,summary:String(v.summary)})).sort((a,b)=>a.seq-b.seq);
  return options.limit===undefined?events:events.slice(Math.max(0,events.length-options.limit));
@@ -1386,15 +1408,16 @@ export async function readProgress(database:FillStateSnapshotDatabase,runId:stri
  * The progress vertices of one run whose committed sequence stands after a cursor: one statement over the run's own
  * edges and the assertion that carries each event's `seq`, so the journal of a long run is never read to skip it.
  */
-async function progressSubjectsAfter(tx:SqlExecutor,runUid:string,sinceSeq:number):Promise<readonly number[]>{
+async function progressSubjectsAfter(tx:SqlExecutor,runUid:string,sinceSeq:number):Promise<readonly {id:number;seq:number}[]>{
  const table=assertionValueTableName('system.progress','vertex','seq');
- const rows=await withSpan('graph.progress.after',{},async()=>(await tx.query<{id:string}>(`SELECT DISTINCT e.from_node::text AS id
+ const rows=await withSpan('graph.progress.after',{},async()=>(await tx.query<{id:string;seq:number}>(`SELECT e.from_node::text AS id,max(v.value) AS seq
    FROM edge e JOIN entity k ON k.id=e.entity_id JOIN node target ON target.id=e.to_node
    JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id IN (SELECT id FROM edge WHERE to_node=e.from_node)
    JOIN assertion a ON a.assertion_id=attachment.assertion_id AND a.property='seq'
    JOIN "${table}" v ON v.assertion_id=a.assertion_id
-   WHERE k.name='system.progress-run' AND target.uid=$1::uuid AND v.value>$2::bigint`,[runUid,String(Math.trunc(sinceSeq))])).rows);
- return rows.map(row=>Number(row.id));
+   WHERE k.name='system.progress-run' AND target.uid=$1::uuid AND v.value>$2::bigint
+   GROUP BY e.from_node ORDER BY seq DESC, e.from_node`,[runUid,String(Math.trunc(sinceSeq))])).rows);
+ return rows.map(({id,seq})=>({id:Number(id),seq}));
 }
 
 export async function recordInheritedUnitIn(tx:SqlExecutor,options:{readonly runId:string;readonly unitId:string;readonly generation:number}):Promise<void>{
