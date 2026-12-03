@@ -2687,7 +2687,9 @@ export class KnowledgeProduct {
     const names = manifest.catalog === undefined ? [...manifest.kinds.keys()] : [...manifest.catalog.kinds.keys()];
     const owner: DatabaseOwner = await this.open();
     const kinds = graphKindsOf(manifest);
-    const reader = new GraphReader(owner, this.validAt, undefined, undefined, kinds.declared, kinds.generated, kinds.edges, graphContractOf(manifest));
+    const wanted = new Set(names);
+    const generated = new Map([...kinds.generated].filter(([name]) => wanted.has(name)));
+    const reader = new GraphReader(owner, this.validAt, undefined, undefined, kinds.declared, generated, kinds.edges, graphContractOf(manifest));
     return await withSpan('knowledge.kindCounts', { 'knowledge.seq': seq }, async span => {
       let cached = true;
       try {

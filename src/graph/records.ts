@@ -341,7 +341,7 @@ export async function repositoryCounts(owner: DatabaseOwner, preferred: string |
     const { readPublishedManifest } = await import('./manifest-publication.js');
     const { graphContractOf } = await import('../fill/stages/plugin-contract.js');
     const manifest = await readPublishedManifest(tx);
-    if (manifest === undefined) throw new Error(`${import.meta.path}:301: semantic graph reads require the published manifest`);
+    if (manifest === undefined) raise('semantic graph reads require the published manifest');
     const [repositories = []] = await semanticRecordBatch(tx, [{role: 'repository', fields: ['name']}], manifest);
     repositories.sort((a, b) => byCodePoint(String(a.values.name), String(b.values.name)));
     const repository = repositories.find(row => row.values.name === preferred) ?? repositories[0];
@@ -485,16 +485,21 @@ export async function countEffectiveKinds(
 ): Promise<Map<string, number>> {
   if (names.length === 0) return new Map();
   return await withSpan('records.effectiveKindCounts', {}, async () => {
-    const {now, merges} = (await tx.query<{now: Date | string; merges: boolean}>(`
-      SELECT transaction_timestamp() AS now, ${vertexKindPresentSql('system.merge')} AS merges`
-    )).rows[0]!;
-    const recordedAt = new Date(now).toISOString();
+    const found = await tx.query<{name: string; now: string; merges: boolean}>(`
+      SELECT k.name, transaction_timestamp()::text AS now, ${vertexKindPresentSql('system.merge')} AS merges
+      FROM entity k
+      CROSS JOIN LATERAL (SELECT entity_id FROM node WHERE entity_id>=k.id ORDER BY entity_id LIMIT 1) first_row
+      WHERE k.name=ANY($1::text[]) AND k.sort='node' AND first_row.entity_id=k.id`, [names]);
+    const first = found.rows[0];
+    if (first === undefined) return new Map();
+    const {now: recordedAt, merges} = first;
+    const present = found.rows.map(row => row.name);
     const valid = validAt ?? recordedAt;
     const contexts = [1];
     const disputes = await listDisputeSlots(tx, withAssertionContract(contract), {validAt: valid, recordedAt, contexts});
     const resolvedAssertionIds = disputes.flatMap(({ dispute }) =>
       dispute.selectedAssertionUid === null ? [] : [dispute.selectedAssertionUid]);
-    const active = activeSubjectsSql('vertex', names, {
+    const active = activeSubjectsSql('vertex', present, {
       validAt: valid, recordedAt, contexts, resolvedAssertionIds, projectMergedSubjects: merges, structuralSubjects: false,
     });
     const canonical = merges ? ' AND graph_merge_target(n.id,1,$2::timestamptz,$3::timestamptz)=n.id' : '';
@@ -503,7 +508,7 @@ export async function countEffectiveKinds(
       SELECT en.name AS kind,count(*)::text AS n
       FROM active JOIN node n ON n.id=active.subject_id JOIN entity en ON en.id=n.entity_id
       WHERE en.name=ANY($1::text[])${canonical}
-      GROUP BY en.name`, merges ? [names, valid, recordedAt] : [names]);
+      GROUP BY en.name`, merges ? [present, valid, recordedAt] : [present]);
     return new Map(result.rows.map(({kind, n}) => [kind, Number(n)]));
   });
 }
@@ -513,7 +518,7 @@ export async function graphKindCounts(owner: DatabaseOwner): Promise<readonly {k
     const { readPublishedManifest } = await import('./manifest-publication.js');
     const { graphContractOf } = await import('../fill/stages/plugin-contract.js');
     const manifest = await readPublishedManifest(tx);
-    if (manifest === undefined) throw new Error(`${import.meta.path}:417: repository reads require the published graph contract`);
+    if (manifest === undefined) raise('repository reads require the published graph contract');
     const contract = graphContractOf(manifest);
     const kinds = await tx.query<{name: string}>(`SELECT name FROM entity WHERE sort='node' ORDER BY name COLLATE "C"`);
     const names = kinds.rows.map(kind => kind.name).filter(name => contract.vertex.some(declaration => declaration.name === name));
