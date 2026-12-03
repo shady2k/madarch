@@ -276,7 +276,7 @@ const box = (name: string) => ({ kind: 'fixture.box', key: { name } });
 const row = (code: string) => ({ kind: 'fixture.row', key: { code } });
 
 /** The picture one page asks: its composition, and the model the browser builds out of the answer. */
-async function page(first: number): Promise<{ composition: PageComposition; model: RelationModel }> {
+async function page(first: number): Promise<{ composition: PageComposition; model: RelationModel; data: Record<string, unknown> }> {
   writeFileSync(join(folder, 'templates/neutral.yaml'), neutral(first));
   const validation = validateProductManifests(folder);
   if (!validation.ok) throw new Error(validation.findings.map((one) => `${one.file}:${String(one.line)}: ${one.message}`).join('\n'));
@@ -307,7 +307,8 @@ async function page(first: number): Promise<{ composition: PageComposition; mode
   if (body.errors !== undefined) throw new Error(`HTTP ${String(answer.status)}: ${body.errors.map((error) => error.message).join('; ')}`);
   const section = composition.sections.find((one) => one.component === 'entity-relations');
   if (section === undefined) throw new Error(`the page holds no picture: ${composition.sections.map((one) => one.component).join(', ')}`);
-  return { composition, model: relationsOf(splitResponse(composition, body.data as Record<string, unknown>)[section.id], section.params) };
+  const data = body.data as Record<string, unknown>;
+  return { composition, model: relationsOf(splitResponse(composition, data)[section.id], section.params), data };
 }
 
 const findings = (composition: PageComposition): readonly TemplateFinding[] => composition.findings;
@@ -376,11 +377,12 @@ describe('the neutral template of the entity-relations block', () => {
   });
 
   test('the page composes one operation, and the picture it answers holds every box, row and link', async () => {
-    const { composition, model } = await page(20);
+    const { composition, model, data } = await page(20);
     expect(findings(composition)).toEqual([]);
     expect(composition.sections.map((one) => one.component)).toEqual(['entity-relations']);
     // The page's entity links to one box, and that box links to itself: one box, its row, and the loop beside it.
     expect(model.nodes.map((one) => [one.id, one.label])).toEqual([[boxB, 'b']]);
+    console.log('DIAG marks', JSON.stringify(model.nodes[0]!.fields.map((field) => [field.label, field.marks])), 'raw', JSON.stringify(splitResponse(composition, data)[composition.sections[0]!.id]).slice(0, 500));
     expect(model.nodes[0]!.fields.map((field) => [field.label, field.marks])).toEqual([['b1', ['UNIQUE']]]);
     expect(model.edges).toEqual([{ from: { node: boxB }, to: { node: boxB } }]);
     expect(model.missing).toEqual({ rows: 0, edges: 0, pages: 0 });
@@ -418,6 +420,7 @@ describe('the neutral template of the entity-relations block', () => {
     if (largeBody.errors !== undefined) throw new Error(JSON.stringify(largeBody.errors));
     const largeCost = counter.statements() - beforeLarge;
     const drawn = relationsOf(splitResponse(composition, largeBody.data as Record<string, unknown>)[section.id], section.params);
+    console.log('DIAG large', drawn.nodes.length, JSON.stringify(drawn.nodes.map((one) => one.label)).slice(0, 400), 'small', first.nodes.length);
     // Every box the operation asked for is drawn, each with its own row: nothing is cut.
     expect(drawn.nodes).toHaveLength(11);
     expect(drawn.nodes.every((node) => node.fields.length === 1)).toBe(true);
