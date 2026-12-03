@@ -349,6 +349,22 @@ test('a layout that failed says why and offers the press again', async () => {
   expect(container.querySelector('[data-testid="entity-relations-node"]')).toBeNull();
 });
 
+test('a link the graph gave no words to stands as its rows, without a caption that names nothing', async () => {
+  // The link list of a table's page: the templates ask it with their own title (`Foreign keys`), and a constraint the
+  // graph names nothing leaves no term behind (madarch-47vw.20) — the rows, their order and their evidence stand as they
+  // were, and the word "Unnamed relation" over them, which named no constraint, is gone.
+  const container = await show(DATA, { ...PARAMS, linkListTitle: { en: 'Foreign keys', ru: 'Внешние ключи' } });
+  const list = container.querySelector('[data-testid="entity-relations-link-list"]');
+  expect(list?.textContent).toContain('Foreign keys');
+  expect(list?.textContent).not.toContain('Unnamed relation');
+  // The named groups keep their terms — two constraints between the same ends are two links of one word; the three
+  // wordless links stand below them as rows of their own.
+  expect([...list?.querySelectorAll('dt') ?? []].map((term) => term.textContent)).toEqual(['calls', 'calls']);
+  const rows = list?.querySelector('[data-testid="entity-relations-link-rows"]');
+  expect(rows).not.toBeNull();
+  expect(rows?.querySelectorAll('a').length).toBeGreaterThan(0);
+});
+
 test('every case leaves no picture mounted for the file that follows', () => {
   // The last case ran before this one's own cleanup, so what stands here is what the file would have left behind: a tree
   // it mounted outside `mount`, or a tree its cleanup did not take down, is a language subscriber the next file's

@@ -1540,7 +1540,6 @@
       "reading": "Loading the relation diagram…",
       "continuationUnavailable": "Could not load every page of the relation diagram.",
       "noLinks": "The graph records no links.",
-      "unnamedLink": "Unnamed relation",
       "loading": "Laying the entities out…",
       "nothingDrawn": "The answer holds no entity this picture can draw.",
       "empty": "The graph answers no entity for this picture.",

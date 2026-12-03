@@ -108,23 +108,35 @@ function ProjectionLinkList({ model, title, context }: {
     const href = context.base + entityAddress(field.kind, field.id);
     return <TextLink href={href} {...follow(context.open, href)}>{label}</TextLink>;
   };
+  // A group the graph gave no words to stands as its rows alone: the list's own title already says what they are, and
+  // "Unnamed relation" over them was a caption that named nothing (madarch-47vw.20). The rows, their order and the press
+  // on their evidence are the same; only the missing word is gone.
+  const rowsOf = (group: RelationEdge[]): ReactElement => {
+    const first = group[0]!;
+    const pin = JSON.stringify(first.evidence);
+    const repositoryKind = context.section.params['linkEvidenceRepositoryKind'];
+    return <Stack>{group.sort((a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER)).map((link, index) => (
+      <InlineGroup key={link.id ?? index}>{end(link.from)}{' → '}{end(link.to)}</InlineGroup>
+    ))}{pin === undefined || typeof repositoryKind !== 'string' || first.from.field === undefined
+      || !group.every(link => JSON.stringify(link.evidence) === pin) ? null
+      : <RelationSource key={pin} context={context} evidence={first.evidence} entityId={first.from.field} repositoryKind={repositoryKind} />}
+    </Stack>;
+  };
+  const held = [...groups];
+  const named = held.filter(([, group]) => group[0]?.label !== undefined);
+  const unnamed = held.filter(([, group]) => group[0]?.label === undefined);
   return <Stack data-testid="entity-relations-link-list">
     <SectionTitle>{title}</SectionTitle>
-    {groups.size === 0 ? <Metadata>{t('knowledge.entityRelations.noLinks')}</Metadata> : <DefinitionList columns>
-      {[...groups].map(([id, group]) => {
-        const first = group[0]!;
-        const pin = JSON.stringify(first.evidence);
-        const repositoryKind = context.section.params['linkEvidenceRepositoryKind'];
-        return <Fragment key={id}>
-        <DefinitionTerm>{first.label ?? t('knowledge.entityRelations.unnamedLink')}</DefinitionTerm>
-        <DefinitionValue><Stack>{group.sort((a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER)).map((link, index) => (
-          <InlineGroup key={link.id ?? index}>{end(link.from)}{' → '}{end(link.to)}</InlineGroup>
-        ))}{pin === undefined || typeof repositoryKind !== 'string' || first.from.field === undefined
-          || !group.every(link => JSON.stringify(link.evidence) === pin) ? null
-          : <RelationSource key={pin} context={context} evidence={first.evidence} entityId={first.from.field} repositoryKind={repositoryKind} />}
-        </Stack></DefinitionValue>
-      </Fragment>; })}
+    {groups.size === 0 ? <Metadata>{t('knowledge.entityRelations.noLinks')}</Metadata> : null}
+    {named.length === 0 ? null : <DefinitionList columns>
+      {named.map(([id, group]) => <Fragment key={id}>
+        <DefinitionTerm>{group[0]!.label}</DefinitionTerm>
+        <DefinitionValue>{rowsOf(group)}</DefinitionValue>
+      </Fragment>)}
     </DefinitionList>}
+    {unnamed.length === 0 ? null : <Stack data-testid="entity-relations-link-rows">
+      {unnamed.map(([id, group]) => <Stack key={id}>{rowsOf(group)}</Stack>)}
+    </Stack>}
   </Stack>;
 }
 

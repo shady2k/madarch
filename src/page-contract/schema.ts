@@ -364,10 +364,14 @@ export const VARIABLE_SCHEMA = {
   },
 };
 
-/** One section of a template (section 6). `params` is judged by the component's own schema, not here. */
+/**
+ * One section of a template (section 6). `params` is judged by the component's own schema, not here. A section that
+ * states no `component` changes an inherited section of its `id` (madarch-47vw.20): it states how that section is drawn
+ * and never what it asks.
+ */
 export const SECTION_SCHEMA = {
   type: 'object',
-  required: ['id', 'component'],
+  required: ['id'],
   additionalProperties: false,
   properties: {
     id: { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_]*$' },
@@ -384,6 +388,8 @@ export const SECTION_SCHEMA = {
         open: { type: 'array', items: { type: 'string' } },
       },
     },
+    // The section stands behind a press on the first screen for every reader (madarch-47vw.20).
+    collapsed: { type: 'boolean' },
     query: { type: 'string' },
     params: { type: 'object' },
   },

@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { buildSchema, parse, validate } from 'graphql';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import { STARTER_FILES } from '../src/knowledge/seed.js';
@@ -23,7 +23,7 @@ import { publishGraphDrafts } from '../src/graph/write.js';
 import { executeGraphql, MAX_NODES, MAX_DEPTH, queryCost, queryDepth, type MessageBody } from '../src/graph/graphql-execute.js';
 import { graphqlSchemaOf } from '../src/graphql/schema.js';
 import { publishedManifestOf } from '../src/graphql/manifest.js';
-import { composePage, splitResponse, type Bootstrap, type PageComposition } from '../src/page-contract/index.js';
+import { composePage, splitResponse, titleIn, type Bootstrap, type PageComposition } from '../src/page-contract/index.js';
 import { relationsOf } from '../wiki/app/src/components/entity-relations-model.js';
 import { createTestDatabaseOwner } from './test-database.js';
 import { bindTestWriteCapability } from './write-capability-fixture.js';
@@ -346,6 +346,79 @@ test.skipIf(!browserEnabled)('Chromium follows the complete database diagram to 
   } finally { await server.stop(); }
 }, 120_000);
 
+/** The sections a page draws behind a press, and the ones a reader opened: the graph's own dump (madarch-47vw.20). */
+async function collapsedSections(page: {
+  $$eval: (selector: string, read: (nodes: Element[]) => { raw: [string, boolean][]; open: string[] }) => Promise<{ raw: [string, boolean][]; open: string[] }>;
+}): Promise<{ raw: [string, boolean][]; open: string[] }> {
+  return await page.$$eval('[data-testid="collapsed-section"]', (nodes) => {
+    const raw = nodes.map((node): [string, boolean] => [node.getAttribute('data-section-id') ?? '', node.hasAttribute('open')]);
+    return { raw, open: raw.filter(([, open]) => open).map(([id]) => id) };
+  });
+}
+
+test.skipIf(!browserEnabled)('the database route draws the reader\'s first screen and one layout chunk from the product\'s own address', async () => {
+  // The stand a reader reaches is a products home serving this wiki under `/products/<folder>/`, as `madarch serve` does.
+  // Two acceptance defects of Iteration 1 are read on the pages as they are drawn: the graph's raw field dump and relation
+  // lists stand behind their titles (madarch-47vw.20), and the layout library comes down once, from the address the product
+  // serves it at — a preload named it from the server's root while the import named it beside the module, and the 1.4 MB
+  // chunk was fetched twice (madarch-47vw.20).
+  const [{ default: puppeteer }, { resolveBrowserExecutable }, { startPreparedServer }] = await Promise.all([
+    import('puppeteer'), import('../scripts/chromium.js'), import('./prepared-server.js'),
+  ]);
+  const server = await startPreparedServer({ productHome: root, appFolder: join(import.meta.dir, '../wiki/app/dist'), port: 0, log() {} });
+  try {
+    const browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    try {
+      const page = await browser.newPage();
+      const base = `/products/${basename(folder)}`;
+      const chunks: string[] = [];
+      const errors: string[] = [];
+      page.on('request', request => { if (request.url().includes('elk.bundled')) chunks.push(new URL(request.url()).pathname); });
+      page.on('pageerror', error => errors.push(String(error)));
+      // Every raw section of the route, in the order the page inherits it, closed for the reader who opens the page.
+      const raw: { raw: [string, boolean][]; open: string[] } = { raw: [['details', false], ['outgoing', false], ['backlinks', false]], open: [] };
+      await page.setViewport({ width: 1150, height: 900 });
+      await page.goto(`${server.url}${base}/e/code.database/${uid('app')}`, { waitUntil: 'domcontentloaded' });
+      if (await page.$('[data-testid="role-first-skip"]')) await page.click('[data-testid="role-first-skip"]');
+      await page.waitForSelector('[data-testid="entity-relations-edge"]');
+      // Nothing on the first screen repeats what the reader's own sections state, and the evidence stays one press away.
+      expect(await collapsedSections(page)).toEqual(raw);
+      expect(chunks).toHaveLength(1);
+      expect(chunks[0]?.startsWith(`${base}/assets/elk.bundled-`)).toBe(true);
+      // A reader reads one heading per thing: the fields the page states first stand under «Details», and the graph's own
+      // dump under words of its own (ALX-2703, finding 1).
+      const headingsOf = async (): Promise<string[]> => await page.$$eval('[data-testid="page"] h2', (nodes) => nodes.map((node) => node.textContent ?? ''));
+      expect((await headingsOf()).filter((word) => word === 'Details')).toHaveLength(1);
+      expect((await headingsOf()).filter((word) => word === 'Graph record')).toHaveLength(1);
+      // The press opens the dump the page kept: every field the graph answered is reachable, not only its title.
+      await page.evaluate(() => document.querySelector<HTMLElement>('[data-testid="collapsed-section"][data-section-id="details"] > summary')?.click());
+      await page.waitForFunction(() => document.querySelector('[data-testid="collapsed-section"][data-section-id="details"]')?.hasAttribute('open') === true);
+      const dumpFields = await page.$$eval('[data-section="details"] [data-testid="details"] code', (nodes) => nodes.map((node) => node.textContent ?? ''));
+      expect(dumpFields.length).toBeGreaterThan(0);
+      expect(dumpFields).toContain('name');
+      // The same page in Russian states the same two headings in the reader's words.
+      await page.evaluate(() => localStorage.setItem('madarch-wiki-language', 'ru'));
+      await page.goto(`${server.url}${base}/e/code.database/${uid('app')}`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('[data-testid="entity-relations-edge"]');
+      expect((await headingsOf()).filter((word) => word === 'Сведения')).toHaveLength(1);
+      expect((await headingsOf()).filter((word) => word === 'Запись графа')).toHaveLength(1);
+      await page.evaluate(() => localStorage.removeItem('madarch-wiki-language'));
+      // Each page a reader opens under the product's own address draws the same first screen and asks the library once.
+      chunks.length = 0;
+      await page.goto(`${server.url}${base}/e/code.table/${uid('items')}`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('[data-testid="entity-relations-edge"]');
+      expect(await collapsedSections(page)).toEqual(raw);
+      expect(chunks).toHaveLength(1);
+      expect(chunks[0]?.startsWith(`${base}/assets/elk.bundled-`)).toBe(true);
+      await page.goto(`${server.url}${base}/e/code.index/${uid('items_order')}`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('[data-section="definition"] summary');
+      expect(await collapsedSections(page)).toEqual(raw);
+      expect(await page.$('[data-testid="entity-relations"]')).toBeNull();
+      expect(errors).toEqual([]);
+    } finally { await browser.close(); }
+  } finally { await server.stop(); }
+}, 120_000);
+
 describe('the index page lists the columns it covers in the stated order', () => {
   test('a position comes with the column, and the statement that creates the index stands behind the page', async () => {
     const { composition, data } = await page('code.index', uid('items_order'));
@@ -358,6 +431,53 @@ describe('the index page lists the columns it covers in the stated order', () =>
     expect(facts.codeIndexTable.edges[0]?.node.node.label).toBe('items');
     const definition = data[sectionOf(composition, 'definition').id] as { nameAssertions: { evidence: { locator: { lineStart: number } }[] }[] };
     expect(definition.nameAssertions[0]?.evidence[0]?.locator.lineStart).toBe(LINES.index[0]);
+  });
+});
+
+/** The sections a page inherits from `entity` and draws in the reader's words instead (madarch-47vw.20). */
+const RAW_SECTIONS = ['backlinks', 'details', 'outgoing'];
+
+describe('the database route keeps the graph\'s own dump behind a press', () => {
+  test('every page still asks every raw field and relation list, and draws it collapsed', async () => {
+    for (const [kind, name] of [['code.database', 'app'], ['code.table', 'items'], ['code.index', 'items_order']] as const) {
+      const { composition } = await page(kind, uid(name));
+      const drawn = composition.sections.filter((section) => RAW_SECTIONS.includes(section.id));
+      // Nothing is deleted: each page still reads the graph's own fields and relations, so the evidence stays one press away.
+      expect(drawn.map((section) => section.id).sort()).toEqual(RAW_SECTIONS);
+      for (const section of drawn) {
+        expect({ id: section.id, collapsed: section.collapsed, asked: (section.query ?? '').trim() !== '' })
+          .toEqual({ id: section.id, collapsed: true, asked: true });
+      }
+      // The reader's own sections stand on the first screen: a clean section is never hidden behind a press.
+      expect(composition.sections.filter((section) => !RAW_SECTIONS.includes(section.id)).every((section) => section.collapsed !== true)).toBe(true);
+    }
+  });
+
+  test('the graph\'s own dump stands under words of its own, after the sections a page states first', async () => {
+    const summary = { en: 'Details', ru: 'Сведения' } as const;
+    const dump = { en: 'Graph record', ru: 'Запись графа' } as const;
+    for (const [kind, name] of [['code.database', 'app'], ['code.table', 'items'], ['code.index', 'items_order']] as const) {
+      const { composition } = await page(kind, uid(name));
+      // What a reader sees is the title each section stands under: the header draws the page's own title, and a section
+      // behind a press stands under the words of that press. One page never says one word twice (ALX-2703, finding 1).
+      const words = (language: 'en' | 'ru'): string[] => composition.sections
+        .filter((section) => section.component !== 'header')
+        .map((section) => titleIn(section.title, language) ?? '')
+        .filter((word) => word !== '');
+      for (const language of ['en', 'ru'] as const) {
+        const seen = words(language);
+        expect(new Set(seen).size).toBe(seen.length);
+        expect(seen.filter((word) => word === summary[language])).toHaveLength(1);
+        expect(seen.filter((word) => word === dump[language])).toHaveLength(1);
+      }
+      // The dump stands after every section the page states first, whatever the kind of page it stands on.
+      const at = composition.sections.findIndex((section) => section.id === 'details');
+      const firstScreen = composition.sections
+        .map((section, index) => ({ section, index }))
+        .filter(({ section }) => section.collapsed !== true && section.component !== 'header');
+      expect(firstScreen.length).toBeGreaterThan(0);
+      expect(at).toBeGreaterThan(Math.max(...firstScreen.map(({ index }) => index)));
+    }
   });
 });
 

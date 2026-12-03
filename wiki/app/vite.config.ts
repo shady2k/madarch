@@ -55,6 +55,11 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    // A preload Vite injects for a dynamic import is named from the server root (`/assets/elk.bundled-….js`), while the
+    // import it preloads resolves beside the module — a product's wiki is served under `/products/<folder>/`, so the same
+    // 1.4 MB ELK chunk came down twice (madarch-47vw.20). The product's address is known only to the page, at run time,
+    // so a dynamic chunk stands with the import that asks it: the HTML entry keeps the preload its own address fixes.
+    modulePreload: { resolveDependencies: (_filename, deps, context) => context.hostType === 'html' ? deps : [] },
     rolldownOptions: {
       output: { codeSplitting: { groups: [{ name: 'likec4-data', test: id => id === likec4DataId }] } },
     },
