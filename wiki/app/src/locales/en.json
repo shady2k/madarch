@@ -1534,6 +1534,20 @@
     "diagramFit": "Fit",
     "diagramZoomIn": "Zoom in",
     "diagramZoomOut": "Zoom out",
+    "entityRelations": {
+      "label": "Entity relations",
+      "loading": "Laying the entities out…",
+      "nothingDrawn": "The answer holds no entity this picture can draw.",
+      "empty": "The graph answers no entity for this picture.",
+      "failed": "The picture could not be drawn: {{message}}",
+      "hint": "Arrow keys move between entities; Enter opens the entity’s page.",
+      "missingEdges_one": "{{count}} link is not drawn: its end is not in this answer.",
+      "missingEdges_other": "{{count}} links are not drawn: their ends are not in this answer.",
+      "missingRows_one": "{{count}} row is left out: the graph names no entity for it.",
+      "missingRows_other": "{{count}} rows are left out: the graph names no entity for them.",
+      "missingPages_one": "{{count}} list is shown as its first page only: the question asked for fewer rows than the graph holds.",
+      "missingPages_other": "{{count}} lists are shown as their first page only: the question asked for fewer rows than the graph holds."
+    },
     "tableFind": "Find"
   },
   "loop": {

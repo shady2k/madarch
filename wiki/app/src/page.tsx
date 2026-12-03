@@ -20,6 +20,7 @@ import { TableSection } from './components/table.js';
 import { BarsSection } from './components/bars.js';
 import { TreemapSection } from './components/treemap.js';
 import { DiagramSection } from './components/diagram.js';
+import { EntityRelationsSection } from './components/entity-relations.js';
 import { SourceSection, SourcePageSection } from './components/source.js';
 import { FileTextSection } from './components/file-text.js';
 import { TabsSection } from './components/tabs.js';
@@ -174,6 +175,7 @@ function componentOf(section: ComposedSection, context: SectionContext, sections
     case 'bars': return <BarsSection context={context} />;
     case 'treemap': return <TreemapSection context={context} />;
     case 'diagram': return <DiagramSection context={context} />;
+    case 'entity-relations': return <EntityRelationsSection context={context} />;
     case 'source': return <SourceSection context={context} />;
     case 'source-page': return <SourcePageSection context={context} />;
     case 'agent-journal': return <AgentJournalSection context={context} entity={journal} />;

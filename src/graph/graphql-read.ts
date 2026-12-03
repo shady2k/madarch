@@ -160,6 +160,29 @@ interface EdgeBatch {
   readonly assertions: Map<string, StoredAssertion[]>;
 }
 
+/**
+ * One link of a `related` traversal, as the connection answers it: the edge the walk crossed — its own identity and the
+ * page's cursor — and the entity it reached. A picture drawn from such rows keeps two constraints between the same two
+ * entities apart, and the loop of an entity that links to itself.
+ */
+interface RelatedLink {
+  readonly edgeId: string;
+  readonly node: EntityValue;
+  readonly cursor: string;
+}
+
+/** One `related` question, as the resolver was asked it: everything but the entity, which the batch shares. */
+interface RelatedQuestion {
+  readonly edgeName: string;
+  readonly inverse: boolean;
+  readonly depth: number;
+  readonly kinds?: readonly string[];
+  readonly where?: Readonly<Record<string, unknown>>;
+  readonly orderBy?: readonly Readonly<Record<string, unknown>>[];
+  readonly first: number;
+  readonly after?: string | null;
+}
+
 /** The line a search row is shown by: the label, and the matched text beside it when the label is a hash. */
 export function searchLine(label: string, value: string): string {
   const short = /^[0-9a-f]{7,64}$/u.test(label) ? label.slice(0, 7) : label;
@@ -197,16 +220,28 @@ function encodeCursor(value: unknown): string {
   return Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
 }
 
-function decodeCursor(value: string | null | undefined): unknown {
+/** Whether a decoded cursor field is a row id: the graph's own identities are decimal bigints. */
+function isRowId(value: unknown): value is string {
+  return typeof value === 'string' && value !== '' && !value.startsWith('0') && ![...value].some(char => char < '0' || char > '9');
+}
+
+/**
+ * The cursor one connection issued, read back: the order the rows were read in (`o`) and the id of the last one (`id`).
+ * A connection whose rows may share an id names the row's own identity too (`e`): `related` answers one row per edge,
+ * so two constraints between one pair of entities reach the same entity twice, and the node id alone would place the
+ * second row before the cursor. No other connection accepts that key.
+ */
+function decodeCursor(value: string | null | undefined, identity?: 'edge'): unknown {
   if (value === null || value === undefined) return undefined;
   try {
     if (value === '' || [...value].some(char => !'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-'.includes(char))) throw new Error();
     const decoded = JSON.parse(Buffer.from(value, 'base64url').toString('utf8')) as unknown;
     if (decoded === null || typeof decoded !== 'object' || Array.isArray(decoded)) throw new Error();
     const cursor = decoded as Record<string, unknown>;
-    if (typeof cursor['id'] !== 'string' || cursor['id'] === '' || cursor['id'].startsWith('0') || [...cursor['id']].some(char => char < '0' || char > '9')) throw new Error();
+    if (!isRowId(cursor['id'])) throw new Error();
     const keys = Object.keys(cursor);
-    if (Array.isArray(cursor['o']) && keys.every(key => key === 'o' || key === 'id')) return cursor;
+    if (identity === 'edge' && cursor['e'] !== undefined && !isRowId(cursor['e'])) throw new Error();
+    if (Array.isArray(cursor['o']) && keys.every(key => key === 'o' || key === 'id' || (identity === 'edge' && key === 'e'))) return cursor;
     if (typeof cursor['relation'] === 'string' && keys.every(key => key === 'relation' || key === 'id')) return cursor;
     throw new Error();
   } catch { throw new GraphRefusal('/after', 'cursor returned by this connection', value); }
@@ -325,6 +360,11 @@ export class ReadContext {
   private edgeFlush: Promise<void> | undefined;
   private readonly edgeAssertions = new Map<string, StoredAssertion[]>();
 
+  /** The rows of one `related` question per entity, and the questions waiting for the shared statement (madarch-47vw.18). */
+  private readonly relatedCache = new Map<string, Map<string, { links: RelatedLink[]; total: number }>>();
+  private relatedQueue: Map<string, { question: RelatedQuestion; uids: Set<string>; lang?: string }> | undefined;
+  private relatedFlush: Promise<void> | undefined;
+
   private readonly linkCache = new Map<string, { relation: string; other: EntityValue; id: string }[]>();
   private readonly linkTotals = new Map<string, number>();
   private linkQueue: Map<string, { entity: EntityValue; direction: 'in' | 'out' }> | undefined;
@@ -404,7 +444,8 @@ export class ReadContext {
 
   /** The GraphQL resolver of one field, over whatever the parent is. */
   readonly resolve: GraphQLFieldResolver<unknown, ReadContext> = async (source, args, _context, info) => await withSpan('graph.graphql.read', { 'graphql.field': info.fieldName }, async () => {
-    if (args['after'] !== undefined && args['after'] !== null) decodeCursor(args['after'] as string);
+    // The shape every connection shares; one that names a row's own identity states it in its own statement.
+    if (args['after'] !== undefined && args['after'] !== null) decodeCursor(args['after'] as string, 'edge');
     if (args['first'] !== undefined) clampFirst(args['first'] as number);
     if (info.parentType.name === 'Query') {
       if (args['id'] !== undefined && !z.uuid().safeParse(args['id']).success) throw new GraphRefusal('/id', 'entity UUID', args['id']);
@@ -2368,9 +2409,14 @@ export class ReadContext {
   }
 
   /**
-   * The rows of one relation of one entity (decision 0036, section 3 read as a root): the entities at the other end of
-   * an edge kind, ordered by their own fields — a file's commits newest first, its containers, the files that import it —
-   * with each edge's count, the page's cursor and the reader's language carried to the other end.
+   * The rows of one relation of one entity (decision 0036, section 3 read as a root): the links of an edge kind that
+   * leave the entity — or arrive at it, under `inverse` — ordered by the entity they reach, with the edge each link is,
+   * the page's cursor and the reader's language carried to the other end.
+   *
+   * One link is one row, so two constraints between the same two entities are two rows and an entity's link to itself is
+   * its own row; nothing the graph holds is folded away by the entity it happens to reach. Every resolver of a level
+   * states its entity here, and the statement is made once for all of them (`flushRelated`), so a picture of a hundred
+   * entities costs the statements of a picture of one.
    */
   private async related(args: Record<string, unknown>, lang: string | undefined): Promise<unknown> {
     const uid = typeof args['id'] === 'string' ? args['id'] : '';
@@ -2386,54 +2432,123 @@ export class ReadContext {
     if (kind === undefined && (args['where'] !== undefined && args['where'] !== null || Array.isArray(args['orderBy']) && args['orderBy'].length > 0)) {
       throw new Error('related where and orderBy require one declared target kind');
     }
-    const sql = new Sql();
-    const nearColumn = inverse ? 'e.to_node' : 'e.from_node';
-    const otherColumn = inverse ? 'e.from_node' : 'e.to_node';
-    const order = kind === undefined ? { keys: [] as { at: number; expr: string; direction: 'ASC' | 'DESC'; nulls: 'FIRST' | 'LAST'; type: FieldType }[] }
-      : this.vertexOrder(kind, Array.isArray(args['orderBy']) ? (args['orderBy'] as readonly Readonly<Record<string, unknown>>[]) : undefined, sql, 'n2', lang);
-    const first = clampFirst(args['first'] as number | null | undefined);
-    const selectOrder = order.keys.map((one) => `${one.expr} AS "order_${String(one.at)}"`).join(', ');
-    const afterKeys = order.keys.map((one) => ({ ...one, expr: `"order_${String(one.at)}"` }));
-    const after = this.afterClause(afterKeys, args['after'] as string | null | undefined, sql, 'other_id::bigint');
-    const rankOrder = order.keys.length === 0 ? 'rows.other_id::bigint' : order.keys.map((one) => `rows."order_${String(one.at)}" ${one.direction} NULLS ${one.nulls}`).join(', ');
-    const answer = await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
-      const statementSql = `WITH RECURSIVE origin AS (
-         SELECT n.id FROM node requested JOIN node n ON n.id=${this.canonicalNode('requested.id')} WHERE requested.uid = ${sql.param(uid, '::uuid')} AND ${this.active('vertex', 'n')}
-       ), reach(id, level, visited) AS (
-         SELECT id, 0, ARRAY[id] FROM origin
-         UNION ALL
-         SELECT ${otherColumn}, r.level + 1, r.visited || ${otherColumn}
-         FROM reach r JOIN ${this.effectiveEdges()} e ON ${nearColumn} = r.id AND ${this.active('edge', 'e')}
-         JOIN entity en ON en.id = e.entity_id AND en.name = ${sql.param(edgeName, '::text')}
-         JOIN node reached ON reached.id = ${otherColumn} AND ${this.active('vertex', 'reached')}
-         WHERE r.level < ${sql.param(depth, '::int')} AND NOT ${otherColumn} = ANY(r.visited)
-       ), filtered AS (
-         SELECT n2.id::text AS other_id, n2.id::text AS node_id, n2.uid::text AS uid, n2.key, en2.name AS entity${selectOrder === '' ? '' : `, ${selectOrder}`}
-         FROM node n2 JOIN entity en2 ON en2.id = n2.entity_id
-         WHERE n2.id IN (SELECT id FROM reach WHERE level > 0)
-           ${requestedKinds === undefined ? '' : `AND en2.name = ANY(${sql.param(requestedKinds, '::text[]')})`}
-           ${kind === undefined ? '' : (() => { const where = this.vertexWhere(kind, args['where'] as Readonly<Record<string, unknown>> | undefined, sql, 'n2', lang); return where === '' ? '' : `AND (${where})`; })()}
-       ), rows AS (SELECT * FROM filtered${after === '' ? '' : ` WHERE ${after}`}), ranked AS (
-         SELECT rows.*, row_number() OVER (ORDER BY ${rankOrder}, rows.node_id::bigint) AS rn,
-                (SELECT count(*) FROM filtered) AS total
-         FROM rows
-       )
-       SELECT * FROM ranked WHERE rn <= ${sql.param(first + 1, '::int')} ORDER BY rn`;
-      span.setAttribute('db.sql.bytes', Buffer.byteLength(statementSql));
-      const answer = await this.tx.query<Record<string, unknown>>(statementSql, sql.params);
-      span.setAttribute('db.rows', answer.rows.length);
-      return answer;
-    });
-    const values = answer.rows.map((row) => this.entityFromRow(row, lang)).filter((one): one is EntityValue => one !== undefined);
-    const total = answer.rows.length === 0 ? 0 : Number(answer.rows[0]!['total']);
-    const page = values.slice(0, first);
-    const cursorOf = (at: number, node: EntityValue): string => encodeCursor({ o: order.keys.map((one) => answer.rows[at]![`order_${String(one.at)}`] ?? null), id: node.nodeId });
+    const question: RelatedQuestion = {
+      edgeName, inverse, depth, first: clampFirst(args['first'] as number | null | undefined),
+      ...(requestedKinds === undefined ? {} : { kinds: requestedKinds }),
+      ...(args['where'] === undefined || args['where'] === null ? {} : { where: args['where'] as Readonly<Record<string, unknown>> }),
+      ...(Array.isArray(args['orderBy']) ? { orderBy: args['orderBy'] as readonly Readonly<Record<string, unknown>>[] } : {}),
+      ...(typeof args['after'] === 'string' ? { after: args['after'] } : {}),
+    };
+    const key = `${JSON.stringify(question)}\u0000${lang ?? this.lang}`;
+    this.relatedQueue ??= new Map();
+    const queued = this.relatedQueue.get(key) ?? { question, uids: new Set<string>(), ...(lang === undefined ? {} : { lang }) };
+    queued.uids.add(uid);
+    this.relatedQueue.set(key, queued);
+    this.relatedFlush ??= scheduled(() => this.flushRelated());
+    await this.relatedFlush;
+    const held = this.relatedCache.get(key)?.get(uid) ?? { links: [], total: 0 };
+    const page = held.links.slice(0, question.first);
     return {
-      edges: page.map((node, at) => ({ cursor: cursorOf(at, node), node })),
-      pageInfo: { endCursor: page.length === 0 ? null : cursorOf(page.length - 1, page[page.length - 1]!), hasNextPage: values.length > first },
-      totalCount: total,
+      edges: page.map((link) => ({ cursor: link.cursor, node: link.node, edgeId: link.edgeId })),
+      pageInfo: { endCursor: page.length === 0 ? null : page[page.length - 1]!.cursor, hasNextPage: held.links.length > question.first },
+      totalCount: held.total,
       relationLabel: this.relationWord(edgeName, lang, inverse),
     };
+  }
+
+  /**
+   * The links of every entity that asked one `related` question at this level: one statement per question and language,
+   * with each entity's own page cut from it. The walk is a set of reached nodes with a cycle guard; the rows are the
+   * edges that leave those nodes, so a loop back to a reached node — the entity's own loop included — is a row of its own.
+   */
+  private async flushRelated(): Promise<void> {
+    await Promise.resolve();
+    const queue = this.relatedQueue;
+    this.relatedQueue = undefined;
+    this.relatedFlush = undefined;
+    if (queue === undefined) return;
+    for (const [key, queued] of queue) {
+      const { question, lang, uids } = queued;
+      const edge = this.published.edges.find((one) => one.name === question.edgeName);
+      const kinds = question.kinds ?? (question.inverse ? edge?.from : edge?.to) ?? [];
+      const kind = kinds.length === 1 ? this.published.kinds.find((one) => one.name === kinds[0]) : undefined;
+      const sql = new Sql();
+      const nearColumn = question.inverse ? 'e.to_node' : 'e.from_node';
+      const otherColumn = question.inverse ? 'e.from_node' : 'e.to_node';
+      const order = kind === undefined ? { keys: [] as { at: number; expr: string; direction: 'ASC' | 'DESC'; nulls: 'FIRST' | 'LAST'; type: FieldType }[] }
+        : this.vertexOrder(kind, question.orderBy, sql, 'n2', lang);
+      const selectOrder = order.keys.map((one) => `${one.expr} AS "order_${String(one.at)}"`).join(', ');
+      const afterKeys = order.keys.map((one) => ({ ...one, expr: `"order_${String(one.at)}"` }));
+      const after = this.afterClause(afterKeys, question.after, sql, 'other_id::bigint', 'edge_id');
+      const rankOrder = order.keys.length === 0 ? 'rows.other_id::bigint' : order.keys.map((one) => `rows."order_${String(one.at)}" ${one.direction} NULLS ${one.nulls}`).join(', ');
+      const where = kind === undefined ? '' : this.vertexWhere(kind, question.where, sql, 'n2', lang);
+      // The page's own columns, named so the count's row stands beside a page that holds no row at all.
+      const pageColumns = ['edge_id', 'node_id', 'uid', 'key', 'entity', ...order.keys.map((one) => `order_${String(one.at)}`), 'rn'];
+      const selectedPage = pageColumns.map((column) => `page."${column}"`).join(', ');
+      const answer = await withSpan('graph.related.batch', {}, async (span) => {
+        const statementSql = `WITH RECURSIVE origin AS (
+           SELECT requested.uid::text AS parent, n.id FROM node requested JOIN node n ON n.id=${this.canonicalNode('requested.id')}
+           WHERE requested.uid = ANY(${sql.param([...uids], '::uuid[]')}) AND ${this.active('vertex', 'n')}
+         ), reach(parent, id, level, visited) AS (
+           SELECT parent, id, 0, ARRAY[id] FROM origin
+           UNION ALL
+           SELECT r.parent, ${otherColumn}, r.level + 1, r.visited || ${otherColumn}
+           FROM reach r JOIN ${this.effectiveEdges()} e ON ${nearColumn} = r.id AND ${this.active('edge', 'e')}
+           JOIN entity en ON en.id = e.entity_id AND en.name = ${sql.param(question.edgeName, '::text')}
+           JOIN node reached ON reached.id = ${otherColumn} AND ${this.active('vertex', 'reached')}
+           WHERE r.level < ${sql.param(question.depth, '::int')} AND NOT ${otherColumn} = ANY(r.visited)
+         ), frontier AS (
+           SELECT DISTINCT parent, id FROM reach WHERE level < ${sql.param(question.depth, '::int')}
+         ), found AS (
+           SELECT DISTINCT f.parent AS parent, e.id AS edge_id, n2.id::text AS other_id, n2.id::text AS node_id, n2.uid::text AS uid, n2.key, en2.name AS entity${selectOrder === '' ? '' : `, ${selectOrder}`}
+           FROM frontier f JOIN origin o ON o.parent = f.parent
+           JOIN ${this.effectiveEdges()} e ON ${nearColumn} = f.id AND ${this.active('edge', 'e')}
+           JOIN entity en ON en.id = e.entity_id AND en.name = ${sql.param(question.edgeName, '::text')}
+           JOIN node n2 ON n2.id = ${otherColumn} AND ${this.active('vertex', 'n2')}
+           JOIN entity en2 ON en2.id = n2.entity_id
+           -- A link from the entity to itself has its other end at the entity, so it is a row; a walk that comes back to
+           -- the entity it started at is no row of this question — the answer is what stands at the other end.
+           WHERE (n2.id <> o.id OR e.from_node = e.to_node)
+             ${kinds.length === 0 ? '' : `AND en2.name = ANY(${sql.param(kinds, '::text[]')})`}
+             ${where === '' ? '' : `AND (${where})`}
+         ), chosen AS (
+           -- One hop answers a link per row, so two constraints between the same entities stay apart. A deeper walk answers
+           -- the entities it reaches, once each: a second path to one entity is the same entity at the other end.
+           ${question.depth === 1
+             ? 'SELECT * FROM found'
+             : 'SELECT DISTINCT ON (parent, other_id) * FROM found ORDER BY parent, other_id, edge_id'}
+         ), totals AS (
+           -- What the connection holds, counted before the page is cut, so a page past the last link still states it.
+           SELECT parent, count(*) AS total FROM chosen GROUP BY parent
+         ), rows AS (SELECT * FROM chosen${after === '' ? '' : ` WHERE ${after}`}), ranked AS (
+           SELECT rows.*, row_number() OVER (PARTITION BY parent ORDER BY ${rankOrder}, rows.other_id::bigint, rows.edge_id) AS rn FROM rows
+         ), page AS (
+           SELECT * FROM ranked WHERE rn <= ${sql.param(question.first + 1, '::int')}
+         )
+         SELECT totals.parent, totals.total, ${selectedPage} FROM totals LEFT JOIN page ON page.parent = totals.parent ORDER BY totals.parent, page.rn`;
+        span.setAttribute('db.sql.bytes', Buffer.byteLength(statementSql));
+        const answer = await this.tx.query<Record<string, unknown>>(statementSql, sql.params);
+        span.setAttribute('db.rows', answer.rows.length);
+        return answer;
+      });
+      const byParent = new Map<string, { links: RelatedLink[]; total: number }>();
+      for (const uid of uids) byParent.set(uid, { links: [], total: 0 });
+      for (const row of answer.rows) {
+        const batch = byParent.get(String(row['parent']));
+        if (batch === undefined) continue;
+        // What the statement counted is the whole answer, whether or not every row names an entity this reader knows.
+        batch.total = Number(row['total']);
+        // The row past the last link is the count alone: the answer holds no page there, and the count is not a link.
+        if (row['node_id'] === null || row['node_id'] === undefined) continue;
+        const node = this.entityFromRow(row, lang);
+        if (node === undefined) continue;
+        const values = order.keys.map((one) => row[`order_${String(one.at)}`] ?? null);
+        // The cursor names the edge as well: the next page begins after this link, not after every link that reaches
+        // the same entity (madarch-47vw.18).
+        batch.links.push({ edgeId: String(row['edge_id']), node, cursor: encodeCursor({ o: values, id: node.nodeId, e: String(row['edge_id']) }) });
+      }
+      this.relatedCache.set(key, byParent);
+    }
   }
 
   private async contributors(args: Record<string, unknown>, lang: string | undefined): Promise<unknown> {
@@ -2846,9 +2961,13 @@ export class ReadContext {
    * The keyset condition of an `after` cursor: for every order key its own comparison under the key's nulls rule,
    * each earlier key equal, and the id as the last tie-breaker. A null cursor in `NULLS LAST` order has only null
    * rows after it; in `NULLS FIRST` order every non-null row follows it.
+   *
+   * A connection whose rows may share an id states the row's own identity in `identExpr`, and its cursor names it: the
+   * page then begins strictly after the row the reader last saw, not after every row that shares its id. A cursor
+   * written before that identity was named holds the id alone and pages on by it, as it did.
    */
-  private afterClause(keys: readonly { expr: string; direction: 'ASC' | 'DESC'; nulls?: 'FIRST' | 'LAST'; type: FieldType }[], after: string | null | undefined, sql: Sql, idExpr: string): string {
-    const cursor = decodeCursor(after) as { o?: unknown[]; id?: string } | undefined;
+  private afterClause(keys: readonly { expr: string; direction: 'ASC' | 'DESC'; nulls?: 'FIRST' | 'LAST'; type: FieldType }[], after: string | null | undefined, sql: Sql, idExpr: string, identExpr?: string): string {
+    const cursor = decodeCursor(after, identExpr === undefined ? undefined : 'edge') as { o?: unknown[]; id?: string; e?: string } | undefined;
     if (cursor === undefined) return '';
     if (!Array.isArray(cursor.o) || cursor.o.length !== keys.length) throw new GraphRefusal('/after', 'cursor matching the connection order', after);
     for (const [at, key] of keys.entries()) if (cursor.o[at] !== null && !fits({ name: String(at), type: key.type }, cursor.o[at])) throw new GraphRefusal(`/after/o/${at}`, key.type, cursor.o[at]);
@@ -2873,7 +2992,10 @@ export class ReadContext {
       equals.push(`${value} IS NOT DISTINCT FROM ${placeholder}`);
     }
     const id = sql.param(cursor.id, '::bigint');
-    const tail = equals.length === 0 ? `${idExpr} > ${id}` : `${equals.join(' AND ')} AND ${idExpr} > ${id}`;
+    const rowAfter = identExpr === undefined || cursor.e === undefined
+      ? `${idExpr} > ${id}`
+      : `(${idExpr}, ${identExpr}) > (${id}, ${sql.param(cursor.e, '::bigint')})`;
+    const tail = equals.length === 0 ? rowAfter : `${equals.join(' AND ')} AND ${rowAfter}`;
     return `(${[...conditions, tail].join(' OR ')})`;
   }
 
