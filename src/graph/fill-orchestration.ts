@@ -8,7 +8,7 @@ import { byCodePoint } from '../model/order.js';
 import { raise, here, withLocation } from '../fill/fsm-core.js';
 import { withSpan } from '../obs/trace.js';
 import { FACT_RANK_FIELDS } from '../fill/facts.js';
-import { advanceRun, advanceRunIn, edgeRowsIn, fillStateSelection, readRecordsIn, readRun, readRunGraphUidIn, readRunIn, readRunNodeIn, readSubjectsByValueIn, readUnitGraphUidIn, readUnitsNamedIn, type FillStateDatabase, type FillStateSnapshotDatabase } from './fill-state.js';
+import { advanceRun, advanceRunIn, edgeRowsIn, fillStateSelection, readRecordsIn, readRun, readRunGraphUidIn, readRunIn, readRunNodeIn, readUnitGraphUidIn, readUnitsNamedIn, type FillStateDatabase, type FillStateSnapshotDatabase } from './fill-state.js';
 import { isFinalUnitState, UNIT_STATES } from '../fill/fsm.js';
 import type { RunJobState } from '../fill/queue.js';
 import { readKindAssertions as readSelectedKindAssertions, type AssertionRecord } from './records.js';
@@ -1399,15 +1399,23 @@ export async function readProgressNotices(
     const last = atTip ? latest.seq : (await readSelectedKindAssertions(
       tx, 'vertex', 'system.progress', ['seq'], {...selection, subjectIds: matches.map(row => row.id)},
     )).reduce((max, row) => Math.max(max, Number(row.values.seq)), sinceSeq);
-    const runSubjects = new Set(matches.map(row => row.id));
-    const possible = await readSubjectsByValueIn(tx, 'system.progress', 'kind', 'unit-published');
-    const subjectIds = possible.filter(({id}) => runSubjects.has(id)).map(({id}) => id);
-    if (subjectIds.length === 0) return {last, events: []};
-
-    const params: unknown[] = [subjectIds];
+    const params: unknown[] = [matches.map(row => row.id)];
     const param = (value: unknown) => `$${params.push(value)}`;
+    const kindTable = assertionValueTableName('system.progress', 'vertex', 'kind');
+    // Check the typed kind through each candidate's attachment before selecting its effective payload.
+    const published = `
+      SELECT candidate.id FROM unnest($1::bigint[]) candidate(id)
+      CROSS JOIN LATERAL (
+        SELECT 1 FROM edge subject
+        JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=subject.id
+        JOIN "${kindTable}" kind USING (assertion_id)
+        WHERE subject.to_node=candidate.id
+          AND subject.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
+          AND kind.value='unit-published'
+        LIMIT 1
+      ) publication`;
     const selected = selectedVertexValuesSql('system.progress', ['$exists', 'seq', 'kind', 'unit_name', 'summary'],
-      'SELECT unnest($1::bigint[]) AS id', param, fillStateSelection);
+      published, param, fillStateSelection);
     const result = await withSpan('graph.progress.notices', {}, () => tx.query<{ properties: Record<string, unknown> }>(`
       SELECT properties FROM (${selected}) events
       WHERE properties->'$exists'='true'::jsonb AND properties->>'kind'='unit-published'

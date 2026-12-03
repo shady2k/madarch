@@ -104,8 +104,32 @@ test('a progress read after a cursor names only the events that follow it',async
   const openingStamp=await readStoreStamp(owner);
   expect(await readProgressNotices(owner,'cursor-run',0,openingStamp)).toEqual({last:0,events:[]});
   await appendProgresses(owner,[{...said(7,'published 2 facts'),kind:'unit-published',unitId:'file:b'}]);
+  await createRun(owner,{runId:'other-run',product:'cursor-product',at:1});
+  await appendProgresses(owner,[
+   ...[2,3,4,5].map(at=>({...said(at,'other progress'),runId:'other-run'})),
+   {...said(6,'other publication'),runId:'other-run',kind:'unit-published',unitId:'file:other'},
+  ]);
   expect(await readProgressNotices(owner,'cursor-run',0,openingStamp)).toEqual({
    last:6,events:[{seq:6,unitId:'file:b',summary:'published 2 facts'}],
   });
+
+  const progressKindTable=assertionValueTableName('system.progress','vertex','kind');
+  const candidates:number[]=[];
+  const publicationReads:(readonly unknown[])[]=[];
+  const measured:Parameters<typeof readProgressNotices>[0]={transaction:(kind,work)=>owner.transaction(kind,tx=>work({...tx,query:async <Row extends object>(sql:string,parameters?:readonly unknown[])=>{
+   const result=await tx.query<Row>(sql,parameters);
+   if(sql.includes('max(property.value) AS seq')&&sql.includes("'system.progress-run'")){
+    candidates.push(...result.rows.map(row=>Number((row as {id:string}).id)));
+   }
+   if(sql.includes(`"${progressKindTable}"`))publicationReads.push(parameters??[]);
+   return result;
+  }}))};
+  expect(await readProgressNotices(measured,'cursor-run',4)).toEqual({
+   last:6,events:[{seq:6,unitId:'file:b',summary:'published 2 facts'}],
+  });
+  // Only sequence 5 and 6 of this run enter the kind lookup. The other run also has a publication at sequence 5.
+  expect(candidates).toHaveLength(2);
+  expect(publicationReads).toHaveLength(1);
+  expect(publicationReads[0]?.filter(Array.isArray)).toContainEqual(candidates);
  }finally{await owner.close();}
 },30000);

@@ -375,7 +375,9 @@ export async function readUnitGraphUidIn(tx: SqlExecutor, unitId: string, genera
 function chainRecord(row: AssertionRecord, activeRunId: string | null): ChainRecord {
   return {product: text(row.values['product_name']), state: requireState(CHAIN_STATES, row.values['state'], 'system.chain', row.uid), context: {activeRunId}, updatedAt: number(row.values['updated_at'])};
 }
-async function readChainIn(tx: SqlExecutor, product: string): Promise<{node: AssertionRecord; record: ChainRecord} | null> {
+async function readChainIn(tx: SqlExecutor, product: string, includeActiveRun = false): Promise<{
+  node: AssertionRecord; record: ChainRecord; activeRun: AssertionRecord | undefined;
+} | null> {
   const remembered = await identitiesIn(tx);
   const known = remembered?.get(chainProduct(product));
   const rememberedNode = known === undefined ? undefined : await recordOfIdentity(tx, 'system.chain', known);
@@ -392,8 +394,11 @@ async function readChainIn(tx: SqlExecutor, product: string): Promise<{node: Ass
     ) SELECT link.to_node::text FROM chain_links link JOIN (${selected}) active USING(id)
       ORDER BY link.id LIMIT 1`, [node.id])).rows[0];
   });
-  const run = active === undefined ? undefined : (await readRecordsIn(tx, 'vertex', 'system.run', ['run_name'], [Number(active.to_node)]))[0];
-  return {node, record: chainRecord(node, run === undefined ? null : text(run.values['run_name']))};
+  const readRunState = includeActiveRun && node.values['state'] === 'active';
+  const run = active === undefined ? undefined : (await readRecordsIn(
+    tx, 'vertex', 'system.run', readRunState ? fields.run : ['run_name'], [Number(active.to_node)],
+  ))[0];
+  return {node, record: chainRecord(node, run === undefined ? null : text(run.values['run_name'])), activeRun: readRunState ? run : undefined};
 }
 async function selection(tx: SqlExecutor, run: AssertionRecord): Promise<RunSelection | undefined> {
   if (run.values['has_selection'] !== true) return undefined;
@@ -580,13 +585,11 @@ export function liveRunOf(snapshot: {readonly runs: readonly RunRecord[]}): RunR
  */
 export async function readLiveRun(database:FillStateSnapshotDatabase,product:string):Promise<RunRecord|null>{
   return await snapshotRun(here(),database,'readLiveRun',async tx=>{
-    const chain = await readChainIn(tx, product);
+    const chain = await readChainIn(tx, product, true);
     if (chain === null) return null;
-    const active = chain.record.state === 'active' ? chain.record.context.activeRunId : null;
-    if (active !== null) {
-      const node = await runNode(tx, active);
-      const run = node === undefined ? null : await runRecord(tx, node, false);
-      return run !== null && LIVE_RUN_STATES.includes(run.state) ? run : null;
+    if (chain.activeRun !== undefined) {
+      const run = await runRecord(tx, chain.activeRun, false);
+      return LIVE_RUN_STATES.includes(run.state) ? run : null;
     }
     return liveRunOf({runs: await productRuns(tx, product, chain.node, false)});
   });

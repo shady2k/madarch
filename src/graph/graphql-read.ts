@@ -1409,17 +1409,18 @@ export class ReadContext {
     for (const row of found.rows) {
       if (row['kind'] !== 'manifest.kind') continue;
       const uid = String(row['uid']);
-      if (uid === root.uid) continue;
-      catalogueNeighbours.set(uid, {
+      const nodeId = String(row['node_id']);
+      if (uid === root.uid || this.catalogueRead?.byId.has(nodeId)) continue;
+      catalogueNeighbours.set(nodeId, {
         uid,
-        nodeId: String(row['node_id']),
+        nodeId,
         name: String((row['key'] as { name: string }).name),
       });
     }
     // Diagram labels use only the kind declarations. Fields and dependency edges are already outside this read.
     const declarations = catalogueNeighbours.size === 0 ? []
       : await this.catalogueDeclarations('manifest.kind', [...catalogueNeighbours.values()]);
-    const catalogueLabels = new Map(declarations.map(row => [row.uid, this.catalogueTitle(this.catalogueValue(row, []), lang)]));
+    const catalogueEntries = new Map(declarations.map(row => [row.nodeId, this.catalogueValue(row, [])]));
     for (const [key, rows] of sample) {
       const [side, relation, kind] = key.split('\u0000') as ['in' | 'out', string, string];
       const total = Number(rows[0]?.['total'] ?? rows.length);
@@ -1429,14 +1430,14 @@ export class ReadContext {
       const label = this.kindWord(kind, lang);
       kindWords.set(kind, label);
       for (const row of rows) {
-        const node = this.entityFromRow({ ...row, entity: row['kind'] }, lang);
+        const node = row['uid'] === root.uid ? root
+          : this.entityFromRow({ ...row, entity: row['kind'] }, lang, catalogueEntries.get(String(row['node_id'])));
         if (node === undefined) continue;
         nodes.set(node.uid, node);
         links.push(side === 'out' ? { from: root.uid, to: node.uid, relation } : { from: node.uid, to: root.uid, relation });
       }
     }
-    const labels = new Map(await Promise.all([...nodes].map(async ([uid, entity]) =>
-      [uid, catalogueLabels.get(uid) ?? await this.labelOf(entity)] as const)));
+    const labels = new Map(await Promise.all([...nodes].map(async ([uid, entity]) => [uid, await this.labelOf(entity)] as const)));
     const truncated = [...groups.values()].some((group) => group.total > (sample.get(`${group.side}\u0000${group.relation}\u0000${group.kind}`)?.length ?? 0));
     return { entity: root, nodes, links, labels, groups: [...groups.values()], kindWords, kindPages, truncated };
   }
@@ -2822,7 +2823,7 @@ export class ReadContext {
   }
 
   /** One entity from a node row, the catalogue's own entries included. */
-  private entityFromRow(row: Record<string, unknown>, lang?: string): EntityValue | undefined {
+  private entityFromRow(row: Record<string, unknown>, lang?: string, catalogueEntry?: CatalogueValue): EntityValue | undefined {
     const nodeId = String(row['node_id']);
     const uid = String(row['uid']);
     const key = row['key'] as Record<string, unknown>;
@@ -2830,7 +2831,7 @@ export class ReadContext {
     // The catalogue's own entries are graph vertices of `manifest.kind`: they answer as catalogue entities, from the
     // entry the product's start published, and are not records of a declared kind.
     if (entityName === 'manifest.kind') {
-      const catalogue = this.catalogueRead?.byId.get(nodeId);
+      const catalogue = catalogueEntry ?? this.catalogueRead?.byId.get(nodeId);
       return catalogue === undefined ? undefined : { nodeId, uid, kind: 'catalogue', key, typeName: 'CatalogueEntity', catalogue, ...(lang === undefined ? {} : { lang }) };
     }
     const typeName = kindTypeNameOf(entityName);
