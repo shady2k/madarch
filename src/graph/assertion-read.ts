@@ -195,10 +195,7 @@ export function selectedVertexValuesSql(
     const typedValues = properties.map(property => `
       SELECT selected.subject_id, selected.property, selected.recorded_sequence, to_jsonb(typed.value) AS value
       FROM selected
-      CROSS JOIN LATERAL (
-        SELECT value FROM "${assertionValueTableName(kind, 'vertex', property)}"
-        WHERE assertion_id=selected.assertion_id OFFSET 0
-      ) typed
+      JOIN "${assertionValueTableName(kind, 'vertex', property)}" typed ON typed.assertion_id=selected.assertion_id
       WHERE selected.selected AND selected.property=${parameter(property)}`).join(' UNION ALL ');
     return `WITH selected AS MATERIALIZED (${selected})
       SELECT subject_id AS id, jsonb_object_agg(property, value ORDER BY recorded_sequence) AS properties
