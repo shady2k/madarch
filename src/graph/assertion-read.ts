@@ -185,6 +185,20 @@ export function selectedVertexValuesSql(
     ORDER BY subject_id,property,language,recorded_sequence DESC`
     : assertionSelectionSql(`SELECT assertions.*,statement.uid::text AS id
       FROM (${raw}) assertions JOIN node statement ON statement.id=assertions.assertion_id`, { ...selector, currentValues: true }, parameter);
+  if (selector.currentFillState === true) {
+    const typedValues = properties.map(property => `
+      SELECT selected.subject_id, selected.property, selected.recorded_sequence, to_jsonb(typed.value) AS value
+      FROM selected
+      CROSS JOIN LATERAL (
+        SELECT value FROM "${assertionValueTableName(kind, 'vertex', property)}"
+        WHERE assertion_id=selected.assertion_id OFFSET 0
+      ) typed
+      WHERE selected.selected AND selected.property=${parameter(property)}`).join(' UNION ALL ');
+    return `WITH selected AS MATERIALIZED (${selected})
+      SELECT subject_id AS id, jsonb_object_agg(property, value ORDER BY recorded_sequence) AS properties
+      FROM (${typedValues}) typed
+      GROUP BY subject_id`;
+  }
   const values = properties.map(property => `
     SELECT to_jsonb(value) AS value FROM "${assertionValueTableName(kind, 'vertex', property)}"
     WHERE assertion_id=selected.assertion_id AND selected.property=${parameter(property)}`).join(' UNION ALL ');

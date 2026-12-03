@@ -433,7 +433,7 @@ export class KnowledgeProduct {
 
   private opening: Promise<void> | undefined;
   private readonly initialPins = new WeakMap<DatabaseOwner, Promise<void>>();
-  private pinSnapshot: {owner: DatabaseOwner; stamp: string} | undefined;
+  private pinSnapshot: {owner: DatabaseOwner; stamp: string; manifest: KindsManifest} | undefined;
   private storeOpening: Promise<DatabaseOwner | null> | undefined;
   /** The store's fill-run queue, opened with the store and closed with it (madarch-8bdc.9). */
   private fillQueue: Awaited<ReturnType<typeof openFillRunQueue>> | undefined;
@@ -1087,7 +1087,7 @@ export class KnowledgeProduct {
       effectiveTime: commitDate ?? new Date().toISOString(),
     })));
     if (await readStoreStamp(owner) === before) {
-      this.pinSnapshot = {owner, stamp: before};
+      this.pinSnapshot = {owner, stamp: before, manifest};
       // This pin read already checked the catalogue of this revision.
       if (seq !== undefined && this.reader?.owner === owner && this.reader.seq === seq && this.storeStamp === before) {
         this.manifestMemo = {seq, folder: this.folder, read: {present: true, manifest}};
@@ -2783,7 +2783,8 @@ export class KnowledgeProduct {
     if (owner === undefined || this.pins.size === 0) return undefined;
     const seq = this.reader?.seq ?? 0;
     if (this.countsMemo?.seq === seq) return this.countsMemo.counts;
-    const counts = await repositoryCounts(owner, this.repositories()[0]?.name, this.publishedManifests).catch(() => undefined);
+    const pinned = this.pinSnapshot?.owner === owner ? this.pinSnapshot : undefined;
+    const counts = await repositoryCounts(owner, this.repositories()[0]?.name, this.publishedManifests, pinned).catch(() => undefined);
     if (this.reader?.seq === seq) this.countsMemo = { seq, ...(counts === undefined ? {} : { counts }) };
     return counts;
   }
