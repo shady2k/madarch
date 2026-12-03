@@ -2485,7 +2485,7 @@ export class ReadContext {
            SELECT DISTINCT parent, id FROM reach WHERE level < ${sql.param(question.depth, '::int')}
          ), found AS (
            SELECT DISTINCT f.parent AS parent, e.id AS edge_id, n2.id::text AS other_id, n2.id::text AS node_id, n2.uid::text AS uid, n2.key, en2.name AS entity${selectOrder === '' ? '' : `, ${selectOrder}`}
-           FROM frontier f JOIN origins o ON o.parent = f.parent
+           FROM frontier f JOIN origin o ON o.parent = f.parent
            JOIN ${this.effectiveEdges()} e ON ${nearColumn} = f.id AND ${this.active('edge', 'e')}
            JOIN entity en ON en.id = e.entity_id AND en.name = ${sql.param(question.edgeName, '::text')}
            JOIN node n2 ON n2.id = ${otherColumn} AND ${this.active('vertex', 'n2')}
