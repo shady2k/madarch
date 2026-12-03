@@ -221,7 +221,8 @@ export const GRAPH_EDGE_RULES: readonly GraphEdgeRule[] = [
   { id: 'edge-uses-database', kind: 'code.uses-database', span: 'if-present', fromKinds: ['code.service'], toKinds: ['code.database'] },
   { id: 'edge-reads-table', kind: 'code.reads-table', span: 'if-present', fromKinds: ['code.symbol'], toKinds: ['code.table'] },
   { id: 'edge-writes-table', kind: 'code.writes-table', span: 'if-present', fromKinds: ['code.file', 'code.symbol'], toKinds: ['code.table'] },
-  { id: 'edge-foreign-key', kind: 'code.foreign-key', span: 'if-present', fromKinds: ['code.table'], toKinds: ['code.table'], requireProperties: ['column', 'targetColumn'] },
+  // A foreign key joins two columns (db-schema, madarch-47vw.17): the table a column belongs to is its key edge, not its end.
+  { id: 'edge-foreign-key', kind: 'code.foreign-key', span: 'if-present', fromKinds: ['code.column'], toKinds: ['code.column'], requireProperties: ['target_column', 'position'] },
   { id: 'edge-alters', kind: 'code.alters', span: 'if-present', fromKinds: ['code.migration'], toKinds: ['code.column', 'code.table'], requireProperties: ['object'] },
   { id: 'edge-covers', kind: 'code.covers', span: 'if-present', fromKinds: ['code.index'], toKinds: ['code.column'] },
   { id: 'edge-occurrence', kind: 'code.occurrence', span: 'optional', permitPosition: true },

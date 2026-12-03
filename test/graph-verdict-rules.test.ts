@@ -167,7 +167,7 @@ const validEdge = (ruleId: string): { nodes: GraphNodeItem[]; edge: GraphEdgeIte
     case 'edge-uses-database': return { nodes: [service, database()], edge: rel('edge', 'code.uses-database', 'service', 'db') };
     case 'edge-reads-table': return { nodes: [heldSymbol, table()], edge: rel('edge', 'code.reads-table', 'symbol', 'table', { span: span('src/a.ts', 2, 3) }) };
     case 'edge-writes-table': return { nodes: [heldSymbol, table()], edge: rel('edge', 'code.writes-table', 'symbol', 'table', { span: span('src/a.ts', 2, 3) }) };
-    case 'edge-foreign-key': return { nodes: [table(), node('table-b', 'code.table', { database: 'db', schema: 'public', span: span('db/schema.sql', 1, 2) })], edge: rel('edge', 'code.foreign-key', 'table', 'table-b', { column: 'a', targetColumn: 'b' }) };
+    case 'edge-foreign-key': return { nodes: [column(), node('column-b', 'code.column', { type: 'bigint', span: span('db/schema.sql', 1, 2) })], edge: rel('edge', 'code.foreign-key', 'column', 'column-b', { target_column: 'b', position: 0, constraint: 'edge_b_fkey' }) };
     case 'edge-alters': return { nodes: [migration, column()], edge: rel('edge', 'code.alters', 'migration', 'column', { object: 'x' }) };
     case 'edge-covers': return { nodes: [index, column()], edge: rel('edge', 'code.covers', 'index', 'column') };
     case 'edge-occurrence': return { nodes: [heldSymbol, file('src/a.ts', 'file-a')], edge: { ...rel('edge', 'code.occurrence', 'symbol', 'file-a', { path: 'src/a.ts' }), position: { start: 1, end: 2 } } };

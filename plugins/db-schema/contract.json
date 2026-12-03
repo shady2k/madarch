@@ -23,6 +23,13 @@
             "meaning": "The database a code repository's SQL writes to, named after the repository.",
             "example": "madarch",
             "required": true
+          },
+          {
+            "name": "migrations",
+            "type": "text",
+            "meaning": "What the read can state of the database's migrations: \"none\" when a source that lists them was read and holds none, \"not-described\" when the sources read do not describe them; this reader of TypeScript SQL literals reads no migration source and answers \"not-described\".",
+            "example": "not-described",
+            "required": true
           }
         ]
       },
@@ -60,6 +67,23 @@
             "meaning": "Unsupported SQL and ambiguous declarations that prevent a complete table description.",
             "example": "unsupported expression index",
             "required": false
+          },
+          {
+            "name": "constraint",
+            "type": "json",
+            "meaning": "The constraints the SQL states for the table as a whole, as it writes them: its CHECK expressions and its composite UNIQUE keys.",
+            "example": [
+              "UNIQUE (a, b)",
+              "CHECK (a <> b)"
+            ],
+            "required": false,
+            "schema": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           }
         ]
       },
@@ -377,6 +401,13 @@
             "type": "text",
             "meaning": "The referenced column name.",
             "example": "id",
+            "required": true
+          },
+          {
+            "name": "position",
+            "type": "integer",
+            "meaning": "The place of this column pair in the foreign key, counted from 0 in the order the constraint states its pairs.",
+            "example": 0,
             "required": true
           }
         ]

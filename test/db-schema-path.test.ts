@@ -193,7 +193,7 @@ describe.skipIf(sandboxProblem !== undefined)('the db-schema plugin on a source 
 });
 
 describe.skipIf(sandboxProblem !== undefined)('declared SQL scope and explicit parser limits', () => {
-  test('only declared files are read, duplicates are not merged, and unsupported constraints are table values', async () => {
+  test('only declared files are read, duplicates are not merged, and table constraints stay the table\'s', async () => {
     const sources: Record<string, string> = {
       'src/a.ts': "const META = 'madarch_meta'; export const sql = `CREATE TABLE ${META}.schema_stamp (id bigint PRIMARY KEY); CREATE TABLE sample (a text, b text, UNIQUE (a,b), CHECK (a <> b)); CREATE INDEX expression_idx ON sample ((lower(a))); CREATE INDEX opclass_idx ON sample (a text_pattern_ops); CREATE INDEX method_idx ON sample USING hash (a);`;",
       'src/b.ts': 'export const sql = `CREATE TABLE sample (fixture_only boolean)`;',
@@ -233,8 +233,8 @@ describe.skipIf(sandboxProblem !== undefined)('declared SQL scope and explicit p
       const tables = operations.flatMap(operation=>operation.vertices??[]).filter((v) => v.kind === 'code.table');
       expect(tables.map((v) => v.key['name']).sort()).toEqual(['known', 'madarch_meta.schema_stamp', 'sample']);
       const sample = tables.find((v) => v.key['name'] === 'sample');
-      expect(sample?.values?.['unsupported']).toContain('composite UNIQUE');
-      expect(sample?.values?.['unsupported']).toContain('table CHECK');
+      // A composite UNIQUE key and a CHECK the SQL writes for the table are the table's constraints, not a column's.
+      expect(sample?.values?.['constraint']).toEqual(['UNIQUE (a, b)', 'CHECK (a <> b)']);
       expect(sample?.values?.['unsupported']).toContain('expression index');
       expect(sample?.values?.['unsupported']).toContain('operator class');
       expect(sample?.values?.['unsupported']).toContain('access method hash');
@@ -243,6 +243,7 @@ describe.skipIf(sandboxProblem !== undefined)('declared SQL scope and explicit p
       const columns = operations.flatMap(operation=>operation.vertices??[]).filter((v) => v.kind === 'code.column' && v.keyEdges?.['code.column-table']?.key['name'] === 'sample');
       expect(columns.map((v) => v.key['name']).sort()).toEqual(['a', 'b']);
       expect(columns.every((v) => v.values?.['unique'] === false)).toBe(true);
+      expect(columns.every((v) => v.values?.['check'] === undefined || (v.values?.['check'] as unknown[]).length === 0)).toBe(true);
       expect(result.result.end.state).toBe('partial');
       if (result.result.end.state !== 'partial') throw new Error('expected source diagnostics');
       expect(result.result.end.cause).toContain('app/src/foreign-schema.ts:1');

@@ -14,6 +14,16 @@ import { createHash } from 'node:crypto';
  * the PostgreSQL parser refuses, and a statement whose table name is composed at run time, is never guessed: the unit
  * ends partial and names the file and the line of every such literal. Only CREATE TABLE, CREATE INDEX, CREATE UNIQUE INDEX
  * and ALTER TABLE state anything here; other SQL is read and left alone.
+ *
+ * A foreign key is read as the constraint the SQL states, not as a handful of column pairs: its pairs keep the order the
+ * constraint gives them, and a reference that names no column is proven by the referenced table's own stated primary key
+ * or reported partial — the first column is never put where the SQL named none. Two foreign keys between the same
+ * columns, and a composite key's pairs, stay apart by the constraint's identity and the pair's position. A CHECK or a
+ * composite UNIQUE the SQL writes as a table constraint belongs to the table, never to one of its columns.
+ *
+ * The line of each fact comes from the byte offsets the PostgreSQL parser states, counted in the parser's own UTF-8 text;
+ * every fact's evidence is the statement that states it (its CREATE, its CREATE INDEX, the ALTER that adds it), and the
+ * answer's evidence names the immutable snapshot of that exact source, never another version of the file.
  */
 import { parse as parseTypeScript } from '@babel/parser';
 import { loadModule as loadPostgres, parseSync as parsePostgres, scanSync as scanPostgres } from 'libpg-query';
@@ -30,6 +40,9 @@ const HAS_COLUMN = 'code.has-column';
 const HAS_INDEX = 'code.has-index';
 const FOREIGN_KEY = 'code.foreign-key';
 const DECLARED_IN = 'code.declared-in';
+
+/** What a database this reader fills can state about its migrations: a source that lists them was never read. */
+const NOT_DESCRIBED = 'not-described';
 
 /** The placeholder each substitution of a template literal stands as, where the PostgreSQL parser needs a token. */
 const PLACEHOLDER = 'madarch_substitution';
@@ -62,13 +75,27 @@ interface Column {
   readonly place: Place;
 }
 
-/** One foreign key: a column of this table pointing at a column of another table. */
-interface Reference {
-  readonly column: string;
+/**
+ * One pair of a foreign key's columns, in the order the constraint states the pair. The target is null when the SQL
+ * names no column, and only the referenced table's own stated primary key proves it later.
+ */
+interface ForeignKeyPair {
+  readonly source: string;
+  readonly target: string | null;
+}
+
+/**
+ * One foreign key constraint: the columns it joins, the name the SQL gives it, and the statement that states it. The
+ * identity tells repeats between the same columns apart, so two foreign keys between one column pair stay two edges,
+ * and the pairs of one composite key share it and are read back by their position.
+ */
+interface ForeignKey {
+  readonly name: string | null;
+  readonly identity: string;
   readonly targetTable: string;
-  readonly target_column: string;
-  readonly constraint: string | null;
+  readonly pairs: readonly ForeignKeyPair[];
   readonly place: Place;
+  readonly line: number;
 }
 
 /** One index the SQL creates. */
@@ -87,7 +114,11 @@ interface Table {
   readonly schema: string | null;
   readonly columns: Map<string, Column>;
   readonly indexes: Map<string, Index>;
-  readonly references: Reference[];
+  readonly foreignKeys: ForeignKey[];
+  /** The table-level constraints the SQL states: composite UNIQUE keys and CHECK expressions, in declaration order. */
+  readonly constraints: string[];
+  /** The columns of the table's primary key, in the order the SQL states them; a reference may name them by omission. */
+  readonly primaryKey: string[];
   readonly notes: string[];
   declaration?: Place;
   readonly place: Place;
@@ -438,6 +469,12 @@ function keyColumnsOf(constraint: PgNode): string[] {
   return stringsOf(constraint['keys']);
 }
 
+/** The statement's offset of one node, and 0 for a node the parser states none for. */
+function offsetOf(node: PgNode, field: string): number {
+  const held = node[field];
+  return typeof held === 'number' ? held : 0;
+}
+
 /** One place's evidence, as a claim or a vertex names it. */
 const repositoryRef = (name: string) => ({ kind: 'code.repository', key: { name } });
 
@@ -454,12 +491,11 @@ function columnOf(table: Table, name: string, place: Place): Column {
   return made;
 }
 
-/** One `ColumnDef` added to a table. */
-function readColumn(table: Table, definition: PgNode, placeAt: (offset: number) => Place, problems: Problem[], where: (offset: number) => Problem): void {
+/** One `ColumnDef` added to a table. Its evidence is the statement that states it: the CREATE or the ALTER. */
+function readColumn(table: Table, definition: PgNode, statementPlace: Place, placeAt: (offset: number) => Place, problems: Problem[], where: (offset: number) => Problem): void {
   const name = definition['colname'];
   if (typeof name !== 'string' || name === '') return;
-  const columnPlace = placeAt(typeof definition['location'] === 'number' ? (definition['location'] as number) : 0);
-  const column = columnOf(table, name, columnPlace);
+  const column = columnOf(table, name, statementPlace);
   column.type = typeTextOf(only(definition, 'typeName'));
   const constraints = Array.isArray(definition['constraints']) ? (definition['constraints'] as unknown[]) : [];
   for (const element of constraints) {
@@ -467,59 +503,85 @@ function readColumn(table: Table, definition: PgNode, placeAt: (offset: number) 
     if (constraint === undefined) continue;
     const type = constraint['contype'];
     if (type === 'CONSTR_NOTNULL') column.nullable = false;
-    else if (type === 'CONSTR_PRIMARY') { column.primary_key = true; column.nullable = false; }
+    else if (type === 'CONSTR_PRIMARY') { column.primary_key = true; column.nullable = false; addPrimaryKey(table, [name]); }
     else if (type === 'CONSTR_UNIQUE') column.unique = true;
     else if (type === 'CONSTR_DEFAULT') {
       const text = expressionTextOf(constraint['raw_expr']);
-      if (text === undefined) problems.push(where(typeof constraint['location'] === 'number' ? (constraint['location'] as number) : 0));
+      if (text === undefined) problems.push(where(offsetOf(constraint, 'location')));
       else column.defaultText = text;
     } else if (type === 'CONSTR_CHECK') {
       const text = expressionTextOf(constraint['raw_expr']);
-      if (text === undefined) problems.push(where(typeof constraint['location'] === 'number' ? (constraint['location'] as number) : 0));
+      if (text === undefined) problems.push(where(offsetOf(constraint, 'location')));
       else column.checks.push(text);
     } else if (type === 'CONSTR_FOREIGN') {
-      const target = tableNameOf(only(constraint, 'pktable'));
-      const targets = stringsOf(constraint['pk_attrs']);
-      if (target !== undefined && targets.length > 0) table.references.push({ column: name, targetTable: target, target_column: targets[0]!, constraint: typeof constraint['conname'] === 'string' ? constraint['conname'] : null, place: columnPlace });
+      readForeignKey(table, constraint, [name], statementPlace, placeAt, problems);
     }
   }
 }
 
+/**
+ * The columns of a table's primary key, in the order the SQL states them, so a reference that names no column can be
+ * proven by them. A second statement of the key is kept out of the order and named as unsupported.
+ */
+function addPrimaryKey(table: Table, columns: readonly string[]): void {
+  if (columns.length === 0) return;
+  if (table.primaryKey.length === 0) table.primaryKey.push(...columns);
+  else if (table.primaryKey.join('\u0000') !== columns.join('\u0000')) table.notes.push(`unsupported second PRIMARY KEY (${columns.join(', ')}): the table states (${table.primaryKey.join(', ')})`);
+}
+
+/** What tells one foreign key's edges apart: the name the SQL gives it, or the statement it writes when it gives none. */
+function foreignKeyIdentity(name: string | null, sources: readonly string[], targetTable: string): string {
+  return name ?? `foreign key (${sources.join(', ')}) references ${targetTable}`;
+}
+
+/**
+ * One foreign key constraint, read as the pairs the SQL states. A pair whose target the SQL leaves out keeps null, and
+ * only the referenced table's stated primary key can fill it; a list of targets that does not pair with the sources is
+ * a problem at the constraint's own line, never a guess at which column was meant.
+ */
+function readForeignKey(table: Table, constraint: PgNode, sources: readonly string[], statementPlace: Place, placeAt: (offset: number) => Place, problems: Problem[]): void {
+  const targetTable = tableNameOf(only(constraint, 'pktable'));
+  if (targetTable === undefined) return;
+  const targets = stringsOf(constraint['pk_attrs']);
+  const name = typeof constraint['conname'] === 'string' ? constraint['conname'] : null;
+  const line = placeAt(offsetOf(constraint, 'location')).lineStart;
+  const named = name === null ? `foreign key (${sources.join(', ')})` : `foreign key ${name}`;
+  if (targets.length > 0 && targets.length !== sources.length) {
+    problems.push({ repository: statementPlace.repository, path: statementPlace.path, line, message: `${named} joins ${String(sources.length)} column${sources.length === 1 ? '' : 's'} to ${String(targets.length)}: the pairs are not stated one to one` });
+    return;
+  }
+  const pairs: ForeignKeyPair[] = sources.map((source, at) => ({ source, target: targets.length === 0 ? null : targets[at]! }));
+  table.foreignKeys.push({ name, identity: foreignKeyIdentity(name, sources, targetTable), targetTable, pairs, place: statementPlace, line });
+}
+
 /** One table-level constraint: a primary key, a unique key, a foreign key or a check, added to the table. */
-function readTableConstraint(table: Table, constraint: PgNode, placeAt: (offset: number) => Place): void {
+function readTableConstraint(table: Table, constraint: PgNode, statementPlace: Place, placeAt: (offset: number) => Place, problems: Problem[]): void {
   const type = constraint['contype'];
   if (type === 'CONSTR_PRIMARY' || type === 'CONSTR_UNIQUE') {
-    const constraintPlace = placeAt(typeof constraint['location'] === 'number' ? (constraint['location'] as number) : 0);
     const keys = keyColumnsOf(constraint);
+    // A UNIQUE key over several columns stays the table's constraint: none of its members is unique on its own.
     if (type === 'CONSTR_UNIQUE' && keys.length > 1) {
-      table.notes.push(`unsupported composite UNIQUE (${keys.join(', ')}); members are not individually unique`);
+      table.constraints.push(`UNIQUE (${keys.join(', ')})`);
       return;
     }
     for (const name of keys) {
-      const column = columnOf(table, name, constraintPlace);
+      const column = columnOf(table, name, statementPlace);
       if (type === 'CONSTR_PRIMARY') { column.primary_key = true; column.nullable = false; }
       else column.unique = true;
     }
+    if (type === 'CONSTR_PRIMARY') addPrimaryKey(table, keys);
     return;
   }
   if (type === 'CONSTR_FOREIGN') {
-    const target = tableNameOf(only(constraint, 'pktable'));
-    const sources = stringsOf(constraint['fk_attrs']);
-    const targets = stringsOf(constraint['pk_attrs']);
-    if (target === undefined) return;
-    for (const [at, source] of sources.entries()) {
-      const target_column = targets[at] ?? targets[0];
-      if (target_column === undefined) continue;
-      table.references.push({ column: source, targetTable: target, target_column, constraint: typeof constraint['conname'] === 'string' ? constraint['conname'] : null, place: placeAt(typeof constraint['location'] === 'number' ? (constraint['location'] as number) : 0) });
-    }
+    readForeignKey(table, constraint, stringsOf(constraint['fk_attrs']), statementPlace, placeAt, problems);
     return;
   }
   if (type === 'CONSTR_CHECK') {
+    // A table CHECK is the table's constraint, whatever columns its expression names.
     const text = expressionTextOf(constraint['raw_expr']);
-    const onlyColumn = table.columns.size === 1 ? [...table.columns.values()][0] : undefined;
-    if (text === undefined) table.notes.push('unsupported table CHECK expression');
-    else if (onlyColumn !== undefined) onlyColumn.checks.push(text);
-    else table.notes.push(`unsupported table CHECK: ${text}`);
+    const line = placeAt(offsetOf(constraint, 'location')).lineStart;
+    if (text === undefined) table.notes.push(`unsupported table CHECK at ${statementPlace.path}:${String(line)}`);
+    else table.constraints.push(`CHECK (${text})`);
   }
 }
 
@@ -562,7 +624,7 @@ function tableOf(database: Database, name: string, place: Place): Table {
   const held = database.tables.get(name);
   if (held !== undefined) return held;
   const dot = name.indexOf('.');
-  const made: Table = { database: database.name, name, schema: dot < 0 ? null : name.slice(0, dot), columns: new Map(), indexes: new Map(), references: [], notes: [], place };
+  const made: Table = { database: database.name, name, schema: dot < 0 ? null : name.slice(0, dot), columns: new Map(), indexes: new Map(), foreignKeys: [], constraints: [], primaryKey: [], notes: [], place };
   database.tables.set(name, made);
   return made;
 }
@@ -604,9 +666,9 @@ function readStatement(database: Database, statement: PgNode, place: Place, line
     table.declaration = place;
     for (const element of Array.isArray(create['tableElts']) ? (create['tableElts'] as unknown[]) : []) {
       const column = only(element, 'ColumnDef');
-      if (column !== undefined) { readColumn(table, column, placeAt, problems, where); continue; }
+      if (column !== undefined) { readColumn(table, column, place, placeAt, problems, where); continue; }
       const constraint = only(element, 'Constraint');
-      if (constraint !== undefined) readTableConstraint(table, constraint, placeAt);
+      if (constraint !== undefined) readTableConstraint(table, constraint, place, placeAt, problems);
     }
     return;
   }
@@ -627,15 +689,15 @@ function readStatement(database: Database, statement: PgNode, place: Place, line
       const subtype = command['subtype'];
       if (subtype === 'AT_AddColumn') {
         const definition = only(command['def'], 'ColumnDef');
-        if (definition !== undefined) readColumn(table, definition, placeAt, problems, where);
+        if (definition !== undefined) readColumn(table, definition, place, placeAt, problems, where);
         continue;
       }
       if (subtype === 'AT_AddConstraint') {
         const constraint = only(command['def'], 'Constraint');
-        if (constraint !== undefined) readTableConstraint(table, constraint, placeAt);
+        if (constraint !== undefined) readTableConstraint(table, constraint, place, placeAt, problems);
         continue;
       }
-      problems.push(where(typeof command['location'] === 'number' ? (command['location'] as number) : 0));
+      problems.push(where(offsetOf(command, 'location')));
     }
     return;
   }
@@ -658,26 +720,43 @@ function readLiteral(database: Database, literal: Literal, place: Place, problem
   const statements = answer !== null && typeof answer === 'object' ? (answer as Record<string, unknown>)['stmts'] : undefined;
   if (!Array.isArray(statements) || statements.length === 0) return;
   const text = literal.text;
+  // The parser states byte offsets into the UTF-8 text it read: the lines come from those bytes, never from code units.
+  const lineAtByte = byteLinesOf(text);
+  const trimmedBytes = Buffer.byteLength(text.trimEnd());
   for (const element of statements) {
     const held = element as Record<string, unknown>;
     const statement = held['stmt'];
     if (statement === null || typeof statement !== 'object') continue;
     const at = typeof held['stmt_location'] === 'number' ? held['stmt_location'] : 0;
     const length = typeof held['stmt_len'] === 'number' ? held['stmt_len'] : 0;
-    const openLine = lineOfOffset(text, at);
-    const closeLine = length > 0 ? lineOfOffset(text, Math.min(at + length - 1, text.length)) : lineOfOffset(text, Math.max(0, text.trimEnd().length - 1));
+    const openLine = lineAtByte(at);
+    const closeLine = length > 0 ? lineAtByte(at + length - 1) : lineAtByte(Math.max(0, trimmedBytes - 1));
     const statementPlace: Place = { repository: place.repository, path: place.path, lineStart: place.lineStart + openLine - 1, lineEnd: place.lineStart + closeLine - 1 };
-    const offsetLine = (offset: number): number => place.lineStart + lineOfOffset(text, offset) - 1;
+    const offsetLine = (offset: number): number => place.lineStart + lineAtByte(offset) - 1;
     readStatement(database, statement as PgNode, statementPlace, offsetLine, problems);
   }
 }
 
-/** The line a byte offset of a text stands on, and 1 for an offset at its end. */
-function lineOfOffset(text: string, offset: number): number {
-  let line = 1;
-  const stop = Math.max(0, Math.min(offset, text.length));
-  for (let at = 0; at < stop; at += 1) if (text[at] === '\n') line += 1;
-  return line;
+/**
+ * The line one text's byte offset stands on, counted from 1: the PostgreSQL parser states offsets into the UTF-8 bytes
+ * of the text, while a JavaScript string counts code units, so a comment in a script of another width would otherwise
+ * move every line after it. The newline positions are read once and searched, not walked for every fact.
+ */
+function byteLinesOf(text: string): (offset: number) => number {
+  const bytes = Buffer.from(text, 'utf8');
+  const newlines: number[] = [];
+  for (let at = 0; at < bytes.length; at += 1) if (bytes[at] === 0x0a) newlines.push(at);
+  return (offset: number): number => {
+    const stop = Math.max(0, Math.min(offset, bytes.length));
+    let low = 0;
+    let high = newlines.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (newlines[middle]! < stop) low = middle + 1;
+      else high = middle;
+    }
+    return low + 1;
+  };
 }
 
 /** Whether a statement's object name is composed at run time: the substitution's placeholder stands where a name goes. */
@@ -790,12 +869,33 @@ async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult>
   const edgeOutputs = new Set((inputs.edgeOutputs ?? []).map((edge) => JSON.stringify([edge.kind, edge.from, edge.to])));
   return {
     ...result,
-    vertices: result.vertices?.filter((vertex) => vertex.kind === unit.kind || vertex.kind === 'code.blob').map((vertex) => ({
-      ...vertex,
-      ...(vertex.values === undefined ? {} : { values: Object.fromEntries(Object.entries(vertex.values).filter(([field]) => vertex.kind === 'code.blob' || fields.has(field))) }),
-    })),
+    vertices: result.vertices?.filter((vertex) => vertex.kind === unit.kind || vertex.kind === 'code.blob').map((vertex) => {
+      if (vertex.values === undefined) return vertex;
+      const selected = Object.fromEntries(Object.entries(vertex.values).filter(([field]) => vertex.kind === 'code.blob' || fields.has(field)));
+      // A contract that selects no field of a vertex states no value of it, rather than an empty map.
+      return Object.keys(selected).length === 0 ? withoutValues(vertex) : { ...vertex, values: selected };
+    }),
     edges: result.edges?.filter((edge) => edge.kind === 'code.blob-about' || edgeOutputs.has(JSON.stringify([edge.kind, edge.from.kind, edge.to.kind]))),
   };
+}
+
+/** One vertex as it stands without its values: a contract that selects none of them states none. */
+function withoutValues({ values: _values, ...held }: VertexResult): VertexResult {
+  return held;
+}
+
+/**
+ * The pairs one foreign key joins, with the target table's own stated primary key proving a reference that names no
+ * column. A primary key that does not pair with the referencing columns is a problem naming the constraint: the first
+ * column is never put where the SQL named none.
+ */
+function pairsOf(foreignKey: ForeignKey, target: Table, named: string): { pairs: readonly { source: string; target: string }[] } | { problem: string } {
+  if (foreignKey.pairs.every((pair) => pair.target !== null)) return { pairs: foreignKey.pairs.map((pair) => ({ source: pair.source, target: pair.target! })) };
+  if (target.primaryKey.length !== foreignKey.pairs.length) {
+    const stated = target.primaryKey.length === 0 ? 'that table states no primary key' : `that table's primary key states ${String(target.primaryKey.length)} column${target.primaryKey.length === 1 ? '' : 's'}`;
+    return { problem: `${named} references ${target.name} without naming its columns, and ${stated}: the referenced columns cannot be proven` };
+  }
+  return { pairs: foreignKey.pairs.map((pair, at) => ({ source: pair.source, target: pair.target ?? target.primaryKey[at]! })) };
 }
 
 /** The vertices and edges of the model, and how the unit ended. */
@@ -807,7 +907,7 @@ function answerOf(model: Model): UnitResult {
   const tableRef = (database: Database, name: string) => ({ kind: TABLE_KIND, key: { name }, keyEdges: { 'code.table-database': databaseRef(database) } });
   const columnRef = (database: Database, table: string, name: string) => ({ kind: COLUMN_KIND, key: { name }, keyEdges: { 'code.column-table': tableRef(database, table) } });
   for (const database of databases) {
-    vertices.push({ ...databaseRef(database), evidence: evidenceOf(database.place) });
+    vertices.push({ ...databaseRef(database), values: databaseValuesOf(), evidence: evidenceOf(database.place) });
     const tables = [...database.tables.values()].sort((left, right) => compare(left.name, right.name));
     for (const table of tables) {
       const ref = tableRef(database, table.name);
@@ -833,16 +933,34 @@ function answerOf(model: Model): UnitResult {
     }
     for (const table of tables) {
       const stated = new Set<string>();
-      for (const reference of table.references) {
-        const identity = JSON.stringify([reference.column, reference.targetTable, reference.target_column, reference.constraint]);
+      for (const foreignKey of table.foreignKeys) {
+        // An identical statement read twice states the same constraint once; the pairs it joins are its identity.
+        const identity = JSON.stringify([table.name, foreignKey.identity, foreignKey.pairs]);
         if (stated.has(identity)) continue;
         stated.add(identity);
-        const target = database.tables.get(reference.targetTable);
-        if (target === undefined || !target.columns.has(reference.target_column) || !table.columns.has(reference.column)) {
-          model.problems.push({ repository: reference.place.repository, path: reference.place.path, line: reference.place.lineStart, message: `foreign key names missing column ${reference.targetTable}.${reference.target_column}` });
+        const where = { repository: foreignKey.place.repository, path: foreignKey.place.path, line: foreignKey.line };
+        const named = foreignKey.name === null ? `foreign key (${foreignKey.pairs.map((pair) => pair.source).join(', ')})` : `foreign key ${foreignKey.name}`;
+        const target = database.tables.get(foreignKey.targetTable);
+        if (target === undefined) {
+          model.problems.push({ ...where, message: `${named} references the table ${foreignKey.targetTable}, and the SQL declares no such table` });
           continue;
         }
-        edges.push({ kind: FOREIGN_KEY, from: columnRef(database, table.name, reference.column), to: columnRef(database, target.name, reference.target_column), discriminator: reference.column, values: { constraint: reference.constraint, target_column: reference.target_column }, evidence: evidenceOf(reference.place) });
+        const resolved = pairsOf(foreignKey, target, named);
+        if ('problem' in resolved) {
+          model.problems.push({ ...where, message: resolved.problem });
+          continue;
+        }
+        for (const [position, pair] of resolved.pairs.entries()) {
+          if (!table.columns.has(pair.source)) {
+            model.problems.push({ ...where, message: `${named} names the column ${pair.source}, and the table ${table.name} declares none` });
+            continue;
+          }
+          if (!target.columns.has(pair.target)) {
+            model.problems.push({ ...where, message: `${named} references the column ${target.name}.${pair.target}, and the SQL declares none` });
+            continue;
+          }
+          edges.push({ kind: FOREIGN_KEY, from: columnRef(database, table.name, pair.source), to: columnRef(database, target.name, pair.target), discriminator: foreignKey.identity, values: { constraint: foreignKey.name, target_column: pair.target, position }, evidence: evidenceOf(foreignKey.place) });
+        }
       }
     }
   }
@@ -867,7 +985,16 @@ type Values = Readonly<Record<string, unknown>>;
 
 /** A table's values: the schema the SQL names (null for `public`). Its database stands in its key, not as a value. */
 function tableValuesOf(_database: Database, table: Table): Values {
-  return { schema: table.schema, unsupported: table.notes.join("\n") || null };
+  return { schema: table.schema, unsupported: table.notes.join("\n") || null, constraint: table.constraints };
+}
+
+/**
+ * A database's values: what this reader can state about the migrations of the database it read. It reads the SQL of
+ * TypeScript literals and no migration source, so it answers `not-described` — `none` would claim a source listed the
+ * migrations and held none, which this reader never sees.
+ */
+function databaseValuesOf(): Values {
+  return { migrations: NOT_DESCRIBED };
 }
 
 /** A column's values: its type, whether it admits null, its default, its key flags and its checks. Its table is its key. */
@@ -904,6 +1031,7 @@ const CONTRACT = {
       key: ['name'],
       fields: [
         field('name', 'text', 'The database a code repository\'s SQL writes to, named after the repository.', 'madarch', true),
+        field('migrations', 'text', 'What the read can state of the database\'s migrations: "none" when a source that lists them was read and holds none, "not-described" when the sources read do not describe them; this reader of TypeScript SQL literals reads no migration source and answers "not-described".', NOT_DESCRIBED, true),
       ],
     },
     {
@@ -914,6 +1042,7 @@ const CONTRACT = {
         field('name', 'text', 'The table\'s name, schema-qualified when the SQL names a schema other than public.', 'node', true),
         field('schema', 'text', 'The schema the table stands in, when the SQL names one other than public.', 'graph', false),
         field('unsupported', 'text', 'Unsupported SQL and ambiguous declarations that prevent a complete table description.', 'unsupported expression index', false),
+        field('constraint', 'json', 'The constraints the SQL states for the table as a whole, as it writes them: its CHECK expressions and its composite UNIQUE keys.', ['UNIQUE (a, b)', 'CHECK (a <> b)'], false),
       ],
     },
     {
@@ -955,6 +1084,7 @@ const CONTRACT = {
       fields: [
         field('constraint', 'text', 'The name the SQL gives the foreign key, when it names one.', 'edge_kind_id_fkey', false),
         field('target_column', 'text', 'The referenced column name.', 'id', true),
+        field('position', 'integer', 'The place of this column pair in the foreign key, counted from 0 in the order the constraint states its pairs.', 0, true),
       ],
     },
     { cardinality:{from:'many',to:'many'},labels:{en:{out:'declared in',in:'declares'},ru:{out:'объявлена в',in:'объявляет'}}, kind: DECLARED_IN, from: TABLE_KIND, to: 'code.file' },

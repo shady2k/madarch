@@ -20,6 +20,9 @@ fields:
 - name: name
   type: text
   binding: db-schema@1.name
+- name: migrations
+  type: text
+  binding: db-schema@1.migrations
 - name: path
   type: path
   nullable: true
