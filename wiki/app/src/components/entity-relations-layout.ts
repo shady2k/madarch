@@ -8,6 +8,7 @@
  * row, so two links between the same two boxes still meet at the rows they name and never at a guessed cardinality.
  */
 import { textWidth } from '../../../../vendor/diagrammatic/src/core/text.js';
+import type { ElkNode, ELK, ELKConstructorArguments } from 'elkjs/lib/elk-api.js';
 import type { RelationEdge, RelationField, RelationModel, RelationNode } from './entity-relations-model.js';
 
 /** The height of a box's own title row. */
@@ -62,6 +63,23 @@ const LAYOUT_OPTIONS = {
   'elk.padding': '[top=8,left=8,bottom=8,right=8]',
 } as const;
 
+/**
+ * ELK's own layout, run in the page: the API asks a worker it is given, and the worker is the library's
+ * in-process one — no thread, no extra request. The two are loaded together and only when a picture is first laid
+ * out; the bundled build is not used, because its worker export depends on the module system it is loaded by and
+ * fails where a document exists.
+ */
+async function layoutEngine(): Promise<ELK> {
+  const [{ default: Elk }, worker] = await Promise.all([
+    import('elkjs/lib/elk-api.js'),
+    import('elkjs/lib/elk-worker.min.js'),
+  ]);
+  const held = worker as { readonly Worker?: new (url?: string) => unknown };
+  if (typeof held.Worker !== 'function') throw new Error('the layout worker is not available');
+  const workerFactory = ((url?: string) => new held.Worker!(url)) as unknown as NonNullable<ELKConstructorArguments['workerFactory']>;
+  return new Elk({ workerFactory });
+}
+
 /** The join of a located box and its place: what the drawing reads. */
 function placedOf(id: string, x: number, y: number, width: number, height: number): PlacedBox {
   return { id, x, y, width, height };
@@ -77,8 +95,8 @@ export async function layoutRelations(model: RelationModel): Promise<RelationLay
   const links = model.edges
     .filter((edge) => edge.from.node !== edge.to.node)
     .map((edge, at) => ({ id: `link-${String(at)}`, sources: [edge.from.node], targets: [edge.to.node] }));
-  const { default: ELK } = await import('elkjs/lib/elk.bundled.js');
-  const laid = await new ELK().layout({
+  const engine = await layoutEngine();
+  const graph: ElkNode = {
     id: 'entity-relations',
     layoutOptions: { ...LAYOUT_OPTIONS },
     children: model.nodes.map((node) => {
@@ -86,7 +104,8 @@ export async function layoutRelations(model: RelationModel): Promise<RelationLay
       return { id: node.id, width: size.width, height: size.height };
     }),
     edges: links,
-  });
+  };
+  const laid = await engine.layout(graph);
   const boxes = new Map<string, PlacedBox>();
   let width = 0;
   let height = 0;
