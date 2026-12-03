@@ -272,8 +272,6 @@ let manifest: KindsManifest;
 let contract: ReturnType<typeof withManifestContract>;
 let held: HeldTemplates;
 let boxA = '';
-let boxB = '';
-let boxC = '';
 
 const box = (name: string) => ({ kind: 'fixture.box', key: { name } });
 const row = (code: string) => ({ kind: 'fixture.row', key: { code } });
@@ -371,8 +369,6 @@ beforeAll(async () => {
   ));
   for (const found of ids.rows) {
     if (found.name === 'a') boxA = found.uid;
-    if (found.name === 'b') boxB = found.uid;
-    if (found.name === 'c') boxC = found.uid;
   }
 }, 120_000);
 
