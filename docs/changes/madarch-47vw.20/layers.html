@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>madarch-47vw.20 — the database pages' two layers</title>
+<style>
+:root { color-scheme: dark; }
+body { margin: 0; padding: 24px; background: #1b1c1f; color: #e6e6e6;
+  font: 14px/1.5 ui-sans-serif, system-ui, "Segoe UI", sans-serif; }
+h1 { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
+p.note { margin: 0 0 20px; color: #a9a9a9; font-size: 12px; }
+.pages { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.page { border: 1px solid #35363a; border-radius: 8px; background: #212226; padding: 12px; }
+.page h2 { font-size: 13px; margin: 0 0 2px; font-weight: 600; }
+.crumbs { color: #8b8b8b; font-size: 11px; margin: 0 0 10px; }
+.block { border: 1px solid #35363a; border-radius: 6px; padding: 8px 10px; margin: 0 0 8px; background: #26272b; }
+.block h3 { font-size: 12px; margin: 0 0 4px; color: #cfcfcf; font-weight: 600; }
+.row { display: flex; justify-content: space-between; font-size: 11px; color: #b5b5b5; padding: 1px 0; }
+.row b { color: #e6e6e6; font-weight: 500; }
+.er { border: 1px dashed #4a4b50; border-radius: 4px; padding: 6px; font-size: 11px; color: #b5b5b5; }
+.press { border: 1px solid #4a4b50; border-radius: 6px; background: #2b2c31; }
+.press summary { cursor: default; list-style: none; padding: 8px 10px; font-size: 12px; font-weight: 600; color: #e6e6e6; }
+.press summary::-webkit-details-marker { display: none; }
+.press summary::before { content: "▸ "; color: #8b8b8b; }
+.press .inside { border-top: 1px solid #3d3e43; padding: 8px 10px; font-size: 11px; color: #a9a9a9; }
+.tag { display: inline-block; font-size: 10px; color: #8b8b8b; border: 1px solid #3d3e43; border-radius: 999px; padding: 0 6px; margin-left: 6px; }
+</style>
+</head>
+<body>
+<h1>The database pages: what the page says first, the graph's record behind one press</h1>
+<p class="note">A drawing of the composition (madarch-47vw.20), not implementation evidence: the real pages are rendered by the browser cases of <code>test/database-page-binding.test.ts</code> in English and Russian, and their headings and the dump's fields are read there. Every page keeps the sections it had; only the graph's own record moves behind its own press, after the page's own account.</p>
+<div class="pages">
+
+<section class="page">
+  <h2>Database</h2>
+  <p class="crumbs">madarch-checkout / Databases / storage</p>
+  <div class="block"><h3>Details</h3>
+    <div class="row">Name <b>storage</b></div>
+    <div class="row">Repository <b>madarch-checkout</b></div>
+    <div class="row">Tables <b>12</b></div>
+    <div class="row">Migrations <b>9</b></div>
+  </div>
+  <div class="block"><h3>Schema</h3>
+    <div class="er">ER: 12 tables with their columns; foreign keys draw the edges</div>
+  </div>
+  <div class="block"><h3>Tables</h3>
+    <div class="row">assertion <b>8 columns · 3 indexes</b></div>
+    <div class="row">node <b>6 columns · 2 indexes</b></div>
+  </div>
+  <details class="press"><summary>Graph record <span class="tag">press</span></summary>
+    <div class="inside">Every declared field, each value's opinion, the raw relation lists — grid table, not the page's summary.</div>
+  </details>
+</section>
+
+<section class="page">
+  <h2>Table</h2>
+  <p class="crumbs">madarch-checkout / Databases / storage / assertion</p>
+  <div class="block"><h3>Details</h3>
+    <div class="row">Database <b>storage</b></div>
+    <div class="row">Schema <b>public</b></div>
+    <div class="row">Columns <b>8</b></div>
+  </div>
+  <div class="block"><h3>Relations</h3>
+    <div class="er">Local ER: this table and the tables its foreign keys reach</div>
+  </div>
+  <div class="block"><h3>Columns</h3>
+    <div class="row">id <b>bigint · PK</b></div>
+    <div class="row">node_id <b>bigint · FK</b></div>
+  </div>
+  <div class="block"><h3>Indexes</h3>
+    <div class="row">assertion_pkey <b>(id) · UNIQUE</b></div>
+  </div>
+  <div class="block"><h3>Keys and constraints</h3>
+    <div class="row">assertion_node_id_fkey <b>node(id)</b></div>
+  </div>
+  <details class="press"><summary>Graph record <span class="tag">press</span></summary>
+    <div class="inside">The graph's own record of the table, after the page's columns, keys and indexes.</div>
+  </details>
+</section>
+
+<section class="page">
+  <h2>Index</h2>
+  <p class="crumbs">madarch-checkout / Databases / storage / assertion / assertion_pkey</p>
+  <div class="block"><h3>Definition</h3>
+    <div class="row">Table <b>assertion</b></div>
+    <div class="row">Columns <b>(id)</b></div>
+    <div class="row">Unique <b>yes</b></div>
+    <div class="row">Where <b>—</b></div>
+  </div>
+  <div class="block"><h3>Source</h3>
+    <div class="row">DDL <b>CREATE UNIQUE INDEX …</b></div>
+  </div>
+  <details class="press"><summary>Graph record <span class="tag">press</span></summary>
+    <div class="inside">The graph's own record of the index, below its definition — never above it.</div>
+  </details>
+</section>
+
+</div>
+</body>
+</html>
