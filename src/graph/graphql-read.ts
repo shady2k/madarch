@@ -2196,6 +2196,8 @@ export class ReadContext {
     // Select the nearest visible stream before checking the valid instant, the same order as other item 25 reads.
     // The database assigns a unique recorded sequence, which also gives a total order to these picks.
     const oneContext = contexts.length === 1;
+    // When membership is already bounded, PostgreSQL can join each field's candidates to it as a batch.
+    const fence = narrow ? '' : 'OFFSET 0';
     return `WITH eligible AS (
       SELECT a.assertion_id, link.to_node AS original_subject_id, ${subject} AS subject_id, a.language,
         candidate.value, a.operation, a.valid_from, a.valid_to, a.recorded_sequence, source.to_node AS source,
@@ -2212,19 +2214,19 @@ export class ReadContext {
         WHERE a.assertion_id=candidate.assertion_id AND a.context_id=ANY(${visibleContexts}) AND a.recorded_at<=${recorded}
           ${fences.map(fence => `AND ${fence}`).join(' ')}
           ${localized ? `AND (a.language IS NULL OR a.language IN (${primary}, ${fallback}))` : ''}
-        OFFSET 0
+        ${fence}
       ) a
       CROSS JOIN LATERAL (
         SELECT link.to_node FROM assertion_vertex_subject attachment JOIN edge link ON link.id=attachment.subject_edge_id
         ${narrow ? '' : `JOIN node original ON original.id=link.to_node AND original.entity_id=(SELECT id FROM entity WHERE name=${kindName})`}
         WHERE attachment.assertion_id=a.assertion_id
-        OFFSET 0
+        ${fence}
       ) link
       ${narrow ? 'JOIN members ON members.node_id=link.to_node' : ''}
       CROSS JOIN LATERAL (
         SELECT to_node FROM edge WHERE from_node=a.assertion_id
           AND entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
-        OFFSET 0
+        ${fence}
       ) source
     )${oneContext ? '' : `, layers AS (
       SELECT *, min(layer) OVER (PARTITION BY original_subject_id,subject_id,source,language) AS nearest FROM eligible

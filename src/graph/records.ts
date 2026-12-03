@@ -396,13 +396,22 @@ export async function repositoryCounts(
     const options = {validAt: now, recordedAt: now, contexts, structuralSubjects: false,
       resolvedAssertionIds: disputes.flatMap(({dispute}) => dispute.selectedAssertionUid === null ? [] : [dispute.selectedAssertionUid])};
     const vertices = activeSubjectsSql('vertex', [...new Set([file.kind, directory.kind])], options);
-    const containsIds = activeSubjectsSql('edge', [contains.kind], options);
+    const containsIds = activeSubjectsSql('edge', [contains.kind], {...options, edgeCandidates: 'SELECT id FROM candidate_links WHERE id IS NOT NULL'});
     const historyIds = activeSubjectsSql('edge', [history.kind], {...options, edgeCandidates: 'SELECT id FROM repository_history'});
     const from = contains.direction === 'from' ? 'from_node' : 'to_node';
     const to = contains.direction === 'from' ? 'to_node' : 'from_node';
     const historyFrom = history.direction === 'from' ? 'from_node' : 'to_node';
     const result = await tx.query<{files: number; folders: number; commits: number}>(`
-      WITH RECURSIVE repository_history AS MATERIALIZED (
+      WITH RECURSIVE candidate_links(id, child) AS (
+        SELECT NULL::bigint, $1::bigint
+        UNION
+        SELECT link.id, link.child FROM candidate_links parent
+        CROSS JOIN LATERAL (
+          SELECT id, ${to} AS child FROM edge
+          WHERE entity_id=(SELECT id FROM entity WHERE name=$5) AND ${from}=parent.child
+          OFFSET 0
+        ) link
+      ), repository_history AS MATERIALIZED (
         SELECT id FROM edge WHERE entity_id=(SELECT id FROM entity WHERE name=$4) AND ${historyFrom}=$1
       ), visible_links AS MATERIALIZED (
         SELECT link.${from} AS parent,link.${to} AS child
@@ -418,7 +427,7 @@ export async function repositoryCounts(
         (SELECT count(*)::int FROM (${historyIds}) active) AS commits
       FROM tree JOIN visible_vertices active ON active.subject_id=tree.id
       CROSS JOIN LATERAL (SELECT entity_id FROM node WHERE id=tree.id OFFSET 0) n`,
-    [repository.id, file.kind, directory.kind, history.kind]);
+    [repository.id, file.kind, directory.kind, history.kind, contains.kind]);
     return result.rows[0]!;
   }));
 }
