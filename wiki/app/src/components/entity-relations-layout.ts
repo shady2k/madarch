@@ -63,6 +63,9 @@ const LAYOUT_OPTIONS = {
   'elk.padding': '[top=8,left=8,bottom=8,right=8]',
 } as const;
 
+/** The worker ELK's API drives: a layout computed in the page itself. */
+type WorkerCtor = new (url?: string) => unknown;
+
 /**
  * ELK's own layout, run in the page: the API asks a worker it is given, and the worker is the library's
  * in-process one — no thread, no extra request. The two are loaded together and only when a picture is first laid
@@ -74,9 +77,14 @@ async function layoutEngine(): Promise<ELK> {
     import('elkjs/lib/elk-api.js'),
     import('elkjs/lib/elk-worker.min.js'),
   ]);
-  const held = worker as { readonly Worker?: new (url?: string) => unknown };
-  if (typeof held.Worker !== 'function') throw new Error('the layout worker is not available');
-  const workerFactory = ((url?: string) => new held.Worker!(url)) as unknown as NonNullable<ELKConstructorArguments['workerFactory']>;
+  // A CommonJS module answers under `default` in one loader and flat in another: the worker is the constructor either
+  // way, and a picture that cannot be laid out says so instead of drawing nothing.
+  const held = worker as { readonly Worker?: WorkerCtor; readonly default?: WorkerCtor | { readonly Worker?: WorkerCtor } };
+  const Worker = typeof held.Worker === 'function' ? held.Worker
+    : typeof held.default === 'function' ? held.default
+      : held.default?.Worker;
+  if (Worker === undefined) throw new Error('the layout worker is not available');
+  const workerFactory = ((url?: string) => new Worker(url)) as unknown as NonNullable<ELKConstructorArguments['workerFactory']>;
   return new Elk({ workerFactory });
 }
 

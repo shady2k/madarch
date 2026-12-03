@@ -122,11 +122,8 @@ test('the arrow keys walk the boxes and Enter opens the page the graph names', a
   opened.length = 0;
   const container = await show(DATA);
   const alpha = container.querySelector('[data-node="a"]')!;
-  const beta = container.querySelector('[data-node="b"]')!;
-  let walked = '';
-  Object.defineProperty(beta, 'focus', { configurable: true, value: () => { walked = beta.getAttribute('data-node') ?? ''; } });
   press(alpha, 'ArrowRight');
-  expect(walked).toBe('b');
+  expect(document.activeElement?.getAttribute('data-node') ?? null).toBe('b');
   // A press on the box itself opens its page through the app's navigation; a row opens its own entity.
   press(alpha, 'Enter');
   press(container.querySelector('[data-row="a1"]')!, 'Enter');
