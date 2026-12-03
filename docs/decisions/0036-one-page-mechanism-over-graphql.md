@@ -147,7 +147,8 @@ The API keeps exactly that:
   `after: String`. `<Type>Order { field: <Type>OrderField!  direction: ASC | DESC = ASC  nulls:
   FIRST | LAST = LAST }`, where `<Type>OrderField` is the enum of its scalar fields' names. The
   order is `orderBy` then `id`, so it is stable; a cursor is an opaque string of the order key and
-  the id.
+  the id — and of the link's own id where a connection answers one row per link, as `related`
+  does, so two constraints between the same entities page apart.
 - **Filters**: `<Type>Where` has, per scalar field, the operators its scalar allows — `String`:
   `_eq _neq _in _nin _like _is_null`; `Int`, `BigInt`, `DateTime`: `_eq _neq _in _nin _gt _gte _lt
   _lte _is_null`; `Boolean`: `_eq _neq _is_null`; `JSON`: `_is_null` — with `_in _nin` taking a

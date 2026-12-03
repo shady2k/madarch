@@ -1098,6 +1098,82 @@ test('recursive generic relations deduplicate paths, stop cycles and page their 
   expect(rest.pageInfo.hasNextPage).toBe(false);
 });
 
+test('related pages every link between the same entities, and a page past the last link still counts them', async () => {
+  const ref = (name: string) => ({kind: 'demo.repository', key: {name}});
+  // Two constraints from the root to one entity, and one to another: a page of one row must not skip the second
+  // constraint between the same two entities, because the row after it reaches the same entity (madarch-47vw.18).
+  await owner.transaction('write', async (tx) => {
+    await bindTestWriteCapability(tx, contract);
+    return await publishGraphDrafts(tx, contract, {
+      vertices: ['paged-root', 'paged-a', 'paged-b'].map((name) => ({...ref(name), values: {}, producer: 'paged', producerVersion: '1'})),
+      edges: [['paged-root', 'paged-a', 'first'], ['paged-root', 'paged-a', 'second'], ['paged-root', 'paged-b', 'third']]
+        .map(([from, to, discriminator]) => ({kind: 'mentions', from: ref(from!), to: ref(to!), discriminator: discriminator!, producer: 'paged', producerVersion: '1'})),
+      removals: [],
+    }, 1, {author: 'paged@1'});
+  });
+  const idOf = async (name: string): Promise<string> => (((await graphql(`{entityByKey(kind:"demo.repository",key:{name:"${name}"}) {id}}`))['entityByKey'] as any).id as string);
+  const root = await idOf('paged-root');
+  const first = await idOf('paged-a');
+  const whole = (await graphql(`query($id:ID!){related(id:$id,edge:"mentions",kinds:["demo.repository"],first:10){totalCount edges{node{label} edgeId} pageInfo{hasNextPage}}}`, {id: root}))['related'] as any;
+  expect(whole.totalCount).toBe(3);
+  expect(whole.pageInfo.hasNextPage).toBe(false);
+  expect(whole.edges.map((edge: any) => edge.node.label)).toEqual(['paged-a', 'paged-a', 'paged-b']);
+  const everyLink: string[] = whole.edges.map((edge: any) => edge.edgeId);
+  expect(new Set(everyLink).size).toBe(3);
+
+  // A page of one row answers every link exactly once, in the order the connection ranks its rows, and the page past
+  // the last link holds no row while it still states the whole answer; every statement is one batch of the level.
+  const walk = async (args: string, id: string, expected: readonly string[]): Promise<string[]> => {
+    const query = `query($id:ID!,$after:String){related(id:$id,edge:"mentions",kinds:["demo.repository"],${args}first:1,after:$after){totalCount edges{node{label} edgeId} pageInfo{endCursor hasNextPage}}}`;
+    const labels: string[] = [];
+    const ids: string[] = [];
+    let after: string | null = null;
+    for (let at = 0; at <= expected.length; at += 1) {
+      const answer = (await graphql(query, {id, after}))['related'] as any;
+      expect(answer.totalCount).toBe(expected.length);
+      const rows = answer.edges as {node: {label: string}; edgeId: string}[];
+      if (rows.length === 0) {
+        expect(answer.pageInfo.hasNextPage).toBe(false);
+        expect(labels).toEqual([...expected]);
+        expect(new Set(ids).size).toBe(ids.length);
+        return ids;
+      }
+      expect(rows).toHaveLength(1);
+      labels.push(rows[0]!.node.label);
+      ids.push(rows[0]!.edgeId);
+      expect(answer.pageInfo.hasNextPage).toBe(at < expected.length - 1);
+      after = answer.pageInfo.endCursor as string;
+    }
+    throw new Error(`the connection did not end past the last link: ${labels.join(', ')}`);
+  };
+  expect(new Set(await walk('', root, ['paged-a', 'paged-a', 'paged-b']))).toEqual(new Set(everyLink));
+  expect(new Set(await walk('orderBy: [{field: "name"}], ', root, ['paged-a', 'paged-a', 'paged-b']))).toEqual(new Set(everyLink));
+  // The way back reads the links that arrive at the entity: both constraints of the same pair are still two links.
+  expect(new Set(await walk('inverse: true, ', first, ['paged-root', 'paged-root'])).size).toBe(2);
+
+  // A page that ends inside the pair leaves the second constraint of the same pair to the page after it.
+  const page = `query($id:ID!,$after:String){related(id:$id,edge:"mentions",kinds:["demo.repository"],first:2,after:$after){totalCount edges{node{label} edgeId} pageInfo{endCursor hasNextPage}}}`;
+  const head = (await graphql(page, {id: root}))['related'] as any;
+  expect(head.totalCount).toBe(3);
+  expect(head.pageInfo.hasNextPage).toBe(true);
+  expect(head.edges.map((edge: any) => edge.node.label)).toEqual(['paged-a', 'paged-a']);
+  const tail = (await graphql(page, {id: root, after: head.pageInfo.endCursor}))['related'] as any;
+  expect(tail).toMatchObject({totalCount: 3, pageInfo: {hasNextPage: false}, edges: [{node: {label: 'paged-b'}}]});
+
+  // A cursor this connection wrote before its page named the link — the order key and the node id alone — is not refused:
+  // it pages on by the node id, which is what its reader's next page meant when the server wrote it.
+  const single = (await graphql(`query($id:ID!){related(id:$id,edge:"mentions",kinds:["demo.repository"],first:1){edges{node{label}} pageInfo{endCursor}}}`, {id: root}))['related'] as any;
+  const written = JSON.parse(Buffer.from(single.pageInfo.endCursor as string, 'base64url').toString('utf8')) as {o: unknown[]; id: string; e?: string};
+  delete written['e'];
+  const legacy = Buffer.from(JSON.stringify(written), 'utf8').toString('base64url');
+  const fromLegacy = (await graphql(`query($id:ID!,$after:String){related(id:$id,edge:"mentions",kinds:["demo.repository"],first:10,after:$after){totalCount edges{node{label}}}}`, {id: root, after: legacy}))['related'] as any;
+  expect(fromLegacy.totalCount).toBe(3);
+  expect(fromLegacy.edges.map((edge: any) => edge.node.label)).toEqual(['paged-b']);
+  // Any other connection refuses a cursor that names a link it has no row to place: the key belongs to `related`.
+  const foreign = await refusal(`{ allDemoRepository(first: 1, after: "${Buffer.from(JSON.stringify({o: [], id: written.id, e: '1'}), 'utf8').toString('base64url')}") { totalCount } }`);
+  expect(foreign.message).toContain('cursor returned by this connection');
+});
+
 test('cochange counts distinct shared events and the target event denominator', async () => {
   const ref = (name: string) => ({kind: 'demo.repository', key: {name}});
   const names = ['co-target','co-sibling','co-once','co-event1','co-event2','co-event3'];
