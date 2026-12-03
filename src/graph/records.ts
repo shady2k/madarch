@@ -398,16 +398,17 @@ export async function repositoryCounts(
     const options = {validAt: now, recordedAt: now, contexts, structuralSubjects: false, batchSelection: true,
       resolvedAssertionIds: disputes.flatMap(({dispute}) => dispute.selectedAssertionUid === null ? [] : [dispute.selectedAssertionUid])};
     const vertices = activeSubjectsSql('vertex', [...new Set([file.kind, directory.kind])], {...options, includeKind: true});
-    const containsIds = activeSubjectsSql('edge', [contains.kind], {...options, edgeCandidates: 'SELECT id FROM candidate_links WHERE id IS NOT NULL'});
-    const historyIds = activeSubjectsSql('edge', [history.kind], {...options, edgeCandidates: 'SELECT id FROM repository_history'});
+    const activeEdges = activeSubjectsSql('edge', [...new Set([contains.kind, history.kind])], {
+      ...options, edgeCandidates: 'SELECT id FROM repository_edges',
+    });
     const from = contains.direction === 'from' ? 'from_node' : 'to_node';
     const to = contains.direction === 'from' ? 'to_node' : 'from_node';
     const historyFrom = history.direction === 'from' ? 'from_node' : 'to_node';
     const result = await tx.query<{files: number; folders: number; commits: number}>(`
-      WITH RECURSIVE candidate_links(id, child) AS (
-        SELECT NULL::bigint, $1::bigint
+      WITH RECURSIVE candidate_links(id, parent, child) AS (
+        SELECT NULL::bigint, NULL::bigint, $1::bigint
         UNION
-        SELECT link.id, link.child FROM candidate_links parent
+        SELECT link.id, parent.child, link.child FROM candidate_links parent
         CROSS JOIN LATERAL (
           SELECT id, ${to} AS child FROM edge
           WHERE entity_id=(SELECT id FROM entity WHERE name=$5) AND ${from}=parent.child
@@ -415,10 +416,12 @@ export async function repositoryCounts(
         ) link
       ), repository_history AS MATERIALIZED (
         SELECT id FROM edge WHERE entity_id=(SELECT id FROM entity WHERE name=$4) AND ${historyFrom}=$1
+      ), repository_edges AS MATERIALIZED (
+        SELECT id FROM candidate_links WHERE id IS NOT NULL
+        UNION SELECT id FROM repository_history
+      ), active_edges AS MATERIALIZED (${activeEdges}
       ), visible_links AS MATERIALIZED (
-        SELECT link.${from} AS parent,link.${to} AS child
-        FROM (${containsIds}) active
-        CROSS JOIN LATERAL (SELECT ${from},${to} FROM edge WHERE id=active.subject_id OFFSET 0) link
+        SELECT link.parent,link.child FROM candidate_links link JOIN active_edges active ON active.subject_id=link.id
       ), tree(id) AS (
         SELECT child FROM visible_links WHERE parent=$1
         UNION
@@ -426,7 +429,7 @@ export async function repositoryCounts(
       ), visible_vertices AS MATERIALIZED (${vertices})
       SELECT count(*) FILTER (WHERE active.kind=$2)::int AS files,
         count(*) FILTER (WHERE active.kind=$3)::int AS folders,
-        (SELECT count(*)::int FROM (${historyIds}) active) AS commits
+        (SELECT count(*)::int FROM repository_history history JOIN active_edges active ON active.subject_id=history.id) AS commits
       FROM tree JOIN visible_vertices active ON active.subject_id=tree.id`,
     [repository.id, file.kind, directory.kind, history.kind, contains.kind]);
     return result.rows[0]!;

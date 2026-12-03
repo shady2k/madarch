@@ -1037,7 +1037,7 @@ export async function clearRunControlIn(tx:OuterTransaction,runId:string,action:
  await write(tx,'system.run',uid,{control_action:''});
 }
 
-async function configurationIn(tx:SqlExecutor,runId:string):Promise<RunConfigurationRecord|null>{
+async function configurationIn(tx:SqlExecutor,runId:string,batchTargets=false):Promise<RunConfigurationRecord|null>{
  const uid=await readRunGraphUidIn(tx,runId);if(!uid)return null;
  const identity=await runIdentityByUid(tx,uid);if(identity===undefined)return null;
  const [run]=await readSelectedKindAssertions(tx,'vertex','system.run',[
@@ -1048,14 +1048,31 @@ async function configurationIn(tx:SqlExecutor,runId:string):Promise<RunConfigura
  const params: unknown[] = [identity.id];
  const param = (value: unknown) => `$${params.push(value)}`;
  const active = activeFillSubjectsSql('edge', 'system.run-target-run', 'SELECT id FROM links', 1);
- const selected = selectedVertexValuesSql('system.run-target', ['$exists','role','name','position'],
-   'SELECT DISTINCT from_node AS id FROM links JOIN active USING(id) ORDER BY id', param, fillStateSelection);
+ const properties = ['$exists','role','name','position'];
+ const selected = selectedVertexValuesSql('system.run-target', properties,
+   'SELECT id FROM target_ids ORDER BY id', param, fillStateSelection);
+ const dense = batchTargets ? selectedVertexValuesSql('system.run-target', properties,
+   { ids: '(SELECT ids FROM target_scope)::bigint[]' }, param, fillStateSelection) : undefined;
+ const scope = dense === undefined ? '' : `, target_scope AS MATERIALIZED (
+     SELECT ARRAY(SELECT id FROM target_ids) AS ids
+   ), density AS MATERIALIZED (
+     SELECT cardinality(ids)>=128 AND NOT EXISTS (
+       SELECT 1 FROM node WHERE entity_id=(SELECT id FROM entity WHERE name='system.run-target')
+       OFFSET 2 * cardinality(ids) LIMIT 1
+     ) AS dense FROM target_scope
+   )`;
+ const values = dense === undefined ? selected : `
+   SELECT id,properties FROM (${selected}) sparse WHERE NOT (SELECT dense FROM density)
+   UNION ALL
+   SELECT id,properties FROM (${dense}) batched WHERE (SELECT dense FROM density)`;
  const {rows:targets}=await withSpan('graph.orchestration.configurationTargets',{},()=>tx.query<{values: Record<string, unknown>}>(`
    WITH links AS MATERIALIZED (
      SELECT id,from_node FROM edge WHERE to_node=$1::bigint
        AND entity_id=(SELECT id FROM entity WHERE name='system.run-target-run')
-   ), active AS MATERIALIZED (${active})
-   SELECT properties AS values FROM (${selected}) target
+   ), active AS MATERIALIZED (${active}), target_ids AS MATERIALIZED (
+     SELECT DISTINCT from_node AS id FROM links JOIN active USING(id)
+   )${scope}
+   SELECT properties AS values FROM (${values}) target
    WHERE properties->'$exists'='true'::jsonb ORDER BY id`,params));
  const names=(role:string)=>targets.filter(row=>row.values.role===role).sort((a,b)=>Number(a.values.position)-Number(b.values.position)).map(row=>String(row.values.name));
  // The press the run was asked with (review ALX-2214): one row holds it as JSON, so a resume continues the same agent,
@@ -1074,7 +1091,7 @@ export async function recordRunConfigurationIn(tx:SqlExecutor,options:{readonly 
  if(s.press!==undefined)await child(tx,'system.run-target','system.run-target-run','system.run',uid,{role:'press',name:JSON.stringify(s.press),position:0});
  return {runId:options.runId,digest:options.digest,snapshot:s,recordedAt:options.at};
 }
-export async function readRunConfiguration(database:FillStateSnapshotDatabase,runId:string):Promise<RunConfigurationRecord|null>{return snapshotTransaction(database,tx=>configurationIn(tx,runId));}
+export async function readRunConfiguration(database:FillStateSnapshotDatabase,runId:string,batchTargets=false):Promise<RunConfigurationRecord|null>{return snapshotTransaction(database,tx=>configurationIn(tx,runId,batchTargets));}
 export async function recordRunStagePlannedIn(tx:SqlExecutor,options:{readonly runId:string;readonly stageId:string;readonly units:number;readonly publications:number;readonly at:number;readonly ownerToken?:string;readonly ownerAt?:number}):Promise<RunStageRecord>{
  await locked(tx);const uid=await requiredRun(tx,options.runId),rows=await related(tx,'system.run-stage','system.run-stage-run',uid);
  await child(tx,'system.run-stage','system.run-stage-run','system.run',uid,{stage_name:options.stageId,planned_at:options.at,units:options.units,publications:options.publications},rows.find(row=>row.values.stage_name===options.stageId)?.uid);

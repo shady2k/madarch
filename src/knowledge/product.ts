@@ -386,7 +386,7 @@ export class KnowledgeProduct {
       const progress = live === null ? undefined : await readRunUnitsIn(tx, live.runId)
         .then(units => ({ runId: live.runId, view: fillProgressOfUnits(units) }))
         .catch(() => undefined);
-      const configuration = latest === undefined ? null : await readRunConfiguration(database, latest.runId).catch(() => null);
+      const configuration = latest === undefined ? null : await readRunConfiguration(database, latest.runId, true).catch(() => null);
       const ends = new Map<string, Awaited<ReturnType<typeof readFillEnd>>>();
       for (const run of snapshot.runs.filter(run => FINAL_RUN_STATES.includes(run.state) && (run.runId === latest?.runId || run.runId === this.fillRunId || run.runId === snapshot.chain?.context.activeRunId))) {
         ends.set(run.runId, await readFillEnd(database, run.runId).catch(() => null));
