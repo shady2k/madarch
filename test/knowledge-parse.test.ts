@@ -131,6 +131,13 @@ describe('the starter set madarch init seeds', () => {
     expect([...read.manifest.kinds.keys()]).toEqual(expect.arrayContaining(['doc.use-case', 'doc.rule', 'doc.decision', 'doc.term', 'code.service', 'code.module', 'code.file', 'code.symbol', 'code.route', 'code.table', 'code.env-var', 'code.ci-job', 'code.test-case']));
     expect(homeKind(read.manifest)?.name).toBe('product');
     expect(read.manifest.kinds.get('product')?.source).toBe('graph');
+    // A graph kind's `terms` are its producer's input selectors: the starter names the TypeScript sources db-schema
+    // reads, so a product made from the delivered catalogue plans its database units without a pattern a test or a
+    // person writes (ALX-2681: an empty selector list is no database fact). A sample under a test or fixture folder
+    // is no service's schema, and none is read by default.
+    for (const name of ['code.database', 'code.table', 'code.column', 'code.index']) {
+      expect(read.manifest.kinds.get(name)?.terms).toEqual(['src/**/*.ts', 'src/**/*.tsx']);
+    }
 
   }, 60_000);
 
