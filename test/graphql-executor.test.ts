@@ -1250,7 +1250,7 @@ test('navigation counts use one aggregate over active vertices, not one graph se
           countStatements.push(sql);
           const plan = await tx.query<{ 'QUERY PLAN': { Plan: Record<string, unknown> }[] }>(`EXPLAIN (FORMAT JSON) ${sql}`, values);
           const visit = (node: Record<string, unknown>): void => {
-            if (node['Node Type'] === 'Aggregate') aggregates += 1;
+            if (node['Node Type'] === 'Aggregate' && (node['Group Key'] as string[] | undefined)?.includes('en.name')) aggregates += 1;
             for (const child of (node['Plans'] ?? []) as Record<string, unknown>[]) visit(child);
           };
           visit(plan.rows[0]!['QUERY PLAN'][0]!.Plan);

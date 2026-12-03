@@ -505,8 +505,14 @@ async function productRuns(tx: SqlExecutor, product: string, chainNode?: Asserti
   if (chain == null) return [];
   const edges = await edgeRowsIn(tx, 'system.chain-run', 'from', [chain.id]);
   const runs = await readRecordsIn(tx, 'vertex', 'system.run', fields.run, edges.map(edge => edge.to));
+  const remembered = await identitiesIn(tx);
   const records: RunRecord[] = [];
-  for (const row of runs.filter(row => row.values['product_name'] === product)) records.push(await runRecord(tx, row, selections));
+  for (const row of runs.filter(row => row.values['product_name'] === product)) {
+    const record = await runRecord(tx, row, selections);
+    const name = runName(record.runId);
+    if (remembered?.get(name) === undefined) remembered?.set(name, { id: row.id, uid: row.uid });
+    records.push(record);
+  }
   return records;
 }
 const newest=(a:RunRecord,b:RunRecord):number=>b.createdAt-a.createdAt||byCodePoint(b.runId,a.runId);

@@ -8,7 +8,7 @@ import { byCodePoint } from '../model/order.js';
 import { raise, here, withLocation } from '../fill/fsm-core.js';
 import { withSpan } from '../obs/trace.js';
 import { FACT_RANK_FIELDS } from '../fill/facts.js';
-import { advanceRun, advanceRunIn, edgeRowsIn, fillStateSelection, readRecordsIn, readRun, readRunGraphUidIn, readRunIn, readRunNodeIn, readSubjectsByValueIn, readUnitGraphUidIn, readUnitsNamedIn, storeStampIn, type FillStateDatabase, type FillStateSnapshotDatabase } from './fill-state.js';
+import { advanceRun, advanceRunIn, edgeRowsIn, fillStateSelection, readRecordsIn, readRun, readRunGraphUidIn, readRunIn, readRunNodeIn, readSubjectsByValueIn, readUnitGraphUidIn, readUnitsNamedIn, type FillStateDatabase, type FillStateSnapshotDatabase } from './fill-state.js';
 import { isFinalUnitState, UNIT_STATES } from '../fill/fsm.js';
 import type { RunJobState } from '../fill/queue.js';
 import { readKindAssertions as readSelectedKindAssertions, type AssertionRecord } from './records.js';
@@ -898,7 +898,9 @@ export async function failRequestedFill(database:FillStateDatabase,runId:string,
   return true;
 }
 export async function readFillEnd(database:FillStateSnapshotDatabase,runId:string):Promise<FillEnd|null>{return snapshotTransaction(database,async tx=>{
- const uid=await readRunGraphUidIn(tx,runId);if(!uid)return null;const run=await read(tx,'system.run',uid);if(!run?.values.end_recorded)return null;
+ const uid=await readRunGraphUidIn(tx,runId);if(!uid)return null;
+ const [run]=await readKindAssertions(tx,'vertex','system.run',['end_recorded','end_state','end_message'],[uid]);
+ if(!run?.values.end_recorded)return null;
  const unread=(await related(tx,'system.unread','system.unread-run',uid)).map(row=>({repository:String(row.values.repository),path:String(row.values.path),reason:String(row.values.reason)}));
  return {runId,state:String(run.values.end_state),...(run.values.end_message?{message:String(run.values.end_message)}:{}),...(unread.length?{unread}:{})};
 });}
@@ -1359,9 +1361,9 @@ export async function appendProgresses(database:OrchestratorDatabase,events:read
  if(!events.length)return [];if(events.some(event=>event.runId!==events[0]!.runId))throw new Error(`${import.meta.path}: appendProgresses requires one run`);
  return transaction(database,'write',tx=>appendProgressBatchIn(tx,events));
 }
-/** Read notice payloads and the cursor past every visible event in the same snapshot. */
+/** Read notice payloads and the cursor past visible events, optionally beginning at the store revision a reader opened. */
 export async function readProgressNotices(
-  database: FillStateSnapshotDatabase, runId: string, sinceSeq: number, openingStamp?: string,
+  database: FillStateSnapshotDatabase, runId: string, sinceSeq: number, afterStamp?: string,
 ): Promise<{
   readonly last: number;
   readonly events: readonly Pick<FillProgressEvent, 'seq' | 'unitId' | 'summary'>[];
@@ -1369,10 +1371,7 @@ export async function readProgressNotices(
   return await snapshotTransaction(database, async tx => {
     const uid = await readRunGraphUidIn(tx, runId);
     if (uid === undefined) return {last: sinceSeq, events: []};
-    // A reader opening on this exact publication establishes its cursor. Readers following a newer
-    // publication still receive the normal payload, even when it arrived during the opening read.
-    const opening = openingStamp !== undefined && (await storeStampIn(tx)) === openingStamp;
-    let matches = await progressSubjectsAfter(tx, uid, sinceSeq, opening ? 1 : null);
+    const matches = await progressSubjectsAfter(tx, uid, sinceSeq, afterStamp);
     const latest = matches[0];
     if (latest === undefined) return {last: sinceSeq, events: []};
 
@@ -1380,12 +1379,9 @@ export async function readProgressNotices(
     const [tip] = await readSelectedKindAssertions(tx, 'vertex', 'system.progress', ['seq'], {...selection, subjectIds: [latest.id]});
     // Verify the historical upper bound against the effective stream before advancing the cursor.
     const atTip = tip?.values.seq === latest.seq;
-    if (opening && atTip) return {last: latest.seq, events: []};
-    if (opening) matches = await progressSubjectsAfter(tx, uid, sinceSeq);
     const last = atTip ? latest.seq : (await readSelectedKindAssertions(
       tx, 'vertex', 'system.progress', ['seq'], {...selection, subjectIds: matches.map(row => row.id)},
     )).reduce((max, row) => Math.max(max, Number(row.values.seq)), sinceSeq);
-    if (opening) return {last, events: []};
     const runSubjects = new Set(matches.map(row => row.id));
     const possible = await readSubjectsByValueIn(tx, 'system.progress', 'kind', 'unit-published');
     const subjectIds = possible.filter(({id}) => runSubjects.has(id)).map(({id}) => id);
@@ -1416,7 +1412,7 @@ export async function readProgress(database:FillStateSnapshotDatabase,runId:stri
  * The progress vertices of one run whose committed sequence stands after a cursor: one statement over the run's own
  * edges and the assertion that carries each event's `seq`, so the journal of a long run is never read to skip it.
  */
-async function progressSubjectsAfter(tx:SqlExecutor,runUid:string,sinceSeq:number,limit:number|null=null):Promise<readonly {id:number;seq:number}[]>{
+async function progressSubjectsAfter(tx:SqlExecutor,runUid:string,sinceSeq:number,afterStamp?:string):Promise<readonly {id:number;seq:number}[]>{
  const table=assertionValueTableName('system.progress','vertex','seq');
  const rows=await withSpan('graph.progress.after',{},async()=>(await tx.query<{id:string;seq:number}>(`SELECT e.from_node::text AS id,max(property.value) AS seq
    FROM node target
@@ -1428,12 +1424,16 @@ async function progressSubjectsAfter(tx:SqlExecutor,runUid:string,sinceSeq:numbe
      SELECT v.value FROM edge subject
      JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=subject.id
      JOIN "${table}" v USING (assertion_id)
+     ${afterStamp === undefined ? '' : 'JOIN assertion a USING (assertion_id)'}
      WHERE subject.to_node=e.from_node
        AND subject.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
-       AND v.value>$2::bigint OFFSET 0
+       AND v.value>$2::bigint
+     ${afterStamp === undefined ? '' : 'GROUP BY v.value HAVING min(a.recorded_sequence)>$3::bigint'}
+     OFFSET 0
    ) property
    WHERE target.uid=$1::uuid
-   GROUP BY e.from_node ORDER BY seq DESC, e.from_node LIMIT $3::int`,[runUid,String(Math.trunc(sinceSeq)),limit])).rows);
+   GROUP BY e.from_node ORDER BY seq DESC, e.from_node`,[runUid,String(Math.trunc(sinceSeq)),
+    ...(afterStamp === undefined ? [] : [afterStamp === '-' ? '0' : afterStamp])])).rows);
  return rows.map(({id,seq})=>({id:Number(id),seq}));
 }
 

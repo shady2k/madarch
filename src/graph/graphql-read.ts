@@ -1163,18 +1163,14 @@ export class ReadContext {
           WITH candidates AS MATERIALIZED (
             SELECT e.id, e.from_node, e.to_node FROM edge e
             WHERE e.entity_id=(SELECT id FROM entity WHERE name=${kindName}) AND ${parentColumn}=ANY(${parents})
-          ), active_edge AS MATERIALIZED (
-            SELECT jsonb_object_agg(subject_id::text,true) AS ids
-            FROM (${this.activeSet('edge', new Set([edge.name]), false, 'SELECT id FROM candidates')}) active
-          ), active_other AS (
-            SELECT jsonb_object_agg(subject_id::text,true) AS ids FROM unnest(${activeOther}) AS member(subject_id)
-          )
+          ), active_edge AS MATERIALIZED (${this.activeSet('edge', new Set([edge.name]), false, 'SELECT id FROM candidates')}),
+             active_other AS (SELECT unnest(${activeOther}) AS subject_id)
           SELECT ${parentColumn}::text AS parent, count(*)::text AS total
-          FROM candidates e
+          FROM candidates e JOIN active_edge active ON active.subject_id=e.id
           CROSS JOIN LATERAL (SELECT id, entity_id FROM node WHERE id=${otherColumn} OFFSET 0) n2
-          WHERE (SELECT ids FROM active_edge) ? e.id::text
-            AND CASE WHEN n2.entity_id IN (SELECT id FROM entity WHERE name=ANY(${matchingKinds}))
-              THEN (SELECT ids FROM active_other) ? n2.id::text
+          LEFT JOIN active_other member ON member.subject_id=n2.id
+          WHERE CASE WHEN n2.entity_id IN (SELECT id FROM entity WHERE name=ANY(${matchingKinds}))
+              THEN member.subject_id IS NOT NULL
               ELSE ${unrestricted} END
           GROUP BY ${parentColumn}`, sql.params));
         this.edgeCache.set(key, new Map(result.rows.map(row => [row.parent, { rows: [], total: Number(row.total), assertions: new Map() }])));
@@ -2118,8 +2114,7 @@ export class ReadContext {
       SELECT n.id AS node_id FROM node n JOIN (${active}) active ON active.subject_id=n.id
       WHERE n.entity_id=(SELECT id FROM entity WHERE name=${sql.param(kind.name, '::text')})${this.canonicalAlias('n')}`;
     return {
-      sql: `WITH members AS MATERIALIZED (${members})${narrow ? `,
-            member_lookup AS MATERIALIZED (SELECT jsonb_object_agg(node_id::text,true) AS ids FROM members)` : ''}
+      sql: `WITH members AS MATERIALIZED (${members})
             SELECT n.* FROM ${rows} n
             ${where === '' ? '' : `WHERE ${where}`}`,
       params: sql.params,
@@ -2197,16 +2192,25 @@ export class ReadContext {
           WHERE property=${property} AND operation='retract'
             AND context_id=ANY(${visibleContexts}) AND recorded_at<=${recorded}
       ) candidate
-      JOIN assertion a USING (assertion_id)
-      JOIN assertion_vertex_subject attachment USING (assertion_id)
-      JOIN edge link ON link.id=attachment.subject_edge_id
-      ${narrow ? '' : `JOIN node original ON original.id=link.to_node AND original.entity_id=(SELECT id FROM entity WHERE name=${kindName})`}
-      JOIN edge source ON source.from_node=a.assertion_id
-        AND source.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
-      WHERE a.context_id=ANY(${visibleContexts}) AND a.recorded_at<=${recorded}
-      ${narrow ? 'AND (SELECT ids FROM member_lookup) ? link.to_node::text' : ''}
-      ${fences.map(fence => `AND ${fence}`).join(' ')}
-      ${localized ? `AND (a.language IS NULL OR a.language IN (${primary}, ${fallback}))` : ''}
+      CROSS JOIN LATERAL (
+        SELECT a.* FROM assertion a
+        WHERE a.assertion_id=candidate.assertion_id AND a.context_id=ANY(${visibleContexts}) AND a.recorded_at<=${recorded}
+          ${fences.map(fence => `AND ${fence}`).join(' ')}
+          ${localized ? `AND (a.language IS NULL OR a.language IN (${primary}, ${fallback}))` : ''}
+        OFFSET 0
+      ) a
+      CROSS JOIN LATERAL (
+        SELECT link.to_node FROM assertion_vertex_subject attachment JOIN edge link ON link.id=attachment.subject_edge_id
+        ${narrow ? '' : `JOIN node original ON original.id=link.to_node AND original.entity_id=(SELECT id FROM entity WHERE name=${kindName})`}
+        WHERE attachment.assertion_id=a.assertion_id
+        OFFSET 0
+      ) link
+      ${narrow ? 'JOIN members ON members.node_id=link.to_node' : ''}
+      CROSS JOIN LATERAL (
+        SELECT to_node FROM edge WHERE from_node=a.assertion_id
+          AND entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
+        OFFSET 0
+      ) source
     )${oneContext ? '' : `, layers AS (
       SELECT *, min(layer) OVER (PARTITION BY original_subject_id,subject_id,source,language) AS nearest FROM eligible
     )`}, streams AS (

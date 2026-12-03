@@ -487,6 +487,8 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
   const eligibleHeader = `property='$exists' AND context_id=ANY(${contexts})
     AND recorded_at<=${quote(options.recordedAt)}::timestamptz AND ${sequenceFence('assertion')}`;
   const typedValues = values.join(' UNION ALL ');
+  // A typed value belongs to its subject's kind by the graph constraints. A retraction has no typed value
+  // and must be checked against the requested kinds at the attachment.
   const seed = edgeCandidates === undefined
     ? `FROM (
         ${typedValues}
@@ -499,12 +501,12 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
         ${sort === 'vertex'
           ? `SELECT link.to_node FROM assertion_vertex_subject attachment
              JOIN edge link ON link.id=attachment.subject_edge_id
-             CROSS JOIN LATERAL (SELECT entity_id FROM node WHERE id=link.to_node OFFSET 0) n
-             WHERE attachment.assertion_id=a.assertion_id AND n.entity_id=ANY(${kindFilter})
+             WHERE attachment.assertion_id=a.assertion_id
+               AND (v.value IS NOT NULL OR EXISTS (SELECT 1 FROM node WHERE id=link.to_node AND entity_id=ANY(${kindFilter})))
                AND link.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')`
           : `SELECT attachment.edge_id FROM assertion_edge_subject attachment
-             JOIN edge link ON link.id=attachment.edge_id
-             WHERE attachment.assertion_id=a.assertion_id AND link.entity_id=ANY(${kindFilter})`}
+             WHERE attachment.assertion_id=a.assertion_id
+               AND (v.value IS NOT NULL OR EXISTS (SELECT 1 FROM edge WHERE id=attachment.edge_id AND entity_id=ANY(${kindFilter})))`}
         OFFSET 0
       ) subject`
     : `FROM (${edgeCandidates}) held(id)

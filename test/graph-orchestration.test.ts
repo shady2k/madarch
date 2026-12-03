@@ -101,11 +101,11 @@ test('a progress read after a cursor names only the events that follow it',async
   expect(await readProgressNotices(owner,'cursor-run',1)).toEqual({last:5,events:[{seq:4,unitId:'file:a',summary:'published 7 facts'}]});
   expect(await readProgressNotices(owner,'cursor-run',4)).toEqual({last:5,events:[]});
   expect(await readProgressNotices(owner,'cursor-run',5)).toEqual({last:5,events:[]});
- const openingStamp=await readStoreStamp(owner);
- expect(await readProgressNotices(owner,'cursor-run',0,openingStamp)).toEqual({last:5,events:[]});
- await appendProgresses(owner,[{...said(7,'published 2 facts'),kind:'unit-published',unitId:'file:b'}]);
- expect(await readProgressNotices(owner,'cursor-run',5,openingStamp)).toEqual({
-  last:6,events:[{seq:6,unitId:'file:b',summary:'published 2 facts'}],
- });
+  const openingStamp=await readStoreStamp(owner);
+  expect(await readProgressNotices(owner,'cursor-run',0,openingStamp)).toEqual({last:0,events:[]});
+  await appendProgresses(owner,[{...said(7,'published 2 facts'),kind:'unit-published',unitId:'file:b'}]);
+  expect(await readProgressNotices(owner,'cursor-run',0,openingStamp)).toEqual({
+   last:6,events:[{seq:6,unitId:'file:b',summary:'published 2 facts'}],
+  });
  }finally{await owner.close();}
 },30000);

@@ -454,7 +454,7 @@ export class KnowledgeProduct {
   private closed = false;
   private readonly listeners = new Set<(notice: ChangeNotice) => void>();
   /** The last run's progress already announced and the state it was last announced at. */
-  private progressNotice: { runId: string; seq: number } | undefined;
+  private progressNotice: { runId: string; seq: number; afterStamp?: string } | undefined;
   private lastRunState: { runId: string; state: string } | undefined;
   private readonly pins = new Map<string, RepositoryPin>();
   private revision = 0;
@@ -670,6 +670,11 @@ export class KnowledgeProduct {
         await this.ensureStoreTables(owner);
         this.storeStamp = await readStoreStamp(owner).catch(() => undefined);
         this.openedStoreStamp = this.storeStamp;
+        // The opening stream names the store revision even when this reader has emitted no changes.
+        const stamp = this.storeStamp;
+        if (stamp !== undefined && CHANGE_SCOPES.every(scope => this.scopeRevisions[scope] === '')) {
+          for (const scope of CHANGE_SCOPES) this.scopeRevisions[scope] = stamp;
+        }
       } catch (error) {
         // An owner that failed to open is given back: a retry must not leave a connection behind per request.
         await owner.close().catch(() => undefined);
@@ -1069,6 +1074,7 @@ export class KnowledgeProduct {
     }
     const before = await readStoreStamp(owner);
     if (this.pinSnapshot?.owner === owner && this.pinSnapshot.stamp === before) return;
+    const seq = this.reader?.seq;
     const manifest = (await owner.transaction('snapshot', tx => readPublishedManifestWithRevision(tx, {}, this.publishedManifests)))?.manifest;
     if (manifest === undefined) throw new WikiReadError('the graph has no published manifest for repository reads');
     const held = await repositoryPins(owner, manifest).catch((error: unknown) => {
@@ -1080,7 +1086,13 @@ export class KnowledgeProduct {
     this.replacePins(held.map(({ commitDate, ...pin }) => ({ ...pin,
       effectiveTime: commitDate ?? new Date().toISOString(),
     })));
-    if (await readStoreStamp(owner) === before) this.pinSnapshot = {owner, stamp: before};
+    if (await readStoreStamp(owner) === before) {
+      this.pinSnapshot = {owner, stamp: before};
+      // This pin read already checked the catalogue of this revision.
+      if (seq !== undefined && this.reader?.owner === owner && this.reader.seq === seq && this.storeStamp === before) {
+        this.manifestMemo = {seq, folder: this.folder, read: {present: true, manifest}};
+      }
+    }
   }
 
   private replacePins(pins:readonly RepositoryPin[]):void {
@@ -2771,7 +2783,7 @@ export class KnowledgeProduct {
     if (owner === undefined || this.pins.size === 0) return undefined;
     const seq = this.reader?.seq ?? 0;
     if (this.countsMemo?.seq === seq) return this.countsMemo.counts;
-    const counts = await repositoryCounts(owner, this.repositories()[0]?.name).catch(() => undefined);
+    const counts = await repositoryCounts(owner, this.repositories()[0]?.name, this.publishedManifests).catch(() => undefined);
     if (this.reader?.seq === seq) this.countsMemo = { seq, ...(counts === undefined ? {} : { counts }) };
     return counts;
   }
@@ -2832,11 +2844,12 @@ export class KnowledgeProduct {
    * the cursor this process already answered (ALX-2181 — a run's hundredth publication costs the events since the
    * ninety-ninth, never the ninety-nine before it). Answers whether a notice was sent.
    */
-  private async announceUnitPublications(runId: string, openingStamp?: string): Promise<boolean> {
+  private async announceUnitPublications(runId: string): Promise<boolean> {
     const owner = this.reader?.owner;
     if (owner === undefined) return false;
-    const seen = this.progressNotice?.runId === runId ? this.progressNotice.seq : 0;
-    const { events, last } = await readProgressNotices(owner, runId, seen, openingStamp);
+    const cursor = this.progressNotice?.runId === runId ? this.progressNotice : undefined;
+    const seen = cursor?.seq ?? 0;
+    const { events, last } = await readProgressNotices(owner, runId, seen, cursor?.afterStamp);
     const kinds: string[] = [];
     let facts = 0;
     for (const event of events) {
@@ -2887,14 +2900,15 @@ export class KnowledgeProduct {
     const named = chain?.state === 'active' && chain.context.activeRunId !== null
       ? runs.find(run => run.runId === chain.context.activeRunId) ?? null : runs[0] ?? null;
     // Adopting the end that was already present when this reader opened only restores local state. Its
-    // historical progress establishes the cursor, while actual store publications keep their notifications.
+    // opening stamp establishes the cursor, so notifications follow only later progress.
     const namedEnd = named !== null && FINAL_RUN_STATES.includes(named.state) ? memo.ends.get(named.runId) ?? null : null;
     const restoring = !moved && this.openedStoreStamp === memo.snapshot.stamp
       && this.fill.state === 'idle' && this.fillRunId === undefined && namedEnd !== null;
     // Progress is now graph assertions too: every committed progress publication moves the stamp,
     // including one committed after the run transition. An unchanged poll has no new events to read.
     if (named !== null && (moved || this.progressNotice?.runId !== named.runId)) {
-      await this.announceUnitPublications(named.runId, restoring ? memo.snapshot.stamp : undefined).catch(() => undefined);
+      if (restoring) this.progressNotice = { runId: named.runId, seq: 0, afterStamp: memo.snapshot.stamp };
+      else await this.announceUnitPublications(named.runId).catch(() => undefined);
     }
     // A run that starts, pauses or ends moves the run's own revision: the run page, the frame's indicator and the
     // sidebar's pending counts read again, once per transition, and the catalogue is not re-read (ALX-2181).

@@ -336,11 +336,13 @@ export async function repositoryFactsAll(owner:DatabaseOwner,_declared?:Readonly
 export async function repositoryFacts(owner:DatabaseOwner,name:string,_declared?:ReadonlySet<string>):Promise<RepositoryFacts|null> { return await withSpan('records.repositoryFacts',{},async()=>await owner.transaction('snapshot',async tx=>{ const [repositories=[]]=await semanticRecordBatch(tx,[{role:'repository',fields:repoFields}]);const r=repositories.find(r=>r.values['name']===name);if(r===undefined)return null;const [contains=[],fs=[],dirs=[],history=[],asIsEdges=[],commits=[]]=await semanticRecordBatch(tx,[{role:'repository',fields:[],edgeRole:'contains'},{role:'file',fields:[]},{role:'directory',fields:[]},{role:'repository',fields:[],edgeRole:'history'},{role:'repository',fields:[],edgeRole:'asIs'},{role:'commit',fields:['hash']}]);return repositoryFactOf(r,contains,fs,dirs,history,asIsEdges,commits);})); }
 
 /** Count a repository's reachable visible tree and history in the same graph snapshot. */
-export async function repositoryCounts(owner: DatabaseOwner, preferred: string | undefined): Promise<{files: number; folders: number; commits: number} | undefined> {
+export async function repositoryCounts(
+  owner: DatabaseOwner, preferred: string | undefined, publishedManifests?: Map<string, KindsManifest>,
+): Promise<{files: number; folders: number; commits: number} | undefined> {
   return await withSpan('records.repositoryCounts', {}, () => owner.transaction('snapshot', async tx => {
-    const { readPublishedManifest } = await import('./manifest-publication.js');
+    const { readPublishedManifestWithRevision } = await import('./manifest-publication.js');
     const { graphContractOf } = await import('../fill/stages/plugin-contract.js');
-    const manifest = await readPublishedManifest(tx);
+    const manifest = (await readPublishedManifestWithRevision(tx, {}, publishedManifests))?.manifest;
     if (manifest === undefined) raise('semantic graph reads require the published manifest');
     const [repositories = []] = await semanticRecordBatch(tx, [{role: 'repository', fields: ['name']}], manifest);
     repositories.sort((a, b) => byCodePoint(String(a.values.name), String(b.values.name)));
@@ -397,32 +399,22 @@ export async function repositoryCounts(owner: DatabaseOwner, preferred: string |
     const historyFrom = history.direction === 'from' ? 'from_node' : 'to_node';
     const result = await tx.query<{files: number; folders: number; commits: number}>(`
       WITH RECURSIVE repository_history AS MATERIALIZED (
-        SELECT id FROM edge WHERE entity_id=(SELECT id FROM entity WHERE name=$5) AND ${historyFrom}=$1
+        SELECT id FROM edge WHERE entity_id=(SELECT id FROM entity WHERE name=$4) AND ${historyFrom}=$1
       ), visible_links AS MATERIALIZED (
-        SELECT coalesce(jsonb_object_agg(subject_id::text,true), '{}'::jsonb) AS ids FROM (${containsIds}) active
+        SELECT link.${from} AS parent,link.${to} AS child
+        FROM (${containsIds}) active
+        CROSS JOIN LATERAL (SELECT ${from},${to} FROM edge WHERE id=active.subject_id OFFSET 0) link
       ), tree(id) AS (
-        SELECT e.${to} FROM edge e
-        WHERE e.${from}=$1 AND entity_id=(SELECT id FROM entity WHERE name=$2)
-          AND (SELECT ids FROM visible_links) ? e.id::text
+        SELECT child FROM visible_links WHERE parent=$1
         UNION
-        SELECT child.id FROM tree
-        CROSS JOIN LATERAL (
-          SELECT e.${to} AS id
-          FROM edge e
-          WHERE e.${from}=tree.id AND entity_id=(SELECT id FROM entity WHERE name=$2)
-            AND (SELECT ids FROM visible_links) ? e.id::text
-          OFFSET 0
-        ) child
-      ), visible_vertices AS MATERIALIZED (
-        SELECT coalesce(jsonb_object_agg(subject_id::text,true), '{}'::jsonb) AS ids FROM (${vertices}) active
-      )
-      SELECT count(*) FILTER (WHERE n.entity_id=(SELECT id FROM entity WHERE name=$3))::int AS files,
-        count(*) FILTER (WHERE n.entity_id=(SELECT id FROM entity WHERE name=$4))::int AS folders,
+        SELECT link.child FROM tree JOIN visible_links link ON link.parent=tree.id
+      ), visible_vertices AS MATERIALIZED (${vertices})
+      SELECT count(*) FILTER (WHERE n.entity_id=(SELECT id FROM entity WHERE name=$2))::int AS files,
+        count(*) FILTER (WHERE n.entity_id=(SELECT id FROM entity WHERE name=$3))::int AS folders,
         (SELECT count(*)::int FROM (${historyIds}) active) AS commits
-      FROM tree
-      CROSS JOIN LATERAL (SELECT entity_id FROM node WHERE id=tree.id OFFSET 0) n
-      WHERE (SELECT ids FROM visible_vertices) ? tree.id::text`,
-    [repository.id, contains.kind, file.kind, directory.kind, history.kind]);
+      FROM tree JOIN visible_vertices active ON active.subject_id=tree.id
+      CROSS JOIN LATERAL (SELECT entity_id FROM node WHERE id=tree.id OFFSET 0) n`,
+    [repository.id, file.kind, directory.kind, history.kind]);
     return result.rows[0]!;
   }));
 }
