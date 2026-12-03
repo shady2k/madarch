@@ -192,6 +192,7 @@ export function relationsOf(data: unknown, params: Readonly<Record<string, unkno
     for (const field of fields) owner.set(field.id, node.id);
     nodeRows.push({ row, node: drawn, fields: fieldRows });
   }
+  if (moreOf(data, paths.edgesPath, paths.morePath)) pages += 1;
   const listed: EdgeRow[] = rowsAt(data, paths.edgesPath).map((row) => ({ row }));
   for (const node of nodeRows) {
     if (moreOf(node.row, paths.nodeEdgesPath, paths.morePath)) pages += 1;

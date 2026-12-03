@@ -21,7 +21,7 @@ const DATA = {
   boxes: [
     {
       node: { id: 'a', kind: 'demo.service', label: 'Alpha' },
-      rows: { edges: [{ node: { id: 'a1', kind: 'demo.port', label: 'http' }, marks: ['required'], to: { edges: [{ node: { id: 'b1' } }] } }] },
+      rows: { edges: [{ node: { id: 'a1', kind: 'demo.port', label: 'http' }, marks: ['required'], to: { edges: [{ to: 'b1' }] } }] },
     },
     {
       node: { id: 'b', kind: 'demo.service', label: 'Beta' },
@@ -47,7 +47,6 @@ const PARAMS = {
   fieldPath: 'node',
   fieldMarksPath: 'marks',
   fieldEdgesPath: 'to.edges',
-  edgeToPath: 'node.id',
   edgesPath: 'links',
 };
 

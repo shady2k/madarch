@@ -16,7 +16,7 @@ const data = {
     {
       node: service('a', 'Alpha'),
       rows: { edges: [
-        { node: port('a1', 'http'), marks: ['required'], to: { edges: [{ node: service('b', 'Beta') }] } },
+        { node: port('a1', 'http'), marks: ['required'], to: { edges: [{ to: 'b' }] } },
       ] },
     },
     {
@@ -50,7 +50,6 @@ const params = {
   fieldPath: 'node',
   fieldMarksPath: 'marks',
   fieldEdgesPath: 'to.edges',
-  edgeToPath: 'node.id',
   edgesPath: 'links',
 };
 
