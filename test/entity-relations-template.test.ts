@@ -41,10 +41,16 @@ groups:
   fixture:
     en: Fixture
     ru: Пример
+    short:
+      en: Fixture
+      ru: Пример
     open: true
   fixture.fixture:
     en: Fixture
     ru: Пример
+    short:
+      en: Fixture
+      ru: Пример
     parent: fixture
 catalog:
   subgroup-kind-bound: 12
@@ -113,6 +119,9 @@ kinds:
     id: fixture.box
     purpose: structure
     definition: A box of the neutral fixture.
+    description:
+      en: A box of the neutral fixture, holding the rows the demo puts inside it.
+      ru: Блок нейтрального примера, в котором лежат строки демонстрации.
     sources:
     - https://example.test/standard
     acquisition:
@@ -142,6 +151,9 @@ kinds:
     id: fixture.row
     purpose: structure
     definition: A row inside a box of the neutral fixture.
+    description:
+      en: A row inside a box of the neutral fixture, named by its code and marked with what it is.
+      ru: Строка внутри блока нейтрального примера, названная кодом и помеченная тем, что она есть.
     sources:
     - https://example.test/standard
     acquisition:
@@ -149,7 +161,7 @@ kinds:
     relation-constraints:
       out: []
       in: []
-    template-policy: member
+    template-policy: none
     source: graph
     title: code
     labels:
@@ -169,6 +181,11 @@ kinds:
       nullable: true
       producers:
       - agent
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: array
+        items:
+          type: string
     key:
     - code
 `;
