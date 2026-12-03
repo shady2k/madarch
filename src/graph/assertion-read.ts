@@ -182,7 +182,7 @@ export function selectedVertexValuesSql(
     FROM candidates candidate
     CROSS JOIN LATERAL (
       SELECT assertion.* FROM assertion WHERE assertion_id=candidate.assertion_id
-        AND context_id=1 AND (valid_to IS NULL OR valid_to>${instant}) OFFSET 0
+        AND context_id=1 AND (valid_to IS NULL OR valid_to>${instant})
     ) a
     CROSS JOIN LATERAL (
       SELECT subject.to_node

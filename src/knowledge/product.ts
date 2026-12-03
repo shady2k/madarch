@@ -2647,7 +2647,7 @@ export class KnowledgeProduct {
     // Reading an existing store can overlap its catalogue and counts with restoring the run. If following
     // the run finds a publication, that newer reader must supply the facts stated in the response.
     const openingFacts = this.fillRunId === undefined && this.storeStamp !== undefined
-      ? this.statusFacts(product.folder, openedSeq) : undefined;
+      ? this.statusFacts(owner, product.folder, openedSeq) : undefined;
     void openingFacts?.catch(() => undefined);
     await this.followStoreFill();
     this.restorePause();
@@ -2657,7 +2657,7 @@ export class KnowledgeProduct {
     const activeRunId = this.fillRunId;
     const runSnapshot = this.fillStateMemo;
     const facts = openingFacts !== undefined && statusSeq === openedSeq
-      ? openingFacts : this.statusFacts(product.folder, statusSeq);
+      ? openingFacts : this.statusFacts(this.reader?.owner ?? owner, product.folder, statusSeq);
     // A concurrent poll can observe another publication while this one answers. Its run and progress stay together.
     const [run, { read, counts, kinds }] = await Promise.all([
       this.runViewOf(undefined, runSnapshot, { traces: false }).catch(() => null),
@@ -2698,11 +2698,13 @@ export class KnowledgeProduct {
     };
   }
 
-  private async statusFacts(folder: string, seq: number) {
-    const manifest = this.manifestRead(folder);
+  private async statusFacts(owner: DatabaseOwner, folder: string, seq: number) {
+    const pins = this.pinSnapshot;
+    const manifest = pins?.owner === owner && pins.stamp === this.storeStamp
+      ? Promise.resolve({present: true, manifest: pins.manifest} as const) : this.manifestRead(folder);
     const [read, counts, kinds] = await Promise.all([
       manifest, this.repositoryCounts(),
-      manifest.then(snapshot => snapshot.present ? this.kindCounts(snapshot.manifest, seq) : []),
+      manifest.then(snapshot => snapshot.present ? this.kindCounts(owner, snapshot.manifest, seq) : []),
     ]);
     return {read, counts, kinds};
   }
@@ -2712,9 +2714,8 @@ export class KnowledgeProduct {
    * manifest that declares a catalogue names every entry of it, catalogue-only ones included: the wiki's menu is the
    * product's whole map, and a kind nothing filled yet stands with a count of zero.
    */
-  private async kindCounts(manifest: KindsManifest, seq: number): Promise<WikiStatus['kinds']> {
+  private async kindCounts(owner: DatabaseOwner, manifest: KindsManifest, seq: number): Promise<WikiStatus['kinds']> {
     const names = manifest.catalog === undefined ? [...manifest.kinds.keys()] : [...manifest.catalog.kinds.keys()];
-    const owner: DatabaseOwner = await this.open();
     const kinds = graphKindsOf(manifest);
     const wanted = new Set(names);
     const generated = new Map([...kinds.generated].filter(([name]) => wanted.has(name)));
