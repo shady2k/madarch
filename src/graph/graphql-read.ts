@@ -622,9 +622,9 @@ export class ReadContext {
    * The same active subjects as one set (decision 0039, item 25): a whole kind's membership is decided in one pass
    * instead of a correlated existence test for every candidate row. A reader joins it on the subject's id.
    */
-  private activeSet(sort: 'vertex' | 'edge', kinds?: ReadonlySet<string>, structuralSubjects = kinds === undefined || kinds.has('system.assertion')): string {
+  private activeSet(sort: 'vertex' | 'edge', kinds?: ReadonlySet<string>, structuralSubjects = kinds === undefined || kinds.has('system.assertion'), edgeCandidates?: string): string {
     const names = this.readContract[sort].map(kind => kind.name).filter(name => kinds === undefined || kinds.has(name));
-    return activeSubjectsSql(sort, names, { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, resolvedAssertionIds: this.resolutionAssertionIds, projectMergedSubjects: this.hasMerges, structuralSubjects }, sort === 'edge' ? this.structuralRelations : []);
+    return activeSubjectsSql(sort, names, { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, resolvedAssertionIds: this.resolutionAssertionIds, projectMergedSubjects: this.hasMerges, structuralSubjects, ...(edgeCandidates === undefined ? {} : {edgeCandidates}) }, sort === 'edge' ? this.structuralRelations : []);
   }
   private readonly memberIds = new Map<string, Promise<readonly string[] | undefined>>();
 
@@ -1160,15 +1160,18 @@ export class ReadContext {
         const matchingKinds = sql.param(ends, '::text[]');
         const activeOther = sql.param(sharedMembers, '::bigint[]');
         const result = await withSpan('graph.edge.count', {}, () => this.tx.query<{ parent: string; total: string }>(`
-          WITH active_edge AS MATERIALIZED (${this.activeSet('edge', new Set([edge.name]))}),
-               active_other AS (SELECT unnest(${activeOther}) AS subject_id)
+          WITH candidates AS MATERIALIZED (
+            SELECT id, from_node, to_node FROM edge WHERE entity_id=(SELECT id FROM entity WHERE name=${kindName})
+              AND ${parentColumn.slice(2)}=ANY(${parents})
+          ), active_edge AS MATERIALIZED (
+            ${this.activeSet('edge', new Set([edge.name]), false, 'SELECT id FROM candidates')}
+          ), active_other AS (SELECT unnest(${activeOther}) AS id)
           SELECT ${parentColumn}::text AS parent, count(*)::text AS total
-          FROM active_edge JOIN edge e ON e.id=active_edge.subject_id
+          FROM candidates e JOIN active_edge ON active_edge.subject_id=e.id
           JOIN node n2 ON n2.id=${otherColumn}
-          WHERE e.entity_id=(SELECT id FROM entity WHERE name=${kindName})
-            AND ${parentColumn}=ANY(${parents})
-            AND CASE WHEN n2.entity_id IN (SELECT id FROM entity WHERE name=ANY(${matchingKinds}))
-              THEN (SELECT jsonb_object_agg(subject_id::text,true) FROM active_other) ? n2.id::text
+          LEFT JOIN active_other ON active_other.id=n2.id
+          WHERE CASE WHEN n2.entity_id IN (SELECT id FROM entity WHERE name=ANY(${matchingKinds}))
+              THEN active_other.id IS NOT NULL
               ELSE ${unrestricted} END
           GROUP BY ${parentColumn}`, sql.params));
         this.edgeCache.set(key, new Map(result.rows.map(row => [row.parent, { rows: [], total: Number(row.total), assertions: new Map() }])));
@@ -2158,7 +2161,7 @@ export class ReadContext {
     const fallback = localized ? sql.param(this.fallbackLang, '::text') : '';
     // Assertions have exactly one typed value. Retractions have none and must still compete in their stream.
     const visibleContexts = sql.param(contexts, '::bigint[]');
-    const kindName = sql.param(kind.name, '::text');
+    const kindName = this.hasMerges ? sql.param(kind.name, '::text') : undefined;
     const valid = sql.param(validAt, '::timestamptz');
     const fences = Object.entries(contextRecordedThrough).flatMap(([context, sequence]) =>
       sequence === null ? [] : [`(a.context_id<>${sql.param(Number(context), '::bigint')} OR a.recorded_sequence<=${sql.param(sequence, '::bigint')})`]);
@@ -2166,10 +2169,11 @@ export class ReadContext {
       SELECT id FROM node WHERE uid=ANY(${sql.param(resolutionAssertionIds, '::uuid[]')}))`;
     // Select the nearest visible stream before checking the valid instant, the same order as other item 25 reads.
     // The database assigns a unique recorded sequence, which also gives a total order to these picks.
+    const oneContext = contexts.length === 1;
     return `WITH eligible AS (
       SELECT a.assertion_id, link.to_node AS original_subject_id, ${subject} AS subject_id, a.language,
         candidate.value, a.operation, a.valid_from, a.valid_to, a.recorded_sequence, source.to_node AS source,
-        array_position(${visibleContexts},a.context_id) AS layer, ${resolved} AS resolved,
+        ${oneContext ? '' : `array_position(${visibleContexts},a.context_id) AS layer, `}${resolved} AS resolved,
         ${localized ? `CASE a.language WHEN ${primary} THEN 0 WHEN ${fallback} THEN 1 ELSE 2 END` : '0'} AS language_rank
       FROM (
         SELECT assertion_id,value FROM "${table}"
@@ -2180,17 +2184,19 @@ export class ReadContext {
       JOIN assertion a USING (assertion_id)
       JOIN assertion_vertex_subject attachment USING (assertion_id)
       JOIN edge link ON link.id=attachment.subject_edge_id
-      JOIN node original ON original.id=link.to_node AND original.entity_id=(SELECT id FROM entity WHERE name=${kindName})
+      ${this.hasMerges
+        ? `JOIN node original ON original.id=link.to_node AND original.entity_id=(SELECT id FROM entity WHERE name=${kindName})`
+        : 'JOIN members member ON member.node_id=link.to_node'}
       JOIN edge source ON source.from_node=a.assertion_id
         AND source.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
       WHERE a.context_id=ANY(${visibleContexts}) AND a.recorded_at<=${recorded}
       ${fences.map(fence => `AND ${fence}`).join(' ')}
       ${localized ? `AND (a.language IS NULL OR a.language IN (${primary}, ${fallback}))` : ''}
-    ), layers AS (
+    )${oneContext ? '' : `, layers AS (
       SELECT *, min(layer) OVER (PARTITION BY original_subject_id,subject_id,source,language) AS nearest FROM eligible
-    ), streams AS (
-      SELECT DISTINCT ON (original_subject_id,subject_id,source,language) * FROM layers
-      WHERE layer=nearest AND valid_from<=${valid} AND (valid_to IS NULL OR valid_to>${valid})
+    )`}, streams AS (
+      SELECT DISTINCT ON (original_subject_id,subject_id,source,language) * FROM ${oneContext ? 'eligible' : 'layers'}
+      WHERE ${oneContext ? '' : 'layer=nearest AND '}valid_from<=${valid} AND (valid_to IS NULL OR valid_to>${valid})
       ORDER BY original_subject_id,subject_id,source,language,recorded_sequence DESC
     ), opinions AS (
       SELECT DISTINCT ON (subject_id,language) * FROM streams WHERE operation='assert'

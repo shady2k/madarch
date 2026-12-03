@@ -8,7 +8,7 @@ import { byCodePoint } from '../model/order.js';
 import { raise, here, withLocation } from '../fill/fsm-core.js';
 import { withSpan } from '../obs/trace.js';
 import { FACT_RANK_FIELDS } from '../fill/facts.js';
-import { advanceRun, advanceRunIn, edgeRowsIn, fillStateSelection, readRecordsIn, readRun, readRunGraphUidIn, readRunIn, readRunNodeIn, readUnitGraphUidIn, readUnitsNamedIn, type FillStateDatabase, type FillStateSnapshotDatabase } from './fill-state.js';
+import { advanceRun, advanceRunIn, edgeRowsIn, fillStateSelection, readRecordsIn, readRun, readRunGraphUidIn, readRunIn, readRunNodeIn, readSubjectsByValueIn, readUnitGraphUidIn, readUnitsNamedIn, type FillStateDatabase, type FillStateSnapshotDatabase } from './fill-state.js';
 import { isFinalUnitState, UNIT_STATES } from '../fill/fsm.js';
 import type { RunJobState } from '../fill/queue.js';
 import { readKindAssertions as readSelectedKindAssertions, type AssertionRecord } from './records.js';
@@ -1359,6 +1359,20 @@ export async function appendProgresses(database:OrchestratorDatabase,events:read
  if(!events.length)return [];if(events.some(event=>event.runId!==events[0]!.runId))throw new Error(`${import.meta.path}: appendProgresses requires one run`);
  return transaction(database,'write',tx=>appendProgressBatchIn(tx,events));
 }
+export async function readProgressNotices(database:FillStateSnapshotDatabase,runId:string,sinceSeq:number):Promise<{readonly last:number;readonly events:readonly Pick<FillProgressEvent,'seq'|'unitId'|'summary'>[]}>{return snapshotTransaction(database,async tx=>{
+ const uid=await readRunGraphUidIn(tx,runId);if(!uid)return {last:sinceSeq,events:[]};
+ const ids=await progressSubjectsAfter(tx,uid,sinceSeq);
+ if(ids.length===0)return {last:sinceSeq,events:[]};
+ const selection = { ...fillStateSelection, includeEvidence: false };
+ const cursors=await readSelectedKindAssertions(tx,'vertex','system.progress',['seq'],{...selection,subjectIds:ids});
+ const last=cursors.reduce((latest,row)=>Math.max(latest,Number(row.values.seq)),sinceSeq);
+ const candidates=await readSubjectsByValueIn(tx,'system.progress','kind','unit-published');
+ const remaining=new Set(ids);
+ const selected=candidates.filter(row=>remaining.has(row.id)).map(row=>row.id);
+ if(selected.length===0)return {last,events:[]};
+ const records=await readSelectedKindAssertions(tx,'vertex','system.progress',['seq','kind','unit_name','summary'],{...selection,subjectIds:selected});
+ return {last,events:records.filter(({values:v})=>v.kind==='unit-published').map(({values:v})=>({seq:Number(v.seq),unitId:String(v.unit_name),summary:String(v.summary)})).sort((a,b)=>a.seq-b.seq)};
+});}
 export async function readProgress(database:FillStateSnapshotDatabase,runId:string,options:{readonly limit?:number;readonly sinceSeq?:number}={}):Promise<readonly FillProgressEvent[]>{return snapshotTransaction(database,async tx=>{
  const uid=await readRunGraphUidIn(tx,runId);if(!uid)return [];
  // A reader that holds a cursor asks for the events after it (ALX-2181): the journal is filtered by the stored sequence

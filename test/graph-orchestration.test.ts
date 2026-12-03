@@ -3,7 +3,7 @@ import {assertionValueTableName} from '../src/graph/contract.js';
 import {createTestDatabaseOwner} from './test-database.js';
 import {createRun,readRunGraphUidIn,readUnitGraphUidIn,putFillVertexIn} from '../src/graph/fill-state.js';
 import { createUnit } from './fill-unit-fixture.js';
-import {writeOrchestration,recordInheritedUnitIn,recordRunConfigurationIn,readRunConfiguration,recordUnitPlanIn,readRunPlans,appendProgresses,readProgress,askRunControl,clearRunControl,peekRunControl,writeFillEnd,writeCancelledEndIfUnfinished,readFillEnd,recordUnitReads,readUnitReads} from '../src/graph/fill-orchestration.js';
+import {writeOrchestration,recordInheritedUnitIn,recordRunConfigurationIn,readRunConfiguration,recordUnitPlanIn,readRunPlans,appendProgresses,readProgress,readProgressNotices,askRunControl,clearRunControl,peekRunControl,writeFillEnd,writeCancelledEndIfUnfinished,readFillEnd,recordUnitReads,readUnitReads} from '../src/graph/fill-orchestration.js';
 
 test('orchestration records are typed graph facts with one run and unit identity',async()=>{
  const owner=await createTestDatabaseOwner();
@@ -97,5 +97,9 @@ test('a progress read after a cursor names only the events that follow it',async
   // A reader that holds a cursor reads the events it has not answered, and the journal before them costs nothing.
   expect((await readProgress(owner,'cursor-run',{sinceSeq:1})).map(event=>[event.seq,event.summary])).toEqual([[2,'two'],[3,'three']]);
   expect(await readProgress(owner,'cursor-run',{sinceSeq:3})).toEqual([]);
+  await appendProgresses(owner,[{...said(5,'published 7 facts'),kind:'unit-published',unitId:'file:a'},said(6,'after publication')]);
+  expect(await readProgressNotices(owner,'cursor-run',1)).toEqual({last:5,events:[{seq:4,unitId:'file:a',summary:'published 7 facts'}]});
+  expect(await readProgressNotices(owner,'cursor-run',4)).toEqual({last:5,events:[]});
+  expect(await readProgressNotices(owner,'cursor-run',5)).toEqual({last:5,events:[]});
  }finally{await owner.close();}
 },30000);

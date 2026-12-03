@@ -5,7 +5,7 @@ import { byCodePoint } from '../model/order.js';
 import { GIT_KINDS } from '../fill/stages/git-contract.js';
 import { commitFacts, fileFacts, listFiles, repositoryFacts, repositoryFactsAll, productFileIndex } from '../graph/index.js';
 import type { FileDate, FileRecord } from '../graph/index.js';
-import { readKindAssertions, type AssertionRecordSelector } from '../graph/records.js';
+import { countEffectiveKinds, readKindAssertions, type AssertionRecordSelector } from '../graph/records.js';
 import { assertionReadSql } from '../graph/assertion-read.js';
 import { withSpan } from '../obs/trace.js';
 import { entityAddress } from './addresses.js';
@@ -373,9 +373,19 @@ export class GraphReader {
     });
   }
 
-  async kindCounts():Promise<{kind:string;count:number}[]> {
-    if ((this.generated?.size ?? 0) === 0) return [];
-    return await this.run(async tx=>{const rows=[];for(const decl of this.generated?.values()??[])rows.push({kind:decl.kind,count:(await this.records(tx,'vertex',decl.kind,[])).length});return rows.sort((a,b)=>byCodePoint(a.kind,b.kind));});
+  async kindCounts(): Promise<{kind: string; count: number}[]> {
+    const declarations = [...this.generated?.values() ?? []];
+    if (declarations.length === 0) return [];
+    return await this.run(async tx => {
+      const contract = this.contract;
+      if (contract === undefined) {
+        const counts = await Promise.all(declarations.map(async ({kind}) =>
+          ({kind, count: (await this.records(tx, 'vertex', kind, [])).length})));
+        return counts.sort((a, b) => byCodePoint(a.kind, b.kind));
+      }
+      const counts = await countEffectiveKinds(tx, declarations.map(({kind}) => kind), contract, await this.validAt());
+      return declarations.map(({kind}) => ({kind, count: counts.get(kind) ?? 0})).sort((a, b) => byCodePoint(a.kind, b.kind));
+    });
   }
 
   async list(kind: string, options: { q?: string; after?: string; limit: number }): Promise<{ rows: GraphEntity[]; next: string | null; total: number }> {

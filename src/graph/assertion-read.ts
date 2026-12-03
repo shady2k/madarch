@@ -462,7 +462,7 @@ export function activeExistenceSql(sort: 'vertex' | 'edge', alias: string, kinds
  * tie-break, and the resolved assertion first — so a subject is in the set exactly when `activeExistenceSql` would say
  * the same thing for it. Rows are `subject_id`, a node id for vertices and an edge id for edges.
  */
-export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly string[], options: { readonly validAt: string; readonly recordedAt: string; readonly contexts: readonly number[]; readonly contextRecordedThrough?: Readonly<Record<number, string | null>>; readonly resolvedAssertionIds?: readonly string[]; readonly projectMergedSubjects?: boolean; readonly structuralSubjects?: boolean }, structural: readonly string[] = []): string {
+export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly string[], options: { readonly validAt: string; readonly recordedAt: string; readonly contexts: readonly number[]; readonly contextRecordedThrough?: Readonly<Record<number, string | null>>; readonly resolvedAssertionIds?: readonly string[]; readonly projectMergedSubjects?: boolean; readonly structuralSubjects?: boolean; readonly edgeCandidates?: string }, structural: readonly string[] = []): string {
   const quote = (value: string): string => "'" + value.replaceAll("'", "''") + "'";
   if (!Number.isFinite(Date.parse(options.validAt)) || !Number.isFinite(Date.parse(options.recordedAt)) || options.contexts.length === 0 || options.contexts.some((id) => !Number.isSafeInteger(id)) || Object.entries(options.contextRecordedThrough ?? {}).some(([id, cutoff]) => !Number.isSafeInteger(Number(id)) || (cutoff !== null && (BigInt(cutoff) < 0n || BigInt(cutoff).toString() !== cutoff)))) throw new Error(`${import.meta.path}:96: invalid temporal selector`);
   const contexts = `ARRAY[${options.contexts.join(',')}]::bigint[]`;
@@ -475,7 +475,7 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
   const structuralKinds = structural.filter((kind) => kinds.includes(kind));
   const structuralSet = sort === 'vertex'
     ? options.structuralSubjects === false ? '' : `SELECT header.assertion_id AS subject_id FROM assertion header JOIN node header_node ON header_node.id=header.assertion_id WHERE header_node.entity_id=(SELECT id FROM entity WHERE name='system.assertion') AND header.context_id=ANY(${contexts}) AND header.recorded_at<=${quote(options.recordedAt)}::timestamptz AND ${sequenceFence('header')} AND header.valid_from<=${quote(options.validAt)}::timestamptz AND (header.valid_to IS NULL OR header.valid_to>${quote(options.validAt)}::timestamptz)`
-    : structuralKinds.length === 0 ? '' : `SELECT e.id AS subject_id FROM edge e WHERE e.entity_id IN (SELECT id FROM entity WHERE name IN (${structuralKinds.map(quote).join(',')}))`;
+    : structuralKinds.length === 0 ? '' : `SELECT e.id AS subject_id FROM edge e WHERE e.entity_id IN (SELECT id FROM entity WHERE name IN (${structuralKinds.map(quote).join(',')}))${options.edgeCandidates === undefined ? '' : ` AND e.id IN (${options.edgeCandidates})`}`;
   if (values.length === 0) return structuralSet;
   // The set answers the subjects of the kinds it names: an assertion's kind is its subject's kind, so rows of other
   // kinds are filtered here instead of being joined and thrown away later.
@@ -486,6 +486,8 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
        JOIN node subject_node ON subject_node.id=subject.to_node
        AND subject_node.entity_id IN (SELECT id FROM entity WHERE name=${kindFilter})`
     : `JOIN assertion_edge_subject av ON av.assertion_id=a.assertion_id JOIN edge subject_edge ON subject_edge.id=av.edge_id JOIN entity subject_kind ON subject_kind.id=subject_edge.entity_id AND subject_kind.name=${kindFilter}`;
+  const edgeFilter = sort === 'edge' && options.edgeCandidates !== undefined
+    ? ` AND av.edge_id IN (${options.edgeCandidates})` : '';
   const originalSubject = sort === 'vertex' ? 'subject.to_node' : 'av.edge_id';
   // The subject an assertion is read at is decided before the streams, as the correlated test decides it before its own
   // pick (0039 items 25 and 32): a merged subject that was split again by an allocation keeps one stream per subject it
@@ -501,15 +503,18 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
   const resolved = options.resolvedAssertionIds?.length
     ? `SELECT id FROM node WHERE uid=ANY(ARRAY[${options.resolvedAssertionIds.map(quote).join(',')}]::uuid[])`
     : 'SELECT NULL::bigint WHERE false';
+  const oneContext = options.contexts.length === 1;
   const asserted = `WITH eligible AS (
-    SELECT a.assertion_id,a.language,a.operation,a.valid_from,a.valid_to,a.recorded_sequence,a.assertion_id IN (${resolved}) AS resolved,v.value,s.to_node AS source,${originalSubject} AS original_subject,${projected} AS subject_node,array_position(${contexts},a.context_id) AS layer
+    SELECT a.assertion_id,a.language,a.operation,a.valid_from,a.valid_to,a.recorded_sequence,a.assertion_id IN (${resolved}) AS resolved,v.value,s.to_node AS source,${originalSubject} AS original_subject,${projected} AS subject_node${oneContext ? '' : `,array_position(${contexts},a.context_id) AS layer`}
     FROM (${candidates}) v
     CROSS JOIN LATERAL (SELECT * FROM assertion WHERE assertion_id=v.assertion_id AND property='$exists'
       AND context_id=ANY(${contexts}) AND recorded_at<=${quote(options.recordedAt)}::timestamptz AND ${sequenceFence('assertion')} OFFSET 0) a
     ${attachment}
     JOIN edge s ON s.from_node=a.assertion_id AND s.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
-  ), layers AS (SELECT eligible.*,min(layer) OVER (PARTITION BY original_subject,source,subject_node) AS nearest FROM eligible),
-  streams AS (SELECT DISTINCT ON (original_subject,source,subject_node) * FROM layers WHERE layer=nearest AND valid_from<=${quote(options.validAt)}::timestamptz AND (valid_to IS NULL OR valid_to>${quote(options.validAt)}::timestamptz) ORDER BY original_subject,source,subject_node,recorded_sequence DESC),
+    WHERE TRUE${edgeFilter}
+  )${oneContext ? '' : ', layers AS (SELECT eligible.*,min(layer) OVER (PARTITION BY original_subject,source,subject_node) AS nearest FROM eligible)'},
+  streams AS (SELECT DISTINCT ON (original_subject,source,subject_node) *
+    FROM ${oneContext ? 'eligible' : 'layers'} WHERE ${oneContext ? '' : 'layer=nearest AND '}valid_from<=${quote(options.validAt)}::timestamptz AND (valid_to IS NULL OR valid_to>${quote(options.validAt)}::timestamptz) ORDER BY original_subject,source,subject_node,recorded_sequence DESC),
   selected AS (SELECT DISTINCT ON (subject_node,language) * FROM streams WHERE operation='assert'
     ORDER BY subject_node,language,resolved DESC,valid_from DESC,recorded_sequence DESC)
   SELECT DISTINCT subject_node AS subject_id FROM selected WHERE value=TRUE`;

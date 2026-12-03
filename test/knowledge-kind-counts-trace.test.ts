@@ -8,6 +8,24 @@ import { KindCountsCache } from '../src/knowledge/kind-counts-cache.js';
 import { parseKinds, type KindsManifest } from '../src/product/manifest/kinds.js';
 import { closeTrace, openTrace, runInTrace } from '../src/obs/trace.js';
 
+test('concurrent count reads share work without caching failures or invalidated results', async () => {
+  const cache = new KindCountsCache();
+  let resolve!: (value: { kind: string; count: number }[]) => void;
+  let calls = 0;
+  const read = () => { calls++; return new Promise<{ kind: string; count: number }[]>(done => { resolve = done; }); };
+  const first = cache.counts(1, read);
+  const second = cache.counts(1, read);
+  expect(calls).toBe(1);
+  cache.clear();
+  const current = cache.counts(1, async () => [{ kind: 'new', count: 2 }]);
+  resolve([{ kind: 'old', count: 1 }]);
+  expect(await first).toEqual(await second);
+  expect(await current).toEqual([{ kind: 'new', count: 2 }]);
+  expect(await cache.counts(1, read)).toEqual([{ kind: 'new', count: 2 }]);
+  await expect(cache.counts(2, async () => { throw new Error('failed'); })).rejects.toThrow('failed');
+  expect(await cache.counts(2, async () => [{ kind: 'retry', count: 3 }])).toEqual([{ kind: 'retry', count: 3 }]);
+});
+
 // Isolate the status count boundary: store opening and graph reads have their own integration tests.
 function product(): { kindCounts(manifest: KindsManifest, seq: number): Promise<{ kind: string; count: number }[]> } {
   return Object.assign(Object.create(KnowledgeProduct.prototype), {

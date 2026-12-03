@@ -1,5 +1,5 @@
 import { readRunAgentExchanges } from '../fill/agent-exchange.js';
-import { readKindAssertions, repositoryPins } from '../graph/records.js';
+import { readKindAssertions, repositoryCounts, repositoryPins } from '../graph/records.js';
 import { authoredImportHost } from '../adapters/authored-import.js';
 import { withSpanSync } from '../obs/trace.js';
 /**
@@ -56,7 +56,7 @@ import { startKnowledgeFill } from './fill-run.js';
 import { prepareFillRunListEntry, readFillRunDetail, usageReportOf } from './fill-runs.js';
 import { cappedTokensOf } from '../fill/agent-meter.js';
 import { FINAL_RUN_STATES, runPhaseOf, type RunState } from '../fill/fsm.js';
-import { askRunControl, askRunStop, readFillEnd, readProgress, readRunConfiguration, readRunPauseSetting, readRunPublicationCount, recordRunPauseSetting, writeCancelledEndIfUnfinished, writeFillEndIfAbsent, writeFillEndIfPausedOrAbsent } from '../graph/fill-orchestration.js';
+import { askRunControl, askRunStop, readFillEnd, readProgressNotices, readRunConfiguration, readRunPauseSetting, readRunPublicationCount, recordRunPauseSetting, writeCancelledEndIfUnfinished, writeFillEndIfAbsent, writeFillEndIfPausedOrAbsent } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
 import { createRun, readActiveRunId, readProductFillState, readRuns, hasSuccessfulFill, readRun, readLiveRun, liveRunOf, readRunUnitsIn, readStoreFillRun, readStoreStamp, storeFillRunOf, type RunRecord } from '../graph/fill-state.js';
 import { fillWritesPages } from '../fill/steps.js';
@@ -343,11 +343,31 @@ export class KnowledgeProduct {
     progress?: { readonly runId: string; readonly view: FillProgressView };
   } | undefined;
 
-  /** All fill reads share the stamp of the transaction that read them, not a preflight stamp. */
+  private fillStateFlight: {
+    owner: DatabaseOwner;
+    product: string;
+    stamp: string;
+    pending: Promise<NonNullable<KnowledgeProduct['fillStateMemo']>>;
+  } | undefined;
+
+  /** All fill reads share the stamp of the transaction that read them. */
   private async productFillState(owner: DatabaseOwner, product: string) {
-    const revision = await readStoreStamp(owner);
+    const stamp = await readStoreStamp(owner);
     const cached = this.fillStateMemo;
-    if (cached?.owner === owner && cached.snapshot.stamp === revision && cached.usage !== undefined) return cached;
+    if (cached?.owner === owner && cached.snapshot.stamp === stamp && cached.usage !== undefined) return cached;
+    const flight = this.fillStateFlight;
+    if (flight?.owner === owner && flight.product === product && flight.stamp === stamp) return await flight.pending;
+    const pending = this.readProductFillMemo(owner, product);
+    const next = {owner, product, stamp, pending};
+    this.fillStateFlight = next;
+    try {
+      return await pending;
+    } finally {
+      if (this.fillStateFlight === next) this.fillStateFlight = undefined;
+    }
+  }
+
+  private async readProductFillMemo(owner: DatabaseOwner, product: string): Promise<NonNullable<KnowledgeProduct['fillStateMemo']>> {
     const memo = await owner.transaction('snapshot', async tx => {
       const database: Pick<DatabaseOwner, 'location' | 'transaction'> = {
         location: owner.location, transaction: async (_kind, work) => await work(tx),
@@ -418,6 +438,7 @@ export class KnowledgeProduct {
 
   private opening: Promise<void> | undefined;
   private readonly initialPins = new WeakMap<DatabaseOwner, Promise<void>>();
+  private pinSnapshot: {owner: DatabaseOwner; stamp: string} | undefined;
   private storeOpening: Promise<DatabaseOwner | null> | undefined;
   /** The store's fill-run queue, opened with the store and closed with it (madarch-8bdc.9). */
   private fillQueue: Awaited<ReturnType<typeof openFillRunQueue>> | undefined;
@@ -1050,19 +1071,24 @@ export class KnowledgeProduct {
       this.replacePins([]);
       return;
     }
+    const before = await readStoreStamp(owner);
+    if (this.pinSnapshot?.owner === owner && this.pinSnapshot.stamp === before) return;
     const manifest = (await owner.transaction('snapshot', tx => readPublishedManifestWithRevision(tx, {}, this.publishedManifests)))?.manifest;
     if (manifest === undefined) throw new WikiReadError('the graph has no published manifest for repository reads');
     const held = await repositoryPins(owner, manifest).catch((error: unknown) => {
       // A store that cannot answer is said, never read as "this product has no repository".
       this.options.errorLog?.(`the knowledge wiki could not read the repositories of ${this.options.productFolder}: ${error instanceof Error ? error.message : String(error)}`);
-      return [];
+      return undefined;
     });
+    if (held === undefined) { this.pinSnapshot = undefined; this.replacePins([]); return; }
     this.replacePins(held.map(({ commitDate, ...pin }) => ({ ...pin,
       effectiveTime: commitDate ?? new Date().toISOString(),
     })));
+    if (await readStoreStamp(owner) === before) this.pinSnapshot = {owner, stamp: before};
   }
 
   private replacePins(pins:readonly RepositoryPin[]):void {
+    this.pinSnapshot = undefined;
     this.pins.clear();
     for(const pin of pins) this.pins.set(pin.name,pin);
   }
@@ -2731,13 +2757,7 @@ export class KnowledgeProduct {
     if (owner === undefined || this.pins.size === 0) return undefined;
     const seq = this.reader?.seq ?? 0;
     if (this.countsMemo?.seq === seq) return this.countsMemo.counts;
-    const manifest = await owner.run(tx => readPublishedManifest(tx));
-    if (manifest === undefined) throw new WikiReadError('the graph has no published manifest for repository counts');
-    const kinds = graphKindsOf(manifest);
-    const facts = await new GraphReader(owner, this.validAt, undefined, undefined, kinds.declared, kinds.generated, kinds.edges, graphContractOf(manifest)).repositoryFactsAll().catch(() => []);
-    const declared = this.repositories().map((repository) => repository.name);
-    const chosen = facts.find((one) => one.name === declared[0]) ?? facts[0];
-    const counts = chosen?.counts;
+    const counts = await repositoryCounts(owner, this.repositories()[0]?.name).catch(() => undefined);
     this.countsMemo = { seq, ...(counts === undefined ? {} : { counts }) };
     return counts;
   }
@@ -2802,14 +2822,11 @@ export class KnowledgeProduct {
     const owner = this.reader?.owner;
     if (owner === undefined) return false;
     const seen = this.progressNotice?.runId === runId ? this.progressNotice.seq : 0;
-    const events = await readProgress(owner, runId, { sinceSeq: seen });
-    let last = seen;
+    const { events, last } = await readProgressNotices(owner, runId, seen);
     const kinds: string[] = [];
     let facts = 0;
     for (const event of events) {
       if (event.seq <= seen) continue;
-      last = event.seq;
-      if (event.kind !== 'unit-published') continue;
       const kind = kindOfUnit(event.unitId);
       if (kind === undefined) continue;
       if (!kinds.includes(kind)) kinds.push(kind);

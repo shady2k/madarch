@@ -38,11 +38,15 @@ test.each([0, 1])('wiki counts use canonical declared repository identities (%i 
     await publish(owner, [
       { kind: 'code.repository', name: 'fixture' },
       ...Array.from({ length: additional }, (_, index) => ({ kind: 'code.repository', name: `extra-${index}` })),
-      ...['one', 'two', 'three'].map(name => ({ kind: 'example.topic', name })),
+      ...['one', 'two', 'three', 'retired'].map(name => ({ kind: 'example.topic', name })),
       { kind: 'example.repository', name: 'fixture' },
     ]);
     // Re-observing an identity must not inflate its kind's total.
     await publish(owner, [{ kind: 'code.repository', name: 'fixture' }]);
+    await owner.transaction('write', async tx => await publishGraphDrafts(tx, contract, {
+      vertices: [],
+      removals: [{kind: 'example.topic', key: {name: 'retired'}, producer: 'fixture'}],
+    }));
     let snapshots = 0;
     const kinds = new Map([...generated].filter(([kind]) => kind !== 'example.repository').reverse());
     const reader = new GraphReader(observedOwner(owner, () => snapshots++), validAt, undefined, undefined,

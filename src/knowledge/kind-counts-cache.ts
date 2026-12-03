@@ -10,16 +10,33 @@ export interface KindCount {
 
 export class KindCountsCache {
   private held: { seq: number; counts: readonly KindCount[] } | undefined;
+  private readonly pending = new Map<number, Promise<readonly KindCount[]>>();
+  private generation = 0;
 
-  /** The counts for a revision, read once; a read that throws leaves the cache as it stood. */
+  /** Share a revision's in-flight read; failures and reads invalidated by clear are never cached. */
   async counts(seq: number, read: () => Promise<readonly KindCount[]>): Promise<readonly KindCount[]> {
     if (this.held?.seq === seq) return this.held.counts;
-    const counts = await read();
-    // A read for an older revision may land after a newer one answered: it is this caller's answer, never the cache's.
-    if (this.held !== undefined && this.held.seq > seq) return counts;
-    this.held = { seq, counts };
-    return counts;
+    const existing = this.pending.get(seq);
+    if (existing !== undefined) return await existing;
+    const generation = this.generation;
+    const pending = (async () => {
+      const counts = await read();
+      if (generation === this.generation && (this.held === undefined || this.held.seq <= seq)) {
+        this.held = { seq, counts };
+      }
+      return counts;
+    })();
+    this.pending.set(seq, pending);
+    try {
+      return await pending;
+    } finally {
+      if (this.pending.get(seq) === pending) this.pending.delete(seq);
+    }
   }
 
-  clear(): void { this.held = undefined; }
+  clear(): void {
+    this.generation++;
+    this.held = undefined;
+    this.pending.clear();
+  }
 }

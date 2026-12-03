@@ -1,15 +1,17 @@
 import type { SqlExecutor } from '../sql-driver.js';
 import type { FillStateSnapshotDatabase } from './fill-state.js';
 import { producerSucceeded, type ProducerEnd, type ProducerOutcome, type ProducerRunOutcome } from '../fill/producer-outcomes.js';
-import { edgeRowsIn, readNodeIdIn, readRecordsIn, readRunGraphUidIn, readSubjectsByValueIn, readUnitsIn } from './fill-state.js';
+import { edgeRowsIn, readNodeIdIn, readRecordsIn, readRunGraphUidIn, readSubjectsByValueIn, readUnitsIn, readOutcomeUnitsIn } from './fill-state.js';
 import type { AssertionRecord } from './records.js';
 
+type OutcomeUnit = Pick<AssertionRecord, 'id' | 'uid' | 'values'>;
+
 /** The units a request is about: the run's own, the named unit's, or — for no subject — every unit. */
-async function producerUnits(executor: SqlExecutor, options: { readonly runId?: string; readonly unitId?: string; readonly generation?: number }, supplied?: { readonly runNodeId: number; readonly units: readonly AssertionRecord[] }): Promise<AssertionRecord[]> {
+async function producerUnits(executor: SqlExecutor, options: { readonly runId?: string; readonly unitId?: string; readonly generation?: number }, supplied?: { readonly runNodeId: number; readonly units: readonly AssertionRecord[] }): Promise<OutcomeUnit[]> {
   if (supplied !== undefined) {
     const inherited = await edgeRowsIn(executor, 'system.run-inherited-unit', 'from', [supplied.runNodeId]);
     const ownIds = new Set(supplied.units.map(unit => unit.id));
-    return [...supplied.units, ...await readUnitsIn(executor, [...new Set(inherited.map(edge => edge.to))].filter(id => !ownIds.has(id)))];
+    return [...supplied.units, ...await readOutcomeUnitsIn(executor, [...new Set(inherited.map(edge => edge.to))].filter(id => !ownIds.has(id)))];
   }
   if (options.runId !== undefined) {
     const uid = await readRunGraphUidIn(executor, options.runId);
@@ -19,7 +21,7 @@ async function producerUnits(executor: SqlExecutor, options: { readonly runId?: 
     // The run's own units and the published units it inherited: both answer for this run.
     const ids = [...(await edgeRowsIn(executor, 'system.unit-run', 'to', [run])).map((edge) => edge.from),
       ...(await edgeRowsIn(executor, 'system.run-inherited-unit', 'from', [run])).map((edge) => edge.to)];
-    return await readUnitsIn(executor, [...new Set(ids)]);
+    return await readOutcomeUnitsIn(executor, [...new Set(ids)]);
   }
   if (options.unitId !== undefined) {
     const subjects = await readSubjectsByValueIn(executor, 'system.unit', 'unit_name', options.unitId);
@@ -36,7 +38,7 @@ async function producerUnits(executor: SqlExecutor, options: { readonly runId?: 
  * for those units instead of for the whole run (`readRunUnitsIn`) and never rescans the link arrays once
  * per unit when a run holds many completed partitions.
  */
-async function producerOutcomesOfIn(executor: SqlExecutor, selected: readonly AssertionRecord[], options: { readonly runId?: string; readonly unitId?: string; readonly generation?: number } = {}): Promise<ProducerRunOutcome[]> {
+async function producerOutcomesOfIn(executor: SqlExecutor, selected: readonly OutcomeUnit[], options: { readonly runId?: string; readonly unitId?: string; readonly generation?: number } = {}): Promise<ProducerRunOutcome[]> {
   const units = selected.filter((unit) => unit.values.outcome !== undefined);
   if (units.length === 0) return [];
   // Each unit's run is its own edge, and the units it was inherited into are its own incoming edges.

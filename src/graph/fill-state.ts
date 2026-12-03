@@ -153,6 +153,22 @@ export async function edgeRowsIn(tx: SqlExecutor, relation: string, end: 'from' 
   });
 }
 
+/** Return only the effective completion values, without assertion lineage or unit history. */
+export async function readOutcomeUnitsIn(tx: SqlExecutor, ids: readonly number[]): Promise<Pick<AssertionRecord, 'id' | 'uid' | 'values'>[]> {
+  if (ids.length === 0) return [];
+  const params: unknown[] = [ids];
+  const param = (value: unknown) => `$${params.push(value)}`;
+  const selected = selectedVertexValuesSql('system.unit', [
+    '$exists', 'unit_name', 'generation', 'producer', 'produced_kind', 'outcome', 'produced',
+    'end_state', 'problems', 'reason', 'producer_version',
+  ], 'SELECT DISTINCT unnest($1::bigint[]) AS id', param, fillStateSelection);
+  const result = await tx.query<{id: string; uid: string; values: Record<string, unknown>}>(`
+    SELECT unit.id::text, unit.uid::text, selected.properties AS values
+    FROM (${selected}) selected JOIN node unit ON unit.id=selected.id
+    WHERE selected.properties->'$exists'='true'::jsonb AND selected.properties ? 'outcome'`, params);
+  return result.rows.map(row => ({ ...row, id: Number(row.id) }));
+}
+
 const fields = {
   chain: ['product_name', 'state', 'updated_at'],
   run: ['run_name', 'product_name', 'state', 'planning_epoch', 'planning_closed', 'has_selection', 'created_at', 'updated_at', 'pause_after_tokens', 'pause_reason'],

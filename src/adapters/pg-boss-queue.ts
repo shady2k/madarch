@@ -516,12 +516,13 @@ class PgBossQueue implements QueueService {
     };
   }
 
-  async job<Output = unknown>(queue: string, id: string): Promise<{ readonly state: 'created' | 'retry' | 'active' | 'completed' | 'cancelled' | 'failed'; readonly output?: Output } | null> {
+  async job<Output = unknown>(queue: string, id: string): Promise<{ readonly state: 'created' | 'retry' | 'active' | 'completed' | 'cancelled' | 'failed'; readonly output?: Output; readonly reason?: string } | null> {
     return await withSpan('queue.job.read', { 'madarch.queue': queue }, async () => {
       const held = await this.boss.getJobById<object>(queue, id);
       if (held === null) return null;
       const output = (held as { output?: unknown }).output;
-      return { state: held.state, ...(output === null || output === undefined ? {} : { output: output as Output }) };
+      const reason = typeof output === 'object' && output !== null ? reasonOf(output) : null;
+      return { state: held.state, ...(output === null || output === undefined ? {} : { output: output as Output }), ...(reason === null ? {} : { reason }) };
     });
   }
 

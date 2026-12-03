@@ -7,6 +7,8 @@
 import { expect, test } from 'bun:test';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import { bindsRepositoryRole, listRepositories, repositoryFacts, repositoryFactsAll } from '../src/graph/index.js';
+import { repositoryCounts, repositoryPins } from '../src/graph/records.js';
+import { readPublishedManifest } from '../src/graph/manifest-publication.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { GIT_KINDS } from '../src/fill/stages/git-contract.js';
 import { GraphReader } from '../src/knowledge/graph-read.js';
@@ -76,6 +78,12 @@ test('a product of two repositories reads its code records once and states each 
     // The counts are the repository's own contains tree: the second repository's file is not the first's.
     expect(first).toMatchObject({ fileCount: 1, directoryCount: 1, historyShallow: false, hasTree: true, url: 'https://example.invalid/first' });
     expect(second).toMatchObject({ fileCount: 1, directoryCount: 0, historyShallow: null, hasTree: true });
+    expect(await repositoryCounts(store, 'first')).toEqual({files:1,folders:1,commits:0});
+    expect(await repositoryCounts(store, 'second')).toEqual({files:1,folders:0,commits:0});
+    expect(await repositoryCounts(store, 'missing')).toEqual({files:1,folders:1,commits:0});
+    const manifest = await store.transaction('snapshot', tx => readPublishedManifest(tx));
+    expect(manifest).toBeDefined();
+    expect((await repositoryPins(store, manifest!)).map(pin => [pin.name,pin.commits])).toEqual([['first',0],['second',0]]);
   } finally {
     await store.close();
   }
