@@ -338,15 +338,11 @@ export async function repositoryFacts(owner:DatabaseOwner,name:string,_declared?
 /** Count a repository's reachable visible tree and history in the same graph snapshot. */
 export async function repositoryCounts(
   owner: DatabaseOwner, preferred: string | undefined, publishedManifests?: Map<string, KindsManifest>,
-  pinnedCatalogue?: { readonly stamp: string; readonly manifest: KindsManifest },
 ): Promise<{files: number; folders: number; commits: number} | undefined> {
   return await withSpan('records.repositoryCounts', {}, () => owner.transaction('snapshot', async tx => {
     const { readPublishedManifestWithRevision } = await import('./manifest-publication.js');
     const { graphContractOf } = await import('../fill/stages/plugin-contract.js');
-    const { storeStampIn } = await import('./fill-state.js');
-    const manifest = pinnedCatalogue !== undefined && await storeStampIn(tx) === pinnedCatalogue.stamp
-      ? pinnedCatalogue.manifest
-      : (await readPublishedManifestWithRevision(tx, {}, publishedManifests))?.manifest;
+    const manifest = (await readPublishedManifestWithRevision(tx, {}, publishedManifests))?.manifest;
     if (manifest === undefined) raise('semantic graph reads require the published manifest');
     const [repositories = []] = await semanticRecordBatch(tx, [{role: 'repository', fields: ['name']}], manifest);
     repositories.sort((a, b) => byCodePoint(String(a.values.name), String(b.values.name)));
@@ -393,7 +389,7 @@ export async function repositoryCounts(
     const now = new Date(instant).toISOString();
     const contexts = [1];
     const disputes = await listDisputeSlots(tx, withAssertionContract(contract), {validAt: now, recordedAt: now, contexts});
-    const options = {validAt: now, recordedAt: now, contexts, structuralSubjects: false, countOnly: true,
+    const options = {validAt: now, recordedAt: now, contexts, structuralSubjects: false,
       resolvedAssertionIds: disputes.flatMap(({dispute}) => dispute.selectedAssertionUid === null ? [] : [dispute.selectedAssertionUid])};
     const vertices = activeSubjectsSql('vertex', [...new Set([file.kind, directory.kind])], options);
     const containsIds = activeSubjectsSql('edge', [contains.kind], options);
@@ -496,7 +492,7 @@ export async function countEffectiveKinds(
     const resolvedAssertionIds = disputes.flatMap(({ dispute }) =>
       dispute.selectedAssertionUid === null ? [] : [dispute.selectedAssertionUid]);
     const active = activeSubjectsSql('vertex', present, {
-      validAt: valid, recordedAt, contexts, resolvedAssertionIds, projectMergedSubjects: merges, structuralSubjects: false, countOnly: true,
+      validAt: valid, recordedAt, contexts, resolvedAssertionIds, projectMergedSubjects: merges, structuralSubjects: false,
     });
     const canonical = merges ? ' AND graph_merge_target(n.id,1,$2::timestamptz,$3::timestamptz)=n.id' : '';
     const result = await tx.query<{kind: string; n: string}>(`
