@@ -20,6 +20,9 @@ import { validateProductManifests, publishValidatedManifests } from '../src/grap
 import { readKinds, type KindsManifest } from '../src/product/manifest/kinds.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { executeGraphql, type MessageBody } from '../src/graph/graphql-execute.js';
+import { graphqlSchemaOf } from '../src/graphql/schema.js';
+import { publishedManifestOf } from '../src/graphql/manifest.js';
+import { buildSchema, parse, validate } from 'graphql';
 import { composePage, splitResponse, type Bootstrap, type PageComposition } from '../src/page-contract/index.js';
 import type { TemplateFinding } from '../src/page-contract/validate.js';
 import { relationsOf, type RelationModel } from '../wiki/app/src/components/entity-relations-model.js';
@@ -291,6 +294,11 @@ async function page(first: number): Promise<{ composition: PageComposition; mode
     roleLeads: [],
   };
   const composition = composePage(bootstrap, { kind: 'fixture.box', id: boxA });
+  if (composition.operation !== '') {
+    const schema = buildSchema(graphqlSchemaOf(publishedManifestOf(manifest)));
+    const said = validate(schema, parse(composition.operation));
+    if (said.length > 0) throw new Error(`the operation does not fit the schema: ${said.map((one) => one.message).join('; ')}`);
+  }
   if (composition.operation === '') {
     throw new Error(`the page composed no operation; templates are ${held.templates.templates.map((one) => one.name).join(', ') || 'none'}, findings ${JSON.stringify(composition.findings)}`);
   }
