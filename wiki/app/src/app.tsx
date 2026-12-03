@@ -83,6 +83,7 @@ interface Loaded {
   readonly data: Record<string, unknown>;
   /** The address the answer was asked for: a page whose address moved keeps its last data until the next answer stands. */
   readonly address: string;
+  readonly reader: string;
   /** What the composition refused, when it still names the page: the page says it above its sections (madarch-64o5.134). */
   readonly findings?: PageComposition['findings'];
 }
@@ -107,6 +108,7 @@ export function App(): ReactElement {
   const [tabs, setTabs] = useState<TabsState>(() => recallTabs(storage, base, path));
   const tabsNow = useRef(tabs);
   const [role, setRole] = useState(storedRole);
+  const reader = `${language}\u0000${role}`;
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
   const [navigation, setNavigation] = useState<Navigation | null>(null);
   /** The catalogue's publication, while the graph answers that it is being made or could not be: the frame says so. */
@@ -306,8 +308,8 @@ export function App(): ReactElement {
     }
     setFailure(null);
     setLastDataAt(Date.now());
-    setLoaded({ composition, variables, data: splitResponse(composition, answer.data ?? {}), address: asked });
-  }, [address, base, bootstrap, language, loadBootstrap, role]);
+    setLoaded({ composition, variables, data: splitResponse(composition, answer.data ?? {}), address: asked, reader });
+  }, [address, base, bootstrap, language, loadBootstrap, reader, role]);
 
   // One page view, one operation: the page is composed from the bootstrap and the address, then asked once.
   const compositionKey = `${language}\u0000${role}\u0000${path}\u0000${bootstrap?.structureRevision ?? ''}\u0000${String(bootstrapVersion.current)}`;
@@ -336,7 +338,7 @@ export function App(): ReactElement {
     // findings are instead of being replaced by them (madarch-64o5.134).
     if (composition.findings.length > 0) {
       setFailure(null);
-      setLoaded({ composition, variables: composition.variables, data: {}, address: path, findings: composition.findings });
+      setLoaded({ composition, variables: composition.variables, data: {}, address: path, reader, findings: composition.findings });
       return;
     }
     // A page whose sections ask the graph nothing (`fill`, `run`) is drawn from the command reads alone: it sends no
@@ -344,7 +346,7 @@ export function App(): ReactElement {
     if (composition.operation === '') {
       setFailure(null);
       setBusy(false);
-      setLoaded({ composition, variables: composition.variables, data: {}, address: path });
+      setLoaded({ composition, variables: composition.variables, data: {}, address: path, reader });
       return;
     }
     void ask(composition, composition.variables, path);
@@ -357,7 +359,7 @@ export function App(): ReactElement {
     // A reload is the page's own, so it is bound to the address in front: while an answer for that address walks, its ask
     // is the page's answer, and a notice must not re-ask the page the reader left — that request would drop the answer in
     // front and its own address lies elsewhere, leaving the page on its shapes for good (ALX-2621, finding 1).
-    if (loaded.address !== path) return;
+    if (loaded.address !== path || loaded.reader !== reader) return;
     // A page whose sections ask the graph nothing (`fill`, `run`) is drawn from its own components' command reads: a
     // reload would send an empty operation, which the server refuses and the frame would show over the page (the review
     // of ALX-2200, finding 4). The page's sections read again through their own stream listener.
@@ -366,7 +368,25 @@ export function App(): ReactElement {
     // A key set to null drops the variable, as the connection's own default asks.
     for (const [key, value] of Object.entries(variables)) if (value === null) delete merged[key];
     void ask(loaded.composition, merged, loaded.address);
-  }, [ask, loaded, path]);
+  }, [ask, loaded, path, reader]);
+
+  const loadSection = useCallback(async (id: string, after: string | null, signal: AbortSignal): Promise<unknown> => {
+    if (bootstrap === null || loaded === null || loaded.address !== path || loaded.reader !== reader) {
+      throw new Error(t('knowledge.entityRelations.continuationUnavailable'));
+    }
+    const composition = composePage(bootstrap, { ...address.page, lang: language, role }, id);
+    const cursor = `${id}_after`;
+    if (composition.operation === '' || composition.findings.length > 0 || !composition.variableNames?.includes(cursor)) {
+      throw new Error(t('knowledge.entityRelations.continuationUnavailable'));
+    }
+    const variables = Object.fromEntries(composition.variableNames.map(key => [
+      key, Object.hasOwn(loaded.variables, key) ? loaded.variables[key] : composition.variables[key],
+    ]));
+    const answer = await postQuery<Record<string, unknown>>(base, composition.operation, { ...variables, [cursor]: after }, signal);
+    if (answer.errors.length > 0) throw new Error(answer.errors.map(error => error.message).join('\n'));
+    if (answer.data == null) throw new Error(t('knowledge.entityRelations.continuationUnavailable'));
+    return splitResponse(composition, answer.data)[id];
+  }, [address, base, bootstrap, language, loaded, path, reader, role, t]);
 
   /**
    * A change notice (ALX-2181): the notice says which scopes moved, and the frame reads only what they cover. The
@@ -445,7 +465,7 @@ export function App(): ReactElement {
   // This machine's plugin isolation is read here, once, beside the role: a page that offers the isolation choice reads
   // it from the runtime instead of asking the settings route for itself.
   const machine = savedRole.data === null ? undefined : { pluginIsolation: savedRole.data.pluginIsolation ?? null, pluginsUnconfined: savedRole.data.pluginsUnconfined, reload: savedRole.reload };
-  const runtime: PageRuntime = { base, language, busy, variables: loaded?.variables ?? {}, product: productName, navigation, pageName, role, open, reload, onRole: applyRole, changedKinds, ...(loaded?.findings === undefined ? {} : { findings: loaded.findings }), ...(machine === undefined ? {} : { machine }) };
+  const runtime: PageRuntime = { base, language, busy, variables: loaded?.variables ?? {}, product: productName, navigation, pageName, role, open, reload, loadSection, onRole: applyRole, changedKinds, ...(loaded?.findings === undefined ? {} : { findings: loaded.findings }), ...(machine === undefined ? {} : { machine }) };
   const here = `/${path.split('?')[0] ?? ''}`;
   const tasks = { home: address.home, frame: section };
   // The groups the reader's role lists first (decision 0031), as the product's manifest declares them.
@@ -561,7 +581,7 @@ export function App(): ReactElement {
                     {/* The body is the answer of the address in front: a page that just moved shows its shapes while its
                         answer walks, never the page the reader left (ALX-2610, flow C). A server that cannot be reached is
                         the frame's own calm state, which keeps the last page the reader saw, dimmed and dated. */}
-                    {loaded === null || (loaded.address !== path && !connection.offline)
+                    {loaded === null || ((loaded.address !== path || loaded.reader !== reader) && !connection.offline)
                       ? (page === null && shownFailure === null ? <PageLoading /> : null)
                       : <PageView composition={loaded.composition} data={loaded.data} runtime={runtime} />}
                   </Stack>

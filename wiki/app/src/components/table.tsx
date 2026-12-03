@@ -51,6 +51,19 @@ export function searchWhere(where: Readonly<Record<string, unknown>>, field: str
   return next;
 }
 
+/**
+ * The address of the entity a row names. A `related` connection answers the entity itself, while a generated relation
+ * answers the edge, with the entity under it — both name the page the row opens, so a pressed row goes to the entity and
+ * never to nothing (madarch-47vw.19).
+ */
+function hrefOf(row: Record<string, unknown>): string | undefined {
+  const node = (row['node'] ?? row) as Record<string, unknown>;
+  const held = entityHref(node);
+  if (held !== undefined) return held;
+  const inner = node['node'];
+  return typeof inner === 'object' && inner !== null ? entityHref(inner as Record<string, unknown>) : undefined;
+}
+
 /** The columns a template lets a reader sort by. */
 function sortableOf(columns: readonly Column[]): readonly Column[] {
   return columns.filter((column) => typeof column.sortField === 'string');
@@ -128,8 +141,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   };
 
   const body: ReactNode[][] = rows.map((row) => {
-    const node = (row['node'] ?? row) as Record<string, unknown>;
-    const href = entityHref(node);
+    const href = hrefOf(row);
     return columns.map((column, index) => {
       const value = at(row, column.path);
       const format = isFieldFormat(column.format) ? column.format : 'text';

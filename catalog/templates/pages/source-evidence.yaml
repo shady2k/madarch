@@ -1,0 +1,17 @@
+template: source-evidence
+variables:
+  repo: { type: String, required: true }
+  path: { type: String, required: true }
+  line: { type: Int, required: true }
+  end: { type: Int, required: true }
+  evidenceTarget: { type: ID, required: true }
+sections:
+  - id: source
+    component: source-page
+    title: { en: Retained source, ru: Закреплённый исходник }
+    params:
+      repoVariable: repo
+      pathVariable: path
+      lineVariable: line
+      endVariable: end
+      evidenceVariable: evidenceTarget

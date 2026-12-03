@@ -89,6 +89,17 @@ edges:
     to:
       min: 0
       max: 1
+- name: fixture.wires
+  from: [fixture.row]
+  to: [fixture.row]
+  repeats: true
+  discriminator: role
+  labels:
+    en: {out: connects, in: connected from}
+    ru: {out: соединяет, in: соединён с}
+  cardinality:
+    from: {min: 0, max: null}
+    to: {min: 0, max: null}
 - name: fixture.links
   from:
   - fixture.box
@@ -351,6 +362,13 @@ beforeAll(async () => {
         { kind: 'fixture.holds', from: box('b'), to: row('b1'), values: {}, ...IDENTITY },
         { kind: 'fixture.holds', from: box('b'), to: row('b2'), values: {}, ...IDENTITY },
         { kind: 'fixture.holds', from: box('c'), to: row('c1'), values: {}, ...IDENTITY },
+        { kind: 'fixture.wires', from: row('a1'), to: row('b1'), discriminator: 'first', values: {}, ...IDENTITY },
+        { kind: 'fixture.wires', from: row('a1'), to: row('b1'), discriminator: 'parallel', values: {}, ...IDENTITY },
+        { kind: 'fixture.wires', from: row('b2'), to: row('a1'), discriminator: 'incoming', values: {}, ...IDENTITY },
+        { kind: 'fixture.wires', from: row('b1'), to: row('c1'), discriminator: 'second-hop', values: {}, ...IDENTITY },
+        { kind: 'fixture.wires', from: row('a1'), to: row('a1'), discriminator: 'loop', values: {}, ...IDENTITY },
+        { kind: 'fixture.wires', from: row('a1'), to: row('c1'), discriminator: 'future', validFrom: '2999-01-01T00:00:00Z', values: {}, ...IDENTITY },
+        { kind: 'fixture.wires', from: row('a1'), to: row('c1'), discriminator: 'withdrawn', values: {}, ...IDENTITY },
         // The page's own entity links to two boxes: both are the picture's boxes, whatever the order of the answer.
         { kind: 'fixture.links', from: box('a'), to: box('b'), discriminator: 'to-b', values: { role: 'calls' }, ...IDENTITY },
         { kind: 'fixture.links', from: box('a'), to: box('c'), discriminator: 'to-c', values: { role: 'reads' }, ...IDENTITY },
@@ -362,6 +380,10 @@ beforeAll(async () => {
         { kind: 'fixture.links', from: box('c'), to: box('b'), discriminator: 'back', values: {}, ...IDENTITY },
       ],
       removals: [],
+    }, 1, { author: 'fixture@1' });
+    await publishGraphDrafts(tx, contract, {
+      vertices: [], removals: [],
+      edgeRemovals: [{ kind: 'fixture.wires', from: row('a1'), to: row('c1'), discriminator: 'withdrawn', producer: IDENTITY.producer }],
     }, 1, { author: 'fixture@1' });
   });
   const ids = await owner.run(async (tx) => await tx.query<{ uid: string; entity: string; name: string | null }>(
@@ -378,6 +400,51 @@ afterAll(async () => {
 });
 
 describe('the neutral template of the entity-relations block', () => {
+  test('the local projection pages the centre, direct neighbours and original directed links', async () => {
+    const query = `query Projection($id: ID!, $after: String, $lang: String) {
+      relationProjection(id: $id, mode: NEIGHBORS, fieldOwner: {edge: "fixture.holds", direction: IN},
+        link: "fixture.wires", first: 2, after: $after, lang: $lang) {
+        edges { node { rowType entity { id label } ownerId edgeId discriminator fromId toId } }
+        pageInfo { endCursor hasNextPage }
+        totalCount
+      }
+    }`;
+    type Row = { rowType: string; entity: { id: string; label: string } | null; ownerId: string | null; edgeId: string | null; discriminator: string | null; fromId: string | null; toId: string | null };
+    type Projection = { edges: { node: Row }[]; pageInfo: { endCursor: string | null; hasNextPage: boolean }; totalCount: number };
+    const read = async (after: string | null = null, lang = 'en') => {
+      const result = await executeGraphql(owner, { manifest, folder }, { query, variables: { id: boxA, after, lang } });
+      return result.body as MessageBody;
+    };
+    const rows: Row[] = [];
+    let firstCursor: string | null = null;
+    let after: string | null = null;
+    for (let index = 0; index < 5; index++) {
+      const answer = await read(after);
+      expect(answer.errors).toBeUndefined();
+      const page = (answer.data as { relationProjection: Projection }).relationProjection;
+      expect(page.totalCount).toBe(9);
+      rows.push(...page.edges.map(edge => edge.node));
+      firstCursor ??= page.pageInfo.endCursor;
+      if (!page.pageInfo.hasNextPage) break;
+      expect(page.pageInfo.endCursor).not.toBe(after);
+      after = page.pageInfo.endCursor;
+    }
+    expect(rows.filter(row => row.rowType === 'BOX').map(row => row.entity?.label).sort()).toEqual(['a', 'b']);
+    const fields = new Map(rows.filter(row => row.rowType === 'FIELD').map(row => [row.entity?.id, row.entity?.label]));
+    expect([...fields.values()].sort()).toEqual(['a1', 'b1', 'b2']);
+    expect(rows.filter(row => row.rowType === 'LINK').map(row => [row.discriminator, fields.get(row.fromId!), fields.get(row.toId!)]).sort())
+      .toEqual([['first', 'a1', 'b1'], ['incoming', 'b2', 'a1'], ['loop', 'a1', 'a1'], ['parallel', 'a1', 'b1']]);
+    expect(new Set(rows.filter(row => row.rowType === 'LINK').map(row => row.edgeId)).size).toBe(4);
+    expect((await read(firstCursor, 'ru')).errors?.[0]?.message).toContain('/after');
+    const invalid = await executeGraphql(owner, { manifest, folder }, { query: query.replace('fixture.wires', 'fixture.links'), variables: { id: boxA } });
+    expect((invalid.body as MessageBody).errors?.[0]?.message).toContain('/link');
+    await owner.transaction('write', async (tx) => {
+      await bindTestWriteCapability(tx, contract);
+      await publishGraphDrafts(tx, contract, { vertices: [{ ...box('unrelated'), values: {}, ...IDENTITY }], edges: [], removals: [] }, 1, { author: 'fixture@1' });
+    });
+    expect((await read(firstCursor)).errors?.[0]?.message).toContain('/after');
+  });
+
   test('the product’s own template names the block, and the contract accepts every parameter it states', () => {
     const read = readFolderTemplates(folder);
     expect(read.findings).toEqual([]);

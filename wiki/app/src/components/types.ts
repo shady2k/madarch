@@ -27,6 +27,8 @@ export interface SectionContext {
   readonly open: OpenPage;
   /** The same page, asked again with the variables the press named (a table's page, a filter, a sort). */
   readonly reload: (variables: Record<string, unknown>) => void;
+  /** The same compiled section read alone, using the page's variables and its own continuation cursor. */
+  readonly loadSection?: (id: string, after: string | null, signal: AbortSignal) => Promise<unknown>;
   /** One section of this page drawn by its own component: what a `tabs` section shows inside its tab. */
   readonly renderSection: (id: string) => ReactNode;
   /** The product's name and the kinds the frame's navigation read: what a page's own words come from. */

@@ -11698,6 +11698,36 @@ type RecordTemplate {
   template: String!
 }
 
+type RelationProjectionConnection {
+  edges: [RelationProjectionEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+  relationLabel: String
+  fieldCount: Int!
+}
+
+type RelationProjectionEdge {
+  cursor: String!
+  node: RelationProjectionRow!
+}
+
+type RelationProjectionEvidence {
+  targetUid: ID!
+  locator: JSON!
+}
+
+type RelationProjectionRow {
+  rowType: RelationProjectionRowType!
+  entity: Entity
+  ownerId: ID
+  edgeId: ID
+  discriminator: String
+  fromId: ID
+  toId: ID
+  linkEvidence: RelationProjectionEvidence
+  property(name: String!): JSON
+}
+
 type ResponsibilityExecutorConnection {
   edges: [ResponsibilityExecutorConnectionEdge!]!
   pageInfo: PageInfo!
@@ -12676,6 +12706,7 @@ type Query {
   fillPlan(selected: [String!], pluginsOnly: Boolean, context: Int, validAt: DateTime, recordedAt: DateTime): JSON
   searchGroups(text: String!, kinds: [String!], perKind: Int = 5, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): [SearchGroup!]!
   related(id: ID!, edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): EntityConnection!
+  relationProjection(id: ID!, mode: RelationProjectionMode!, fieldOwner: RelationProjectionStep!, members: RelationProjectionStep, link: String, linkFields: [String!], first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): RelationProjectionConnection!
 }
 
 input CatalogueEntityDefinitionFilter {
@@ -24817,6 +24848,11 @@ input RelatedOrder {
   nulls: NullsOrder
 }
 
+input RelationProjectionStep {
+  edge: String!
+  direction: RelationProjectionDirection!
+}
+
 input WorkDependsOnEdgeOrder {
   field: WorkDependsOnEdgeOrderField!
   direction: OrderDirection
@@ -26180,6 +26216,22 @@ enum PackageDependsOnEdgeOrderField {
   version
   scope
   exact
+}
+
+enum RelationProjectionDirection {
+  IN
+  OUT
+}
+
+enum RelationProjectionMode {
+  MEMBERS
+  NEIGHBORS
+}
+
+enum RelationProjectionRowType {
+  BOX
+  FIELD
+  LINK
 }
 
 enum WorkDependsOnEdgeOrderField {

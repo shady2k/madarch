@@ -3,6 +3,7 @@ import type { SqlExecutor } from '../sql-driver.js';
 import { withSpan } from '../obs/trace.js';
 import { assertionValueTableName } from './contract.js';
 import { vertexKindPresentSql } from './system-contract.js';
+import { mergeAllocationAssertionsSql, mergePeersSql } from './merge-candidates.js';
 export interface AssertionRow {
   readonly id: string;
   readonly subject: { readonly type: 'vertex'; readonly uid: string } | { readonly type: 'edge'; readonly id: string; readonly kind: string; readonly from: string; readonly to: string };
@@ -374,7 +375,12 @@ export async function loadAssertionsBatch(executor: SqlExecutor, requests: reado
           (subject === 'subject.id' && (subjectsParameter !== undefined || lookup !== undefined)));
         // Keep a subject lookup from becoming a scan of every assertion of the kind: the row is followed from
         // its subject's assertion attachment, never pulled up into a scan keyed by the kind (madarch-64o5.176).
-        const assertionFrom = indexedSubjects
+        const indexedMergedSubjects = sort === 'vertex' && subject !== 'subject.id' && subjectsParameter !== undefined;
+        const assertionFrom = indexedMergedSubjects
+          ? `(${vertexAssertionCandidatesSql(`SELECT unnest(${subjectsParameter}::bigint[])`)}) candidate
+             CROSS JOIN LATERAL (SELECT * FROM assertion a WHERE a.assertion_id=candidate.assertion_id OFFSET 0) a
+             ${subjectJoin}`
+          : indexedSubjects
           ? `${lookup === undefined ? '' : `${lookup} candidates JOIN `}node subject ${lookup === undefined ? '' : 'ON subject.id=candidates.id '}JOIN entity subject_kind ON subject_kind.id=subject.entity_id
              CROSS JOIN LATERAL (SELECT e.id FROM edge e WHERE e.to_node=subject.id AND e.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject') OFFSET 0) subject_edge
              CROSS JOIN LATERAL (SELECT s.assertion_id FROM assertion_vertex_subject s WHERE s.subject_edge_id=subject_edge.id OFFSET 0) attachment
@@ -508,8 +514,10 @@ export function activeExistenceSql(sort: 'vertex' | 'edge', alias: string, kinds
   const subject = sort === 'vertex' && options.projectMergedSubjects
     ? `graph_assertion_target(subject.to_node,a.assertion_id,${options.contexts[0]},${quote(options.validAt)}::timestamptz,${quote(options.recordedAt)}::timestamptz)` : originalSubject;
   const targetAssertions = sort === 'vertex'
-    ? `SELECT attachment.assertion_id FROM edge subject_edge CROSS JOIN LATERAL (SELECT s.assertion_id FROM assertion_vertex_subject s WHERE s.subject_edge_id=subject_edge.id OFFSET 0) attachment
-       WHERE subject_edge.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')${options.projectMergedSubjects ? '' : ` AND subject_edge.to_node=${alias}.id`}`
+    ? options.projectMergedSubjects
+      ? vertexAssertionCandidatesSql(`SELECT ${alias}.id`)
+      : `SELECT attachment.assertion_id FROM edge subject_edge CROSS JOIN LATERAL (SELECT s.assertion_id FROM assertion_vertex_subject s WHERE s.subject_edge_id=subject_edge.id OFFSET 0) attachment
+         WHERE subject_edge.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject') AND subject_edge.to_node=${alias}.id`
     : `SELECT attachment.assertion_id FROM assertion_edge_subject attachment WHERE attachment.edge_id=${alias}.id`;
   return `(${structuralClause} OR EXISTS (WITH target_assertions AS MATERIALIZED (${targetAssertions}), eligible AS (
     SELECT a.*,an.uid,v.value,s.to_node AS source,${originalSubject} AS original_subject,array_position(${contexts},a.context_id) AS layer
@@ -521,6 +529,18 @@ export function activeExistenceSql(sort: 'vertex' | 'edge', alias: string, kinds
   streams AS (SELECT DISTINCT ON (original_subject,source) * FROM layers WHERE layer=nearest AND valid_from<=${quote(options.validAt)}::timestamptz AND (valid_to IS NULL OR valid_to>${quote(options.validAt)}::timestamptz) ORDER BY original_subject,source,recorded_sequence DESC)
   SELECT 1 FROM (SELECT DISTINCT ON (language) * FROM streams WHERE operation='assert'
     ORDER BY language,(uid=ANY(ARRAY[${(options.resolvedAssertionIds ?? []).map(quote).join(',')}]::uuid[])) DESC,valid_from DESC,recorded_sequence DESC,uid::text COLLATE "C" DESC) selected WHERE value=TRUE))`;
+}
+
+function vertexAssertionCandidatesSql(seeds: string): string {
+  return `WITH candidate_subjects AS (${mergePeersSql(seeds)})
+    SELECT attachment.assertion_id FROM candidate_subjects near
+    CROSS JOIN LATERAL (
+      SELECT id FROM edge WHERE to_node=near.id AND entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject') OFFSET 0
+    ) subject
+    CROSS JOIN LATERAL (
+      SELECT assertion_id FROM assertion_vertex_subject WHERE subject_edge_id=subject.id OFFSET 0
+    ) attachment
+    UNION ${mergeAllocationAssertionsSql('candidate_subjects')}`;
 }
 
 /**

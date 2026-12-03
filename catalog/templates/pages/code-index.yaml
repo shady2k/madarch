@@ -1,0 +1,79 @@
+# The index page (madarch-47vw.19, the architect's contract ALX-2610): the table it stands over, the columns it covers
+# in the order the SQL states them, whether it is unique, the predicate of a partial index, and the statement the
+# extractor read. An index is a structure over columns, so the page draws no diagram: its columns are its picture.
+template: code-index
+extends: entity
+records:
+- code.index
+sections:
+- id: diagram
+  replace: true
+  component: facts
+  title:
+    en: Details
+    ru: Сведения
+  query: |
+    codeIndexTable(first: 1) { edges { node { node { id kind label } } } }
+    unique
+    where
+    contested
+  params:
+    rows:
+    - label:
+        en: Table
+        ru: Таблица
+      path: codeIndexTable.edges.0.node.node.label
+      entityPath: codeIndexTable.edges.0.node.node
+    - label:
+        en: Unique
+        ru: Уникальный
+      path: unique
+      format: boolean
+    - label:
+        en: Condition
+        ru: Условие
+      path: where
+- id: columns
+  component: table
+  title:
+    en: Columns
+    ru: Столбцы
+  query: |
+    codeIndexColumns(orderBy: [{field: position}], first: $columns_first, after: $columns_after) {
+      edges { node { position node { id kind label ... on KindCodeColumn { name type } } } }
+      pageInfo { hasNextPage endCursor }
+      totalCount
+    }
+  params:
+    path: codeIndexColumns
+    pageSize: 20
+    emptyText:
+      en: No records
+      ru: Нет записей
+    columns:
+    - label:
+        en: Column
+        ru: Столбец
+      path: node.node.label
+    - label:
+        en: Position
+        ru: Позиция
+      path: node.position
+      format: number
+    - label:
+        en: Type
+        ru: Тип
+      path: node.node.type
+- id: definition
+  after: columns
+  component: source
+  title:
+    en: Definition
+    ru: Определение
+  query: |
+    trail { kind label }
+    nameAssertions { selected evidence { targetUid locator } }
+  params:
+    assertionsPath: nameAssertions
+    repositoryPath: trail
+    repositoryKind: code.repository

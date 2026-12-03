@@ -83,6 +83,18 @@ function fakeOwner(options: { readonly slowMs?: number; readonly statementTimeou
 }
 
 describe('the GraphQL admission and deadline', () => {
+  test('count-only relation projections spend budget even at first zero', async () => {
+    const aliases = Array.from({ length: 30 }, (_, at) => `a${String(at)}: relationProjection(
+      id: "00000000-0000-4000-8000-000000000000", mode: MEMBERS, first: 0,
+      fieldOwner: { edge: "fixture.field", direction: OUT },
+      members: { edge: "fixture.member", direction: OUT }) { ...Counts }`).join(' ');
+    const { owner, state } = fakeOwner();
+    const answer = await executeGraphql(owner, { manifest, folder }, { query: `{ ${aliases} }
+      fragment Counts on RelationProjectionConnection { fieldCount }` });
+    expect((answer.body as MessageBody).errors?.[0]?.extensions?.code).toBe('LIMIT_NODES');
+    expect(state.statements).toHaveLength(0);
+  });
+
   test('a query with more than fifty aliases is refused with LIMIT_ALIASES (#3)', async () => {
     const aliases = Array.from({ length: 51 }, (_, at) => `a${String(at)}: bootstrap { structureRevision }`).join(' ');
     const { owner, state } = fakeOwner();

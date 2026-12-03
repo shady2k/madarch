@@ -53,6 +53,8 @@ export interface PageComposition {
   readonly template: string;
   readonly operation: string;
   readonly variables: Record<string, unknown>;
+  /** The variables declared by an operation compiled for one section. */
+  readonly variableNames?: readonly string[];
   readonly sections: readonly ComposedSection[];
   readonly findings: readonly TemplateFinding[];
   /** The entity whose journal view can be opened from this page. */
@@ -165,12 +167,13 @@ function variablesUsed(text: string): Set<string> {
  * A page that cannot be composed answers its findings instead of an operation: a template the product does not hold, a
  * variable the address cannot bind, or a section whose query uses a variable nobody declares.
  */
-export function composePage(bootstrap: Bootstrap, address: PageAddress): PageComposition {
+export function composePage(bootstrap: Bootstrap, address: PageAddress, onlySection?: string): PageComposition {
   const template = templateFor(bootstrap, address);
   const journal = address.template === undefined && address.home !== true && address.id !== undefined &&
     address.kind !== undefined && address.kind !== CATALOGUE_KIND
     ? { kind: address.kind, id: address.id, open: address.view === 'journal' } : undefined;
   if (journal?.open === true) {
+    if (onlySection !== undefined) return { template, operation: '', variables: {}, sections: [], findings: [] };
     const variables: Record<string, unknown> = { id: journal.id };
     if (address.lang !== undefined) variables['lang'] = address.lang;
     if (address.params?.['run'] !== undefined) variables['run'] = address.params['run'];
@@ -197,11 +200,12 @@ export function composePage(bootstrap: Bootstrap, address: PageAddress): PageCom
     : visible.find((section) => section.component === 'table' && (section.id === 'records' || section.params['path'] === 'instances'));
   // Reuse the table and commands from the product's own template, including the templates of existing products.
   const kindRecords = records === undefined || kindId === undefined ? undefined : { id: kindId };
-  const sections = records === undefined ? visible : [
+  const pageSections = records === undefined ? visible : [
     ...visible.filter((section) => section.component === 'header' || section.component === 'fill-kind'),
     records,
     ...visible.filter((section) => section.component === 'authored' && section.params['mode'] === 'create'),
   ];
+  const sections = onlySection === undefined ? pageSections : pageSections.filter(section => section.id === onlySection);
   const subjectSections = sections.filter((section) => section.on === 'subject' && (section.query ?? '').trim() !== '');
   if (subjectSections.length > 0 && address.id === undefined) {
     return { ...empty, findings: [...findings, { file: 'templates', line: 1, path: '', message: `the page's sections read its entity, and the address names none (${subjectSections.map((one) => one.id).join(', ')})` }] };
@@ -286,7 +290,8 @@ export function composePage(bootstrap: Bootstrap, address: PageAddress): PageCom
   // Every variable the template declares is bound from the address or its default, even one no query uses: a command
   // component (`run { runVariable* }`) states which address parameter it reads. The operation declares only the
   // variables its queries use, since GraphQL refuses an unused one.
-  for (const name of Object.keys(resolved.resolved.variables).sort(byCodePoint)) {
+  const declaredVariables = onlySection === undefined ? Object.keys(resolved.resolved.variables).sort(byCodePoint) : [];
+  for (const name of declaredVariables) {
     if (declarations.has(name) || ['id', 'lang', 'role'].includes(name)) continue;
     const declared: TemplateVariable = resolved.resolved.variables[name]!;
     const bound = address.params?.[name];
@@ -308,7 +313,11 @@ export function composePage(bootstrap: Bootstrap, address: PageAddress): PageCom
     : declared.length === 0
       ? `{\n${parts.join('\n')}\n}`
       : `query Page(${declared.map(([name, type]) => `$${name}: ${type}`).join(', ')}) {\n${parts.join('\n')}\n}`;
-  return { template, operation, variables: values, sections: composed, findings, ...(journal === undefined ? {} : { journal }), ...(kindRecords === undefined ? {} : { kindRecords }) };
+  return {
+    template, operation, variables: values, sections: composed, findings,
+    ...(onlySection === undefined ? {} : { variableNames: declared.map(([name]) => name) }),
+    ...(journal === undefined ? {} : { journal }), ...(kindRecords === undefined ? {} : { kindRecords }),
+  };
 }
 
 /** A root section's query, its continuation lines aligned under the alias it answers. */

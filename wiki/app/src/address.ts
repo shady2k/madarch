@@ -77,6 +77,12 @@ export function sourceAddress(repository: string | undefined, path: string, line
   return `/src?${query.toString()}${line === undefined ? '' : `#L${String(line)}`}`;
 }
 
+/** A retained source location carries both its snapshot and the range the evidence names. */
+export function retainedSourceAddress(repository: string, path: string, line: number, end: number, evidenceTarget: string): string {
+  const query = new URLSearchParams({ repo: repository, path, line: String(line), end: String(end), evidenceTarget });
+  return `/p/source-evidence?${query.toString()}#L${String(line)}`;
+}
+
 /** One of the frame's own sections. */
 export type FramePage = keyof typeof FRAME_PAGES;
 

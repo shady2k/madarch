@@ -201,7 +201,8 @@ class Builder {
       'EntityEdge', 'EntityConnection', 'Outgoing', 'OutgoingEdge', 'OutgoingConnection', 'CatalogueEntity', 'CatalogueField',
       'CatalogueEntityEdge', 'CatalogueEntityConnection', 'PageTemplate', 'Bootstrap', 'BootstrapHome', 'RecordTemplate', 'OwnTemplate', 'RoleLead',
       'TemplateFinding', 'Navigation', 'NavigationGroup', 'NavigationKind', 'NavigationPurpose', 'Aggregate', 'Group', 'Bucket', 'Ranked', 'Cochange', 'SearchHit', 'SearchGroup',
-      'SourceText', 'SourceTextNext',
+      'SourceText', 'SourceTextNext', 'RelationProjectionMode', 'RelationProjectionDirection', 'RelationProjectionStep',
+      'RelationProjectionRowType', 'RelationProjectionRow', 'RelationProjectionEdge', 'RelationProjectionConnection', 'RelationProjectionEvidence',
       'String', 'Int', 'Boolean', 'ID', 'Float', 'BigInt', 'DateTime', 'JSON']) {
       this.registry.claimGeneratedType(name, `the schema's own type "${name}"`);
     }
@@ -268,6 +269,24 @@ class Builder {
     // apart and draws an entity's own loop (madarch-47vw.18); a list that answers no edge leaves it empty.
     this.type('EntityEdge', [{ name: 'cursor', type: 'String!' }, { name: 'node', type: 'Entity!' }, { name: 'edgeId', type: 'ID' }]);
     this.type('EntityConnection', connectionFields('EntityEdge'));
+    this.enumeration('RelationProjectionMode', ['MEMBERS', 'NEIGHBORS']);
+    this.enumeration('RelationProjectionDirection', ['IN', 'OUT']);
+    this.enumeration('RelationProjectionRowType', ['BOX', 'FIELD', 'LINK']);
+    this.input('RelationProjectionStep', [
+      { name: 'edge', type: 'String!' }, { name: 'direction', type: 'RelationProjectionDirection!' },
+    ]);
+    this.type('RelationProjectionEvidence', [{ name: 'targetUid', type: 'ID!' }, { name: 'locator', type: 'JSON!' }]);
+    this.type('RelationProjectionRow', [
+      { name: 'rowType', type: 'RelationProjectionRowType!' }, { name: 'entity', type: 'Entity' },
+      { name: 'ownerId', type: 'ID' }, { name: 'edgeId', type: 'ID' }, { name: 'discriminator', type: 'String' },
+      { name: 'fromId', type: 'ID' }, { name: 'toId', type: 'ID' },
+      { name: 'linkEvidence', type: 'RelationProjectionEvidence' },
+      { name: 'property', type: 'JSON', args: [{ name: 'name', type: 'String!' }] },
+    ]);
+    this.type('RelationProjectionEdge', [{ name: 'cursor', type: 'String!' }, { name: 'node', type: 'RelationProjectionRow!' }]);
+    this.type('RelationProjectionConnection', [
+      ...connectionFields('RelationProjectionEdge'), { name: 'fieldCount', type: 'Int!' },
+    ]);
     this.type('PageTemplate', [{ name: 'name', type: 'String!' }, { name: 'body', type: 'String!' }]);
     this.type('BootstrapHome', [{ name: 'id', type: 'ID!' }, { name: 'kind', type: 'String!' }, { name: 'template', type: 'String!' }]);
     this.type('RecordTemplate', [{ name: 'kind', type: 'String!' }, { name: 'template', type: 'String!' }]);
@@ -565,6 +584,7 @@ class Builder {
     this.registry.claimField('Query', 'cochange', 'the entities changed together through an edge');
     this.registry.claimField('Query', 'contributors', 'the entities one more relation beyond an entity');
     this.registry.claimField('Query', 'related', 'the rows of one relation of one entity');
+    this.registry.claimField('Query', 'relationProjection', 'the boxes, fields and links of a bounded relation projection');
     this.registry.claimField('Query', 'entityByKey', 'an entity by its declared kind and stable key');
     this.registry.claimField('Query', 'searchGroups', 'the search grouped by kind');
     this.registry.claimField('Query', 'catalogueDependencies', 'the catalogue graph of kinds');
@@ -611,6 +631,12 @@ class Builder {
         { name: 'perKind', type: 'Int', defaultValue: '5' }, { name: 'lang', type: 'String' },
       ] },
       { name: 'related', type: 'EntityConnection!', args: [{ name: 'id', type: 'ID!' }, ...relatedArgs(), { name: 'lang', type: 'String' }] },
+      { name: 'relationProjection', type: 'RelationProjectionConnection!', args: [
+        { name: 'id', type: 'ID!' }, { name: 'mode', type: 'RelationProjectionMode!' },
+        { name: 'fieldOwner', type: 'RelationProjectionStep!' }, { name: 'members', type: 'RelationProjectionStep' },
+        { name: 'link', type: 'String' }, { name: 'linkFields', type: '[String!]' },
+        { name: 'first', type: 'Int' }, { name: 'after', type: 'String' }, { name: 'lang', type: 'String' },
+      ] },
     );
     const selectors = ASSERTION_SCHEMA_SELECTORS;
     this.type('Query', fields.map((field) => ({ ...field, args: [...(field.args ?? []), ...selectors] })));
@@ -667,7 +693,7 @@ function renderEnum(enumeration: EnumDef): string {
  * generator never answers with a schema the running code no longer derives. Raise it whenever the SDL this module
  * derives from one catalogue changes.
  */
-export const SCHEMA_GENERATOR_VERSION = 2;
+export const SCHEMA_GENERATOR_VERSION = 3;
 
 /** The SDL of one published manifest; a name it cannot derive throws `SchemaRefusal` naming both declarations. */
 export function graphqlSchemaOf(manifest: PublishedManifest): string {

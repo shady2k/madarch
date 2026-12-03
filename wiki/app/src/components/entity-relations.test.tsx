@@ -80,6 +80,102 @@ const PARAMS = {
 
 const opened: string[] = [];
 
+test('a projected picture waits for later pages before laying out field ports and their marks', async () => {
+  const data = {
+    edges: [
+      { node: { rowType: 'BOX', entity: { id: 'a', kind: 'demo.service', label: 'Alpha' } } },
+      { node: { rowType: 'FIELD', ownerId: 'a', entity: { id: 'a1', kind: 'demo.port', label: 'http', optional: false } } },
+    ],
+    pageInfo: { hasNextPage: true, endCursor: 'page-one' },
+  };
+  const last = {
+    edges: [
+      { node: { rowType: 'BOX', entity: { id: 'b', kind: 'demo.service', label: 'Beta' } } },
+      { node: { rowType: 'FIELD', ownerId: 'b', entity: { id: 'b1', kind: 'demo.port', label: 'rpc' } } },
+      { node: { rowType: 'LINK', edgeId: 'wire', fromId: 'a1', toId: 'b1' } },
+    ],
+    pageInfo: { hasNextPage: false, endCursor: 'page-two' },
+  };
+  let release: (answer: unknown) => void = () => undefined;
+  const pause = new Promise(resolve => { release = resolve; });
+  const { root, container } = mount();
+  const cursors: (string | null)[] = [];
+  const graphs: RelationModel[] = [];
+  const held = {
+    ...context(data, { projection: true, fieldMarks: [{ path: 'optional', value: false, label: { en: 'Required' } }], outgoingMark: { en: 'Outgoing' } }),
+    loadSection: async (id: string, cursor: string | null): Promise<unknown> => {
+      expect(id).toBe('relations');
+      cursors.push(cursor);
+      return await pause;
+    },
+  };
+  await act(async () => {
+    root.render(createElement(EntityRelationsSection, { context: held, layout: async (model: RelationModel) => {
+      graphs.push(model);
+      return inARow(model);
+    } }));
+  });
+  expect(cursors).toEqual(['page-one']);
+  expect(graphs).toHaveLength(0);
+  await act(async () => { release(last); });
+  expect(graphs).toHaveLength(1);
+  expect(graphs[0]?.edges).toEqual([{ id: 'wire', from: { node: 'a', field: 'a1' }, to: { node: 'b', field: 'b1' } }]);
+  expect(graphs[0]?.nodes.map(node => node.fields[0]?.marks)).toEqual([['Required', 'Outgoing'], []]);
+  expect(container.querySelectorAll('[data-testid="entity-relations-edge"]')).toHaveLength(1);
+});
+
+test('a late continuation cannot replace a newly opened diagram', async () => {
+  const connection = (id: string, cursor: string | null) => ({
+    edges: [{ node: { rowType: 'BOX', entity: { id, kind: 'demo.box', label: id } } }],
+    pageInfo: { hasNextPage: cursor !== null, endCursor: cursor },
+  });
+  const params = { projection: true };
+  const { root, container } = mount();
+  let signal: AbortSignal | undefined;
+  let finish: (answer: unknown) => void = () => undefined;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const earlier = {
+    ...context(connection('earlier', 'after-earlier'), params),
+    loadSection: async (_id: string, _cursor: string | null, request: AbortSignal) => {
+      signal = request;
+      return await pending;
+    },
+  };
+  await act(async () => { root.render(createElement(EntityRelationsSection, { context: earlier, layout: inARow })); });
+  await act(async () => {
+    root.render(createElement(EntityRelationsSection, { context: context(connection('current', null), params), layout: inARow }));
+  });
+  expect(signal?.aborted).toBe(true);
+  await act(async () => { finish(connection('late', null)); });
+  expect(container.querySelectorAll('[data-testid="entity-relations-node"]')).toHaveLength(1);
+  expect(container.textContent).toContain('current');
+  expect(container.textContent).not.toContain('late');
+});
+
+test('a repeated cursor offers a fresh read without laying out a partial diagram', async () => {
+  const first = { edges: [], pageInfo: { hasNextPage: true, endCursor: 'same' } };
+  const final = {
+    edges: [{ node: { rowType: 'BOX', entity: { id: 'ready', kind: 'demo.box', label: 'Ready' } } }],
+    pageInfo: { hasNextPage: false, endCursor: 'ready' },
+  };
+  const { root, container } = mount();
+  const cursors: (string | null)[] = [];
+  await act(async () => {
+    root.render(createElement(EntityRelationsSection, {
+      context: {
+        ...context(first, { projection: true }),
+        loadSection: async (_id, cursor) => { cursors.push(cursor); return cursor === null ? final : first; },
+      },
+      layout: inARow,
+    }));
+  });
+  expect(container.querySelector('[data-testid="entity-relations-failed"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="entity-relations-node"]')).toBeNull();
+  await act(async () => { click(container.querySelector('[data-testid="entity-relations-retry"]')!); });
+  expect(cursors).toEqual(['same', null]);
+  expect(container.querySelector('[data-testid="entity-relations-node"]')).not.toBeNull();
+});
+
 /**
  * The layout the section is drawn with here: one row of boxes, left to right. It is the test's, not the library's — the
  * layout library carries its own worker and is loaded by a browser, so its own placement is proven by the browser pass of

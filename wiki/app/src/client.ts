@@ -140,7 +140,7 @@ export async function postQuery<T>(base: string, query: string, variables: Recor
       return answer;
     });
   } catch {
-    reportOffline();
+    if (signal?.aborted !== true) reportOffline();
     return { errors: [], offline: true };
   }
   // A proxy in front of the server answers these when the server behind it is not there; the link, not the graph, is
