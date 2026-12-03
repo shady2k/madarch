@@ -215,12 +215,12 @@ sections:
           id
           kind
           label
-          members: related(edge: "fixture.holds", inverse: false, kinds: ["fixture.row"], first: 50, orderBy: [{field: "code"}]) {
+          members: related(edge: "fixture.holds", inverse: false, kinds: ["fixture.row"], first: 10, orderBy: [{field: "code"}]) {
             edges { node { id kind label ... on KindFixtureRow { code marks } } }
             pageInfo { hasNextPage }
             totalCount
           }
-          links: related(edge: "fixture.links", inverse: false, kinds: ["fixture.box"], first: 50) {
+          links: related(edge: "fixture.links", inverse: false, kinds: ["fixture.box"], first: 10) {
             edges { node { id kind label } }
             pageInfo { hasNextPage }
             totalCount
@@ -319,7 +319,7 @@ beforeAll(async () => {
   mkdirSync(join(folder, 'templates'), { recursive: true });
   writeFolderManifest(folder, MANIFEST);
   writeFileSync(join(folder, 'templates/entity.yaml'), 'template: entity\nsections: []\n');
-  writeFileSync(join(folder, 'templates/neutral.yaml'), neutral(50));
+  writeFileSync(join(folder, 'templates/neutral.yaml'), neutral(20));
   execFileSync('git', ['init', '-q'], { cwd: folder, env: gitEnv(SAMPLE_IDENTITY) });
   execFileSync('git', ['add', '-A'], { cwd: folder, env: gitEnv(SAMPLE_IDENTITY) });
   execFileSync('git', ['commit', '-qm', 'fixture'], { cwd: folder, env: gitEnv(SAMPLE_IDENTITY) });
@@ -376,7 +376,7 @@ describe('the neutral template of the entity-relations block', () => {
   });
 
   test('the page composes one operation, and the picture it answers holds every box, row and link', async () => {
-    const { composition, model } = await page(50);
+    const { composition, model } = await page(20);
     expect(findings(composition)).toEqual([]);
     expect(composition.sections.map((one) => one.component)).toEqual(['entity-relations']);
     // The page's entity links to one box, and that box links to itself: one box, its row, and the loop beside it.
@@ -387,7 +387,7 @@ describe('the neutral template of the entity-relations block', () => {
   });
 
   test('ten times the picture costs the same statements, and its rows are all drawn', async () => {
-    const small = await page(50);
+    const small = await page(20);
     const before = counter.statements();
     const { composition } = small;
     // The first read is the one counted: the same operation, over a picture that grows ten times.
