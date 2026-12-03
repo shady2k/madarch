@@ -12,7 +12,7 @@ import { startupBinding } from './manifest-publication.js';
 import { publishGraphDrafts, acquireGraphWriteLock, bindWriteCapability, boundWriteCapability, unbindWriteCapability, type GraphDrafts, type WriteCapability } from './write.js';
 import { newUid } from './uid.js';
 import { readKindAssertions as readAssertions, type AssertionRecord, type AssertionRecordSelector } from './records.js';
-import { activeFillSubjectsSql, fillCompletionValuesSql, selectedVertexValuesSql } from './assertion-read.js';
+import { activeFillSubjectsSql, selectedVertexValuesSql } from './assertion-read.js';
 import { transactionMemoryIn, type TransactionMemory } from './store-identity.js';
 import { byCodePoint } from '../model/order.js';
 import { here, raise, withLocation, type Refusal } from '../fill/fsm-core.js';
@@ -158,9 +158,9 @@ export async function readOutcomeUnitsIn(tx: SqlExecutor, ids: readonly number[]
   if (ids.length === 0) return [];
   const params: unknown[] = [ids];
   const param = (value: unknown) => `$${params.push(value)}`;
-  const selected = fillCompletionValuesSql('system.unit', [
+  const selected = selectedVertexValuesSql('system.unit', [
     '$exists', 'unit_name', 'generation', ...fields.unit.slice(16),
-  ], 'SELECT DISTINCT unnest($1::bigint[]) AS id', param);
+  ], 'SELECT DISTINCT unnest($1::bigint[]) AS id', param, fillStateSelection);
   const result = await withSpan('graph.fill.outcomes', {}, () => tx.query<{id: string; uid: string; values: Record<string, unknown>}>(`
     SELECT unit.id::text, unit.uid::text, selected.properties AS values
     FROM (${selected}) selected JOIN node unit ON unit.id=selected.id

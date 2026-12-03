@@ -175,7 +175,14 @@ export function selectedVertexValuesSql(
     ${attachments}`;
   // Fill control reads the database's root context at statement time. The sequence is unique across the graph.
   const selected = selector.currentFillState === true
-    ? currentFillValuesSql(raw, selector.currentStatement ? 'statement_timestamp()' : 'transaction_timestamp()')
+    ? `
+    WITH streams AS (
+      SELECT DISTINCT ON (subject_id,property,language,source) * FROM (${raw}) assertions
+      WHERE context_id=1 AND (valid_to IS NULL OR valid_to>${selector.currentStatement ? 'statement_timestamp()' : 'transaction_timestamp()'})
+      ORDER BY subject_id,property,language,source,recorded_sequence DESC
+    )
+    SELECT DISTINCT ON (subject_id,property,language) *, true AS selected FROM streams WHERE operation='assert'
+    ORDER BY subject_id,property,language,recorded_sequence DESC`
     : assertionSelectionSql(`SELECT assertions.*,statement.uid::text AS id
       FROM (${raw}) assertions JOIN node statement ON statement.id=assertions.assertion_id`, { ...selector, currentValues: true }, parameter);
   const values = properties.map(property => `
@@ -187,49 +194,6 @@ export function selectedVertexValuesSql(
     JOIN LATERAL (${values}) typed ON TRUE
     WHERE selected.selected
     GROUP BY selected.subject_id`;
-}
-
-/** Fill control's effective root-context stream, ordered by its unique recorded sequence. */
-function currentFillValuesSql(raw: string, instant: string): string {
-  return `WITH streams AS (
-    SELECT DISTINCT ON (subject_id,property,language,source) * FROM (${raw}) assertions
-    WHERE context_id=1 AND (valid_to IS NULL OR valid_to>${instant})
-    ORDER BY subject_id,property,language,source,recorded_sequence DESC
-  )
-  SELECT DISTINCT ON (subject_id,property,language) *, true AS selected FROM streams WHERE operation='assert'
-  ORDER BY subject_id,property,language,recorded_sequence DESC`;
-}
-
-/** Start a completion projection at its typed fields, so unit planning and attempt history stay out of the read. */
-export function fillCompletionValuesSql(
-  kind: string, properties: readonly string[], subjects: string, param: (value: unknown) => string,
-): string {
-  const fields = param(properties);
-  const values = properties.map(property => `
-    SELECT assertion_id,${param(property)}::text AS property,to_jsonb(value) AS value
-    FROM "${assertionValueTableName(kind, 'vertex', property)}"`).join(' UNION ALL ');
-  const raw = `SELECT subject.to_node AS subject_id,a.property,a.context_id,a.language,a.operation,a.valid_to,
-      a.recorded_sequence,v.value,
-      (SELECT lineage.to_node FROM edge lineage WHERE lineage.from_node=a.assertion_id
-        AND lineage.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')) AS source
-    FROM (
-      ${values}
-      UNION ALL SELECT assertion_id,property,NULL::jsonb FROM assertion
-      WHERE operation='retract' AND context_id=1 AND property=ANY(${fields}::text[])
-    ) v
-    CROSS JOIN LATERAL (
-      SELECT assertion_id,property,context_id,language,operation,valid_to,recorded_sequence
-      FROM assertion WHERE assertion_id=v.assertion_id AND property=v.property AND context_id=1 OFFSET 0
-    ) a
-    CROSS JOIN LATERAL (
-      SELECT link.to_node FROM assertion_vertex_subject attachment JOIN edge link ON link.id=attachment.subject_edge_id
-      WHERE attachment.assertion_id=a.assertion_id AND (SELECT ids FROM units) ? link.to_node::text
-      OFFSET 0
-    ) subject`;
-  return `WITH units AS MATERIALIZED (SELECT jsonb_object_agg(id::text,true) AS ids FROM (${subjects}) ids),
-    selected AS MATERIALIZED (${currentFillValuesSql(raw, 'statement_timestamp()')})
-    SELECT subject_id AS id,jsonb_object_agg(property,value ORDER BY recorded_sequence) AS properties
-    FROM selected GROUP BY subject_id`;
 }
 
 
