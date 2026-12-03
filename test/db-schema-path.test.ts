@@ -293,7 +293,7 @@ describe.skipIf(sandboxProblem !== undefined)('a product database, filled from i
     // stays out of them.
     for (const output of ['code.database', 'code.table', 'code.column', 'code.index']) {
       expect(kinds.hasIn(['kinds', output])).toBe(true);
-      expect(kinds.getIn(['kinds', output, 'terms'])).toEqual(['src/**/*.ts', 'src/**/*.tsx']);
+      expect((kinds.getIn(['kinds', output, 'terms']) as import('yaml').YAMLSeq).toJSON()).toEqual(['src/**/*.ts', 'src/**/*.tsx']);
     }
     // The fixture keeps no agent plugin: the field is a person's own writing, so no fill waits for one.
     kinds.addIn(['kinds', 'code.table', 'fields'], { name: 'source', type: 'json', schema: { $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object', properties: { repository: { type: 'string' }, path: { type: 'string' }, lineStart: { type: 'integer' }, lineEnd: { type: 'integer' } }, required: ['repository', 'path'], additionalProperties: false }, nullable: true, producers: ['person'] });
