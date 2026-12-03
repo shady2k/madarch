@@ -140,6 +140,14 @@ test('an answer cut short before its first box says what it holds, never that th
     .toBe('1 list is shown as its first page only: the question asked for fewer rows than the graph holds.');
 });
 
+test('an answer whose every row names no entity says what it holds, not that the graph is empty', async () => {
+  const nameless = { boxes: [{ node: { label: 'No identity' }, rows: { edges: [] } }], links: [] };
+  const container = await show(nameless);
+  expect(container.querySelector('[data-testid="entity-relations-empty"]')).toBeNull();
+  expect(container.querySelector('[data-testid="entity-relations-nothing-drawn"]')?.textContent).toBe('The answer holds no entity this picture can draw.');
+  expect(container.querySelector('[data-testid="entity-relations-missing-rows"]')?.textContent).toBe('1 row is left out: the graph names no entity for it.');
+});
+
 test('a link whose end the answer does not hold is counted under the picture, and the picture is still drawn', async () => {
   const container = await show({ ...DATA, links: [...DATA.links, { edgeId: 'dangling', from: 'gone', to: 'a' }] });
   expect([...container.querySelectorAll('[data-testid="entity-relations-node"]')]).toHaveLength(3);
