@@ -216,7 +216,7 @@ sections:
           kind
           label
           members: related(edge: "fixture.holds", inverse: false, kinds: ["fixture.row"], first: 50, orderBy: [{field: "code"}]) {
-            edges { node { id kind label code marks } }
+            edges { node { id kind label ... on KindFixtureRow { code marks } } }
             pageInfo { hasNextPage }
             totalCount
           }
