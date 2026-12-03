@@ -115,6 +115,22 @@ test('a lock with different SDK bytes is refused by the fill, and the matching r
   expect(closureTrustProblem(current, 'production', join(repository, 'plugins/disk/plugin.json'))).toBeUndefined();
 });
 
+test('the private build Git closure is trusted only for its exact bytes', () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-git-upgrade-'));
+  roots.push(root);
+  const folder = join(root, 'git');
+  cpSync(join(repository, 'plugins/git'), folder, { recursive: true });
+  writeFileSync(join(folder, 'main.ts'), readFileSync(join(baselineFixture, 'git-main.ts.txt')));
+  const hash = 'c8b70599deda8820046428c0276ad6278376598748363e456d0f4098c883a1fa';
+  const closure = lockedClosureOf(folder, { id: 'git', closure: hash }, undefined);
+  expect(closure.hash).toBe(hash);
+  expect(closureTrustProblem(closure, 'production', join(folder, 'plugin.json'))).toBeUndefined();
+  writeFileSync(join(folder, 'main.ts'), `${readFileSync(join(folder, 'main.ts'), 'utf8')}\n`);
+  const edited = closureOf(folder);
+  expect(closureTrustProblem(edited, 'production', join(folder, 'plugin.json'))?.code).toBe('needs-approval');
+  expect(refusalOf(() => lockedClosureOf(folder, { id: 'git', closure: hash }, undefined))?.code).toBe('closure-lock');
+});
+
 test('the existing extracted-glossary product opens the recorded baseline locks after an engine upgrade', () => {
   const folder = mkdtempSync(join(tmpdir(), 'madarch-release-locked-product-'));
   roots.push(folder);

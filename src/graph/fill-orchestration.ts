@@ -898,7 +898,9 @@ export async function failRequestedFill(database:FillStateDatabase,runId:string,
   return true;
 }
 export async function readFillEnd(database:FillStateSnapshotDatabase,runId:string):Promise<FillEnd|null>{return snapshotTransaction(database,async tx=>{
- const uid=await readRunGraphUidIn(tx,runId);if(!uid)return null;const run=await read(tx,'system.run',uid);if(!run?.values.end_recorded)return null;
+ const uid=await readRunGraphUidIn(tx,runId);if(!uid)return null;
+ const [run]=await readKindAssertions(tx,'vertex','system.run',['end_recorded','end_state','end_message'],[uid]);
+ if(!run?.values.end_recorded)return null;
  const unread=(await related(tx,'system.unread','system.unread-run',uid)).map(row=>({repository:String(row.values.repository),path:String(row.values.path),reason:String(row.values.reason)}));
  return {runId,state:String(run.values.end_state),...(run.values.end_message?{message:String(run.values.end_message)}:{}),...(unread.length?{unread}:{})};
 });}
@@ -1035,7 +1037,7 @@ export async function clearRunControlIn(tx:OuterTransaction,runId:string,action:
  await write(tx,'system.run',uid,{control_action:''});
 }
 
-async function configurationIn(tx:SqlExecutor,runId:string):Promise<RunConfigurationRecord|null>{
+async function configurationIn(tx:SqlExecutor,runId:string,batchTargets=false):Promise<RunConfigurationRecord|null>{
  const uid=await readRunGraphUidIn(tx,runId);if(!uid)return null;
  const identity=await runIdentityByUid(tx,uid);if(identity===undefined)return null;
  const [run]=await readSelectedKindAssertions(tx,'vertex','system.run',[
@@ -1046,14 +1048,31 @@ async function configurationIn(tx:SqlExecutor,runId:string):Promise<RunConfigura
  const params: unknown[] = [identity.id];
  const param = (value: unknown) => `$${params.push(value)}`;
  const active = activeFillSubjectsSql('edge', 'system.run-target-run', 'SELECT id FROM links', 1);
- const selected = selectedVertexValuesSql('system.run-target', ['$exists','role','name','position'],
-   'SELECT DISTINCT from_node AS id FROM links JOIN active USING(id) ORDER BY id', param, fillStateSelection);
+ const properties = ['$exists','role','name','position'];
+ const selected = selectedVertexValuesSql('system.run-target', properties,
+   'SELECT id FROM target_ids ORDER BY id', param, fillStateSelection);
+ const dense = batchTargets ? selectedVertexValuesSql('system.run-target', properties,
+   { ids: '(SELECT ids FROM target_scope)::bigint[]' }, param, fillStateSelection) : undefined;
+ const scope = dense === undefined ? '' : `, target_scope AS MATERIALIZED (
+     SELECT ARRAY(SELECT id FROM target_ids) AS ids
+   ), density AS MATERIALIZED (
+     SELECT cardinality(ids)>=128 AND NOT EXISTS (
+       SELECT 1 FROM node WHERE entity_id=(SELECT id FROM entity WHERE name='system.run-target')
+       OFFSET 2 * cardinality(ids) LIMIT 1
+     ) AS dense FROM target_scope
+   )`;
+ const values = dense === undefined ? selected : `
+   SELECT id,properties FROM (${selected}) sparse WHERE NOT (SELECT dense FROM density)
+   UNION ALL
+   SELECT id,properties FROM (${dense}) batched WHERE (SELECT dense FROM density)`;
  const {rows:targets}=await withSpan('graph.orchestration.configurationTargets',{},()=>tx.query<{values: Record<string, unknown>}>(`
    WITH links AS MATERIALIZED (
      SELECT id,from_node FROM edge WHERE to_node=$1::bigint
        AND entity_id=(SELECT id FROM entity WHERE name='system.run-target-run')
-   ), active AS MATERIALIZED (${active})
-   SELECT properties AS values FROM (${selected}) target
+   ), active AS MATERIALIZED (${active}), target_ids AS MATERIALIZED (
+     SELECT DISTINCT from_node AS id FROM links JOIN active USING(id)
+   )${scope}
+   SELECT properties AS values FROM (${values}) target
    WHERE properties->'$exists'='true'::jsonb ORDER BY id`,params));
  const names=(role:string)=>targets.filter(row=>row.values.role===role).sort((a,b)=>Number(a.values.position)-Number(b.values.position)).map(row=>String(row.values.name));
  // The press the run was asked with (review ALX-2214): one row holds it as JSON, so a resume continues the same agent,
@@ -1072,7 +1091,7 @@ export async function recordRunConfigurationIn(tx:SqlExecutor,options:{readonly 
  if(s.press!==undefined)await child(tx,'system.run-target','system.run-target-run','system.run',uid,{role:'press',name:JSON.stringify(s.press),position:0});
  return {runId:options.runId,digest:options.digest,snapshot:s,recordedAt:options.at};
 }
-export async function readRunConfiguration(database:FillStateSnapshotDatabase,runId:string):Promise<RunConfigurationRecord|null>{return snapshotTransaction(database,tx=>configurationIn(tx,runId));}
+export async function readRunConfiguration(database:FillStateSnapshotDatabase,runId:string,batchTargets=false):Promise<RunConfigurationRecord|null>{return snapshotTransaction(database,tx=>configurationIn(tx,runId,batchTargets));}
 export async function recordRunStagePlannedIn(tx:SqlExecutor,options:{readonly runId:string;readonly stageId:string;readonly units:number;readonly publications:number;readonly at:number;readonly ownerToken?:string;readonly ownerAt?:number}):Promise<RunStageRecord>{
  await locked(tx);const uid=await requiredRun(tx,options.runId),rows=await related(tx,'system.run-stage','system.run-stage-run',uid);
  await child(tx,'system.run-stage','system.run-stage-run','system.run',uid,{stage_name:options.stageId,planned_at:options.at,units:options.units,publications:options.publications},rows.find(row=>row.values.stage_name===options.stageId)?.uid);
@@ -1359,11 +1378,57 @@ export async function appendProgresses(database:OrchestratorDatabase,events:read
  if(!events.length)return [];if(events.some(event=>event.runId!==events[0]!.runId))throw new Error(`${import.meta.path}: appendProgresses requires one run`);
  return transaction(database,'write',tx=>appendProgressBatchIn(tx,events));
 }
+/** Read notice payloads and the cursor past visible events, optionally beginning at the store revision a reader opened. */
+export async function readProgressNotices(
+  database: FillStateSnapshotDatabase, runId: string, sinceSeq: number, afterStamp?: string,
+): Promise<{
+  readonly last: number;
+  readonly events: readonly Pick<FillProgressEvent, 'seq' | 'unitId' | 'summary'>[];
+}> {
+  return await snapshotTransaction(database, async tx => {
+    const uid = await readRunGraphUidIn(tx, runId);
+    if (uid === undefined) return {last: sinceSeq, events: []};
+    const matches = await progressSubjectsAfter(tx, uid, sinceSeq, afterStamp);
+    const latest = matches[0];
+    if (latest === undefined) return {last: sinceSeq, events: []};
+
+    const selection = {...fillStateSelection, includeEvidence: false};
+    const [tip] = await readSelectedKindAssertions(tx, 'vertex', 'system.progress', ['seq'], {...selection, subjectIds: [latest.id]});
+    // Verify the historical upper bound against the effective stream before advancing the cursor.
+    const atTip = tip?.values.seq === latest.seq;
+    const last = atTip ? latest.seq : (await readSelectedKindAssertions(
+      tx, 'vertex', 'system.progress', ['seq'], {...selection, subjectIds: matches.map(row => row.id)},
+    )).reduce((max, row) => Math.max(max, Number(row.values.seq)), sinceSeq);
+    const params: unknown[] = [matches.map(row => row.id)];
+    const param = (value: unknown) => `$${params.push(value)}`;
+    const kindTable = assertionValueTableName('system.progress', 'vertex', 'kind');
+    // Check the typed kind through each candidate's attachment before selecting its effective payload.
+    const published = `
+      SELECT candidate.id FROM unnest($1::bigint[]) candidate(id)
+      CROSS JOIN LATERAL (
+        SELECT 1 FROM edge subject
+        JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=subject.id
+        JOIN "${kindTable}" kind USING (assertion_id)
+        WHERE subject.to_node=candidate.id
+          AND subject.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
+          AND kind.value='unit-published'
+        LIMIT 1
+      ) publication`;
+    const selected = selectedVertexValuesSql('system.progress', ['$exists', 'seq', 'kind', 'unit_name', 'summary'],
+      published, param, fillStateSelection);
+    const result = await withSpan('graph.progress.notices', {}, () => tx.query<{ properties: Record<string, unknown> }>(`
+      SELECT properties FROM (${selected}) events
+      WHERE properties->'$exists'='true'::jsonb AND properties->>'kind'='unit-published'
+      ORDER BY (properties->>'seq')::int`, params));
+    return {last, events: result.rows.map(({properties}) =>
+      ({seq: Number(properties.seq), unitId: String(properties.unit_name), summary: String(properties.summary)}))};
+  });
+}
 export async function readProgress(database:FillStateSnapshotDatabase,runId:string,options:{readonly limit?:number;readonly sinceSeq?:number}={}):Promise<readonly FillProgressEvent[]>{return snapshotTransaction(database,async tx=>{
  const uid=await readRunGraphUidIn(tx,runId);if(!uid)return [];
  // A reader that holds a cursor asks for the events after it (ALX-2181): the journal is filtered by the stored sequence
  // before any of it is read, so the cost of one notice is the events it is about, never the run's whole history.
- const after=options.sinceSeq===undefined?undefined:await progressSubjectsAfter(tx,uid,options.sinceSeq);
+ const after=options.sinceSeq===undefined?undefined:(await progressSubjectsAfter(tx,uid,options.sinceSeq)).map(row=>row.id);
  if(after!==undefined&&after.length===0)return [];
  const events=(after===undefined?await related(tx,'system.progress','system.progress-run',uid):await readKindAssertions(tx,'vertex','system.progress',fields['system.progress']!,undefined,after)).map(({values:v}):FillProgressEvent=>({runId,seq:Number(v.seq),at:Number(v.at),stage:String(v.stage),unitId:String(v.unit_name),generation:Number(v.generation)||null,kind:v.kind as ProgressKind,summary:String(v.summary)})).sort((a,b)=>a.seq-b.seq);
  return options.limit===undefined?events:events.slice(Math.max(0,events.length-options.limit));
@@ -1372,15 +1437,29 @@ export async function readProgress(database:FillStateSnapshotDatabase,runId:stri
  * The progress vertices of one run whose committed sequence stands after a cursor: one statement over the run's own
  * edges and the assertion that carries each event's `seq`, so the journal of a long run is never read to skip it.
  */
-async function progressSubjectsAfter(tx:SqlExecutor,runUid:string,sinceSeq:number):Promise<readonly number[]>{
+async function progressSubjectsAfter(tx:SqlExecutor,runUid:string,sinceSeq:number,afterStamp?:string):Promise<readonly {id:number;seq:number}[]>{
  const table=assertionValueTableName('system.progress','vertex','seq');
- const rows=await withSpan('graph.progress.after',{},async()=>(await tx.query<{id:string}>(`SELECT DISTINCT e.from_node::text AS id
-   FROM edge e JOIN entity k ON k.id=e.entity_id JOIN node target ON target.id=e.to_node
-   JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id IN (SELECT id FROM edge WHERE to_node=e.from_node)
-   JOIN assertion a ON a.assertion_id=attachment.assertion_id AND a.property='seq'
-   JOIN "${table}" v ON v.assertion_id=a.assertion_id
-   WHERE k.name='system.progress-run' AND target.uid=$1::uuid AND v.value>$2::bigint`,[runUid,String(Math.trunc(sinceSeq))])).rows);
- return rows.map(row=>Number(row.id));
+ const rows=await withSpan('graph.progress.after',{},async()=>(await tx.query<{id:string;seq:number}>(`SELECT e.from_node::text AS id,max(property.value) AS seq
+   FROM node target
+   CROSS JOIN LATERAL (
+     SELECT from_node FROM edge WHERE to_node=target.id
+       AND entity_id=(SELECT id FROM entity WHERE name='system.progress-run') OFFSET 0
+   ) e
+   CROSS JOIN LATERAL (
+     SELECT v.value FROM edge subject
+     JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=subject.id
+     JOIN "${table}" v USING (assertion_id)
+     ${afterStamp === undefined ? '' : 'JOIN assertion a USING (assertion_id)'}
+     WHERE subject.to_node=e.from_node
+       AND subject.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
+       AND v.value>$2::bigint
+     ${afterStamp === undefined ? '' : 'GROUP BY v.value HAVING min(a.recorded_sequence)>$3::bigint'}
+     OFFSET 0
+   ) property
+   WHERE target.uid=$1::uuid
+   GROUP BY e.from_node ORDER BY seq DESC, e.from_node`,[runUid,String(Math.trunc(sinceSeq)),
+    ...(afterStamp === undefined ? [] : [afterStamp === '-' ? '0' : afterStamp])])).rows);
+ return rows.map(({id,seq})=>({id:Number(id),seq}));
 }
 
 export async function recordInheritedUnitIn(tx:SqlExecutor,options:{readonly runId:string;readonly unitId:string;readonly generation:number}):Promise<void>{

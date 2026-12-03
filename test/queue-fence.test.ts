@@ -4,8 +4,28 @@ import { beginRunHeartbeat, stopHeartbeat, type RunClaim } from '../src/fill/orc
 import { claimFillRun, enqueueFillRun, openFillRunQueue } from '../src/fill/run-jobs.js';
 import { prepareQueueSchema } from '../src/adapters/schemas/queue.js';
 import { createTestDatabaseOwner } from './test-database.js';
+import { fileTextAnswer, FILE_TEXT_QUEUE } from '../src/knowledge/file-texts.js';
 
 const declaration = { name: 'fenced', leaseSeconds: 60, retries: 1, retryDelaySeconds: 0, retryBackoff: false };
+
+test('a failed file read returns the queue refusal with its original location', async () => {
+  const spec = { name: FILE_TEXT_QUEUE, leaseSeconds: 60, retries: 0, retryDelaySeconds: 0, retryBackoff: false };
+  const owner = await createTestDatabaseOwner({ authenticated: false });
+  await prepareQueueSchema(owner, { declarations: [spec] });
+  const queue = await createPgBossQueue({ owner, supervise: false });
+  try {
+    await queue.declare(spec);
+    const { id } = await queue.enqueue({ queue: FILE_TEXT_QUEUE, data: {} });
+    if (id === null) throw new Error('file read was not queued');
+    const [job] = await queue.claim({ queue: FILE_TEXT_QUEUE });
+    const reason = '/product/plugins/git/plugin.json:1: ClosureRefusal [needs-approval]';
+    await queue.fail(FILE_TEXT_QUEUE, job!, reason);
+    expect(await fileTextAnswer(queue, id)).toEqual({ error: reason });
+  } finally {
+    await queue.stop();
+    await owner.close();
+  }
+}, 60_000);
 
 test('operation fence checks active attempt and database expiry without supervisor recovery', async () => {
   const owner = await createTestDatabaseOwner({ authenticated: false });

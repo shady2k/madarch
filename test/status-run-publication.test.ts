@@ -83,6 +83,10 @@ test('pending and failed publication read persisted runs without opening the cat
     open.mockRestore();
     setManifestPublicationState(draft.folder, { status: 'published' });
     expect(await reader.status()).toMatchObject({ publication: 'done', fill: { run: { runId: 'new-run', spans: 0 } } });
+    const revisions = reader.changes.revisions();
+    expect(revisions.catalogue).toBeTruthy();
+    expect(revisions.fact).toBeTruthy();
+    expect(revisions.run).toBeTruthy();
     setManifestPublicationState(draft.folder, { status: 'pending' });
     await owner.run(async (tx) => { await tx.query('DROP TABLE assertion CASCADE'); });
     await expect(reader.status()).rejects.toThrow('assertion');

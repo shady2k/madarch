@@ -118,13 +118,22 @@ describe('observable producer completion', () => {
       expect(await readProducerOutcomes(owner, { runId: 'first' })).toEqual(first);
       expect(await readProducerOutcomes(owner, { runId: 'missing' })).toEqual([]);
       await owner.transaction('snapshot', async tx => {
-        const queries: string[] = [];
+        const queries: { sql: string; values: readonly unknown[] }[] = [];
         const executor = { query: async <R extends Record<string, unknown>>(sql: string, values?: readonly unknown[]) => {
-          queries.push(sql);
+          queries.push({ sql, values: values ?? [] });
           return await tx.query<R>(sql, values);
         } };
         expect(await readProducerOutcomesIn(executor, {})).toHaveLength(5);
-        expect(queries.some(sql => /fill_unit|fill_event|fill_publication/.test(sql))).toBe(false);
+        expect(queries.some(({sql}) => /fill_unit|fill_event|fill_publication/.test(sql))).toBe(false);
+        queries.length = 0;
+        expect(await readProducerOutcomesIn(executor, { runId: 'second' })).toEqual([
+          { runId: 'second', unitId: 'a-unit', generation: 2, plugin: 'check', kind: 'Problem', outcome: 'unchanged', produced: 1 },
+          { ...first[2]!, runId: 'second', outcome: 'unchanged' },
+        ]);
+        const outcomeReads = queries.filter(({values}) =>
+          values.some(value => Array.isArray(value) && value.includes('outcome')));
+        expect(outcomeReads).toHaveLength(1);
+        expect(outcomeReads[0]!.values[0]).toHaveLength(2);
       });
     } finally {
       await owner.close();

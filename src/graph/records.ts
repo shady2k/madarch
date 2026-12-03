@@ -7,7 +7,7 @@ import { withSpan } from '../obs/trace.js';
 import { raise } from '../model/raise.js';
 import { byCodePoint } from '../model/order.js';
 import { checkRoleProperties, semanticRoleFields } from '../model/semantic-role-protocol.js';
-import { loadAssertionsBatch, type StoredAssertion } from './assertion-read.js';
+import { activeSubjectsSql, loadAssertionsBatch, type StoredAssertion } from './assertion-read.js';
 import { listDisputeSlots } from './dispute-read.js';
 import { withAssertionContract, isDisputableProperty, vertexKindPresentSql, edgeKindPresentSql } from './system-contract.js';
 import { GIT_KINDS } from '../fill/stages/git-contract.js';
@@ -72,7 +72,9 @@ function requestedSubjects(requests: readonly AssertionRecordRequest[], identiti
 export async function readKindsAssertions(tx: SqlExecutor, requests: readonly AssertionRecordRequest[], selector: AssertionRecordSelector = {}): Promise<AssertionRecord[][]> {
   return await withSpan('graph.records.batch', {}, async () => {
     const suppliedIdentities = requests.every(request => request.identities !== undefined);
-    const hasMerges = suppliedIdentities || (await tx.query<{ present: boolean }>(`SELECT ${vertexKindPresentSql('system.merge')} AS present`)).rows[0]!.present;
+    // Fill snapshots can cheaply confirm the merge set is empty before reading known run records.
+    const hasMerges = (suppliedIdentities && selector.currentFillState !== true)
+      || (await tx.query<{ present: boolean }>(`SELECT ${vertexKindPresentSql('system.merge')} AS present`)).rows[0]!.present;
     const parameters: unknown[] = [];
     const param = (value: unknown): string => { parameters.push(value); return `$${parameters.length}`; };
     let contextParameter: string | undefined;
@@ -335,19 +337,153 @@ function repositoryFactOf(r:SemanticRecord,contains:readonly SemanticRecord[],fs
 export async function repositoryFactsAll(owner:DatabaseOwner,_declared?:ReadonlySet<string>):Promise<readonly RepositoryFacts[]> { return await withSpan('records.repositoryFacts',{},async()=>await owner.transaction('snapshot',async tx=>{ const [repositories=[]]=await semanticRecordBatch(tx,[{role:'repository',fields:repoFields}]);if(repositories.length===0)return [];const [contains=[],fs=[],dirs=[],history=[],asIsEdges=[],commits=[]]=await semanticRecordBatch(tx,[{role:'repository',fields:[],edgeRole:'contains'},{role:'file',fields:[]},{role:'directory',fields:[]},{role:'repository',fields:[],edgeRole:'history'},{role:'repository',fields:[],edgeRole:'asIs'},{role:'commit',fields:['hash']}]);return repositories.map(r=>repositoryFactOf(r,contains,fs,dirs,history,asIsEdges,commits)).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);})); }
 export async function repositoryFacts(owner:DatabaseOwner,name:string,_declared?:ReadonlySet<string>):Promise<RepositoryFacts|null> { return await withSpan('records.repositoryFacts',{},async()=>await owner.transaction('snapshot',async tx=>{ const [repositories=[]]=await semanticRecordBatch(tx,[{role:'repository',fields:repoFields}]);const r=repositories.find(r=>r.values['name']===name);if(r===undefined)return null;const [contains=[],fs=[],dirs=[],history=[],asIsEdges=[],commits=[]]=await semanticRecordBatch(tx,[{role:'repository',fields:[],edgeRole:'contains'},{role:'file',fields:[]},{role:'directory',fields:[]},{role:'repository',fields:[],edgeRole:'history'},{role:'repository',fields:[],edgeRole:'asIs'},{role:'commit',fields:['hash']}]);return repositoryFactOf(r,contains,fs,dirs,history,asIsEdges,commits);})); }
 
+/** Count a repository's reachable visible tree and history in the same graph snapshot. */
+export async function repositoryCounts(
+  owner: DatabaseOwner, preferred: string | undefined, publishedManifests?: Map<string, KindsManifest>,
+  pinnedCatalogue?: { readonly stamp: string; readonly manifest: KindsManifest; readonly history?: RepositoryHistoryWindow & { readonly counts: ReadonlyMap<number, number> } },
+): Promise<{files: number; folders: number; commits: number} | undefined> {
+  return await withSpan('records.repositoryCounts', {}, () => owner.transaction('snapshot', async tx => {
+    const { readPublishedManifestWithRevision } = await import('./manifest-publication.js');
+    const { graphContractOf } = await import('../fill/stages/plugin-contract.js');
+    const { storeStampIn } = await import('./fill-state.js');
+    const pinned = pinnedCatalogue !== undefined && await storeStampIn(tx) === pinnedCatalogue.stamp
+      ? pinnedCatalogue : undefined;
+    const manifest = pinned?.manifest ?? (await readPublishedManifestWithRevision(tx, {}, publishedManifests))?.manifest;
+    if (manifest === undefined) raise('semantic graph reads require the published manifest');
+    const [repositories = []] = await semanticRecordBatch(tx, [{role: 'repository', fields: ['name']}], manifest);
+    repositories.sort((a, b) => byCodePoint(String(a.values.name), String(b.values.name)));
+    const repository = repositories.find(row => row.values.name === preferred) ?? repositories[0];
+    if (repository === undefined) return undefined;
+    const binding = (role: string) => {
+      const found = manifest.semanticBindings?.get(role);
+      if (found === undefined) throw new Error(`${manifest.file}:1: semantic-bindings.${role} is required by this read`);
+      return found;
+    };
+    const repo = binding('repository');
+    const file = binding('file');
+    const directory = binding('directory');
+    const relation = (role: string) => {
+      const found = repo.edges?.[role];
+      if (found === undefined) throw new Error(`${manifest.file}:${repo.line}: semantic-bindings.repository.edges.${role} is required by this read`);
+      return found;
+    };
+    const contains = relation('contains');
+    const history = relation('history');
+    const contract = graphContractOf(manifest);
+    for (const [sort, kind] of [['vertex', file.kind], ['vertex', directory.kind], ['edge', contains.kind], ['edge', history.kind]] as const) {
+      if (!contract[sort].some(declaration => declaration.name === kind)) {
+        throw new Error(`${manifest.file}:${repo.line}: semantic binding names undeclared ${sort} ${kind}`);
+      }
+    }
+    const {now: instant, merges} = (await tx.query<{now: string | Date; merges: boolean}>(`
+      SELECT transaction_timestamp() AS now, ${vertexKindPresentSql('system.merge')} AS merges`
+    )).rows[0]!;
+    if (merges) {
+      // Semantic file and directory identities are canonical, while a containment path can cross historical endpoints.
+      const [links = [], files = [], folders = [], commits = []] = await semanticRecordBatch(tx, [
+        {role: 'repository', fields: [], edgeRole: 'contains'}, {role: 'file', fields: []},
+        {role: 'directory', fields: []}, {role: 'repository', fields: [], edgeRole: 'history'},
+      ], manifest);
+      const tree = contained(repository.id, links);
+      return {
+        files: files.filter(row => tree.has(row.id)).length,
+        folders: folders.filter(row => tree.has(row.id)).length,
+        commits: commits.filter(row => row.from === repository.id).length,
+      };
+    }
+
+    const now = new Date(instant).toISOString();
+    const contexts = [1];
+    const disputes = await listDisputeSlots(tx, withAssertionContract(contract), {validAt: now, recordedAt: now, contexts});
+    const resolvedAssertionIds = disputes.flatMap(({dispute}) => dispute.selectedAssertionUid === null ? [] : [dispute.selectedAssertionUid]);
+    const historyWindow = pinned?.history;
+    const reusedHistory = historyWindow !== undefined && now >= historyWindow.at
+      && (historyWindow.until === null || now < historyWindow.until)
+      && resolvedAssertionIds.length === historyWindow.resolvedAssertionIds.length
+      && resolvedAssertionIds.every(id => historyWindow.resolvedAssertionIds.includes(id))
+      ? historyWindow.counts.get(repository.id) ?? null : null;
+    const options = {validAt: now, recordedAt: now, contexts, structuralSubjects: false, batchSelection: true,
+      resolvedAssertionIds};
+    const vertices = activeSubjectsSql('vertex', [...new Set([file.kind, directory.kind])], {...options, includeKind: true});
+    const containsIds = activeSubjectsSql('edge', [contains.kind], {...options, edgeCandidates: 'SELECT id FROM candidate_links WHERE id IS NOT NULL'});
+    const historyIds = activeSubjectsSql('edge', [history.kind], {...options, edgeCandidates: 'SELECT id FROM repository_history'});
+    const from = contains.direction === 'from' ? 'from_node' : 'to_node';
+    const to = contains.direction === 'from' ? 'to_node' : 'from_node';
+    const historyFrom = history.direction === 'from' ? 'from_node' : 'to_node';
+    const result = await tx.query<{files: number; folders: number; commits: number}>(`
+      WITH RECURSIVE candidate_links(id, parent, child) AS (
+        SELECT NULL::bigint, NULL::bigint, $1::bigint
+        UNION
+        SELECT link.id, parent.child, link.child FROM candidate_links parent
+        CROSS JOIN LATERAL (
+          SELECT id, ${to} AS child FROM edge
+          WHERE entity_id=(SELECT id FROM entity WHERE name=$5) AND ${from}=parent.child
+          OFFSET 0
+        ) link
+      ), repository_history AS MATERIALIZED (
+        SELECT id FROM edge WHERE entity_id=(SELECT id FROM entity WHERE name=$4) AND ${historyFrom}=$1
+      ), visible_links AS MATERIALIZED (
+        SELECT link.parent,link.child FROM candidate_links link JOIN (${containsIds}) active ON active.subject_id=link.id
+      ), tree(id) AS (
+        SELECT child FROM visible_links WHERE parent=$1
+        UNION
+        SELECT link.child FROM tree JOIN visible_links link ON link.parent=tree.id
+      ), visible_vertices AS MATERIALIZED (${vertices})
+      SELECT count(*) FILTER (WHERE active.kind=$2)::int AS files,
+        count(*) FILTER (WHERE active.kind=$3)::int AS folders,
+        COALESCE($6::int,(SELECT count(*)::int FROM (${historyIds}) active)) AS commits
+      FROM tree JOIN visible_vertices active ON active.subject_id=tree.id`,
+    [repository.id, file.kind, directory.kind, history.kind, contains.kind, reusedHistory]);
+    return result.rows[0]!;
+  }));
+}
+
+interface RepositoryHistoryWindow {
+  readonly at: string;
+  readonly until: string | null;
+  readonly resolvedAssertionIds: readonly string[];
+}
+
 /** A pin needs the current commit and the history length, without the repository's file tree or its other commits. */
 export async function repositoryPins(owner: DatabaseOwner, manifest: KindsManifest) {
   return await withSpan('records.repositoryPins', {}, () => owner.transaction('snapshot', async tx => {
     const [repositories = []] = await semanticRecordBatch(tx, [{ role: 'repository', fields: ['name', 'url', 'history_shallow'] }], manifest);
     if (repositories.length === 0) return [];
-    const [headEdges = [], history = []] = await semanticRecordBatch(tx, [
+    const [headEdges = []] = await semanticRecordBatch(tx, [
       { role: 'repository', fields: [], edgeRole: 'asIs' },
-      { role: 'repository', fields: [], edgeRole: 'history' },
     ], manifest);
+    const historyBinding = manifest.semanticBindings?.get('repository')?.edges?.['history'];
+    if (historyBinding === undefined) throw new Error(`${manifest.file}:1: semantic-bindings.repository.edges.history is required by this read`);
+    const { graphContractOf } = await import('../fill/stages/plugin-contract.js');
+    const contract = graphContractOf(manifest);
+    if (!contract.edge.some(edge => edge.name === historyBinding.kind)) throw new Error(`${manifest.file}:1: semantic role repository.history names undeclared edge ${historyBinding.kind}`);
+    const snapshot = (await tx.query<{now:string|Date;merges:boolean}>(`SELECT transaction_timestamp() AS now, ${vertexKindPresentSql('system.merge')} AS merges`)).rows[0]!;
+    const now = new Date(snapshot.now).toISOString(), contexts = [1];
+    const disputes = await listDisputeSlots(tx, withAssertionContract(contract), {validAt:now,recordedAt:now,contexts});
+    const resolvedAssertionIds = disputes.flatMap(slot=>slot.dispute.selectedAssertionUid===null?[]:[slot.dispute.selectedAssertionUid]);
+    const active = activeSubjectsSql('edge',[historyBinding.kind],{validAt:now,recordedAt:now,contexts,resolvedAssertionIds,projectMergedSubjects:snapshot.merges});
+    const source = snapshot.merges ? 'graph_effective_edges(1,$2::timestamptz,$2::timestamptz)' : '(SELECT * FROM edge WHERE $2::timestamptz IS NOT NULL)';
+    const parent = historyBinding.direction === 'from' ? 'from_node' : 'to_node';
+    const history = await tx.query<{parent:string;count:string}>(`SELECT e.${parent}::text AS parent,count(*)::text AS count FROM (${active}) active JOIN ${source} e ON e.id=active.subject_id WHERE e.${parent}=ANY($1::bigint[]) GROUP BY e.${parent}`,[repositories.map(row=>row.id),now]);
+    // A validity or recorded-time boundary can change history without a write. Stop sharing the pin's count there.
+    const historyWindow: RepositoryHistoryWindow | undefined = snapshot.merges ? undefined : {
+      at: now, resolvedAssertionIds,
+      until: (await tx.query<{until: Date | null}>(`
+        SELECT min(least(CASE WHEN a.valid_from>$1 THEN a.valid_from END,
+                         CASE WHEN a.valid_to>$1 THEN a.valid_to END,
+                         CASE WHEN a.recorded_at>$1 THEN a.recorded_at END)) AS until
+        FROM assertion a
+        WHERE a.property='$exists' AND a.context_id=1
+          AND (a.valid_from>$1 OR a.valid_to>$1 OR a.recorded_at>$1)
+          AND EXISTS (
+            SELECT 1 FROM assertion_edge_subject attachment JOIN edge e ON e.id=attachment.edge_id
+            WHERE attachment.assertion_id=a.assertion_id AND e.${parent}=ANY($3::bigint[])
+              AND e.entity_id=(SELECT id FROM entity WHERE name=$2)
+          )`, [now, historyBinding.kind, repositories.map(row => row.id)])).rows[0]!.until?.toISOString() ?? null,
+    };
     const [heads = []] = await semanticRecordBatch(tx, [{ role: 'commit', fields: ['hash', 'commit_date'], subjectIds: headEdges.flatMap(edge => edge.to === undefined ? [] : [edge.to]) }], manifest);
     const byNode = new Map(heads.map(head => [head.id, head]));
-    const commits = new Map<number, number>();
-    for (const edge of history) if (edge.from !== undefined) commits.set(edge.from, (commits.get(edge.from) ?? 0) + 1);
+    const commits = new Map(history.rows.map(row => [Number(row.parent), Number(row.count)]));
     return repositories.map(repository => {
       const target = headEdges.find(edge => edge.from === repository.id)?.to;
       const head = target === undefined ? undefined : byNode.get(target);
@@ -356,7 +492,7 @@ export async function repositoryPins(owner: DatabaseOwner, manifest: KindsManife
       return {
         name: String(repository.values['name']), url: text(repository.values['url']) ?? '', scope: String(repository.id),
         head: hash, commit: hash, commitDate: text(scalar(head, 'commit_date')),
-        commits: count, filledCommits: repository.values['history_shallow'] === true ? 0 : count,
+        commits: count, filledCommits: repository.values['history_shallow'] === true ? 0 : count, historyWindow,
       };
     }).sort((left, right) => byCodePoint(left.name, right.name));
   }));
@@ -377,19 +513,54 @@ async function commit(tx:SqlExecutor,hash:string):Promise<CommitRecord|null> {
 }
 export async function commitFacts(owner:DatabaseOwner,_repository:string,hash:string):Promise<CommitRecord|null> {return await withSpan('records.commitFacts',{},async()=>await owner.transaction('snapshot',tx=>commit(tx,hash)));}
 export async function fileFacts(owner:DatabaseOwner,repositoryName:string,path:string,options:{readonly history?:boolean}={}):Promise<(FileRecord&{readonly created:FileDate|null;readonly modified:FileDate|null;readonly commitCount:number;readonly authors:readonly string[]})|null>{return await withSpan('records.fileFacts',{},async()=>await owner.transaction('snapshot',async tx=>{const f=(await files(tx,repositoryName)).find(f=>f.values['path']===path);if(f===undefined)return null;const history: {walk:number;fact:FileDate}[]=[];if(options.history!==false){const [repositories=[],renamed=[],touched=[],walks=[],commits=[],parents=[],authored=[],authors=[]]=await semanticRecordBatch(tx,[{role:'repository',fields:repoFields},{role:'file',fields:[],edgeRole:'renamedFrom'},{role:'commit',fields:[],edgeRole:'touched'},{role:'repository',fields:semanticRoleFields('repository.history'),edgeRole:'history'},{role:'commit',fields:commitFields},{role:'commit',fields:semanticRoleFields('commit.parent'),edgeRole:'parent'},{role:'author',fields:[],edgeRole:'authored'},{role:'author',fields:semanticRoleFields('author')}]);const repo=repositories.find(r=>r.values['name']===repositoryName);const ids=new Set([f.id]);let changed=true;while(changed){changed=false;for(const e of renamed)if(ids.has(e.from!)&&!ids.has(e.to!)){ids.add(e.to!);changed=true;}}for(const e of touched.filter(e=>ids.has(e.to!))){const walk=walks.find(w=>w.from===repo?.id&&w.to===e.from);if(walk===undefined)continue;const c=commits.find(c=>c.id===e.from);if(c===undefined)continue;const facts=commitRecord(String(c.values['hash']),commits,parents,authored,authors);if(facts!==null)history.push({walk:Number(walk.values['walk']),fact:{date:facts.commitDate,offsetMin:facts.commitOffsetMin,commit:facts.hash,author:facts.author.name}});}}history.sort((a,b)=>a.walk-b.walk);return {...file(f),created:history.at(-1)?.fact??null,modified:history[0]?.fact??null,commitCount:new Set(history.map(h=>h.fact.commit)).size,authors:[...new Set(history.map(h=>h.fact.author))].sort()};}));}
-export async function graphKindCounts(owner:DatabaseOwner):Promise<readonly {kind:string;count:number}[]> {
- return await withSpan('records.kindCounts',{},async()=>await owner.transaction('snapshot',async tx=>{
-  const { readPublishedManifest } = await import('./manifest-publication.js');
-  const { graphContractOf } = await import('../fill/stages/plugin-contract.js');
-  const manifest=await readPublishedManifest(tx);
-  if(manifest===undefined)throw new Error(`${import.meta.path}:190: repository reads require the published graph contract`);
-  const contract=graphContractOf(manifest);
-  const kinds=await tx.query<{name:string}>(`SELECT name FROM entity WHERE sort='node' ORDER BY name COLLATE "C"`);
-  const declared=kinds.rows.filter(kind=>contract.vertex.some(declaration=>declaration.name===kind.name));
-  const records=await readKindsAssertions(tx,declared.map(kind=>({sort:'vertex',kind:kind.name,fields:[]})),{contract});
-  const counts=new Map(declared.map((kind,index)=>[kind.name,records[index]!.length]));
-  return kinds.rows.map(kind=>({kind:kind.name,count:counts.get(kind.name)??0}));
- }));
+/** Count the requested effective vertex kinds in the caller's snapshot. */
+export async function countEffectiveKinds(
+  tx: SqlExecutor, names: readonly string[], contract: GraphContract, validAt?: string,
+): Promise<Map<string, number>> {
+  if (names.length === 0) return new Map();
+  return await withSpan('records.effectiveKindCounts', {}, async () => {
+    const found = await tx.query<{name: string; now: string; merges: boolean}>(`
+      SELECT k.name, transaction_timestamp()::text AS now, ${vertexKindPresentSql('system.merge')} AS merges
+      FROM entity k
+      CROSS JOIN LATERAL (SELECT entity_id FROM node WHERE entity_id>=k.id ORDER BY entity_id LIMIT 1) first_row
+      WHERE k.name=ANY($1::text[]) AND k.sort='node' AND first_row.entity_id=k.id`, [names]);
+    const first = found.rows[0];
+    if (first === undefined) return new Map();
+    const {now: recordedAt, merges} = first;
+    const present = found.rows.map(row => row.name);
+    const valid = validAt ?? recordedAt;
+    const contexts = [1];
+    const disputes = await listDisputeSlots(tx, withAssertionContract(contract), {validAt: valid, recordedAt, contexts});
+    const resolvedAssertionIds = disputes.flatMap(({ dispute }) =>
+      dispute.selectedAssertionUid === null ? [] : [dispute.selectedAssertionUid]);
+    const active = activeSubjectsSql('vertex', present, {
+      validAt: valid, recordedAt, contexts, resolvedAssertionIds, projectMergedSubjects: merges, structuralSubjects: false,
+      batchSelection: !merges, includeKind: !merges,
+    });
+    const result = await tx.query<{kind: string; n: string}>(merges ? `
+      WITH active AS MATERIALIZED (${active})
+      SELECT en.name AS kind,count(*)::text AS n
+      FROM active JOIN node n ON n.id=active.subject_id JOIN entity en ON en.id=n.entity_id
+      WHERE en.name=ANY($1::text[]) AND graph_merge_target(n.id,1,$2::timestamptz,$3::timestamptz)=n.id
+      GROUP BY en.name` : `
+      WITH active AS MATERIALIZED (${active})
+      SELECT kind,count(*)::text AS n FROM active GROUP BY kind`, merges ? [present, valid, recordedAt] : []);
+    return new Map(result.rows.map(({kind, n}) => [kind, Number(n)]));
+  });
+}
+
+export async function graphKindCounts(owner: DatabaseOwner): Promise<readonly {kind: string; count: number}[]> {
+  return await withSpan('records.kindCounts', {}, () => owner.transaction('snapshot', async tx => {
+    const { readPublishedManifest } = await import('./manifest-publication.js');
+    const { graphContractOf } = await import('../fill/stages/plugin-contract.js');
+    const manifest = await readPublishedManifest(tx);
+    if (manifest === undefined) raise('repository reads require the published graph contract');
+    const contract = graphContractOf(manifest);
+    const kinds = await tx.query<{name: string}>(`SELECT name FROM entity WHERE sort='node' ORDER BY name COLLATE "C"`);
+    const names = kinds.rows.map(kind => kind.name).filter(name => contract.vertex.some(declaration => declaration.name === name));
+    const counts = await countEffectiveKinds(tx, names, contract);
+    return kinds.rows.map(({name}) => ({kind: name, count: counts.get(name) ?? 0}));
+  }));
 }
 
 /** One currently supported assertion whose retained evidence is stale or unavailable. */

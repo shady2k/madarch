@@ -153,6 +153,28 @@ export async function edgeRowsIn(tx: SqlExecutor, relation: string, end: 'from' 
   });
 }
 
+/** Return only the effective completion values, without assertion lineage or unit history. */
+export async function readOutcomeUnitsIn(tx: SqlExecutor, ids: readonly number[]): Promise<Pick<AssertionRecord, 'id' | 'uid' | 'values'>[]> {
+  if (ids.length === 0) return [];
+  const params: unknown[] = [ids];
+  const param = (value: unknown) => `$${params.push(value)}`;
+  // A large batch that covers most units can start at the typed tables. A small batch or a long run history uses
+  // the subject indexes. The size probe stops as soon as the batch would cover less than half of the units.
+  const dense = ids.length >= 128 && (await tx.query<{ fits: boolean }>(`
+    SELECT NOT EXISTS (
+      SELECT 1 FROM node WHERE entity_id=(SELECT id FROM entity WHERE name='system.unit')
+      OFFSET $1 LIMIT 1
+    ) AS fits`, [2 * ids.length])).rows[0]!.fits;
+  const selected = selectedVertexValuesSql('system.unit', [
+    '$exists', 'unit_name', 'generation', ...fields.unit.slice(16),
+  ], dense ? { ids: '$1::bigint[]' } : 'SELECT DISTINCT unnest($1::bigint[]) AS id', param, fillStateSelection);
+  const result = await withSpan('graph.fill.outcomes', {}, () => tx.query<{id: string; uid: string; values: Record<string, unknown>}>(`
+    SELECT unit.id::text, unit.uid::text, selected.properties AS values
+    FROM (${selected}) selected JOIN node unit ON unit.id=selected.id
+    WHERE selected.properties->'$exists'='true'::jsonb`, params));
+  return result.rows.map(row => ({ ...row, id: Number(row.id) }));
+}
+
 const fields = {
   chain: ['product_name', 'state', 'updated_at'],
   run: ['run_name', 'product_name', 'state', 'planning_epoch', 'planning_closed', 'has_selection', 'created_at', 'updated_at', 'pause_after_tokens', 'pause_reason'],
@@ -353,7 +375,9 @@ export async function readUnitGraphUidIn(tx: SqlExecutor, unitId: string, genera
 function chainRecord(row: AssertionRecord, activeRunId: string | null): ChainRecord {
   return {product: text(row.values['product_name']), state: requireState(CHAIN_STATES, row.values['state'], 'system.chain', row.uid), context: {activeRunId}, updatedAt: number(row.values['updated_at'])};
 }
-async function readChainIn(tx: SqlExecutor, product: string): Promise<{node: AssertionRecord; record: ChainRecord} | null> {
+async function readChainIn(tx: SqlExecutor, product: string, includeActiveRun = false): Promise<{
+  node: AssertionRecord; record: ChainRecord; activeRun: AssertionRecord | undefined;
+} | null> {
   const remembered = await identitiesIn(tx);
   const known = remembered?.get(chainProduct(product));
   const rememberedNode = known === undefined ? undefined : await recordOfIdentity(tx, 'system.chain', known);
@@ -370,8 +394,11 @@ async function readChainIn(tx: SqlExecutor, product: string): Promise<{node: Ass
     ) SELECT link.to_node::text FROM chain_links link JOIN (${selected}) active USING(id)
       ORDER BY link.id LIMIT 1`, [node.id])).rows[0];
   });
-  const run = active === undefined ? undefined : (await readRecordsIn(tx, 'vertex', 'system.run', ['run_name'], [Number(active.to_node)]))[0];
-  return {node, record: chainRecord(node, run === undefined ? null : text(run.values['run_name']))};
+  const readRunState = includeActiveRun && node.values['state'] === 'active';
+  const run = active === undefined ? undefined : (await readRecordsIn(
+    tx, 'vertex', 'system.run', readRunState ? fields.run : ['run_name'], [Number(active.to_node)],
+  ))[0];
+  return {node, record: chainRecord(node, run === undefined ? null : text(run.values['run_name'])), activeRun: readRunState ? run : undefined};
 }
 async function selection(tx: SqlExecutor, run: AssertionRecord): Promise<RunSelection | undefined> {
   if (run.values['has_selection'] !== true) return undefined;
@@ -490,8 +517,14 @@ async function productRuns(tx: SqlExecutor, product: string, chainNode?: Asserti
   if (chain == null) return [];
   const edges = await edgeRowsIn(tx, 'system.chain-run', 'from', [chain.id]);
   const runs = await readRecordsIn(tx, 'vertex', 'system.run', fields.run, edges.map(edge => edge.to));
+  const remembered = await identitiesIn(tx);
   const records: RunRecord[] = [];
-  for (const row of runs.filter(row => row.values['product_name'] === product)) records.push(await runRecord(tx, row, selections));
+  for (const row of runs.filter(row => row.values['product_name'] === product)) {
+    const record = await runRecord(tx, row, selections);
+    const name = runName(record.runId);
+    if (remembered?.get(name) === undefined) remembered?.set(name, { id: row.id, uid: row.uid });
+    records.push(record);
+  }
   return records;
 }
 const newest=(a:RunRecord,b:RunRecord):number=>b.createdAt-a.createdAt||byCodePoint(b.runId,a.runId);
@@ -552,20 +585,18 @@ export function liveRunOf(snapshot: {readonly runs: readonly RunRecord[]}): RunR
  */
 export async function readLiveRun(database:FillStateSnapshotDatabase,product:string):Promise<RunRecord|null>{
   return await snapshotRun(here(),database,'readLiveRun',async tx=>{
-    const chain = await readChainIn(tx, product);
+    const chain = await readChainIn(tx, product, true);
     if (chain === null) return null;
-    const active = chain.record.state === 'active' ? chain.record.context.activeRunId : null;
-    if (active !== null) {
-      const node = await runNode(tx, active);
-      const run = node === undefined ? null : await runRecord(tx, node, false);
-      return run !== null && LIVE_RUN_STATES.includes(run.state) ? run : null;
+    if (chain.activeRun !== undefined) {
+      const run = await runRecord(tx, chain.activeRun, false);
+      return LIVE_RUN_STATES.includes(run.state) ? run : null;
     }
     return liveRunOf({runs: await productRuns(tx, product, chain.node, false)});
   });
 }
 /** Whether a run of this product has ever succeeded: the chain's runs, never every run of the store. */
 export async function hasSuccessfulFill(database:FillStateSnapshotDatabase,product:string):Promise<boolean>{return await snapshotRun(here(),database,'hasSuccessfulFill',async tx=>(await productRuns(tx,product)).some(r=>r.state==='succeeded'));}
-async function storeStampIn(tx: SqlExecutor): Promise<string> {
+export async function storeStampIn(tx: SqlExecutor): Promise<string> {
   return await withSpan('graph.fill.stamp', {}, async () => {
     const result = await tx.query<{stamp:string}>("SELECT coalesce(max(recorded_sequence)::text,'-') AS stamp FROM assertion");
     return result.rows[0]?.stamp ?? '-';

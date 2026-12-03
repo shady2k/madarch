@@ -49,7 +49,7 @@ export async function fileTextAnswer(queue: QueueService, id: string): Promise<F
   const held = await queue.job<FileTextResult & { readonly error?: string }>(FILE_TEXT_QUEUE, id);
   if (held === null) return null;
   if (held.state === 'completed') return held.output ?? { error: `${WHERE}:1: the read's job completed with no answer` };
-  if (held.state === 'failed' || held.state === 'cancelled') return { error: held.output?.error ?? `${WHERE}:1: the read's job ended ${held.state} without words` };
+  if (held.state === 'failed' || held.state === 'cancelled') return { error: held.reason ?? held.output?.error ?? `${WHERE}:1: the read's job ended ${held.state} without words` };
   return null;
 }
 

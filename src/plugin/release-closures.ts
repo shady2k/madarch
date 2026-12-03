@@ -49,6 +49,8 @@ export const SUPERSEDED_CLOSURE_HASHES: readonly string[] = [
   '6b374befdfda36d7b2a2a473d86d0e5f2643e69316bd72d4991313af0f27ee0c',
   // Git as seeded by 917462379, before caching parsed blob reads.
   '81105057989f09f45dbd98b5e846962354382419129d386a0fca50ad519c7586',
+  // Git shipped in the previous private build 6227b0a9ef; only its exact closure is trusted.
+  'c8b70599deda8820046428c0276ad6278376598748363e456d0f4098c883a1fa',
 ];
 
 /** Every closure this release trusts: its own, and the closures of the release it supersedes. */

@@ -622,9 +622,9 @@ export class ReadContext {
    * The same active subjects as one set (decision 0039, item 25): a whole kind's membership is decided in one pass
    * instead of a correlated existence test for every candidate row. A reader joins it on the subject's id.
    */
-  private activeSet(sort: 'vertex' | 'edge', kinds?: ReadonlySet<string>, structuralSubjects = kinds === undefined || kinds.has('system.assertion')): string {
+  private activeSet(sort: 'vertex' | 'edge', kinds?: ReadonlySet<string>, structuralSubjects = kinds === undefined || kinds.has('system.assertion'), edgeCandidates?: string): string {
     const names = this.readContract[sort].map(kind => kind.name).filter(name => kinds === undefined || kinds.has(name));
-    return activeSubjectsSql(sort, names, { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, resolvedAssertionIds: this.resolutionAssertionIds, projectMergedSubjects: this.hasMerges, structuralSubjects }, sort === 'edge' ? this.structuralRelations : []);
+    return activeSubjectsSql(sort, names, { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, resolvedAssertionIds: this.resolutionAssertionIds, projectMergedSubjects: this.hasMerges, structuralSubjects, ...(edgeCandidates === undefined ? {} : {edgeCandidates}) }, sort === 'edge' ? this.structuralRelations : []);
   }
   private readonly memberIds = new Map<string, Promise<readonly string[] | undefined>>();
 
@@ -1160,15 +1160,17 @@ export class ReadContext {
         const matchingKinds = sql.param(ends, '::text[]');
         const activeOther = sql.param(sharedMembers, '::bigint[]');
         const result = await withSpan('graph.edge.count', {}, () => this.tx.query<{ parent: string; total: string }>(`
-          WITH active_edge AS MATERIALIZED (${this.activeSet('edge', new Set([edge.name]))}),
-               active_other AS (SELECT unnest(${activeOther}) AS subject_id)
+          WITH candidates AS MATERIALIZED (
+            SELECT e.id, e.from_node, e.to_node FROM edge e
+            WHERE e.entity_id=(SELECT id FROM entity WHERE name=${kindName}) AND ${parentColumn}=ANY(${parents})
+          ), active_edge AS MATERIALIZED (${this.activeSet('edge', new Set([edge.name]), false, 'SELECT id FROM candidates')}),
+             active_other AS (SELECT unnest(${activeOther}) AS subject_id)
           SELECT ${parentColumn}::text AS parent, count(*)::text AS total
-          FROM active_edge JOIN edge e ON e.id=active_edge.subject_id
-          JOIN node n2 ON n2.id=${otherColumn}
-          WHERE e.entity_id=(SELECT id FROM entity WHERE name=${kindName})
-            AND ${parentColumn}=ANY(${parents})
-            AND CASE WHEN n2.entity_id IN (SELECT id FROM entity WHERE name=ANY(${matchingKinds}))
-              THEN (SELECT jsonb_object_agg(subject_id::text,true) FROM active_other) ? n2.id::text
+          FROM candidates e JOIN active_edge active ON active.subject_id=e.id
+          CROSS JOIN LATERAL (SELECT id, entity_id FROM node WHERE id=${otherColumn} OFFSET 0) n2
+          LEFT JOIN active_other member ON member.subject_id=n2.id
+          WHERE CASE WHEN n2.entity_id IN (SELECT id FROM entity WHERE name=ANY(${matchingKinds}))
+              THEN member.subject_id IS NOT NULL
               ELSE ${unrestricted} END
           GROUP BY ${parentColumn}`, sql.params));
         this.edgeCache.set(key, new Map(result.rows.map(row => [row.parent, { rows: [], total: Number(row.total), assertions: new Map() }])));
@@ -1403,7 +1405,22 @@ export class ReadContext {
     // A folded group's link only needs the catalogue entry's UID.
     const hasFold = [...sample.values()].some(rows => Number(rows[0]?.['total'] ?? 0) > first);
     const catalogue = hasFold ? new Map((await this.catalogueKinds().catch(() => [])).map(entry => [entry.name, entry.uid])) : undefined;
-    if (found.rows.some(row => row['kind'] === 'manifest.kind')) await this.catalogueData();
+    const catalogueNeighbours = new Map<string, CatalogueIdentity>();
+    for (const row of found.rows) {
+      if (row['kind'] !== 'manifest.kind') continue;
+      const uid = String(row['uid']);
+      const nodeId = String(row['node_id']);
+      if (uid === root.uid || this.catalogueRead?.byId.has(nodeId)) continue;
+      catalogueNeighbours.set(nodeId, {
+        uid,
+        nodeId,
+        name: String((row['key'] as { name: string }).name),
+      });
+    }
+    // Diagram labels use only the kind declarations. Fields and dependency edges are already outside this read.
+    const declarations = catalogueNeighbours.size === 0 ? []
+      : await this.catalogueDeclarations('manifest.kind', [...catalogueNeighbours.values()]);
+    const catalogueEntries = new Map(declarations.map(row => [row.nodeId, this.catalogueValue(row, [])]));
     for (const [key, rows] of sample) {
       const [side, relation, kind] = key.split('\u0000') as ['in' | 'out', string, string];
       const total = Number(rows[0]?.['total'] ?? rows.length);
@@ -1413,7 +1430,8 @@ export class ReadContext {
       const label = this.kindWord(kind, lang);
       kindWords.set(kind, label);
       for (const row of rows) {
-        const node = this.entityFromRow({ ...row, entity: row['kind'] }, lang);
+        const node = row['uid'] === root.uid ? root
+          : this.entityFromRow({ ...row, entity: row['kind'] }, lang, catalogueEntries.get(String(row['node_id'])));
         if (node === undefined) continue;
         nodes.set(node.uid, node);
         links.push(side === 'out' ? { from: root.uid, to: node.uid, relation } : { from: node.uid, to: root.uid, relation });
@@ -1588,17 +1606,28 @@ export class ReadContext {
       if (!own && !this.sourceProduct?.linked.includes(repository) && this.sourceProduct !== undefined) return null;
       if (!own && kind !== undefined && declaration !== undefined && blobField !== undefined && pathField !== undefined && parent !== undefined) {
         const sql = new Sql();
+        const wantedPath = sql.param(path, '::text');
+        const narrow = !this.hasMerges && pathField.type === 'text';
+        const candidates = !narrow ? '' : `WITH candidates AS MATERIALIZED (
+          SELECT DISTINCT subject.to_node AS id
+          FROM "${assertionValueTableName(kind, 'vertex', pathField.name)}" path_opinion
+          JOIN assertion_vertex_subject attachment USING (assertion_id) JOIN edge subject ON subject.id=attachment.subject_edge_id
+          WHERE path_opinion.value=${wantedPath}
+        )`;
         const pathValue = this.fieldExpr(declaration, pathField, 'n', sql, undefined);
         const blobValue = this.fieldExpr(declaration, blobField, 'n', sql, undefined);
         const modeField = declaration.fields.find(one => one.name === 'mode');
         const modeValue = modeField === undefined ? 'NULL' : this.fieldExpr(declaration, modeField, 'n', sql, undefined);
         const found = await this.tx.query<{ blob: unknown; mode: unknown }>(
-          `SELECT ${blobValue} AS blob, ${modeValue} AS mode FROM node n JOIN entity k ON k.id=n.entity_id
+          `${candidates}
+           SELECT ${blobValue} AS blob, ${modeValue} AS mode FROM node n JOIN entity k ON k.id=n.entity_id
+           ${narrow ? 'JOIN candidates ON candidates.id=n.id' : ''}
            JOIN edge e ON e.${parent.direction === 'from' ? 'from_node' : 'to_node'}=n.id JOIN entity ek ON ek.id=e.entity_id
            JOIN node repository ON repository.id=e.${parent.direction === 'from' ? 'to_node' : 'from_node'}
            WHERE k.name=${sql.param(kind, '::text')} AND ek.name=${sql.param(parent.edge, '::text')}
-             AND repository.key->>'name'=${sql.param(repository, '::text')} AND ${pathValue}=${sql.param(path, '::text')}
-             AND ${this.active('vertex', 'n')} AND ${this.active('vertex', 'repository')} AND ${this.active('edge', 'e')} LIMIT 2`, sql.params);
+             AND repository.key->>'name'=${sql.param(repository, '::text')} AND ${pathValue}=${wantedPath}
+             AND ${this.active('vertex', 'n', new Set([kind]))} AND ${this.active('vertex', 'repository')}
+             AND ${this.active('edge', 'e', new Set([parent.edge]))} LIMIT 2`, sql.params);
         if (found.rows.length > 1 || ['120000', '160000'].includes(String(found.rows[0]?.mode))) return null;
         const candidate = found.rows[0]?.blob;
         if (typeof candidate === 'string' && candidate !== '') blob = candidate;
@@ -2088,14 +2117,15 @@ export class ReadContext {
     // selections lets PostgreSQL underestimate every side and compare every selected field row with every member.
     const slots = (wanted?: PublishedField) => columns.map(([field, alias]) =>
       `${field === wanted ? 'value' : `NULL${castOf(field.type)}`} AS ${alias}`).join(', ');
+    const active = await this.memberSet(kind.name, sql);
+    const narrow = !this.hasMerges && columns.length > 0 && await this.memberIds.get(kind.name) !== undefined;
     const rows = columns.length === 0 ? 'members' : `(
       SELECT node_id, ${columns.map(([, alias]) => `(array_agg(${alias}) FILTER (WHERE ${alias} IS NOT NULL))[1] AS ${alias}`).join(', ')}
       FROM (
         SELECT node_id, true AS member, ${slots()} FROM members
-        ${columns.map(([field]) => `UNION ALL SELECT subject_id, false, ${slots(field)} FROM (${this.aggregateValues(kind, field, sql, lang)}) opinions`).join('\n')}
+        ${columns.map(([field]) => `UNION ALL SELECT subject_id, false, ${slots(field)} FROM (${this.aggregateValues(kind, field, sql, lang, narrow)}) opinions`).join('\n')}
       ) fields GROUP BY node_id HAVING bool_or(member)
     )`;
-    const active = await this.memberSet(kind.name, sql);
     const members = !this.hasMerges ? `SELECT subject_id AS node_id FROM (${active}) active` : `
       SELECT n.id AS node_id FROM node n JOIN (${active}) active ON active.subject_id=n.id
       WHERE n.entity_id=(SELECT id FROM entity WHERE name=${sql.param(kind.name, '::text')})${this.canonicalAlias('n')}`;
@@ -2144,7 +2174,7 @@ export class ReadContext {
   }
 
   /** Select the field's opinion across the kind before joining it to the filtered set. */
-  private aggregateValues(kind: PublishedKind, field: PublishedField, sql: Sql, lang: string | undefined): string {
+  private aggregateValues(kind: PublishedKind, field: PublishedField, sql: Sql, lang: string | undefined, narrow: boolean): string {
     const table = assertionValueTableName(kind.name, 'vertex', field.name);
     const property = sql.param(field.name, '::text');
     const { validAt, recordedAt, contexts, contextRecordedThrough, resolutionAssertionIds } = this;
@@ -2158,7 +2188,7 @@ export class ReadContext {
     const fallback = localized ? sql.param(this.fallbackLang, '::text') : '';
     // Assertions have exactly one typed value. Retractions have none and must still compete in their stream.
     const visibleContexts = sql.param(contexts, '::bigint[]');
-    const kindName = sql.param(kind.name, '::text');
+    const kindName = narrow ? undefined : sql.param(kind.name, '::text');
     const valid = sql.param(validAt, '::timestamptz');
     const fences = Object.entries(contextRecordedThrough).flatMap(([context, sequence]) =>
       sequence === null ? [] : [`(a.context_id<>${sql.param(Number(context), '::bigint')} OR a.recorded_sequence<=${sql.param(sequence, '::bigint')})`]);
@@ -2166,10 +2196,13 @@ export class ReadContext {
       SELECT id FROM node WHERE uid=ANY(${sql.param(resolutionAssertionIds, '::uuid[]')}))`;
     // Select the nearest visible stream before checking the valid instant, the same order as other item 25 reads.
     // The database assigns a unique recorded sequence, which also gives a total order to these picks.
+    const oneContext = contexts.length === 1;
+    // When membership is already bounded, PostgreSQL can join each field's candidates to it as a batch.
+    const fence = narrow ? '' : 'OFFSET 0';
     return `WITH eligible AS (
       SELECT a.assertion_id, link.to_node AS original_subject_id, ${subject} AS subject_id, a.language,
         candidate.value, a.operation, a.valid_from, a.valid_to, a.recorded_sequence, source.to_node AS source,
-        array_position(${visibleContexts},a.context_id) AS layer, ${resolved} AS resolved,
+        ${oneContext ? '' : `array_position(${visibleContexts},a.context_id) AS layer, `}${resolved} AS resolved,
         ${localized ? `CASE a.language WHEN ${primary} THEN 0 WHEN ${fallback} THEN 1 ELSE 2 END` : '0'} AS language_rank
       FROM (
         SELECT assertion_id,value FROM "${table}"
@@ -2177,20 +2210,30 @@ export class ReadContext {
           WHERE property=${property} AND operation='retract'
             AND context_id=ANY(${visibleContexts}) AND recorded_at<=${recorded}
       ) candidate
-      JOIN assertion a USING (assertion_id)
-      JOIN assertion_vertex_subject attachment USING (assertion_id)
-      JOIN edge link ON link.id=attachment.subject_edge_id
-      JOIN node original ON original.id=link.to_node AND original.entity_id=(SELECT id FROM entity WHERE name=${kindName})
-      JOIN edge source ON source.from_node=a.assertion_id
-        AND source.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
-      WHERE a.context_id=ANY(${visibleContexts}) AND a.recorded_at<=${recorded}
-      ${fences.map(fence => `AND ${fence}`).join(' ')}
-      ${localized ? `AND (a.language IS NULL OR a.language IN (${primary}, ${fallback}))` : ''}
-    ), layers AS (
+      CROSS JOIN LATERAL (
+        SELECT a.* FROM assertion a
+        WHERE a.assertion_id=candidate.assertion_id AND a.context_id=ANY(${visibleContexts}) AND a.recorded_at<=${recorded}
+          ${fences.map(fence => `AND ${fence}`).join(' ')}
+          ${localized ? `AND (a.language IS NULL OR a.language IN (${primary}, ${fallback}))` : ''}
+        ${fence}
+      ) a
+      CROSS JOIN LATERAL (
+        SELECT link.to_node FROM assertion_vertex_subject attachment JOIN edge link ON link.id=attachment.subject_edge_id
+        ${narrow ? '' : `JOIN node original ON original.id=link.to_node AND original.entity_id=(SELECT id FROM entity WHERE name=${kindName})`}
+        WHERE attachment.assertion_id=a.assertion_id
+        ${fence}
+      ) link
+      ${narrow ? 'JOIN members ON members.node_id=link.to_node' : ''}
+      CROSS JOIN LATERAL (
+        SELECT to_node FROM edge WHERE from_node=a.assertion_id
+          AND entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
+        ${fence}
+      ) source
+    )${oneContext ? '' : `, layers AS (
       SELECT *, min(layer) OVER (PARTITION BY original_subject_id,subject_id,source,language) AS nearest FROM eligible
-    ), streams AS (
-      SELECT DISTINCT ON (original_subject_id,subject_id,source,language) * FROM layers
-      WHERE layer=nearest AND valid_from<=${valid} AND (valid_to IS NULL OR valid_to>${valid})
+    )`}, streams AS (
+      SELECT DISTINCT ON (original_subject_id,subject_id,source,language) * FROM ${oneContext ? 'eligible' : 'layers'}
+      WHERE ${oneContext ? '' : 'layer=nearest AND '}valid_from<=${valid} AND (valid_to IS NULL OR valid_to>${valid})
       ORDER BY original_subject_id,subject_id,source,language,recorded_sequence DESC
     ), opinions AS (
       SELECT DISTINCT ON (subject_id,language) * FROM streams WHERE operation='assert'
@@ -2397,7 +2440,8 @@ export class ReadContext {
              WHERE e.to_node IN (SELECT other FROM mine) AND e.from_node <> (SELECT id FROM me) AND ${this.active('edge', 'e')}
          ),
          shared AS (SELECT node, count(DISTINCT other)::int AS n FROM sibling GROUP BY node)
-         SELECT node, n FROM shared WHERE n >= 2 ORDER BY n DESC, node::bigint ASC LIMIT ${String(first)}`,
+         SELECT node, n, (SELECT count(DISTINCT other)::int FROM mine) AS total
+         FROM shared WHERE n >= 2 ORDER BY n DESC, node::bigint ASC LIMIT ${String(first)}`,
         [uid, edgeName],
       );
       const ids = rows.rows.map((row) => String(row['node']));
@@ -2408,7 +2452,12 @@ export class ReadContext {
       )).rows;
       const byId = new Map(nodes.map((row) => [String(row['node_id']), this.entityFromRow(row, lang)]));
       return rows.rows
-        .map((row) => ({ node: byId.get(String(row['node'])), count: Number(row['n']) }))
+        .map((row) => ({
+          node: byId.get(String(row['node'])),
+          count: Number(row['n']),
+          total: Number(row['total']),
+          share: 100 * Number(row['n']) / Number(row['total']),
+        }))
         .filter((one) => one.node !== undefined);
     });
   }
@@ -2774,7 +2823,7 @@ export class ReadContext {
   }
 
   /** One entity from a node row, the catalogue's own entries included. */
-  private entityFromRow(row: Record<string, unknown>, lang?: string): EntityValue | undefined {
+  private entityFromRow(row: Record<string, unknown>, lang?: string, catalogueEntry?: CatalogueValue): EntityValue | undefined {
     const nodeId = String(row['node_id']);
     const uid = String(row['uid']);
     const key = row['key'] as Record<string, unknown>;
@@ -2782,7 +2831,7 @@ export class ReadContext {
     // The catalogue's own entries are graph vertices of `manifest.kind`: they answer as catalogue entities, from the
     // entry the product's start published, and are not records of a declared kind.
     if (entityName === 'manifest.kind') {
-      const catalogue = this.catalogueRead?.byId.get(nodeId);
+      const catalogue = catalogueEntry ?? this.catalogueRead?.byId.get(nodeId);
       return catalogue === undefined ? undefined : { nodeId, uid, kind: 'catalogue', key, typeName: 'CatalogueEntity', catalogue, ...(lang === undefined ? {} : { lang }) };
     }
     const typeName = kindTypeNameOf(entityName);

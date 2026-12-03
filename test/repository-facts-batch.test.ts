@@ -7,11 +7,14 @@
 import { expect, test } from 'bun:test';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import { bindsRepositoryRole, listRepositories, repositoryFacts, repositoryFactsAll } from '../src/graph/index.js';
+import { repositoryCounts, repositoryPins } from '../src/graph/records.js';
+import { readPublishedManifest } from '../src/graph/manifest-publication.js';
+import { readStoreStamp } from '../src/graph/fill-state.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { GIT_KINDS } from '../src/fill/stages/git-contract.js';
 import { GraphReader } from '../src/knowledge/graph-read.js';
 import { repositoryContract, repositoryEdgeReads, repositoryKindReads } from './repository-contract-fixture.js';
-import { createRecordOwner, fileRef, fixtureProducer, recordContractOf, recordGraph, repoRef } from './assertion-record-fixture.js';
+import { commitRef, createRecordOwner, fileRef, fixtureProducer, recordContractOf, recordGraph, repoRef } from './assertion-record-fixture.js';
 
 /** A directory contains a file, so the fixture's contains edge may leave a repository or a directory (0039 item 1). */
 const nested = { ...recordGraph, edge: recordGraph.edge.map(edge => edge.name === GIT_KINDS.contains
@@ -38,9 +41,11 @@ function counting(owner: DatabaseOwner): { owner: DatabaseOwner; transactions: (
 
 const file = (path: string) => ({ ...fileRef(path), values: { blob: 'b'.repeat(40), bytes: 1, form: 'text', lines: 1, language: 'TypeScript', languages: ['TypeScript'] }, ...fixtureProducer });
 const directory = { kind: GIT_KINDS.directory, key: { path: 'src' } };
+const head = commitRef('a'.repeat(40));
+const previous = commitRef('b'.repeat(40));
 
 /** Two repositories: the first holds a directory with a file in it, the second a file of its own. */
-async function twoRepositories(): Promise<DatabaseOwner> {
+async function twoRepositories(includeHistory = false): Promise<DatabaseOwner> {
   const store = await createRecordOwner({ contract: nested });
   await store.transaction('write', tx => publishGraphDrafts(tx, nested, {
     vertices: [
@@ -49,11 +54,20 @@ async function twoRepositories(): Promise<DatabaseOwner> {
       { ...directory, ...fixtureProducer },
       file('src/a.ts'),
       file('src/b.ts'),
+      ...(includeHistory ? [
+        { ...head, values: { commit_date: '2026-01-03T04:05:06Z' }, ...fixtureProducer },
+        { ...previous, ...fixtureProducer },
+      ] : []),
     ],
     edges: [
       { kind: GIT_KINDS.contains, from: repoRef('first'), to: directory, ...fixtureProducer },
       { kind: GIT_KINDS.contains, from: directory, to: fileRef('src/a.ts'), ...fixtureProducer },
       { kind: GIT_KINDS.contains, from: repoRef('second'), to: fileRef('src/b.ts'), ...fixtureProducer },
+      ...(includeHistory ? [
+        { kind: GIT_KINDS.asIs, from: repoRef('first'), to: head, ...fixtureProducer },
+        { kind: GIT_KINDS.history, from: repoRef('first'), to: head, values: { walk: 0 }, ...fixtureProducer },
+        { kind: GIT_KINDS.history, from: repoRef('first'), to: previous, values: { walk: 1 }, ...fixtureProducer },
+      ] : []),
     ],
     removals: [],
   }));
@@ -61,7 +75,7 @@ async function twoRepositories(): Promise<DatabaseOwner> {
 }
 
 test('a product of two repositories reads its code records once and states each repository as its own read does', async () => {
-  const store = await twoRepositories();
+  const store = await twoRepositories(true);
   try {
     const once = counting(store);
     const all = await repositoryFactsAll(once.owner);
@@ -76,6 +90,20 @@ test('a product of two repositories reads its code records once and states each 
     // The counts are the repository's own contains tree: the second repository's file is not the first's.
     expect(first).toMatchObject({ fileCount: 1, directoryCount: 1, historyShallow: false, hasTree: true, url: 'https://example.invalid/first' });
     expect(second).toMatchObject({ fileCount: 1, directoryCount: 0, historyShallow: null, hasTree: true });
+    expect(await repositoryCounts(store, 'first')).toEqual({files:1,folders:1,commits:2});
+    expect(await repositoryCounts(store, 'second')).toEqual({files:1,folders:0,commits:0});
+    expect(await repositoryCounts(store, 'missing')).toEqual({files:1,folders:1,commits:2});
+    const manifest = await store.transaction('snapshot', tx => readPublishedManifest(tx));
+    expect(manifest).toBeDefined();
+    const pins = await repositoryPins(store, manifest!);
+    expect(pins.map(pin => [pin.name, pin.commits])).toEqual([['first', 2], ['second', 0]]);
+    expect(pins[0]).toMatchObject({head: head.key.hash, commit: head.key.hash, filledCommits: 2});
+    const history = pins[0]!.historyWindow!;
+    const counts = new Map(pins.map(pin => [Number(pin.scope), pin.commits]));
+    const stamped = { stamp: await readStoreStamp(store), manifest: manifest!, history: { ...history, counts } };
+    expect(await repositoryCounts(store, 'first', undefined, stamped)).toEqual({files:1,folders:1,commits:2});
+    const expired = { ...stamped, history: { ...history, until: history.at, counts: new Map([[Number(pins[0]!.scope), 1]]) } };
+    expect(await repositoryCounts(store, 'first', undefined, expired)).toEqual({files:1,folders:1,commits:2});
   } finally {
     await store.close();
   }

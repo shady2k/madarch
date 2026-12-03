@@ -1,9 +1,9 @@
 import {test,expect} from 'bun:test';
 import {assertionValueTableName} from '../src/graph/contract.js';
 import {createTestDatabaseOwner} from './test-database.js';
-import {createRun,readRunGraphUidIn,readUnitGraphUidIn,putFillVertexIn} from '../src/graph/fill-state.js';
+import {createRun,readRunGraphUidIn,readStoreStamp,readUnitGraphUidIn,putFillVertexIn} from '../src/graph/fill-state.js';
 import { createUnit } from './fill-unit-fixture.js';
-import {writeOrchestration,recordInheritedUnitIn,recordRunConfigurationIn,readRunConfiguration,recordUnitPlanIn,readRunPlans,appendProgresses,readProgress,askRunControl,clearRunControl,peekRunControl,writeFillEnd,writeCancelledEndIfUnfinished,readFillEnd,recordUnitReads,readUnitReads} from '../src/graph/fill-orchestration.js';
+import {writeOrchestration,recordInheritedUnitIn,recordRunConfigurationIn,readRunConfiguration,recordUnitPlanIn,readRunPlans,appendProgresses,readProgress,readProgressNotices,askRunControl,clearRunControl,peekRunControl,writeFillEnd,writeCancelledEndIfUnfinished,readFillEnd,recordUnitReads,readUnitReads} from '../src/graph/fill-orchestration.js';
 
 test('orchestration records are typed graph facts with one run and unit identity',async()=>{
  const owner=await createTestDatabaseOwner();
@@ -97,5 +97,39 @@ test('a progress read after a cursor names only the events that follow it',async
   // A reader that holds a cursor reads the events it has not answered, and the journal before them costs nothing.
   expect((await readProgress(owner,'cursor-run',{sinceSeq:1})).map(event=>[event.seq,event.summary])).toEqual([[2,'two'],[3,'three']]);
   expect(await readProgress(owner,'cursor-run',{sinceSeq:3})).toEqual([]);
+  await appendProgresses(owner,[{...said(5,'published 7 facts'),kind:'unit-published',unitId:'file:a'},said(6,'after publication')]);
+  expect(await readProgressNotices(owner,'cursor-run',1)).toEqual({last:5,events:[{seq:4,unitId:'file:a',summary:'published 7 facts'}]});
+  expect(await readProgressNotices(owner,'cursor-run',4)).toEqual({last:5,events:[]});
+  expect(await readProgressNotices(owner,'cursor-run',5)).toEqual({last:5,events:[]});
+  const openingStamp=await readStoreStamp(owner);
+  expect(await readProgressNotices(owner,'cursor-run',0,openingStamp)).toEqual({last:0,events:[]});
+  await appendProgresses(owner,[{...said(7,'published 2 facts'),kind:'unit-published',unitId:'file:b'}]);
+  await createRun(owner,{runId:'other-run',product:'cursor-product',at:1});
+  await appendProgresses(owner,[
+   ...[2,3,4,5].map(at=>({...said(at,'other progress'),runId:'other-run'})),
+   {...said(6,'other publication'),runId:'other-run',kind:'unit-published',unitId:'file:other'},
+  ]);
+  expect(await readProgressNotices(owner,'cursor-run',0,openingStamp)).toEqual({
+   last:6,events:[{seq:6,unitId:'file:b',summary:'published 2 facts'}],
+  });
+
+  const progressKindTable=assertionValueTableName('system.progress','vertex','kind');
+  const candidates:number[]=[];
+  const publicationReads:(readonly unknown[])[]=[];
+  const measured:Parameters<typeof readProgressNotices>[0]={transaction:(kind,work)=>owner.transaction(kind,tx=>work({...tx,query:async <Row extends object>(sql:string,parameters?:readonly unknown[])=>{
+   const result=await tx.query<Row>(sql,parameters);
+   if(sql.includes('max(property.value) AS seq')&&sql.includes("'system.progress-run'")){
+    candidates.push(...result.rows.map(row=>Number((row as {id:string}).id)));
+   }
+   if(sql.includes(`"${progressKindTable}"`))publicationReads.push(parameters??[]);
+   return result;
+  }}))};
+  expect(await readProgressNotices(measured,'cursor-run',4)).toEqual({
+   last:6,events:[{seq:6,unitId:'file:b',summary:'published 2 facts'}],
+  });
+  // Only sequence 5 and 6 of this run enter the kind lookup. The other run also has a publication at sequence 5.
+  expect(candidates).toHaveLength(2);
+  expect(publicationReads).toHaveLength(1);
+  expect(publicationReads[0]?.filter(Array.isArray)).toContainEqual(candidates);
  }finally{await owner.close();}
 },30000);

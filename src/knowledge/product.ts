@@ -1,5 +1,5 @@
 import { readRunAgentExchanges } from '../fill/agent-exchange.js';
-import { readKindAssertions, repositoryPins } from '../graph/records.js';
+import { readKindAssertions, repositoryCounts, repositoryPins } from '../graph/records.js';
 import { authoredImportHost } from '../adapters/authored-import.js';
 import { withSpanSync } from '../obs/trace.js';
 /**
@@ -56,7 +56,7 @@ import { startKnowledgeFill } from './fill-run.js';
 import { prepareFillRunListEntry, readFillRunDetail, usageReportOf } from './fill-runs.js';
 import { cappedTokensOf } from '../fill/agent-meter.js';
 import { FINAL_RUN_STATES, runPhaseOf, type RunState } from '../fill/fsm.js';
-import { askRunControl, askRunStop, readFillEnd, readProgress, readRunConfiguration, readRunPauseSetting, readRunPublicationCount, recordRunPauseSetting, writeCancelledEndIfUnfinished, writeFillEndIfAbsent, writeFillEndIfPausedOrAbsent } from '../graph/fill-orchestration.js';
+import { askRunControl, askRunStop, readFillEnd, readProgressNotices, readRunConfiguration, readRunPauseSetting, readRunPublicationCount, recordRunPauseSetting, writeCancelledEndIfUnfinished, writeFillEndIfAbsent, writeFillEndIfPausedOrAbsent } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
 import { createRun, readActiveRunId, readProductFillState, readRuns, hasSuccessfulFill, readRun, readLiveRun, liveRunOf, readRunUnitsIn, readStoreFillRun, readStoreStamp, storeFillRunOf, type RunRecord } from '../graph/fill-state.js';
 import { fillWritesPages } from '../fill/steps.js';
@@ -326,6 +326,7 @@ export class KnowledgeProduct {
   private generation = 0;
   /** The store's own stamp when this process last read it: a publication moves it, whoever ran the fill. */
   private storeStamp: string | undefined;
+  private openedStoreStamp: string | undefined;
   private fillRunListMemo: {
     owner: DatabaseOwner;
     product: string;
@@ -343,11 +344,34 @@ export class KnowledgeProduct {
     progress?: { readonly runId: string; readonly view: FillProgressView };
   } | undefined;
 
-  /** All fill reads share the stamp of the transaction that read them, not a preflight stamp. */
+  private fillStateFlight: {
+    owner: DatabaseOwner;
+    product: string;
+    stamp: string;
+    pending: Promise<NonNullable<KnowledgeProduct['fillStateMemo']>>;
+  } | undefined;
+
+  /** All fill reads share the stamp of the transaction that read them. */
   private async productFillState(owner: DatabaseOwner, product: string) {
-    const revision = await readStoreStamp(owner);
     const cached = this.fillStateMemo;
-    if (cached?.owner === owner && cached.snapshot.stamp === revision && cached.usage !== undefined) return cached;
+    // The first read has no cached snapshot to validate. Its transaction reads the definitive stamp.
+    const openingStamp = cached === undefined && this.fillStateFlight === undefined && this.reader?.owner === owner
+      ? this.storeStamp : undefined;
+    const stamp = openingStamp ?? await readStoreStamp(owner);
+    if (cached?.owner === owner && cached.snapshot.stamp === stamp && cached.usage !== undefined) return cached;
+    const flight = this.fillStateFlight;
+    if (flight?.owner === owner && flight.product === product && flight.stamp === stamp) return await flight.pending;
+    const pending = this.readProductFillMemo(owner, product);
+    const next = {owner, product, stamp, pending};
+    this.fillStateFlight = next;
+    try {
+      return await pending;
+    } finally {
+      if (this.fillStateFlight === next) this.fillStateFlight = undefined;
+    }
+  }
+
+  private async readProductFillMemo(owner: DatabaseOwner, product: string): Promise<NonNullable<KnowledgeProduct['fillStateMemo']>> {
     const memo = await owner.transaction('snapshot', async tx => {
       const database: Pick<DatabaseOwner, 'location' | 'transaction'> = {
         location: owner.location, transaction: async (_kind, work) => await work(tx),
@@ -362,7 +386,7 @@ export class KnowledgeProduct {
       const progress = live === null ? undefined : await readRunUnitsIn(tx, live.runId)
         .then(units => ({ runId: live.runId, view: fillProgressOfUnits(units) }))
         .catch(() => undefined);
-      const configuration = latest === undefined ? null : await readRunConfiguration(database, latest.runId).catch(() => null);
+      const configuration = latest === undefined ? null : await readRunConfiguration(database, latest.runId, true).catch(() => null);
       const ends = new Map<string, Awaited<ReturnType<typeof readFillEnd>>>();
       for (const run of snapshot.runs.filter(run => FINAL_RUN_STATES.includes(run.state) && (run.runId === latest?.runId || run.runId === this.fillRunId || run.runId === snapshot.chain?.context.activeRunId))) {
         ends.set(run.runId, await readFillEnd(database, run.runId).catch(() => null));
@@ -410,14 +434,9 @@ export class KnowledgeProduct {
     return memo;
   }
 
-  /** Producer metrics belong to the same snapshot as the fill state they describe. */
-  private async producerOutcomes(owner: DatabaseOwner, runId: string) {
-    const memo = this.fillStateMemo;
-    return memo?.owner === owner ? memo.outcomes.get(runId) : undefined;
-  }
-
   private opening: Promise<void> | undefined;
   private readonly initialPins = new WeakMap<DatabaseOwner, Promise<void>>();
+  private pinSnapshot: (NonNullable<Parameters<typeof repositoryCounts>[3]> & { readonly owner: DatabaseOwner }) | undefined;
   private storeOpening: Promise<DatabaseOwner | null> | undefined;
   /** The store's fill-run queue, opened with the store and closed with it (madarch-8bdc.9). */
   private fillQueue: Awaited<ReturnType<typeof openFillRunQueue>> | undefined;
@@ -438,7 +457,7 @@ export class KnowledgeProduct {
   private closed = false;
   private readonly listeners = new Set<(notice: ChangeNotice) => void>();
   /** The last run's progress already announced and the state it was last announced at. */
-  private progressNotice: { runId: string; seq: number } | undefined;
+  private progressNotice: { runId: string; seq: number; afterStamp?: string } | undefined;
   private lastRunState: { runId: string; state: string } | undefined;
   private readonly pins = new Map<string, RepositoryPin>();
   private revision = 0;
@@ -653,6 +672,12 @@ export class KnowledgeProduct {
         if (manifests?.ok && manifests.value !== undefined) await publishValidatedManifests(owner, manifests.value, withManifestContract(publicationContract));
         await this.ensureStoreTables(owner);
         this.storeStamp = await readStoreStamp(owner).catch(() => undefined);
+        this.openedStoreStamp = this.storeStamp;
+        // The opening stream names the store revision even when this reader has emitted no changes.
+        const stamp = this.storeStamp;
+        if (stamp !== undefined && CHANGE_SCOPES.every(scope => this.scopeRevisions[scope] === '')) {
+          for (const scope of CHANGE_SCOPES) this.scopeRevisions[scope] = stamp;
+        }
       } catch (error) {
         // An owner that failed to open is given back: a retry must not leave a connection behind per request.
         await owner.close().catch(() => undefined);
@@ -1050,19 +1075,35 @@ export class KnowledgeProduct {
       this.replacePins([]);
       return;
     }
+    const before = await readStoreStamp(owner);
+    if (this.pinSnapshot?.owner === owner && this.pinSnapshot.stamp === before) return;
+    const seq = this.reader?.seq;
     const manifest = (await owner.transaction('snapshot', tx => readPublishedManifestWithRevision(tx, {}, this.publishedManifests)))?.manifest;
     if (manifest === undefined) throw new WikiReadError('the graph has no published manifest for repository reads');
     const held = await repositoryPins(owner, manifest).catch((error: unknown) => {
       // A store that cannot answer is said, never read as "this product has no repository".
       this.options.errorLog?.(`the knowledge wiki could not read the repositories of ${this.options.productFolder}: ${error instanceof Error ? error.message : String(error)}`);
-      return [];
+      return undefined;
     });
-    this.replacePins(held.map(({ commitDate, ...pin }) => ({ ...pin,
+    if (held === undefined) { this.pinSnapshot = undefined; this.replacePins([]); return; }
+    this.replacePins(held.map(({ commitDate, historyWindow: _historyWindow, ...pin }) => ({ ...pin,
       effectiveTime: commitDate ?? new Date().toISOString(),
     })));
+    if (await readStoreStamp(owner) === before) {
+      const window = held[0]?.historyWindow;
+      const history = window === undefined ? undefined : {
+        ...window, counts: new Map(held.map(pin => [Number(pin.scope), pin.commits])),
+      };
+      this.pinSnapshot = {owner, stamp: before, manifest, ...(history === undefined ? {} : {history})};
+      // This pin read already checked the catalogue of this revision.
+      if (seq !== undefined && this.reader?.owner === owner && this.reader.seq === seq && this.storeStamp === before) {
+        this.manifestMemo = {seq, folder: this.folder, read: {present: true, manifest}};
+      }
+    }
   }
 
   private replacePins(pins:readonly RepositoryPin[]):void {
+    this.pinSnapshot = undefined;
     this.pins.clear();
     for(const pin of pins) this.pins.set(pin.name,pin);
   }
@@ -2602,6 +2643,12 @@ export class KnowledgeProduct {
     const stored = existsSync(storeDatabasePath(this.storeFolder()));
     if (!stored) return this.unpublishedStatus(product);
     const owner = await this.open();
+    const openedSeq = this.reader?.seq ?? 0;
+    // Reading an existing store can overlap its catalogue and counts with restoring the run. If following
+    // the run finds a publication, that newer reader must supply the facts stated in the response.
+    const openingFacts = this.fillRunId === undefined && this.storeStamp !== undefined
+      ? this.statusFacts(owner, product.folder, openedSeq) : undefined;
+    void openingFacts?.catch(() => undefined);
     await this.followStoreFill();
     this.restorePause();
     // The revision this poll answers is the one it started at: a publication during the manifest read moves the reader
@@ -2609,14 +2656,15 @@ export class KnowledgeProduct {
     const statusSeq = this.reader?.seq ?? 0;
     const activeRunId = this.fillRunId;
     const runSnapshot = this.fillStateMemo;
-    const read = await this.manifestRead(product.folder);
-    // The one snapshot this answer states, taken once: a concurrent poll may publish a newer one mid-answer, and the
-    // progress and the run must not come from two different revisions (ALX-2211).
-    const run = await this.runViewOf(undefined, runSnapshot, { traces: false }).catch(() => null);
-    // What the last run's trace and the store's producer results say: the fill's end state, read for the poll.
+    const facts = openingFacts !== undefined && statusSeq === openedSeq
+      ? openingFacts : this.statusFacts(this.reader?.owner ?? owner, product.folder, statusSeq);
+    // A concurrent poll can observe another publication while this one answers. Its run and progress stay together.
+    const [run, { read, counts, kinds }] = await Promise.all([
+      this.runViewOf(undefined, runSnapshot, { traces: false }).catch(() => null),
+      facts,
+    ]);
     const runId = activeRunId ?? run?.runId;
-    const outcomes = runId === undefined ? undefined : await this.producerOutcomes(owner, runId);
-    const counts = await this.repositoryCounts();
+    const outcomes = runId === undefined || runSnapshot?.owner !== owner ? undefined : runSnapshot.outcomes.get(runId);
     const fill = await this.statusFill(activeRunId, { counts, run, outcomes }, runSnapshot);
     const manifestFile = join(product.folder, KINDS_FILE);
     const base: WikiStatus = {
@@ -2630,7 +2678,7 @@ export class KnowledgeProduct {
       kinds: [],
       groups: read.present ? groupViews(read.manifest) : [],
       repositories: this.repositories().map((repo) => ({ name: repo.name, filled: (this.pins.get(repo.name)?.filledCommits ?? 0) > 0 })),
-      filled: this.fillStateMemo?.snapshot.runs.some(run => run.state === 'succeeded') ?? false,
+      filled: runSnapshot?.snapshot.runs.some(run => run.state === 'succeeded') ?? false,
       incomplete: [...this.pins.values()].some((pin) => pin.filledCommits < pin.commits || pin.commits === 0),
       fill,
       writer: this.writerOf(),
@@ -2646,8 +2694,19 @@ export class KnowledgeProduct {
       manifest: base.filled ? 'ok' : 'not-filled',
       purposes: manifest.purposes === undefined ? undefined : [...manifest.purposes.values()].sort((a, b) => a.order - b.order || byCodePoint(a.id, b.id)).map((purpose) => ({ id: purpose.id, labels: { ...purpose.labels }, order: purpose.order, kinds: [...manifest.kinds.values()].filter((kind) => kind.purpose === purpose.id).map((kind) => kind.name) })),
       roles: Object.fromEntries([...manifest.roles.values()].map((role) => [role.name, { ...(role.open === undefined ? {} : { open: [...role.open] }), lead: [...role.lead] }])),
-      kinds: await this.kindCounts(manifest, statusSeq),
+      kinds,
     };
+  }
+
+  private async statusFacts(owner: DatabaseOwner, folder: string, seq: number) {
+    const pins = this.pinSnapshot;
+    const manifest = pins?.owner === owner && pins.stamp === this.storeStamp
+      ? Promise.resolve({present: true, manifest: pins.manifest} as const) : this.manifestRead(folder);
+    const [read, counts, kinds] = await Promise.all([
+      manifest, this.repositoryCounts(),
+      manifest.then(snapshot => snapshot.present ? this.kindCounts(owner, snapshot.manifest, seq) : []),
+    ]);
+    return {read, counts, kinds};
   }
 
   /**
@@ -2655,11 +2714,12 @@ export class KnowledgeProduct {
    * manifest that declares a catalogue names every entry of it, catalogue-only ones included: the wiki's menu is the
    * product's whole map, and a kind nothing filled yet stands with a count of zero.
    */
-  private async kindCounts(manifest: KindsManifest, seq: number): Promise<WikiStatus['kinds']> {
+  private async kindCounts(owner: DatabaseOwner, manifest: KindsManifest, seq: number): Promise<WikiStatus['kinds']> {
     const names = manifest.catalog === undefined ? [...manifest.kinds.keys()] : [...manifest.catalog.kinds.keys()];
-    const owner: DatabaseOwner = await this.open();
     const kinds = graphKindsOf(manifest);
-    const reader = new GraphReader(owner, this.validAt, undefined, undefined, kinds.declared, kinds.generated, kinds.edges, graphContractOf(manifest));
+    const wanted = new Set(names);
+    const generated = new Map([...kinds.generated].filter(([name]) => wanted.has(name)));
+    const reader = new GraphReader(owner, this.validAt, undefined, undefined, kinds.declared, generated, kinds.edges, graphContractOf(manifest));
     return await withSpan('knowledge.kindCounts', { 'knowledge.seq': seq }, async span => {
       let cached = true;
       try {
@@ -2731,14 +2791,9 @@ export class KnowledgeProduct {
     if (owner === undefined || this.pins.size === 0) return undefined;
     const seq = this.reader?.seq ?? 0;
     if (this.countsMemo?.seq === seq) return this.countsMemo.counts;
-    const manifest = await owner.run(tx => readPublishedManifest(tx));
-    if (manifest === undefined) throw new WikiReadError('the graph has no published manifest for repository counts');
-    const kinds = graphKindsOf(manifest);
-    const facts = await new GraphReader(owner, this.validAt, undefined, undefined, kinds.declared, kinds.generated, kinds.edges, graphContractOf(manifest)).repositoryFactsAll().catch(() => []);
-    const declared = this.repositories().map((repository) => repository.name);
-    const chosen = facts.find((one) => one.name === declared[0]) ?? facts[0];
-    const counts = chosen?.counts;
-    this.countsMemo = { seq, ...(counts === undefined ? {} : { counts }) };
+    const pinned = this.pinSnapshot?.owner === owner ? this.pinSnapshot : undefined;
+    const counts = await repositoryCounts(owner, this.repositories()[0]?.name, this.publishedManifests, pinned).catch(() => undefined);
+    if (this.reader?.seq === seq) this.countsMemo = { seq, ...(counts === undefined ? {} : { counts }) };
     return counts;
   }
 
@@ -2801,21 +2856,20 @@ export class KnowledgeProduct {
   private async announceUnitPublications(runId: string): Promise<boolean> {
     const owner = this.reader?.owner;
     if (owner === undefined) return false;
-    const seen = this.progressNotice?.runId === runId ? this.progressNotice.seq : 0;
-    const events = await readProgress(owner, runId, { sinceSeq: seen });
-    let last = seen;
+    const cursor = this.progressNotice?.runId === runId ? this.progressNotice : undefined;
+    const seen = cursor?.seq ?? 0;
+    const { events, last } = await readProgressNotices(owner, runId, seen, cursor?.afterStamp);
     const kinds: string[] = [];
     let facts = 0;
     for (const event of events) {
       if (event.seq <= seen) continue;
-      last = event.seq;
-      if (event.kind !== 'unit-published') continue;
       const kind = kindOfUnit(event.unitId);
       if (kind === undefined) continue;
       if (!kinds.includes(kind)) kinds.push(kind);
       const published = event.summary.match(/published\s+(\d+)\s+facts?/u)?.[1];
       if (published !== undefined) facts += Number(published);
     }
+    if (this.progressNotice?.runId === runId && this.progressNotice.seq >= last) return false;
     this.progressNotice = { runId, seq: last };
     if (kinds.length === 0) return false;
     this.notifyScopes(['fact'], { kinds: kinds.sort(byCodePoint), ...(facts === 0 ? {} : { facts }) });
@@ -2854,16 +2908,22 @@ export class KnowledgeProduct {
     const { chain, runs } = memo.snapshot;
     const named = chain?.state === 'active' && chain.context.activeRunId !== null
       ? runs.find(run => run.runId === chain.context.activeRunId) ?? null : runs[0] ?? null;
+    // Adopting the end that was already present when this reader opened only restores local state. Its
+    // opening stamp establishes the cursor, so notifications follow only later progress.
+    const namedEnd = named !== null && FINAL_RUN_STATES.includes(named.state) ? memo.ends.get(named.runId) ?? null : null;
+    const restoring = !moved && this.openedStoreStamp === memo.snapshot.stamp
+      && this.fill.state === 'idle' && this.fillRunId === undefined && namedEnd !== null;
     // Progress is now graph assertions too: every committed progress publication moves the stamp,
     // including one committed after the run transition. An unchanged poll has no new events to read.
     if (named !== null && (moved || this.progressNotice?.runId !== named.runId)) {
-      await this.announceUnitPublications(named.runId).catch(() => undefined);
+      if (restoring) this.progressNotice = { runId: named.runId, seq: 0, afterStamp: memo.snapshot.stamp };
+      else await this.announceUnitPublications(named.runId).catch(() => undefined);
     }
     // A run that starts, pauses or ends moves the run's own revision: the run page, the frame's indicator and the
     // sidebar's pending counts read again, once per transition, and the catalogue is not re-read (ALX-2181).
     if (named !== null && (this.lastRunState?.runId !== named.runId || this.lastRunState?.state !== named.state)) {
       this.lastRunState = { runId: named.runId, state: named.state };
-      this.notifyScopes(['run']);
+      if (!restoring) this.notifyScopes(['run']);
     }
     // A queued request belongs to this process until its runner settles it. The chain may still name the previous
     // run before the worker claims this request; adopting that run would report its old end as this press's result.
@@ -2885,8 +2945,6 @@ export class KnowledgeProduct {
       return;
     }
     // A run may finish between polls. Adopt its published end, not a terminal row whose store work is still settling.
-    const namedEnd = named !== null && FINAL_RUN_STATES.includes(named.state)
-      ? memo.ends.get(named.runId) ?? null : null;
     if (named !== null && namedEnd !== null && named.runId !== this.fillRunId) {
       this.fillRunId = named.runId;
       this.fill = { state: 'running', runPhase: runPhaseOf(named.state), runId: named.runId, startedAt: new Date(named.createdAt).toISOString(), commit: 0, commits: 0, gaps: 0 };
@@ -2897,10 +2955,11 @@ export class KnowledgeProduct {
       // the process has not ended here yet keeps this answer `running`.
       const end = namedEnd ?? memo.ends.get(this.fillRunId) ?? null;
       if (end === null) return;
-      await this.published(undefined).catch(() => undefined);
-      // The answer that reads the settled run warms the worker and the repository aggregates: the page a person opens
-      // next does not pay the template set's first open (madarch-64o5.3).
-      await this.warmReader().catch(() => undefined);
+      if (!restoring) {
+        await this.published(undefined).catch(() => undefined);
+        // The answer that reads the settled run warms the worker and the repository aggregates (madarch-64o5.3).
+        await this.warmReader().catch(() => undefined);
+      }
       this.changedLoaded = false;
       const unread = end.unread === undefined ? this.unreadOf() : [...end.unread];
       const finishedAt = (this.options.now?.() ?? new Date()).toISOString();
@@ -2910,7 +2969,7 @@ export class KnowledgeProduct {
           changed: this.lastChangedPages() ?? [], ...(unread.length === 0 ? {} : { unread }),
         }
         : { state: 'failed', runPhase: end.state === 'completed_partial' ? 'partial' : end.state === 'cancelled' ? 'stopped' : 'failed', startedAt: this.fill.startedAt, finishedAt, message: end.message ?? `the fill ended ${end.state}`, code: 'fill' };
-      this.notify();
+      if (!restoring) this.notify();
     }
   }
 
