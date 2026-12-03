@@ -2259,6 +2259,20 @@ a.graph-diagram-element-label:hover {
 .dg-via-event { stroke-dasharray: 8 3 2 3; }
 .dg-labelbg { fill: var(--surface-page); stroke: var(--border-subtle); }
 .dg-edgelabel { font-size: 11px; }
+
+/* The entity-relations picture (madarch-47vw.18): a box is an entity, a row inside it is one of the entity's own rows,
+   and a link stands between the rows it joins. Focus and hover are drawn on the box or the row itself, so a keyboard
+   reader sees where they stand. */
+.er-node { cursor: pointer; }
+.er-plain { cursor: default; }
+.er-node:focus-visible, .er-row:focus-visible { outline: none; }
+.er-node:hover .dg-node, .er-node:focus-visible .dg-node { stroke: var(--text); stroke-width: 1.6; }
+.er-row { cursor: pointer; }
+.er-row-bg { fill: transparent; stroke: none; }
+.er-row:hover .er-row-bg, .er-row:focus-visible .er-row-bg { fill: var(--surface-hover); }
+.er-row-label { font-size: 12px; }
+.er-row-marks { font-size: 10px; fill: var(--text-muted) !important; }
+.er-self { stroke-dasharray: 5 3; }
 .dg-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; font-size: var(--fs-small); color: var(--text-muted); }
 .dg-key { display: inline-flex; align-items: center; gap: 6px; }
 .dg-cycle { stroke: var(--dg-bad) !important; stroke-width: 2; }

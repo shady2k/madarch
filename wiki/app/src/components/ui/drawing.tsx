@@ -12,10 +12,15 @@ export function ColourSwatch({ background, ...props }: HTMLAttributes<HTMLSpanEl
 }
 export const EmbeddedFrame = forwardRef<HTMLIFrameElement, IframeHTMLAttributes<HTMLIFrameElement>>(function EmbeddedFrame(props, ref) { return <iframe ref={ref} {...props} />; });
 export function Drawing(props: SVGProps<SVGSVGElement>) { return <svg {...props} />; }
-export function DrawingGroup(props: SVGProps<SVGGElement>) { return <g {...props} />; }
+export const DrawingGroup = forwardRef<SVGGElement, SVGProps<SVGGElement>>(function DrawingGroup(props, ref) { return <g ref={ref} {...props} />; });
 export function DrawingPath(props: SVGProps<SVGPathElement>) { return <path {...props} />; }
 export function DrawingRect(props: SVGProps<SVGRectElement>) { return <rect {...props} />; }
 export function DrawingText(props: SVGProps<SVGTextElement>) { return <text {...props} />; }
+/** A drawing's own definitions: the arrowheads and patterns its marks refer to by id. */
+export function DrawingDefinitions(props: SVGProps<SVGDefsElement>) { return <defs {...props} />; }
+export function DrawingMarker(props: SVGProps<SVGMarkerElement>) { return <marker {...props} />; }
+/** An SVG element's tooltip — the whole text a shortened label stands for. */
+export function DrawingTitle(props: SVGProps<SVGTitleElement>) { return <title {...props} />; }
 
 /** One token of a highlighted line: its text, the colour the theme names and shiki's font-style bits. */
 export interface SourceToken {

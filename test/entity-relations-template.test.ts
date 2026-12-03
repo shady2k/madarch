@@ -1,0 +1,406 @@
+/**
+ * The neutral template of the entity-relations block (madarch-47vw.18): a product that declares no SQL at all — two
+ * fixture kinds and the two relations between them — names the generic section, and the page it draws composes one
+ * operation the schema accepts. The case then reads the picture the same way the browser does and holds the block's
+ * promises: every box and row the answer holds is drawn, a page cut short is counted rather than shown as the whole
+ * picture, and the read costs the same number of statements for a picture ten times larger — the block asks no question
+ * per box or per row.
+ */
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { DatabaseOwner, OuterTransaction } from '../src/adapters/database-owner.js';
+import { createTestDatabaseOwner } from './test-database.js';
+import { bindTestWriteCapability } from './write-capability-fixture.js';
+import { withManifestContract } from '../src/graph/manifest-contract.js';
+import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
+import { validateProductManifests, publishValidatedManifests } from '../src/graph/manifest-publication.js';
+import { readKinds, type KindsManifest } from '../src/product/manifest/kinds.js';
+import { publishGraphDrafts } from '../src/graph/write.js';
+import { executeGraphql, type MessageBody } from '../src/graph/graphql-execute.js';
+import { composePage, splitResponse, type Bootstrap, type PageComposition } from '../src/page-contract/index.js';
+import type { TemplateFinding } from '../src/page-contract/validate.js';
+import { relationsOf, type RelationModel } from '../wiki/app/src/components/entity-relations-model.js';
+import { readFolderTemplates, readTemplatesOf, type HeldTemplates } from './page-templates-fixture.js';
+import { writeFolderManifest } from './catalog-folder-fixture.js';
+import { gitEnv } from './git-env.js';
+import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
+
+/** The fixture's own manifest: two kinds and the two relations between them, named by the product and by nothing else. */
+const MANIFEST = `
+language: en
+purposes:
+  structure:
+    labels:
+      en: Structure
+      ru: Структура
+    order: 10
+groups:
+  fixture:
+    en: Fixture
+    ru: Пример
+    open: true
+  fixture.fixture:
+    en: Fixture
+    ru: Пример
+    parent: fixture
+catalog:
+  subgroup-kind-bound: 12
+  attributes:
+  - version
+  origin-marks:
+  - document
+  - agent-from-graph
+  extractor-mark: extractor
+  template-policies:
+  - page
+  - member
+  - none
+  relations:
+    contains: null
+edges:
+- name: fixture.holds
+  from:
+  - fixture.box
+  to:
+  - fixture.row
+  labels:
+    en:
+      out: holds
+      in: held by
+    ru:
+      out: содержит
+      in: содержится в
+  cardinality:
+    from:
+      min: 0
+      max: null
+    to:
+      min: 0
+      max: 1
+- name: fixture.links
+  from:
+  - fixture.box
+  to:
+  - fixture.box
+  repeats: true
+  discriminator: role
+  labels:
+    en:
+      out: links to
+      in: linked from
+    ru:
+      out: связан с
+      in: связан с
+  fields:
+  - name: role
+    type: text
+    nullable: true
+    producers:
+    - agent
+  cardinality:
+    from:
+      min: 0
+      max: null
+    to:
+      min: 0
+      max: null
+kinds:
+  fixture.box:
+    group: fixture.fixture
+    id: fixture.box
+    purpose: structure
+    definition: A box of the neutral fixture.
+    sources:
+    - https://example.test/standard
+    acquisition:
+    - document
+    relation-constraints:
+      out: []
+      in: []
+    template-policy: page
+    source: graph
+    title: name
+    labels:
+      en:
+        one: Box
+        many: Boxes
+      ru:
+        one: Блок
+        many: Блоки
+    fields:
+    - name: name
+      type: text
+      producers:
+      - agent
+    key:
+    - name
+  fixture.row:
+    group: fixture.fixture
+    id: fixture.row
+    purpose: structure
+    definition: A row inside a box of the neutral fixture.
+    sources:
+    - https://example.test/standard
+    acquisition:
+    - document
+    relation-constraints:
+      out: []
+      in: []
+    template-policy: member
+    source: graph
+    title: code
+    labels:
+      en:
+        one: Row
+        many: Rows
+      ru:
+        one: Строка
+        many: Строки
+    fields:
+    - name: code
+      type: text
+      producers:
+      - agent
+    - name: marks
+      type: json
+      nullable: true
+      producers:
+      - agent
+    key:
+    - code
+`;
+
+/**
+ * The neutral template: the page's own entity links to boxes, each box holds rows, and each box links to boxes again.
+ * Both nested connections stand inside the box node — the deepest a page may ask at the graph's seven levels (decision
+ * 0036, section 5) — so the block reads what the question answered and asks nothing itself.
+ */
+const neutral = (first: number): string => `template: neutral
+extends: entity
+records: [fixture.box]
+sections:
+- id: picture
+  component: entity-relations
+  after: header
+  title:
+    en: Picture
+    ru: Схема
+  'on': root
+  query: |
+    related(id: $id, edge: "fixture.links", inverse: false, kinds: ["fixture.box"], first: ${String(first)}, orderBy: [{field: "name"}]) {
+      edges {
+        node {
+          id
+          kind
+          label
+          members: related(edge: "fixture.holds", inverse: false, kinds: ["fixture.row"], first: 50, orderBy: [{field: "code"}]) {
+            edges { node { id kind label code marks } }
+            pageInfo { hasNextPage }
+            totalCount
+          }
+          links: related(edge: "fixture.links", inverse: false, kinds: ["fixture.box"], first: 50) {
+            edges { node { id kind label } }
+            pageInfo { hasNextPage }
+            totalCount
+          }
+        }
+      }
+      pageInfo { hasNextPage endCursor }
+      totalCount
+    }
+  params:
+    nodesPath: edges
+    nodePath: node
+    fieldsPath: node.members.edges
+    fieldPath: node
+    fieldMarksPath: marks
+    nodeEdgesPath: node.links.edges
+    edgeToPath: node.id
+    emptyText:
+      en: Nothing links to this box.
+      ru: С этим блоком ничего не связано.
+`;
+
+const IDENTITY = { producer: 'fixture', producerVersion: '1' };
+
+/** An owner whose statements are counted, so a batch is told apart from a question per row. */
+function counting(owner: DatabaseOwner): { owner: DatabaseOwner; statements: () => number } {
+  let count = 0;
+  const wrap = (transaction: OuterTransaction): OuterTransaction => ({
+    ...transaction,
+    query: <Row extends object = Record<string, unknown>>(sql: string, values?: readonly unknown[]) => { count += 1; return transaction.query<Row>(sql, values); },
+  });
+  return {
+    owner: {
+      ...owner,
+      transaction: (kind, work) => owner.transaction(kind, (transaction) => work(wrap(transaction))),
+      run: (work) => owner.run((transaction) => work(wrap(transaction))),
+    },
+    statements: () => count,
+  };
+}
+
+let root = '';
+let folder = '';
+let owner: DatabaseOwner;
+let counter: { owner: DatabaseOwner; statements: () => number };
+let manifest: KindsManifest;
+let contract: ReturnType<typeof withManifestContract>;
+let held: HeldTemplates;
+let boxA = '';
+let boxB = '';
+
+const box = (name: string) => ({ kind: 'fixture.box', key: { name } });
+const row = (code: string) => ({ kind: 'fixture.row', key: { code } });
+
+/** The picture one page asks: its composition, and the model the browser builds out of the answer. */
+async function page(first: number): Promise<{ composition: PageComposition; model: RelationModel }> {
+  writeFileSync(join(folder, 'templates/neutral.yaml'), neutral(first));
+  const validation = validateProductManifests(folder);
+  if (!validation.ok) throw new Error(validation.findings.map((one) => `${one.file}:${String(one.line)}: ${one.message}`).join('\n'));
+  if (validation.value !== undefined) await publishValidatedManifests(owner, validation.value);
+  held = await owner.transaction('snapshot', (tx) => readTemplatesOf(tx, manifest));
+  const bootstrap: Bootstrap = {
+    structureRevision: 'r1',
+    language: 'en',
+    home: null,
+    catalogueTemplate: 'entity',
+    templates: held.templates.templates.map((one) => ({ name: one.name, body: one.body })),
+    recordTemplates: [{ kind: 'fixture.box', template: 'neutral' }],
+    ownTemplates: [],
+    roles: [],
+    roleLeads: [],
+  };
+  const composition = composePage(bootstrap, { kind: 'fixture.box', id: boxA });
+  const answer = await executeGraphql(counter.owner, { manifest, folder }, { query: composition.operation, variables: composition.variables });
+  const body = answer.body as MessageBody;
+  if (body.errors !== undefined) throw new Error(`HTTP ${String(answer.status)}: ${body.errors.map((error) => error.message).join('; ')}`);
+  const section = composition.sections.find((one) => one.component === 'entity-relations');
+  if (section === undefined) throw new Error(`the page holds no picture: ${composition.sections.map((one) => one.component).join(', ')}`);
+  return { composition, model: relationsOf(splitResponse(composition, body.data as Record<string, unknown>)[section.id], section.params) };
+}
+
+const findings = (composition: PageComposition): readonly TemplateFinding[] => composition.findings;
+
+beforeAll(async () => {
+  root = mkdtempSync(join(tmpdir(), 'madarch-entity-relations-template-'));
+  folder = join(root, 'product');
+  mkdirSync(join(folder, 'templates'), { recursive: true });
+  writeFolderManifest(folder, MANIFEST);
+  writeFileSync(join(folder, 'templates/entity.yaml'), 'template: entity\nsections: []\n');
+  writeFileSync(join(folder, 'templates/neutral.yaml'), neutral(50));
+  execFileSync('git', ['init', '-q'], { cwd: folder, env: gitEnv(SAMPLE_IDENTITY) });
+  execFileSync('git', ['add', '-A'], { cwd: folder, env: gitEnv(SAMPLE_IDENTITY) });
+  execFileSync('git', ['commit', '-qm', 'fixture'], { cwd: folder, env: gitEnv(SAMPLE_IDENTITY) });
+  const read = readKinds(folder);
+  if (!read.present) throw new Error('the fixture product holds no manifest');
+  if (read.manifest.findings.length > 0) throw new Error(read.manifest.findings.map((one) => `${one.file}:${String(one.line)}: ${one.message}`).join('\n'));
+  manifest = read.manifest;
+  contract = withManifestContract(graphContractOf(manifest));
+  owner = await createTestDatabaseOwner({ graphContract: contract });
+  counter = counting(owner);
+  const validation = validateProductManifests(folder);
+  if (!validation.ok) throw new Error(validation.findings.map((one) => `${one.file}:${String(one.line)}: ${one.message}`).join('\n'));
+  if (validation.value !== undefined) await publishValidatedManifests(owner, validation.value);
+  await owner.transaction('write', async (tx) => {
+    await bindTestWriteCapability(tx, contract);
+    await publishGraphDrafts(tx, contract, {
+      vertices: [
+        { ...box('a'), values: {}, ...IDENTITY },
+        { ...box('b'), values: {}, ...IDENTITY },
+        { ...row('a1'), values: { marks: ['PK', 'NOT NULL'] }, ...IDENTITY },
+        { ...row('a2'), values: {}, ...IDENTITY },
+        { ...row('b1'), values: { marks: ['UNIQUE'] }, ...IDENTITY },
+      ],
+      edges: [
+        { kind: 'fixture.holds', from: box('a'), to: row('a1'), values: {}, ...IDENTITY },
+        { kind: 'fixture.holds', from: box('a'), to: row('a2'), values: {}, ...IDENTITY },
+        { kind: 'fixture.holds', from: box('b'), to: row('b1'), values: {}, ...IDENTITY },
+        { kind: 'fixture.links', from: box('a'), to: box('b'), discriminator: 'one', values: { role: 'calls' }, ...IDENTITY },
+        // A box that links to itself: the picture draws the loop, and the layout never loops the placement.
+        { kind: 'fixture.links', from: box('b'), to: box('b'), discriminator: 'self', values: {}, ...IDENTITY },
+      ],
+      removals: [],
+    }, 1, { author: 'fixture@1' });
+  });
+  const ids = await owner.run(async (tx) => await tx.query<{ uid: string; entity: string; name: string | null }>(
+    `SELECT n.uid::text AS uid, en.name AS entity, n.key->>'name' AS name FROM node n JOIN entity en ON en.id = n.entity_id WHERE en.name = 'fixture.box'`,
+  ));
+  for (const found of ids.rows) {
+    if (found.name === 'a') boxA = found.uid;
+    if (found.name === 'b') boxB = found.uid;
+  }
+}, 120_000);
+
+afterAll(async () => {
+  await owner?.close();
+  if (root !== '') rmSync(root, { recursive: true, force: true });
+});
+
+describe('the neutral template of the entity-relations block', () => {
+  test('the product’s own template names the block, and the contract accepts every parameter it states', () => {
+    const read = readFolderTemplates(folder);
+    expect(read.findings).toEqual([]);
+    expect(read.files.map((one) => one.name)).toEqual(['entity', 'neutral']);
+  });
+
+  test('the page composes one operation, and the picture it answers holds every box, row and link', async () => {
+    const { composition, model } = await page(50);
+    expect(findings(composition)).toEqual([]);
+    expect(composition.sections.map((one) => one.component)).toEqual(['entity-relations']);
+    // The page's entity links to one box, and that box links to itself: one box, its row, and the loop beside it.
+    expect(model.nodes.map((one) => [one.id, one.label])).toEqual([[boxB, 'b']]);
+    expect(model.nodes[0]!.fields.map((field) => [field.label, field.marks])).toEqual([['b1', ['UNIQUE']]]);
+    expect(model.edges).toEqual([{ from: { node: boxB }, to: { node: boxB } }]);
+    expect(model.missing).toEqual({ rows: 0, edges: 0, pages: 0 });
+  });
+
+  test('ten times the picture costs the same statements, and its rows are all drawn', async () => {
+    const small = await page(50);
+    const before = counter.statements();
+    const { composition } = small;
+    // The first read is the one counted: the same operation, over a picture that grows ten times.
+    const answer = await executeGraphql(counter.owner, { manifest, folder }, { query: composition.operation, variables: composition.variables });
+    const body = answer.body as MessageBody;
+    if (body.errors !== undefined) throw new Error(JSON.stringify(body.errors));
+    const section = composition.sections[0]!;
+    const first = relationsOf(splitResponse(composition, body.data as Record<string, unknown>)[section.id], section.params);
+    const smallCost = counter.statements() - before;
+    expect(first.nodes).toHaveLength(1);
+    await owner.transaction('write', async (tx) => {
+      await bindTestWriteCapability(tx, contract);
+      await publishGraphDrafts(tx, contract, {
+        vertices: [
+          ...Array.from({ length: 10 }, (_, at) => ({ ...box(`ten-${String(at)}`), values: {}, ...IDENTITY })),
+          ...Array.from({ length: 10 }, (_, at) => ({ ...row(`ten-${String(at)}-row`), values: {}, ...IDENTITY })),
+        ],
+        edges: [
+          ...Array.from({ length: 10 }, (_, at) => ({ kind: 'fixture.links', from: box('a'), to: box(`ten-${String(at)}`), discriminator: `ten-${String(at)}`, values: {}, ...IDENTITY })),
+          ...Array.from({ length: 10 }, (_, at) => ({ kind: 'fixture.holds', from: box(`ten-${String(at)}`), to: row(`ten-${String(at)}-row`), values: {}, ...IDENTITY })),
+        ],
+        removals: [],
+      }, 1, { author: 'fixture@1' });
+    });
+    const beforeLarge = counter.statements();
+    const large = await executeGraphql(counter.owner, { manifest, folder }, { query: composition.operation, variables: composition.variables });
+    const largeBody = large.body as MessageBody;
+    if (largeBody.errors !== undefined) throw new Error(JSON.stringify(largeBody.errors));
+    const largeCost = counter.statements() - beforeLarge;
+    const drawn = relationsOf(splitResponse(composition, largeBody.data as Record<string, unknown>)[section.id], section.params);
+    // Every box the operation asked for is drawn, each with its own row: nothing is cut.
+    expect(drawn.nodes).toHaveLength(11);
+    expect(drawn.nodes.every((node) => node.fields.length === 1)).toBe(true);
+    expect(drawn.missing).toEqual({ rows: 0, edges: 0, pages: 0 });
+    // The statements are the picture's, not its rows': ten times the answer costs the same read.
+    expect(largeCost).toBe(smallCost);
+  }, 120_000);
+
+  test('a list the question cut short is counted, never shown as the whole picture', async () => {
+    const { model } = await page(1);
+    expect(model.nodes).toHaveLength(1);
+    expect(model.missing.pages).toBe(1);
+  });
+});

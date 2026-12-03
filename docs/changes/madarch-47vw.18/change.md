@@ -1,0 +1,59 @@
+# Facts and the links between them are one generic picture
+
+Change: madarch-47vw.18
+Base: dd646130d668e7de8ea1b2a9a7b81634605445c9
+Tasks: madarch-47vw.18
+Kind: behavior
+
+## Intent
+
+A database's tables, a table's neighbours by foreign key and the pages that will draw them all need the same picture: entities with their own rows inside them and directed links between those rows and boxes. Today the app draws a picture only from the server's LikeC4, Mermaid and archify answers, which show no rows inside an entity and carry no link to a row. This change adds one generic section to the page mechanism — `entity-relations` — that the product's own templates bind like any other: the template names the paths to the entities, to their rows and to the links, and the app lays the picture out and draws it. Nothing about tables, columns, foreign keys or SQL is written into the section.
+
+## Out of scope
+
+The database, table and index page templates and their YAML bindings (madarch-47vw.19 and the integration after it); the facts the extractor publishes (madarch-47vw.17); the server's own diagram formats and the `/render/diagram` route; measuring text with a browser; drawing cardinalities, which the graph does not state; a second read mechanism or a raised query budget.
+
+## Rationale
+
+Decision 0036 (sections 6, 7 and 9) makes a page one GraphQL operation composed from the product's templates and drawn by generic components that take their section's data and parameters. `er: tables` and `er: links` are already accepted by the manifest but draw nothing: their meaning arrives by binding a section in a template, not by a second mechanism and not by a condition on a kind inside the engine. The block therefore reads only what the template asked, joins rows by their identity in one pass, and draws. ELK takes the layout and is loaded when a picture is first laid out, so the page's first load does not carry it; the app's own fit and zoom arithmetic (`diagram-zoom.ts`) is reused, and the picture fits both axes in one viewport with no inner scroll. The block states what it could not draw — a cut list, a row without an identity, a link whose end the answer does not hold — because a picture that silently shows less than the graph holds is a false page.
+
+## Changes to requirements
+
+- product-wiki/entity-relations (add): one generic section draws the entities a template names with the rows they hold and the directed links between them, states loading, empty and failed distinctly, counts what it could not draw, walks with the keyboard, and costs the same read at ten times the size. The complete requirement and its five scenarios are proposed in `capabilities/product-wiki.md`; the baseline holds no such requirement.
+
+## Preserved contracts
+
+- product-wiki/pages: a page is still one GraphQL operation composed from the product's templates, and no page carries data of its own (test)
+- product-wiki/app: the app still names no product kind (test)
+- product-wiki/internationalization: every reader-facing line stands in English and Russian (test)
+
+## Coverage
+
+- product-wiki/entity-relations: static, test, review
+- product-wiki/pages: test
+- product-wiki/app: test
+- product-wiki/internationalization: test
+
+## Where it is seen
+
+Kind: internal
+Place: the page mechanism's section registry (`src/page-contract/schema.ts`) and the wiki app's components
+Reason: no page binds the block yet; the database, table and index templates that draw it land with madarch-47vw.19 and the integration after it, so nothing a reader reaches changes in this change.
+
+1. A template of the neutral fixture names the section, and the page it opens draws the boxes, their rows and the links between them.
+
+## Blocking questions
+
+None.
+
+## Design and decisions
+
+The section's parameters are paths, because the block holds no vocabulary: `nodesPath` and `nodePath` reach the boxes' entities, `fieldsPath`, `fieldPath` and `fieldMarksPath` reach the rows inside a box, `edgesPath`, `nodeEdgesPath`, `fieldEdgesPath`, `edgeFromPath`, `edgeToPath` and `edgeLabelPath` reach the links (both ends may be a box or a row), and `morePath` names the page info beside each list. A link's ends are joined by identity, so a foreign key between two columns is drawn between those two rows of their tables once the template asks for the columns. A box's size follows its rows and its label's estimated width; ELK's layered left-to-right layout places the boxes; a link from a box to itself is a loop beside the row it starts at. The layout library is imported when a picture is first laid out, and the frame is the app's own viewport: the whole picture fitted on both axes, a drag that pans it, and buttons that scale it.
+
+## Acceptance evidence
+
+Recorded at acceptance, against the named commit: `bun run check`, the wiki app's own `check` and `test`, the neutral-template case (`test/entity-relations-template.test.ts`) and the pages that bind the block (madarch-47vw.19).
+
+## DONE WHEN
+
+A template naming `entity-relations` composes one operation, the app draws the entities, their rows and their links from it, the three states are told apart, what the answer cannot draw is counted under the picture, the keyboard walks it, and a picture ten times larger costs the same number of database statements.

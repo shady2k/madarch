@@ -251,7 +251,14 @@ sections:
   walks to that entity), `source` (a citation with its line range), `tabs` (sections as tabs). A
   diagram is drawn on the server because the same pictures are served to clients on request (HTTP
   and MCP), not only to the wiki; the browser makes the server's answer interactive and lays
-  nothing out. Command components: `catalogue` (the catalogue's reading and explicit selection
+  nothing out. `entity-relations` is the one picture the browser lays out itself, and the one
+  generic shape behind an ER drawing (madarch-47vw.18): the template names the paths to the entities
+  `(id, kind, label)`, to the rows a box holds and to the directed links, and the block assembles
+  them by identity and places them with ELK, loaded when such a picture is first drawn. A link's end
+  is an entity or one of the rows inside a box; the answer's own page info, cuts and unresolved ends
+  are counted under the picture rather than drawn as a smaller one. It holds no vocabulary of SQL,
+  and the database, table and index pages are templates that bind it like any other section. Command
+  components: `catalogue` (the catalogue's reading and explicit selection
   mode), `prepare` (the one preparation panel a press starts from), `runs` (the history of fills),
   `fill-kind` (a kind page's press into that panel), `run` (a fill run's progress), `settings-form`,
   `problem-actions`, `authored` (create, edit and delete through the guarded authored command),
@@ -268,6 +275,7 @@ sections:
   `table { path* (a connection), columns*: [{ label*, path*, format, sortField }], filterFields,
   pageSize }`; `bars { path* (groups), labelPath, valuePath }`; `timeseries { path* (buckets) }`;
   `treemap { path*, areaPath*, colourPath, groupPath }`; `diagram { depth = 1, aggregateAbove = 12 }`;
+  `entity-relations { nodesPath, nodePath, fieldsPath, fieldPath, fieldMarksPath, edgesPath, nodeEdgesPath, fieldEdgesPath, edgeFromPath = from, edgeToPath = to, edgeLabelPath = label, morePath = pageInfo, emptyText }`;
   `source { path* (evidence) }`; `tabs { sections*: [section ids] }`; `search { kinds }`;
   `catalogue`, `prepare`, `runs`, `first-run` and `sources` (no parameters); `fill-kind { kindPath* }`;
   `run { runVariable* }`; `authored { mode*: create|edit }`; `settings-form { group* }`; `problem-actions { path* }`. A template naming an unknown

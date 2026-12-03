@@ -19,7 +19,7 @@ export const LOCALIZED_TEXT_SCHEMA = {
 
 /** The components the app draws today. A template naming anything else is refused. */
 export const COMPONENT_NAMES = [
-  'header', 'details', 'facts', 'fact', 'text', 'file-text', 'relations', 'table', 'bars', 'treemap', 'diagram', 'source', 'source-page', 'tabs', 'search', 'kinds',
+  'header', 'details', 'facts', 'fact', 'text', 'file-text', 'relations', 'table', 'bars', 'treemap', 'diagram', 'entity-relations', 'source', 'source-page', 'tabs', 'search', 'kinds',
   // Command components (section 7): they call the command API and read what they show from the retained command reads.
   'catalogue', 'dependencies', 'prepare', 'runs', 'first-run', 'fill-kind', 'run', 'problem-actions', 'settings-form', 'sources',
   'product-overview', 'repositories', 'logs', 'authored', 'agent-journal',
@@ -215,6 +215,47 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
     required: ['path', 'pathPath', 'valuePath'],
   },
   diagram: { parameters: { depth: { type: 'integer', enum: [1] }, aggregateAbove: { type: 'integer' } }, required: [] },
+  /**
+   * The entities a page draws with their own rows and the directed links between them (madarch-47vw.18): one shape for a
+   * database's tables and their foreign keys, a service's neighbours, or any other set of entities the graph relates.
+   * Every path is relative to the value its parameter names, so the block reads whatever question the template asks and
+   * knows nothing of SQL: a row names an entity (`id`, `kind`, `label`), a node row may hold its own rows, and an edge
+   * row names the entity — or the row — at each of its ends.
+   */
+  'entity-relations': {
+    parameters: {
+      /** The node rows; absent, the section's own data is the list. */
+      nodesPath: { type: 'string' },
+      /** Inside one node row: the entity the block draws as a box, when the row wraps it (`edges.0.node`). */
+      nodePath: { type: 'string' },
+      /** Inside one node row: its child rows — a table's columns — drawn inside the box. */
+      fieldsPath: { type: 'string' },
+      /** Inside one child row: the entity the row names, when the row wraps it. */
+      fieldPath: { type: 'string' },
+      /** Inside one child row: the words its marks are (`PK`, `NOT NULL`): one text, or a list of them. */
+      fieldMarksPath: { type: 'string' },
+      /** The edge rows at the section's level; each names both ends. */
+      edgesPath: { type: 'string' },
+      /** Inside one node row: the edge rows whose source is that node, so a row names only the other end. */
+      nodeEdgesPath: { type: 'string' },
+      /** Inside one child row: the edge rows whose source is that row, so a row names only the other end. */
+      fieldEdgesPath: { type: 'string' },
+      /** Inside an edge row: the end the link starts at — an entity id or a child row's id (default `from`). */
+      edgeFromPath: { type: 'string' },
+      /** Inside an edge row: the end the link reaches — an entity id or a child row's id (default `to`). */
+      edgeToPath: { type: 'string' },
+      /** Inside an edge row: the link's own words (default `label`). */
+      edgeLabelPath: { type: 'string' },
+      /**
+       * Beside each list: the connection's page info (default `pageInfo`), whose `hasNextPage` the block counts — a list
+       * the question cut short is said under the picture, never shown as the whole one.
+       */
+      morePath: { type: 'string' },
+      /** The words over a picture the data leaves without a single entity. */
+      emptyText: LOCALIZED_TEXT_SCHEMA,
+    },
+    required: [],
+  },
   source: { parameters: { path: { type: 'string' }, urlPath: { type: 'string' } }, required: ['path'] },
   'source-page': {
     parameters: { repoVariable: { type: 'string' }, pathVariable: { type: 'string' }, lineVariable: { type: 'string' } },
