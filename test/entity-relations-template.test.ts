@@ -288,6 +288,7 @@ const findings = (composition: PageComposition): readonly TemplateFinding[] => c
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'madarch-entity-relations-template-'));
   folder = join(root, 'product');
+  mkdirSync(join(folder, 'madarch'), { recursive: true });
   mkdirSync(join(folder, 'templates'), { recursive: true });
   writeFolderManifest(folder, MANIFEST);
   writeFileSync(join(folder, 'templates/entity.yaml'), 'template: entity\nsections: []\n');
