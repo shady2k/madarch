@@ -407,6 +407,123 @@ describe('a template changes a section it inherits without restating it', () => 
     ].join('\n'), { name: 'derived' });
     expect(read.template).toBeUndefined();
     expect(read.findings[0]?.line).toBe(4);
-    expect(read.findings[0]?.message).toContain('it may state title, roles and collapsed, and it states query');
+    expect(read.findings[0]?.message).toContain('it may state title, roles, collapsed and after, and it states query');
+  });
+
+  test('a change places an inherited section after the section the page holds', () => {
+    const templates = templatesOf([
+      'template: derived',
+      'extends: base',
+      'sections:',
+      '  - id: details',
+      '    title: { en: Graph record, ru: Запись графа }',
+      '    after: backlinks',
+      '',
+    ].join('\n'));
+    const resolved = resolveTemplate('derived', templates);
+    expect(resolved.findings).toEqual([]);
+    // The section stands where the change puts it and still asks what it inherited.
+    expect(resolved.resolved!.sections.map((section) => section.id)).toEqual(['header', 'backlinks', 'details']);
+    expect(resolved.resolved!.sections[2]?.query).toBe('id');
+  });
+
+  test('a change placed after a section the page does not hold is refused at its line', () => {
+    const templates = templatesOf([
+      'template: derived',
+      'extends: base',
+      'sections:',
+      '  - id: details',
+      '    after: missing',
+      '',
+    ].join('\n'));
+    const refusal = resolveTemplate('derived', templates).findings;
+    expect(refusal).toHaveLength(1);
+    expect({ file: refusal[0]?.file, line: refusal[0]?.line }).toEqual({ file: 'templates/derived.yaml', line: 4 });
+    expect(refusal[0]?.message).toContain('is placed after "missing", which the page does not hold');
+  });
+
+  test('a template that extends nothing changes only the sections it states', () => {
+    const alone = readTemplate([
+      'template: alone',
+      'sections:',
+      '  - id: header',
+      '    component: header',
+      '    query: id',
+      '    params: { titlePath: id }',
+      '  - id: details',
+      '    collapsed: true',
+      '',
+    ].join('\n'), { name: 'alone' });
+    expect(alone.findings).toEqual([]);
+    const refusal = resolveTemplate('alone', new Map([['alone', alone.template!]])).findings;
+    expect(refusal).toHaveLength(1);
+    // A change of a section the file does not hold is refused where it stands, not skipped by a resolver that only walks
+    // the inherited half of the chain (ALX-2703, finding 2).
+    expect({ file: refusal[0]?.file, line: refusal[0]?.line }).toEqual({ file: 'templates/alone.yaml', line: 7 });
+    expect(refusal[0]?.message).toContain('neither template alone extends nor alone itself holds a section to change');
+  });
+
+  test('a section that stands behind a press states the words of its press', () => {
+    const read = readTemplate([
+      'template: probe',
+      'sections:',
+      '  - id: dump',
+      '    component: details',
+      '    query: id',
+      '    params: { path: details }',
+      '    collapsed: true',
+      '',
+    ].join('\n'), { name: 'probe' });
+    expect(read.template).toBeUndefined();
+    expect({ file: read.findings[0]?.file, line: read.findings[0]?.line }).toEqual({ file: 'templates/probe.yaml', line: 3 });
+    expect(read.findings[0]?.message).toContain('stands behind a press and states no title');
+  });
+
+  test('a change that stands a section without a title behind a press is refused at its line', () => {
+    const untitled = readTemplate([
+      'template: untitled',
+      'sections:',
+      '  - id: header',
+      '    component: header',
+      '    query: id',
+      '    params: { titlePath: id }',
+      '  - id: dump',
+      '    component: details',
+      '    query: id',
+      '    params: { path: details }',
+      '',
+    ].join('\n'), { name: 'untitled' });
+    expect(untitled.findings).toEqual([]);
+    const derived = readTemplate([
+      'template: derived',
+      'extends: untitled',
+      'sections:',
+      '  - id: dump',
+      '    collapsed: true',
+      '',
+    ].join('\n'), { name: 'derived' });
+    expect(derived.findings).toEqual([]);
+    const refusal = resolveTemplate('derived', new Map([['untitled', untitled.template!], ['derived', derived.template!]])).findings;
+    expect(refusal).toHaveLength(1);
+    expect({ file: refusal[0]?.file, line: refusal[0]?.line }).toEqual({ file: 'templates/derived.yaml', line: 4 });
+    expect(refusal[0]?.message).toContain('stands behind a press and states no title');
+  });
+
+  test('a changed section keeps the file and the line its query is written in', () => {
+    const templates = templatesOf([
+      'template: derived',
+      'extends: base',
+      'sections:',
+      '  - id: details',
+      '    collapsed: true',
+      '',
+    ].join('\n'));
+    const details = resolveTemplate('derived', templates).resolved!.sections.find((section) => section.id === 'details')!;
+    const inherited = readTemplate(base, { name: 'base' }).template!.sections.find((section) => section.id === 'details')!;
+    // The query judged is the base's, so a refusal names the base's file and line, not the heir that changed the drawing
+    // (ALX-2703, finding 5).
+    expect({ file: details.file, line: details.line }).toEqual({ file: inherited.file, line: inherited.line });
+    expect(details.file).toBe('templates/base.yaml');
+    expect(details.collapsed).toBe(true);
   });
 });

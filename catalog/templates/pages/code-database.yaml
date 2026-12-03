@@ -143,7 +143,13 @@ sections:
 # each value's opinion, the raw relation lists — opens on a click as the reader's evidence layer, never the first screen.
 - id: details
   collapsed: true
+  title:
+    en: Graph record
+    ru: Запись графа
+  after: tables
 - id: outgoing
   collapsed: true
+  after: details
 - id: backlinks
   collapsed: true
+  after: outgoing

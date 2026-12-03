@@ -83,7 +83,13 @@ sections:
 # screen.
 - id: details
   collapsed: true
+  title:
+    en: Graph record
+    ru: Запись графа
+  after: definition
 - id: outgoing
   collapsed: true
+  after: details
 - id: backlinks
   collapsed: true
+  after: outgoing

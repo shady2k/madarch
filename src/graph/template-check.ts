@@ -109,8 +109,9 @@ export function checkProductTemplates(files: readonly TemplateFile[], bodies: Re
   const schema = buildSchema(graphqlSchemaOf(publishedManifestOf(read.manifest)));
   const lineOfSection = (template: string, alias: string): TemplateFinding => {
     const section = resolveTemplate(template, byName).resolved?.sections.find((one) => `s_${one.id}` === alias);
-    const source = files.find((file) => file.sections.includes(section!));
-    return { file: source?.file ?? byName.get(template)?.file ?? `templates/${template}.yaml`, line: section?.line ?? 1, path: `sections.${section?.id ?? alias}`, message: '' };
+    // A section names the file and the line it is written in, even where a template that extends it changed how it is
+    // drawn: the query judged is the query of that file (madarch-47vw.20).
+    return { file: section?.file ?? byName.get(template)?.file ?? `templates/${template}.yaml`, line: section?.line ?? 1, path: `sections.${section?.id ?? alias}`, message: '' };
   };
   const check = (address: PageAddress, template: string, at: string): void => {
     const composition = composePage(bootstrap, address);
@@ -161,9 +162,13 @@ export function checkProductTemplates(files: readonly TemplateFile[], bodies: Re
   const placeholder = (type: string): string => type === 'Boolean' ? 'false' : type === 'Int' || type === 'Float' ? '0' : type === 'JSON' || type.startsWith('[') ? 'null' : 'x';
   for (const file of files) {
     if (named.has(file.name)) continue;
+    // The sections a template holds are the ones it reads after its inheritance: an intermediate template that only
+    // changes how a section it inherits is drawn states no section of its own, and it is no page of its own either —
+    // the pages that extend it are checked where they are bound (madarch-47vw.20).
+    const held = resolveTemplate(file.name, byName).resolved?.sections ?? file.sections;
     // A template whose section reads a subject is a page of an entity, not a page of `/p/<name>`; the base pages
     // (`entity`, `text`, `catalogue-entity`) are checked through the kinds and the catalogue above.
-    if (file.sections.some((section) => section.on !== 'root' && (section.query ?? '').trim() !== '')) continue;
+    if (held.some((section) => section.on !== 'root' && (section.query ?? '').trim() !== '')) continue;
     const params = Object.fromEntries(Object.entries(file.variables).map(([name, declared]) => [name, placeholder(declared.type)]));
     check({ template: file.name, params }, file.name, `the template page "/p/${file.name}"`);
   }

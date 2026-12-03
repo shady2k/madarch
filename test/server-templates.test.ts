@@ -113,6 +113,80 @@ test('query diagnostics keep an inherited yml section source and use the supplie
   }
 });
 
+test('query diagnostics name the file a changed inherited section is written in', () => {
+  // A template that changes how an inherited section is drawn copies the section; the query judged is still the one the
+  // base states, so the refusal names the base's file and line (ALX-2703, finding 5).
+  const base = join(product, 'templates', 'probe-dump-base.yml');
+  const child = join(product, 'templates', 'probe-dump-child.yaml');
+  const manifest = readKinds(product);
+  if (!manifest.present) throw new Error('fixture manifest is missing');
+  writeFileSync(base, [
+    'template: probe-dump-base',
+    'sections:',
+    '  - id: dump',
+    '    component: details',
+    '    title: { en: Dump, ru: Дамп }',
+    '    query: missingDumpField',
+    '    params: { path: details }',
+    '',
+  ].join('\n'));
+  writeFileSync(child, [
+    'template: probe-dump-child',
+    'extends: probe-dump-base',
+    'records: [code.file]',
+    'sections:',
+    '  - id: dump',
+    '    collapsed: true',
+    '    title: { en: Graph record, ru: Запись графа }',
+    '',
+  ].join('\n'));
+  try {
+    const folderTemplates = readFolderTemplates(product);
+    expect(folderTemplates.findings).toEqual([]);
+    const findings = checkProductTemplates(folderTemplates.files, folderTemplates.bodies, folderTemplates.findings, manifest.manifest);
+    const refusal = findings.filter((one) => one.message.includes('missingDumpField'));
+    expect(refusal.length).toBeGreaterThan(0);
+    expect(refusal.every((one) => one.file === 'templates/probe-dump-base.yml' && one.line === 3)).toBe(true);
+  } finally {
+    unlinkSync(base);
+    unlinkSync(child);
+  }
+});
+
+test('an intermediate template that only changes a section is no page of its own', () => {
+  // A template that extends the base and only puts a section behind a press states no section of its own; the page the
+  // kind binds is its child, so it is never composed as `/p/secondary` without the entity it inherits (ALX-2703, finding 3).
+  const middle = join(product, 'templates', 'probe-secondary.yaml');
+  const child = join(product, 'templates', 'probe-secondary-child.yaml');
+  const manifest = readKinds(product);
+  if (!manifest.present) throw new Error('fixture manifest is missing');
+  writeFileSync(middle, [
+    'template: probe-secondary',
+    'extends: entity',
+    'sections:',
+    '  - id: details',
+    '    collapsed: true',
+    '',
+  ].join('\n'));
+  writeFileSync(child, [
+    'template: probe-secondary-child',
+    'extends: probe-secondary',
+    'records: [code.file]',
+    '',
+  ].join('\n'));
+  try {
+    const folderTemplates = readFolderTemplates(product);
+    expect(folderTemplates.findings).toEqual([]);
+    const findings = checkProductTemplates(folderTemplates.files, folderTemplates.bodies, folderTemplates.findings, manifest.manifest);
+    expect(findings.some((one) => one.message.includes('/p/probe-secondary"'))).toBe(false);
+    // The section still stands on the page the kind binds, behind the press the middle template stated.
+    expect(findings.some((one) => one.message.includes('/p/probe-secondary-child"'))).toBe(false);
+  } finally {
+    unlinkSync(middle);
+    unlinkSync(child);
+  }
+});
+
 test('a product whose templates are whole serves, and the bootstrap lists them', async () => {
   server = await startPreparedServer({ productFolder: product, knowledgeRoot: knowledgeRootOf(home), appFolder: app, port: 0, log: () => undefined, errorLog: () => undefined });
   const answer = await fetch(`${server.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ bootstrap { catalogueTemplate templates { name body } recordTemplates { kind template } roles } }' }) });

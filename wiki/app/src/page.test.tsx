@@ -595,6 +595,32 @@ test('a section the template puts behind a press stands collapsed for every read
   }
 });
 
+test('the page\'s own fields and the graph\'s dump stand under words of their own, in every language', async () => {
+  // A page that writes its own summary does not state the same heading twice: the dump behind the press is named for what
+  // it is, in the reader's language (ALX-2703, finding 1).
+  const sections = [
+    section('facts', 'facts', { rows: [{ label: { en: 'Name', ru: 'Название' }, path: 'name' }] }, { title: { en: 'Details', ru: 'Сведения' } }),
+    section('details', 'details', { path: 'details' }, { title: { en: 'Graph record', ru: 'Запись графа' }, collapsed: true }),
+  ];
+  const data = {
+    facts: { name: 'app' },
+    details: { details: [{ name: 'name', type: 'text', key: true, value: 'app', contested: false, assertions: [] }] },
+  };
+  for (const [language, words] of [['en', ['Details', 'Graph record']], ['ru', ['Сведения', 'Запись графа']]] as const) {
+    const page = await renderPage(sections, data, { language });
+    try {
+      const headings = [...page.container.querySelectorAll('[data-testid="page"] h2')].map((one) => one.textContent);
+      expect(headings).toEqual([...words]);
+      // The dump's own fields stand under its press, not on the first screen beside the page's summary.
+      const dump = page.container.querySelector('[data-section="details"]');
+      expect(dump?.querySelector('summary')?.textContent).toBe(words[1]);
+      expect(dump?.textContent).toContain('name');
+    } finally {
+      await page.close();
+    }
+  }
+});
+
 test('a section the template does not open for the reader\'s role stands on the page under its title', async () => {
   const held = section('facts', 'facts', { rows: [{ label: { en: 'Name' }, path: 'label' }] }, { title: { en: 'Facts', ru: 'Факты' }, roles: { open: ['engineer'] } });
   const data = { facts: { label: 'The shop' } };
