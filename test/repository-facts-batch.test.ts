@@ -9,6 +9,7 @@ import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import { bindsRepositoryRole, listRepositories, repositoryFacts, repositoryFactsAll } from '../src/graph/index.js';
 import { repositoryCounts, repositoryPins } from '../src/graph/records.js';
 import { readPublishedManifest } from '../src/graph/manifest-publication.js';
+import { readStoreStamp } from '../src/graph/fill-state.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { GIT_KINDS } from '../src/fill/stages/git-contract.js';
 import { GraphReader } from '../src/knowledge/graph-read.js';
@@ -97,6 +98,12 @@ test('a product of two repositories reads its code records once and states each 
     const pins = await repositoryPins(store, manifest!);
     expect(pins.map(pin => [pin.name, pin.commits])).toEqual([['first', 2], ['second', 0]]);
     expect(pins[0]).toMatchObject({head: head.key.hash, commit: head.key.hash, filledCommits: 2});
+    const history = pins[0]!.historyWindow!;
+    const counts = new Map(pins.map(pin => [Number(pin.scope), pin.commits]));
+    const stamped = { stamp: await readStoreStamp(store), manifest: manifest!, history: { ...history, counts } };
+    expect(await repositoryCounts(store, 'first', undefined, stamped)).toEqual({files:1,folders:1,commits:2});
+    const expired = { ...stamped, history: { ...history, until: history.at, counts: new Map([[Number(pins[0]!.scope), 1]]) } };
+    expect(await repositoryCounts(store, 'first', undefined, expired)).toEqual({files:1,folders:1,commits:2});
   } finally {
     await store.close();
   }

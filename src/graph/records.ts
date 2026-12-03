@@ -340,15 +340,15 @@ export async function repositoryFacts(owner:DatabaseOwner,name:string,_declared?
 /** Count a repository's reachable visible tree and history in the same graph snapshot. */
 export async function repositoryCounts(
   owner: DatabaseOwner, preferred: string | undefined, publishedManifests?: Map<string, KindsManifest>,
-  pinnedCatalogue?: { readonly stamp: string; readonly manifest: KindsManifest },
+  pinnedCatalogue?: { readonly stamp: string; readonly manifest: KindsManifest; readonly history?: RepositoryHistoryWindow & { readonly counts: ReadonlyMap<number, number> } },
 ): Promise<{files: number; folders: number; commits: number} | undefined> {
   return await withSpan('records.repositoryCounts', {}, () => owner.transaction('snapshot', async tx => {
     const { readPublishedManifestWithRevision } = await import('./manifest-publication.js');
     const { graphContractOf } = await import('../fill/stages/plugin-contract.js');
     const { storeStampIn } = await import('./fill-state.js');
-    const manifest = pinnedCatalogue !== undefined && await storeStampIn(tx) === pinnedCatalogue.stamp
-      ? pinnedCatalogue.manifest
-      : (await readPublishedManifestWithRevision(tx, {}, publishedManifests))?.manifest;
+    const pinned = pinnedCatalogue !== undefined && await storeStampIn(tx) === pinnedCatalogue.stamp
+      ? pinnedCatalogue : undefined;
+    const manifest = pinned?.manifest ?? (await readPublishedManifestWithRevision(tx, {}, publishedManifests))?.manifest;
     if (manifest === undefined) raise('semantic graph reads require the published manifest');
     const [repositories = []] = await semanticRecordBatch(tx, [{role: 'repository', fields: ['name']}], manifest);
     repositories.sort((a, b) => byCodePoint(String(a.values.name), String(b.values.name)));
@@ -395,12 +395,18 @@ export async function repositoryCounts(
     const now = new Date(instant).toISOString();
     const contexts = [1];
     const disputes = await listDisputeSlots(tx, withAssertionContract(contract), {validAt: now, recordedAt: now, contexts});
+    const resolvedAssertionIds = disputes.flatMap(({dispute}) => dispute.selectedAssertionUid === null ? [] : [dispute.selectedAssertionUid]);
+    const historyWindow = pinned?.history;
+    const reusedHistory = historyWindow !== undefined && now >= historyWindow.at
+      && (historyWindow.until === null || now < historyWindow.until)
+      && resolvedAssertionIds.length === historyWindow.resolvedAssertionIds.length
+      && resolvedAssertionIds.every(id => historyWindow.resolvedAssertionIds.includes(id))
+      ? historyWindow.counts.get(repository.id) ?? null : null;
     const options = {validAt: now, recordedAt: now, contexts, structuralSubjects: false, batchSelection: true,
-      resolvedAssertionIds: disputes.flatMap(({dispute}) => dispute.selectedAssertionUid === null ? [] : [dispute.selectedAssertionUid])};
+      resolvedAssertionIds};
     const vertices = activeSubjectsSql('vertex', [...new Set([file.kind, directory.kind])], {...options, includeKind: true});
-    const activeEdges = activeSubjectsSql('edge', [...new Set([contains.kind, history.kind])], {
-      ...options, edgeCandidates: 'SELECT id FROM repository_edges',
-    });
+    const containsIds = activeSubjectsSql('edge', [contains.kind], {...options, edgeCandidates: 'SELECT id FROM candidate_links WHERE id IS NOT NULL'});
+    const historyIds = activeSubjectsSql('edge', [history.kind], {...options, edgeCandidates: 'SELECT id FROM repository_history'});
     const from = contains.direction === 'from' ? 'from_node' : 'to_node';
     const to = contains.direction === 'from' ? 'to_node' : 'from_node';
     const historyFrom = history.direction === 'from' ? 'from_node' : 'to_node';
@@ -416,12 +422,8 @@ export async function repositoryCounts(
         ) link
       ), repository_history AS MATERIALIZED (
         SELECT id FROM edge WHERE entity_id=(SELECT id FROM entity WHERE name=$4) AND ${historyFrom}=$1
-      ), repository_edges AS MATERIALIZED (
-        SELECT id FROM candidate_links WHERE id IS NOT NULL
-        UNION SELECT id FROM repository_history
-      ), active_edges AS MATERIALIZED (${activeEdges}
       ), visible_links AS MATERIALIZED (
-        SELECT link.parent,link.child FROM candidate_links link JOIN active_edges active ON active.subject_id=link.id
+        SELECT link.parent,link.child FROM candidate_links link JOIN (${containsIds}) active ON active.subject_id=link.id
       ), tree(id) AS (
         SELECT child FROM visible_links WHERE parent=$1
         UNION
@@ -429,11 +431,17 @@ export async function repositoryCounts(
       ), visible_vertices AS MATERIALIZED (${vertices})
       SELECT count(*) FILTER (WHERE active.kind=$2)::int AS files,
         count(*) FILTER (WHERE active.kind=$3)::int AS folders,
-        (SELECT count(*)::int FROM repository_history history JOIN active_edges active ON active.subject_id=history.id) AS commits
+        COALESCE($6::int,(SELECT count(*)::int FROM (${historyIds}) active)) AS commits
       FROM tree JOIN visible_vertices active ON active.subject_id=tree.id`,
-    [repository.id, file.kind, directory.kind, history.kind, contains.kind]);
+    [repository.id, file.kind, directory.kind, history.kind, contains.kind, reusedHistory]);
     return result.rows[0]!;
   }));
+}
+
+interface RepositoryHistoryWindow {
+  readonly at: string;
+  readonly until: string | null;
+  readonly resolvedAssertionIds: readonly string[];
 }
 
 /** A pin needs the current commit and the history length, without the repository's file tree or its other commits. */
@@ -452,10 +460,27 @@ export async function repositoryPins(owner: DatabaseOwner, manifest: KindsManife
     const snapshot = (await tx.query<{now:string|Date;merges:boolean}>(`SELECT transaction_timestamp() AS now, ${vertexKindPresentSql('system.merge')} AS merges`)).rows[0]!;
     const now = new Date(snapshot.now).toISOString(), contexts = [1];
     const disputes = await listDisputeSlots(tx, withAssertionContract(contract), {validAt:now,recordedAt:now,contexts});
-    const active = activeSubjectsSql('edge',[historyBinding.kind],{validAt:now,recordedAt:now,contexts,resolvedAssertionIds:disputes.flatMap(slot=>slot.dispute.selectedAssertionUid===null?[]:[slot.dispute.selectedAssertionUid]),projectMergedSubjects:snapshot.merges});
+    const resolvedAssertionIds = disputes.flatMap(slot=>slot.dispute.selectedAssertionUid===null?[]:[slot.dispute.selectedAssertionUid]);
+    const active = activeSubjectsSql('edge',[historyBinding.kind],{validAt:now,recordedAt:now,contexts,resolvedAssertionIds,projectMergedSubjects:snapshot.merges});
     const source = snapshot.merges ? 'graph_effective_edges(1,$2::timestamptz,$2::timestamptz)' : '(SELECT * FROM edge WHERE $2::timestamptz IS NOT NULL)';
     const parent = historyBinding.direction === 'from' ? 'from_node' : 'to_node';
     const history = await tx.query<{parent:string;count:string}>(`SELECT e.${parent}::text AS parent,count(*)::text AS count FROM (${active}) active JOIN ${source} e ON e.id=active.subject_id WHERE e.${parent}=ANY($1::bigint[]) GROUP BY e.${parent}`,[repositories.map(row=>row.id),now]);
+    // A validity or recorded-time boundary can change history without a write. Stop sharing the pin's count there.
+    const historyWindow: RepositoryHistoryWindow | undefined = snapshot.merges ? undefined : {
+      at: now, resolvedAssertionIds,
+      until: (await tx.query<{until: Date | null}>(`
+        SELECT min(least(CASE WHEN a.valid_from>$1 THEN a.valid_from END,
+                         CASE WHEN a.valid_to>$1 THEN a.valid_to END,
+                         CASE WHEN a.recorded_at>$1 THEN a.recorded_at END)) AS until
+        FROM assertion a
+        WHERE a.property='$exists' AND a.context_id=1
+          AND (a.valid_from>$1 OR a.valid_to>$1 OR a.recorded_at>$1)
+          AND EXISTS (
+            SELECT 1 FROM assertion_edge_subject attachment JOIN edge e ON e.id=attachment.edge_id
+            WHERE attachment.assertion_id=a.assertion_id AND e.${parent}=ANY($3::bigint[])
+              AND e.entity_id=(SELECT id FROM entity WHERE name=$2)
+          )`, [now, historyBinding.kind, repositories.map(row => row.id)])).rows[0]!.until?.toISOString() ?? null,
+    };
     const [heads = []] = await semanticRecordBatch(tx, [{ role: 'commit', fields: ['hash', 'commit_date'], subjectIds: headEdges.flatMap(edge => edge.to === undefined ? [] : [edge.to]) }], manifest);
     const byNode = new Map(heads.map(head => [head.id, head]));
     const commits = new Map(history.rows.map(row => [Number(row.parent), Number(row.count)]));
@@ -467,7 +492,7 @@ export async function repositoryPins(owner: DatabaseOwner, manifest: KindsManife
       return {
         name: String(repository.values['name']), url: text(repository.values['url']) ?? '', scope: String(repository.id),
         head: hash, commit: hash, commitDate: text(scalar(head, 'commit_date')),
-        commits: count, filledCommits: repository.values['history_shallow'] === true ? 0 : count,
+        commits: count, filledCommits: repository.values['history_shallow'] === true ? 0 : count, historyWindow,
       };
     }).sort((left, right) => byCodePoint(left.name, right.name));
   }));
