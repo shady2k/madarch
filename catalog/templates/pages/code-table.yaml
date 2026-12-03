@@ -177,3 +177,13 @@ sections:
     assertionsPath: nameAssertions
     repositoryPath: trail
     repositoryKind: code.repository
+# What the graph itself states of the table stands behind a press (madarch-47vw.20): the page above names the table's
+# fields, its foreign keys, its columns and its indexes in the reader's words, and the graph's own dump — every declared
+# field, each value's opinion, the raw relation lists — opens on a click as the reader's evidence layer, never the first
+# screen.
+- id: details
+  collapsed: true
+- id: outgoing
+  collapsed: true
+- id: backlinks
+  collapsed: true

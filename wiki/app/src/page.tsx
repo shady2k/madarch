@@ -117,7 +117,8 @@ export function PageView({ composition, data, runtime }: { readonly composition:
     const named = title !== undefined && title !== '';
     // The role's own page (decision 0036, section 6): a section the template does not open for the reader's role stays on
     // the page, collapsed under its title. A section the template never titled stays open: it has no word to collapse under.
-    const collapsed = named && !sectionOpenFor(section, runtime.role);
+    // A section the template itself puts behind a press (madarch-47vw.20) stands collapsed for every reader and every role.
+    const collapsed = named && (section.collapsed === true || !sectionOpenFor(section, runtime.role));
     return (
       <PageSection key={section.id} data-section={section.id}>
         {kindHelp !== null && section.component === 'table' ? (

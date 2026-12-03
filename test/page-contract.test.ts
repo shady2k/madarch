@@ -319,3 +319,94 @@ describe('the template schema', () => {
     }
   });
 });
+
+describe('a template changes a section it inherits without restating it', () => {
+  // The inherited page: a base with the three sections the database route inherits from `entity`.
+  const base = [
+    'template: base',
+    'sections:',
+    '  - id: header',
+    '    component: header',
+    '    query: id',
+    '    params: { titlePath: id }',
+    '  - id: details',
+    '    component: details',
+    '    title: { en: Details, ru: Сведения }',
+    '    query: id',
+    '    params: { path: details }',
+    '  - id: backlinks',
+    '    component: relations',
+    '    title: { en: Linked from, ru: Ссылаются }',
+    '    query: |',
+    '      backlinks(first: $backlinks_first) { edges { node { label } } }',
+    '    params: { path: backlinks, pageSize: 10 }',
+    '',
+  ].join('\n');
+  const templatesOf = (text: string): Map<string, TemplateFile> => {
+    const templates = new Map<string, TemplateFile>();
+    const readBase = readTemplate(base, { name: 'base' });
+    expect(readBase.findings).toEqual([]);
+    templates.set('base', readBase.template!);
+    const read = readTemplate(text, { name: 'derived' });
+    expect(read.findings).toEqual([]);
+    templates.set('derived', read.template!);
+    return templates;
+  };
+
+  test('a section with no component keeps what it inherits and changes only how it is drawn', () => {
+    const templates = templatesOf([
+      'template: derived',
+      'extends: base',
+      'sections:',
+      '  - id: details',
+      '    collapsed: true',
+      '    title: { en: What the graph states, ru: Что говорит граф }',
+      '  - id: backlinks',
+      '    collapsed: true',
+      '',
+    ].join('\n'));
+    const resolved = resolveTemplate('derived', templates);
+    expect(resolved.findings).toEqual([]);
+    const details = resolved.resolved!.sections.find((section) => section.id === 'details')!;
+    // Nothing is restated: the component, the query and the parameters are the inherited ones.
+    expect({ component: details.component, query: details.query, params: details.params }).toEqual({ component: 'details', query: 'id', params: { path: 'details' } });
+    expect(details.title).toEqual({ en: 'What the graph states', ru: 'Что говорит граф' });
+    expect(details.collapsed).toBe(true);
+    // The untouched sections keep their place and their first-screen form.
+    expect(resolved.resolved!.sections.map((section) => [section.id, section.collapsed === true])).toEqual([['header', false], ['details', true], ['backlinks', true]]);
+  });
+
+  test('a change that names no inherited section is refused at its line', () => {
+    const read = readTemplate([
+      'template: derived',
+      'extends: base',
+      'sections:',
+      '  - id: outgoing',
+      '    collapsed: true',
+      '',
+    ].join('\n'), { name: 'derived' });
+    const templates = new Map<string, TemplateFile>();
+    const readBase = readTemplate(base, { name: 'base' });
+    templates.set('base', readBase.template!);
+    templates.set('derived', read.template!);
+    const refusal = resolveTemplate('derived', templates).findings;
+    expect(refusal).toHaveLength(1);
+    expect(refusal[0]?.line).toBe(4);
+    expect(refusal[0]?.message).toContain('states no component, and neither template derived extends nor derived itself holds a section to change');
+  });
+
+  test('a change that restates what it inherits is refused, naming what it said', () => {
+    const read = readTemplate([
+      'template: derived',
+      'extends: base',
+      'sections:',
+      '  - id: details',
+      '    collapsed: true',
+      '    query: id',
+      '',
+    ].join('\n'), { name: 'derived' });
+    expect(read.template).toBeUndefined();
+    expect(read.findings[0]?.line).toBe(4);
+    expect(read.findings[0]?.message).toContain('it may state title, roles and collapsed, and it states query');
+  });
+});

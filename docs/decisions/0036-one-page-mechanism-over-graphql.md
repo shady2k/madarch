@@ -233,6 +233,12 @@ sections:
   `structure`, the event `structure-changed`, or an error `STALE_STRUCTURE` (a query naming a field
   the schema no longer has) makes the app fetch the bootstrap and run the page once more.
 - **Base templates** shipped by the starter: `home`, `entity`, `text`.
+- **Amended 2026-12-03 (madarch-47vw.20, Iteration 1's database route):** a template that extends another may state a
+  section by its `id` alone — no `component`, no `query`, no `params` — to change only how the inherited section is
+  drawn (`title`, `roles`, `collapsed`), so a page that states a field cleanly does not copy the query it would drift
+  from. A section stating `collapsed: true` stands on the page behind its own title, closed for every reader and every
+  role, as the page's second layer: the graph's raw field dump and its own relation lists wait there for a reader who
+  asks for them. Nothing is deleted to tidy a page, and the engine still names no kind.
 
 ### 7. The app
 

@@ -26,9 +26,30 @@ export interface PageSection {
   readonly roles?: { readonly show?: readonly string[]; readonly open?: readonly string[] };
   readonly after?: string;
   readonly replace: boolean;
+  /**
+   * The section stands on the page behind a press on the first screen, whatever the reader's role (madarch-47vw.20): the
+   * secondary layer a page names for what a reader asks for only after the page's own answer — a raw field dump, the
+   * graph's own relation lists. The title is the press, and nothing is dropped.
+   */
+  readonly collapsed?: boolean;
   readonly query?: string;
   readonly params: Readonly<Record<string, unknown>>;
   /** The 1-based line the section starts on, for a refusal that names the section. */
+  readonly line: number;
+}
+
+/**
+ * What a template says of a section it inherits without restating it (madarch-47vw.20): the section keeps the component,
+ * the query and the parameters it inherited, and only how it is drawn changes. A template that states no `component`
+ * changes the section its `id` names, so a page that draws a field cleanly can put the graph's own dump behind a press
+ * without copying the query it would drift from.
+ */
+export interface SectionModifier {
+  readonly id: string;
+  readonly title?: LocalizedText;
+  readonly roles?: { readonly show?: readonly string[]; readonly open?: readonly string[] };
+  readonly collapsed?: boolean;
+  /** The 1-based line the modifier starts on, for a refusal that names the section. */
   readonly line: number;
 }
 
@@ -52,6 +73,8 @@ export interface TemplateFile {
   readonly catalogue: readonly string[];
   readonly variables: Readonly<Record<string, TemplateVariable>>;
   readonly sections: readonly PageSection[];
+  /** The inherited sections this file changes without restating them, in the order it states them. */
+  readonly modifiers: readonly SectionModifier[];
 }
 
 /** A template file read whole, or the findings that refuse it. */
@@ -135,6 +158,7 @@ export function readTemplate(text: string, options: { readonly name: string; rea
     findings.push({ file, line: lineOfText(text, stated), path: 'template', message: `the template names itself "${String(stated.value)}"; a template is its file's name, "${options.name}"` });
   }
   const sections: PageSection[] = [];
+  const modifiers: SectionModifier[] = [];
   const sectionNodes = childOf(root, 'sections');
   if (sectionNodes !== undefined && isSeq(sectionNodes)) {
     sectionNodes.items.forEach((item, at) => {
@@ -143,6 +167,30 @@ export function readTemplate(text: string, options: { readonly name: string; rea
       const component = isScalar(componentNode) ? String(componentNode.value) : '';
       const idNode = childOf(sectionNode, 'id');
       const id = isScalar(idNode) ? String(idNode.value) : '';
+      // A section that states no component changes an inherited one (madarch-47vw.20): it states how that section is
+      // drawn and never what it asks, since the ask it would restate is the one it inherits.
+      if (component === '' && componentNode === undefined) {
+        const stated = ['query', 'params', 'on', 'replace', 'after'].filter((key) => childOf(sectionNode, key) !== undefined);
+        if (stated.length > 0) {
+          findings.push({
+            file,
+            line: lineOfText(text, sectionNode),
+            path: `sections.${id === '' ? String(at) : id}`,
+            message: `the section "${id}" states no component, so it only changes a section it inherits: it may state title, roles and collapsed, and it states ${stated.join(', ')}, which the section it changes already says`,
+          });
+        }
+        const collapsedNode = childOf(sectionNode, 'collapsed');
+        const rolesNode = childOf(sectionNode, 'roles');
+        const titleNode = childOf(sectionNode, 'title');
+        modifiers.push({
+          id,
+          ...(titleNode === undefined ? {} : { title: nodeValue(titleNode) as LocalizedText }),
+          ...(rolesNode === undefined ? {} : { roles: nodeValue(rolesNode) as { show?: string[]; open?: string[] } }),
+          ...(isScalar(collapsedNode) ? { collapsed: collapsedNode.value === true } : {}),
+          line: lineOfText(text, sectionNode),
+        });
+        return;
+      }
       // The component's own parameters, judged at the node that holds them: a key the component does not take is a finding on that key.
       const paramsNode = childOf(sectionNode, 'params');
       if (paramsNode !== undefined && schemaOf(component) !== undefined) {
@@ -176,6 +224,7 @@ export function readTemplate(text: string, options: { readonly name: string; rea
       const afterNode = childOf(sectionNode, 'after');
       const rolesNode = childOf(sectionNode, 'roles');
       const titleNode = childOf(sectionNode, 'title');
+      const collapsedNode = childOf(sectionNode, 'collapsed');
       sections.push({
         id,
         component: component as ComponentName,
@@ -184,6 +233,7 @@ export function readTemplate(text: string, options: { readonly name: string; rea
         ...(rolesNode === undefined ? {} : { roles: nodeValue(rolesNode) as { show?: string[]; open?: string[] } }),
         ...(isScalar(afterNode) ? { after: String(afterNode.value) } : {}),
         replace: isScalar(replaceNode) ? replaceNode.value === true : false,
+        ...(isScalar(collapsedNode) && collapsedNode.value === true ? { collapsed: true } : {}),
         ...(isScalar(queryNode) ? { query: String(queryNode.value) } : {}),
         params: (nodeValue(paramsNode) ?? {}) as Record<string, unknown>,
         line: lineOfText(text, sectionNode),
@@ -203,6 +253,7 @@ export function readTemplate(text: string, options: { readonly name: string; rea
       catalogue: stringsOf(nodeValue(childOf(root, 'catalogue'))),
       variables: (nodeValue(variablesNode) ?? {}) as Record<string, TemplateVariable>,
       sections,
+      modifiers,
     },
   };
 }
@@ -263,6 +314,23 @@ export function resolveTemplate(name: string, templates: ReadonlyMap<string, Tem
       }
       // A section with no `after` is appended to the page it inherits.
       ordered = [...ordered, section];
+    }
+    // What the template changes of a section it inherits, after its own sections stand: the inherited section keeps its
+    // component, query and parameters, and the words or the press the template states replace only those.
+    for (const modifier of template.modifiers) {
+      const at = ordered.findIndex((one) => one.id === modifier.id);
+      if (at < 0) {
+        findings.push({ file: template.file, line: modifier.line, path: `sections.${modifier.id}`, message: `the section "${modifier.id}" states no component, and neither template ${template.name} extends nor ${template.name} itself holds a section to change` });
+        continue;
+      }
+      const held = ordered[at]!;
+      const changed: PageSection = {
+        ...held,
+        ...(modifier.title === undefined ? {} : { title: modifier.title }),
+        ...(modifier.roles === undefined ? {} : { roles: modifier.roles }),
+        ...(modifier.collapsed === undefined ? {} : { collapsed: modifier.collapsed }),
+      };
+      ordered = [...ordered.slice(0, at), changed, ...ordered.slice(at + 1)];
     }
   }
   const ids = new Map<string, PageSection>();

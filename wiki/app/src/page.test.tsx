@@ -576,6 +576,25 @@ test('a pressed node opens the page the server named for it', () => {
   expect(linkOfNode({}, { id: 'n9' })).toBeUndefined();
 });
 
+test('a section the template puts behind a press stands collapsed for every reader and opens on a press', async () => {
+  // The template's own secondary layer (madarch-47vw.20): a raw field dump or a relation list the page states in the
+  // reader's words stands behind its title for every role, and a press opens it — nothing is dropped from the page.
+  const held = section('details', 'details', { path: 'details' }, { title: { en: 'Details', ru: 'Сведения' }, collapsed: true });
+  const data = { details: { details: [{ name: 'path', type: 'text', key: false, value: 'db/schema.sql', contested: false, assertions: [] }] } };
+  for (const role of ['everything', 'analyst']) {
+    const page = await renderPage([held], data, { role });
+    try {
+      const collapsed = page.container.querySelector('[data-testid="collapsed-section"]');
+      expect(collapsed?.getAttribute('data-section-id')).toBe('details');
+      expect(collapsed?.querySelector('summary')?.textContent).toBe('Details');
+      expect(collapsed?.hasAttribute('open')).toBe(false);
+      expect(collapsed?.textContent).toContain('db/schema.sql');
+    } finally {
+      await page.close();
+    }
+  }
+});
+
 test('a section the template does not open for the reader\'s role stands on the page under its title', async () => {
   const held = section('facts', 'facts', { rows: [{ label: { en: 'Name' }, path: 'label' }] }, { title: { en: 'Facts', ru: 'Факты' }, roles: { open: ['engineer'] } });
   const data = { facts: { label: 'The shop' } };
