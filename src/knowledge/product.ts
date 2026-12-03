@@ -326,6 +326,7 @@ export class KnowledgeProduct {
   private generation = 0;
   /** The store's own stamp when this process last read it: a publication moves it, whoever ran the fill. */
   private storeStamp: string | undefined;
+  private openedStoreStamp: string | undefined;
   private fillRunListMemo: {
     owner: DatabaseOwner;
     product: string;
@@ -428,12 +429,6 @@ export class KnowledgeProduct {
     }
     this.fillStateMemo = memo;
     return memo;
-  }
-
-  /** Producer metrics belong to the same snapshot as the fill state they describe. */
-  private async producerOutcomes(owner: DatabaseOwner, runId: string) {
-    const memo = this.fillStateMemo;
-    return memo?.owner === owner ? memo.outcomes.get(runId) : undefined;
   }
 
   private opening: Promise<void> | undefined;
@@ -674,6 +669,7 @@ export class KnowledgeProduct {
         if (manifests?.ok && manifests.value !== undefined) await publishValidatedManifests(owner, manifests.value, withManifestContract(publicationContract));
         await this.ensureStoreTables(owner);
         this.storeStamp = await readStoreStamp(owner).catch(() => undefined);
+        this.openedStoreStamp = this.storeStamp;
       } catch (error) {
         // An owner that failed to open is given back: a retry must not leave a connection behind per request.
         await owner.close().catch(() => undefined);
@@ -2628,6 +2624,12 @@ export class KnowledgeProduct {
     const stored = existsSync(storeDatabasePath(this.storeFolder()));
     if (!stored) return this.unpublishedStatus(product);
     const owner = await this.open();
+    const openedSeq = this.reader?.seq ?? 0;
+    // Reading an existing store can overlap its catalogue and counts with restoring the run. If following
+    // the run finds a publication, that newer reader must supply the facts stated in the response.
+    const openingFacts = this.fillRunId === undefined && this.storeStamp !== undefined
+      ? this.statusFacts(product.folder, openedSeq) : undefined;
+    void openingFacts?.catch(() => undefined);
     await this.followStoreFill();
     this.restorePause();
     // The revision this poll answers is the one it started at: a publication during the manifest read moves the reader
@@ -2635,16 +2637,15 @@ export class KnowledgeProduct {
     const statusSeq = this.reader?.seq ?? 0;
     const activeRunId = this.fillRunId;
     const runSnapshot = this.fillStateMemo;
-    const read = await this.manifestRead(product.folder);
-    // The one snapshot this answer states, taken once: a concurrent poll may publish a newer one mid-answer, and the
-    // progress and the run must not come from two different revisions (ALX-2211).
-    const [run, counts, kinds] = await Promise.all([
+    const facts = openingFacts !== undefined && statusSeq === openedSeq
+      ? openingFacts : this.statusFacts(product.folder, statusSeq);
+    // A concurrent poll can observe another publication while this one answers. Its run and progress stay together.
+    const [run, { read, counts, kinds }] = await Promise.all([
       this.runViewOf(undefined, runSnapshot, { traces: false }).catch(() => null),
-      this.repositoryCounts(),
-      read.present ? this.kindCounts(read.manifest, statusSeq) : [],
+      facts,
     ]);
     const runId = activeRunId ?? run?.runId;
-    const outcomes = runId === undefined ? undefined : await this.producerOutcomes(owner, runId);
+    const outcomes = runId === undefined || runSnapshot?.owner !== owner ? undefined : runSnapshot.outcomes.get(runId);
     const fill = await this.statusFill(activeRunId, { counts, run, outcomes }, runSnapshot);
     const manifestFile = join(product.folder, KINDS_FILE);
     const base: WikiStatus = {
@@ -2658,7 +2659,7 @@ export class KnowledgeProduct {
       kinds: [],
       groups: read.present ? groupViews(read.manifest) : [],
       repositories: this.repositories().map((repo) => ({ name: repo.name, filled: (this.pins.get(repo.name)?.filledCommits ?? 0) > 0 })),
-      filled: this.fillStateMemo?.snapshot.runs.some(run => run.state === 'succeeded') ?? false,
+      filled: runSnapshot?.snapshot.runs.some(run => run.state === 'succeeded') ?? false,
       incomplete: [...this.pins.values()].some((pin) => pin.filledCommits < pin.commits || pin.commits === 0),
       fill,
       writer: this.writerOf(),
@@ -2676,6 +2677,15 @@ export class KnowledgeProduct {
       roles: Object.fromEntries([...manifest.roles.values()].map((role) => [role.name, { ...(role.open === undefined ? {} : { open: [...role.open] }), lead: [...role.lead] }])),
       kinds,
     };
+  }
+
+  private async statusFacts(folder: string, seq: number) {
+    const manifest = this.manifestRead(folder);
+    const [read, counts, kinds] = await Promise.all([
+      manifest, this.repositoryCounts(),
+      manifest.then(snapshot => snapshot.present ? this.kindCounts(snapshot.manifest, seq) : []),
+    ]);
+    return {read, counts, kinds};
   }
 
   /**
@@ -2762,7 +2772,7 @@ export class KnowledgeProduct {
     const seq = this.reader?.seq ?? 0;
     if (this.countsMemo?.seq === seq) return this.countsMemo.counts;
     const counts = await repositoryCounts(owner, this.repositories()[0]?.name).catch(() => undefined);
-    this.countsMemo = { seq, ...(counts === undefined ? {} : { counts }) };
+    if (this.reader?.seq === seq) this.countsMemo = { seq, ...(counts === undefined ? {} : { counts }) };
     return counts;
   }
 
@@ -2822,11 +2832,11 @@ export class KnowledgeProduct {
    * the cursor this process already answered (ALX-2181 — a run's hundredth publication costs the events since the
    * ninety-ninth, never the ninety-nine before it). Answers whether a notice was sent.
    */
-  private async announceUnitPublications(runId: string): Promise<boolean> {
+  private async announceUnitPublications(runId: string, openingStamp?: string): Promise<boolean> {
     const owner = this.reader?.owner;
     if (owner === undefined) return false;
     const seen = this.progressNotice?.runId === runId ? this.progressNotice.seq : 0;
-    const { events, last } = await readProgressNotices(owner, runId, seen);
+    const { events, last } = await readProgressNotices(owner, runId, seen, openingStamp);
     const kinds: string[] = [];
     let facts = 0;
     for (const event of events) {
@@ -2837,6 +2847,7 @@ export class KnowledgeProduct {
       const published = event.summary.match(/published\s+(\d+)\s+facts?/u)?.[1];
       if (published !== undefined) facts += Number(published);
     }
+    if (this.progressNotice?.runId === runId && this.progressNotice.seq >= last) return false;
     this.progressNotice = { runId, seq: last };
     if (kinds.length === 0) return false;
     this.notifyScopes(['fact'], { kinds: kinds.sort(byCodePoint), ...(facts === 0 ? {} : { facts }) });
@@ -2875,16 +2886,21 @@ export class KnowledgeProduct {
     const { chain, runs } = memo.snapshot;
     const named = chain?.state === 'active' && chain.context.activeRunId !== null
       ? runs.find(run => run.runId === chain.context.activeRunId) ?? null : runs[0] ?? null;
+    // Adopting the end that was already present when this reader opened only restores local state. Its
+    // historical progress establishes the cursor, while actual store publications keep their notifications.
+    const namedEnd = named !== null && FINAL_RUN_STATES.includes(named.state) ? memo.ends.get(named.runId) ?? null : null;
+    const restoring = !moved && this.openedStoreStamp === memo.snapshot.stamp
+      && this.fill.state === 'idle' && this.fillRunId === undefined && namedEnd !== null;
     // Progress is now graph assertions too: every committed progress publication moves the stamp,
     // including one committed after the run transition. An unchanged poll has no new events to read.
     if (named !== null && (moved || this.progressNotice?.runId !== named.runId)) {
-      await this.announceUnitPublications(named.runId).catch(() => undefined);
+      await this.announceUnitPublications(named.runId, restoring ? memo.snapshot.stamp : undefined).catch(() => undefined);
     }
     // A run that starts, pauses or ends moves the run's own revision: the run page, the frame's indicator and the
     // sidebar's pending counts read again, once per transition, and the catalogue is not re-read (ALX-2181).
     if (named !== null && (this.lastRunState?.runId !== named.runId || this.lastRunState?.state !== named.state)) {
       this.lastRunState = { runId: named.runId, state: named.state };
-      this.notifyScopes(['run']);
+      if (!restoring) this.notifyScopes(['run']);
     }
     // A queued request belongs to this process until its runner settles it. The chain may still name the previous
     // run before the worker claims this request; adopting that run would report its old end as this press's result.
@@ -2906,8 +2922,6 @@ export class KnowledgeProduct {
       return;
     }
     // A run may finish between polls. Adopt its published end, not a terminal row whose store work is still settling.
-    const namedEnd = named !== null && FINAL_RUN_STATES.includes(named.state)
-      ? memo.ends.get(named.runId) ?? null : null;
     if (named !== null && namedEnd !== null && named.runId !== this.fillRunId) {
       this.fillRunId = named.runId;
       this.fill = { state: 'running', runPhase: runPhaseOf(named.state), runId: named.runId, startedAt: new Date(named.createdAt).toISOString(), commit: 0, commits: 0, gaps: 0 };
@@ -2918,10 +2932,11 @@ export class KnowledgeProduct {
       // the process has not ended here yet keeps this answer `running`.
       const end = namedEnd ?? memo.ends.get(this.fillRunId) ?? null;
       if (end === null) return;
-      await this.published(undefined).catch(() => undefined);
-      // The answer that reads the settled run warms the worker and the repository aggregates: the page a person opens
-      // next does not pay the template set's first open (madarch-64o5.3).
-      await this.warmReader().catch(() => undefined);
+      if (!restoring) {
+        await this.published(undefined).catch(() => undefined);
+        // The answer that reads the settled run warms the worker and the repository aggregates (madarch-64o5.3).
+        await this.warmReader().catch(() => undefined);
+      }
       this.changedLoaded = false;
       const unread = end.unread === undefined ? this.unreadOf() : [...end.unread];
       const finishedAt = (this.options.now?.() ?? new Date()).toISOString();
@@ -2931,7 +2946,7 @@ export class KnowledgeProduct {
           changed: this.lastChangedPages() ?? [], ...(unread.length === 0 ? {} : { unread }),
         }
         : { state: 'failed', runPhase: end.state === 'completed_partial' ? 'partial' : end.state === 'cancelled' ? 'stopped' : 'failed', startedAt: this.fill.startedAt, finishedAt, message: end.message ?? `the fill ended ${end.state}`, code: 'fill' };
-      this.notify();
+      if (!restoring) this.notify();
     }
   }
 

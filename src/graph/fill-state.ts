@@ -12,7 +12,7 @@ import { startupBinding } from './manifest-publication.js';
 import { publishGraphDrafts, acquireGraphWriteLock, bindWriteCapability, boundWriteCapability, unbindWriteCapability, type GraphDrafts, type WriteCapability } from './write.js';
 import { newUid } from './uid.js';
 import { readKindAssertions as readAssertions, type AssertionRecord, type AssertionRecordSelector } from './records.js';
-import { activeFillSubjectsSql, selectedVertexValuesSql } from './assertion-read.js';
+import { activeFillSubjectsSql, fillCompletionValuesSql, selectedVertexValuesSql } from './assertion-read.js';
 import { transactionMemoryIn, type TransactionMemory } from './store-identity.js';
 import { byCodePoint } from '../model/order.js';
 import { here, raise, withLocation, type Refusal } from '../fill/fsm-core.js';
@@ -158,9 +158,9 @@ export async function readOutcomeUnitsIn(tx: SqlExecutor, ids: readonly number[]
   if (ids.length === 0) return [];
   const params: unknown[] = [ids];
   const param = (value: unknown) => `$${params.push(value)}`;
-  const selected = selectedVertexValuesSql('system.unit', [
+  const selected = fillCompletionValuesSql('system.unit', [
     '$exists', 'unit_name', 'generation', ...fields.unit.slice(16),
-  ], 'SELECT DISTINCT unnest($1::bigint[]) AS id', param, fillStateSelection);
+  ], 'SELECT DISTINCT unnest($1::bigint[]) AS id', param);
   const result = await withSpan('graph.fill.outcomes', {}, () => tx.query<{id: string; uid: string; values: Record<string, unknown>}>(`
     SELECT unit.id::text, unit.uid::text, selected.properties AS values
     FROM (${selected}) selected JOIN node unit ON unit.id=selected.id
@@ -580,7 +580,7 @@ export async function readLiveRun(database:FillStateSnapshotDatabase,product:str
 }
 /** Whether a run of this product has ever succeeded: the chain's runs, never every run of the store. */
 export async function hasSuccessfulFill(database:FillStateSnapshotDatabase,product:string):Promise<boolean>{return await snapshotRun(here(),database,'hasSuccessfulFill',async tx=>(await productRuns(tx,product)).some(r=>r.state==='succeeded'));}
-async function storeStampIn(tx: SqlExecutor): Promise<string> {
+export async function storeStampIn(tx: SqlExecutor): Promise<string> {
   return await withSpan('graph.fill.stamp', {}, async () => {
     const result = await tx.query<{stamp:string}>("SELECT coalesce(max(recorded_sequence)::text,'-') AS stamp FROM assertion");
     return result.rows[0]?.stamp ?? '-';

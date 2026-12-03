@@ -1,7 +1,7 @@
 import {test,expect} from 'bun:test';
 import {assertionValueTableName} from '../src/graph/contract.js';
 import {createTestDatabaseOwner} from './test-database.js';
-import {createRun,readRunGraphUidIn,readUnitGraphUidIn,putFillVertexIn} from '../src/graph/fill-state.js';
+import {createRun,readRunGraphUidIn,readStoreStamp,readUnitGraphUidIn,putFillVertexIn} from '../src/graph/fill-state.js';
 import { createUnit } from './fill-unit-fixture.js';
 import {writeOrchestration,recordInheritedUnitIn,recordRunConfigurationIn,readRunConfiguration,recordUnitPlanIn,readRunPlans,appendProgresses,readProgress,readProgressNotices,askRunControl,clearRunControl,peekRunControl,writeFillEnd,writeCancelledEndIfUnfinished,readFillEnd,recordUnitReads,readUnitReads} from '../src/graph/fill-orchestration.js';
 
@@ -101,5 +101,11 @@ test('a progress read after a cursor names only the events that follow it',async
   expect(await readProgressNotices(owner,'cursor-run',1)).toEqual({last:5,events:[{seq:4,unitId:'file:a',summary:'published 7 facts'}]});
   expect(await readProgressNotices(owner,'cursor-run',4)).toEqual({last:5,events:[]});
   expect(await readProgressNotices(owner,'cursor-run',5)).toEqual({last:5,events:[]});
+ const openingStamp=await readStoreStamp(owner);
+ expect(await readProgressNotices(owner,'cursor-run',0,openingStamp)).toEqual({last:5,events:[]});
+ await appendProgresses(owner,[{...said(7,'published 2 facts'),kind:'unit-published',unitId:'file:b'}]);
+ expect(await readProgressNotices(owner,'cursor-run',5,openingStamp)).toEqual({
+  last:6,events:[{seq:6,unitId:'file:b',summary:'published 2 facts'}],
+ });
  }finally{await owner.close();}
 },30000);

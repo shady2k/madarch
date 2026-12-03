@@ -8,7 +8,7 @@ import { byCodePoint } from '../model/order.js';
 import { raise, here, withLocation } from '../fill/fsm-core.js';
 import { withSpan } from '../obs/trace.js';
 import { FACT_RANK_FIELDS } from '../fill/facts.js';
-import { advanceRun, advanceRunIn, edgeRowsIn, fillStateSelection, readRecordsIn, readRun, readRunGraphUidIn, readRunIn, readRunNodeIn, readSubjectsByValueIn, readUnitGraphUidIn, readUnitsNamedIn, type FillStateDatabase, type FillStateSnapshotDatabase } from './fill-state.js';
+import { advanceRun, advanceRunIn, edgeRowsIn, fillStateSelection, readRecordsIn, readRun, readRunGraphUidIn, readRunIn, readRunNodeIn, readSubjectsByValueIn, readUnitGraphUidIn, readUnitsNamedIn, storeStampIn, type FillStateDatabase, type FillStateSnapshotDatabase } from './fill-state.js';
 import { isFinalUnitState, UNIT_STATES } from '../fill/fsm.js';
 import type { RunJobState } from '../fill/queue.js';
 import { readKindAssertions as readSelectedKindAssertions, type AssertionRecord } from './records.js';
@@ -1360,24 +1360,32 @@ export async function appendProgresses(database:OrchestratorDatabase,events:read
  return transaction(database,'write',tx=>appendProgressBatchIn(tx,events));
 }
 /** Read notice payloads and the cursor past every visible event in the same snapshot. */
-export async function readProgressNotices(database: FillStateSnapshotDatabase, runId: string, sinceSeq: number): Promise<{
+export async function readProgressNotices(
+  database: FillStateSnapshotDatabase, runId: string, sinceSeq: number, openingStamp?: string,
+): Promise<{
   readonly last: number;
   readonly events: readonly Pick<FillProgressEvent, 'seq' | 'unitId' | 'summary'>[];
 }> {
   return await snapshotTransaction(database, async tx => {
     const uid = await readRunGraphUidIn(tx, runId);
     if (uid === undefined) return {last: sinceSeq, events: []};
-    const matches = await progressSubjectsAfter(tx, uid, sinceSeq);
+    // A reader opening on this exact publication establishes its cursor. Readers following a newer
+    // publication still receive the normal payload, even when it arrived during the opening read.
+    const opening = openingStamp !== undefined && (await storeStampIn(tx)) === openingStamp;
+    let matches = await progressSubjectsAfter(tx, uid, sinceSeq, opening ? 1 : null);
     const latest = matches[0];
     if (latest === undefined) return {last: sinceSeq, events: []};
 
     const selection = {...fillStateSelection, includeEvidence: false};
     const [tip] = await readSelectedKindAssertions(tx, 'vertex', 'system.progress', ['seq'], {...selection, subjectIds: [latest.id]});
-    // A selected sequence equal to the historical upper bound proves the cursor. If that assertion was replaced
-    // or retired, check the other candidates before moving the cursor.
-    const last = tip?.values.seq === latest.seq ? latest.seq : (await readSelectedKindAssertions(
+    // Verify the historical upper bound against the effective stream before advancing the cursor.
+    const atTip = tip?.values.seq === latest.seq;
+    if (opening && atTip) return {last: latest.seq, events: []};
+    if (opening) matches = await progressSubjectsAfter(tx, uid, sinceSeq);
+    const last = atTip ? latest.seq : (await readSelectedKindAssertions(
       tx, 'vertex', 'system.progress', ['seq'], {...selection, subjectIds: matches.map(row => row.id)},
     )).reduce((max, row) => Math.max(max, Number(row.values.seq)), sinceSeq);
+    if (opening) return {last, events: []};
     const runSubjects = new Set(matches.map(row => row.id));
     const possible = await readSubjectsByValueIn(tx, 'system.progress', 'kind', 'unit-published');
     const subjectIds = possible.filter(({id}) => runSubjects.has(id)).map(({id}) => id);
@@ -1408,15 +1416,24 @@ export async function readProgress(database:FillStateSnapshotDatabase,runId:stri
  * The progress vertices of one run whose committed sequence stands after a cursor: one statement over the run's own
  * edges and the assertion that carries each event's `seq`, so the journal of a long run is never read to skip it.
  */
-async function progressSubjectsAfter(tx:SqlExecutor,runUid:string,sinceSeq:number):Promise<readonly {id:number;seq:number}[]>{
+async function progressSubjectsAfter(tx:SqlExecutor,runUid:string,sinceSeq:number,limit:number|null=null):Promise<readonly {id:number;seq:number}[]>{
  const table=assertionValueTableName('system.progress','vertex','seq');
- const rows=await withSpan('graph.progress.after',{},async()=>(await tx.query<{id:string;seq:number}>(`SELECT e.from_node::text AS id,max(v.value) AS seq
-   FROM edge e JOIN entity k ON k.id=e.entity_id JOIN node target ON target.id=e.to_node
-   JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id IN (SELECT id FROM edge WHERE to_node=e.from_node)
-   JOIN assertion a ON a.assertion_id=attachment.assertion_id AND a.property='seq'
-   JOIN "${table}" v ON v.assertion_id=a.assertion_id
-   WHERE k.name='system.progress-run' AND target.uid=$1::uuid AND v.value>$2::bigint
-   GROUP BY e.from_node ORDER BY seq DESC, e.from_node`,[runUid,String(Math.trunc(sinceSeq))])).rows);
+ const rows=await withSpan('graph.progress.after',{},async()=>(await tx.query<{id:string;seq:number}>(`SELECT e.from_node::text AS id,max(property.value) AS seq
+   FROM node target
+   CROSS JOIN LATERAL (
+     SELECT from_node FROM edge WHERE to_node=target.id
+       AND entity_id=(SELECT id FROM entity WHERE name='system.progress-run') OFFSET 0
+   ) e
+   CROSS JOIN LATERAL (
+     SELECT v.value FROM edge subject
+     JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=subject.id
+     JOIN "${table}" v USING (assertion_id)
+     WHERE subject.to_node=e.from_node
+       AND subject.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
+       AND v.value>$2::bigint OFFSET 0
+   ) property
+   WHERE target.uid=$1::uuid
+   GROUP BY e.from_node ORDER BY seq DESC, e.from_node LIMIT $3::int`,[runUid,String(Math.trunc(sinceSeq)),limit])).rows);
  return rows.map(({id,seq})=>({id:Number(id),seq}));
 }
 

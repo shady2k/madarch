@@ -44,7 +44,7 @@ const head = commitRef('a'.repeat(40));
 const previous = commitRef('b'.repeat(40));
 
 /** Two repositories: the first holds a directory with a file in it, the second a file of its own. */
-async function twoRepositories(): Promise<DatabaseOwner> {
+async function twoRepositories(includeHistory = false): Promise<DatabaseOwner> {
   const store = await createRecordOwner({ contract: nested });
   await store.transaction('write', tx => publishGraphDrafts(tx, nested, {
     vertices: [
@@ -53,16 +53,20 @@ async function twoRepositories(): Promise<DatabaseOwner> {
       { ...directory, ...fixtureProducer },
       file('src/a.ts'),
       file('src/b.ts'),
-      { ...head, values: { commit_date: '2026-01-03T04:05:06Z' }, ...fixtureProducer },
-      { ...previous, ...fixtureProducer },
+      ...(includeHistory ? [
+        { ...head, values: { commit_date: '2026-01-03T04:05:06Z' }, ...fixtureProducer },
+        { ...previous, ...fixtureProducer },
+      ] : []),
     ],
     edges: [
       { kind: GIT_KINDS.contains, from: repoRef('first'), to: directory, ...fixtureProducer },
       { kind: GIT_KINDS.contains, from: directory, to: fileRef('src/a.ts'), ...fixtureProducer },
       { kind: GIT_KINDS.contains, from: repoRef('second'), to: fileRef('src/b.ts'), ...fixtureProducer },
-      { kind: GIT_KINDS.asIs, from: repoRef('first'), to: head, ...fixtureProducer },
-      { kind: GIT_KINDS.history, from: repoRef('first'), to: head, values: { walk: 0 }, ...fixtureProducer },
-      { kind: GIT_KINDS.history, from: repoRef('first'), to: previous, values: { walk: 1 }, ...fixtureProducer },
+      ...(includeHistory ? [
+        { kind: GIT_KINDS.asIs, from: repoRef('first'), to: head, ...fixtureProducer },
+        { kind: GIT_KINDS.history, from: repoRef('first'), to: head, values: { walk: 0 }, ...fixtureProducer },
+        { kind: GIT_KINDS.history, from: repoRef('first'), to: previous, values: { walk: 1 }, ...fixtureProducer },
+      ] : []),
     ],
     removals: [],
   }));
@@ -70,7 +74,7 @@ async function twoRepositories(): Promise<DatabaseOwner> {
 }
 
 test('a product of two repositories reads its code records once and states each repository as its own read does', async () => {
-  const store = await twoRepositories();
+  const store = await twoRepositories(true);
   try {
     const once = counting(store);
     const all = await repositoryFactsAll(once.owner);

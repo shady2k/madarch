@@ -6,7 +6,7 @@ import { withSpan, withSpanSync } from '../obs/trace.js';
  * A refused or stopped query returns no data and one error whose `extensions.code` names the limit.
  */
 import { GraphRefusal, type GraphRefusalBody } from './validation.js';
-import { buildSchema, execute, getNamedType, getVariableValues, isInterfaceType, isObjectType, Kind, parse, validate, type GraphQLInterfaceType, type GraphQLScalarType, type GraphQLSchema, type DocumentNode, type FieldNode, type GraphQLNamedType, type OperationDefinitionNode, type SelectionSetNode } from 'graphql';
+import { buildSchema, execute, getNamedType, getVariableValues, isInterfaceType, isObjectType, Kind, parse, validate, visit, type GraphQLInterfaceType, type GraphQLScalarType, type GraphQLSchema, type DocumentNode, type FieldNode, type GraphQLNamedType, type OperationDefinitionNode, type SelectionSetNode } from 'graphql';
 import type { DatabaseOwner } from '../adapters/database-owner.js';
 import { sha256Hex } from './digest.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
@@ -15,7 +15,7 @@ import { publishedManifestOf } from '../graphql/manifest.js';
 import { SchemaRefusal } from '../graphql/names.js';
 import { ReadContext, entityOf } from './graphql-read.js';
 import { graphqlSchemaOf, SCHEMA_GENERATOR_VERSION } from '../graphql/schema.js';
-import { readPublishedTemplates, templateAssertionsRevision } from './product-templates.js';
+import { readPublishedTemplates, templateAssertionsRevision, templatesOf } from './product-templates.js';
 
 /**
  * The depth a query may reach, counting the root field as one (decision 0036, section 5; seven since the portal frame's
@@ -335,6 +335,19 @@ async function templatesFor(tx: import('../sql-driver.js').SqlExecutor, prepared
   return read;
 }
 
+/** Page templates are read only for resolvers that return them or name a template. */
+function requestsTemplates(document: DocumentNode): boolean {
+  let needed = false;
+  visit(document, {
+    Field(field) {
+      if (field.name.value === 'bootstrap' || field.name.value === 'templateFindings' || field.name.value === 'template') {
+        needed = true;
+      }
+    },
+  });
+  return needed;
+}
+
 /** Runs one operation against the product's graph: the schema, the admission, one snapshot, the resolvers. */
 export async function executeGraphql(owner: DatabaseOwner, product: GraphqlProduct, operation: GraphqlOperation): Promise<GraphqlAnswer> {
   const deadlineMs = product.deadlineMs ?? DEADLINE_MS;
@@ -393,9 +406,9 @@ export async function executeGraphql(owner: DatabaseOwner, product: GraphqlProdu
         const published = await readPublishedManifestWithRevision(tx, {}, product.manifests);
         see = prepare(published ?? missingManifest(product.folder), document, operation);
       }
-      // The product's page templates are the graph's entities (the owner's decision of 2026-11-15): read in this page's
-      // own snapshot the first time, and answered by the published catalogue's revision after that (ALX-2181).
-      templates = await templatesFor(tx, see);
+      // Template fields follow the same graph snapshot as the rest of the operation (ALX-2181).
+      templates = requestsTemplates(document)
+        ? await templatesFor(tx, see) : { templates: templatesOf([], new Map()), files: [], findings: [] };
     } catch (error) {
       // A statement timeout is the operation's wherever it is raised: a read the page makes before its fields answers
       // TIMEOUT as they do, never a server error.

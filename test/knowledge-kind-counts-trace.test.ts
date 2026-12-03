@@ -44,16 +44,16 @@ test('status count telemetry and shared reads follow the cache revision', async 
     const cache = new KindCountsCache();
     let resolve!: (value: { kind: string; count: number }[]) => void;
     let calls = 0;
-    const read = () => { calls++; return new Promise<{ kind: string; count: number }[]>(done => { resolve = done; }); };
-    const first = cache.counts(1, read);
-    const second = cache.counts(1, read);
+    const load = () => { calls++; return new Promise<{ kind: string; count: number }[]>(done => { resolve = done; }); };
+    const first = cache.counts(1, load);
+    const second = cache.counts(1, load);
     expect(calls).toBe(1);
     cache.clear();
     const current = cache.counts(1, async () => [{ kind: 'new', count: 2 }]);
     resolve([{ kind: 'old', count: 1 }]);
     expect(await first).toEqual(await second);
     expect(await current).toEqual([{ kind: 'new', count: 2 }]);
-    expect(await cache.counts(1, read)).toEqual([{ kind: 'new', count: 2 }]);
+    expect(await cache.counts(1, load)).toEqual([{ kind: 'new', count: 2 }]);
     await expect(cache.counts(2, async () => { throw new Error('failed'); })).rejects.toThrow('failed');
     expect(await cache.counts(2, async () => [{ kind: 'retry', count: 3 }])).toEqual([{ kind: 'retry', count: 3 }]);
   } finally {
