@@ -18,7 +18,7 @@ import { textWidth, truncate } from '../../../../vendor/diagrammatic/src/core/te
 import { Alert, AlertDescription } from './ui/alert.js';
 import { Button } from './ui/button.js';
 import { DiagramViewport } from './ui/diagram-viewport.js';
-import { Drawing, DrawingDefinitions, DrawingGroup, DrawingMarker, DrawingPath, DrawingRect, DrawingText, DrawingTitle } from './ui/drawing.js';
+import { DrawingDefinitions, DrawingGroup, DrawingMarker, DrawingPath, DrawingRect, DrawingText, DrawingTitle } from './ui/drawing.js';
 import { Figure, FigureCaption } from './ui/figure.js';
 import { Metadata, Stack } from './ui/typography.js';
 import { relationsOf, type RelationNode } from './entity-relations-model.js';

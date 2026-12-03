@@ -20,7 +20,7 @@ export function DrawingText(props: SVGProps<SVGTextElement>) { return <text {...
 export function DrawingDefinitions(props: SVGProps<SVGDefsElement>) { return <defs {...props} />; }
 export function DrawingMarker(props: SVGProps<SVGMarkerElement>) { return <marker {...props} />; }
 /** An SVG element's tooltip — the whole text a shortened label stands for. */
-export function DrawingTitle(props: SVGProps<SVGTitleElement>) { return <title {...props} />; }
+export function DrawingTitle(props: HTMLAttributes<HTMLTitleElement>) { return <title {...props} />; }
 
 /** One token of a highlighted line: its text, the colour the theme names and shiki's font-style bits. */
 export interface SourceToken {

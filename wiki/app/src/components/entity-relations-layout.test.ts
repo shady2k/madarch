@@ -21,7 +21,7 @@ const model: RelationModel = {
     { from: { node: 'b' }, to: { node: 'b' } },
     { from: { node: 'b' }, to: { node: 'c' } },
   ],
-  missing: { rows: 0, edges: 0 },
+  missing: { rows: 0, edges: 0, pages: 0 },
 };
 
 describe('the entity-relations geometry', () => {
