@@ -130,7 +130,8 @@ describe('observable producer completion', () => {
           { runId: 'second', unitId: 'a-unit', generation: 2, plugin: 'check', kind: 'Problem', outcome: 'unchanged', produced: 1 },
           { ...first[2]!, runId: 'second', outcome: 'unchanged' },
         ]);
-        const outcomeReads = queries.filter(({values}) => values.includes('outcome'));
+        const outcomeReads = queries.filter(({values}) =>
+          values.some(value => Array.isArray(value) && value.includes('outcome')));
         expect(outcomeReads).toHaveLength(1);
         expect(outcomeReads[0]!.values[0]).toHaveLength(2);
       });

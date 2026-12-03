@@ -160,7 +160,7 @@ export async function readOutcomeUnitsIn(tx: SqlExecutor, ids: readonly number[]
   const param = (value: unknown) => `$${params.push(value)}`;
   const selected = selectedVertexValuesSql('system.unit', [
     '$exists', 'unit_name', 'generation', ...fields.unit.slice(16),
-  ], 'SELECT DISTINCT unnest($1::bigint[]) AS id', param, fillStateSelection);
+  ], { ids: '$1::bigint[]' }, param, fillStateSelection);
   const result = await withSpan('graph.fill.outcomes', {}, () => tx.query<{id: string; uid: string; values: Record<string, unknown>}>(`
     SELECT unit.id::text, unit.uid::text, selected.properties AS values
     FROM (${selected}) selected JOIN node unit ON unit.id=selected.id

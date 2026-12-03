@@ -148,13 +148,14 @@ export function activeFillSubjectsSql(sort: 'vertex' | 'edge', kind: string, sub
 
 /** Current typed vertex values for SQL readers that aggregate in the database. */
 export function selectedVertexValuesSql(
-  kind: string, properties: readonly string[], subjects: string,
+  kind: string, properties: readonly string[], subjects: string | { readonly ids: string },
   parameter: (value: unknown) => string,
   read: boolean | Pick<AssertionSqlSelector, 'currentStatement' | 'currentFillState'> = false,
 ): string {
   const fields = parameter(properties);
   const selector = typeof read === 'boolean' ? { currentStatement: read } : read;
-  const fill = selector.currentFillState === true;
+  const byId = typeof subjects === 'string' ? undefined : subjects.ids;
+  const fill = byId !== undefined || selector.currentFillState === true;
   const source = (alias: string) => `(SELECT lineage.to_node FROM edge lineage
     WHERE lineage.from_node=${alias}.assertion_id AND lineage.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source'))`;
   const attachments = fill
@@ -169,12 +170,26 @@ export function selectedVertexValuesSql(
     : `JOIN edge link ON link.to_node=subject.id AND link.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
     JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=link.id
     JOIN assertion a ON a.assertion_id=attachment.assertion_id AND a.property=ANY(${fields}::text[])`;
-  const raw = `
+  const instant = selector.currentStatement ? 'statement_timestamp()' : 'transaction_timestamp()';
+  const raw = byId === undefined ? `
     SELECT 0 AS request_index, subject.id AS subject_id, a.assertion_id,
       a.property, a.context_id, a.language, a.operation, a.valid_from, a.valid_to, a.recorded_at, a.recorded_sequence
       ${fill ? '' : `, ${source('a')} AS source`}
     FROM (${subjects}) subject
-    ${attachments}`;
+    ${attachments}` : `
+    SELECT link.to_node AS subject_id, a.assertion_id, a.property, a.context_id, a.language, a.operation,
+      a.valid_to, a.recorded_sequence, candidate.value
+    FROM candidates candidate
+    CROSS JOIN LATERAL (
+      SELECT assertion.* FROM assertion WHERE assertion_id=candidate.assertion_id
+        AND context_id=1 AND (valid_to IS NULL OR valid_to>${instant}) OFFSET 0
+    ) a
+    CROSS JOIN LATERAL (
+      SELECT subject.to_node
+      FROM assertion_vertex_subject attachment JOIN edge subject ON subject.id=attachment.subject_edge_id
+      WHERE attachment.assertion_id=a.assertion_id AND subject.to_node=ANY(${byId})
+        AND subject.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject') OFFSET 0
+    ) link`;
   // Fill control reads the database's root context at statement time. The sequence is unique across the graph.
   // Only opinions in a competing slot need their source to select the last assertion in each stream.
   const selected = fill
@@ -182,7 +197,7 @@ export function selectedVertexValuesSql(
     WITH eligible AS (
       SELECT *, CASE WHEN count(*) OVER (PARTITION BY subject_id,property,language)>1 THEN ${source('assertions')} END AS source
       FROM (${raw}) assertions
-      WHERE context_id=1 AND (valid_to IS NULL OR valid_to>${selector.currentStatement ? 'statement_timestamp()' : 'transaction_timestamp()'})
+      ${byId === undefined ? `WHERE context_id=1 AND (valid_to IS NULL OR valid_to>${instant})` : ''}
     ), streams AS (
       SELECT DISTINCT ON (subject_id,property,language,source) * FROM eligible
       ORDER BY subject_id,property,language,source,recorded_sequence DESC
@@ -191,11 +206,26 @@ export function selectedVertexValuesSql(
     ORDER BY subject_id,property,language,recorded_sequence DESC`
     : assertionSelectionSql(`SELECT assertions.*,statement.uid::text AS id
       FROM (${raw}) assertions JOIN node statement ON statement.id=assertions.assertion_id`, { ...selector, currentValues: true }, parameter);
+  if (byId !== undefined) {
+    // The typed tables restrict the lookup to the requested completion fields. Retractions have no typed row.
+    const typed = properties.map(property => `SELECT assertion_id,to_jsonb(value) AS value
+      FROM "${assertionValueTableName(kind, 'vertex', property)}"`).join(' UNION ALL ');
+    return `WITH candidates AS MATERIALIZED (
+      ${typed}
+      UNION ALL SELECT assertion_id,NULL::jsonb FROM assertion
+        WHERE property=ANY(${fields}::text[]) AND operation='retract'
+    ), selected AS (${selected})
+    SELECT subject_id AS id, jsonb_object_agg(property, value ORDER BY recorded_sequence) AS properties
+    FROM selected GROUP BY subject_id`;
+  }
   if (fill) {
     const typedValues = properties.map(property => `
       SELECT selected.subject_id, selected.property, selected.recorded_sequence, to_jsonb(typed.value) AS value
       FROM selected
-      JOIN "${assertionValueTableName(kind, 'vertex', property)}" typed ON typed.assertion_id=selected.assertion_id
+      CROSS JOIN LATERAL (
+        SELECT value FROM "${assertionValueTableName(kind, 'vertex', property)}"
+        WHERE assertion_id=selected.assertion_id OFFSET 0
+      ) typed
       WHERE selected.selected AND selected.property=${parameter(property)}`).join(' UNION ALL ');
     return `WITH selected AS MATERIALIZED (${selected})
       SELECT subject_id AS id, jsonb_object_agg(property, value ORDER BY recorded_sequence) AS properties
@@ -480,7 +510,7 @@ export function activeExistenceSql(sort: 'vertex' | 'edge', alias: string, kinds
  * tie-break, and the resolved assertion first — so a subject is in the set exactly when `activeExistenceSql` would say
  * the same thing for it. Rows are `subject_id`, a node id for vertices and an edge id for edges.
  */
-export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly string[], options: { readonly validAt: string; readonly recordedAt: string; readonly contexts: readonly number[]; readonly contextRecordedThrough?: Readonly<Record<number, string | null>>; readonly resolvedAssertionIds?: readonly string[]; readonly projectMergedSubjects?: boolean; readonly structuralSubjects?: boolean; readonly edgeCandidates?: string }, structural: readonly string[] = []): string {
+export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly string[], options: { readonly validAt: string; readonly recordedAt: string; readonly contexts: readonly number[]; readonly contextRecordedThrough?: Readonly<Record<number, string | null>>; readonly resolvedAssertionIds?: readonly string[]; readonly projectMergedSubjects?: boolean; readonly structuralSubjects?: boolean; readonly edgeCandidates?: string; readonly joinAssertionHeaders?: boolean }, structural: readonly string[] = []): string {
   const quote = (value: string): string => "'" + value.replaceAll("'", "''") + "'";
   if (!Number.isFinite(Date.parse(options.validAt)) || !Number.isFinite(Date.parse(options.recordedAt)) || options.contexts.length === 0 || options.contexts.some((id) => !Number.isSafeInteger(id)) || Object.entries(options.contextRecordedThrough ?? {}).some(([id, cutoff]) => !Number.isSafeInteger(Number(id)) || (cutoff !== null && (BigInt(cutoff) < 0n || BigInt(cutoff).toString() !== cutoff)))) throw new Error(`${import.meta.path}:96: invalid temporal selector`);
   const contexts = `ARRAY[${options.contexts.join(',')}]::bigint[]`;
@@ -512,7 +542,8 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
         UNION ALL SELECT assertion_id,NULL::boolean FROM assertion WHERE ${eligibleHeader} AND operation='retract'
       ) v
       CROSS JOIN LATERAL (
-        SELECT * FROM assertion WHERE assertion_id=v.assertion_id AND ${eligibleHeader} OFFSET 0
+        SELECT * FROM assertion WHERE assertion_id=v.assertion_id AND ${eligibleHeader}
+        ${options.joinAssertionHeaders === true ? '' : 'OFFSET 0'}
       ) a
       CROSS JOIN LATERAL (
         ${sort === 'vertex'
