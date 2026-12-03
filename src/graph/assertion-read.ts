@@ -510,7 +510,7 @@ export function activeExistenceSql(sort: 'vertex' | 'edge', alias: string, kinds
  * tie-break, and the resolved assertion first — so a subject is in the set exactly when `activeExistenceSql` would say
  * the same thing for it. Rows are `subject_id`, a node id for vertices and an edge id for edges.
  */
-export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly string[], options: { readonly validAt: string; readonly recordedAt: string; readonly contexts: readonly number[]; readonly contextRecordedThrough?: Readonly<Record<number, string | null>>; readonly resolvedAssertionIds?: readonly string[]; readonly projectMergedSubjects?: boolean; readonly structuralSubjects?: boolean; readonly edgeCandidates?: string; readonly joinAssertionHeaders?: boolean }, structural: readonly string[] = []): string {
+export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly string[], options: { readonly validAt: string; readonly recordedAt: string; readonly contexts: readonly number[]; readonly contextRecordedThrough?: Readonly<Record<number, string | null>>; readonly resolvedAssertionIds?: readonly string[]; readonly projectMergedSubjects?: boolean; readonly structuralSubjects?: boolean; readonly edgeCandidates?: string; readonly batchSelection?: boolean }, structural: readonly string[] = []): string {
   const quote = (value: string): string => "'" + value.replaceAll("'", "''") + "'";
   if (!Number.isFinite(Date.parse(options.validAt)) || !Number.isFinite(Date.parse(options.recordedAt)) || options.contexts.length === 0 || options.contexts.some((id) => !Number.isSafeInteger(id)) || Object.entries(options.contextRecordedThrough ?? {}).some(([id, cutoff]) => !Number.isSafeInteger(Number(id)) || (cutoff !== null && (BigInt(cutoff) < 0n || BigInt(cutoff).toString() !== cutoff)))) throw new Error(`${import.meta.path}:96: invalid temporal selector`);
   const contexts = `ARRAY[${options.contexts.join(',')}]::bigint[]`;
@@ -543,7 +543,7 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
       ) v
       CROSS JOIN LATERAL (
         SELECT * FROM assertion WHERE assertion_id=v.assertion_id AND ${eligibleHeader}
-        ${options.joinAssertionHeaders === true ? '' : 'OFFSET 0'}
+        ${options.batchSelection === true ? '' : 'OFFSET 0'}
       ) a
       CROSS JOIN LATERAL (
         ${sort === 'vertex'
@@ -572,7 +572,7 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
   const oneContext = options.contexts.length === 1;
   // In one context, a subject with only true assertions is active if any of its streams is valid. Only subjects
   // with a false assertion or a retraction need source lineage and ranked stream selection.
-  const usePositiveSet = sort === 'vertex' && oneContext;
+  const usePositiveSet = oneContext && (sort === 'vertex' || (edgeCandidates !== undefined && options.batchSelection === true));
   const sourceKind = "(SELECT id FROM entity WHERE name='system.assertion-source')";
   const valid = `valid_from<=${quote(options.validAt)}::timestamptz
     AND (valid_to IS NULL OR valid_to>${quote(options.validAt)}::timestamptz)`;
@@ -587,7 +587,8 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
     SELECT DISTINCT opinion.subject_node FROM opinions opinion
     WHERE opinion.value IS TRUE AND ${valid}
       AND NOT EXISTS (SELECT 1 FROM needs_selection WHERE needs_selection.subject_node=opinion.subject_node)
-      AND EXISTS (SELECT 1 FROM edge WHERE from_node=opinion.assertion_id AND entity_id=${sourceKind} OFFSET 0)
+      AND EXISTS (SELECT 1 FROM edge WHERE from_node=opinion.assertion_id AND entity_id=${sourceKind}
+        ${options.batchSelection === true ? '' : 'OFFSET 0'})
   )` : ''}, eligible AS (
     SELECT opinion.*, s.to_node AS source FROM opinions opinion
     ${usePositiveSet ? 'JOIN needs_selection ON needs_selection.subject_node=opinion.subject_node' : ''}

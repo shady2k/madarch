@@ -393,7 +393,7 @@ export async function repositoryCounts(
     const now = new Date(instant).toISOString();
     const contexts = [1];
     const disputes = await listDisputeSlots(tx, withAssertionContract(contract), {validAt: now, recordedAt: now, contexts});
-    const options = {validAt: now, recordedAt: now, contexts, structuralSubjects: false, joinAssertionHeaders: true,
+    const options = {validAt: now, recordedAt: now, contexts, structuralSubjects: false, batchSelection: true,
       resolvedAssertionIds: disputes.flatMap(({dispute}) => dispute.selectedAssertionUid === null ? [] : [dispute.selectedAssertionUid])};
     const vertices = activeSubjectsSql('vertex', [...new Set([file.kind, directory.kind])], options);
     const containsIds = activeSubjectsSql('edge', [contains.kind], {...options, edgeCandidates: 'SELECT id FROM candidate_links WHERE id IS NOT NULL'});
@@ -506,7 +506,7 @@ export async function countEffectiveKinds(
       dispute.selectedAssertionUid === null ? [] : [dispute.selectedAssertionUid]);
     const active = activeSubjectsSql('vertex', present, {
       validAt: valid, recordedAt, contexts, resolvedAssertionIds, projectMergedSubjects: merges, structuralSubjects: false,
-      joinAssertionHeaders: !merges,
+      batchSelection: !merges,
     });
     const canonical = merges ? ' AND graph_merge_target(n.id,1,$2::timestamptz,$3::timestamptz)=n.id' : '';
     const result = await tx.query<{kind: string; n: string}>(`
