@@ -158,9 +158,16 @@ export async function readOutcomeUnitsIn(tx: SqlExecutor, ids: readonly number[]
   if (ids.length === 0) return [];
   const params: unknown[] = [ids];
   const param = (value: unknown) => `$${params.push(value)}`;
+  // A large batch that covers most units can start at the typed tables. A small batch or a long run history uses
+  // the subject indexes. The size probe stops as soon as the batch would cover less than half of the units.
+  const dense = ids.length >= 128 && (await tx.query<{ fits: boolean }>(`
+    SELECT NOT EXISTS (
+      SELECT 1 FROM node WHERE entity_id=(SELECT id FROM entity WHERE name='system.unit')
+      OFFSET $1 LIMIT 1
+    ) AS fits`, [2 * ids.length])).rows[0]!.fits;
   const selected = selectedVertexValuesSql('system.unit', [
     '$exists', 'unit_name', 'generation', ...fields.unit.slice(16),
-  ], { ids: '$1::bigint[]' }, param, fillStateSelection);
+  ], dense ? { ids: '$1::bigint[]' } : 'SELECT DISTINCT unnest($1::bigint[]) AS id', param, fillStateSelection);
   const result = await withSpan('graph.fill.outcomes', {}, () => tx.query<{id: string; uid: string; values: Record<string, unknown>}>(`
     SELECT unit.id::text, unit.uid::text, selected.properties AS values
     FROM (${selected}) selected JOIN node unit ON unit.id=selected.id
