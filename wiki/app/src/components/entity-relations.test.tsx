@@ -4,7 +4,7 @@
  * reader must tell apart: laying out, genuinely empty, cut short and failed. Every box's title and every row is a link of
  * its own, so a press opens one page; the keyboard walks the boxes.
  */
-import { afterAll, beforeEach, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, expect, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import type { RelationModel } from './entity-relations-model.js';
 import type { RelationLayout } from './entity-relations-layout.js';
@@ -19,6 +19,28 @@ const { EntityRelationsSection } = await import('./entity-relations.js');
 afterAll(() => { GlobalRegistrator.unregister(); });
 // The words a case reads are English whatever the file before this one left the app speaking.
 beforeEach(async () => { await i18n.changeLanguage('en'); });
+
+/**
+ * Every root a case mounts, so the file leaves none of them behind (ALX-2652). A tree left mounted keeps the language
+ * subscription it made in the window it was drawn in, and a later file's language change then updates it after this
+ * file has unregistered that window: the run dies in React's scheduler on a `window` that is gone, in a file that has
+ * nothing to do with the relations picture.
+ */
+const mounted: { readonly root: ReturnType<typeof createRoot>; readonly container: HTMLDivElement }[] = [];
+
+function mount(): { readonly root: ReturnType<typeof createRoot>; readonly container: HTMLDivElement } {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  mounted.push({ root, container });
+  return { root, container };
+}
+
+afterEach(async () => {
+  await act(async () => {
+    for (const { root, container } of mounted.splice(0)) { root.unmount(); container.remove(); }
+  });
+});
 
 /** The answer a template asks: three boxes, the rows inside them, and the links between rows and boxes. */
 const DATA = {
@@ -82,9 +104,7 @@ async function settle(): Promise<void> {
 }
 
 async function show(data: unknown, params?: Readonly<Record<string, unknown>>, layout: typeof inARow = inARow): Promise<HTMLDivElement> {
-  const container = document.createElement('div');
-  document.body.append(container);
-  const root = createRoot(container);
+  const { container, root } = mount();
   await act(async () => { root.render(createElement(EntityRelationsSection, { context: context(data, params), layout })); });
   await settle();
   return container;
@@ -105,9 +125,7 @@ test('the picture says it is being laid out, then draws every box, its rows and 
   let release: () => void = () => undefined;
   const pause = new Promise<void>((resolve) => { release = resolve; });
   const delayed = async (model: RelationModel): Promise<RelationLayout> => { await pause; return await inARow(model); };
-  const container = document.createElement('div');
-  document.body.append(container);
-  const root = createRoot(container);
+  const { container, root } = mount();
   await act(async () => { root.render(createElement(EntityRelationsSection, { context: context(DATA), layout: delayed })); });
   expect(container.querySelector('[data-testid="entity-relations-loading"]')).not.toBeNull();
   await act(async () => { release(); });
@@ -207,9 +225,7 @@ test('a new answer is never drawn in the previous answer’s layout', async () =
     await new Promise<void>((resolve) => { releases.push(resolve); });
     return await inARow(model);
   };
-  const container = document.createElement('div');
-  document.body.append(container);
-  const root = createRoot(container);
+  const { container, root } = mount();
   await act(async () => { root.render(createElement(EntityRelationsSection, { context: context(DATA), layout: delayed })); });
   await act(async () => { releases[0]!(); });
   await settle();
@@ -229,12 +245,18 @@ test('a new answer is never drawn in the previous answer’s layout', async () =
 
 test('a layout that failed says why and offers the press again', async () => {
   const failing = async (): Promise<never> => { throw new Error('the layout chunk did not load'); };
-  const container = document.createElement('div');
-  document.body.append(container);
-  const root = createRoot(container);
+  const { container, root } = mount();
   await act(async () => { root.render(createElement(EntityRelationsSection, { context: context(DATA), layout: failing })); });
   await settle();
   expect(container.querySelector('[data-testid="entity-relations-failed"]')?.textContent).toBe('The picture could not be drawn: the layout chunk did not load');
   expect(container.querySelector('[data-testid="entity-relations-retry"]')).not.toBeNull();
   expect(container.querySelector('[data-testid="entity-relations-node"]')).toBeNull();
+});
+
+test('every case leaves no picture mounted for the file that follows', () => {
+  // The last case ran before this one's own cleanup, so what stands here is what the file would have left behind: a tree
+  // it mounted outside `mount`, or a tree its cleanup did not take down, is a language subscriber the next file's
+  // language change would reach in a window that is gone (ALX-2652).
+  expect(mounted).toHaveLength(0);
+  expect(document.body.childElementCount).toBe(0);
 });
