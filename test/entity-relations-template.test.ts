@@ -388,19 +388,23 @@ describe('the neutral template of the entity-relations block', () => {
 
   test('ten times the picture costs the same statements, and its rows are all drawn', async () => {
     const { composition } = await page(20);
-    // A read of the page first builds the schema its templates published; only the reads after it are compared.
-    const read = async (): Promise<{ nodes: number; statements: number }> => {
+    // A read first builds the schema its own templates published; only the reads after it are compared.
+    const read = async (): Promise<{ nodes: number; total: number; statements: number }> => {
       const before = counter.statements();
       const answer = await executeGraphql(counter.owner, { manifest, folder }, { query: composition.operation, variables: composition.variables });
       const body = answer.body as MessageBody;
       if (body.errors !== undefined) throw new Error(JSON.stringify(body.errors));
       const section = composition.sections[0]!;
-      const model = relationsOf(splitResponse(composition, body.data as Record<string, unknown>)[section.id], section.params);
-      return { nodes: model.nodes.length, statements: counter.statements() - before };
+      const data = splitResponse(composition, body.data as Record<string, unknown>)[section.id] as { totalCount: number };
+      return {
+        nodes: relationsOf(data, section.params).nodes.length,
+        total: Number(data.totalCount),
+        statements: counter.statements() - before,
+      };
     };
     await read();
-    const smallCost = (await read()).statements;
-    expect((await read()).nodes).toBe(1);
+    const small = await read();
+    expect(small.total).toBe(1);
     await owner.transaction('write', async (tx) => {
       await bindTestWriteCapability(tx, contract);
       await publishGraphDrafts(tx, contract, {
@@ -416,15 +420,15 @@ describe('the neutral template of the entity-relations block', () => {
       }, 1, { author: 'fixture@1' });
     });
     const large = await read();
-    const largeCost = large.statements;
-    const drawn = (await page(20)).model;
-    // Every box the operation asked for is drawn, each with its own row: nothing is cut.
+    // Ten times the boxes, all of them asked for and all of them drawn: the page cuts nothing quietly.
+    expect(large.total).toBe(11);
     expect(large.nodes).toBe(11);
+    const drawn = (await page(20)).model;
     expect(drawn.nodes).toHaveLength(11);
     expect(drawn.nodes.every((node) => node.fields.length === 1)).toBe(true);
     expect(drawn.missing).toEqual({ rows: 0, edges: 0, pages: 0 });
     // The statements are the picture's, not its rows': ten times the answer costs the same read.
-    expect(largeCost).toBe(smallCost);
+    expect(large.statements).toBe(small.statements);
   }, 120_000);
 
   test('a list the question cut short is counted, never shown as the whole picture', async () => {
