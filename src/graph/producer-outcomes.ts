@@ -3,8 +3,31 @@ import type { FillStateSnapshotDatabase } from './fill-state.js';
 import { producerSucceeded, type ProducerEnd, type ProducerOutcome, type ProducerRunOutcome } from '../fill/producer-outcomes.js';
 import { edgeRowsIn, readNodeIdIn, readRecordsIn, readRunGraphUidIn, readSubjectsByValueIn, readUnitsIn, readOutcomeUnitsIn } from './fill-state.js';
 import type { AssertionRecord } from './records.js';
+import { withSpan } from '../obs/trace.js';
 
 type OutcomeUnit = Pick<AssertionRecord, 'id' | 'uid' | 'values'>;
+
+/** Read both relations at the named endpoint through their respective indexes in one statement. */
+async function producerRunLinks(executor: SqlExecutor, ids: readonly number[], endpoint: 'run' | 'unit') {
+  const ownEnd = endpoint === 'run' ? 'to_node' : 'from_node';
+  const inheritedEnd = endpoint === 'run' ? 'from_node' : 'to_node';
+  const {rows} = await withSpan('graph.fill.outcome-links', {}, () => executor.query<{
+    readonly from_node: string; readonly to_node: string; readonly inherited: boolean;
+  }>(`
+    WITH held AS MATERIALIZED (SELECT DISTINCT unnest($1::bigint[]) AS id), links AS (
+      SELECT e.*, false AS inherited FROM held CROSS JOIN LATERAL (
+        SELECT id,from_node,to_node FROM edge
+        WHERE ${ownEnd}=held.id AND entity_id=(SELECT id FROM entity WHERE name='system.unit-run') OFFSET 0
+      ) e
+      UNION ALL
+      SELECT e.*, true AS inherited FROM held CROSS JOIN LATERAL (
+        SELECT id,from_node,to_node FROM edge
+        WHERE ${inheritedEnd}=held.id AND entity_id=(SELECT id FROM entity WHERE name='system.run-inherited-unit') OFFSET 0
+      ) e
+    )
+    SELECT from_node::text,to_node::text,inherited FROM links ORDER BY id`, [ids]));
+  return rows.map(row => ({ from: Number(row.from_node), to: Number(row.to_node), inherited: row.inherited }));
+}
 
 /** The units a request is about: the run's own, the named unit's, or — for no subject — every unit. */
 async function producerUnits(executor: SqlExecutor, options: { readonly runId?: string; readonly unitId?: string; readonly generation?: number }, supplied?: { readonly runNodeId: number; readonly units: readonly AssertionRecord[] }): Promise<OutcomeUnit[]> {
@@ -19,8 +42,8 @@ async function producerUnits(executor: SqlExecutor, options: { readonly runId?: 
     const run = await readNodeIdIn(executor, uid);
     if (run === undefined) return [];
     // The run's own units and the published units it inherited: both answer for this run.
-    const ids = [...(await edgeRowsIn(executor, 'system.unit-run', 'to', [run])).map((edge) => edge.from),
-      ...(await edgeRowsIn(executor, 'system.run-inherited-unit', 'from', [run])).map((edge) => edge.to)];
+    const links = await producerRunLinks(executor, [run], 'run');
+    const ids = links.map(edge => edge.inherited ? edge.to : edge.from);
     return await readOutcomeUnitsIn(executor, [...new Set(ids)]);
   }
   if (options.unitId !== undefined) {
@@ -42,14 +65,16 @@ async function producerOutcomesOfIn(executor: SqlExecutor, selected: readonly Ou
   const units = selected.filter((unit) => unit.values.outcome !== undefined);
   if (units.length === 0) return [];
   // Each unit's run is its own edge, and the units it was inherited into are its own incoming edges.
-  const links = await edgeRowsIn(executor, 'system.unit-run', 'from', units.map((unit) => unit.id));
+  const links = await producerRunLinks(executor, units.map(unit => unit.id), 'unit');
   const linksByUnit = new Map<number, number[]>();
-  for (const link of links) linksByUnit.set(link.from, [...linksByUnit.get(link.from) ?? [], link.to]);
-  const runs = new Map((await readRecordsIn(executor, 'vertex', 'system.run', ['run_name'], [...new Set(links.map((link) => link.to))])).map((run) => [run.id, run]));
-  const inherited = await edgeRowsIn(executor, 'system.run-inherited-unit', 'to', units.map((unit) => unit.id));
   const inheritedByUnit = new Map<number, number[]>();
-  for (const link of inherited) inheritedByUnit.set(link.to, [...inheritedByUnit.get(link.to) ?? [], link.from]);
-  const inheriting = new Map((await readRecordsIn(executor, 'vertex', 'system.run', ['run_name'], [...new Set(inherited.map((link) => link.from))])).map((run) => [run.id, run]));
+  const runIds = new Set<number>();
+  for (const link of links) {
+    const [index, unit, run] = link.inherited ? [inheritedByUnit, link.to, link.from] : [linksByUnit, link.from, link.to];
+    index.set(unit, [...index.get(unit) ?? [], run]);
+    runIds.add(run);
+  }
+  const runs = new Map((await readRecordsIn(executor, 'vertex', 'system.run', ['run_name'], [...runIds])).map(run => [run.id, run]));
   const outcomes: ProducerRunOutcome[] = units.flatMap(unit => {
     const values = unit.values;
     const runEdges = linksByUnit.get(unit.id) ?? [];
@@ -67,7 +92,7 @@ async function producerOutcomesOfIn(executor: SqlExecutor, selected: readonly Ou
       ...(values['producer_version'] === undefined ? {} : { producerVersion: String(values['producer_version']) }),
     };
     const aliases = (inheritedByUnit.get(unit.id) ?? []).map((edge) => {
-      const inheritingRun = inheriting.get(edge);
+      const inheritingRun = runs.get(edge);
       if (inheritingRun === undefined) throw new Error(`${import.meta.path}:30: inherited producer unit ${unit.uid} has no active run endpoint`);
       // The alias renames the run and, where the producer succeeded, the outcome — never the completion's own
       // decorations: `end` and `problems` stay what the run that produced the answer recorded, so an answer a
