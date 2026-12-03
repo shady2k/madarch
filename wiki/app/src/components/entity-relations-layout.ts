@@ -8,7 +8,7 @@
  * row, so two links between the same two boxes still meet at the rows they name and never at a guessed cardinality.
  */
 import { textWidth } from '../../../../vendor/diagrammatic/src/core/text.js';
-import type { ElkNode, ELK, ELKConstructorArguments } from 'elkjs/lib/elk-api.js';
+import type { ElkNode, ELK } from 'elkjs/lib/elk-api.js';
 import type { RelationEdge, RelationField, RelationModel, RelationNode } from './entity-relations-model.js';
 
 /** The height of a box's own title row. */
@@ -63,39 +63,14 @@ const LAYOUT_OPTIONS = {
   'elk.padding': '[top=8,left=8,bottom=8,right=8]',
 } as const;
 
-/** The worker ELK's API drives: a layout computed in the page itself. */
-type WorkerCtor = new (url?: string) => unknown;
-
-/** The worker a loaded module carries, under the name its loader gives it: a function, `Worker`, or a `default`. */
-function workerIn(held: unknown): WorkerCtor | undefined {
-  if (typeof held === 'function') return held as WorkerCtor;
-  if (held === null || typeof held !== 'object') return undefined;
-  const record = held as Record<string, unknown>;
-  if (typeof record['Worker'] === 'function') return record['Worker'] as WorkerCtor;
-  const byDefault = record['default'];
-  if (byDefault === null || (typeof byDefault !== 'object' && typeof byDefault !== 'function')) return undefined;
-  return byDefault === held ? undefined : workerIn(byDefault);
-}
-
 /**
- * ELK's own layout, run in the page: the API asks a worker it is given, and the worker is the library's in-process
- * one — no thread, no extra request, and the algorithm loaded with the API only when a picture is first laid out. The
- * worker module answers ELK's CommonJS export under a CommonJS loader and as a module elsewhere, so both roads are
- * tried; a picture that cannot be laid out says so instead of drawing nothing.
+ * ELK's own layout, run in the page: the library's bundled build carries its worker, so a layout costs one lazy chunk
+ * and no second request, and nothing of it is in the page's first load. A host that cannot load the chunk fails here,
+ * and the picture says so with the cause and a press to try again.
  */
 async function layoutEngine(): Promise<ELK> {
-  const { default: Elk } = await import('elkjs/lib/elk-api.js');
-  let Worker: WorkerCtor | undefined;
-  try {
-    const { createRequire } = await import('node:module');
-    Worker = workerIn(createRequire(import.meta.url)('elkjs/lib/elk-worker.min.js'));
-  } catch {
-    // A browser holds no CommonJS loader: its worker comes from the module the bundler made of the file.
-  }
-  Worker ??= workerIn(await import('elkjs/lib/elk-worker.min.js'));
-  if (Worker === undefined) throw new Error('the layout worker is not available');
-  const workerFactory = ((url?: string) => new Worker!(url)) as unknown as NonNullable<ELKConstructorArguments['workerFactory']>;
-  return new Elk({ workerFactory });
+  const { default: Elk } = await import('elkjs/lib/elk.bundled.js');
+  return new Elk();
 }
 
 /** The join of a located box and its place: what the drawing reads. */

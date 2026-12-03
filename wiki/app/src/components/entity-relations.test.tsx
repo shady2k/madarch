@@ -6,6 +6,8 @@
  */
 import { afterAll, expect, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
+import type { RelationModel } from './entity-relations-model.js';
+import type { RelationLayout } from './entity-relations-layout.js';
 import type { SectionContext } from './types.js';
 
 GlobalRegistrator.register({ url: 'http://localhost/' });
@@ -52,6 +54,16 @@ const PARAMS = {
 
 const opened: string[] = [];
 
+/**
+ * The layout the section is drawn with here: one row of boxes, left to right. It is the test's, not the library's — the
+ * layout library carries its own worker and is loaded by a browser, so its own placement is proven by the browser pass of
+ * madarch-47vw.19; what these cases hold is the drawing, the states, what the picture counts and the keyboard.
+ */
+async function inARow(model: RelationModel): Promise<RelationLayout> {
+  const boxes = new Map(model.nodes.map((node, at) => [node.id, { id: node.id, x: at * 240, y: 0, width: 220, height: 120 }]));
+  return { boxes, width: Math.max(1, model.nodes.length * 240), height: 120 };
+}
+
 function context(data: unknown, params: Readonly<Record<string, unknown>> = PARAMS): SectionContext {
   return {
     section: { id: 'relations', component: 'entity-relations', on: 'root', replace: false, params, line: 1, alias: 's_relations' },
@@ -69,7 +81,7 @@ async function show(data: unknown, params?: Readonly<Record<string, unknown>>): 
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
-  await act(async () => { root.render(createElement(EntityRelationsSection, { context: context(data, params) })); });
+  await act(async () => { root.render(createElement(EntityRelationsSection, { context: context(data, params), layout: inARow })); });
   await settle();
   return container;
 }
@@ -80,11 +92,16 @@ function press(element: Element, key: string): void {
 }
 
 test('the picture says it is being laid out, then draws every box, its rows and its links', async () => {
+  // The layout is held until the case releases it, so the state a reader sees first is the one under test.
+  let release: () => void = () => undefined;
+  const pause = new Promise<void>((resolve) => { release = resolve; });
+  const delayed = async (model: RelationModel): Promise<RelationLayout> => { await pause; return await inARow(model); };
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
-  await act(async () => { root.render(createElement(EntityRelationsSection, { context: context(DATA) })); });
+  await act(async () => { root.render(createElement(EntityRelationsSection, { context: context(DATA), layout: delayed })); });
   expect(container.querySelector('[data-testid="entity-relations-loading"]')).not.toBeNull();
+  await act(async () => { release(); });
   await settle();
   expect(container.querySelector('[data-testid="entity-relations-loading"]')).toBeNull();
   expect([...container.querySelectorAll('[data-testid="entity-relations-node"]')].map((node) => node.getAttribute('data-node'))).toEqual(['a', 'b', 'c']);

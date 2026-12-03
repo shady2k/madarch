@@ -1,11 +1,12 @@
 /**
- * The entity-relations geometry (madarch-47vw.18): the box a set of rows takes, the place ELK gives it, the port a link
- * leaves from and the way the arrow keys walk the picture. ELK is the real one — the app carries it as a lazily loaded
- * chunk — so the case also proves the layout is the library's and not a fixture's.
+ * The entity-relations geometry (madarch-47vw.18): the box a set of rows takes, the port a link leaves from, the curve it
+ * is drawn as and the way the arrow keys walk the picture. Everything here is arithmetic on boxes, so it holds whatever
+ * places them; the place itself is the layout library's, proven where the library loads (the browser pass of
+ * madarch-47vw.19). The section's own cases hand in a layout for that reason.
  */
 import { describe, expect, test } from 'bun:test';
 import type { RelationModel } from './entity-relations-model.js';
-import { curveOf, HEADER_H, labelAt, layoutRelations, neighbourOf, NODE_MAX_W, NODE_MIN_W, portY, ROW_H, sizeOf, type PlacedBox, type RelationLayout } from './entity-relations-layout.js';
+import { curveOf, HEADER_H, labelAt, neighbourOf, NODE_MAX_W, NODE_MIN_W, portY, ROW_H, sizeOf, type PlacedBox, type RelationLayout } from './entity-relations-layout.js';
 
 const model: RelationModel = {
   nodes: [
@@ -37,20 +38,6 @@ describe('the entity-relations geometry', () => {
     // A longer row asks for more width than a short one, up to the bound.
     const wide = sizeOf({ id: 'w', kind: 'demo.service', label: 'W', fields: [{ id: 'w1', kind: 'demo.port', label: 'x'.repeat(400), marks: ['required', 'unique'] }] });
     expect(wide.width).toBe(NODE_MAX_W);
-  });
-
-  test('the layered layout places a chain in the order its links run', async () => {
-    const layout = await layoutRelations(model);
-    expect([...layout.boxes.keys()].sort()).toEqual(['a', 'b', 'c']);
-    expect(layout.boxes.get('a')!.x).toBeLessThan(layout.boxes.get('b')!.x);
-    expect(layout.boxes.get('b')!.x).toBeLessThan(layout.boxes.get('c')!.x);
-    // The extent covers every box: no box stands outside the picture the frame fits.
-    for (const box of layout.boxes.values()) {
-      expect(box.x + box.width).toBeLessThanOrEqual(layout.width);
-      expect(box.y + box.height).toBeLessThanOrEqual(layout.height);
-    }
-    expect(layout.width).toBeGreaterThan(0);
-    expect(layout.height).toBeGreaterThan(0);
   });
 
   test('a link leaves the box beside the row it names, and one box’s link loops beside it', () => {
