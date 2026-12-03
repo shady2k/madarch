@@ -201,7 +201,6 @@ records: [fixture.box]
 sections:
 - id: picture
   component: entity-relations
-  after: header
   title:
     en: Picture
     ru: Схема
