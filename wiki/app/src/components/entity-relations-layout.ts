@@ -66,25 +66,35 @@ const LAYOUT_OPTIONS = {
 /** The worker ELK's API drives: a layout computed in the page itself. */
 type WorkerCtor = new (url?: string) => unknown;
 
+/** The worker a loaded module carries, under the name its loader gives it: a function, `Worker`, or a `default`. */
+function workerIn(held: unknown): WorkerCtor | undefined {
+  if (typeof held === 'function') return held as WorkerCtor;
+  if (held === null || typeof held !== 'object') return undefined;
+  const record = held as Record<string, unknown>;
+  if (typeof record['Worker'] === 'function') return record['Worker'] as WorkerCtor;
+  const byDefault = record['default'];
+  if (byDefault === null || (typeof byDefault !== 'object' && typeof byDefault !== 'function')) return undefined;
+  return byDefault === held ? undefined : workerIn(byDefault);
+}
+
 /**
- * ELK's own layout, run in the page: the API asks a worker it is given, and the worker is the library's
- * in-process one — no thread, no extra request. The two are loaded together and only when a picture is first laid
- * out; the bundled build is not used, because its worker export depends on the module system it is loaded by and
- * fails where a document exists.
+ * ELK's own layout, run in the page: the API asks a worker it is given, and the worker is the library's in-process
+ * one — no thread, no extra request, and the algorithm loaded with the API only when a picture is first laid out. The
+ * worker module answers ELK's CommonJS export under a CommonJS loader and as a module elsewhere, so both roads are
+ * tried; a picture that cannot be laid out says so instead of drawing nothing.
  */
 async function layoutEngine(): Promise<ELK> {
-  const [{ default: Elk }, worker] = await Promise.all([
-    import('elkjs/lib/elk-api.js'),
-    import('elkjs/lib/elk-worker.min.js'),
-  ]);
-  // A CommonJS module answers under `default` in one loader and flat in another: the worker is the constructor either
-  // way, and a picture that cannot be laid out says so instead of drawing nothing.
-  const held = worker as { readonly Worker?: WorkerCtor; readonly default?: WorkerCtor | { readonly Worker?: WorkerCtor } };
-  const Worker = typeof held.Worker === 'function' ? held.Worker
-    : typeof held.default === 'function' ? held.default
-      : held.default?.Worker;
+  const { default: Elk } = await import('elkjs/lib/elk-api.js');
+  let Worker: WorkerCtor | undefined;
+  try {
+    const { createRequire } = await import('node:module');
+    Worker = workerIn(createRequire(import.meta.url)('elkjs/lib/elk-worker.min.js'));
+  } catch {
+    // A browser holds no CommonJS loader: its worker comes from the module the bundler made of the file.
+  }
+  Worker ??= workerIn(await import('elkjs/lib/elk-worker.min.js'));
   if (Worker === undefined) throw new Error('the layout worker is not available');
-  const workerFactory = ((url?: string) => new Worker(url)) as unknown as NonNullable<ELKConstructorArguments['workerFactory']>;
+  const workerFactory = ((url?: string) => new Worker!(url)) as unknown as NonNullable<ELKConstructorArguments['workerFactory']>;
   return new Elk({ workerFactory });
 }
 
