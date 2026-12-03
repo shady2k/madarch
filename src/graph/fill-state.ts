@@ -83,7 +83,7 @@ type Identity = { readonly id: number; readonly uid: string; readonly key: Reado
   /** An edge subject's own ends and discriminator, as its record holds them. */
   readonly from_node?: number; readonly to_node?: number; readonly discriminator?: string };
 /** Fill state follows transaction visibility and recorded sequence, including across a wall-clock correction. */
-export const fillStateSelection = { currentStatement: true, currentValues: true, currentFillState: true } satisfies AssertionRecordSelector;
+export const fillStateSelection = { currentStatement: true, currentValues: true, currentFillState: true, includeEvidence: false } satisfies AssertionRecordSelector;
 async function readGraphRecords(tx: SqlExecutor, sort: 'vertex' | 'edge', kind: string, fields: readonly string[], subjectUids?: readonly string[]): Promise<AssertionRecord[]> {
   return await withSpan('graph.fill.records', {}, async () => await readAssertions(tx,sort,kind,fields,{...fillStateSelection,...(subjectUids===undefined?{}:{subjectUids})}));
 }

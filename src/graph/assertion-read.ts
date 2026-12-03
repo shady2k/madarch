@@ -132,16 +132,41 @@ export function activeFillSubjectsSql(sort: 'vertex' | 'edge', kind: string, sub
     ? `SELECT a.assertion_id FROM edge link JOIN assertion_vertex_subject a ON a.subject_edge_id=link.id
        WHERE link.to_node=subject.id AND link.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')`
     : `SELECT a.assertion_id FROM assertion_edge_subject a WHERE a.edge_id=subject.id`;
+  const located = `FROM (${subjects}) subject
+    CROSS JOIN LATERAL (${attachments} OFFSET 0) attached
+    JOIN assertion a ON a.assertion_id=attached.assertion_id`;
+  const values = `LEFT JOIN "${assertionValueTableName(kind, sort, '$exists')}" v ON v.assertion_id=a.assertion_id`;
+  if (context === 1) {
+    // The root context has no parent layer. The recorded sequence orders each source's effective opinion.
+    return `WITH eligible AS MATERIALIZED (
+      SELECT subject.id, a.assertion_id, a.operation, a.language, a.recorded_sequence, v.value
+      ${located} ${values}
+      WHERE a.property='$exists' AND a.context_id=1 AND (a.valid_to IS NULL OR a.valid_to>statement_timestamp())
+    ), competing AS MATERIALIZED (
+      SELECT DISTINCT id FROM eligible WHERE value IS DISTINCT FROM TRUE OR operation<>'assert'
+    ), streams AS (
+      SELECT DISTINCT ON (eligible.id, language, source.to_node) eligible.*
+      FROM eligible JOIN competing USING (id)
+      CROSS JOIN LATERAL (SELECT to_node FROM edge WHERE from_node=eligible.assertion_id
+        AND entity_id=(SELECT id FROM entity WHERE name='system.assertion-source') OFFSET 0) source
+      ORDER BY eligible.id, language, source.to_node, recorded_sequence DESC
+    ), selected AS (
+      SELECT DISTINCT ON (id, language) id, value FROM streams
+      WHERE operation='assert' ORDER BY id, language, recorded_sequence DESC
+    )
+    SELECT id FROM selected WHERE value IS TRUE
+    UNION ALL
+    SELECT id FROM (SELECT DISTINCT id, language FROM eligible
+      WHERE NOT EXISTS (SELECT 1 FROM competing WHERE competing.id=eligible.id)) supported`;
+  }
   const selected = assertionSelectionSql(`
     SELECT 0 AS request_index,subject.id AS subject_id,statement.uid::text AS id,
       a.property,a.context_id,a.language,a.operation,a.valid_from,a.valid_to,a.recorded_at,a.recorded_sequence,v.value,
       (SELECT lineage.to_node::text FROM edge lineage
        WHERE lineage.from_node=a.assertion_id AND lineage.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')) AS source
-    FROM (${subjects}) subject
-    CROSS JOIN LATERAL (${attachments} OFFSET 0) attached
-    JOIN assertion a ON a.assertion_id=attached.assertion_id
+    ${located}
     JOIN node statement ON statement.id=a.assertion_id
-    LEFT JOIN "${assertionValueTableName(kind, sort, '$exists')}" v ON v.assertion_id=a.assertion_id
+    ${values}
     WHERE a.property='$exists'`, { currentFillState: true, currentStatement: true, currentValues: true, contexts: [context] });
   return `SELECT subject_id AS id FROM (${selected}) existence WHERE selected AND value=TRUE`;
 }
@@ -472,7 +497,7 @@ export function activeExistenceSql(sort: 'vertex' | 'edge', alias: string, kinds
  * tie-break, and the resolved assertion first — so a subject is in the set exactly when `activeExistenceSql` would say
  * the same thing for it. Rows are `subject_id`, a node id for vertices and an edge id for edges.
  */
-export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly string[], options: { readonly validAt: string; readonly recordedAt: string; readonly contexts: readonly number[]; readonly contextRecordedThrough?: Readonly<Record<number, string | null>>; readonly resolvedAssertionIds?: readonly string[]; readonly projectMergedSubjects?: boolean; readonly structuralSubjects?: boolean; readonly edgeCandidates?: string }, structural: readonly string[] = []): string {
+export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly string[], options: { readonly validAt: string; readonly recordedAt: string; readonly contexts: readonly number[]; readonly contextRecordedThrough?: Readonly<Record<number, string | null>>; readonly resolvedAssertionIds?: readonly string[]; readonly projectMergedSubjects?: boolean; readonly structuralSubjects?: boolean; readonly edgeCandidates?: string; readonly countOnly?: boolean }, structural: readonly string[] = []): string {
   const quote = (value: string): string => "'" + value.replaceAll("'", "''") + "'";
   if (!Number.isFinite(Date.parse(options.validAt)) || !Number.isFinite(Date.parse(options.recordedAt)) || options.contexts.length === 0 || options.contexts.some((id) => !Number.isSafeInteger(id)) || Object.entries(options.contextRecordedThrough ?? {}).some(([id, cutoff]) => !Number.isSafeInteger(Number(id)) || (cutoff !== null && (BigInt(cutoff) < 0n || BigInt(cutoff).toString() !== cutoff)))) throw new Error(`${import.meta.path}:96: invalid temporal selector`);
   const contexts = `ARRAY[${options.contexts.join(',')}]::bigint[]`;
@@ -533,7 +558,7 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
   const oneContext = options.contexts.length === 1;
   // Every committed assertion has exactly one source. In one context, any valid true assertion suffices
   // when a subject has no false assertion or retraction. Only competing values need source selection.
-  const usePositiveSet = oneContext;
+  const usePositiveSet = oneContext && (sort === 'vertex' || edgeCandidates !== undefined || options.countOnly === true);
   const sourceKind = "(SELECT id FROM entity WHERE name='system.assertion-source')";
   const valid = `valid_from<=${quote(options.validAt)}::timestamptz
     AND (valid_to IS NULL OR valid_to>${quote(options.validAt)}::timestamptz)`;
@@ -548,6 +573,7 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
     SELECT DISTINCT opinion.subject_node FROM opinions opinion
     WHERE opinion.value IS TRUE AND ${valid}
       AND NOT EXISTS (SELECT 1 FROM needs_selection WHERE needs_selection.subject_node=opinion.subject_node)
+      ${options.countOnly === true ? '' : `AND EXISTS (SELECT 1 FROM edge WHERE from_node=opinion.assertion_id AND entity_id=${sourceKind} OFFSET 0)`}
   )` : ''}, eligible AS (
     SELECT opinion.*, s.to_node AS source FROM opinions opinion
     ${usePositiveSet ? 'JOIN needs_selection ON needs_selection.subject_node=opinion.subject_node' : ''}
