@@ -6,7 +6,7 @@ import type { ProducerRunOutcome } from '../fill/producer-outcomes.js';
 import type { DatabaseOwner } from '../adapters/database-owner.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import { EMPTY_CONTRACT, assertionValueTableName, type EdgeDraft, type EntityRefDraft, type GraphContract } from './contract.js';
-import { withAssertionContract } from './system-contract.js';
+import { vertexKindPresentSql, withAssertionContract } from './system-contract.js';
 import { withManifestContract } from './manifest-contract.js';
 import { startupBinding } from './manifest-publication.js';
 import { publishGraphDrafts, acquireGraphWriteLock, bindWriteCapability, boundWriteCapability, unbindWriteCapability, type GraphDrafts, type WriteCapability } from './write.js';
@@ -154,16 +154,23 @@ export async function edgeRowsIn(tx: SqlExecutor, relation: string, end: 'from' 
 }
 
 /** Return only the effective completion values, without assertion lineage or unit history. */
-export async function readOutcomeUnitsIn(tx: SqlExecutor, ids: readonly number[]): Promise<Pick<AssertionRecord, 'id' | 'uid' | 'values'>[]> {
+export async function readOutcomeUnitsIn(tx: SqlExecutor, ids: readonly number[]): Promise<FillRecordValues[]> {
+  return await readFillRecordValuesIn(tx, 'system.unit', ['unit_name', 'generation', ...fields.unit.slice(16)], ids, 'graph.fill.outcomes');
+}
+
+type FillRecordValues = Pick<AssertionRecord, 'id' | 'uid' | 'values'>;
+
+async function readFillRecordValuesIn(
+  tx: SqlExecutor, kind: 'system.run' | 'system.unit', properties: readonly string[], ids: readonly number[], span: string,
+): Promise<FillRecordValues[]> {
   if (ids.length === 0) return [];
   const params: unknown[] = [ids];
   const param = (value: unknown) => `$${params.push(value)}`;
-  const selected = selectedVertexValuesSql('system.unit', [
-    '$exists', 'unit_name', 'generation', ...fields.unit.slice(16),
-  ], 'SELECT DISTINCT unnest($1::bigint[]) AS id', param, fillStateSelection);
-  const result = await withSpan('graph.fill.outcomes', {}, () => tx.query<{id: string; uid: string; values: Record<string, unknown>}>(`
-    SELECT unit.id::text, unit.uid::text, selected.properties AS values
-    FROM (${selected}) selected JOIN node unit ON unit.id=selected.id
+  const selected = selectedVertexValuesSql(kind, ['$exists', ...properties],
+    'SELECT DISTINCT unnest($1::bigint[]) AS id', param, fillStateSelection);
+  const result = await withSpan(span, {}, () => tx.query<{id: string; uid: string; values: Record<string, unknown>}>(`
+    SELECT subject.id::text, subject.uid::text, selected.properties AS values
+    FROM (${selected}) selected JOIN node subject ON subject.id=selected.id
     WHERE selected.properties->'$exists'='true'::jsonb`, params));
   return result.rows.map(row => ({ ...row, id: Number(row.id) }));
 }
@@ -388,7 +395,7 @@ async function readChainIn(tx: SqlExecutor, product: string): Promise<{node: Ass
   const run = active === undefined ? undefined : (await readRecordsIn(tx, 'vertex', 'system.run', ['run_name'], [Number(active.to_node)]))[0];
   return {node, record: chainRecord(node, run === undefined ? null : text(run.values['run_name']))};
 }
-async function selection(tx: SqlExecutor, run: AssertionRecord): Promise<RunSelection | undefined> {
+async function selection(tx: SqlExecutor, run: FillRecordValues): Promise<RunSelection | undefined> {
   if (run.values['has_selection'] !== true) return undefined;
   const edges = await edgeRowsIn(tx, 'system.run-selection-run', 'to', [run.id]);
   if (edges.length === 0) return { selected: [], order: [], groups: [] };
@@ -408,7 +415,7 @@ async function selection(tx: SqlExecutor, run: AssertionRecord): Promise<RunSele
     groups: entries.filter(row => row.values['role'] === 'group').map(row => ({kind: text(row.values['name']), group: row.values['group_name'] == null ? null : text(row.values['group_name']), plugin: text(row.values['plugin_name']), stageUnitId: text(row.values['stage_unit_name'])})),
   };
 }
-async function runRecord(tx: SqlExecutor, row: AssertionRecord, selections = true): Promise<RunRecord> {
+async function runRecord(tx: SqlExecutor, row: FillRecordValues, selections = true): Promise<RunRecord> {
   const v = row.values, selected = selections ? await selection(tx, row) : undefined;
   const context: RunContext = {planningEpoch: number(v['planning_epoch']), planningClosed: v['planning_closed'] === true, ...(selected === undefined ? {} : {selection:selected})};
   return {runId: text(v['run_name']), product: text(v['product_name']), state: requireState(RUN_STATES,v['state'],'system.run',row.uid), context, createdAt:number(v.created_at),updatedAt:number(v['updated_at'])};
@@ -504,7 +511,11 @@ async function productRuns(tx: SqlExecutor, product: string, chainNode?: Asserti
   const chain = chainNode === undefined ? (await readNamedRecords(tx, 'system.chain', 'product_name', product)).find(row => row.values['product_name'] === product) : chainNode;
   if (chain == null) return [];
   const edges = await edgeRowsIn(tx, 'system.chain-run', 'from', [chain.id]);
-  const runs = await readRecordsIn(tx, 'vertex', 'system.run', fields.run, edges.map(edge => edge.to));
+  const ids = edges.map(edge => edge.to);
+  const merges = !selections && (await tx.query<{present: boolean}>(`SELECT ${vertexKindPresentSql('system.merge')} AS present`)).rows[0]!.present;
+  const runs = selections || merges
+    ? await readRecordsIn(tx, 'vertex', 'system.run', fields.run, ids)
+    : await readFillRecordValuesIn(tx, 'system.run', fields.run, ids, 'graph.fill.records');
   const remembered = await identitiesIn(tx);
   const records: RunRecord[] = [];
   for (const row of runs.filter(row => row.values['product_name'] === product)) {
