@@ -288,9 +288,12 @@ describe.skipIf(sandboxProblem !== undefined)('a product database, filled from i
     writeFileSync(join(code, 'fixtures', 'schema.ts'), 'export const sql = `CREATE TABLE unwanted_fixture (id bigint); CREATE TABLE child (kind_id bigint)`;');
     useFixturePlugins(folder, ['disk', 'git', 'db-schema']);
     const kinds = parseDocument(readFolderManifestText(folder));
+    // The delivered catalogue says where db-schema reads: a graph kind's `terms` are its producer's input selectors,
+    // so the starter product plans its database units with no selector written here, and a sample under `fixtures/`
+    // stays out of them.
     for (const output of ['code.database', 'code.table', 'code.column', 'code.index']) {
       expect(kinds.hasIn(['kinds', output])).toBe(true);
-      kinds.setIn(['kinds', output, 'terms'], ['src/**/*.ts']);
+      expect(kinds.getIn(['kinds', output, 'terms'])).toEqual(['src/**/*.ts', 'src/**/*.tsx']);
     }
     // The fixture keeps no agent plugin: the field is a person's own writing, so no fill waits for one.
     kinds.addIn(['kinds', 'code.table', 'fields'], { name: 'source', type: 'json', schema: { $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object', properties: { repository: { type: 'string' }, path: { type: 'string' }, lineStart: { type: 'integer' }, lineEnd: { type: 'integer' } }, required: ['repository', 'path'], additionalProperties: false }, nullable: true, producers: ['person'] });

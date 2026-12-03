@@ -13,6 +13,9 @@ relation-constraints:
   - partOf
 template-policy: page
 source: graph
+# Where db-schema reads this kind (a graph kind's `terms` are its producer's input selectors): the product's own
+# TypeScript sources. A sample under a test or fixture folder is no service's schema, so none is read by default.
+terms: ["src/**/*.ts", "src/**/*.tsx"]
 fields:
 - name: name
   type: text
