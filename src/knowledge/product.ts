@@ -353,8 +353,11 @@ export class KnowledgeProduct {
 
   /** All fill reads share the stamp of the transaction that read them. */
   private async productFillState(owner: DatabaseOwner, product: string) {
-    const stamp = await readStoreStamp(owner);
     const cached = this.fillStateMemo;
+    // The first read has no cached snapshot to validate. Its transaction reads the definitive stamp.
+    const openingStamp = cached === undefined && this.fillStateFlight === undefined && this.reader?.owner === owner
+      ? this.storeStamp : undefined;
+    const stamp = openingStamp ?? await readStoreStamp(owner);
     if (cached?.owner === owner && cached.snapshot.stamp === stamp && cached.usage !== undefined) return cached;
     const flight = this.fillStateFlight;
     if (flight?.owner === owner && flight.product === product && flight.stamp === stamp) return await flight.pending;

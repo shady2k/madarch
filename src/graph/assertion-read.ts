@@ -154,7 +154,10 @@ export function selectedVertexValuesSql(
 ): string {
   const fields = parameter(properties);
   const selector = typeof read === 'boolean' ? { currentStatement: read } : read;
-  const attachments = selector.currentFillState === true
+  const fill = selector.currentFillState === true;
+  const source = (alias: string) => `(SELECT lineage.to_node FROM edge lineage WHERE lineage.from_node=${alias}.assertion_id
+    AND lineage.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source'))`;
+  const attachments = fill
     ? `CROSS JOIN LATERAL (
       SELECT header.* FROM edge link
       JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=link.id
@@ -168,17 +171,20 @@ export function selectedVertexValuesSql(
     JOIN assertion a ON a.assertion_id=attachment.assertion_id AND a.property=ANY(${fields}::text[])`;
   const raw = `
     SELECT 0 AS request_index, subject.id AS subject_id, a.assertion_id,
-      a.property, a.context_id, a.language, a.operation, a.valid_from, a.valid_to, a.recorded_at, a.recorded_sequence,
-      (SELECT lineage.to_node FROM edge lineage WHERE lineage.from_node=a.assertion_id
-       AND lineage.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')) AS source
+      a.property, a.context_id, a.language, a.operation, a.valid_from, a.valid_to, a.recorded_at, a.recorded_sequence
+      ${fill ? '' : `, ${source('a')} AS source`}
     FROM (${subjects}) subject
     ${attachments}`;
   // Fill control reads the database's root context at statement time. The sequence is unique across the graph.
-  const selected = selector.currentFillState === true
+  // A slot with one opinion resolves without following its source. Competing opinions still select each source first.
+  const selected = fill
     ? `
-    WITH streams AS (
-      SELECT DISTINCT ON (subject_id,property,language,source) * FROM (${raw}) assertions
+    WITH eligible AS (
+      SELECT *, CASE WHEN count(*) OVER (PARTITION BY subject_id,property,language)>1 THEN ${source('assertions')} END AS source
+      FROM (${raw}) assertions
       WHERE context_id=1 AND (valid_to IS NULL OR valid_to>${selector.currentStatement ? 'statement_timestamp()' : 'transaction_timestamp()'})
+    ), streams AS (
+      SELECT DISTINCT ON (subject_id,property,language,source) * FROM eligible
       ORDER BY subject_id,property,language,source,recorded_sequence DESC
     )
     SELECT DISTINCT ON (subject_id,property,language) *, true AS selected FROM streams WHERE operation='assert'
@@ -524,7 +530,7 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
   const oneContext = options.contexts.length === 1;
   // In one context, a subject with only true assertions is active if any of its streams is valid. Only subjects
   // with a false assertion or a retraction need source lineage and ranked stream selection.
-  const usePositiveSet = sort === 'vertex' && oneContext;
+  const usePositiveSet = oneContext && (sort === 'vertex' || edgeCandidates !== undefined);
   const sourceKind = "(SELECT id FROM entity WHERE name='system.assertion-source')";
   const valid = `valid_from<=${quote(options.validAt)}::timestamptz
     AND (valid_to IS NULL OR valid_to>${quote(options.validAt)}::timestamptz)`;
