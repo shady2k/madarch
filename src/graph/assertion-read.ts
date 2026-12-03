@@ -192,14 +192,17 @@ export function selectedVertexValuesSql(
     : assertionSelectionSql(`SELECT assertions.*,statement.uid::text AS id
       FROM (${raw}) assertions JOIN node statement ON statement.id=assertions.assertion_id`, { ...selector, currentValues: true }, parameter);
   const values = properties.map(property => `
-    SELECT to_jsonb(value) AS value FROM "${assertionValueTableName(kind, 'vertex', property)}"
-    WHERE assertion_id=selected.assertion_id AND selected.property=${parameter(property)}`).join(' UNION ALL ');
-  return `WITH selected AS MATERIALIZED (${selected})
-    SELECT selected.subject_id AS id, jsonb_object_agg(selected.property, typed.value ORDER BY selected.recorded_sequence) AS properties
+    SELECT selected.subject_id, selected.property, selected.recorded_sequence, to_jsonb(typed.value) AS value
     FROM selected
-    JOIN LATERAL (${values}) typed ON TRUE
-    WHERE selected.selected
-    GROUP BY selected.subject_id`;
+    CROSS JOIN LATERAL (
+      SELECT value FROM "${assertionValueTableName(kind, 'vertex', property)}"
+      WHERE assertion_id=selected.assertion_id OFFSET 0
+    ) typed
+    WHERE selected.selected AND selected.property=${parameter(property)}`).join(' UNION ALL ');
+  return `WITH selected AS MATERIALIZED (${selected})
+    SELECT subject_id AS id, jsonb_object_agg(property, value ORDER BY recorded_sequence) AS properties
+    FROM (${values}) typed
+    GROUP BY subject_id`;
 }
 
 
@@ -528,9 +531,9 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
     ? `SELECT id FROM node WHERE uid=ANY(ARRAY[${options.resolvedAssertionIds.map(quote).join(',')}]::uuid[])`
     : 'SELECT NULL::bigint WHERE false';
   const oneContext = options.contexts.length === 1;
-  // In one context, a subject with only true assertions is active if any of its streams is valid. Only subjects
-  // with a false assertion or a retraction need source lineage and ranked stream selection.
-  const usePositiveSet = oneContext && (sort === 'vertex' || edgeCandidates !== undefined);
+  // Every committed assertion has exactly one source. In one context, any valid true assertion suffices
+  // when a subject has no false assertion or retraction. Only competing values need source selection.
+  const usePositiveSet = oneContext;
   const sourceKind = "(SELECT id FROM entity WHERE name='system.assertion-source')";
   const valid = `valid_from<=${quote(options.validAt)}::timestamptz
     AND (valid_to IS NULL OR valid_to>${quote(options.validAt)}::timestamptz)`;
@@ -545,7 +548,6 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
     SELECT DISTINCT opinion.subject_node FROM opinions opinion
     WHERE opinion.value IS TRUE AND ${valid}
       AND NOT EXISTS (SELECT 1 FROM needs_selection WHERE needs_selection.subject_node=opinion.subject_node)
-      AND EXISTS (SELECT 1 FROM edge WHERE from_node=opinion.assertion_id AND entity_id=${sourceKind} OFFSET 0)
   )` : ''}, eligible AS (
     SELECT opinion.*, s.to_node AS source FROM opinions opinion
     ${usePositiveSet ? 'JOIN needs_selection ON needs_selection.subject_node=opinion.subject_node' : ''}
