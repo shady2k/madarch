@@ -454,7 +454,7 @@
     "test/repository-language.test.ts": 6600,
     "test/repository-plugins-seed.test.ts": 10687,
     "test/restored-pages-shots.test.ts": 8500,
-    "test/restored-record-templates.test.ts": 29800,
+    "test/restored-record-templates.test.ts": 8120,
     "test/roles-check.test.ts": 11100,
     "test/roles-two-and-two.test.ts": 78820,
     "test/run-budget-pause.test.ts": 5152,
@@ -578,6 +578,7 @@
     "test/agent-journal-projection.test.ts": 3439,
     "test/db-schema-facts.test.ts": 7141,
     "test/template-placeholder-query.test.ts": 1281,
-    "test/entity-relations-template.test.ts": 2422
+    "test/entity-relations-template.test.ts": 7941,
+    "test/database-page-binding.test.ts": 23532
   }
 }

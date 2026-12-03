@@ -53,6 +53,7 @@ export interface PageRuntime {
   readonly variables: Readonly<Record<string, unknown>>;
   readonly open: OpenPage;
   readonly reload: (variables: Record<string, unknown>) => void;
+  readonly loadSection?: SectionContext['loadSection'];
   /** The frame's own reading: the product's name and the kinds the sidebar lists. */
   readonly product: string | null;
   readonly navigation: Navigation | null;
@@ -99,6 +100,7 @@ export function PageView({ composition, data, runtime }: { readonly composition:
       variables: runtime.variables,
       open: runtime.open,
       reload: runtime.reload,
+      ...(runtime.loadSection === undefined ? {} : { loadSection: runtime.loadSection }),
       renderSection: (id) => {
         const held = composition.sections.find((one) => one.id === id);
         return held === undefined ? null : render(held);

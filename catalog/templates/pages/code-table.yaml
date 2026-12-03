@@ -1,4 +1,5 @@
-# The page reads declared graph values; every list keeps its total and cursor.
+# The table's diagram and complete list of foreign keys share a projection. Columns and indexes keep their own
+# cursors, and the definition opens the statement at the version the extractor recorded (madarch-47vw.19).
 template: code-table
 extends: entity
 records:
@@ -11,9 +12,10 @@ sections:
     en: Details
     ru: Сведения
   query: |
-    codeTableDatabase(first: 1) { edges { node { node { id label } } } }
+    codeTableDatabase(first: 1) { edges { node { node { id kind label } } } }
     schema
     unsupported
+    constraint
     contested
   params:
     rows:
@@ -21,6 +23,7 @@ sections:
         en: Database
         ru: База данных
       path: codeTableDatabase.edges.0.node.node.label
+      entityPath: codeTableDatabase.edges.0.node.node
     - label:
         en: Schema
         ru: Схема
@@ -29,6 +32,42 @@ sections:
         en: Unsupported
         ru: Не поддерживается
       path: unsupported
+    - label:
+        en: Constraints
+        ru: Ограничения
+      path: constraint
+- id: diagram
+  replace: true
+  component: entity-relations
+  'on': root
+  title: { en: Related tables, ru: Связанные таблицы }
+  query: |
+    relationProjection(id: $id, mode: NEIGHBORS,
+      fieldOwner: {edge: "code.column-table", direction: OUT},
+      link: "code.foreign-key", linkFields: ["constraint", "position"],
+      first: $diagram_first, after: $diagram_after, lang: $lang) {
+      edges { node {
+        rowType ownerId edgeId discriminator fromId toId
+        label: property(name: "constraint")
+        position: property(name: "position")
+        linkEvidence { targetUid locator }
+        entity { id kind label ... on KindCodeColumn { primaryKey nullable unique } }
+      } }
+      pageInfo { hasNextPage endCursor }
+    }
+  params:
+    projection: true
+    # Leave room for the other sections of the table page in the same operation.
+    pageSize: 65
+    fieldMarks:
+    - { path: primaryKey, value: true, label: { en: PK, ru: PK } }
+    - { path: nullable, value: false, label: { en: NOT NULL, ru: NOT NULL } }
+    - { path: unique, value: true, label: { en: UNIQUE, ru: UNIQUE } }
+    outgoingMark: { en: FK, ru: FK }
+    edgeGroupPath: discriminator
+    edgePositionPath: position
+    linkListTitle: { en: Foreign keys, ru: Внешние ключи }
+    linkEvidenceRepositoryKind: code.repository
 - id: columns
   component: table
   'on': root
@@ -36,8 +75,8 @@ sections:
     en: Columns
     ru: Столбцы
   query: |
-    related(id: $id, edge: "code.has-column", inverse: false, kinds: ["code.column"], first: $columns_first, after: $columns_after) {
-      edges { node { id kind label ... on KindCodeColumn { name type nullable default primaryKey unique check } } }
+    related(id: $id, edge: "code.has-column", inverse: false, kinds: ["code.column"], orderBy: [{field: "name"}], first: $columns_first, after: $columns_after) {
+      edges { node { id kind label ... on KindCodeColumn { name type nullable default primaryKey unique check codeForeignKey(first: 0) { totalCount } } } }
       pageInfo { hasNextPage endCursor }
       totalCount
     }
@@ -75,6 +114,15 @@ sections:
         ru: Уникальное значение
       path: node.unique
       format: boolean
+    - label:
+        en: Check
+        ru: Проверка
+      path: node.check
+    - label:
+        en: Outgoing foreign keys
+        ru: Исходящие внешние ключи
+      path: node.codeForeignKey.totalCount
+      format: number
 - id: indexes
   component: table
   'on': root
@@ -82,15 +130,15 @@ sections:
     en: Indexes
     ru: Индексы
   query: |
-    related(id: $id, edge: "code.has-index", inverse: false, kinds: ["code.index"], first: $indexes_first, after: $indexes_after) {
-      edges { node { id kind label ... on KindCodeIndex { name unique columns: codeIndexColumns(orderBy: [{field: position}], first: 100) { edges { node { node { id kind label } } } pageInfo { hasNextPage } totalCount } where } } }
+    related(id: $id, edge: "code.has-index", inverse: false, kinds: ["code.index"], orderBy: [{field: "name"}], first: $indexes_first, after: $indexes_after) {
+      edges { node { id kind label ... on KindCodeIndex { name unique columns: codeIndexColumns(orderBy: [{field: position}], first: 60) { edges { node { node { id kind label } } } pageInfo { hasNextPage } totalCount } where } } }
       pageInfo { hasNextPage endCursor }
       totalCount
     }
   params:
     path: .
-    # Fewer than 600 nodes remain below 5,000; each new field in the nested index
-    # connection costs 4 × 100, so another column there exceeds the page budget.
+    # Every field of a nested row costs the page's whole product (4 × 60 here), so
+    # the columns a page of four indexes shows are bounded rather than guessed.
     pageSize: 4
     emptyText:
       en: No records
@@ -114,3 +162,18 @@ sections:
         en: Condition
         ru: Условие
       path: node.where
+- id: definition
+  after: indexes
+  component: source
+  title:
+    en: Definition
+    ru: Определение
+  query: |
+    trail { kind label }
+    nameAssertions { selected evidence { targetUid locator } }
+  params:
+    # The statement the extractor read: its own lines, opened from the version the evidence names, never from a newer
+    # file under the old signature (the architect's boundary A → C).
+    assertionsPath: nameAssertions
+    repositoryPath: trail
+    repositoryKind: code.repository

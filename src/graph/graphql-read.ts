@@ -14,7 +14,7 @@ import { productEntityOf } from '../product/manifest.js';
  * catalogue entity, taken or not; its fields, the plugins that fill it, whether the product takes it and its
  * derivation relations come from those vertices, the manifest's field vertices and real dependency edges.
  */
-import { Kind, type GraphQLFieldResolver } from 'graphql';
+import { Kind, type GraphQLFieldResolver, type GraphQLResolveInfo, type SelectionSetNode } from 'graphql';
 import { z } from 'zod';
 import { fits, GraphRefusal } from './validation.js';
 import type { OuterTransaction } from '../adapters/database-owner.js';
@@ -23,6 +23,7 @@ import { activeExistenceSql, activeSubjectsSql, assertionRevision, assertionSele
 import type { DevelopmentLinkProof } from './door-contract.js';
 import { listDisputeSlots, loadResolutionAssertion, type DisputeSlot } from './dispute-read.js';
 import { contextLayers } from './context.js';
+import { mergedEdgeCandidatesSql } from './merge-candidates.js';
 import { evidenceSupportRoles } from './evidence-support.js';
 import { readEvidenceStates, type EvidenceState } from './evidence-read.js';
 import { identityDisplayFields, PERSON_DISPLAY_LABEL_VERSION, SYSTEM_PROBLEM, SYSTEM_QUESTION, withAssertionContract, vertexKindPresentSql } from './system-contract.js';
@@ -43,6 +44,7 @@ import { checkProductTemplates } from './template-check.js';
 import type { TemplateFile } from '../page-contract/template.js';
 import type { TemplateFinding } from '../page-contract/validate.js';
 import { readPageJournal } from './agent-journal-read.js';
+import { sha256Hex } from './digest.js';
 
 export interface DevelopmentNode {
   readonly id: string;
@@ -247,6 +249,52 @@ function decodeCursor(value: string | null | undefined, identity?: 'edge'): unkn
   } catch { throw new GraphRefusal('/after', 'cursor returned by this connection', value); }
 }
 
+const projectionCursorFields = z.tuple([
+  z.literal('relationProjection'), z.string(), z.string(), z.iso.datetime(), z.iso.datetime(), z.int().min(0).max(2),
+  z.string(), z.string(),
+]);
+
+function projectionCursor(after: string | null | undefined) {
+  if (after == null) return undefined;
+  const held = decodeCursor(after) as { o?: unknown; id: string };
+  const fields = projectionCursorFields.safeParse(held.o);
+  const databaseId = (id: string) => id.length > 0 && id.length <= 19
+    && [...id].every(digit => digit >= '0' && digit <= '9') && BigInt(id) <= 9_223_372_036_854_775_807n;
+  if (!fields.success || ![held.id, fields.data[6], fields.data[7]].every(databaseId)) {
+    throw new GraphRefusal('/after', 'cursor returned by this relation projection', after);
+  }
+  const [, scope, revision, validAt, recordedAt, rowType, box, field] = fields.data;
+  return { scope, revision, validAt, recordedAt, rowType, id: held.id, box, field };
+}
+
+function projectionSelections(info: GraphQLResolveInfo) {
+  const seen = new Set<string>();
+  const fields = new Set<string>();
+  const collect = (selectionSet: SelectionSetNode | undefined): void => {
+    for (const selection of selectionSet?.selections ?? []) {
+      if (selection.kind === Kind.FIELD) {
+        fields.add(selection.name.value);
+        collect(selection.selectionSet);
+      } else if (selection.kind === Kind.INLINE_FRAGMENT) collect(selection.selectionSet);
+      else if (!seen.has(selection.name.value)) {
+        seen.add(selection.name.value);
+        collect(info.fragments[selection.name.value]?.selectionSet);
+      }
+    }
+  };
+  for (const node of info.fieldNodes) collect(node.selectionSet);
+  return { page: fields.has('edges') || fields.has('pageInfo'), total: fields.has('totalCount'),
+    fieldCount: fields.has('fieldCount'), linkEvidence: fields.has('linkEvidence') };
+}
+
+interface ProjectionStep {
+  readonly edge: string;
+  readonly childSide: 'from_node' | 'to_node';
+  readonly ownerSide: 'from_node' | 'to_node';
+  readonly childKind: string;
+  readonly ownerKind: string;
+}
+
 function boundedInteger(value: unknown, fallback: number, min: number, max: number, path: string): number {
   if (value === null || value === undefined) return fallback;
   if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) throw new GraphRefusal(path, `integer from ${min} to ${max}`, value);
@@ -400,6 +448,7 @@ export class ReadContext {
     selectors: { readonly context?: number; readonly validAt?: string; readonly recordedAt?: string } = {},
     private readonly sourceProduct?: { readonly own: string; readonly linked: readonly string[] },
     private readonly readPinnedText?: (repository: string, path: string, exclude: readonly string[], range: SourceRange) => Promise<Record<string, unknown> | undefined>,
+    private readonly publication?: string,
   ) {
     this.validAt = selectors.validAt ?? new Date().toISOString();
     this.recordedAt = selectors.recordedAt ?? new Date().toISOString();
@@ -444,8 +493,10 @@ export class ReadContext {
 
   /** The GraphQL resolver of one field, over whatever the parent is. */
   readonly resolve: GraphQLFieldResolver<unknown, ReadContext> = async (source, args, _context, info) => await withSpan('graph.graphql.read', { 'graphql.field': info.fieldName }, async () => {
+    const projection = info.parentType.name === 'Query' && info.fieldName === 'relationProjection';
+    const cursor = projection ? projectionCursor(args['after'] as string | null | undefined) : undefined;
     // The shape every connection shares; one that names a row's own identity states it in its own statement.
-    if (args['after'] !== undefined && args['after'] !== null) decodeCursor(args['after'] as string, 'edge');
+    if (!projection && args['after'] !== undefined && args['after'] !== null) decodeCursor(args['after'] as string, 'edge');
     if (args['first'] !== undefined) clampFirst(args['first'] as number);
     if (info.parentType.name === 'Query') {
       if (args['id'] !== undefined && !z.uuid().safeParse(args['id']).success) throw new GraphRefusal('/id', 'entity UUID', args['id']);
@@ -460,18 +511,37 @@ export class ReadContext {
     if (scoped !== undefined && scoped !== this) return await scoped.resolve(source, args, _context, info);
     let value: unknown;
     if (info.parentType.name === 'Query') {
-      if (args['context'] !== undefined || args['validAt'] !== undefined || args['recordedAt'] !== undefined) {
+      const read = (context: ReadContext) => projection
+        ? context.relationProjection(args, cursor, projectionSelections(info))
+        : context.root(info.fieldName, args);
+      const time = (key: 'validAt' | 'recordedAt'): string => {
+        const supplied: unknown = args[key];
+        if (!projection) return supplied === undefined ? this[key] : String(supplied);
+        if (supplied == null) return cursor?.[key] ?? this[key];
+        if (typeof supplied !== 'string' || !z.iso.datetime({ offset: true }).safeParse(supplied).success || !Number.isFinite(Date.parse(supplied))) {
+          throw new GraphRefusal(`/${key}`, 'ISO 8601 timestamp with an offset', supplied);
+        }
+        // Date normalizes the offset. Keep the rest of PostgreSQL's fractional precision in the pinned selector.
+        const decimal = supplied.indexOf('.');
+        const offset = Math.max(supplied.indexOf('+', 19), supplied.indexOf('-', 19));
+        let subMilliseconds = decimal === -1 ? '' : supplied.slice(decimal + 4, offset === -1 ? -1 : offset);
+        while (subMilliseconds.endsWith('0')) subMilliseconds = subMilliseconds.slice(0, -1);
+        const normalized = `${new Date(supplied).toISOString().slice(0, -1)}${subMilliseconds}Z`;
+        if (cursor !== undefined && cursor[key] !== normalized) throw new GraphRefusal('/after', 'cursor matching the time selectors', args['after']);
+        return normalized;
+      };
+      if (cursor !== undefined || args['context'] !== undefined || args['validAt'] !== undefined || args['recordedAt'] !== undefined) {
         const selected = new ReadContext(this.tx, this.manifest, this.published, this.folder, this.lang, this.structure, this.productTemplates, this.templateFiles, this.templateBodies, this.templateFindings, this.readText, this.logs, {
           context: args['context'] as number | undefined,
-          validAt: args['validAt'] === undefined ? this.validAt : String(args['validAt']),
-          recordedAt: args['recordedAt'] === undefined ? this.recordedAt : String(args['recordedAt']),
-        }, this.sourceProduct, this.readPinnedText);
+          validAt: time('validAt'),
+          recordedAt: time('recordedAt'),
+        }, this.sourceProduct, this.readPinnedText, this.publication);
         await selected.contextLayers();
-        return selected.scope(await selected.root(info.fieldName, args as Record<string, unknown>));
+        return selected.scope(await read(selected));
       }
       this.layersReady ??= this.contextLayers();
       await this.layersReady;
-      value = await this.root(info.fieldName, args as Record<string, unknown>);
+      value = await read(this);
     } else {
       const aggregate = aggregateOf(source);
       const entity = entityOf(source);
@@ -480,7 +550,12 @@ export class ReadContext {
       else if (entity !== undefined) value = await this.entityField(entity, info.fieldName, args as ConnectionArgs, info.fieldNodes?.every(node =>
         node.selectionSet?.selections.every(field => field.kind === Kind.FIELD && field.name.value === 'totalCount')));
       else if (edge !== undefined) value = await this.edgeField(edge, info.fieldName);
-      else if (source !== null && typeof source === 'object') value = (source as Record<string, unknown>)[info.fieldName] ?? null;
+      else if (source !== null && typeof source === 'object') {
+        const fields = source as Record<string, unknown>;
+        value = info.parentType.name === 'RelationProjectionRow' && info.fieldName === 'property'
+          ? (fields['properties'] as Map<string, unknown> | undefined)?.get(String(args['name'])) ?? null
+          : fields[info.fieldName] ?? null;
+      }
       else value = null;
     }
     return this.scope(value);
@@ -2453,6 +2528,262 @@ export class ReadContext {
       pageInfo: { endCursor: page.length === 0 ? null : page[page.length - 1]!.cursor, hasNextPage: held.links.length > question.first },
       totalCount: held.total,
       relationLabel: this.relationWord(edgeName, lang, inverse),
+    };
+  }
+
+  /** An ownership step is described from the child to its single owner. */
+  private projectionStep(value: unknown, path: string): ProjectionStep {
+    const asked = value as { edge: string; direction: 'IN' | 'OUT' };
+    const edge = this.published.edges.find(edge => edge.name === asked.edge);
+    const declared = this.declaredContract.edge.find(edge => edge.name === asked.edge);
+    const outgoing = asked.direction === 'OUT';
+    const children = outgoing ? edge?.from : edge?.to;
+    const owners = outgoing ? edge?.to : edge?.from;
+    const ownership = outgoing ? declared?.cardinality.to : declared?.cardinality.from;
+    if (edge === undefined || !this.visibleRelations.includes(edge.name) || edge.repeats || children?.length !== 1 || owners?.length !== 1
+      || children[0] === 'any' || owners[0] === 'any' || children[0] === 'manifest.kind' || owners[0] === 'manifest.kind'
+      || (ownership !== 'one' && ownership !== 'optional')) {
+      throw new GraphRefusal(path, 'a declared step from one child kind to its single owner kind', value);
+    }
+    return {
+      edge: edge.name, childKind: children[0]!, ownerKind: owners[0]!,
+      childSide: outgoing ? 'from_node' : 'to_node', ownerSide: outgoing ? 'to_node' : 'from_node',
+    };
+  }
+
+  /** A flat page of identities. Limit the SQL page before joining the rows' display values or loading assertions. */
+  private async relationProjection(args: Record<string, unknown>, cursor: ReturnType<typeof projectionCursor>, selections: ReturnType<typeof projectionSelections>) {
+    const id = String(args['id']).toLowerCase();
+    const lang = typeof args['lang'] === 'string' ? args['lang'] : this.lang;
+    const fields = this.projectionStep(args['fieldOwner'], '/fieldOwner');
+    const membersMode = args['mode'] === 'MEMBERS';
+    if (membersMode !== (args['members'] != null)) {
+      throw new GraphRefusal('/members', 'an ownership step in MEMBERS mode only', args['members']);
+    }
+    const members = membersMode ? this.projectionStep(args['members'], '/members') : undefined;
+    if (members !== undefined && members.childKind !== fields.ownerKind) {
+      throw new GraphRefusal('/members', `an ownership step for ${fields.ownerKind}`, args['members']);
+    }
+    const link = this.published.edges.find(edge => edge.name === args['link']);
+    if (link === undefined ? (!membersMode || args['link'] != null)
+      : !this.visibleRelations.includes(link.name) || ![link.from, link.to].every(ends => ends.includes(fields.childKind) || ends.includes('any'))) {
+      throw new GraphRefusal('/link', `a declared link between ${fields.childKind} entities`, args['link']);
+    }
+    const names = [...new Set((args['linkFields'] as string[] | undefined) ?? [])].sort(byCodePoint);
+    const linkFields = names.map(name => {
+      const field = link?.fields.find(field => field.name === name && field.type !== 'json');
+      if (field === undefined) throw new GraphRefusal('/linkFields', 'declared scalar link properties', name);
+      return field;
+    });
+    const scope = sha256Hex(new TextEncoder().encode(JSON.stringify([
+      this.folder, id, args['mode'], fields, members, link?.name, names, lang, this.contexts[0],
+    ])));
+    const stamp = await this.tx.query<{ sequence: string }>('SELECT coalesce(max(recorded_sequence),0)::text AS sequence FROM assertion');
+    const revision = `${this.publication ?? ''}:${stamp.rows[0]!.sequence}`;
+    if (cursor !== undefined && (cursor.scope !== scope || cursor.revision !== revision)) {
+      throw new GraphRefusal('/after', 'cursor for this relation projection and graph revision', args['after']);
+    }
+    const sql = new Sql();
+    const kindId = (name: string) => `(SELECT id FROM entity WHERE name=${sql.param(name, '::text')})`;
+    const kindActive = (alias: string, kind: string) => `${alias}.entity_id=${kindId(kind)} AND ${this.active('vertex', alias, new Set([kind]))}`;
+    const keyEdges = new Set(this.declaredContract.vertex.flatMap(kind => (kind.keyEdges ?? []).map(role => role.edge)));
+    const keepsEndpoints = (edge: string) => !this.hasMerges || keyEdges.has(edge)
+      || this.declaredContract.edge.some(kind => kind.name === edge && kind.capability === 'system');
+    const adjacent = (seed: string, side: ProjectionStep['childSide'], edge: string, range = 'TRUE') => {
+      const kind = kindId(edge);
+      if (keepsEndpoints(edge)) {
+        return `SELECT e.id, e.entity_id, e.from_node, e.to_node FROM edge e
+          WHERE e.${side}=${seed} AND e.entity_id=${kind} AND ${range}`;
+      }
+      const endpoint = (side: 'from' | 'to') =>
+        `graph_edge_endpoint(e.id,e.${side}_node,'${side}',${this.contexts[0]},'${this.validAt}'::timestamptz,'${this.recordedAt}'::timestamptz)`;
+      return `SELECT * FROM (
+        SELECT e.id, e.entity_id, ${endpoint('from')} AS from_node, ${endpoint('to')} AS to_node
+        FROM (${mergedEdgeCandidatesSql(`SELECT ${seed}`, side, kind, range)}) e OFFSET 0
+      ) effective WHERE effective.${side}=${seed}`;
+    };
+    const activeEdge = (alias: string, edge: string) => this.active('edge', alias, new Set([edge]));
+    const owned = (step: ProjectionStep, seed: string, direction: 'children' | 'owners', boundary?: string) => {
+      const children = direction === 'children';
+      const near = children ? step.ownerSide : step.childSide;
+      const far = children ? step.childSide : step.ownerSide;
+      const target = children ? step.childKind : step.ownerKind;
+      const range = boundary === undefined ? 'TRUE' : `e.${far}${boundary}`;
+      return `SELECT DISTINCT candidate.endpoint AS id FROM (
+        SELECT e.${far} AS endpoint, e.id, e.entity_id
+        FROM (${adjacent(seed, near, step.edge, keepsEndpoints(step.edge) ? range : 'TRUE')}) e
+        WHERE ${range} OFFSET 0
+      ) candidate
+      CROSS JOIN LATERAL (SELECT id FROM node n WHERE n.id=candidate.endpoint AND ${kindActive('n', target)} OFFSET 0) target
+      WHERE ${activeEdge('candidate', step.edge)}`;
+    };
+    const uid = sql.param(id, '::uuid');
+    const center = kindActive('n', members?.ownerKind ?? fields.ownerKind);
+    const scopes: string[] = [`anchor AS MATERIALIZED (
+      SELECT n.id FROM node requested JOIN node n ON n.id=${this.canonicalNode('requested.id')}
+      WHERE requested.uid=${uid} AND ${center}
+    )`];
+    if (members === undefined) {
+      const touch = (side: ProjectionStep['childSide']) => `SELECT e.id, e.from_node, e.to_node
+        FROM central_fields f CROSS JOIN LATERAL (
+          SELECT e.* FROM (${adjacent('f.id', side, link!.name)}) e WHERE ${activeEdge('e', link!.name)} OFFSET 0
+        ) e`;
+      scopes.push(
+        `central_fields AS (${owned(fields, '(SELECT id FROM anchor)', 'children')})`,
+        `touched AS MATERIALIZED (${touch('from_node')} UNION ${touch('to_node')})`,
+        'touched_fields AS (SELECT from_node AS id FROM touched UNION SELECT to_node FROM touched)',
+        `boxes AS (
+          SELECT id FROM anchor UNION
+          SELECT owner.id FROM touched_fields f
+          CROSS JOIN LATERAL (${owned(fields, 'f.id', 'owners')}) owner
+          WHERE EXISTS (SELECT 1 FROM node n WHERE n.id=f.id AND ${kindActive('n', fields.childKind)})
+        )`,
+        `fields AS (
+          SELECT f.id, b.id AS owner FROM boxes b CROSS JOIN LATERAL (${owned(fields, 'b.id', 'children')}) f
+        )`,
+        `links AS (
+          SELECT id, from_node, to_node FROM touched
+          WHERE from_node IN (SELECT id FROM fields) AND to_node IN (SELECT id FROM fields)
+        )`,
+      );
+    }
+
+    const boxRows = (boundary?: string) => members === undefined ? 'SELECT id FROM boxes'
+      : owned(members, '(SELECT id FROM anchor)', 'children', boundary);
+    const memberFields = (boxBoundary: string | undefined, fieldBoundary: (box: string) => string | undefined) => `SELECT b.id AS owner, f.id
+      FROM (${boxRows(boxBoundary)} ORDER BY id OFFSET 0) b
+      CROSS JOIN LATERAL (${owned(fields, 'b.id', 'children', fieldBoundary('b.id'))} ORDER BY id OFFSET 0) f`;
+    const memberLinks = (boxBoundary: string | undefined, fieldBoundary: (box: string) => string | undefined,
+      edgeRange: (box: string, field: string) => string, limit?: string) => {
+      if (link === undefined) return 'SELECT NULL::bigint AS owner, NULL::bigint AS id, NULL::bigint AS from_node, NULL::bigint AS to_node WHERE FALSE';
+      // Test the far endpoint by its own ownership path. Link windows never build a set of every member field.
+      const target = `SELECT 1 FROM node n
+        CROSS JOIN LATERAL (${owned(fields, 'n.id', 'owners')}) owner
+        CROSS JOIN LATERAL (${owned(members!, 'owner.id', 'owners')}) container
+        WHERE n.id=e.to_node AND ${kindActive('n', fields.childKind)} AND container.id=(SELECT id FROM anchor)`;
+      return `SELECT b.id AS owner, e.id, e.from_node, e.to_node
+        FROM (${boxRows(boxBoundary)} ORDER BY id OFFSET 0) b
+        CROSS JOIN LATERAL (
+          SELECT e.id, e.from_node, e.to_node
+          FROM (${owned(fields, 'b.id', 'children', fieldBoundary('b.id'))} ORDER BY id OFFSET 0) f
+          CROSS JOIN LATERAL (
+            SELECT e.* FROM (${adjacent('f.id', 'from_node', link.name, edgeRange('b.id', 'f.id'))} ORDER BY id OFFSET 0) e
+            WHERE ${activeEdge('e', link.name)} AND EXISTS (${target})
+            ORDER BY e.id ${limit === undefined ? 'OFFSET 0' : `LIMIT ${limit}`}
+          ) e
+          ORDER BY f.id, e.id ${limit === undefined ? 'OFFSET 0' : `LIMIT ${limit}`}
+        ) e`;
+    };
+    const first = clampFirst(args['first'] as number | null | undefined);
+    const pages: string[] = [];
+    const emptyRows = `SELECT NULL::int AS row_type, NULL::bigint AS id, NULL::bigint AS sort_box, NULL::bigint AS sort_field,
+      NULL::bigint AS owner, NULL::bigint AS from_node, NULL::bigint AS to_node WHERE FALSE`;
+    if (selections.page) for (const rowType of [0, 1, 2]) {
+      if ((cursor !== undefined && rowType < cursor.rowType) || (rowType === 2 && link === undefined)) continue;
+      const after = cursor?.rowType === rowType ? cursor : undefined;
+      const window = sql.param(first + 1, '::int');
+      const remaining = pages.length === 0 ? window : `(${window} - (${pages.map(page => `(SELECT count(*) FROM ${page})`).join(' + ')}))`;
+      const pageName = `page_${rowType}`;
+      let rows: string;
+      if (members === undefined) {
+        const boundary = after === undefined ? '' : `WHERE id>${sql.param(after.id, '::bigint')}`;
+        const source = ['boxes', 'fields', 'links'][rowType]!;
+        const owner = rowType === 1 ? 'owner' : 'NULL::bigint';
+        const ends = rowType === 2 ? 'from_node, to_node' : 'NULL::bigint AS from_node, NULL::bigint AS to_node';
+        rows = `SELECT ${rowType} AS row_type, id, 0::bigint AS sort_box, 0::bigint AS sort_field, ${owner} AS owner, ${ends}
+          FROM ${source} ${boundary} ORDER BY id LIMIT ${remaining}`;
+      } else if (rowType === 0) {
+        rows = `SELECT 0 AS row_type, id, 0::bigint AS sort_box, 0::bigint AS sort_field,
+          NULL::bigint AS owner, NULL::bigint AS from_node, NULL::bigint AS to_node
+          FROM (${boxRows(after === undefined ? undefined : `>${sql.param(after.id, '::bigint')}`)}) b ORDER BY id LIMIT ${remaining}`;
+      } else {
+        const box = after === undefined ? undefined : sql.param(after.box, '::bigint');
+        const boxBoundary = box === undefined ? undefined : `>=${box}`;
+        const field = after === undefined ? undefined : sql.param(rowType === 1 ? after.id : after.field, '::bigint');
+        const fieldBoundary = (boxId: string) => field === undefined ? undefined
+          : `${rowType === 1 ? '>' : '>='}CASE WHEN ${boxId}=${box} THEN ${field} ELSE 0 END`;
+        if (rowType === 1) {
+          rows = `SELECT 1 AS row_type, f.id, f.owner AS sort_box, 0::bigint AS sort_field, f.owner,
+            NULL::bigint AS from_node, NULL::bigint AS to_node
+            FROM (${memberFields(boxBoundary, fieldBoundary)}) f ORDER BY f.owner, f.id LIMIT ${remaining}`;
+        } else {
+          const edge = after === undefined ? undefined : sql.param(after.id, '::bigint');
+          const edgeRange = (boxId: string, fieldId: string) => edge === undefined ? 'TRUE'
+            : `e.id>CASE WHEN ${boxId}=${box} AND ${fieldId}=${field} THEN ${edge} ELSE 0 END`;
+          rows = `SELECT 2 AS row_type, e.id, e.owner AS sort_box, e.from_node AS sort_field, NULL::bigint AS owner, e.from_node, e.to_node
+            FROM (${memberLinks(boxBoundary, fieldBoundary, edgeRange, remaining)}) e
+            ORDER BY e.owner, e.from_node, e.id LIMIT ${remaining}`;
+        }
+      }
+      scopes.push(`${pageName} AS MATERIALIZED (${rows})`);
+      pages.push(pageName);
+    }
+    const countFields = selections.fieldCount || selections.total;
+    if (countFields) scopes.push(`field_count AS MATERIALIZED (
+      SELECT count(*) AS n FROM ${members === undefined ? 'fields' : `(${memberFields(undefined, () => undefined)}) fields`}
+    )`);
+    const fieldCount = selections.fieldCount ? '(SELECT n FROM field_count)' : 'NULL';
+    const total = selections.total ? `(SELECT count(*) FROM (${boxRows()}) boxes) + (SELECT n FROM field_count) +
+      (SELECT count(*) FROM ${members === undefined ? 'links' : `(${memberLinks(undefined, () => undefined, () => 'TRUE')}) links`})` : 'NULL';
+    scopes.push(`page AS MATERIALIZED (${pages.length === 0 ? emptyRows : pages.map(page => `SELECT * FROM ${page}`).join(' UNION ALL ')})`);
+    const { rows } = await withSpan('graph.relation-projection.page', {}, () => this.tx.query<{
+      row_type: number | null; id: string | null; sort_box: string | null; sort_field: string | null;
+      uid: string | null; key: Record<string, unknown> | null; entity: string | null;
+      owner_id: string | null; edge_id: string | null; discriminator: string | null; from_id: string | null; to_id: string | null;
+      total: string | null; field_count: string | null;
+    }>(`WITH ${scopes.join(',\n')}
+      SELECT p.row_type, p.id::text, p.sort_box::text, p.sort_field::text, n.uid::text, n.key, kind.name AS entity, owner.uid::text AS owner_id,
+        e.uid::text AS edge_id, e.discriminator, f.uid::text AS from_id, t.uid::text AS to_id, summary.total, summary.field_count
+      FROM (SELECT (${total})::text AS total, (${fieldCount})::text AS field_count) summary
+      LEFT JOIN page p ON TRUE
+      LEFT JOIN node n ON p.row_type<>2 AND n.id=p.id LEFT JOIN entity kind ON kind.id=n.entity_id
+      LEFT JOIN node owner ON owner.id=p.owner LEFT JOIN edge e ON p.row_type=2 AND e.id=p.id
+      LEFT JOIN node f ON f.id=p.from_node LEFT JOIN node t ON t.id=p.to_node
+      ORDER BY p.row_type,p.sort_box,p.sort_field,p.id`, sql.params));
+    const selected = rows.filter(row => row.id !== null).slice(0, first);
+    const edgeIds = selected.filter(row => row.row_type === 2).map(row => Number(row.id));
+    const values = new Map<string, StoredAssertion[]>();
+    const propertiesToRead = selections.linkEvidence ? [...names, '$exists'] : names;
+    if (link !== undefined && edgeIds.length > 0 && propertiesToRead.length > 0) {
+      const seen = await loadAssertions(this.tx, 'edge', link.name, propertiesToRead, edgeIds, {
+        validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts,
+        contextRecordedThrough: this.contextRecordedThrough, resolvedAssertionIds: this.resolutionAssertionIds,
+        projectMergedSubjects: this.hasMerges, currentValues: true,
+      }, selections.linkEvidence ? undefined : 'values');
+      for (const assertion of seen) {
+        const key = String(assertion.subjectId);
+        const held = values.get(key) ?? [];
+        held.push(assertion);
+        values.set(key, held);
+      }
+    }
+    const rowTypes = ['BOX', 'FIELD', 'LINK'] as const;
+    const edges = selected.map(row => {
+      const assertions = row.row_type === 2 ? values.get(row.id!) ?? [] : [];
+      const properties = new Map(linkFields.map(field => {
+        const candidates = this.languageAssertions(assertions.filter(assertion => assertion.property === field.name), field.type, lang);
+        return [field.name, this.selection(candidates).selected?.value ?? null];
+      }));
+      const existence = selections.linkEvidence
+        ? this.selection(assertions.filter(assertion => assertion.property === '$exists')).selected : null;
+      const attachment = existence?.value === true && existence.evidenceAttachments.length === 1
+        ? existence.evidenceAttachments[0] : undefined;
+      const linkEvidence = attachment === undefined ? null : {
+        targetUid: attachment.targetUid,
+        locator: (JSON.parse(attachment.locator) as { locator: Record<string, unknown> }).locator,
+      };
+      return {
+        cursor: encodeCursor({ o: ['relationProjection', scope, revision, this.validAt, this.recordedAt, row.row_type, row.sort_box, row.sort_field], id: row.id }),
+        node: {
+          rowType: rowTypes[row.row_type!], entity: row.row_type === 2 ? null : this.entityFromRow({ ...row, node_id: row.id }, lang),
+          ownerId: row.owner_id, edgeId: row.edge_id, discriminator: row.discriminator, fromId: row.from_id, toId: row.to_id, properties, linkEvidence,
+        },
+      };
+    });
+    return {
+      edges, totalCount: Number(rows[0]?.total ?? 0), fieldCount: Number(rows[0]?.field_count ?? 0),
+      pageInfo: { endCursor: edges.at(-1)?.cursor ?? null, hasNextPage: rows[0]?.id != null && rows.length > first },
+      relationLabel: link === undefined ? null : this.relationWord(link.name, lang, false),
     };
   }
 

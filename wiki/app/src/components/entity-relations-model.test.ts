@@ -10,6 +10,19 @@ import { relationsOf } from './entity-relations-model.js';
 const service = (id: string, label: string) => ({ id, kind: 'demo.service', label });
 const port = (id: string, label: string) => ({ id, kind: 'demo.port', label });
 
+test('projected links attach to field ports even when the same entity is also a box', () => {
+  const a = service('a', 'Alpha');
+  const b = service('b', 'Beta');
+  const model = relationsOf({ edges: [
+    { node: { rowType: 'BOX', entity: a } },
+    { node: { rowType: 'BOX', entity: b } },
+    { node: { rowType: 'FIELD', entity: a, ownerId: 'b' } },
+    { node: { rowType: 'FIELD', entity: b, ownerId: 'a' } },
+    { node: { rowType: 'LINK', fromId: 'a', toId: 'b', edgeId: 'overlap' } },
+  ] }, { projection: true });
+  expect(model.edges).toEqual([{ id: 'overlap', from: { node: 'b', field: 'a' }, to: { node: 'a', field: 'b' } }]);
+});
+
 /** One answer as a template asks it: boxes with their rows, the rows' own links, and the links at the section's level. */
 const data = {
   boxes: [

@@ -8,7 +8,7 @@
  * end of a link names either an entity or one of the rows inside a box. A link whose end the answer does not hold is not
  * dropped quietly: the model counts it, and the picture says how many it could not draw.
  */
-import { valueAt } from '../../../../src/page-contract/index.js';
+import { titleIn, valueAt, type LocalizedText } from '../../../../src/page-contract/index.js';
 
 /** One row inside a box: a column of a table, a message of a channel. */
 export interface RelationField {
@@ -44,6 +44,9 @@ export interface RelationEdge {
    * the picture draws both. Only the same id answered twice is one link (madarch-47vw.18).
    */
   readonly id?: string;
+  readonly group?: string;
+  readonly position?: number;
+  readonly evidence?: unknown;
 }
 
 /** What the data held and the picture cannot draw, so the page says it instead of showing a smaller picture silently. */
@@ -147,8 +150,8 @@ interface EdgeRow {
 }
 
 /** The end an id names: a box, a row inside one, or nothing when the answer holds neither. */
-function endOf(id: string, boxes: ReadonlySet<string>, owner: ReadonlyMap<string, string>): RelationEnd | undefined {
-  if (boxes.has(id)) return { node: id };
+function endOf(id: string, boxes: ReadonlySet<string>, owner: ReadonlyMap<string, string>, fieldsOnly: boolean): RelationEnd | undefined {
+  if (!fieldsOnly && boxes.has(id)) return { node: id };
   const held = owner.get(id);
   return held === undefined ? undefined : { node: held, field: id };
 }
@@ -169,7 +172,12 @@ function moreOf(owner: unknown, path: string, morePath: string): boolean {
  * The picture one section's data holds, under the paths its template declares. Every list is read once and joined by a
  * map, so the walk is linear in the number of nodes, rows and links whatever the graph answers.
  */
-export function relationsOf(data: unknown, params: Readonly<Record<string, unknown>>): RelationModel {
+export function relationsOf(data: unknown, params: Readonly<Record<string, unknown>>, language = 'en'): RelationModel {
+  if (params['projection'] === true) return projectedRelations(data, params, language);
+  return nestedRelations(data, params);
+}
+
+function nestedRelations(data: unknown, params: Readonly<Record<string, unknown>>, fieldsOnly = false): RelationModel {
   const paths = pathsOf(params);
   const nodes: RelationNode[] = [];
   const nodeRows: { row: unknown; node: RelationNode; fields: { row: unknown; field: RelationField }[] }[] = [];
@@ -220,18 +228,71 @@ export function relationsOf(data: unknown, params: Readonly<Record<string, unkno
     const fromId = textAt(entry.row, paths.edgeFromPath) ?? entry.implied;
     const toId = textAt(entry.row, paths.edgeToPath);
     if (fromId === undefined || toId === undefined) { missingEdges += 1; continue; }
-    const from = endOf(fromId, boxes, owner);
-    const to = endOf(toId, boxes, owner);
+    const from = endOf(fromId, boxes, owner, fieldsOnly);
+    const to = endOf(toId, boxes, owner, fieldsOnly);
     if (from === undefined || to === undefined) { missingEdges += 1; continue; }
     const label = textAt(entry.row, paths.edgeLabelPath);
     const id = textAt(entry.row, paths.edgeIdPath);
+    const group = textAt(entry.row, text(params, 'edgeGroupPath', ''));
+    const position = valueAt(entry.row, text(params, 'edgePositionPath', ''));
+    const evidence = fieldsOnly ? valueAt(entry.row, 'linkEvidence') : undefined;
     // An answer that names its edge is deduplicated by that name alone: two constraints between the same two rows keep
     // their own arrows, and the same edge listed under both of its ends is one arrow. An answer naming none falls back
     // to what it shows — the ends and the words.
     const key = id === undefined ? JSON.stringify([from.node, from.field ?? '', to.node, to.field ?? '', label ?? '']) : `id\u0000${id}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    edges.push({ from, to, ...(label === undefined ? {} : { label }), ...(id === undefined ? {} : { id }) });
+    edges.push({
+      from, to, ...(label === undefined ? {} : { label }), ...(id === undefined ? {} : { id }),
+      ...(group === undefined ? {} : { group }), ...(typeof position === 'number' ? { position } : {}),
+      ...(evidence == null ? {} : { evidence }),
+    });
   }
   return { nodes, edges, missing: { rows: missingRows, edges: missingEdges, pages } };
+}
+
+interface MarkRule { readonly path: string; readonly value: boolean; readonly label: LocalizedText }
+
+/** Assemble the flat read by identity, then use the same box and port model as nested sections. */
+function projectedRelations(data: unknown, params: Readonly<Record<string, unknown>>, language: string): RelationModel {
+  const boxes = new Map<string, { entity: ReturnType<typeof identityAt>; fields: { entity: unknown; marks: string[] }[] }>();
+  const fields: { owner: string; entity: unknown; id: string }[] = [];
+  const links: unknown[] = [];
+  const outgoing = new Set<string>();
+  let missing = 0;
+  for (const answer of rowsAt(data, 'edges')) {
+    const row = valueAt(answer, 'node');
+    const type = textAt(row, 'rowType');
+    if (type === 'LINK') {
+      links.push(row);
+      const from = textAt(row, 'fromId');
+      if (from !== undefined) outgoing.add(from);
+      continue;
+    }
+    const entity = identityAt(row, 'entity');
+    const owner = textAt(row, 'ownerId');
+    if (entity === undefined || (type !== 'BOX' && (type !== 'FIELD' || owner === undefined))) { missing += 1; continue; }
+    if (type === 'BOX') boxes.set(entity.id, { entity, fields: [] });
+    else fields.push({ owner: owner!, entity: valueAt(row, 'entity'), id: entity.id });
+  }
+  const rules = Array.isArray(params['fieldMarks']) ? params['fieldMarks'] as MarkRule[] : [];
+  const outgoingMark = titleIn(params['outgoingMark'] as LocalizedText | undefined, language);
+  for (const field of fields) {
+    const box = boxes.get(field.owner);
+    if (box === undefined) { missing += 1; continue; }
+    const marks = [...marksAt(field.entity, text(params, 'fieldMarksPath', ''))];
+    for (const rule of rules) {
+      const label = titleIn(rule.label, language);
+      if (label !== undefined && valueAt(field.entity, rule.path) === rule.value) marks.push(label);
+    }
+    if (outgoingMark !== undefined && outgoing.has(field.id)) marks.push(outgoingMark);
+    box.fields.push({ entity: field.entity, marks: [...new Set(marks)] });
+  }
+  const picture = nestedRelations({ boxes: [...boxes.values()], links }, {
+    nodesPath: 'boxes', nodePath: 'entity', fieldsPath: 'fields', fieldPath: 'entity', fieldMarksPath: 'marks',
+    edgesPath: 'links', edgeFromPath: 'fromId', edgeToPath: 'toId', edgeIdPath: 'edgeId',
+    edgeLabelPath: text(params, 'edgeLabelPath', 'label'),
+    edgeGroupPath: text(params, 'edgeGroupPath', ''), edgePositionPath: text(params, 'edgePositionPath', ''),
+  }, true);
+  return { ...picture, missing: { ...picture.missing, rows: picture.missing.rows + missing } };
 }

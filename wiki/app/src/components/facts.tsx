@@ -8,6 +8,8 @@ import { DefinitionList, DefinitionTerm, DefinitionValue, TextLink } from './ui/
 import { formatValue, hostOf, localized, shortHash } from './format.js';
 import { InlineCode } from './ui/inline-content.js';
 import { CommitLine, isCommit, type CommitNode } from './commit.js';
+import { entityHref } from './connection.js';
+import { follow } from './relations.js';
 import type { SectionContext } from './types.js';
 
 interface FactRow {
@@ -20,6 +22,8 @@ interface FactRow {
   readonly keep?: unknown;
   /** The row's value is the address of the page it names, and the label is the value itself. */
   readonly href?: unknown;
+  readonly values?: Readonly<Record<string, Record<string, string>>>;
+  readonly entityPath?: string;
 }
 
 /**
@@ -34,7 +38,12 @@ export function FactsSection({ context }: { readonly context: SectionContext }):
   const drawn = rows.map((row) => {
     const path = typeof row.path === 'string' ? row.path : '';
     const format = typeof row.format === 'string' ? row.format : 'text';
-    const value = valueAt(context.data, path);
+    const held = valueAt(context.data, path);
+    const words = typeof held === 'string' && row.values !== undefined && Object.hasOwn(row.values, held)
+      ? titleIn(row.values[held], context.language) : undefined;
+    const value = words ?? held;
+    const entity = row.entityPath === undefined ? undefined : valueAt(context.data, row.entityPath);
+    const href = typeof entity === 'object' && entity !== null ? entityHref(entity as Record<string, unknown>) : undefined;
     const then = row.then === undefined ? undefined : {
       value: valueAt(context.data, typeof row.then.path === 'string' ? row.then.path : ''),
       format: typeof row.then.format === 'string' ? row.then.format : 'text',
@@ -44,6 +53,7 @@ export function FactsSection({ context }: { readonly context: SectionContext }):
     return {
       label: (typeof row.label === 'object' && row.label !== null ? titleIn(row.label as Record<string, string>, context.language) : undefined) ?? '',
       value,
+      href: href === undefined ? undefined : context.base + href,
       format,
       then,
       keep: row.keep === true,
@@ -59,7 +69,9 @@ export function FactsSection({ context }: { readonly context: SectionContext }):
             {row.label}
             {row.disputed ? <InlineGroup><Badge variant="solid" data-testid="contested">{t('knowledge.contested')}</Badge></InlineGroup> : null}
           </DefinitionTerm>
-          <DefinitionValue data-testid="fact-value">{row.empty ? '—' : factOf(row.value, row.format, row.then, context, t)}</DefinitionValue>
+          <DefinitionValue data-testid="fact-value">{row.empty ? '—' : row.href === undefined
+            ? factOf(row.value, row.format, row.then, context, t)
+            : <TextLink href={row.href} {...follow(context.open, row.href)}>{formatValue(row.value, row.format, context.language)}</TextLink>}</DefinitionValue>
         </Fragment>
       ))}
     </DefinitionList>

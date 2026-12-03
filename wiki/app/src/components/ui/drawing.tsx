@@ -86,13 +86,13 @@ export interface SourceToken {
  * A file's source as a code host shows it: one row per line with its number, wrapped or scrolled, at the page's width.
  * A highlighted line is its tokens, each a `SyntaxToken` carrying the theme's colour.
  */
-export const FileSource = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement> & { readonly lines: readonly (readonly SourceToken[])[]; readonly wrap: boolean }>(function FileSource({ lines, wrap, className, ...props }, ref) {
+export const FileSource = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement> & { readonly lines: readonly (readonly SourceToken[])[]; readonly wrap: boolean; readonly startLine?: number }>(function FileSource({ lines, wrap, startLine = 1, className, ...props }, ref) {
   return (
     <div ref={ref} className={cn('file-source', wrap ? 'file-source-wrap' : 'file-source-nowrap', className)} {...props}>
       <ol className="file-source-lines">
         {lines.map((line, at) => (
-          <li key={at} id={`L${at + 1}`} className="file-source-line">
-            <span className="file-source-number"><TextLink href={`#L${at + 1}`}>{at + 1}</TextLink></span>
+          <li key={at} id={`L${at + startLine}`} className="file-source-line">
+            <span className="file-source-number"><TextLink href={`#L${at + startLine}`}>{at + startLine}</TextLink></span>
             <span className="file-source-code">
               {line.length === 0 ? '\u00a0' : line.map((token, index) => (
                 <SyntaxToken key={index} colors={token.color === undefined ? {} : { color: token.color }} fontStyle={token.fontStyle ?? 0}>{token.content}</SyntaxToken>

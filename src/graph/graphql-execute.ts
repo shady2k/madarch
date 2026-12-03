@@ -28,6 +28,8 @@ export const DEADLINE_MS = 30_000;
 export const MAX_ALIASES = 50;
 /** The nodes one operation may cost, the product of the `first`s along every connection on a path summed (section 5). */
 export const MAX_NODES = 5000;
+// A projection count can traverse the selected scope even when its row window is empty.
+const PROJECTION_COUNT_COST = 200;
 /** The largest response, in bytes (section 5). */
 export const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
@@ -238,22 +240,25 @@ export function queryCost(document: DocumentNode, schema: GraphQLSchema, variabl
     fragmentTypes.set(definition.name.value, definition.typeCondition.name.value);
   }
   const typeOfName = (name: string | undefined): GraphQLNamedType | undefined => (name === undefined ? undefined : schema.getType(name));
-  const costOf = (set: SelectionSetNode, parent: GraphQLNamedType | undefined, multiplier: number, seen: ReadonlySet<string>): number => {
+  const costOf = (set: SelectionSetNode, parent: GraphQLNamedType | undefined, multiplier: number, seen: ReadonlySet<string>, connectionParent = multiplier): number => {
     let total = 0;
     for (const selection of set.selections) {
       if (selection.kind === Kind.FIELD) {
         const type = fieldTypeOf(parent, selection);
         const connection = type !== undefined && type.name.endsWith('Connection');
         const first = connection ? firstOf(selection, variables) : 1;
-        total += multiplier * first;
-        if (selection.selectionSet !== undefined) total += costOf(selection.selectionSet, type, connection ? multiplier * first : multiplier, seen);
+        const projection = type?.name === 'RelationProjectionConnection';
+        const projectionCount = parent?.name === 'RelationProjectionConnection'
+          && (selection.name.value === 'fieldCount' || selection.name.value === 'totalCount');
+        total += projectionCount ? connectionParent * PROJECTION_COUNT_COST : multiplier * (projection ? Math.max(1, first) : first);
+        if (selection.selectionSet !== undefined) total += costOf(selection.selectionSet, type, connection ? multiplier * first : multiplier, seen, multiplier);
       } else if (selection.kind === Kind.INLINE_FRAGMENT) {
-        total += costOf(selection.selectionSet, typeOfName(selection.typeCondition?.name.value) ?? parent, multiplier, seen);
+        total += costOf(selection.selectionSet, typeOfName(selection.typeCondition?.name.value) ?? parent, multiplier, seen, connectionParent);
       } else {
         const name = selection.name.value;
         const held = fragments.get(name);
         if (held === undefined || seen.has(name)) continue;
-        total += costOf(held, typeOfName(fragmentTypes.get(name)) ?? parent, multiplier, new Set([...seen, name]));
+        total += costOf(held, typeOfName(fragmentTypes.get(name)) ?? parent, multiplier, new Set([...seen, name]), connectionParent);
       }
     }
     return total;
@@ -439,7 +444,7 @@ export async function executeGraphql(owner: DatabaseOwner, product: GraphqlProdu
         return typeof held === 'function' ? (held as (...args: unknown[]) => unknown).bind(target) : held;
       },
     });
-    const context = new ReadContext(serial, manifest, published, product.folder, operation.lang, structure, templates.templates, templates.files, new Map(templates.templates.templates.map((one) => [one.name, one.body])), templates.findings, product.readText, product.logs, {}, product.sourceProduct, product.readPinnedText);
+    const context = new ReadContext(serial, manifest, published, product.folder, operation.lang, structure, templates.templates, templates.files, new Map(templates.templates.templates.map((one) => [one.name, one.body])), templates.findings, product.readText, product.logs, {}, product.sourceProduct, product.readPinnedText, see.revision);
     const result = await execute({
       schema,
       document,

@@ -62,6 +62,7 @@ function kindFiles(folder: string): string[] {
  *
  * A field the catalogue bound to a plugin (`imports@1.ecosystem`) names that plugin as its producer once the plugin is
  * gone: the manifest stays sound, and the fill's plan is the one that says nothing in it produces those fields.
+ * A graph kind's `terms` select inputs for its bound producer, so those selectors go with the bindings.
  */
 function removePlugins(product: string): void {
   const manifestFolder = join(product, 'madarch');
@@ -74,7 +75,11 @@ function removePlugins(product: string): void {
   rmSync(join(product, 'plugins'), { recursive: true, force: true });
   const pluginBinding = /^([a-z][a-z0-9-]*)@\d+\.[a-z][a-z0-9_]*$/;
   for (const path of kindFiles(join(manifestFolder, 'kinds'))) {
-    const declaration = parse(readFileSync(path, 'utf8')) as { readonly fields?: readonly Record<string, unknown>[] };
+    const declaration = parse(readFileSync(path, 'utf8')) as {
+      readonly source?: string;
+      terms?: readonly string[];
+      readonly fields?: readonly Record<string, unknown>[];
+    };
     if (declaration.fields === undefined) continue;
     let rewritten = false;
     const fields = declaration.fields.map((field) => {
@@ -87,7 +92,9 @@ function removePlugins(product: string): void {
       rewritten = true;
       return { ...rest, producers: [named[1]!] };
     });
-    if (rewritten) writeFileSync(path, stringify({ ...declaration, fields }, { lineWidth: 0 }));
+    if (!rewritten) continue;
+    if (declaration.source === 'graph') delete declaration.terms;
+    writeFileSync(path, stringify({ ...declaration, fields }, { lineWidth: 0 }));
   }
 }
 

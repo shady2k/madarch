@@ -92,6 +92,9 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
             },
             /** Keep the row when its value is empty, drawn as a dash. */
             keep: { type: 'boolean' },
+            values: { type: 'object', minProperties: 1, additionalProperties: LOCALIZED_TEXT_SCHEMA },
+            /** The entity at this path supplies the link for the row's value. */
+            entityPath: { type: 'string' },
           },
         },
       },
@@ -224,6 +227,9 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
    */
   'entity-relations': {
     parameters: {
+      /** Read all pages of a flat relation projection before laying it out. */
+      projection: { type: 'boolean' },
+      pageSize: { type: 'integer', minimum: 1, maximum: 200 },
       /** The node rows; absent, the section's own data is the list. */
       nodesPath: { type: 'string' },
       /** Inside one node row: the entity the block draws as a box, when the row wraps it (`edges.0.node`). */
@@ -234,6 +240,18 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
       fieldPath: { type: 'string' },
       /** Inside one child row: the words its marks are (`PK`, `NOT NULL`): one text, or a list of them. */
       fieldMarksPath: { type: 'string' },
+      fieldMarks: {
+        type: 'array', items: {
+          type: 'object', required: ['path', 'value', 'label'], additionalProperties: false,
+          properties: { path: { type: 'string' }, value: { type: 'boolean' }, label: LOCALIZED_TEXT_SCHEMA },
+        },
+      },
+      /** The mark for a field from which a projected link leaves. */
+      outgoingMark: LOCALIZED_TEXT_SCHEMA,
+      edgeGroupPath: { type: 'string' },
+      edgePositionPath: { type: 'string' },
+      linkListTitle: LOCALIZED_TEXT_SCHEMA,
+      linkEvidenceRepositoryKind: { type: 'string' },
       /** The edge rows at the section's level; each names both ends. */
       edgesPath: { type: 'string' },
       /** Inside one node row: the edge rows whose source is that node, so a row names only the other end. */
@@ -261,9 +279,19 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
     },
     required: [],
   },
-  source: { parameters: { path: { type: 'string' }, urlPath: { type: 'string' } }, required: ['path'] },
+  source: {
+    parameters: {
+      path: { type: 'string' }, urlPath: { type: 'string' },
+      evidencePath: { type: 'string' }, assertionsPath: { type: 'string' },
+      repositoryPath: { type: 'string' }, repositoryKind: { type: 'string' },
+    },
+    required: [],
+  },
   'source-page': {
-    parameters: { repoVariable: { type: 'string' }, pathVariable: { type: 'string' }, lineVariable: { type: 'string' } },
+    parameters: {
+      repoVariable: { type: 'string' }, pathVariable: { type: 'string' }, lineVariable: { type: 'string' },
+      endVariable: { type: 'string' }, evidenceVariable: { type: 'string' },
+    },
     required: [],
   },
   'agent-journal': { parameters: {}, required: [] },
@@ -314,6 +342,13 @@ export function parametersSchema(component: ComponentName): Record<string, unkno
     additionalProperties: false,
     required: [...held.required],
     properties: held.parameters,
+    ...(component === 'source' ? {
+      oneOf: [
+        { required: ['path'] },
+        { required: ['evidencePath', 'repositoryPath', 'repositoryKind'] },
+        { required: ['assertionsPath', 'repositoryPath', 'repositoryKind'] },
+      ],
+    } : {}),
   };
 }
 

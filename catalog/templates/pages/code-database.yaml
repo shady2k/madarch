@@ -1,3 +1,6 @@
+# The database page (madarch-47vw.19, the architect's contract ALX-2610): what the database is, the picture of its
+# schema with every table's columns inside it, and the list of its tables with how much each holds. Each list keeps its
+# total and cursor, so a page says what it cut; the migrations line states only what a source that lists them said.
 template: code-database
 extends: entity
 records:
@@ -11,7 +14,9 @@ sections:
     ru: Сведения
   query: |
     name
-    codeDatabaseRepository(first: 1) { edges { node { node { id label } } } }
+    codeDatabaseRepository(first: 1) { edges { node { node { id kind label } } } }
+    tables: related(edge: "code.table-database", inverse: true, kinds: ["code.table"], first: 1) { totalCount }
+    migrations
     contested
   params:
     rows:
@@ -23,25 +28,113 @@ sections:
         en: Repository
         ru: Репозиторий
       path: codeDatabaseRepository.edges.0.node.node.label
+      entityPath: codeDatabaseRepository.edges.0.node.node
+    - label:
+        en: Tables
+        ru: Таблиц
+      path: tables.totalCount
+      format: number
+    - label:
+        en: Migrations
+        ru: Миграции
+      path: migrations
+      values:
+        none:
+          en: The source lists this database's migrations and holds none.
+          ru: Источник перечисляет миграции этой базы, и их нет.
+        not-described:
+          en: The sources read do not describe this database's migrations.
+          ru: Прочитанные источники не описывают миграции этой базы.
+- id: indexCount
+  after: facts
+  component: facts
+  'on': root
+  query: |
+    relationProjection(id: $id, mode: MEMBERS,
+      members: {edge: "code.table-database", direction: OUT},
+      fieldOwner: {edge: "code.index-table", direction: OUT}, first: 0, lang: $lang) {
+      fieldCount
+    }
+  params:
+    rows:
+    - label: { en: Indexes, ru: Индексов }
+      path: fieldCount
+      format: number
+- id: diagram
+  replace: true
+  component: entity-relations
+  'on': root
+  title: { en: Database schema, ru: Схема базы данных }
+  query: |
+    relationProjection(id: $id, mode: MEMBERS,
+      members: {edge: "code.table-database", direction: OUT},
+      fieldOwner: {edge: "code.column-table", direction: OUT},
+      link: "code.foreign-key", linkFields: ["constraint"],
+      first: $diagram_first, after: $diagram_after, lang: $lang) {
+      edges { node {
+        rowType ownerId edgeId fromId toId
+        label: property(name: "constraint")
+        entity { id kind label ... on KindCodeColumn { primaryKey nullable unique } }
+      } }
+      pageInfo { hasNextPage endCursor }
+    }
+  params:
+    projection: true
+    pageSize: 150
+    fieldMarks:
+    - { path: primaryKey, value: true, label: { en: PK, ru: PK } }
+    - { path: nullable, value: false, label: { en: NOT NULL, ru: NOT NULL } }
+    - { path: unique, value: true, label: { en: UNIQUE, ru: UNIQUE } }
+    outgoingMark: { en: FK, ru: FK }
+    emptyText:
+      en: The graph states no table for this database yet.
+      ru: Граф ещё не описывает ни одной таблицы этой базы.
 - id: tables
-  component: text
+  component: table
+  'on': root
   title:
     en: Tables
     ru: Таблицы
+  query: |
+    related(id: $id, edge: "code.table-database", inverse: true, kinds: ["code.table"], orderBy: [{field: "name"}], first: $tables_first, after: $tables_after) {
+      edges {
+        node {
+          id
+          kind
+          label
+          ... on KindCodeTable {
+            name
+            schema
+            columns: related(edge: "code.has-column", inverse: false, kinds: ["code.column"], first: 1) { totalCount }
+            indexes: related(edge: "code.has-index", inverse: false, kinds: ["code.index"], first: 1) { totalCount }
+          }
+        }
+      }
+      pageInfo { hasNextPage endCursor }
+      totalCount
+    }
   params:
     path: .
+    pageSize: 20
     emptyText:
-      en: 'Unavailable: the current catalogue does not declare a relation for this list.'
-      ru: 'Недоступно: текущий каталог не объявляет связь для этого списка.'
-  'on': root
-- id: migrations
-  component: text
-  title:
-    en: Migrations
-    ru: Миграции
-  params:
-    path: .
-    emptyText:
-      en: 'Unavailable: the current catalogue does not declare a relation for this list.'
-      ru: 'Недоступно: текущий каталог не объявляет связь для этого списка.'
-  'on': root
+      en: The graph states no table for this database yet.
+      ru: Граф ещё не описывает ни одной таблицы этой базы.
+    columns:
+    - label:
+        en: Table
+        ru: Таблица
+      path: node.label
+    - label:
+        en: Schema
+        ru: Схема
+      path: node.schema
+    - label:
+        en: Columns
+        ru: Столбцов
+      path: node.columns.totalCount
+      format: number
+    - label:
+        en: Indexes
+        ru: Индексов
+      path: node.indexes.totalCount
+      format: number

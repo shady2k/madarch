@@ -117,7 +117,7 @@ describe('the starter set madarch init seeds', () => {
     // template under `templates/` (decision 0036, section 6), and the engine ships none.
     expect(STARTER_FILES.map((file) => file.path).sort(byCodePoint)).toEqual(['madarch/catalog.yaml', ...Object.values(CATALOG_KIND_FILES).map((path) => `madarch/kinds/${path}`), 'madarch/plugins.lock', 'madarch/workflows.yaml',
       'templates/catalogue-code-file.yaml', 'templates/catalogue-entity.yaml', 'templates/catalogue.yaml',
-      'templates/code-contract.yaml', 'templates/code-database.yaml', 'templates/code-directory.yaml', 'templates/code-file.yaml', 'templates/code-operation.yaml', 'templates/code-repository.yaml', 'templates/code-route.yaml', 'templates/code-symbol.yaml', 'templates/code-table.yaml', 'templates/document.yaml', 'templates/source.yaml',
+      'templates/code-contract.yaml', 'templates/code-database.yaml', 'templates/code-directory.yaml', 'templates/code-file.yaml', 'templates/code-index.yaml', 'templates/code-operation.yaml', 'templates/code-repository.yaml', 'templates/code-route.yaml', 'templates/code-symbol.yaml', 'templates/code-table.yaml', 'templates/document.yaml', 'templates/source-evidence.yaml', 'templates/source.yaml',
       'templates/entity.yaml', 'templates/glossary.yaml', 'templates/home.yaml', 'templates/logs.yaml', 'templates/prepare.yaml', 'templates/problems.yaml', 'templates/run.yaml', 'templates/runs.yaml', 'templates/search.yaml', 'templates/settings.yaml', 'templates/sources.yaml', 'templates/text.yaml',
       ...BUNDLED_PLUGINS.flatMap((plugin) => plugin.files.map((file) => `${plugin.folder}/${file.path}`))].sort(byCodePoint));
     for (const file of STARTER_FILES) {
@@ -131,6 +131,13 @@ describe('the starter set madarch init seeds', () => {
     expect([...read.manifest.kinds.keys()]).toEqual(expect.arrayContaining(['doc.use-case', 'doc.rule', 'doc.decision', 'doc.term', 'code.service', 'code.module', 'code.file', 'code.symbol', 'code.route', 'code.table', 'code.env-var', 'code.ci-job', 'code.test-case']));
     expect(homeKind(read.manifest)?.name).toBe('product');
     expect(read.manifest.kinds.get('product')?.source).toBe('graph');
+    // A graph kind's `terms` are its producer's input selectors: the starter names the TypeScript sources db-schema
+    // reads, so a product made from the delivered catalogue plans its database units without a pattern a test or a
+    // person writes (ALX-2681: an empty selector list is no database fact). A sample under a test or fixture folder
+    // is no service's schema, and none is read by default.
+    for (const name of ['code.database', 'code.table', 'code.column', 'code.index']) {
+      expect(read.manifest.kinds.get(name)?.terms).toEqual(['src/**/*.ts', 'src/**/*.tsx']);
+    }
 
   }, 60_000);
 

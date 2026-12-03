@@ -639,6 +639,7 @@
       "loading": "Loading source…",
       "missing": "The graph holds no source location.",
       "unavailable": "The graph holds no text for this file.",
+      "retainedUnavailable": "This version of the source is unavailable.",
       "binary": "This is a binary file; there is no source text.",
       "open": "Open source",
       "openOnHost": "Open on {{host}}",
@@ -1536,6 +1537,10 @@
     "diagramZoomOut": "Zoom out",
     "entityRelations": {
       "label": "Entity relations",
+      "reading": "Loading the relation diagram…",
+      "continuationUnavailable": "Could not load every page of the relation diagram.",
+      "noLinks": "The graph records no links.",
+      "unnamedLink": "Unnamed relation",
       "loading": "Laying the entities out…",
       "nothingDrawn": "The answer holds no entity this picture can draw.",
       "empty": "The graph answers no entity for this picture.",

@@ -1,15 +1,17 @@
 /** Source citations and the source template read the graph's pinned file text, never the raw HTTP source endpoint. */
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { decodeCitation } from '../../../../src/page-contract/citation.js';
+import { uuid } from 'zod';
+import { decodeCitation, type Citation } from '../../../../src/page-contract/citation.js';
 import { Button } from './ui/button.js';
 import { Badge } from './ui/badge.js';
 import { Card, CardHeader, CardContent } from './ui/card.js';
+import { Disclosure, DisclosureSummary } from './ui/disclosure.js';
 import { FileSource } from './ui/drawing.js';
 import { SyntaxToken } from './ui/syntax-token.js';
 import { TechnicalText } from './ui/technical-text.js';
 import { InlineGroup, Metadata, Paragraph, Stack, TextLink } from './ui/typography.js';
-import { entityAddress, sourceAddress } from '../address.js';
+import { entityAddress, retainedSourceAddress, sourceAddress } from '../address.js';
 import { postQuery } from '../client.js';
 import { grammarOf, highlightLines, plainLines, type HighlightedLine } from './file-highlight.js';
 import { at } from './format.js';
@@ -34,8 +36,14 @@ const QUERY = `query Citation($repository: String!, $path: String!, $from: Int, 
     text blob moved language lines binary from complete next { line column }
   }
 }`;
+const PINNED_QUERY = `query RetainedCitation($repository: String!, $path: String!, $from: Int, $to: Int, $blob: String, $fromColumn: Int, $evidenceTarget: ID!) {
+  source(repository: $repository, path: $path, from: $from, to: $to, blob: $blob, fromColumn: $fromColumn, evidenceTarget: $evidenceTarget) {
+    text blob moved language lines binary from complete next { line column }
+  }
+}`;
+const evidenceId = uuid();
 
-function useSource(base: string, repository: unknown, path: unknown, from: number, to?: number) {
+function useSource(base: string, repository: unknown, path: unknown, from: number, to?: number, snapshot?: string) {
   const [answer, setAnswer] = useState<SourceText | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [lines, setLines] = useState<readonly HighlightedLine[]>([]);
@@ -52,17 +60,22 @@ function useSource(base: string, repository: unknown, path: unknown, from: numbe
     loading.current = true;
     setBusy(true); setFailure(null);
     try {
-      const held = await postQuery<{ source: SourceText | null; file: { readonly id: string; readonly kind: string } | null }>(base, QUERY, {
+      const held = await postQuery<{ source: SourceText | null; file?: { readonly id: string; readonly kind: string } | null }>(base, snapshot === undefined ? QUERY : PINNED_QUERY, {
         repository, path, from: previous?.next?.line ?? from,
         ...(to === undefined ? {} : { to }),
         ...(previous === null ? {} : { blob: previous.blob, fromColumn: previous.next?.column }),
+        ...(snapshot === undefined ? {} : { evidenceTarget: snapshot }),
       });
       if (version !== generation.current) return;
       if (held.errors.length > 0) throw new Error(held.errors.map((error) => error.message).join('; '));
       if (held.data?.source == null) { setFailure('unavailable'); return; }
       const source = held.data.source;
       const changed = source.moved === true || (previous !== null && source.blob !== previous.blob);
-      const combined = { ...source, fileId: held.data.file?.id, fileKind: held.data.file?.kind, text: previous === null || changed ? source.text : previous.text + source.text };
+      if (snapshot !== undefined && changed) { setFailure('unavailable'); return; }
+      const combined = {
+        ...source, fileId: held.data.file?.id, fileKind: held.data.file?.kind,
+        ...(previous === null || changed ? {} : { from: previous.from, text: previous.text + source.text }),
+      };
       current.current = combined;
       setAnswer(combined); setMoved(changed);
       setLines(plainLines(combined.text));
@@ -70,7 +83,7 @@ function useSource(base: string, repository: unknown, path: unknown, from: numbe
       if (version === generation.current) setLines(highlighted);
     } catch (error) { if (version === generation.current) setFailure(error instanceof Error ? error.message : String(error)); }
     finally { if (version === generation.current) { loading.current = false; setBusy(false); } }
-  }, [base, repository, path, from, to]);
+  }, [base, repository, path, from, to, snapshot]);
   useEffect(() => {
     generation.current += 1; loading.current = false; current.current = null;
     setAnswer(null); setFailure(null); setLines([]); setMoved(false);
@@ -80,17 +93,107 @@ function useSource(base: string, repository: unknown, path: unknown, from: numbe
   return { answer, failure, lines, busy, moved, more: () => load(true) };
 }
 
+function sourceLine(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 2_147_483_647;
+}
+
+function pinnedCitation(evidence: unknown, trail: unknown, kind: unknown): (Citation & { snapshot: string }) | undefined {
+  const snapshot = at(evidence, 'targetUid');
+  const path = at(evidence, 'locator.path');
+  const lineStart = at(evidence, 'locator.lineStart');
+  const lineEnd = at(evidence, 'locator.lineEnd');
+  if (typeof snapshot !== 'string' || !evidenceId.safeParse(snapshot).success
+    || typeof path !== 'string' || path === '' || !sourceLine(lineStart) || !sourceLine(lineEnd) || lineEnd < lineStart
+    || !Array.isArray(trail) || typeof kind !== 'string') return undefined;
+  const repositories = trail.filter(one => at(one, 'kind') === kind);
+  const repository = at(repositories[0], 'label');
+  if (repositories.length !== 1 || typeof repository !== 'string' || repository === '') return undefined;
+  return { repository, path, lineStart, lineEnd, snapshot };
+}
+
 export function SourceSection({ context }: { readonly context: SectionContext }): ReactElement {
   const { t } = useTranslation();
+  const evidencePath = context.section.params['evidencePath'];
+  const assertionsPath = context.section.params['assertionsPath'];
+  if (typeof evidencePath === 'string' || typeof assertionsPath === 'string') {
+    const held = at(context.data, assertionsPath);
+    const claims = Array.isArray(held) ? held.filter(assertion => at(assertion, 'selected') === true) : [];
+    const sources = at(claims[0], 'evidence');
+    const evidence = typeof assertionsPath === 'string'
+      ? claims.length === 1 && Array.isArray(sources) && sources.length === 1 ? sources[0] : undefined
+      : at(context.data, evidencePath);
+    const place = pinnedCitation(evidence, at(context.data, context.section.params['repositoryPath']), context.section.params['repositoryKind']);
+    if (place === undefined) return <Metadata>{t('knowledge.source.missing')}</Metadata>;
+    const identity = JSON.stringify([context.base, place.repository, place.path, place.snapshot, place.lineStart, place.lineEnd]);
+    return <RetainedCitation key={identity} context={context} evidence={evidence} place={place} />;
+  }
   const evidence = at(context.data, context.section.params['path']);
-  const held = evidence === null || evidence === undefined ? null : decodeCitation(evidence, 'wiki/app/src/components/source.tsx:88');
-  const repository = held?.repository;
-  const path = held?.path;
-  const start = held?.lineStart ?? 1;
-  const end = held?.lineEnd ?? undefined;
-  const { answer, failure, lines } = useSource(context.base, repository, path, start, end);
+  const place = evidence == null ? null : decodeCitation(evidence, 'wiki/app/src/components/source.tsx');
+  return <CitationExcerpt context={context} evidence={evidence} place={place} />;
+}
+
+/** A projected link carries the pin. Resolve its source repository only when the reader opens the citation. */
+export function RelationSource({ context, evidence, entityId, repositoryKind }: {
+  readonly context: SectionContext; readonly evidence: unknown; readonly entityId: string; readonly repositoryKind: string;
+}): ReactElement {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  return <Disclosure onToggle={event => { setOpen(event.currentTarget.open); }}>
+    <DisclosureSummary>{t('knowledge.source.open')}</DisclosureSummary>
+    {open ? <RelationSourceExcerpt context={context} evidence={evidence} entityId={entityId} repositoryKind={repositoryKind} /> : null}
+  </Disclosure>;
+}
+
+function RelationSourceExcerpt({ context, evidence, entityId, repositoryKind }: {
+  readonly context: SectionContext; readonly evidence: unknown; readonly entityId: string; readonly repositoryKind: string;
+}): ReactElement {
+  const { t } = useTranslation();
+  const [result, setResult] = useState<{ trail: unknown; failure?: string }>();
+  useEffect(() => {
+    const controller = new AbortController();
+    void postQuery<{ entity: { trail: unknown } | null }>(context.base,
+      'query EvidenceRepository($id: ID!) { entity(id: $id) { trail { kind label } } }',
+      { id: entityId }, controller.signal).then(answer => {
+      if (controller.signal.aborted) return;
+      if (answer.errors.length > 0) throw new Error(answer.errors.map(error => error.message).join(', '));
+      setResult({ trail: answer.data?.entity?.trail });
+    }).catch((failure: unknown) => {
+      if (!controller.signal.aborted) setResult({ trail: undefined, failure: String(failure) });
+    });
+    return () => controller.abort();
+  }, [context.base, entityId]);
+  if (result === undefined) return <Metadata>{t('knowledge.source.loading')}</Metadata>;
+  if (result.failure !== undefined) return <Paragraph role="alert">{t('knowledge.source.failed', { message: result.failure })}</Paragraph>;
+  const place = pinnedCitation(evidence, result.trail, repositoryKind);
+  if (place === undefined) return <Metadata>{t('knowledge.source.missing')}</Metadata>;
+  return <CitationExcerpt context={context} evidence={evidence} place={place} snapshot={place.snapshot} />;
+}
+
+function RetainedCitation({ context, evidence, place }: {
+  readonly context: SectionContext; readonly evidence: unknown; readonly place: Citation & { readonly snapshot: string };
+}): ReactElement {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  return <Disclosure onToggle={event => { setOpen(event.currentTarget.open); }}>
+    <DisclosureSummary>{t('knowledge.source.open')}</DisclosureSummary>
+    {open ? <CitationExcerpt context={context} evidence={evidence} place={place} snapshot={place.snapshot} /> : null}
+  </Disclosure>;
+}
+
+function CitationExcerpt({ context, evidence, place, snapshot }: {
+  readonly context: SectionContext; readonly evidence: unknown; readonly place: Citation | null; readonly snapshot?: string;
+}): ReactElement {
+  const { t } = useTranslation();
+  const repository = place?.repository;
+  const path = place?.path;
+  const start = place?.lineStart ?? 1;
+  const end = place?.lineEnd ?? undefined;
+  const { answer, failure, lines, busy, more } = useSource(context.base, repository, path, start, end, snapshot);
   if (typeof path !== 'string' || typeof repository !== 'string') return <Metadata>{t('knowledge.source.missing')}</Metadata>;
-  const href = `${context.base}${answer?.fileId === undefined || answer.fileKind === undefined ? sourceAddress(repository, path, start) : `${entityAddress(answer.fileKind, answer.fileId)}#L${String(start)}`}`;
+  const address = snapshot !== undefined && end !== undefined ? retainedSourceAddress(repository, path, start, end, snapshot)
+    : answer?.fileId === undefined || answer.fileKind === undefined ? sourceAddress(repository, path, start)
+      : `${entityAddress(answer.fileKind, answer.fileId)}#L${String(start)}`;
+  const href = context.base + address;
   const location = `${repository}: ${path}:${String(start)}${end === undefined || end === start ? '' : `-${String(end)}`}`;
   let web: URL | null = null;
   const url = at(evidence, context.section.params['urlPath']);
@@ -106,11 +209,15 @@ export function SourceSection({ context }: { readonly context: SectionContext })
       {web === null ? null : <TextLink href={web.href} target="_blank" rel="noreferrer noopener">{t('knowledge.source.openOnHost', { host: web.hostname })}</TextLink>}
     </InlineGroup></CardHeader>
     <CardContent>
-      {failure !== null ? <Paragraph role="alert">{failure === 'unavailable' ? t('knowledge.source.unavailable') : t('knowledge.source.failed', { message: failure })}</Paragraph>
+      {failure !== null ? <Paragraph role="alert">{failure === 'unavailable' ? t(snapshot === undefined ? 'knowledge.source.unavailable' : 'knowledge.source.retainedUnavailable') : t('knowledge.source.failed', { message: failure })}</Paragraph>
         : answer === null ? <Metadata>{t('knowledge.source.loading')}</Metadata>
         : answer.binary ? <Metadata>{t('knowledge.source.binary')}</Metadata>
         : <TechnicalText data-testid="source-excerpt">{lines.map((line, index) => <SyntaxToken key={index} colors={{}} fontStyle={0}>{`${String(answer.from + index)}  `}{line.map((token, at) => <SyntaxToken key={at} colors={token.color === undefined ? {} : { color: token.color }} fontStyle={token.fontStyle ?? 0}>{token.content}</SyntaxToken>)}{'\n'}</SyntaxToken>)}</TechnicalText>}
-      {answer !== null && !answer.binary && (shown < total || answer.next !== null) ? <Paragraph data-testid="source-cut">{t('knowledge.source.cut', { shown, total })} <TextLink href={href}>{t('knowledge.source.open')}</TextLink></Paragraph> : null}
+      {answer !== null && !answer.binary && (shown < total || answer.next !== null) ? <Paragraph data-testid="source-cut">
+        {t('knowledge.source.cut', { shown, total })}{' '}
+        {snapshot === undefined ? <TextLink href={href}>{t('knowledge.source.open')}</TextLink>
+          : answer.next === null ? null : <Button disabled={busy} disabledReason={t('knowledge.source.loading')} onClick={() => void more()}>{t('knowledge.source.more')}</Button>}
+      </Paragraph> : null}
     </CardContent>
   </Card>;
 }
@@ -120,16 +227,26 @@ export function SourcePageSection({ context }: { readonly context: SectionContex
   const { t } = useTranslation();
   const repository = context.variables[String(context.section.params['repoVariable'])];
   const path = context.variables[String(context.section.params['pathVariable'])];
-  const { answer, failure, lines, busy, moved, more } = useSource(context.base, repository, path, 1);
+  const evidenceVariable = context.section.params['evidenceVariable'];
+  const pinned = typeof evidenceVariable === 'string';
+  const evidence = pinned ? context.variables[evidenceVariable] : undefined;
+  const line = context.variables[String(context.section.params['lineVariable'])];
+  const end = context.variables[String(context.section.params['endVariable'])];
+  const valid = pinned && typeof evidence === 'string' && evidenceId.safeParse(evidence).success
+    && sourceLine(line) && sourceLine(end) && end >= line;
+  const { answer, failure, lines, busy, moved, more } = useSource(
+    context.base, repository, !pinned || valid ? path : undefined, valid ? line : 1, valid ? end : undefined, valid ? evidence : undefined,
+  );
   const box = useRef<HTMLDivElement | null>(null);
   if (typeof repository !== 'string' || typeof path !== 'string') return <Metadata>{t('knowledge.source.missing')}</Metadata>;
-  if (failure !== null) return <Paragraph role="alert">{failure === 'unavailable' ? t('knowledge.source.unavailable') : t('knowledge.source.failed', { message: failure })}</Paragraph>;
+  if ((pinned && !valid) || failure === 'unavailable') return <Paragraph role="alert">{t(pinned ? 'knowledge.source.retainedUnavailable' : 'knowledge.source.unavailable')}</Paragraph>;
+  if (failure !== null) return <Paragraph role="alert">{t('knowledge.source.failed', { message: failure })}</Paragraph>;
   if (answer === null) return <Metadata>{t('knowledge.source.loading')}</Metadata>;
   return <Stack data-testid="source-page">
     <InlineGroup><Badge>{repository}</Badge>{answer.language === null ? null : <Badge>{answer.language}</Badge>}<Metadata>{t('knowledge.source.count', { count: answer.lines })}</Metadata></InlineGroup>
     <Metadata>{path}</Metadata>
     {moved ? <Metadata>{t('knowledge.source.moved')}</Metadata> : null}
-    {answer.binary ? <Paragraph>{t('knowledge.source.binary')}</Paragraph> : <FileSource ref={box} lines={lines} wrap />}
+    {answer.binary ? <Paragraph>{t('knowledge.source.binary')}</Paragraph> : <FileSource ref={box} lines={lines} startLine={answer.from} wrap />}
     {answer.next === null ? null : <Stack><Metadata>{t('knowledge.fileText.cut', { line: answer.next.line, column: answer.next.column })}</Metadata><Button disabled={busy} disabledReason={t('knowledge.source.loading')} onClick={() => void more()}>{t('knowledge.source.more')}</Button>{busy ? <Metadata>{t('knowledge.source.loading')}</Metadata> : null}</Stack>}
   </Stack>;
 }

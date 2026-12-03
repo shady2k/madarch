@@ -16,7 +16,8 @@ const bindings = [
   ['code-repository', 'code.repository'], ['code-directory', 'code.directory'],
   ['code-symbol', 'code.symbol'], ['code-route', 'code.route'],
   ['code-operation', 'code.operation'], ['code-contract', 'code.contract'],
-  ['code-table', 'code.table'], ['code-database', 'code.database'], ['code-file', 'code.file'],
+  ['code-table', 'code.table'], ['code-index', 'code.index'],
+  ['code-database', 'code.database'], ['code-file', 'code.file'],
 ] as const;
 const templates = ['entity', ...bindings.map(([name]) => name)].map((name) => ({ name, body: readFileSync(join(folder, `${name}.yaml`), 'utf8') }));
 const bootstrap: Bootstrap = {
@@ -61,7 +62,7 @@ test('unsupported lists say unavailable instead of claiming no entities exist', 
   for (const [kind, ids] of [
     ['code.symbol', ['callers', 'callees', 'members', 'tests', 'implements', 'inherits']],
     ['code.route', ['handlers', 'routes']], ['code.operation', ['declared', 'served']],
-    ['code.contract', ['operations']], ['code.database', ['tables', 'migrations']],
+    ['code.contract', ['operations']],
     ['code.repository', ['modules']], ['code.directory', ['modules']],
   ] as const) {
     for (const id of ids) {

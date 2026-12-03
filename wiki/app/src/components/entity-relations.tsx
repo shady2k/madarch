@@ -14,7 +14,7 @@
  * two, and a reader can copy the address or open it in a tab. Arrow keys walk the boxes and Enter opens the page of the
  * box or row the focus stands on.
  */
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { titleIn } from '../../../../src/page-contract/index.js';
 import { entityAddress } from '../address.js';
@@ -24,10 +24,11 @@ import { Button } from './ui/button.js';
 import { DiagramViewport } from './ui/diagram-viewport.js';
 import { DrawingDefinitions, DrawingGroup, DrawingLink, DrawingMarker, DrawingPath, DrawingRect, DrawingText, DrawingTitle } from './ui/drawing.js';
 import { Figure, FigureCaption } from './ui/figure.js';
-import { Metadata, Stack } from './ui/typography.js';
-import { relationsOf, type RelationModel, type RelationNode } from './entity-relations-model.js';
+import { DefinitionList, DefinitionTerm, DefinitionValue, InlineGroup, Metadata, SectionTitle, Stack, TextLink } from './ui/typography.js';
+import { relationsOf, type RelationEdge, type RelationEnd, type RelationModel, type RelationNode } from './entity-relations-model.js';
 import { HEADER_H, labelGround, layoutRelations, neighbourOf, pictureOf, ROW_H, sizeOf, type Direction, type RelationLayout } from './entity-relations-layout.js';
 import { follow } from './relations.js';
+import { RelationSource } from './source.js';
 import type { SectionContext } from './types.js';
 
 /** Where the picture stands: nothing yet, the layout of one model, or the reason that model could not be laid out. */
@@ -36,6 +37,48 @@ type Laid =
   | { readonly state: 'ready'; readonly model: RelationModel; readonly layout: RelationLayout }
   | { readonly state: 'failed'; readonly model: RelationModel; readonly message: string };
 
+interface ProjectionPage { readonly edges: readonly unknown[]; readonly pageInfo: { readonly hasNextPage: boolean; readonly endCursor: string | null } }
+type ProjectionRead = { readonly data: unknown; readonly load: SectionContext['loadSection']; readonly attempt: number }
+  & ({ readonly status: 'ready'; readonly rows: { readonly edges: readonly unknown[] } } | { readonly status: 'failed'; readonly message: string });
+
+function projectionPage(value: unknown): ProjectionPage {
+  const page = value as ProjectionPage | null | undefined;
+  if (!Array.isArray(page?.edges) || typeof page.pageInfo?.hasNextPage !== 'boolean') throw new Error();
+  return page;
+}
+
+/** Continue just this section and publish its rows together, after the last cursor. */
+function useProjectionRead(context: SectionContext, attempt: number): ProjectionRead | undefined {
+  const [result, setResult] = useState<ProjectionRead>();
+  const { data, loadSection } = context;
+  const { id, params } = context.section;
+  const enabled = params['projection'] === true;
+  useEffect(() => {
+    if (!enabled) return;
+    const abort = new AbortController();
+    const stamp = { data, load: loadSection, attempt };
+    const read = async (): Promise<void> => {
+      const connection = attempt === 0 ? data : await loadSection?.(id, null, abort.signal);
+      let page = projectionPage(connection);
+      const edges = [...page.edges];
+      const seen = new Set<string>();
+      while (page.pageInfo.hasNextPage && !abort.signal.aborted) {
+        const cursor = page.pageInfo.endCursor;
+        if (typeof cursor !== 'string' || cursor === '' || seen.has(cursor) || loadSection === undefined) throw new Error();
+        seen.add(cursor);
+        page = projectionPage(await loadSection(id, cursor, abort.signal));
+        for (const edge of page.edges) edges.push(edge);
+      }
+      if (!abort.signal.aborted) setResult({ ...stamp, status: 'ready', rows: { edges } });
+    };
+    void read().catch((error: unknown) => {
+      if (!abort.signal.aborted) setResult({ ...stamp, status: 'failed', message: error instanceof Error ? error.message : '' });
+    });
+    return () => abort.abort();
+  }, [enabled, data, loadSection, id, attempt]);
+  return result?.data === data && result?.load === loadSection && result?.attempt === attempt ? result : undefined;
+}
+
 const ARROWS: Readonly<Record<string, Direction>> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
 
 /** The title a node is announced by: its own words and the kind it is. */
@@ -43,12 +86,59 @@ function nameOf(node: RelationNode): string {
   return node.kind === '' ? node.label : `${node.label}, ${node.kind}`;
 }
 
+function ProjectionLinkList({ model, title, context }: {
+  readonly model: RelationModel; readonly title: string; readonly context: SectionContext;
+}): ReactElement {
+  const { t } = useTranslation();
+  const entities = new Map<string, { readonly id: string; readonly label: string; readonly kind: string }>();
+  const boxes = new Map(model.nodes.map(box => [box.id, box]));
+  for (const box of model.nodes) for (const field of box.fields) entities.set(field.id, field);
+  const groups = new Map<string, RelationEdge[]>();
+  for (const link of model.edges) {
+    const key = JSON.stringify([link.from.node, link.group ?? link.id]);
+    const group = groups.get(key) ?? [];
+    group.push(link);
+    groups.set(key, group);
+  }
+  const end = (port: RelationEnd): ReactElement => {
+    const box = boxes.get(port.node);
+    const field = port.field === undefined ? box : entities.get(port.field);
+    const label = port.field === undefined || box === undefined ? field?.label : `${box.label}.${field?.label ?? port.field}`;
+    if (field === undefined || field.kind === '') return <>{label}</>;
+    const href = context.base + entityAddress(field.kind, field.id);
+    return <TextLink href={href} {...follow(context.open, href)}>{label}</TextLink>;
+  };
+  return <Stack data-testid="entity-relations-link-list">
+    <SectionTitle>{title}</SectionTitle>
+    {groups.size === 0 ? <Metadata>{t('knowledge.entityRelations.noLinks')}</Metadata> : <DefinitionList columns>
+      {[...groups].map(([id, group]) => {
+        const first = group[0]!;
+        const pin = JSON.stringify(first.evidence);
+        const repositoryKind = context.section.params['linkEvidenceRepositoryKind'];
+        return <Fragment key={id}>
+        <DefinitionTerm>{first.label ?? t('knowledge.entityRelations.unnamedLink')}</DefinitionTerm>
+        <DefinitionValue><Stack>{group.sort((a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER)).map((link, index) => (
+          <InlineGroup key={link.id ?? index}>{end(link.from)}{' → '}{end(link.to)}</InlineGroup>
+        ))}{pin === undefined || typeof repositoryKind !== 'string' || first.from.field === undefined
+          || !group.every(link => JSON.stringify(link.evidence) === pin) ? null
+          : <RelationSource key={pin} context={context} evidence={first.evidence} entityId={first.from.field} repositoryKind={repositoryKind} />}
+        </Stack></DefinitionValue>
+      </Fragment>; })}
+    </DefinitionList>}
+  </Stack>;
+}
+
 /**
  * @param layout the layout a case hands in; a page never passes one, and the picture uses ELK's own.
  */
 export function EntityRelationsSection({ context, layout = layoutRelations }: { readonly context: SectionContext; readonly layout?: typeof layoutRelations }): ReactElement {
   const { t } = useTranslation();
-  const model = useMemo(() => relationsOf(context.data, context.section.params), [context.data, context.section.params]);
+  const [retry, setRetry] = useState<{ readonly data: unknown; readonly attempt: number }>();
+  const readAttempt = retry !== undefined && retry.data === context.data ? retry.attempt : 0;
+  const read = useProjectionRead(context, readAttempt);
+  const collecting = context.section.params['projection'] === true;
+  const model = useMemo(() => relationsOf(collecting ? (read?.status === 'ready' ? read.rows : undefined) : context.data,
+    context.section.params, context.language), [collecting, read, context.data, context.section.params, context.language]);
   const nodes = useMemo(() => new Map(model.nodes.map((node) => [node.id, node])), [model]);
   const [attempt, setAttempt] = useState(0);
   const [laid, setLaid] = useState<Laid>({ state: 'loading' });
@@ -69,6 +159,18 @@ export function EntityRelationsSection({ context, layout = layoutRelations }: { 
   const shown: Laid = laid.state !== 'loading' && laid.model !== model ? { state: 'loading' } : laid;
   const emptyText = titleIn(context.section.params['emptyText'] as Record<string, string> | undefined, context.language)
     ?? t('knowledge.entityRelations.empty');
+  const listTitle = titleIn(context.section.params['linkListTitle'] as Record<string, string> | undefined, context.language);
+  const links = listTitle === undefined ? null : <ProjectionLinkList model={model} title={listTitle} context={context} />;
+  if (collecting && read === undefined) return <Metadata data-testid="entity-relations-loading">{t('knowledge.entityRelations.reading')}</Metadata>;
+  if (read?.status === 'failed') {
+    return <Stack>
+      <Alert variant="problem"><AlertDescription data-testid="entity-relations-failed">{read.message === ''
+        ? t('knowledge.entityRelations.continuationUnavailable') : t('knowledge.entityRelations.failed', { message: read.message })}</AlertDescription></Alert>
+      <Button size="sm" variant="default" data-testid="entity-relations-retry" onClick={() => {
+        setRetry({ data: context.data, attempt: readAttempt + 1 });
+      }}>{t('knowledge.retry')}</Button>
+    </Stack>;
+  }
   const missing = model.missing;
   const counters = (
     <>
@@ -94,6 +196,7 @@ export function EntityRelationsSection({ context, layout = layoutRelations }: { 
       <Stack>
         <Alert variant="problem"><AlertDescription data-testid="entity-relations-failed">{t('knowledge.entityRelations.failed', { message: shown.message })}</AlertDescription></Alert>
         <Button size="sm" variant="default" data-testid="entity-relations-retry" onClick={() => { setAttempt((held) => held + 1); }}>{t('knowledge.retry')}</Button>
+        {links}
       </Stack>
     );
   }
@@ -209,6 +312,7 @@ export function EntityRelationsSection({ context, layout = layoutRelations }: { 
           {counters}
         </FigureCaption>
       </Figure>
+      {links}
     </Stack>
   );
 }
