@@ -14,7 +14,7 @@
  * two, and a reader can copy the address or open it in a tab. Arrow keys walk the boxes and Enter opens the page of the
  * box or row the focus stands on.
  */
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { titleIn } from '../../../../src/page-contract/index.js';
 import { entityAddress } from '../address.js';

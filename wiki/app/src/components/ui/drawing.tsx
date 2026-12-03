@@ -1,5 +1,5 @@
 /** Renderer-independent graphical surfaces. Data, layout and renderer binding stay with their callers. */
-import { forwardRef, type HTMLAttributes, type IframeHTMLAttributes, type SVGProps } from 'react';
+import { forwardRef, type AnchorHTMLAttributes, type HTMLAttributes, type IframeHTMLAttributes, type SVGProps } from 'react';
 import { cn } from '@/lib/utils.js';
 import { TextLink } from './typography.js';
 import { SyntaxToken } from './syntax-token.js';
@@ -55,7 +55,10 @@ export const DrawingGroup = forwardRef<SVGGElement, SVGProps<SVGGElement> & { re
  * real address — copied, opened in a tab, announced as a link — and the app's own navigation takes the press.
  */
 export function DrawingLink({ tone, className, ...props }: SVGProps<SVGAElement> & { readonly tone?: DrawingTone }) {
-  return <a className={toneOf(tone, className)} {...props} />;
+  // React types an `<a>` as the page's own anchor whatever its place; inside a drawing it is the SVG anchor, which is the
+  // element React makes of it under an `<svg>` parent — the address, the press and the keyboard stay the same.
+  const held = { className: toneOf(tone, className), ...props } as unknown as AnchorHTMLAttributes<HTMLAnchorElement>;
+  return <a {...held} />;
 }
 export function DrawingPath({ tone, className, ...props }: SVGProps<SVGPathElement> & { readonly tone?: DrawingTone }) {
   return <path className={toneOf(tone, className)} {...props} />;

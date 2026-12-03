@@ -11,7 +11,7 @@
  */
 import { textWidth } from '../../../../vendor/diagrammatic/src/core/text.js';
 import type { ElkNode, ELK } from 'elkjs/lib/elk-api.js';
-import type { RelationEdge, RelationField, RelationModel, RelationNode } from './entity-relations-model.js';
+import type { RelationField, RelationModel, RelationNode } from './entity-relations-model.js';
 
 /** The height of a box's own title row. */
 export const HEADER_H = 26;
@@ -145,13 +145,6 @@ export function portY(box: PlacedBox, node: RelationNode, field: string | undefi
   const index = rowIndex(node, field, ports);
   if (index < 0) return box.y + box.height / 2;
   return box.y + HEADER_H + index * ROW_H + ROW_H / 2;
-}
-
-/** A point of the picture's own units, and the box it stands on. */
-interface Port {
-  readonly box: PlacedBox;
-  readonly x: number;
-  readonly y: number;
 }
 
 /** One link as the picture draws it: its arc, whether it is a box's own loop, and where its words stand. */
