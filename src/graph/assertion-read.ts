@@ -208,13 +208,33 @@ export function selectedVertexValuesSql(
       FROM (${raw}) assertions JOIN node statement ON statement.id=assertions.assertion_id`, { ...selector, currentValues: true }, parameter);
   if (byId !== undefined) {
     // The typed tables restrict the lookup to the requested completion fields. Retractions have no typed row.
+    // The newest assertion wins directly unless it retracts its stream. Only those slots need source lineage.
     const typed = properties.map(property => `SELECT assertion_id,to_jsonb(value) AS value
       FROM "${assertionValueTableName(kind, 'vertex', property)}"`).join(' UNION ALL ');
     return `WITH candidates AS MATERIALIZED (
       ${typed}
       UNION ALL SELECT assertion_id,NULL::jsonb FROM assertion
         WHERE property=ANY(${fields}::text[]) AND operation='retract'
-    ), selected AS (${selected})
+    ), eligible AS MATERIALIZED (${raw}), latest AS MATERIALIZED (
+      SELECT DISTINCT ON (subject_id,property,language) * FROM eligible
+      ORDER BY subject_id,property,language,recorded_sequence DESC
+    ), retracted AS (
+      SELECT e.*, ${source('e')} AS source
+      FROM latest
+      JOIN eligible e ON e.subject_id=latest.subject_id AND e.property=latest.property
+        AND e.language IS NOT DISTINCT FROM latest.language
+      WHERE latest.operation='retract'
+    ), streams AS (
+      SELECT DISTINCT ON (subject_id,property,language,source) * FROM retracted
+      ORDER BY subject_id,property,language,source,recorded_sequence DESC
+    ), selected AS (
+      SELECT subject_id,property,recorded_sequence,value FROM latest WHERE operation='assert'
+      UNION ALL
+      SELECT * FROM (
+        SELECT DISTINCT ON (subject_id,property,language) subject_id,property,recorded_sequence,value
+        FROM streams WHERE operation='assert' ORDER BY subject_id,property,language,recorded_sequence DESC
+      ) remaining
+    )
     SELECT subject_id AS id, jsonb_object_agg(property, value ORDER BY recorded_sequence) AS properties
     FROM selected GROUP BY subject_id`;
   }
@@ -510,12 +530,16 @@ export function activeExistenceSql(sort: 'vertex' | 'edge', alias: string, kinds
  * tie-break, and the resolved assertion first — so a subject is in the set exactly when `activeExistenceSql` would say
  * the same thing for it. Rows are `subject_id`, a node id for vertices and an edge id for edges.
  */
-export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly string[], options: { readonly validAt: string; readonly recordedAt: string; readonly contexts: readonly number[]; readonly contextRecordedThrough?: Readonly<Record<number, string | null>>; readonly resolvedAssertionIds?: readonly string[]; readonly projectMergedSubjects?: boolean; readonly structuralSubjects?: boolean; readonly edgeCandidates?: string; readonly batchSelection?: boolean }, structural: readonly string[] = []): string {
+export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly string[], options: { readonly validAt: string; readonly recordedAt: string; readonly contexts: readonly number[]; readonly contextRecordedThrough?: Readonly<Record<number, string | null>>; readonly resolvedAssertionIds?: readonly string[]; readonly projectMergedSubjects?: boolean; readonly structuralSubjects?: boolean; readonly edgeCandidates?: string; readonly batchSelection?: boolean; readonly includeKind?: boolean }, structural: readonly string[] = []): string {
   const quote = (value: string): string => "'" + value.replaceAll("'", "''") + "'";
   if (!Number.isFinite(Date.parse(options.validAt)) || !Number.isFinite(Date.parse(options.recordedAt)) || options.contexts.length === 0 || options.contexts.some((id) => !Number.isSafeInteger(id)) || Object.entries(options.contextRecordedThrough ?? {}).some(([id, cutoff]) => !Number.isSafeInteger(Number(id)) || (cutoff !== null && (BigInt(cutoff) < 0n || BigInt(cutoff).toString() !== cutoff)))) throw new Error(`${import.meta.path}:96: invalid temporal selector`);
   const contexts = `ARRAY[${options.contexts.join(',')}]::bigint[]`;
   const sequenceFence = (alias: string): string => Object.entries(options.contextRecordedThrough ?? {}).filter(([, cutoff]) => cutoff !== null).map(([id, cutoff]) => `(${alias}.context_id<>${Number(id)} OR ${alias}.recorded_sequence<=${BigInt(cutoff!)})`).join(' AND ') || 'TRUE';
-  const values = kinds.filter((kind) => !structural.includes(kind)).map((kind) => `SELECT v.assertion_id,v.value FROM "${assertionValueTableName(kind, sort, '$exists')}" v`);
+  // Unmerged vertex counts can carry the kind from the typed existence row.
+  const withKind = options.includeKind === true && sort === 'vertex' && !options.projectMergedSubjects && options.structuralSubjects === false;
+  const kindColumn = withKind ? ', kind' : '';
+  const values = kinds.filter((kind) => !structural.includes(kind)).map((kind) =>
+    `SELECT v.assertion_id,v.value${withKind ? `,${quote(kind)}::text AS kind` : ''} FROM "${assertionValueTableName(kind, sort, '$exists')}" v`);
   // A structural assertion header is its own subject: its lineage is attached to the immutable header, not asserted.
   // The headers are the assertion table itself, so the rule reads them once instead of asking the question per vertex.
   // A caller whose kinds are never `system.assertion` says so, and its answer skips the headers (this is the only
@@ -539,7 +563,7 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
   const seed = edgeCandidates === undefined
     ? `FROM (
         ${typedValues}
-        UNION ALL SELECT assertion_id,NULL::boolean FROM assertion WHERE ${eligibleHeader} AND operation='retract'
+        UNION ALL SELECT assertion_id,NULL::boolean${withKind ? ',NULL::text' : ''} FROM assertion WHERE ${eligibleHeader} AND operation='retract'
       ) v
       CROSS JOIN LATERAL (
         SELECT * FROM assertion WHERE assertion_id=v.assertion_id AND ${eligibleHeader}
@@ -577,14 +601,14 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
   const valid = `valid_from<=${quote(options.validAt)}::timestamptz
     AND (valid_to IS NULL OR valid_to>${quote(options.validAt)}::timestamptz)`;
   const asserted = `WITH opinions AS ${usePositiveSet ? 'MATERIALIZED' : ''} (
-    SELECT a.assertion_id,a.language,a.operation,a.valid_from,a.valid_to,a.recorded_sequence,a.assertion_id IN (${resolved}) AS resolved,v.value,
+    SELECT a.assertion_id,a.language,a.operation,a.valid_from,a.valid_to,a.recorded_sequence,a.assertion_id IN (${resolved}) AS resolved,v.value${withKind ? ',v.kind' : ''},
       ${originalSubject} AS original_subject,${projected} AS subject_node${oneContext ? '' : `,array_position(${contexts},a.context_id) AS layer`}
     ${seed}
     ${edgeCandidates === undefined ? '' : "WHERE a.operation='retract' OR v.value IS NOT NULL"}
   )${usePositiveSet ? `, needs_selection AS MATERIALIZED (
     SELECT DISTINCT subject_node FROM opinions WHERE value IS DISTINCT FROM TRUE OR operation<>'assert'
   ), supported AS (
-    SELECT DISTINCT opinion.subject_node FROM opinions opinion
+    SELECT DISTINCT opinion.subject_node${kindColumn} FROM opinions opinion
     WHERE opinion.value IS TRUE AND ${valid}
       AND NOT EXISTS (SELECT 1 FROM needs_selection WHERE needs_selection.subject_node=opinion.subject_node)
       AND EXISTS (SELECT 1 FROM edge WHERE from_node=opinion.assertion_id AND entity_id=${sourceKind}
@@ -601,7 +625,7 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
     ORDER BY original_subject,source,subject_node,recorded_sequence DESC),
   selected AS (SELECT DISTINCT ON (subject_node,language) * FROM streams WHERE operation='assert'
     ORDER BY subject_node,language,resolved DESC,valid_from DESC,recorded_sequence DESC)
-  SELECT DISTINCT subject_node AS subject_id FROM selected WHERE value=TRUE
-  ${usePositiveSet ? 'UNION ALL SELECT subject_node AS subject_id FROM supported' : ''}`;
+  SELECT DISTINCT subject_node AS subject_id${kindColumn} FROM selected WHERE value=TRUE
+  ${usePositiveSet ? `UNION ALL SELECT subject_node AS subject_id${kindColumn} FROM supported` : ''}`;
   return structuralSet === '' ? asserted : `(${asserted}) UNION (${structuralSet})`;
 }

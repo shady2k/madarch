@@ -397,7 +397,7 @@ export async function repositoryCounts(
     const disputes = await listDisputeSlots(tx, withAssertionContract(contract), {validAt: now, recordedAt: now, contexts});
     const options = {validAt: now, recordedAt: now, contexts, structuralSubjects: false, batchSelection: true,
       resolvedAssertionIds: disputes.flatMap(({dispute}) => dispute.selectedAssertionUid === null ? [] : [dispute.selectedAssertionUid])};
-    const vertices = activeSubjectsSql('vertex', [...new Set([file.kind, directory.kind])], options);
+    const vertices = activeSubjectsSql('vertex', [...new Set([file.kind, directory.kind])], {...options, includeKind: true});
     const containsIds = activeSubjectsSql('edge', [contains.kind], {...options, edgeCandidates: 'SELECT id FROM candidate_links WHERE id IS NOT NULL'});
     const historyIds = activeSubjectsSql('edge', [history.kind], {...options, edgeCandidates: 'SELECT id FROM repository_history'});
     const from = contains.direction === 'from' ? 'from_node' : 'to_node';
@@ -424,11 +424,10 @@ export async function repositoryCounts(
         UNION
         SELECT link.child FROM tree JOIN visible_links link ON link.parent=tree.id
       ), visible_vertices AS MATERIALIZED (${vertices})
-      SELECT count(*) FILTER (WHERE n.entity_id=(SELECT id FROM entity WHERE name=$2))::int AS files,
-        count(*) FILTER (WHERE n.entity_id=(SELECT id FROM entity WHERE name=$3))::int AS folders,
+      SELECT count(*) FILTER (WHERE active.kind=$2)::int AS files,
+        count(*) FILTER (WHERE active.kind=$3)::int AS folders,
         (SELECT count(*)::int FROM (${historyIds}) active) AS commits
-      FROM tree JOIN visible_vertices active ON active.subject_id=tree.id
-      CROSS JOIN LATERAL (SELECT entity_id FROM node WHERE id=tree.id OFFSET 0) n`,
+      FROM tree JOIN visible_vertices active ON active.subject_id=tree.id`,
     [repository.id, file.kind, directory.kind, history.kind, contains.kind]);
     return result.rows[0]!;
   }));
@@ -508,15 +507,16 @@ export async function countEffectiveKinds(
       dispute.selectedAssertionUid === null ? [] : [dispute.selectedAssertionUid]);
     const active = activeSubjectsSql('vertex', present, {
       validAt: valid, recordedAt, contexts, resolvedAssertionIds, projectMergedSubjects: merges, structuralSubjects: false,
-      batchSelection: !merges,
+      batchSelection: !merges, includeKind: !merges,
     });
-    const canonical = merges ? ' AND graph_merge_target(n.id,1,$2::timestamptz,$3::timestamptz)=n.id' : '';
-    const result = await tx.query<{kind: string; n: string}>(`
+    const result = await tx.query<{kind: string; n: string}>(merges ? `
       WITH active AS MATERIALIZED (${active})
       SELECT en.name AS kind,count(*)::text AS n
       FROM active JOIN node n ON n.id=active.subject_id JOIN entity en ON en.id=n.entity_id
-      WHERE en.name=ANY($1::text[])${canonical}
-      GROUP BY en.name`, merges ? [present, valid, recordedAt] : [present]);
+      WHERE en.name=ANY($1::text[]) AND graph_merge_target(n.id,1,$2::timestamptz,$3::timestamptz)=n.id
+      GROUP BY en.name` : `
+      WITH active AS MATERIALIZED (${active})
+      SELECT kind,count(*)::text AS n FROM active GROUP BY kind`, merges ? [present, valid, recordedAt] : []);
     return new Map(result.rows.map(({kind, n}) => [kind, Number(n)]));
   });
 }
