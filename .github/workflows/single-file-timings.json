@@ -575,6 +575,7 @@
     "test/edge-kind-presence.test.ts": 11674,
     "test/fill-ready-visibility.test.ts": 2399,
     "test/removed-routes.test.ts": 7880,
-    "test/agent-journal-projection.test.ts": 3439
+    "test/agent-journal-projection.test.ts": 3439,
+    "test/db-schema-facts.test.ts": 7141
   }
 }
