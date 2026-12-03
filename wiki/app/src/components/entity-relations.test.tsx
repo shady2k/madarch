@@ -4,7 +4,7 @@
  * out, genuinely empty, and failed. The keyboard walks the boxes and a press opens the page the graph names, through the
  * app's own navigation.
  */
-import { afterAll, expect, test } from 'bun:test';
+import { afterAll, beforeEach, expect, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import type { RelationModel } from './entity-relations-model.js';
 import type { RelationLayout } from './entity-relations-layout.js';
@@ -14,9 +14,11 @@ GlobalRegistrator.register({ url: 'http://localhost/' });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
-await import('../i18n.js');
+const { i18n } = await import('../i18n.js');
 const { EntityRelationsSection } = await import('./entity-relations.js');
 afterAll(() => { GlobalRegistrator.unregister(); });
+// The words a case reads are English whatever the file before this one left the app speaking.
+beforeEach(async () => { await i18n.changeLanguage('en'); });
 
 /** The answer a template asks: three boxes, the rows inside them, and the links between rows and boxes. */
 const DATA = {
