@@ -292,6 +292,9 @@ async function page(first: number): Promise<{ composition: PageComposition; mode
     roleLeads: [],
   };
   const composition = composePage(bootstrap, { kind: 'fixture.box', id: boxA });
+  if (composition.operation === '') {
+    throw new Error(`the page composed no operation; templates are ${held.templates.templates.map((one) => one.name).join(', ') || 'none'}, findings ${JSON.stringify(composition.findings)}`);
+  }
   const answer = await executeGraphql(counter.owner, { manifest, folder }, { query: composition.operation, variables: composition.variables });
   const body = answer.body as MessageBody;
   if (body.errors !== undefined) throw new Error(`HTTP ${String(answer.status)}: ${body.errors.map((error) => error.message).join('; ')}`);
