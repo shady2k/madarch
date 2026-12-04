@@ -7,7 +7,9 @@ import { withSpan, withSpanSync } from '../obs/trace.js';
  */
 import { GraphRefusal, type GraphRefusalBody } from './validation.js';
 import { buildSchema, execute, getNamedType, getVariableValues, isInterfaceType, isObjectType, Kind, parse, validate, visit, type GraphQLInterfaceType, type GraphQLScalarType, type GraphQLSchema, type DocumentNode, type FieldNode, type GraphQLNamedType, type OperationDefinitionNode, type SelectionSetNode } from 'graphql';
-import type { DatabaseOwner } from '../adapters/database-owner.js';
+import type { DatabaseOwner, OuterTransaction } from '../adapters/database-owner.js';
+import { composePage, type ComposedSection } from '../page-contract/compose.js';
+import { collectProjection, sectionPageVariables } from '../page-contract/section-cursor.js';
 import { sha256Hex } from './digest.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 import { readPublishedManifestWithRevision } from './manifest-publication.js';
@@ -15,7 +17,7 @@ import { publishedManifestOf } from '../graphql/manifest.js';
 import { SchemaRefusal } from '../graphql/names.js';
 import { ReadContext, entityOf } from './graphql-read.js';
 import { graphqlSchemaOf, SCHEMA_GENERATOR_VERSION } from '../graphql/schema.js';
-import { readPublishedTemplates, templateAssertionsRevision, templatesOf } from './product-templates.js';
+import { readPublishedTemplates, templateAssertionsRevision, templateBootstrap, templatesOf } from './product-templates.js';
 
 /**
  * The depth a query may reach, counting the root field as one (decision 0036, section 5; seven since the portal frame's
@@ -353,23 +355,99 @@ function requestsTemplates(document: DocumentNode): boolean {
   return needed;
 }
 
+function serialReads(tx: OuterTransaction): OuterTransaction {
+  // One connection, one statement at a time: resolvers of one level run together, and a client asked for a second
+  // query while the first is in flight answers neither (the weight of a page's aliases must not break its read).
+  let queue: Promise<unknown> = Promise.resolve();
+  return new Proxy(tx, {
+    get(target, property, receiver) {
+      if (property === 'query') {
+        return async (text: string, params?: readonly unknown[]) => {
+          const run = queue.then(async () => await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
+            const sql = text;
+            span.setAttribute('db.sql.bytes', Buffer.byteLength(sql));
+            const result = await target.query(sql, params as never);
+            span.setAttribute('db.rows', result.rows.length);
+            return result;
+          }));
+          queue = run.catch(() => undefined);
+          return await run;
+        };
+      }
+      const held = Reflect.get(target, property, receiver) as unknown;
+      return typeof held === 'function' ? (held as (...args: unknown[]) => unknown).bind(target) : held;
+    },
+  });
+}
+
+function admittedDocument(operation: GraphqlOperation): DocumentNode {
+  let document: DocumentNode;
+  try { document = parse(operation.query); } catch {
+    throw new GraphRefusal('/query', 'GraphQL operation text', operation.query);
+  }
+  const depth = queryDepth(document, operation.operationName);
+  if (depth > MAX_DEPTH) throw new GraphqlRefusal('LIMIT_DEPTH', `the query is ${String(depth)} levels deep; the limit is ${String(MAX_DEPTH)}`);
+  const aliases = queryAliases(document, operation.operationName);
+  if (aliases > MAX_ALIASES) throw new GraphqlRefusal('LIMIT_ALIASES', `the query holds ${String(aliases)} aliases; the limit is ${String(MAX_ALIASES)}`);
+  return document;
+}
+
+/** Resolves a published render section and reads every cursor in the same graph snapshot. */
+export async function readErdProjection(owner: DatabaseOwner, product: GraphqlProduct, request: {
+  readonly entity: string; readonly section: string; readonly lang?: string;
+}): Promise<{ section: ComposedSection; entity: { id: string; label: string }; edges: readonly unknown[] } | undefined> {
+  return await owner.transaction('snapshot', async tx => {
+    const serial = serialReads(tx);
+    await serial.query("SELECT set_config('statement_timeout', $1, true)", [String(product.deadlineMs ?? DEADLINE_MS)]);
+    const source = await readPublishedManifestWithRevision(tx, {}, product.manifests) ?? missingManifest(product.folder);
+    const model = modelOf(source.manifest, source.revision);
+    const context = new ReadContext(serial, source.manifest, model.published, product.folder, request.lang, '', templatesOf([], new Map()), [], new Map(), [], undefined, undefined, {}, undefined, undefined, source.revision);
+    const entityQuery = parse('query DiagramEntity($id: ID!) { entity(id: $id) { id kind label } }');
+    const found = await execute({ schema: model.schema, document: entityQuery, variableValues: { id: request.entity }, contextValue: context, fieldResolver: context.resolve });
+    if (found.errors?.length) throw found.errors[0]!;
+    const entity = found.data?.['entity'] as { id: string; kind: string; label: string } | null | undefined;
+    if (entity == null) return undefined;
+    const { templates } = await templatesFor(tx, { ...model, manifest: source.manifest, revision: source.revision, fingerprint: true });
+    const composition = composePage(templateBootstrap(templates), { ...entity, lang: request.lang }, request.section);
+    const section = composition.sections[0];
+    if (section?.component !== 'diagram' || section.params['renderer'] !== 'archify' || section.params['variant'] !== 'erd' || section.on !== 'root') return undefined;
+    if (composition.findings.length > 0 || composition.operation === '') {
+      throw new Error(`${section.file ?? product.folder}:${section.line}: the published diagram section could not be composed`);
+    }
+    const operation = { query: composition.operation, variables: sectionPageVariables(composition, section.id, null) };
+    const document = admittedDocument(operation);
+    const selections = selectedOperation(document, undefined)?.selectionSet.selections;
+    const selection = selections?.[0];
+    if (selections?.length !== 1 || selection?.kind !== Kind.FIELD || selection.name.value !== 'relationProjection'
+      || !selection.arguments?.some(arg => arg.name.value === 'id' && arg.value.kind === Kind.VARIABLE && arg.value.name.value === 'id')
+      || !selection.arguments.some(arg => arg.name.value === 'after' && arg.value.kind === Kind.VARIABLE && arg.value.name.value === `${section.id}_after`)) {
+      throw new Error(`${section.file ?? product.folder}:${section.line}: the diagram must read one relationProjection of its own entity with its section cursor`);
+    }
+    prepare(source, document, operation);
+    const edges = await collectProjection(async after => await withSpan('diagram.projection.page', {}, async () => {
+      const answer = await execute({
+        schema: model.schema, document, variableValues: sectionPageVariables(composition, section.id, after),
+        contextValue: context, fieldResolver: context.resolve,
+      });
+      if (answer.errors?.length) throw answer.errors[0]!;
+      const bounded = boundResponse({ data: answer.data });
+      if (bounded.errors?.length) throw new GraphqlRefusal('TOO_LARGE', bounded.errors[0]!.message);
+      return (bounded.data as Record<string, unknown> | undefined)?.[section.alias];
+    }));
+    return { section, entity, edges };
+  });
+}
+
 /** Runs one operation against the product's graph: the schema, the admission, one snapshot, the resolvers. */
 export async function executeGraphql(owner: DatabaseOwner, product: GraphqlProduct, operation: GraphqlOperation): Promise<GraphqlAnswer> {
   const deadlineMs = product.deadlineMs ?? DEADLINE_MS;
   let document: DocumentNode;
   try {
-    document = parse(operation.query);
+    document = admittedDocument(operation);
   } catch (error) {
-    const refusal = new GraphRefusal('/query', 'GraphQL operation text', operation.query);
-    return { status: 400, body: { errors: [{ message: refusal.message, extensions: refusal.toJSON() }] } };
-  }
-  const depth = queryDepth(document, operation.operationName);
-  if (depth > MAX_DEPTH) {
-    return { status: 400, body: { errors: [{ message: `the query is ${String(depth)} levels deep; the limit is ${String(MAX_DEPTH)}`, extensions: { code: 'LIMIT_DEPTH' } }] } };
-  }
-  const aliases = queryAliases(document, operation.operationName);
-  if (aliases > MAX_ALIASES) {
-    return { status: 400, body: { errors: [{ message: `the query holds ${String(aliases)} aliases; the limit is ${String(MAX_ALIASES)}`, extensions: { code: 'LIMIT_ALIASES' } }] } };
+    if (error instanceof GraphRefusal) return { status: 400, body: { errors: [{ message: error.message, extensions: error.toJSON() }] } };
+    if (error instanceof GraphqlRefusal) return { status: error.status, body: { errors: [{ message: error.message, extensions: { code: error.code } }] } };
+    throw error;
   }
   let backend: number | undefined;
   // A caller that holds the manifest is admitted before the snapshot: a refusal costs no connection.
@@ -422,29 +500,7 @@ export async function executeGraphql(owner: DatabaseOwner, product: GraphqlProdu
     }
     const { manifest, published, sdl, schema } = see;
     const structure = structureRevisionOf(sdl, templates.templates.templates);
-    // One connection, one statement at a time: resolvers of one level run together, and a client asked for a second
-    // query while the first is in flight answers neither (the weight of a page's aliases must not break its read).
-    let queue: Promise<unknown> = Promise.resolve();
-    const serial = new Proxy(tx, {
-      get(target, property, receiver) {
-        if (property === 'query') {
-          return async (text: string, params?: readonly unknown[]) => {
-            const run = queue.then(async () => await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
-              const sql = text;
-              span.setAttribute('db.sql.bytes', Buffer.byteLength(sql));
-              const result = await target.query(sql, params as never);
-              span.setAttribute('db.rows', result.rows.length);
-              return result;
-            }));
-            queue = run.catch(() => undefined);
-            return await run;
-          };
-        }
-        const held = Reflect.get(target, property, receiver) as unknown;
-        return typeof held === 'function' ? (held as (...args: unknown[]) => unknown).bind(target) : held;
-      },
-    });
-    const context = new ReadContext(serial, manifest, published, product.folder, operation.lang, structure, templates.templates, templates.files, new Map(templates.templates.templates.map((one) => [one.name, one.body])), templates.findings, product.readText, product.logs, {}, product.sourceProduct, product.readPinnedText, see.revision);
+    const context = new ReadContext(serialReads(tx), manifest, published, product.folder, operation.lang, structure, templates.templates, templates.files, new Map(templates.templates.templates.map((one) => [one.name, one.body])), templates.findings, product.readText, product.logs, {}, product.sourceProduct, product.readPinnedText, see.revision);
     const result = await execute({
       schema,
       document,

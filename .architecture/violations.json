@@ -486,11 +486,6 @@
   },
   {
     "rule": "i18n-text",
-    "file": "wiki/app/src/components/diagram-panes/archify-pane.tsx",
-    "symbol": "title: archify"
-  },
-  {
-    "rule": "i18n-text",
     "file": "wiki/app/src/kit-page.tsx",
     "symbol": "+1"
   },

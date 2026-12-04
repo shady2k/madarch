@@ -527,3 +527,14 @@ describe('a template changes a section it inherits without restating it', () => 
     expect(details.collapsed).toBe(true);
   });
 });
+
+test('an explicit exclusion is applied to inherited sections before adding local sections', () => {
+  const make = (name: string, text: string) => readTemplate(`template: ${name}\n${text}\n`, { name }).template!;
+  const templates = new Map([
+    ['base', make('base', 'sections: [{ id: picture, component: header }]')],
+    ['child', make('child', 'extends: base\nexcludeSections: [picture]\nsections: [{ id: picture, component: search }]')],
+    ['invalid', make('invalid', 'extends: base\nexcludeSections: [missing]\nsections: []')],
+  ]);
+  expect(resolveTemplate('child', templates).resolved?.sections.map(section => section.component)).toEqual(['search']);
+  expect(resolveTemplate('invalid', templates).findings[0]).toMatchObject({ file: 'templates/invalid.yaml', line: 3, path: 'excludeSections' });
+});

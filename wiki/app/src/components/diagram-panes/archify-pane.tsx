@@ -7,7 +7,7 @@
  * keeps its own categorical fill and border here — archify draws a root and its neighbours as different types, and one
  * grey for all of them lost that difference.
  */
-import { useEffect, useRef, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { DrawingSurface, EmbeddedFrame } from '../ui/drawing.js';
 import { readDiagramTheme, type DiagramTheme } from '../diagram-theme.js';
 
@@ -39,39 +39,68 @@ export function archifyLayerPaint(theme: DiagramTheme): Readonly<Record<string, 
   return paint;
 }
 
-export function ArchifyPane({ src, root, open }: { readonly src: string; readonly root: HTMLElement | null; readonly open: (path: string) => void }): ReactElement {
+/** Accept only entity pages within the product that owns this frame. */
+export function archifyDestination(href: string, base: string, origin: string): string | undefined {
+  if (!href.startsWith('/') || href.startsWith('//')) return undefined;
+  try {
+    const url = new URL(href, origin);
+    if (url.origin !== origin || !url.pathname.startsWith(`${base}/e/`)) return undefined;
+    const parts = url.pathname.slice(base.length + 3).split('/').map(decodeURIComponent);
+    if (parts.length !== 2 || parts.some(part => part === '' || part === '.' || part === '..' ||
+      part.includes('/') || part.includes('\\') || [...part].some(char => char.charCodeAt(0) < 32))) return undefined;
+    return url.pathname + url.search;
+  } catch {
+    return undefined;
+  }
+}
+
+export function ArchifyPane({ src, root, base = '', open, onDocument, hidden, fitHeight, title = 'archify' }: {
+  readonly src: string;
+  readonly root: HTMLElement | null;
+  readonly base?: string;
+  readonly open: (path: string) => void;
+  readonly onDocument?: (page: Document | null) => void;
+  readonly hidden?: boolean;
+  readonly fitHeight?: boolean;
+  readonly title?: string;
+}): ReactElement {
   const frame = useRef<HTMLIFrameElement | null>(null);
-  const paint = (): void => { frame.current?.contentWindow?.postMessage({ madarch: 'theme', theme: readDiagramTheme() }, '*'); };
-  // The page paints its own component types from these variables, so the parent rewrites them after the frame's own theme
-  // message has landed: the frame answers `themed` once it applied the message (madarch-47vw.15).
+  const [height, setHeight] = useState<number>();
+  const paint = (): void => { frame.current?.contentWindow?.postMessage({ madarch: 'theme', theme: readDiagramTheme() }, location.origin); };
+  // The frame answers themed once it has applied the palette shared by all of its shapes.
   useEffect(() => {
-    const colours = (): void => {
-      const page = frame.current?.contentDocument;
-      if (page === null || page === undefined) return;
-      const theme = readDiagramTheme();
-      for (const [name, value] of Object.entries(archifyLayerPaint(theme))) page.documentElement.style.setProperty(name, value);
-    };
     const listen = (event: MessageEvent): void => {
-      if (event.source !== frame.current?.contentWindow) return;
-      const data = event.data as { madarch?: unknown; href?: unknown } | null;
+      if (event.source !== frame.current?.contentWindow || event.origin !== location.origin) return;
+      const data = event.data as { madarch?: unknown; href?: unknown; height?: unknown } | null;
       if (data?.madarch === 'themed') {
-        colours();
-        return;
+        const page = frame.current?.contentDocument;
+        if (page === null || page === undefined) return;
+        for (const [name, value] of Object.entries(archifyLayerPaint(readDiagramTheme()))) page.documentElement.style.setProperty(name, value);
+      } else if (data?.madarch === 'height' && fitHeight && typeof data.height === 'number' && Number.isSafeInteger(data.height) && data.height > 0) {
+        setHeight(data.height);
+      } else if (data?.madarch === 'open' && typeof data.href === 'string') {
+        const address = archifyDestination(data.href, base, location.origin);
+        if (address !== undefined) open(address);
       }
-      if (data?.madarch !== 'open' || typeof data.href !== 'string') return;
-      open(data.href);
     };
     window.addEventListener('message', listen);
     return () => window.removeEventListener('message', listen);
-  }, [open]);
+  }, [base, fitHeight, open]);
   useEffect(() => {
     const scheme = window.matchMedia('(prefers-color-scheme: dark)');
     scheme.addEventListener('change', paint);
     return () => scheme.removeEventListener('change', paint);
   }, []);
   return (
-    <DrawingSurface className="dg-frame-box" data-testid="archify-pane">
-      <EmbeddedFrame ref={frame} className="dg-iframe" src={`${root === null ? '' : location.origin}${src}`} title="archify" loading={FRAME_OPTIONS.loading} onLoad={paint} />
+    <DrawingSurface className={fitHeight ? 'dg-frame-box dg-erd-frame' : 'dg-frame-box'} data-testid="archify-pane" data-hidden={hidden || undefined} aria-hidden={hidden || undefined}>
+      <EmbeddedFrame ref={frame} className="dg-iframe" src={`${root === null ? '' : location.origin}${src}`} title={title}
+        loading={fitHeight ? 'eager' : FRAME_OPTIONS.loading} blockSize={height}
+        onLoad={() => {
+          paint();
+          const page = frame.current?.contentDocument ?? null;
+          if (fitHeight && page?.URL === 'about:blank') return;
+          onDocument?.(page);
+        }} />
     </DrawingSurface>
   );
 }

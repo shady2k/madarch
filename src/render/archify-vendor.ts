@@ -12,13 +12,14 @@ import { embeddedWikiApp } from '../product-wiki/release-assets.js';
 
 /** The renderer's own path under a vendor folder. */
 export const ARCHIFY_RENDERER = ['renderers', 'architecture', 'render-architecture.mjs'] as const;
+export const ARCHIFY_ERD_RENDERER = ['renderers', 'erd', 'render-erd.mjs'] as const;
 
 /** The repo root as this module sees it: the checkout, or the release binary's own bundle. */
 const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 
 /** The vendor folder holding the archify renderer, checkout first, then the wiki app's built copy; undefined when neither has it. */
-export function archifyVendorFolder(env: Readonly<Record<string, string | undefined>> = process.env): string | undefined {
-  return archifyVendorCandidates(env).find((folder) => existsSync(join(folder, ...ARCHIFY_RENDERER)));
+export function archifyVendorFolder(env: Readonly<Record<string, string | undefined>> = process.env, entry: readonly string[] = ARCHIFY_RENDERER): string | undefined {
+  return archifyVendorCandidates(env).find((folder) => existsSync(join(folder, ...entry)));
 }
 
 /** The folders the lookup tried, for a failure that must say where the renderer was looked for. */

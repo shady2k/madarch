@@ -5,7 +5,7 @@
  * future kind never falls back to one grey.
  */
 import { expect, test } from 'bun:test';
-import { ARCHIFY_LAYERS, archifyLayerPaint } from './diagram-panes/archify-pane.js';
+import { ARCHIFY_LAYERS, archifyDestination, archifyLayerPaint } from './diagram-panes/archify-pane.js';
 import type { DiagramTheme } from './diagram-theme.js';
 
 /** The palette the test paints the renderer with: seven distinct categorical fills, the kit's light-scheme tokens. */
@@ -46,4 +46,20 @@ test('the cloud root and its backend neighbours never read alike', () => {
   const paint = archifyLayerPaint(theme);
   expect(paint['--cloud-fill']).not.toBe(paint['--backend-fill']);
   expect(paint['--cloud-stroke']).not.toBe(paint['--backend-stroke']);
+});
+
+test('an Archify frame can open only entity pages in its own product', () => {
+  const origin = 'http://localhost';
+  const base = '/products/example';
+  const allowed = `${base}/e/code.table/uid?diagramLink=fk_example`;
+  expect(archifyDestination(allowed, base, origin)).toBe(allowed);
+  for (const href of [
+    'https://other.test/products/example/e/code.table/uid',
+    '//other.test/products/example/e/code.table/uid',
+    '/products/other/e/code.table/uid',
+    '/e/code.table/uid',
+    '/products/example/e/code.table/%2fescape',
+    '/products/example/e/%5cprobe/uid',
+    '/products/example/e/../settings',
+  ]) expect(archifyDestination(href, base, origin)).toBeUndefined();
 });

@@ -7,6 +7,7 @@
  * `entities: [<id>...]` makes it the template of those entities, and `catalogue: [<kind>...]` makes it the page of that
  * kind's catalogue entry. The file's own name is its template name.
  */
+import type { Bootstrap } from '../page-contract/compose.js';
 import { readTemplate, type TemplateFile } from '../page-contract/template.js';
 import { readKindAssertions } from './records.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
@@ -122,4 +123,18 @@ export async function readPublishedTemplates(executor: SqlExecutor, manifest: Ki
     if (read.template !== undefined) files.push(read.template);
   }
   return { templates: templatesOf(files, bodies, findings), files, findings };
+}
+
+/** The bootstrap a check composes with: the product's own templates and the pages they open, and nothing else. */
+export function templateBootstrap(templates: ProductTemplates): Bootstrap {
+  return {
+    structureRevision: '',
+    home: null,
+    catalogueTemplate: templates.catalogue,
+    templates: templates.templates,
+    recordTemplates: [...templates.records.entries()].map(([kind, template]) => ({ kind, template })),
+    ownTemplates: [...templates.own.entries()].map(([id, template]) => ({ id, template })),
+    roles: [],
+    roleLeads: [],
+  };
 }

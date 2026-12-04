@@ -7,18 +7,22 @@
  */
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { valueAt } from '../../../../src/page-contract/index.js';
+import { titleIn, valueAt, type LocalizedText } from '../../../../src/page-contract/index.js';
 import { withSpan } from '../trace.js';
 import { Alert, AlertDescription } from './ui/alert.js';
 import { Button } from './ui/button.js';
 import { InlineGroup } from './ui/typography.js';
 import { SegmentedChoice } from './ui/segmented-choice.js';
-import { Metadata, Paragraph, Stack } from './ui/typography.js';
+import { DefinitionList, DefinitionTerm, DefinitionValue, Metadata, Paragraph, SectionTitle, Stack, TextLink } from './ui/typography.js';
 import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from './ui/dialog.js';
 import { LikeC4Pane } from './diagram-panes/likec4-pane.js';
 import { MermaidPane } from './diagram-panes/mermaid-pane.js';
 import { ArchifyPane } from './diagram-panes/archify-pane.js';
 import type { LikeC4Answer, MermaidAnswer } from './diagram-types.js';
+import { type DiagramConstraint, type DiagramEndpoint } from '../../../../src/page-contract/diagram-links.js';
+import { entityAddress } from '../address.js';
+import { follow } from './relations.js';
+import { RelationSource } from './source.js';
 import type { SectionContext } from './types.js';
 
 const RENDERER_CONTROL = {
@@ -47,6 +51,13 @@ function preferredTab(): Tab | null {
 }
 
 export function DiagramSection({ context }: { readonly context: SectionContext }): ReactElement {
+  if (context.section.params['variant'] === 'erd') {
+    return <ProjectedDiagram key={JSON.stringify([context.base, context.subject, context.section.id, context.language, context.diagramRevision])} context={context} />;
+  }
+  return <NeighbourhoodDiagram context={context} />;
+}
+
+function NeighbourhoodDiagram({ context }: { readonly context: SectionContext }): ReactElement {
   const { t } = useTranslation();
   const id = typeof valueAt(context.data, 'id') === 'string' ? String(valueAt(context.data, 'id')) : '';
   const depth = typeof context.section.params['depth'] === 'number' ? context.section.params['depth'] : 1;
@@ -104,7 +115,7 @@ export function DiagramSection({ context }: { readonly context: SectionContext }
   const picture = (
     <div data-testid="diagram-picture">
       {tab === 'archify' ? (
-        <ArchifyPane src={`${address('archify')}${full ? '&present=1' : ''}`} root={root} open={context.open} />
+        <ArchifyPane src={`${address('archify')}${full ? '&present=1' : ''}`} root={root} base={context.base} open={context.open} />
       ) : held === undefined ? (
         <Paragraph>{t('knowledge.loadingPicture')}</Paragraph>
       ) : 'failed' in held ? (
@@ -150,4 +161,93 @@ export function DiagramSection({ context }: { readonly context: SectionContext }
       </Dialog>
     </Stack>
   );
+}
+
+interface ProjectedDiagramAnswer {
+  readonly state: 'ready' | 'empty' | 'disabled' | 'failed';
+  readonly constraints: readonly DiagramConstraint[];
+}
+
+function ProjectedDiagram({ context }: { readonly context: SectionContext }): ReactElement {
+  const { t } = useTranslation();
+  const [answer, setAnswer] = useState<ProjectedDiagramAnswer>();
+  const [attempt, setAttempt] = useState(0);
+  const header = titleIn(context.section.title, context.language) ?? 'Archify ERD';
+  const listTitle = titleIn(context.section.params['linkListTitle'] as LocalizedText | undefined, context.language);
+  const emptyText = titleIn(context.section.params['emptyText'] as LocalizedText | undefined, context.language) ?? t('knowledge.diagramEmpty');
+  const query = new URLSearchParams({ entity: context.subject ?? '', format: 'archify', section: context.section.id, lang: context.language });
+  useEffect(() => {
+    if (answer === undefined) return;
+    const id = new URLSearchParams(window.location.search).get('diagramLink');
+    if (id !== null && answer.constraints.some(constraint => constraint.id === id)) {
+      const row = document.getElementById(id);
+      row?.scrollIntoView({ block: 'center' });
+      row?.focus({ preventScroll: true });
+    }
+  }, [answer]);
+  const open: SectionContext['open'] = (href) => {
+    const address = new URL(href, window.location.origin);
+    const constraint = address.searchParams.get('diagramLink');
+    if (constraint !== null && address.pathname === window.location.pathname) {
+      const row = document.getElementById(constraint);
+      if (row !== null) {
+        row.scrollIntoView({ block: 'center' });
+        row.focus({ preventScroll: true });
+        return;
+      }
+    }
+    context.open(href);
+  };
+  return <Stack data-testid="projected-diagram">
+    {answer === undefined ? <Paragraph role="status">{t('knowledge.loadingPicture')}</Paragraph> : null}
+    <ArchifyPane key={attempt} src={`${context.base}/render/diagram?${query}`} root={null} base={context.base} open={open}
+      title={header} fitHeight hidden={answer?.state !== 'ready'} onDocument={page => {
+        const data = page?.getElementById('madarch-erd-data')?.textContent;
+        try {
+          if (!data) throw new Error();
+          const received = JSON.parse(data) as ProjectedDiagramAnswer;
+          setAnswer(received);
+        } catch {
+          setAnswer({ state: 'failed', constraints: [] });
+        }
+      }} />
+    {answer?.state === 'empty' ? <Paragraph role="status">{emptyText}</Paragraph> : null}
+    {answer?.state === 'failed' ? <InlineGroup>
+      <Alert variant="problem"><AlertDescription>{t('knowledge.diagramFailed')}</AlertDescription></Alert>
+      <Button size="sm" data-testid="diagram-retry" onClick={() => { setAnswer(undefined); setAttempt(attempt + 1); }}>{t('knowledge.retry')}</Button>
+    </InlineGroup> : null}
+    {answer !== undefined && listTitle !== undefined && (answer.state !== 'failed' || answer.constraints.length > 0)
+      ? <ConstraintList context={context} title={listTitle} constraints={answer.constraints} /> : null}
+  </Stack>;
+}
+
+function ConstraintList({ context, title, constraints }: {
+  readonly context: SectionContext;
+  readonly title: string;
+  readonly constraints: readonly DiagramConstraint[];
+}): ReactElement {
+  const { t } = useTranslation();
+  const repositoryKind = context.section.params['linkEvidenceRepositoryKind'];
+  const end = (field: DiagramEndpoint): ReactElement => {
+    const href = context.base + entityAddress(field.kind, field.id);
+    return <TextLink href={href} {...follow(context.open, href)}>{field.label}</TextLink>;
+  };
+  return <Stack data-testid="diagram-constraints">
+    <SectionTitle>{title}</SectionTitle>
+    {constraints.length === 0 ? <Metadata>{t('knowledge.diagramNoLinks')}</Metadata> : null}
+    {constraints.map(constraint => {
+      const evidence = new Map(constraint.pairs.filter(pair => pair.evidence != null).map(pair => [JSON.stringify(pair.evidence), pair]));
+      const pairs = <Stack>
+        {constraint.pairs.map((pair, index) => <InlineGroup key={index}>{end(pair.from)}{' → '}{end(pair.to)}</InlineGroup>)}
+        {typeof repositoryKind === 'string' ? [...evidence].map(([key, pair]) => (
+          <RelationSource key={key} context={context} evidence={pair.evidence} entityId={pair.from.id} repositoryKind={repositoryKind} />
+        )) : null}
+      </Stack>;
+      return <Stack key={constraint.id} id={constraint.id} tabIndex={-1}>
+        {constraint.label === undefined ? pairs : <DefinitionList columns>
+          <DefinitionTerm>{constraint.label}</DefinitionTerm><DefinitionValue>{pairs}</DefinitionValue>
+        </DefinitionList>}
+      </Stack>;
+    })}
+  </Stack>;
 }

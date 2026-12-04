@@ -9,8 +9,9 @@ import { sanitizedStartupEnv } from '../obs/startup-context.js';
  */
 import { withSpanSync } from '../obs/trace.js';
 import { byCodePoint } from '../model/order.js';
+import { entityAddress as pageOf } from '../page-contract/diagram-links.js';
 import type { DiagramNeighbourhood } from '../graph/graphql-read.js';
-import { ARCHIFY_RENDERER, archifyVendorCandidates, archifyVendorFolder, copyArchifyVendor } from './archify-vendor.js';
+import { ARCHIFY_ERD_RENDERER, ARCHIFY_RENDERER, archifyVendorCandidates, archifyVendorFolder, copyArchifyVendor } from './archify-vendor.js';
 
 /** One node of a diagram: an entity, or the fold of several of one kind. */
 export interface DiagramNode {
@@ -44,11 +45,6 @@ export interface DiagramGraph {
   readonly folded: number;
   /** Whether a level read short of every relation. */
   readonly truncated: boolean;
-}
-
-/** The entity's page address, as the app answers it (decision 0036, section 7). */
-export function pageOf(kind: string, id: string): string {
-  return `/e/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`;
 }
 
 /**
@@ -383,11 +379,12 @@ export async function archifyDocument(graph: DiagramGraph): Promise<Record<strin
  * Runs the vendored archify renderer (vendor/archify, unmodified) on one document and answers its self-contained page with
  * wiki frame sizing and a node-click forwarder appended. The renderer runs as its own process, and the whole call is bounded.
  */
-export async function renderArchify(document: Record<string, unknown>, graph: DiagramGraph, options: { timeoutMs?: number; started?: (pid: number, folder: string) => void; stopped?: () => void } = {}): Promise<string> {
+export async function renderArchify(document: Record<string, unknown>, graph: DiagramGraph | undefined, options: { timeoutMs?: number; started?: (pid: number, folder: string) => void; stopped?: () => void } = {}): Promise<string> {
   const { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
-  const vendor = archifyVendorFolder();
+  const entry = document['diagram_type'] === 'erd' ? ARCHIFY_ERD_RENDERER : ARCHIFY_RENDERER;
+  const vendor = archifyVendorFolder(process.env, entry);
   if (vendor === undefined) throw new Error(`the vendored archify renderer is missing: neither the checkout's vendor/archify nor the wiki app's dist/archify carries it (looked in ${archifyVendorCandidates().join(', ')})`);
   const folder = mkdtempSync(join(tmpdir(), 'madarch-diagram-'));
   const timeout = options.timeoutMs ?? 30_000;
@@ -400,20 +397,27 @@ export async function renderArchify(document: Record<string, unknown>, graph: Di
     // folder is laid beside the document, file by file, and the renderer runs from there (madarch-64o5.97). The same
     // layout serves a checkout's vendor tree, whose entry imports its sibling modules and reads its template.
     copyArchifyVendor(vendor, join(folder, 'archify'));
-    const renderer = join(folder, 'archify', ...ARCHIFY_RENDERER);
-    const child = withSpanSync('process.run', { 'process.command': process.execPath, 'process.args': [renderer, input, output], 'process.cwd': folder }, () => Bun.spawn({ cmd: [process.execPath, renderer, input, output], cwd: folder, stdout: 'pipe', stderr: 'pipe', env: sanitizedStartupEnv({ ...process.env, BUN_BE_BUN: '1' }) }));
+    const renderer = join(folder, 'archify', ...entry);
+    // Prefer upstream's Node CLI for ERD. A standalone binary can run the same module with its embedded Bun runtime.
+    const runtime = entry === ARCHIFY_ERD_RENDERER && Bun.embeddedFiles.length === 0 ? Bun.which('node') ?? process.execPath : process.execPath;
+    const args = [renderer, input, output];
+    const child = withSpanSync('process.run', { 'process.command': runtime, 'process.args': args, 'process.cwd': folder }, () =>
+      Bun.spawn({ cmd: [runtime, ...args], cwd: folder, stdout: 'pipe', stderr: 'pipe', env: sanitizedStartupEnv({ ...process.env, BUN_BE_BUN: '1' }) }));
     options.started?.(child.pid, folder);
+    const diagnostics = new Response(child.stderr).text().catch(() => '');
+    void new Response(child.stdout).text().catch(() => undefined);
     const ended = await Promise.race([child.exited, new Promise<'deadline-expired'>((resolve) => { timer = setTimeout(() => resolve('deadline-expired'), timeout); })]);
     if (ended === 'deadline-expired') {
       child.kill('SIGKILL');
       throw new Error(`the archify renderer did not finish within ${String(timeout)} ms`);
     }
     if (ended !== 0) {
-      const said = (await new Response(child.stderr).text()).trim();
+      const said = (await diagnostics).trim();
       throw new Error(`the archify renderer ended with ${String(ended)}: ${said === '' ? 'it said nothing' : said}`);
     }
     if (!existsSync(output)) throw new Error('the archify renderer wrote no page');
-    return forwarder(withSpanSync('fs.read', { 'file.path': output }, (span) => { const held = readFileSync(output, 'utf8'); span.setAttribute('file.bytes', Buffer.byteLength(held)); return held; }), graph);
+    const html = withSpanSync('fs.read', { 'file.path': output }, (span) => { const held = readFileSync(output, 'utf8'); span.setAttribute('file.bytes', Buffer.byteLength(held)); return held; });
+    return graph === undefined ? html : forwarder(html, graph);
   } finally {
     if (timer !== undefined) clearTimeout(timer);
     options.stopped?.();
@@ -473,7 +477,68 @@ export function forwarder(html: string, graph: DiagramGraph): string {
   // renderer keeps its own layout and behaviour, and only its colours come from the wiki the frame stands in. A node
   // whose visible sublabel was shortened keeps its whole path in the passport detail and the SVG title.
   const focus = `node_${likec4Name(graph.entity.id)}`;
-  const script = `<script>(function(){var focusId=${JSON.stringify(focus)};var links=${JSON.stringify(links).replaceAll('<', '\\u003c')};var titles=${JSON.stringify(titles).replaceAll('<', '\\u003c')};for(var tid in titles){var detailNode=document.querySelector('[data-node-id="'+tid+'"]');if(detailNode){detailNode.setAttribute('data-node-sublabel',titles[tid]);var titleNode=detailNode.querySelector('title');if(titleNode)titleNode.textContent=titles[tid];}}document.addEventListener('click',function(event){var target=event.target;while(target&&target.getAttribute){var id=target.getAttribute('data-node-id');if(id&&links[id]){parent.postMessage({madarch:'open',href:links[id]},'*');return;}target=target.parentNode;}},true);window.addEventListener('message',function(event){var data=event.data||{};if(data.madarch!=='theme'||!data.theme)return;var theme=data.theme;var paints={'--bg':theme.canvas,'--grid':theme.nodeBorder,'--canvas-dot':theme.nodeBorder,'--text':theme.nodeText,'--text-muted':theme.nodeMuted??theme.nodeText,'--text-dim':theme.edge,'--text-faint':theme.edge,'--panel':theme.canvas,'--panel-border':theme.nodeBorder,'--lane-fill':theme.canvas,'--lane-stroke':theme.nodeBorder,'--arrow':theme.edge,'--arrow-emphasis':theme.nodeText,'--mask':theme.canvas,'--accept-fill':theme.nodeFill,'--accept-stroke':theme.nodeBorder,'--frontend-fill':theme.nodeFill,'--frontend-stroke':theme.nodeBorder,'--backend-fill':theme.nodeFill,'--backend-stroke':theme.nodeBorder,'--database-fill':theme.nodeFill,'--database-stroke':theme.nodeBorder,'--cloud-fill':theme.nodeFill,'--cloud-stroke':theme.nodeBorder,'--security-fill':theme.nodeFill,'--security-stroke':theme.nodeBorder,'--messagebus-fill':theme.nodeFill,'--messagebus-stroke':theme.nodeBorder,'--external-fill':theme.nodeFill,'--external-stroke':theme.nodeBorder,'--toolbar-bg':theme.canvas,'--toolbar-border':theme.nodeBorder,'--toolbar-text':theme.nodeText,'--toolbar-menu-bg':theme.canvas};var root=document.documentElement;for(var name in paints){root.style.setProperty(name,paints[name]);}root.setAttribute('data-theme',theme.scheme==='dark'?'dark':'light');var focus=document.querySelector('[data-node-id="'+focusId+'"]');if(focus){focus.querySelectorAll('rect,path,polygon').forEach(function(shape){shape.style.fill=theme.focusFill;shape.style.stroke=theme.focusBorder;shape.style.strokeWidth='2';});}parent.postMessage({madarch:'themed'},'*');});})();</script>`;
+  return archifyFrame(html, { focus, links, titles });
+}
+
+export function appendToBody(html: string, content: string): string {
   const at = html.toLowerCase().lastIndexOf('</body>');
-  return at < 0 ? `${html}${script}${archifyFrameFit}` : `${html.slice(0, at)}${script}${archifyFrameFit}${html.slice(at)}`;
+  return at < 0 ? html + content : html.slice(0, at) + content + html.slice(at);
+}
+
+export function archifyFrame(html: string, options: {
+  focus?: string;
+  links: Record<string, string>;
+  titles?: Record<string, string>;
+  fields?: Record<string, string[]>;
+  cardLinks?: string[];
+}): string {
+  const { focus = '', links, titles = {}, fields, cardLinks } = options;
+  const erd = fields !== undefined;
+  const script = `<script>(function(){var focusId=${JSON.stringify(focus)};var links=${JSON.stringify(links).replaceAll('<', '\\u003c')};var titles=${JSON.stringify(titles).replaceAll('<', '\\u003c')};for(var tid in titles){var detailNode=document.querySelector('[data-node-id="'+tid+'"]');if(detailNode){detailNode.setAttribute('data-node-sublabel',titles[tid]);var titleNode=detailNode.querySelector('title');if(titleNode)titleNode.textContent=titles[tid];}}function open(event){var target=event.target;if(!(target instanceof Element))return;var node=target.closest('[data-node-id]');var row=target.closest('[data-er-row]');var attachment=target.closest('[data-madarch-card-link]');var id=node?.getAttribute('data-node-id');var href=attachment?.getAttribute('href')||(row&&id?fieldLinks[id]?.[Number(row.getAttribute('data-er-row'))]:null)||(id?links[id]:null);if(!href)return;event.preventDefault();event.stopImmediatePropagation();parent.postMessage({madarch:'open',href:href},location.origin);}
+  var fieldLinks=${JSON.stringify(fields ?? {}).replaceAll('<', '\\u003c')};
+  if(parent!==window){
+    document.addEventListener('click',open,true);
+    document.addEventListener('keydown',function(event){if(event.key==='Enter'||event.key===' ')open(event);},true);
+  }
+  window.addEventListener('message',function(event){var data=event.data||{};if(event.source!==parent||event.origin!==location.origin||data.madarch!=='theme'||!data.theme)return;var theme=data.theme;var paints={'--bg':theme.canvas,'--grid':theme.nodeBorder,'--canvas-dot':theme.nodeBorder,'--text':theme.nodeText,'--text-muted':theme.nodeMuted??theme.nodeText,'--text-dim':theme.edge,'--text-faint':theme.edge,'--panel':theme.canvas,'--panel-border':theme.nodeBorder,'--lane-fill':theme.canvas,'--lane-stroke':theme.nodeBorder,'--arrow':theme.edge,'--arrow-emphasis':theme.nodeText,'--mask':theme.canvas,'--accept-fill':theme.nodeFill,'--accept-stroke':theme.nodeBorder,'--frontend-fill':theme.nodeFill,'--frontend-stroke':theme.nodeBorder,'--backend-fill':theme.nodeFill,'--backend-stroke':theme.nodeBorder,'--database-fill':theme.nodeFill,'--database-stroke':theme.nodeBorder,'--cloud-fill':theme.nodeFill,'--cloud-stroke':theme.nodeBorder,'--security-fill':theme.nodeFill,'--security-stroke':theme.nodeBorder,'--messagebus-fill':theme.nodeFill,'--messagebus-stroke':theme.nodeBorder,'--external-fill':theme.nodeFill,'--external-stroke':theme.nodeBorder,'--toolbar-bg':theme.canvas,'--toolbar-border':theme.nodeBorder,'--toolbar-text':theme.nodeText,'--toolbar-menu-bg':theme.canvas};var root=document.documentElement;for(var name in paints){root.style.setProperty(name,paints[name]);}root.setAttribute('data-theme',theme.scheme==='dark'?'dark':'light');var focus=document.querySelector('[data-node-id="'+focusId+'"]');if(focus){focus.querySelectorAll('rect,path,polygon').forEach(function(shape){shape.style.fill=theme.focusFill;shape.style.stroke=theme.focusBorder;shape.style.strokeWidth='2';});}parent.postMessage({madarch:'themed'},location.origin);});})();</script>`;
+  if (!erd) return appendToBody(html, script + archifyFrameFit);
+  // Browser wiring only: Archify owns the SVG, its layout, card markup and the camera.
+  const frame = `<script>(function () {
+    var cardLinks = ${JSON.stringify(cardLinks ?? []).replaceAll('<', '\\u003c')};
+    document.querySelectorAll('.cards .card li').forEach(function (item, index) {
+      if (!cardLinks[index]) return;
+      var link = document.createElement('a');
+      link.href = cardLinks[index];
+      link.textContent = item.textContent;
+      link.setAttribute('data-madarch-card-link', '');
+      item.replaceChildren(link);
+    });
+    if (parent === window) return;
+    var container = document.querySelector('.container');
+    document.documentElement.setAttribute('data-madarch-erd-frame', '');
+    document.querySelectorAll('[data-node-id] [data-er-row]').forEach(function (row) {
+      row.setAttribute('tabindex', '0');
+      row.setAttribute('role', 'link');
+      var name = row.querySelector('.er-type')?.previousElementSibling?.textContent || row.textContent;
+      if (name) row.setAttribute('aria-label', name.trim());
+    });
+    var resize = function () {
+      parent.postMessage({ madarch: 'height', height: Math.ceil(container.getBoundingClientRect().bottom) }, location.origin);
+    };
+    new ResizeObserver(resize).observe(container);
+    resize();
+  })();</script>
+  <style>
+    html[data-madarch-erd-frame], html[data-madarch-erd-frame] body { overflow: hidden; min-height: 0; margin: 0; padding: 0; }
+    html[data-madarch-erd-frame] .container { width: 100%; max-width: none; box-sizing: border-box; padding: 0; }
+    html[data-madarch-erd-frame] .toolbar,
+    html[data-madarch-erd-frame] .container .header,
+    html[data-madarch-erd-frame] .container .footer { display: none; }
+    html[data-madarch-erd-frame] .container .diagram-container { height: clamp(260px, 55vw, 510px); overflow: hidden; box-sizing: border-box; }
+    html[data-madarch-erd-frame] .container .diagram-container > svg { width: 100%; height: 100%; max-height: 100%; min-height: 0; min-width: 0; }
+    html[data-madarch-erd-frame] [data-er-row] { cursor: pointer; }
+    html[data-madarch-erd-frame] [data-er-row]:focus-visible { outline: 2px solid currentColor; }
+    html[data-madarch-erd-frame] .cards a { color: var(--text); text-decoration: underline; }
+  </style>`;
+  return appendToBody(html, script + frame);
 }

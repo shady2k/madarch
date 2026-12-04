@@ -1,0 +1,54 @@
+import { expect, test } from 'bun:test';
+import { renderArchify } from '../src/render/diagram.js';
+import { erdOf } from '../src/render/erd.js';
+
+const entity = (id: string, name: string, fields: Record<string, unknown> = {}) => ({
+  id, name, label: name, kind: 'example.record', ...fields,
+});
+const box = (id: string, name: string) => ({ node: { rowType: 'BOX', entity: entity(id, name) } });
+const field = (id: string, name: string, ownerId: string, fields: Record<string, unknown>) => ({
+  node: { rowType: 'FIELD', ownerId, entity: entity(id, name, fields) },
+});
+const link = (edgeId: string, discriminator: string, fromId: string, toId: string, position: number) => ({
+  node: { rowType: 'LINK', edgeId, discriminator, fromId, toId, position, label: discriminator },
+});
+
+test('the upstream ERD model keeps typed attributes and whole constraints by graph identity', async () => {
+  const picture = erdOf([
+    box('one', 'same'), box('two', 'same'), box('alone', 'isolated'),
+    field('a2', 'part_b', 'one', { type: 'text', nullable: false, primaryKey: true, position: 2 }),
+    field('a1', 'part_a', 'one', { type: 'uuid', nullable: false, primaryKey: true, position: 1 }),
+    field('b1', 'part_a', 'two', { type: 'uuid' }),
+    field('b2', 'part_b.with.dot', 'two', { type: 'text', unique: true }),
+    link('e2', 'composite', 'a2', 'b2', 1), link('e1', 'composite', 'a1', 'b1', 0),
+    link('e3', 'parallel', 'a1', 'b2', 0), link('e4', 'self', 'b1', 'b2', 0),
+  ], { title: 'Database', lang: 'en', base: '/products/example', subject: 'two' });
+  const { document, constraints } = picture;
+  expect(document.entities).toHaveLength(3);
+  const first = document.entities.find(row => row.attributes.length === 2 && row.attributes[0]?.type === 'uuid NOT NULL')!;
+  expect(first.attributes).toEqual([
+    { name: 'part_a', type: 'uuid NOT NULL', key: ['pk'] },
+    { name: 'part_b', type: 'text NOT NULL', key: ['pk'] },
+  ]);
+  expect(new Set(document.entities.map(row => row.id)).size).toBe(3);
+  expect(document.relationships.map(row => [row.label, row.fromCardinality, row.toOptional])).toEqual([
+    ['composite', 'one', false], ['parallel', 'many', false],
+  ]);
+  expect(document.cards).toHaveLength(1);
+  expect(constraints.find(row => row.label === 'composite')?.pairs.map(pair => pair.from.name)).toEqual(['part_a', 'part_b']);
+  expect(constraints.find(row => row.label === 'parallel')?.pairs[0]?.to.name).toBe('part_b.with.dot');
+  expect(picture.cardLinks[0]).toContain('/products/example/e/example.record/two?diagramLink=fk_');
+  const html = await renderArchify(document, undefined);
+  expect(html).toContain('data-erd-ui="cards"');
+  expect(html).toContain('uuid NOT NULL');
+  expect(html).toContain('part_a → part_b.with.dot');
+});
+
+test('a model larger than the Archify grid retains every entity in one input', () => {
+  const size = 170;
+  const rows = Array.from({ length: size }, (_, index) => box(String(index), `table ${index}`));
+  const picture = erdOf(rows, { title: 'Large schema', lang: 'en', base: '', subject: 'database' });
+  expect(picture.document.entities).toHaveLength(size);
+  expect(picture.document.entities.every(entity => 'pos' in entity)).toBe(true);
+  expect(new Set(picture.document.entities.map(entity => JSON.stringify('pos' in entity ? entity.pos : []))).size).toBe(size);
+});

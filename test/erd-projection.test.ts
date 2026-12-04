@@ -1,11 +1,4 @@
-/**
- * The neutral template of the entity-relations block (madarch-47vw.18): a product that declares no SQL at all — two
- * fixture kinds and the two relations between them — names the generic section, and the page it draws composes one
- * operation the schema accepts. The case then reads the picture the same way the browser does and holds the block's
- * promises: every box, row and link the answer holds is drawn — the loop of a box that links to itself and two
- * constraints between the same ends included — a page cut short is counted rather than shown as the whole picture, and
- * the read costs the same number of statements for a picture ten times larger: the block asks no question per box.
- */
+/** A non-SQL product publishes a paged Archify ERD section. */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -19,14 +12,8 @@ import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { validateProductManifests, publishValidatedManifests } from '../src/graph/manifest-publication.js';
 import { readKinds, type KindsManifest } from '../src/product/manifest/kinds.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
-import { executeGraphql, type MessageBody } from '../src/graph/graphql-execute.js';
-import { graphqlSchemaOf } from '../src/graphql/schema.js';
-import { publishedManifestOf } from '../src/graphql/manifest.js';
-import { buildSchema, parse, validate } from 'graphql';
-import { composePage, splitResponse, type Bootstrap, type PageComposition } from '../src/page-contract/index.js';
-import type { TemplateFinding } from '../src/page-contract/validate.js';
-import { relationsOf, type RelationModel } from '../wiki/app/src/components/entity-relations-model.js';
-import { readFolderTemplates, readTemplatesOf, type HeldTemplates } from './page-templates-fixture.js';
+import { executeGraphql, readErdProjection, type MessageBody } from '../src/graph/graphql-execute.js';
+import { erdOf } from '../src/render/erd.js';
 import { writeFolderManifest } from './catalog-folder-fixture.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
@@ -204,66 +191,35 @@ kinds:
     - code
 `;
 
-/**
- * The neutral template: the page's own entity links to boxes, each box holds rows, and each box links to boxes again.
- * Both nested connections stand inside the box node — the deepest a page may ask at the graph's seven levels (decision
- * 0036, section 5) — so the block reads what the question answered and asks nothing itself. Every link row carries the
- * edge it is (`edgeId`), so the picture keeps two constraints between the same ends apart.
- */
 const neutral = (first: number): string => `template: neutral
 extends: entity
 records: [fixture.box]
 sections:
 - id: picture
-  component: entity-relations
-  title:
-    en: Picture
-    ru: Схема
+  component: diagram
   'on': root
   query: |
-    related(id: $id, edge: "fixture.links", inverse: false, kinds: ["fixture.box"], first: ${String(first)}, orderBy: [{field: "name"}]) {
-      edges {
-        node {
-          id
-          kind
-          label
-          members: related(edge: "fixture.holds", inverse: false, kinds: ["fixture.row"], first: 10, orderBy: [{field: "code"}]) {
-            edges { node { id kind label ... on KindFixtureRow { code marks } } }
-            pageInfo { hasNextPage }
-            totalCount
-          }
-          links: related(edge: "fixture.links", inverse: false, kinds: ["fixture.box"], first: 10) {
-            edges { node { id kind label } edgeId }
-            pageInfo { hasNextPage }
-            totalCount
-          }
-        }
-      }
-      pageInfo { hasNextPage endCursor }
-      totalCount
+    relationProjection(id: $id, mode: NEIGHBORS, fieldOwner: {edge: "fixture.holds", direction: IN},
+      link: "fixture.wires", first: $picture_first, after: $picture_after, lang: $lang) {
+      edges { node { rowType entity { id kind label } ownerId edgeId discriminator fromId toId } }
+      pageInfo { endCursor hasNextPage }
     }
   params:
-    nodesPath: edges
-    nodePath: node
-    fieldsPath: node.members.edges
-    fieldPath: node
-    fieldMarksPath: node.marks
-    nodeEdgesPath: node.links.edges
-    edgeToPath: node.id
-    edgeIdPath: edgeId
-    emptyText:
-      en: Nothing links to this box.
-      ru: С этим блоком ничего не связано.
+    renderer: archify
+    variant: erd
+    pageSize: ${first}
+    linkListTitle: { en: Links, ru: Связи }
 `;
 
 const IDENTITY = { producer: 'fixture', producerVersion: '1' };
 
 /** An owner whose statements are counted, so a batch is told apart from a question per row. */
-function counting(owner: DatabaseOwner): { owner: DatabaseOwner; statements: () => number } {
+function counting(owner: DatabaseOwner): { owner: DatabaseOwner; statements: () => number; windows: () => number } {
   let count = 0;
+  let windows = 0;
   const wrap = (transaction: OuterTransaction): OuterTransaction => ({
     ...transaction,
-    query: <Row extends object = Record<string, unknown>>(sql: string, values?: readonly unknown[]) => { count += 1; return transaction.query<Row>(sql, values); },
+    query: <Row extends object = Record<string, unknown>>(sql: string, values?: readonly unknown[]) => { count += 1; if (sql.includes('anchor AS MATERIALIZED')) windows += 1; return transaction.query<Row>(sql, values); },
   });
   return {
     owner: {
@@ -272,60 +228,30 @@ function counting(owner: DatabaseOwner): { owner: DatabaseOwner; statements: () 
       run: (work) => owner.run((transaction) => work(wrap(transaction))),
     },
     statements: () => count,
+    windows: () => windows,
   };
 }
 
 let root = '';
 let folder = '';
 let owner: DatabaseOwner;
-let counter: { owner: DatabaseOwner; statements: () => number };
+let counter: { owner: DatabaseOwner; statements: () => number; windows: () => number };
 let manifest: KindsManifest;
 let contract: ReturnType<typeof withManifestContract>;
-let held: HeldTemplates;
 let boxA = '';
 
 const box = (name: string) => ({ kind: 'fixture.box', key: { name } });
 const row = (code: string) => ({ kind: 'fixture.row', key: { code } });
 
-/** The picture one page asks: its composition, and the model the browser builds out of the answer. */
-async function page(first: number): Promise<{ composition: PageComposition; model: RelationModel }> {
+async function publishPage(first: number): Promise<void> {
   writeFileSync(join(folder, 'templates/neutral.yaml'), neutral(first));
-  const validation = validateProductManifests(folder);
-  if (!validation.ok) throw new Error(validation.findings.map((one) => `${one.file}:${String(one.line)}: ${one.message}`).join('\n'));
-  if (validation.value !== undefined) await publishValidatedManifests(owner, validation.value);
-  held = await owner.transaction('snapshot', (tx) => readTemplatesOf(tx, manifest));
-  const bootstrap: Bootstrap = {
-    structureRevision: 'r1',
-    language: 'en',
-    home: null,
-    catalogueTemplate: 'entity',
-    templates: held.templates.templates.map((one) => ({ name: one.name, body: one.body })),
-    recordTemplates: [{ kind: 'fixture.box', template: 'neutral' }],
-    ownTemplates: [],
-    roles: [],
-    roleLeads: [],
-  };
-  const composition = composePage(bootstrap, { kind: 'fixture.box', id: boxA });
-  if (composition.operation !== '') {
-    const schema = buildSchema(graphqlSchemaOf(publishedManifestOf(manifest)));
-    const said = validate(schema, parse(composition.operation));
-    if (said.length > 0) throw new Error(`the operation does not fit the schema: ${said.map((one) => one.message).join('; ')}`);
-  }
-  if (composition.operation === '') {
-    throw new Error(`the page composed no operation; templates are ${held.templates.templates.map((one) => one.name).join(', ') || 'none'}, findings ${JSON.stringify(composition.findings)}`);
-  }
-  const answer = await executeGraphql(counter.owner, { manifest, folder }, { query: composition.operation, variables: composition.variables });
-  const body = answer.body as MessageBody;
-  if (body.errors !== undefined) throw new Error(`HTTP ${String(answer.status)}: ${body.errors.map((error) => error.message).join('; ')}`);
-  const section = composition.sections.find((one) => one.component === 'entity-relations');
-  if (section === undefined) throw new Error(`the page holds no picture: ${composition.sections.map((one) => one.component).join(', ')}`);
-  return { composition, model: relationsOf(splitResponse(composition, body.data as Record<string, unknown>)[section.id], section.params) };
+  const validated = validateProductManifests(folder);
+  if (!validated.ok) throw new Error(validated.findings.map(one => `${one.file}:${one.line}: ${one.message}`).join('\n'));
+  if (validated.value !== undefined) await publishValidatedManifests(owner, validated.value);
 }
 
-const findings = (composition: PageComposition): readonly TemplateFinding[] => composition.findings;
-
 beforeAll(async () => {
-  root = mkdtempSync(join(tmpdir(), 'madarch-entity-relations-template-'));
+  root = mkdtempSync(join(tmpdir(), 'madarch-erd-projection-'));
   folder = join(root, 'product');
   mkdirSync(join(folder, 'madarch'), { recursive: true });
   mkdirSync(join(folder, 'templates'), { recursive: true });
@@ -399,7 +325,7 @@ afterAll(async () => {
   if (root !== '') rmSync(root, { recursive: true, force: true });
 });
 
-describe('the neutral template of the entity-relations block', () => {
+describe('a published ERD projection', () => {
   test('the local projection pages the centre, direct neighbours and original directed links', async () => {
     const query = `query Projection($id: ID!, $after: String, $lang: String) {
       relationProjection(id: $id, mode: NEIGHBORS, fieldOwner: {edge: "fixture.holds", direction: IN},
@@ -445,88 +371,52 @@ describe('the neutral template of the entity-relations block', () => {
     expect((await read(firstCursor)).errors?.[0]?.message).toContain('/after');
   });
 
-  test('the product’s own template names the block, and the contract accepts every parameter it states', () => {
-    const read = readFolderTemplates(folder);
-    expect(read.findings).toEqual([]);
-    expect(read.files.map((one) => one.name)).toEqual(['entity', 'neutral']);
-  });
-
-  test('the page composes one operation, and the picture it answers holds every box, row and link', async () => {
-    const { composition, model } = await page(20);
-    expect(findings(composition)).toEqual([]);
-    expect(composition.sections.map((one) => one.component)).toEqual(['entity-relations']);
-    // The page's entity links to two boxes; each holds its own rows. The loop of the box that links to itself is a row of
-    // its own answer now, and the two constraints between the same two boxes are two links — not one folded into the other.
-    expect(model.nodes.map((one) => [one.label, one.fields.map((field) => [field.label, field.marks])])).toEqual([
-      ['b', [['b1', ['UNIQUE']], ['b2', []]]],
-      ['c', [['c1', []]]],
-    ]);
-    const byId = new Map(model.nodes.map((one) => [one.id, one.label]));
-    const links = model.edges.map((edge) => [byId.get(edge.from.node) ?? edge.from.node, edge.from.field ?? '', byId.get(edge.to.node) ?? edge.to.node]);
-    expect(links).toEqual(expect.arrayContaining([
-      ['b', '', 'b'],
-      ['b', '', 'c'],
-      ['b', '', 'c'],
-      ['c', '', 'b'],
-    ]));
-    // Every drawn link is its own edge of the graph, and no two links share an identity.
-    const ids = model.edges.map((edge) => edge.id);
-    expect(ids.every((id) => typeof id === 'string' && id !== '')).toBe(true);
-    expect(new Set(ids).size).toBe(ids.length);
-    expect(model.missing).toEqual({ rows: 0, edges: 0, pages: 0 });
-  });
-
-  test('ten times the picture is drawn whole, and the read costs the statements of one picture', async () => {
-    const { composition } = await page(20);
-    // A read first builds the schema its own templates published; only the reads after it are compared.
-    const read = async (): Promise<{ nodes: number; total: number; statements: number }> => {
+  test('the published section batches one SQL projection window per page at both graph sizes', async () => {
+    const read = async () => {
       const before = counter.statements();
-      const answer = await executeGraphql(counter.owner, { manifest, folder }, { query: composition.operation, variables: composition.variables });
-      const body = answer.body as MessageBody;
-      if (body.errors !== undefined) throw new Error(JSON.stringify(body.errors));
-      const section = composition.sections[0]!;
-      const data = splitResponse(composition, body.data as Record<string, unknown>)[section.id] as { totalCount: number };
-      return {
-        nodes: relationsOf(data, section.params).nodes.length,
-        total: Number(data.totalCount),
-        statements: counter.statements() - before,
-      };
+      const window = counter.windows();
+      const held = await readErdProjection(counter.owner, { folder }, { entity: boxA, section: 'picture', lang: 'en' });
+      if (held === undefined) throw new Error(`${import.meta.path}:382: the graph did not resolve its ERD section`);
+      const model = erdOf(held.edges, { title: 'Fixture', lang: 'en', base: '', subject: boxA });
+      return { model, rows: held.edges.length, windows: counter.windows() - window, statements: counter.statements() - before };
     };
     await read();
     const small = await read();
-    expect(small.total).toBe(2);
-    await owner.transaction('write', async (tx) => {
+    expect(small.rows).toBe(9);
+    expect(small.model.document.entities).toHaveLength(2);
+    expect(small.model.document.cards).toHaveLength(1);
+    expect(small.model.document.relationships).toHaveLength(3);
+    expect(small.windows).toBe(1);
+    expect(await readErdProjection(counter.owner, { folder }, { entity: boxA, section: 'unpublished' })).toBeUndefined();
+
+    await owner.transaction('write', async tx => {
       await bindTestWriteCapability(tx, contract);
+      const extra = Array.from({ length: 10 }, (_, at) => ({ box: box(`extra-${at}`), row: row(`extra-${at}-row`) }));
       await publishGraphDrafts(tx, contract, {
-        vertices: [
-          ...Array.from({ length: 10 }, (_, at) => ({ ...box(`ten-${String(at)}`), values: {}, ...IDENTITY })),
-          ...Array.from({ length: 10 }, (_, at) => ({ ...row(`ten-${String(at)}-row`), values: {}, ...IDENTITY })),
-        ],
-        edges: [
-          ...Array.from({ length: 10 }, (_, at) => ({ kind: 'fixture.links', from: box('a'), to: box(`ten-${String(at)}`), discriminator: `ten-${String(at)}`, values: {}, ...IDENTITY })),
-          ...Array.from({ length: 10 }, (_, at) => ({ kind: 'fixture.holds', from: box(`ten-${String(at)}`), to: row(`ten-${String(at)}-row`), values: {}, ...IDENTITY })),
-        ],
+        vertices: extra.flatMap(one => [{ ...one.box, ...IDENTITY }, { ...one.row, ...IDENTITY }]),
+        edges: extra.flatMap(one => [
+          { kind: 'fixture.holds', from: one.box, to: one.row, ...IDENTITY },
+          { kind: 'fixture.wires', from: row('a1'), to: one.row, ...IDENTITY },
+        ]),
         removals: [],
       }, 1, { author: 'fixture@1' });
     });
+    // A larger page reads the same quantity of SQL windows despite having many more entities.
+    await publishPage(65);
+    await read();
     const large = await read();
-    // Ten times the boxes, all of them asked for and all of them drawn: the page cuts nothing quietly.
-    expect(large.total).toBe(12);
-    expect(large.nodes).toBe(12);
-    const drawn = (await page(20)).model;
-    expect(drawn.nodes).toHaveLength(12);
-    expect(drawn.nodes.filter((node) => node.label.startsWith('ten-')).every((node) => node.fields.length === 1)).toBe(true);
-    expect(drawn.missing).toEqual({ rows: 0, edges: 0, pages: 0 });
-    // What the read costs: the section asks one root field, and every connection under every box is answered by the one
-    // statement its level shares — the boxes' rows and their links are each read once for the whole picture, so a hundred
-    // boxes cost what one costs. A read that grew with the picture would be a question per box, which this case refuses.
+    expect(large.rows).toBe(39);
+    expect(large.model.document.entities).toHaveLength(12);
+    expect(large.windows).toBe(1);
     expect(large.statements).toBe(small.statements);
-  }, 120_000);
 
-  test('a list the question cut short is counted, never shown as the whole picture', async () => {
-    // The page's own box links to two others, so a page of one box leaves one out: the fixture itself cuts the list.
-    const { model } = await page(1);
-    expect(model.nodes).toHaveLength(1);
-    expect(model.missing.pages).toBeGreaterThanOrEqual(1);
-  });
+    await publishPage(5);
+    await read();
+    const paged = await read();
+    expect(paged.model).toEqual(large.model);
+    expect(paged.windows).toBe(8);
+    // Each continuation also resolves its snapshot selectors and batches entity labels for that window.
+    expect(paged.statements - large.statements).toBeLessThanOrEqual(7 * (paged.windows - large.windows));
+    console.info(`ERD projection rows / windows / SQL: ${small.rows}/${small.windows}/${small.statements}, ${large.rows}/${large.windows}/${large.statements}, ${paged.rows}/${paged.windows}/${paged.statements}`);
+  }, 120_000);
 });

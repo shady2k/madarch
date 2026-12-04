@@ -81,6 +81,7 @@ export interface TemplateFile {
   readonly catalogue: readonly string[];
   readonly variables: Readonly<Record<string, TemplateVariable>>;
   readonly sections: readonly PageSection[];
+  readonly exclusions?: readonly { readonly id: string; readonly line: number }[];
   /** The inherited sections this file changes without restating them, in the order it states them. */
   readonly modifiers: readonly SectionModifier[];
 }
@@ -238,6 +239,15 @@ export function readTemplate(text: string, options: { readonly name: string; rea
       }
       const onNode = childOf(sectionNode, 'on');
       const on = isScalar(onNode) && onNode.value === 'root' ? 'root' : 'subject';
+      if (component === 'diagram' && nodeValue(childOf(paramsNode, 'variant')) === 'erd' &&
+        (nodeValue(childOf(paramsNode, 'renderer')) !== 'archify' || on !== 'root')) {
+        findings.push({
+          file,
+          line: lineOfText(text, sectionNode),
+          path: `sections.${id}.params`,
+          message: 'an ERD diagram requires the archify renderer and a root projection query',
+        });
+      }
       const replaceNode = childOf(sectionNode, 'replace');
       const afterNode = childOf(sectionNode, 'after');
       const rolesNode = childOf(sectionNode, 'roles');
@@ -274,6 +284,9 @@ export function readTemplate(text: string, options: { readonly name: string; rea
   }
   if (findings.length > 0) return { findings };
   const variablesNode = childOf(root, 'variables');
+  const exclude = childOf(root, 'excludeSections');
+  const exclusions = isSeq(exclude) ? exclude.items.flatMap(item => isScalar(item) && typeof item.value === 'string'
+    ? [{ id: item.value, line: lineOfText(text, item) }] : []) : [];
   return {
     findings,
     template: {
@@ -286,6 +299,7 @@ export function readTemplate(text: string, options: { readonly name: string; rea
       variables: (nodeValue(variablesNode) ?? {}) as Record<string, TemplateVariable>,
       sections,
       modifiers,
+      ...(exclusions.length === 0 ? {} : { exclusions }),
     },
   };
 }
@@ -358,8 +372,20 @@ export function resolveTemplate(name: string, templates: ReadonlyMap<string, Tem
       ordered = [...rest.slice(0, anchor + 1), changed, ...rest.slice(anchor + 1)];
     }
   };
+  const exclude = (template: TemplateFile): void => {
+    for (const { id, line } of template.exclusions ?? []) {
+      const at = template.extends === undefined ? -1 : ordered.findIndex(section => section.id === id);
+      if (at < 0) {
+        findings.push({ file: template.file, line, path: 'excludeSections', message: `the template excludes "${id}", which it does not inherit` });
+      } else {
+        ordered.splice(at, 1);
+      }
+    }
+  };
+  exclude(chain[0]!);
   change(chain[0]!);
   for (const template of chain.slice(1)) {
+    exclude(template);
     variables = { ...variables, ...template.variables };
     for (const section of template.sections) {
       const at = ordered.findIndex((one) => one.id === section.id);

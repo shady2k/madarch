@@ -2,6 +2,7 @@
 # cursors, and the definition opens the statement at the version the extractor recorded (madarch-47vw.19).
 template: code-table
 extends: entity
+excludeSections: [diagram]
 records:
 - code.table
 sections:
@@ -37,8 +38,8 @@ sections:
         ru: Ограничения
       path: constraint
 - id: diagram
-  replace: true
-  component: entity-relations
+  after: facts
+  component: diagram
   'on': root
   title: { en: Related tables, ru: Связанные таблицы }
   query: |
@@ -51,21 +52,18 @@ sections:
         label: property(name: "constraint")
         position: property(name: "position")
         linkEvidence { targetUid locator }
-        entity { id kind label ... on KindCodeColumn { primaryKey nullable unique } }
+        entity {
+          id kind label
+          ... on KindCodeTable { uniqueTuples: constraint }
+          ... on KindCodeColumn { name type primaryKey nullable unique }
+        }
       } }
       pageInfo { hasNextPage endCursor }
     }
   params:
-    projection: true
-    # Leave room for the other sections of the table page in the same operation.
+    renderer: archify
+    variant: erd
     pageSize: 65
-    fieldMarks:
-    - { path: primaryKey, value: true, label: { en: PK, ru: PK } }
-    - { path: nullable, value: false, label: { en: NOT NULL, ru: NOT NULL } }
-    - { path: unique, value: true, label: { en: UNIQUE, ru: UNIQUE } }
-    outgoingMark: { en: FK, ru: FK }
-    edgeGroupPath: discriminator
-    edgePositionPath: position
     linkListTitle: { en: Foreign keys, ru: Внешние ключи }
     linkEvidenceRepositoryKind: code.repository
 - id: columns

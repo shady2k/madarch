@@ -12,10 +12,10 @@ import { publishedManifestOf } from '../graphql/manifest.js';
 import { graphqlSchemaOf } from '../graphql/schema.js';
 import { homeKind, type KindsManifest } from '../product/manifest/kinds.js';
 import { byCodePoint } from '../model/order.js';
-import { composePage, templateFor, type Bootstrap, type PageAddress } from '../page-contract/compose.js';
+import { composePage, templateFor, type PageAddress } from '../page-contract/compose.js';
 import { resolveTemplate, type TemplateFile } from '../page-contract/template.js';
 import type { TemplateFinding } from '../page-contract/validate.js';
-import { templatesOf, type ProductTemplates } from './product-templates.js';
+import { templateBootstrap, templatesOf } from './product-templates.js';
 
 /**
  * The sections whose query asks the graph for nothing but a type name (ALX-2610, flow C): a `__typename`-only selection is
@@ -76,20 +76,6 @@ function onlyTypeNames(selectionSet: SelectionSetNode): boolean {
 /** The address a template is checked at: an id stands in for the page's entity, which the validity of a query never reads. */
 const PLACEHOLDER_ID = '00000000-0000-0000-0000-000000000000';
 
-/** The bootstrap a check composes with: the product's own templates and the pages they open, and nothing else. */
-function bootstrapOf(templates: ProductTemplates): Bootstrap {
-  return {
-    structureRevision: '',
-    home: null,
-    catalogueTemplate: templates.catalogue,
-    templates: templates.templates,
-    recordTemplates: [...templates.records.entries()].map(([kind, template]) => ({ kind, template })),
-    ownTemplates: [...templates.own.entries()].map(([id, template]) => ({ id, template })),
-    roles: [],
-    roleLeads: [],
-  };
-}
-
 /**
  * Every finding of a product's templates: the files' own, their inheritance's, and each bound page against the schema.
  * The files come from the graph, as entities of the kind its manifest declares for page templates (the owner's decision of
@@ -105,7 +91,7 @@ export function checkProductTemplates(files: readonly TemplateFile[], bodies: Re
   const byName = new Map<string, TemplateFile>(files.map((one) => [one.name, one]));
   // Inheritance: every template of the product resolves, bound or not, so a broken base is named where it stands.
   for (const template of files) findings.push(...resolveTemplate(template.name, byName).findings);
-  const bootstrap = bootstrapOf(templates);
+  const bootstrap = templateBootstrap(templates);
   const schema = buildSchema(graphqlSchemaOf(publishedManifestOf(read.manifest)));
   const lineOfSection = (template: string, alias: string): TemplateFinding => {
     const section = resolveTemplate(template, byName).resolved?.sections.find((one) => `s_${one.id}` === alias);
@@ -113,8 +99,13 @@ export function checkProductTemplates(files: readonly TemplateFile[], bodies: Re
     // drawn: the query judged is the query of that file (madarch-47vw.20).
     return { file: section?.file ?? byName.get(template)?.file ?? `templates/${template}.yaml`, line: section?.line ?? 1, path: `sections.${section?.id ?? alias}`, message: '' };
   };
-  const check = (address: PageAddress, template: string, at: string): void => {
-    const composition = composePage(bootstrap, address);
+  const check = (address: PageAddress, template: string, at: string, onlySection?: string): void => {
+    const composition = composePage(bootstrap, address, onlySection);
+    if (onlySection === undefined) {
+      for (const section of composition.sections) {
+        if (section.component === 'diagram' && section.params['variant'] === 'erd') check(address, template, at, section.id);
+      }
+    }
     for (const finding of composition.findings) findings.push({ ...finding, message: `${at}: ${finding.message}` });
     if (composition.findings.length > 0 || composition.operation === '') return;
     let document;

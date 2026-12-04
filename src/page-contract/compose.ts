@@ -222,7 +222,7 @@ export function composePage(bootstrap: Bootstrap, address: PageAddress, onlySect
     const alias = aliasOf(section.id);
     const query = section.query ?? '';
     // A section that asks the graph nothing (`tabs`, `search`) is drawn by the page alone: it has no part in the operation.
-    if (query.trim() === '') {
+    if (query.trim() === '' || (onlySection === undefined && section.component === 'diagram' && section.params['variant'] === 'erd')) {
       composed.push({ ...section, alias });
       continue;
     }

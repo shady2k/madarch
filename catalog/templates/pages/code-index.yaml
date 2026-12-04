@@ -3,11 +3,12 @@
 # extractor read. An index is a structure over columns, so the page draws no diagram: its columns are its picture.
 template: code-index
 extends: entity
+excludeSections: [diagram]
 records:
 - code.index
 sections:
-- id: diagram
-  replace: true
+- id: facts
+  after: header
   component: facts
   title:
     en: Details

@@ -8,6 +8,8 @@
  * `/p/runs`, `/p/prepare`), and one fill run is another (`/p/run?run=<id>`). The kit is the frame's own placeholder.
  */
 import { CATALOGUE_KIND, type PageAddress } from '../../../src/page-contract/index.js';
+import { entityAddress } from '../../../src/page-contract/diagram-links.js';
+export { entityAddress };
 
 /**
  * The frame's own sections, by the address each stands at. The app answers `/`, `/e/` and `/p/` (decision 0036, section
@@ -103,11 +105,6 @@ function decode(segment: string): string {
   } catch {
     return segment;
   }
-}
-
-/** The address of one entity's page. */
-export function entityAddress(kind: string, id: string): string {
-  return `/e/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`;
 }
 
 /** The kind's product records, using the table declared by its catalogue template. */

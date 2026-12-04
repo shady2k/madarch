@@ -16,6 +16,8 @@ import { withSpan } from '../obs/trace.js';
  */
 export interface DiagramRequest {
   readonly entity: string;
+  /** The entity page's published section, for an Archify ERD. */
+  readonly section?: string;
   readonly depth?: number;
   readonly format: 'likec4' | 'mermaid' | 'archify';
   readonly lang?: string;
@@ -27,7 +29,7 @@ export interface DiagramRequest {
 /** What one format answers: a JSON body (LikeC4 and Mermaid) or one self-contained HTML page (archify). */
 export type DiagramAnswer =
   | { readonly status: number; readonly body: Record<string, unknown> }
-  | { readonly status: number; readonly html: string }
+  | { readonly status: number; readonly html: string; readonly diagnostic?: string }
   | { readonly status: number; readonly error: string; readonly code?: 'TIMEOUT' | 'TOO_LARGE' | 'FAILED' | 'BAD_INPUT' };
 
 /** The depth a request without one asks for, and the bound of the relations one entity is read with per level. */
@@ -46,6 +48,7 @@ export async function renderDiagram(product: KnowledgeProduct, request: DiagramR
       // Real products are read in the worker too: field rendering can be just as CPU-heavy as layout.
       const work: Promise<Extract<ReadWork, { kind: 'diagram' }>> = typeof product.readDescriptor === 'function'
         ? product.readDescriptor(false).then((descriptor) => ({ kind: 'diagram' as const, descriptor, request }))
+        : request.section !== undefined ? Promise.resolve({ kind: 'diagram', request })
         : product.diagramNeighbourhood(request.entity, request.depth ?? DIAGRAM_DEPTH, request.lang, request.aggregateAbove ?? DIAGRAM_AGGREGATE_ABOVE).then((neighbourhood) => ({ kind: 'diagram' as const, ...(neighbourhood === undefined ? {} : { neighbourhood }), request }));
       return await readWorker(work, deadlineMs, options.workerUrl);
     } catch (error) {

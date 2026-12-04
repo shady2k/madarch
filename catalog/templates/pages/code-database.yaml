@@ -3,6 +3,7 @@
 # total and cursor, so a page says what it cut; the migrations line states only what a source that lists them said.
 template: code-database
 extends: entity
+excludeSections: [diagram]
 records:
 - code.database
 sections:
@@ -61,31 +62,32 @@ sections:
       path: fieldCount
       format: number
 - id: diagram
-  replace: true
-  component: entity-relations
+  after: facts
+  component: diagram
   'on': root
   title: { en: Database schema, ru: Схема базы данных }
   query: |
     relationProjection(id: $id, mode: MEMBERS,
       members: {edge: "code.table-database", direction: OUT},
       fieldOwner: {edge: "code.column-table", direction: OUT},
-      link: "code.foreign-key", linkFields: ["constraint"],
+      link: "code.foreign-key", linkFields: ["constraint", "position"],
       first: $diagram_first, after: $diagram_after, lang: $lang) {
       edges { node {
-        rowType ownerId edgeId fromId toId
+        rowType ownerId edgeId discriminator fromId toId
         label: property(name: "constraint")
-        entity { id kind label ... on KindCodeColumn { primaryKey nullable unique } }
+        position: property(name: "position")
+        entity {
+          id kind label
+          ... on KindCodeTable { uniqueTuples: constraint }
+          ... on KindCodeColumn { name type primaryKey nullable unique }
+        }
       } }
       pageInfo { hasNextPage endCursor }
     }
   params:
-    projection: true
-    pageSize: 150
-    fieldMarks:
-    - { path: primaryKey, value: true, label: { en: PK, ru: PK } }
-    - { path: nullable, value: false, label: { en: NOT NULL, ru: NOT NULL } }
-    - { path: unique, value: true, label: { en: UNIQUE, ru: UNIQUE } }
-    outgoingMark: { en: FK, ru: FK }
+    renderer: archify
+    variant: erd
+    pageSize: 65
     emptyText:
       en: The graph states no table for this database yet.
       ru: Граф ещё не описывает ни одной таблицы этой базы.
