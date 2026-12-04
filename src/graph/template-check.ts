@@ -100,7 +100,8 @@ export function checkProductTemplates(files: readonly TemplateFile[], bodies: Re
     // drawn: the query judged is the query of that file (madarch-47vw.20).
     return { file: section?.file ?? byName.get(template)?.file ?? `templates/${template}.yaml`, line: section?.line ?? 1, path: `sections.${section?.id ?? alias}`, message: '' };
   };
-  const placeholder = (type: string): string => type === 'Boolean' ? 'false' : type === 'Int' || type === 'Float' ? '0' : type === 'JSON' ? 'null' : type.startsWith('[') ? '[]' : 'x';
+  // A required Int may supply the ERD page size, so use a placeholder that allows pagination.
+  const placeholder = (type: string): string => type === 'Boolean' ? 'false' : type === 'Int' ? '1' : type === 'Float' ? '0' : type === 'JSON' ? 'null' : type.startsWith('[') ? '[]' : 'x';
   const check = (address: PageAddress, template: string, at: string, onlySection?: string): void => {
     const variables = resolveTemplate(template, byName).resolved?.variables ?? {};
     const params = Object.fromEntries(Object.entries(variables).filter(([, declared]) => declared.required && declared.default === undefined)
@@ -122,7 +123,7 @@ export function checkProductTemplates(files: readonly TemplateFile[], bodies: Re
       return;
     }
     if (section !== undefined) {
-      const problem = erdProjectionProblem(document, section);
+      const problem = erdProjectionProblem(document, section, composition.variables);
       if (problem !== undefined) findings.push({ ...lineOfSection(template, section.alias), message: `${at}: ${problem}` });
     }
     for (const error of validate(schema, document)) {

@@ -8,7 +8,7 @@ function field(set: SelectionSetNode | undefined, name: string): FieldNode | und
 }
 
 /** The published query must supply the shape consumed by the paged ERD reader. */
-export function erdProjectionProblem(document: DocumentNode, section: ComposedSection): string | undefined {
+export function erdProjectionProblem(document: DocumentNode, section: ComposedSection, variables: Readonly<Record<string, unknown>>): string | undefined {
   if (section.params['renderer'] !== 'archify') return 'an ERD diagram must select the Archify renderer';
   const operation = document.definitions.find(definition => definition.kind === Kind.OPERATION_DEFINITION);
   const selections = operation?.selectionSet.selections;
@@ -22,6 +22,13 @@ export function erdProjectionProblem(document: DocumentNode, section: ComposedSe
       && argument.value.name.value === variable) ?? false;
   if (!binds('id', 'id') || !binds('after', `${section.id}_after`)) {
     return 'the diagram must read its own entity and bind its section cursor';
+  }
+  const first = root.arguments?.find(argument => argument.name.value === 'first')?.value;
+  const size = first?.kind === Kind.INT ? Number(first.value)
+    : first?.kind === Kind.VARIABLE ? variables[first.name.value] : undefined;
+  // Omission and null use the graph default. A zero-length page cannot advance the cursor.
+  if (size != null && (typeof size !== 'number' || !Number.isInteger(size) || size < 1 || size > 200)) {
+    return 'the relationProjection first argument must be an integer from 1 to 200';
   }
   const pageInfo = field(root.selectionSet, 'pageInfo')?.selectionSet;
   const edges = field(root.selectionSet, 'edges')?.selectionSet;

@@ -421,7 +421,7 @@ export async function readErdProjection(owner: DatabaseOwner, product: GraphqlPr
     }
     if (composition.operation === '') throw new Error(`${location}: the diagram must read one root relationProjection`);
     const document = admittedDocument({ query: composition.operation });
-    const problem = erdProjectionProblem(document, section);
+    const problem = erdProjectionProblem(document, section, composition.variables);
     if (problem !== undefined) throw new Error(`${location}: ${problem}`);
     const operation = { query: composition.operation, variables: sectionPageVariables(composition, section.id, null) };
     prepare(source, document, operation);

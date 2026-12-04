@@ -368,6 +368,61 @@ describe('a published ERD projection', () => {
     }
   });
 
+  test.each([
+    ['zero literal', 'first: 0', '', 5],
+    ['negative literal', 'first: -1', '', 5],
+    ['oversized literal', 'first: 201', '', 5],
+    ['zero variable default', 'first: $size', 'variables:\n  size: { type: Int, default: 0 }\n', 7],
+  ] as const)('diagnostics and rendering reject an ERD page size from a %s', async (_form, first, variables, line) => {
+    const path = join(folder, 'templates/neutral.yaml');
+    const original = neutral(20);
+    const changed = original.replace('sections:', `${variables}sections:`).replace('first: $picture_first', first);
+    const message = 'the relationProjection first argument must be an integer from 1 to 200';
+    try {
+      await publishPage(changed);
+      const { body } = await executeGraphql(owner, { folder }, { query: '{ templateFindings { file line path message } }' });
+      expect(body).toMatchObject({ data: { templateFindings: [expect.objectContaining({
+        file: path, line, path: 'sections.picture', message: expect.stringContaining(message),
+      })] } });
+      await expect(readErdProjection(owner, { folder }, { entity: boxA, section: 'picture' }))
+        .rejects.toThrow(`${path}:${line}: ${message}`);
+    } finally {
+      await publishPage(original);
+    }
+  });
+
+  test('published ERDs page with literals and variables and use the graph default for an omitted or null size', async () => {
+    const path = join(folder, 'templates/neutral.yaml');
+    const original = neutral(20);
+    const request = { entity: boxA, section: 'picture' };
+    const baseline = await readErdProjection(owner, { folder }, request);
+    expect(baseline?.edges).toHaveLength(9);
+    const paged = neutral(2);
+    const literal = paged.replace('first: $picture_first', 'first: 2');
+    const omitted = paged.replace('first: $picture_first, ', '');
+    const nullable = paged.replace('first: $picture_first', 'first: null');
+    const route = paged.replace('sections:', 'variables:\n  size: { type: Int, required: true }\nsections:')
+      .replace('first: $picture_first', 'first: $size');
+    try {
+      for (const [template, params, windows] of [
+        [paged, {}, 5], [literal, {}, 5], [omitted, {}, 1], [nullable, {}, 1], [route, { size: '2' }, 5],
+      ] as const) {
+        await publishPage(template);
+        const { body } = await executeGraphql(owner, { folder }, { query: '{ templateFindings { file line path message } }' });
+        expect(body).toMatchObject({ data: { templateFindings: [] } });
+        const before = counter.windows();
+        expect((await readErdProjection(counter.owner, { folder }, { ...request, params }))?.edges).toEqual(baseline?.edges);
+        expect(counter.windows() - before).toBe(windows);
+      }
+      const before = counter.windows();
+      await expect(readErdProjection(counter.owner, { folder }, { ...request, params: { size: '0' } }))
+        .rejects.toThrow(`${path}:7: the relationProjection first argument must be an integer from 1 to 200`);
+      expect(counter.windows() - before).toBe(0);
+    } finally {
+      await publishPage(original);
+    }
+  });
+
   test('the local projection pages the centre, direct neighbours and original directed links', async () => {
     const query = `query Projection($id: ID!, $after: String, $lang: String) {
       relationProjection(id: $id, mode: NEIGHBORS, fieldOwner: {edge: "fixture.holds", direction: IN},
