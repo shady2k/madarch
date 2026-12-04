@@ -318,6 +318,11 @@ execFileSync(${JSON.stringify(runtime)}, args, { stdio: 'inherit' });
 if (process.env.MADARCH_TEST_ERD_LIMIT === 'TIMEOUT') await new Promise(done => setTimeout(done, 30000));
 else appendFileSync(args[2], '<!--' + 'x'.repeat(${DIAGRAM_MAX_BYTES}) + '-->');
 `, { mode: 0o700 });
+  // The deadline bounds the whole read — worker startup, the relation projection and the fold — and the worker posts its
+  // fallback only once the pairs are collected. It sits above that read (3.9-4.0 s measured for this fixture in a 4 vCPU
+  // box, where 3500 ms cut the read before the pairs) and below the 30 s the shim holds the renderer open, so the deadline
+  // is what delivers the answer rather than a renderer failure of its own.
+  const deadlineMs = 8000;
   for (const code of ['TOO_LARGE', 'TIMEOUT'] as const) {
     const worker = join(root, `renderer-${code}.ts`);
     const real = new URL('../src/graph/read-worker.ts', import.meta.url);
@@ -325,7 +330,8 @@ else appendFileSync(args[2], '<!--' + 'x'.repeat(${DIAGRAM_MAX_BYTES}) + '-->');
 process.env.PATH = ${JSON.stringify(shim + delimiter + process.env.PATH)};
 process.env.MADARCH_TEST_ERD_LIMIT = ${JSON.stringify(code)};`);
     const answer = await renderDiagram(product, { entity: uid('items'), format: 'archify', section: 'diagram' },
-      { deadlineMs: code === 'TIMEOUT' ? 3500 : 8000, workerUrl: new URL(`file://${worker}`) });
+      { deadlineMs, workerUrl: new URL(`file://${worker}`) });
+    expect(answer.status).toBe(code === 'TIMEOUT' ? 504 : 200);
     if (!('html' in answer)) throw new Error(`${import.meta.path}:273: expected FK fallback for ${code}, got ${JSON.stringify(answer)}`);
     const data = answer.html.match(/<script id="madarch-erd-data" type="application\/json">([^<]*)<\/script>/u)?.[1] ?? '';
     expect(JSON.parse(data)).toMatchObject({ state: 'failed', code, constraints: expect.arrayContaining([expect.objectContaining({
