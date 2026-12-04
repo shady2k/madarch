@@ -17,7 +17,7 @@ import type { DatabaseOwner, OuterTransaction } from '../src/adapters/database-o
 import { CLUSTER_USER, clusterEndpoint } from '../src/adapters/postgres-cluster.js';
 import type { KnowledgeProduct } from '../src/knowledge/product.js';
 import { DIAGRAM_MAX_BYTES, renderDiagram } from '../src/render/diagram-render.js';
-import type { HTTPRequest } from 'puppeteer';
+import type { Frame, HTTPRequest, Page } from 'puppeteer';
 import type { KindsManifest } from '../src/product/manifest/kinds.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
@@ -635,6 +635,43 @@ test.skipIf(!browserEnabled)('Chromium follows the complete database diagram to 
   } finally { await server.stop(); }
 }), 120_000);
 
+/**
+ * Opens a page and answers the reader's first-visit role card before the test presses anything (madarch-47vw.25). The card
+ * is drawn once `/api/settings` answers, so that answer is the signal that says whether it is drawn at all: a check of the
+ * page right after `domcontentloaded` finds neither the card nor its absence, and the card then opens over a page the test
+ * is already pressing — every press lands on the card's overlay instead, and the run times out without a cause on screen.
+ *
+ * The answer is required, never guessed (the review of madarch-47vw.25): a page whose own settings read timed out, failed
+ * or answered no boolean `asked` fails here with that cause. A run that carried on without the answer would press a page
+ * whose card may still open, and the card that opens after the fixture's check takes the press (`#root` becomes
+ * `aria-hidden` with `pointer-events: none`, so every press lands on the card's overlay instead).
+ */
+async function visit(page: Page, url: string): Promise<void> {
+  const settings = page.waitForResponse(
+    response => response.request().method() === 'GET' && response.url().endsWith('/api/settings') && response.frame() === page.mainFrame(),
+    { timeout: 15_000 });
+  await page.goto(url, { waitUntil: 'domcontentloaded' }).catch((cause: unknown) => {
+    void settings.catch(() => undefined);
+    throw new Error(`the fixture could not open ${url}`, { cause });
+  });
+  const answer = await settings.catch((cause: unknown) => {
+    throw new Error(`the page ${url} did not answer its own GET /api/settings, so whether the reader's role card is drawn stays unknown`, { cause });
+  });
+  if (!answer.ok()) throw new Error(`the page ${url} answered its own GET /api/settings with ${answer.status()}, so whether the reader's role card is drawn stays unknown`);
+  const body = await answer.json().catch((cause: unknown) => {
+    throw new Error(`the page ${url} answered its own GET /api/settings with a body that is not JSON`, { cause });
+  }) as { asked?: unknown };
+  if (typeof body.asked !== 'boolean') throw new Error(`the page ${url} answered its own GET /api/settings without the boolean asked: ${JSON.stringify(body.asked)}`);
+  if (body.asked) return; // The reader already said which role they read as on this machine: the card is not drawn.
+  await page.waitForSelector('[data-testid="role-first-skip"]', { timeout: 15_000 }).catch((cause: unknown) => {
+    throw new Error(`the page ${url} says the reader was not asked their role yet, but drew no role card to answer`, { cause });
+  });
+  await page.click('[data-testid="role-first-skip"]');
+  await page.waitForSelector('[data-testid="role-first"]', { hidden: true, timeout: 30_000 }).catch((cause: unknown) => {
+    throw new Error(`the reader's role card stayed open on ${url} after the fixture skipped it`, { cause });
+  });
+}
+
 /** The sections a page draws behind a press, and the ones a reader opened: the graph's own dump (madarch-47vw.20). */
 async function collapsedSections(page: {
   $$eval: (selector: string, read: (nodes: Element[]) => { raw: [string, boolean][]; open: string[] }) => Promise<{ raw: [string, boolean][]; open: string[] }>;
@@ -824,8 +861,7 @@ test.skipIf(!browserEnabled)('the database route draws the reader\'s first scree
       // three pages (madarch-47vw.23): the base template keeps them, and each page names them in `excludeSections`. No
       // unnamed press stands behind the reader's first screen either.
       await page.setViewport({ width: 1150, height: 900 });
-      await page.goto(`${server.url}${base}/e/code.database/${uid('app')}`, { waitUntil: 'domcontentloaded' });
-      if (await page.$('[data-testid="role-first-skip"]')) await page.click('[data-testid="role-first-skip"]');
+      await visit(page, `${server.url}${base}/e/code.database/${uid('app')}`);
       await page.waitForSelector('[data-testid="archify-pane"]:not([data-hidden]) iframe');
       expect(await collapsedSections(page)).toEqual({ raw: [], open: [] });
       expect(await page.$$('[data-testid="collapsed-section"]')).toHaveLength(0);
@@ -873,22 +909,77 @@ test.skipIf(!browserEnabled)('the database route draws the reader\'s first scree
       route.searchParams.set('entity', 'invalid-graph-id');
       expect((await fetch(route)).status).toBe(400);
 
-      // A refused render is an error on the page, and retry reopens the valid section once.
+      // A refused render is an error on the page, and retry reopens the valid section once. Every render the page asks
+      // for while the reader has not pressed Retry is refused: a re-render replaces the frame and asks for the picture
+      // again, so a refusal that spent itself on the frame it replaced lets the page draw a picture this test never meant
+      // to allow — and a run that let that replacement through would pass without the press doing anything at all
+      // (madarch-47vw.25 — the ask that goes unanswered is never the one that was refused).
       await page.setRequestInterception(true);
-      let refused = false;
-      page.on('request', request => {
-        if (!refused && request.url().includes('/render/diagram?')) {
-          refused = true;
-          const wrong = new URL(request.url());
-          wrong.searchParams.set('section', 'missing');
-          void request.continue({ url: wrong.href });
-        } else void request.continue();
+      // Every ask the page made for its picture: the URL it asked, whether the run refused it, and the answer it got.
+      const asks: { request: HTTPRequest; url: string; refused?: boolean; status?: number; frame?: Frame | null }[] = [];
+      page.on('request', (request) => {
+        if (!request.url().includes('/render/diagram?')) { void request.continue(); return; }
+        const normal = new URL(request.url());
+        const ask: (typeof asks)[number] = { request, url: normal.href };
+        asks.push(ask);
+        // The reader's own press on the page's Retry is the only thing that lets a render through. A re-render in the gap
+        // between the refusal and the press opens a frame too, and that frame's ask stays refused: the picture can only
+        // come from the press, never from the replacement of the frame the refusal answered.
+        void page.evaluate(() => (window as unknown as { madarchRetryPressed?: unknown }).madarchRetryPressed === true)
+          .catch(() => false)
+          .then((pressed) => {
+            ask.refused = !pressed;
+            if (pressed) return request.continue();
+            const missing = new URL(normal);
+            missing.searchParams.set('section', 'missing');
+            return request.continue({ url: missing.href });
+          });
       });
-      await page.goto(`${server.url}${base}/e/code.database/${uid('app')}`, { waitUntil: 'domcontentloaded' });
+      // A continued request reports the URL it asked, not the one the run sent it to, so the answer is bound to the ask
+      // itself: the status and the frame are the injected 404's own.
+      page.on('response', (response) => {
+        const ask = asks.find((one) => one.request === response.request());
+        if (ask === undefined) return;
+        ask.status = response.status();
+        ask.frame = response.frame();
+      });
+      await visit(page, `${server.url}${base}/e/code.database/${uid('app')}`);
       await page.waitForSelector('[data-testid="projected-diagram"] [role="alert"]');
+      // The refusal landed in the frame the page draws: every ask the page made so far was refused with the injected
+      // missing section's own 404, and that answer is what the frame that states the error holds.
+      const refusedFrame = await (await page.$('[data-testid="projected-diagram"] iframe'))?.contentFrame();
+      expect(refusedFrame).not.toBeNull();
+      expect(asks.length).toBeGreaterThan(0);
+      expect(asks.filter((one) => one.refused !== true)).toEqual([]);
+      expect(asks.map((one) => one.status)).toEqual(asks.map(() => 404));
+      expect(asks.at(-1)?.frame).toBe(refusedFrame);
+      // The press is the reader's: a capture listener on the button records that the press reached it, and the interceptor
+      // allows a render only after that record stands.
+      await page.evaluate(() => {
+        const press = document.querySelector('[data-testid="diagram-retry"]');
+        if (press === null) throw new Error('the page drew no Retry press to take');
+        press.addEventListener('click', () => { (window as unknown as { madarchRetryPressed?: boolean }).madarchRetryPressed = true; }, { capture: true, once: true });
+      });
       await page.click('[data-testid="diagram-retry"]');
       await page.waitForSelector('[data-testid="archify-pane"]:not([data-hidden]) iframe');
+      // The press reopened the section exactly once: one ask passed, it is the last one, it asked the same section the
+      // refusal answered, and its own 200 is what the picture stands on.
+      const passed = asks.filter((one) => one.refused === false);
+      expect(passed).toHaveLength(1);
+      expect(asks.at(-1)).toBe(passed[0]!);
+      expect(passed[0]?.url).toBe(asks[0]?.url);
+      expect(passed[0]?.status).toBe(200);
       expect(await page.$$('[data-testid="projected-diagram"] iframe')).toHaveLength(1);
+      expect(await page.$('[data-testid="projected-diagram"] [role="alert"]')).toBeNull();
+      // The picture stands in the frame the press opened, and that frame's own answer is the ready ERD.
+      const drawn = await (await page.$('[data-testid="archify-pane"]:not([data-hidden]) iframe'))?.contentFrame();
+      expect(drawn).not.toBeNull();
+      expect(drawn).not.toBe(refusedFrame);
+      expect(passed[0]?.frame).toBe(drawn);
+      expect(await drawn?.evaluate(() => {
+        const data = document.getElementById('madarch-erd-data')?.textContent ?? '';
+        try { return (JSON.parse(data) as { state?: unknown }).state; } catch { return data; }
+      })).toBe('ready');
     } finally { await browser.close(); }
   } finally { await server.stop(); }
 }, 120_000);
