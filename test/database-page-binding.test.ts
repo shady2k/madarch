@@ -323,8 +323,11 @@ test.skipIf(!browserEnabled)('Chromium follows the complete database diagram to 
       expect(await scale()).not.toBe(fitted);
       await database.click('[data-view="reset"]');
       expect(await scale()).toBe(fitted);
-      const found = await database.waitForFunction(() => [...document.querySelectorAll('svg[data-erd-ui] [data-node-label]')].find(node => node.textContent === 'items'));
-      await found.asElement()!.click();
+      const titles = await database.$$('svg[data-erd-ui] [data-node-label]');
+      const items = await Promise.all(titles.map(title => title.evaluate(node => node.textContent)));
+      const tableTitle = titles[items.indexOf('items')];
+      expect(tableTitle).toBeDefined();
+      await tableTitle!.click();
       await page.waitForFunction(id => location.pathname.endsWith(id) && document.querySelector('[data-section="definition"] summary') !== null, {}, uid('items'));
       const table = await frameOf();
       expect(await table.$$(edge)).toHaveLength(2);
