@@ -7,7 +7,7 @@
  * The bindings checked are the ones the product declares: its kinds' record templates, its catalogue and home
  * templates, and the base `entity` every unbound kind falls back to (against every kind).
  */
-import { Kind, buildSchema, parse, validate, visit, type DocumentNode, type SelectionSetNode } from 'graphql';
+import { Kind, buildSchema, parse, validate, type DocumentNode, type SelectionSetNode } from 'graphql';
 import { publishedManifestOf } from '../graphql/manifest.js';
 import { graphqlSchemaOf } from '../graphql/schema.js';
 import { homeKind, type KindsManifest } from '../product/manifest/kinds.js';
@@ -94,16 +94,20 @@ export function checkProductTemplates(files: readonly TemplateFile[], bodies: Re
   for (const template of files) findings.push(...resolveTemplate(template.name, byName).findings);
   const bootstrap = templateBootstrap(templates);
   const schema = buildSchema(graphqlSchemaOf(publishedManifestOf(read.manifest)));
-  const lineOfSection = (template: string, alias: string): TemplateFinding => {
-    const section = resolveTemplate(template, byName).resolved?.sections.find((one) => `s_${one.id}` === alias);
-    // A section names the file and the line it is written in, even where a template that extends it changed how it is
-    // drawn: the query judged is the query of that file (madarch-47vw.20).
-    return { file: section?.file ?? byName.get(template)?.file ?? `templates/${template}.yaml`, line: section?.line ?? 1, path: `sections.${section?.id ?? alias}`, message: '' };
-  };
   // A required Int may supply the ERD page size, so use a placeholder that allows pagination.
   const placeholder = (type: string): string => type === 'Boolean' ? 'false' : type === 'Int' ? '1' : type === 'Float' ? '0' : type === 'JSON' ? 'null' : type.startsWith('[') ? '[]' : 'x';
   const check = (address: PageAddress, template: string, at: string, onlySection?: string): void => {
-    const variables = resolveTemplate(template, byName).resolved?.variables ?? {};
+    const resolved = resolveTemplate(template, byName).resolved;
+    const placeOf = (id?: string): Omit<TemplateFinding, 'message'> => {
+      // The parsed product files retain the original paths, including an inherited section's .yml extension.
+      const section = resolved?.sections.find(one => one.id === id);
+      return {
+        file: section?.file ?? byName.get(template)?.file ?? `templates/${template}.yaml`,
+        line: section?.line ?? 1,
+        path: id === undefined ? '' : `sections.${id}`,
+      };
+    };
+    const variables = resolved?.variables ?? {};
     const params = Object.fromEntries(Object.entries(variables).filter(([, declared]) => declared.required && declared.default === undefined)
       .map(([name, declared]) => [name, placeholder(declared.type)]));
     const composition = composePage(bootstrap, { ...address, params }, onlySection);
@@ -111,35 +115,32 @@ export function checkProductTemplates(files: readonly TemplateFile[], bodies: Re
     if (composition.findings.length > 0) return;
     const section = onlySection === undefined ? undefined : composition.sections[0];
     if (composition.operation === '') {
-      if (section !== undefined) findings.push({ ...lineOfSection(template, section.alias), message: `${at}: the diagram must read one root relationProjection` });
+      if (section !== undefined) findings.push({ ...placeOf(section.id), message: `${at}: the diagram must read one root relationProjection` });
       return;
     }
     let document;
     try {
       document = parse(composition.operation);
     } catch (error) {
-      const place = section === undefined ? { file: `templates/${template}.yaml`, line: 1, path: '' } : lineOfSection(template, section.alias);
+      const place = placeOf(section?.id);
       findings.push({ ...place, message: `${at}: the composed operation does not parse: ${(error as Error).message}` });
       return;
     }
     if (section !== undefined) {
       const problem = erdProjectionProblem(document, section, composition.variables);
-      if (problem !== undefined) findings.push({ ...lineOfSection(template, section.alias), message: `${at}: ${problem}` });
+      if (problem !== undefined) findings.push({ ...placeOf(section.id), message: `${at}: ${problem}` });
     }
+    const root = document.definitions.find(definition => definition.kind === Kind.OPERATION_DEFINITION)?.selectionSet;
     for (const error of validate(schema, document)) {
-      let alias = '';
-      const position = error.nodes?.[0]?.loc?.start;
-      visit(document, {
-        Field(node) {
-          if (node.alias !== undefined && position !== undefined && node.loc !== undefined && node.loc.start <= position && position < node.loc.end) {
-            alias = node.alias.value;
-            return false;
-          }
-          return undefined;
-        },
+      const selected = root?.selections.find(field => {
+        if (field.kind !== Kind.FIELD || field.loc === undefined) return false;
+        const { start, end } = field.loc;
+        return error.nodes?.some(node => node.loc !== undefined && start <= node.loc.start && node.loc.start < end);
       });
-      const place = alias === '' ? { file: `templates/${template}.yaml`, line: 1, path: '' } : lineOfSection(template, alias);
-      findings.push({ ...place, message: `${at}: ${error.message}` });
+      const alias = selected?.kind === Kind.FIELD ? selected.alias?.value : undefined;
+      const section = alias === undefined ? undefined : composition.sections.find(one =>
+        one.alias === alias || one.rootFields?.some(field => field.alias === alias));
+      findings.push({ ...placeOf(section?.id), message: `${at}: ${error.message}` });
     }
   };
   // Check root projection sections even on own templates, which are bound by

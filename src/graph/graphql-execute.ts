@@ -7,7 +7,7 @@ import { withSpan, withSpanSync } from '../obs/trace.js';
  * A refused or stopped query returns no data and one error whose `extensions.code` names the limit.
  */
 import { GraphRefusal, type GraphRefusalBody } from './validation.js';
-import { buildSchema, execute, getNamedType, getVariableValues, isInterfaceType, isObjectType, Kind, parse, validate, visit, type GraphQLInterfaceType, type GraphQLScalarType, type GraphQLSchema, type DocumentNode, type FieldNode, type GraphQLNamedType, type OperationDefinitionNode, type SelectionSetNode } from 'graphql';
+import { buildSchema, execute, getNamedType, getNullableType, getVariableValues, isInterfaceType, isListType, isObjectType, Kind, parse, validate, valueFromASTUntyped, visit, type GraphQLInterfaceType, type GraphQLScalarType, type GraphQLSchema, type DocumentNode, type FieldNode, type GraphQLNamedType, type GraphQLOutputType, type OperationDefinitionNode, type SelectionSetNode } from 'graphql';
 import type { DatabaseOwner, OuterTransaction } from '../adapters/database-owner.js';
 import { composePage, type ComposedSection } from '../page-contract/compose.js';
 import { erdProjectionProblem } from './erd-projection-contract.js';
@@ -16,7 +16,8 @@ import { sha256Hex } from './digest.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 import { readPublishedManifestWithRevision } from './manifest-publication.js';
 import { publishedManifestOf } from '../graphql/manifest.js';
-import { SchemaRefusal } from '../graphql/names.js';
+import { RELATION_COUNT_FIELD, SchemaRefusal } from '../graphql/names.js';
+import { COCHANGE_ROWS, MAX_TRAIL_ROWS, RANKED_ROWS, SEARCH_GROUP_ROWS } from '../graphql/read-limits.js';
 import { ReadContext, entityOf } from './graphql-read.js';
 import { graphqlSchemaOf, SCHEMA_GENERATOR_VERSION } from '../graphql/schema.js';
 import { readPublishedTemplates, templateAssertionsRevision, templateBootstrap, templatesOf } from './product-templates.js';
@@ -33,7 +34,7 @@ export const MAX_ALIASES = 50;
 /** The nodes one operation may cost, the product of the `first`s along every connection on a path summed (section 5). */
 export const MAX_NODES = 5000;
 // A projection count can traverse the selected scope even when its row window is empty.
-const PROJECTION_COUNT_COST = 200;
+const RELATION_COUNT_COST = 200;
 /** The largest response, in bytes (section 5). */
 export const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
@@ -211,29 +212,50 @@ export function queryAliases(document: DocumentNode, operationName?: string | nu
   return operation === undefined ? 0 : countOf(operation.selectionSet, new Set<string>());
 }
 
-/** A field's `first`, as the operation states it or a variable carries it; the default 50 when it states none. */
-function firstOf(field: FieldNode, variables: Readonly<Record<string, unknown>> | undefined): number {
-  const argument = field.arguments?.find((one) => one.name.value === 'first');
-  if (argument === undefined) return 50;
-  if (argument.value.kind === Kind.INT) return Math.min(Math.max(0, Number(argument.value.value)), 200);
-  if (argument.value.kind === Kind.VARIABLE) {
-    const held = variables?.[argument.value.name.value];
-    if (typeof held === 'number' && Number.isFinite(held)) return Math.min(Math.max(0, Math.trunc(held)), 200);
-  }
-  return 50;
+function argumentOf(field: FieldNode, name: string, variables: Readonly<Record<string, unknown>> | undefined): unknown {
+  const argument = field.arguments?.find(one => one.name.value === name);
+  return argument === undefined ? undefined : valueFromASTUntyped(argument.value, variables);
 }
 
-/** The named type a field answers, for following a selection into its own fields. */
-function fieldTypeOf(parent: GraphQLNamedType | undefined, field: FieldNode): GraphQLNamedType | undefined {
+function boundedRows(value: unknown, limits: { readonly default: number; readonly max: number }): number {
+  return typeof value === 'number' && Number.isInteger(value) ? Math.min(Math.max(0, value), limits.max) : limits.default;
+}
+
+/** Ordinary lists that can reach an Entity without passing through a connection. */
+function entityListRows(schema: GraphQLSchema, parent: GraphQLNamedType | undefined, type: GraphQLOutputType | undefined, field: FieldNode, variables: Readonly<Record<string, unknown>> | undefined): number {
+  if (type === undefined || !isListType(getNullableType(type))) return 1;
+  // Connection edges already carry the connection's first in the ordinary multiplier.
+  if (field.name.value === 'edges' && parent?.name.endsWith('Connection')) return 1;
+  switch (getNamedType(type).name) {
+    case 'Cochange': return boundedRows(argumentOf(field, 'first', variables), COCHANGE_ROWS);
+    case 'Ranked': return boundedRows(argumentOf(field, 'n', variables), RANKED_ROWS);
+    case 'Entity': return MAX_TRAIL_ROWS;
+    case 'SearchHit': return 1; // The searchGroups field budgets each group's results.
+    case 'SearchGroup': {
+      // Grouped search reaches entities only through results. Bound both the groups and each group's results.
+      const kinds = argumentOf(field, 'kinds', variables);
+      const entity = schema.getType('Entity');
+      // The catalogue can also contribute its own group beside the grouped hits.
+      const allGroups = (isInterfaceType(entity) ? schema.getPossibleTypes(entity).length : 0) + 1;
+      const selected = Array.isArray(kinds) ? kinds : typeof kinds === 'string' ? [kinds] : undefined;
+      const groups = selected === undefined ? allGroups : Math.min(selected.length + Number(selected.includes('catalogue')), allGroups);
+      return groups * boundedRows(argumentOf(field, 'perKind', variables), SEARCH_GROUP_ROWS);
+    }
+    // An unbounded list, such as assertion history, cannot safely host an ownership count.
+    default: return MAX_NODES;
+  }
+}
+
+/** The field's output type, including whether it returns an ordinary list. */
+function fieldTypeOf(parent: GraphQLNamedType | undefined, field: FieldNode): GraphQLOutputType | undefined {
   const fields = parent !== undefined && (isObjectType(parent) || isInterfaceType(parent)) ? parent.getFields() : undefined;
-  const type = fields?.[field.name.value]?.type;
-  return type === undefined ? undefined : getNamedType(type);
+  return fields?.[field.name.value]?.type;
 }
 
 /**
  * The operation's cost (decision 0036, section 5): for every connection on a path, the product of the `first`s of
- * the connections above it, summed. A field that is no connection costs one; an opinions list or an aggregate's own
- * weight is not counted yet.
+ * the connections above it, summed. An ownership count also multiplies by ordinary entity list sizes on its path
+ * because each returned parent can reach targets outside the selected page.
  */
 export function queryCost(document: DocumentNode, schema: GraphQLSchema, variables?: Readonly<Record<string, unknown>>, operationName?: string | null): number {
   const fragments = new Map<string, SelectionSetNode>();
@@ -244,25 +266,31 @@ export function queryCost(document: DocumentNode, schema: GraphQLSchema, variabl
     fragmentTypes.set(definition.name.value, definition.typeCondition.name.value);
   }
   const typeOfName = (name: string | undefined): GraphQLNamedType | undefined => (name === undefined ? undefined : schema.getType(name));
-  const costOf = (set: SelectionSetNode, parent: GraphQLNamedType | undefined, multiplier: number, seen: ReadonlySet<string>, connectionParent = multiplier): number => {
+  const costOf = (set: SelectionSetNode, parent: GraphQLNamedType | undefined, multiplier: number, seen: ReadonlySet<string>, connectionParent = multiplier, listMultiplier = 1): number => {
     let total = 0;
     for (const selection of set.selections) {
       if (selection.kind === Kind.FIELD) {
-        const type = fieldTypeOf(parent, selection);
+        const output = fieldTypeOf(parent, selection);
+        const type = output === undefined ? undefined : getNamedType(output);
         const connection = type !== undefined && type.name.endsWith('Connection');
-        const first = connection ? firstOf(selection, variables) : 1;
+        const first = connection ? boundedRows(argumentOf(selection, 'first', variables), { default: 50, max: 200 }) : 1;
         const projection = type?.name === 'RelationProjectionConnection';
         const projectionCount = parent?.name === 'RelationProjectionConnection'
           && (selection.name.value === 'fieldCount' || selection.name.value === 'totalCount');
-        total += projectionCount ? connectionParent * PROJECTION_COUNT_COST : multiplier * (projection ? Math.max(1, first) : first);
-        if (selection.selectionSet !== undefined) total += costOf(selection.selectionSet, type, connection ? multiplier * first : multiplier, seen, multiplier);
+        const relationCount = selection.name.value === RELATION_COUNT_FIELD;
+        total += projectionCount ? connectionParent * RELATION_COUNT_COST
+          : multiplier * (relationCount ? listMultiplier * RELATION_COUNT_COST : projection ? Math.max(1, first) : first);
+        if (selection.selectionSet !== undefined) {
+          total += costOf(selection.selectionSet, type, multiplier * first, seen, multiplier,
+            listMultiplier * entityListRows(schema, parent, output, selection, variables));
+        }
       } else if (selection.kind === Kind.INLINE_FRAGMENT) {
-        total += costOf(selection.selectionSet, typeOfName(selection.typeCondition?.name.value) ?? parent, multiplier, seen, connectionParent);
+        total += costOf(selection.selectionSet, typeOfName(selection.typeCondition?.name.value) ?? parent, multiplier, seen, connectionParent, listMultiplier);
       } else {
         const name = selection.name.value;
         const held = fragments.get(name);
         if (held === undefined || seen.has(name)) continue;
-        total += costOf(held, typeOfName(fragmentTypes.get(name)) ?? parent, multiplier, new Set([...seen, name]), connectionParent);
+        total += costOf(held, typeOfName(fragmentTypes.get(name)) ?? parent, multiplier, new Set([...seen, name]), connectionParent, listMultiplier);
       }
     }
     return total;
@@ -322,7 +350,7 @@ function prepare(source: CatalogueSource, document: DocumentNode, operation: Gra
   if (selected === undefined) throw new GraphRefusal('/operationName', 'one selected operation', operation.operationName ?? null);
   const variables = getVariableValues(schema, selected.variableDefinitions ?? [], operation.variables ?? {});
   if (variables.errors !== undefined) throw new GraphRefusal('/variables', 'values matching the operation variable definitions', operation.variables ?? {});
-  const cost = queryCost(document, schema, operation.variables, operation.operationName);
+  const cost = queryCost(document, schema, variables.variableValues.coerced, operation.operationName);
   if (cost > MAX_NODES) throw new GraphqlRefusal('LIMIT_NODES', `the query costs ${String(cost)} nodes; the limit is ${String(MAX_NODES)}`);
   return { manifest: source.manifest, revision: source.revision, fingerprint: source.fingerprint === true, published, sdl, schema };
 }

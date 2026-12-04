@@ -464,6 +464,17 @@ main .table-wrap {
   box-shadow: var(--shadow-low);
 }
 
+/* A table that fits follows the document's scroll. When it is wider than its wrapper, both axes scroll locally so
+   its sticky header follows the rows and the document keeps its own width. */
+main .table-wrap.table-wrap-sticky {
+  overflow: visible;
+}
+
+main .table-wrap-sticky[data-wide] {
+  max-block-size: 65dvh;
+  overflow: auto;
+}
+
 main table {
   border-collapse: separate;
   border-spacing: 0;

@@ -69,6 +69,9 @@ export interface TemplateVariable {
   readonly default?: unknown;
 }
 
+/** Where a page's own way into its entity's journal stands. */
+export type JournalLinkPlace = 'top' | 'bottom' | 'none';
+
 /** One template file, as read from the product. */
 export interface TemplateFile {
   readonly name: string;
@@ -80,6 +83,8 @@ export interface TemplateFile {
   readonly entities: readonly string[];
   /** The kinds whose catalogue entry opens this template (the bootstrap's `ownTemplates`, by that entry's id). */
   readonly catalogue: readonly string[];
+  /** Where the page's own way into the entity's journal stands, when the template states it. */
+  readonly journalLink?: JournalLinkPlace;
   readonly variables: Readonly<Record<string, TemplateVariable>>;
   readonly sections: readonly PageSection[];
   readonly exclusions?: readonly { readonly id: string; readonly line: number }[];
@@ -297,6 +302,7 @@ export function readTemplate(text: string, options: { readonly name: string; rea
   }
   if (findings.length > 0) return { findings };
   const variablesNode = childOf(root, 'variables');
+  const journalLinkNode = childOf(root, 'journal-link');
   const exclude = childOf(root, 'excludeSections');
   const exclusions = isSeq(exclude) ? exclude.items.flatMap(item => isScalar(item) && typeof item.value === 'string'
     ? [{ id: item.value, line: lineOfText(text, item) }] : []) : [];
@@ -309,6 +315,7 @@ export function readTemplate(text: string, options: { readonly name: string; rea
       records: stringsOf(nodeValue(childOf(root, 'records'))),
       entities: stringsOf(nodeValue(childOf(root, 'entities'))),
       catalogue: stringsOf(nodeValue(childOf(root, 'catalogue'))),
+      ...(isScalar(journalLinkNode) ? { journalLink: String(journalLinkNode.value) as JournalLinkPlace } : {}),
       variables: (nodeValue(variablesNode) ?? {}) as Record<string, TemplateVariable>,
       sections,
       modifiers,
@@ -322,6 +329,8 @@ export interface ResolvedTemplate {
   readonly name: string;
   readonly sections: readonly PageSection[];
   readonly variables: Readonly<Record<string, TemplateVariable>>;
+  /** Where the page's own way into its entity's journal stands: at the top unless a template of the chain says otherwise. */
+  readonly journalLink: JournalLinkPlace;
 }
 
 /** Resolves a template's inheritance: the base's sections first, then `after` and `replace` as the section states them. */
@@ -350,6 +359,8 @@ export function resolveTemplate(name: string, templates: ReadonlyMap<string, Tem
   }
   let ordered: PageSection[] = [...chain[0]!.sections];
   let variables: Record<string, TemplateVariable> = { ...chain[0]!.variables };
+  let journalLink: JournalLinkPlace = 'top';
+  for (const template of chain) if (template.journalLink !== undefined) journalLink = template.journalLink;
   // What a template changes of a section it holds, after its own sections stand: the section keeps its component, query
   // and parameters, and the words, the press or the place the template states replace only those. A template that extends
   // nothing holds only its own sections, so a change of a section it does not state is refused rather than skipped.
@@ -434,7 +445,7 @@ export function resolveTemplate(name: string, templates: ReadonlyMap<string, Tem
     ids.set(section.id, section);
   }
   if (findings.length > 0) return { findings };
-  return { findings, resolved: { name, sections: ordered, variables } };
+  return { findings, resolved: { name, sections: ordered, variables, journalLink } };
 }
 
 /** Upgrade the previous stock binding before parsing the effective published template. */

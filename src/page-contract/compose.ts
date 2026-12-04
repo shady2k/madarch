@@ -8,9 +8,10 @@
  * The server validates template diagnostics with this module; the app composes each page with it, so
  * a page's shape has one implementation.
  */
+import { Kind, parse, print, type DefinitionNode, type FieldNode, type SelectionNode, type SelectionSetNode } from 'graphql';
 import { MANIFEST_KIND, entityTypeNameOf } from '../graphql/names.js';
 import { byCodePoint } from '../model/order.js';
-import { EVERY_ROLE, sectionShownFor, readTemplate, resolveTemplate, type PageSection, type TemplateFile, type TemplateVariable } from './template.js';
+import { EVERY_ROLE, sectionShownFor, readTemplate, resolveTemplate, type JournalLinkPlace, type PageSection, type TemplateFile, type TemplateVariable } from './template.js';
 import type { TemplateFinding } from './validate.js';
 
 /** The bootstrap the app reads once (section 1): the home, the templates, what opens each page and the roles. */
@@ -43,9 +44,72 @@ export interface PageAddress {
   readonly role?: string;
 }
 
+/** One root field of a root section's query: the name the reader's answer is read by, and the alias the operation gives it. */
+export interface RootField {
+  readonly name: string;
+  readonly alias: string;
+}
+
 /** One section of a composed page: the template's section, the alias its data answers under, and what it shows. */
 export interface ComposedSection extends PageSection {
   readonly alias: string;
+  /**
+   * The root fields a root section asks, in order, when it asks more than one: the section answers each of them under its
+   * own alias in the operation, so two sections that ask a field of one name never share a key.
+   */
+  readonly rootFields?: readonly RootField[];
+}
+
+/**
+ * A root section's query with every root field aliased in the operation's syntax tree (madarch-47vw.23): the alias names
+ * the section, so a section answering several fields answers each under its own key and two sections reusing one alias
+ * with different arguments stay apart. A single root field answers under the section's alias itself, as every page has
+ * read it, and a template's own alias is no part of the operation's spelling — its name stays what the reader's answer
+ * carries. The query is read by the GraphQL parser the page is built with, never by a pattern over its text, and a query
+ * the parser refuses answers nothing: its refusal is the page's own finding.
+ */
+function rootedQuery(query: string, alias: string, reserved: Set<string>): { readonly text: string; readonly fields: readonly RootField[] } | undefined {
+  let definition: DefinitionNode | undefined;
+  try {
+    definition = parse(`{ ${query} }`).definitions[0];
+  } catch {
+    return undefined;
+  }
+  if (definition === undefined || definition.kind !== Kind.OPERATION_DEFINITION) return undefined;
+  const asked: FieldNode[] = [];
+  const collect = (set: SelectionSetNode): void => {
+    for (const selection of set.selections) {
+      if (selection.kind === Kind.FIELD) asked.push(selection);
+      else if (selection.kind === Kind.INLINE_FRAGMENT) collect(selection.selectionSet);
+    }
+  };
+  collect(definition.selectionSet);
+  if (asked.length === 0) return undefined;
+  const responseKey = (field: FieldNode) => (field.alias ?? field.name).value;
+  const names = new Set(asked.map(responseKey));
+  const aliases = new Map<string, string>();
+  const fields: RootField[] = [...names].map((name) => {
+    let fieldAlias = alias;
+    if (names.size > 1) {
+      const base = `${alias}_${name}`;
+      fieldAlias = base;
+      let suffix = 0;
+      while (reserved.has(fieldAlias)) fieldAlias = `${base}_${String(++suffix)}`;
+      reserved.add(fieldAlias);
+    }
+    aliases.set(name, fieldAlias);
+    return { name, alias: fieldAlias };
+  });
+  const aliasSet = (set: SelectionSetNode): SelectionSetNode => ({
+    ...set,
+    selections: set.selections.map((selection): SelectionNode => {
+      if (selection.kind === Kind.INLINE_FRAGMENT) return { ...selection, selectionSet: aliasSet(selection.selectionSet) };
+      if (selection.kind !== Kind.FIELD) return selection;
+      return { ...selection, alias: { kind: Kind.NAME, value: aliases.get(responseKey(selection))! } };
+    }),
+  });
+  const text = aliasSet(definition.selectionSet).selections.map((selection) => print(selection)).join('\n');
+  return { text, fields };
 }
 
 /** A page's composition: the template it opens, one operation, its variables and its sections; findings refuse it. */
@@ -61,6 +125,8 @@ export interface PageComposition {
   readonly findings: readonly TemplateFinding[];
   /** The entity whose journal view can be opened from this page. */
   readonly journal?: { readonly kind: string; readonly id: string; readonly open: boolean };
+  /** Where the page's own way into that journal stands: the template says, and the top is the default. */
+  readonly journalLink?: JournalLinkPlace;
   readonly kindRecords?: { readonly id: string };
 }
 
@@ -220,6 +286,7 @@ export function composePage(bootstrap: Bootstrap, address: PageAddress, onlySect
   const values: Record<string, unknown> = {};
   const parts: string[] = [];
   const composed: ComposedSection[] = [];
+  const reservedAliases = new Set(sections.map((section) => aliasOf(section.id)));
   for (const section of sections) {
     const alias = aliasOf(section.id);
     const query = section.query ?? '';
@@ -278,15 +345,17 @@ export function composePage(bootstrap: Bootstrap, address: PageAddress, onlySect
       }
     }
     if (section.on === 'root') {
-      parts.push(`  ${alias}: ${indentAfterFirstLine(query)}`);
-    } else {
-      declarations.set('id', 'ID!');
-      declarations.set('lang', 'String');
-      values['id'] = address.id;
-      if (lang !== undefined) values['lang'] = lang;
-      const fragment = typeName === undefined ? query : `... on ${typeName} {\n${indent(query, 4)}\n    }`;
-      parts.push(`  ${alias}: entity(id: $id, lang: $lang) {\n    ${fragment}\n  }`);
+      const rooted = rootedQuery(query, alias, reservedAliases);
+      parts.push(indentedRoot(rooted === undefined ? `${alias}: ${indentAfterFirstLine(query)}` : rooted.text));
+      composed.push({ ...section, alias, ...(rooted === undefined || rooted.fields.length < 2 ? {} : { rootFields: rooted.fields }) });
+      continue;
     }
+    declarations.set('id', 'ID!');
+    declarations.set('lang', 'String');
+    values['id'] = address.id;
+    if (lang !== undefined) values['lang'] = lang;
+    const fragment = typeName === undefined ? query : `... on ${typeName} {\n${indent(query, 4)}\n    }`;
+    parts.push(`  ${alias}: entity(id: $id, lang: $lang) {\n    ${fragment}\n  }`);
     composed.push({ ...section, alias });
   }
   // Every variable the template declares is bound from the address or its default, even one no query uses: a command
@@ -321,11 +390,16 @@ export function composePage(bootstrap: Bootstrap, address: PageAddress, onlySect
     template, operation, variables: values, sections: composed, findings,
     ...(routeParams.length === 0 ? {} : { routeParams: Object.fromEntries(routeParams) }),
     ...(onlySection === undefined ? {} : { variableNames: declared.map(([name]) => name) }),
-    ...(journal === undefined ? {} : { journal }), ...(kindRecords === undefined ? {} : { kindRecords }),
+    ...(journal === undefined ? {} : { journal, journalLink: resolved.resolved.journalLink }), ...(kindRecords === undefined ? {} : { kindRecords }),
   };
 }
 
-/** A root section's query, its continuation lines aligned under the alias it answers. */
+/** A root section's part of the operation, every line under its two-space place. */
+function indentedRoot(text: string): string {
+  return text.split('\n').map((line) => `  ${line}`).join('\n');
+}
+
+/** A query's first line under the alias it answers, its continuation lines aligned. */
 function indentAfterFirstLine(query: string): string {
   const lines = query.trim().split('\n');
   return lines.map((line, at) => (at === 0 ? line : `  ${line}`)).join('\n');
@@ -340,6 +414,10 @@ function indent(text: string, by: number): string {
 /** Each section's data out of one answer, keyed by the section's id. */
 export function splitResponse(composition: PageComposition, data: Readonly<Record<string, unknown>> | null | undefined): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const section of composition.sections) out[section.id] = data?.[section.alias] ?? null;
+  for (const section of composition.sections) {
+    const fields = section.rootFields;
+    if (fields === undefined) { out[section.id] = data?.[section.alias] ?? null; continue; }
+    out[section.id] = Object.fromEntries(fields.map((field) => [field.name, data?.[field.alias] ?? null]));
+  }
   return out;
 }

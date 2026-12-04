@@ -20,6 +20,10 @@ export const SCALAR_NAMES: Readonly<Record<'text' | 'integer' | 'bigint' | 'bool
 
 /** Field names the mechanism owns on every entity, and the suffixes it owns for its own fields. */
 export const RESERVED_FIELD_NAMES: readonly string[] = ['id', 'kind', 'label', 'template', 'revision', 'assertions', 'contested', 'backlinks'];
+// Aggregate is already reserved for declarations; generated per-entity relation and assertion fields end in Of or
+// Assertions. The root's kind aggregates and CatalogueEntity.instancesAggregate use different names.
+export const RELATION_COUNT_FIELD = 'relationCountAggregate';
+
 export const RESERVED_FIELD_SUFFIXES: readonly string[] = ['Of', 'Aggregate', 'Assertions'];
 
 /** The prefix every type generated for a kind carries: the engine's own types never begin with it (see above). */
@@ -65,7 +69,7 @@ export function entityTypeNameOf(kind: string): string {
 
 /**
  * The field name of a contract field or an edge kind: `commit_count` → `commitCount`, `code.contains` → `codeContains`.
- * A name the schema reserves — `id`, `kind`, `label`, `template`, `assertions`, `contested`, `backlinks`, a name starting
+ * A name the schema reserves — such as `id`, `label` or `backlinks`, a name starting
  * `__`, or one ending `Of`, `Aggregate`, `Assertions` (decision 0036, section 1) — is encoded rather than refused, so an
  * existing product keeps opening: the reserved word takes the `Field` suffix (`id` → `idField`), and a name starting
  * `__` takes the `field` prefix (`__x` → `field__x`).

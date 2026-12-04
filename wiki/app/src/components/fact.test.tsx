@@ -164,3 +164,35 @@ test('kind-page bars keep ranked entities with the same label as separate rows',
     expect(page.host.querySelectorAll('svg g[data-part="mark"]')).toHaveLength(2);
   } finally { await page.close(); }
 });
+
+/**
+ * The database's one grid (madarch-47vw.23): the facts read the entity below an alias of the section's own operation, so
+ * the disputed field names arrive below that alias too, and a value the template maps to no words is not drawn at all —
+ * a source that does not describe a database's migrations states no migration line.
+ */
+test('a facts grid read below an alias keeps its dispute marks and drops the words its template says are none', async () => {
+  const page = await render({
+    contestedPath: 'entity.contested',
+    rows: [
+      { label: { en: 'Name' }, path: 'entity.name' },
+      { label: { en: 'Tables' }, path: 'entity.tables.totalCount', format: 'number' },
+      { label: { en: 'Migrations' }, path: 'entity.migrations', values: { none: { en: 'None listed' }, 'not-described': { en: '', ru: '' } } },
+    ],
+  }, { entity: { name: 'src', contested: ['name'], tables: { totalCount: 12 }, migrations: 'not-described' }, indexes: { fieldCount: 13 } }, FactsSection);
+  try {
+    const terms = [...page.host.querySelectorAll('dt')];
+    // The migration row the template maps to no words is not drawn, and the name the graph disputes keeps its mark.
+    expect(terms).toHaveLength(2);
+    expect(terms[0]?.textContent).toContain('Name');
+    expect(terms[1]?.textContent).toBe('Tables');
+    expect(page.host.querySelector('[data-testid="contested"]')).not.toBeNull();
+    expect([...page.host.querySelectorAll('dd')].map((cell) => cell.textContent)).toEqual(['src', '12']);
+  } finally { await page.close(); }
+  const listed = await render({
+    contestedPath: 'entity.contested',
+    rows: [{ label: { en: 'Migrations' }, path: 'entity.migrations', values: { none: { en: 'The source lists migrations and holds none.' }, 'not-described': { en: '' } } }],
+  }, { entity: { migrations: 'none', contested: [] } }, FactsSection);
+  try {
+    expect(listed.host.querySelector('[data-testid="fact-value"]')?.textContent).toBe('The source lists migrations and holds none.');
+  } finally { await listed.close(); }
+});

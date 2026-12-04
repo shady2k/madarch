@@ -12,7 +12,8 @@
  */
 import { byCodePoint } from '../model/order.js';
 import { type FieldType } from '../graph/contract.js';
-import { SCALAR_NAMES, SchemaRefusal, NameRegistry, fieldNameOf, kindTypeNameOf, typeNameOf } from './names.js';
+import { RELATION_COUNT_FIELD, SCALAR_NAMES, SchemaRefusal, NameRegistry, fieldNameOf, kindTypeNameOf, typeNameOf } from './names.js';
+import { RANKED_ROWS, SEARCH_GROUP_ROWS } from './read-limits.js';
 import type { PublishedEdge, PublishedField, PublishedKind, PublishedManifest } from './manifest.js';
 
 interface ArgumentDef {
@@ -146,6 +147,9 @@ function entityFields(): FieldDef[] {
     // The place the newest opinion of any field rests on, as a reader reads it: the page's provenance line.
     { name: 'origin', type: 'String' },
     { name: 'related', type: 'EntityConnection!', args: relatedArgs() },
+    { name: RELATION_COUNT_FIELD, type: 'Int!', args: [
+      { name: 'members', type: 'RelationProjectionStep!' }, { name: 'fieldOwner', type: 'RelationProjectionStep!' },
+    ] },
     { name: 'backlinks', type: 'BacklinkConnection!', args: [{ name: 'first', type: 'Int' }, { name: 'after', type: 'String' }] },
     { name: 'outgoing', type: 'OutgoingConnection!', args: [{ name: 'first', type: 'Int' }, { name: 'after', type: 'String' }] },
   ];
@@ -347,7 +351,7 @@ class Builder {
       { name: 'count', type: 'Int!' },
       { name: 'groupBy', type: '[Group!]!', args: [{ name: 'field', type: 'String!' }, { name: 'limit', type: 'Int', defaultValue: '20' }] },
       { name: 'histogram', type: '[Bucket!]!', args: [{ name: 'field', type: 'String!' }, { name: 'bounds', type: '[JSON!]!' }] },
-      { name: 'topN', type: '[Ranked!]!', args: [{ name: 'field', type: 'String!' }, { name: 'n', type: 'Int', defaultValue: '10' }] },
+      { name: 'topN', type: '[Ranked!]!', args: [{ name: 'field', type: 'String!' }, { name: 'n', type: 'Int', defaultValue: String(RANKED_ROWS.default) }] },
     ]);
     this.type('Cochange', [{ name: 'node', type: 'Entity!' }, { name: 'count', type: 'Int!' }, { name: 'total', type: 'Int' }, { name: 'share', type: 'Float' }]);
     // The search's answers as a reader meets them: each kind's word, how many it holds, and the rows with the line a
@@ -628,7 +632,7 @@ class Builder {
       { name: 'fillPlan', type: 'JSON', args: [{ name: 'selected', type: '[String!]' }, { name: 'pluginsOnly', type: 'Boolean' }] },
       { name: 'searchGroups', type: '[SearchGroup!]!', args: [
         { name: 'text', type: 'String!' }, { name: 'kinds', type: '[String!]' },
-        { name: 'perKind', type: 'Int', defaultValue: '5' }, { name: 'lang', type: 'String' },
+        { name: 'perKind', type: 'Int', defaultValue: String(SEARCH_GROUP_ROWS.default) }, { name: 'lang', type: 'String' },
       ] },
       { name: 'related', type: 'EntityConnection!', args: [{ name: 'id', type: 'ID!' }, ...relatedArgs(), { name: 'lang', type: 'String' }] },
       { name: 'relationProjection', type: 'RelationProjectionConnection!', args: [
@@ -693,7 +697,7 @@ function renderEnum(enumeration: EnumDef): string {
  * generator never answers with a schema the running code no longer derives. Raise it whenever the SDL this module
  * derives from one catalogue changes.
  */
-export const SCHEMA_GENERATOR_VERSION = 3;
+export const SCHEMA_GENERATOR_VERSION = 5;
 
 /** The SDL of one published manifest; a name it cannot derive throws `SchemaRefusal` naming both declarations. */
 export function graphqlSchemaOf(manifest: PublishedManifest): string {

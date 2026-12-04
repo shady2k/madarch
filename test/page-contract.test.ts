@@ -5,7 +5,7 @@
  * what the app does not draw, with the file and the line, and inheritance orders a page's sections as section 6 says.
  */
 import { describe, expect, test } from 'bun:test';
-import { Kind, buildSchema, getNamedType, parse, validate, visit, type DocumentNode, type GraphQLNamedType, type GraphQLObjectType } from 'graphql';
+import { Kind, buildSchema, executeSync, getNamedType, parse, validate, visit, type DocumentNode, type GraphQLNamedType, type GraphQLObjectType } from 'graphql';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -544,4 +544,288 @@ test('an explicit exclusion is applied to inherited sections before adding local
   ]);
   expect(resolveTemplate('child', templates).resolved?.sections.map(section => section.component)).toEqual(['search']);
   expect(resolveTemplate('invalid', templates).findings[0]).toMatchObject({ file: 'templates/invalid.yaml', line: 3, path: 'excludeSections' });
+});
+
+/**
+ * A kind's own page over the base template (madarch-47vw.23): the base adds the graph's raw record of every entity and its
+ * relation lists, and a kind whose page documents it for a reader leaves those out by id with the one mechanism the page
+ * contract holds (`excludeSections`, the ER change's, used here rather than reimplemented). The page must still compose
+ * and validate, so the exclusion is proven on the real starter schema and not on the YAML's shape.
+ */
+describe('a page that leaves out inherited sections', () => {
+  const BASE = [
+    'template: base',
+    'sections:',
+    '  - id: header',
+    '    component: header',
+    '    query: id',
+    '    params: { titlePath: id }',
+    '  - id: details',
+    '    component: details',
+    '    query: |',
+    '      details { name }',
+    '    params: { path: details }',
+    '  - id: outgoing',
+    '    component: relations',
+    '    query: |',
+    '      outgoing(first: 10) { totalCount }',
+    '    params: { path: outgoing }',
+    '',
+  ].join('\n');
+  const CHILD = [
+    'template: child',
+    'extends: base',
+    'excludeSections: [details, outgoing]',
+    'journal-link: bottom',
+    'sections:',
+    '  - id: facts',
+    '    component: facts',
+    '    query: id',
+    '    params:',
+    '      rows: [{ label: { en: Name }, path: id }]',
+    '',
+  ].join('\n');
+
+  const read = (files: readonly (readonly [string, string])[]): Map<string, TemplateFile> => new Map(files.map(([name, text]) => {
+    const template = readTemplate(text, { name }).template;
+    expect(template).toBeDefined();
+    return [name, template!] as const;
+  }));
+
+  test('the section ids a page leaves out are gone and the rest keep the base order', () => {
+    const resolved = resolveTemplate('child', read([['base', BASE], ['child', CHILD]]));
+    expect(resolved.findings).toEqual([]);
+    expect(resolved.resolved?.sections.map((one) => one.id)).toEqual(['header', 'facts']);
+    expect(resolved.resolved?.journalLink).toBe('bottom');
+  });
+
+  test('a base template that names no journal place leaves the link at the top', () => {
+    const resolved = resolveTemplate('base', read([['base', BASE]]));
+    expect(resolved.resolved?.journalLink).toBe('top');
+  });
+
+  test('a page that leaves out a section the inherited page does not hold is refused with its file', () => {
+    const text = 'template: child\nextends: base\nexcludeSections: [backlinks]\nsections: []\n';
+    const resolved = resolveTemplate('child', read([['base', BASE], ['child', text]]));
+    expect(resolved.findings.map((one) => `${one.file}: ${one.message}`)).toEqual([
+      'templates/child.yaml: the template excludes "backlinks", which it does not inherit',
+    ]);
+  });
+
+  test('a journal place the schema does not declare is refused at its key', () => {
+    const text = 'template: probe\njournal-link: side\nsections: []\n';
+    const refused = readTemplate(text, { name: 'probe' }).findings;
+    expect(refused.some((one) => one.path === 'journal-link')).toBe(true);
+  });
+
+  test('the database route\'s own pages leave the graph record out and read one grid of whole-database facts', () => {
+    const files = ['entity', 'code-database', 'code-table', 'code-index'].map((name) => [name, body(name)] as const);
+    const held = read(files);
+    for (const name of ['code-database', 'code-table', 'code-index']) {
+      const resolved = resolveTemplate(name, held);
+      expect(resolved.findings).toEqual([]);
+      const ids = resolved.resolved!.sections.map((one) => one.id);
+      expect(ids).not.toContain('details');
+      expect(ids).not.toContain('outgoing');
+      expect(ids).not.toContain('backlinks');
+      expect(resolved.resolved!.journalLink).toBe('bottom');
+    }
+    // An index is a structure over columns: its page holds no picture, and the ER pages keep theirs.
+    const index = resolveTemplate('code-index', held).resolved!;
+    expect(index.sections.some((one) => one.component === 'diagram')).toBe(false);
+    expect(index.sections.map((one) => one.id)).toContain('facts');
+    for (const name of ['code-database', 'code-table']) {
+      expect(resolveTemplate(name, held).resolved!.sections.some((one) => one.component === 'diagram')).toBe(true);
+    }
+    // One grid: the database's tables and its indexes are two rows of the same section, and no second facts section follows.
+    const database = resolveTemplate('code-database', held).resolved!;
+    expect(database.sections.filter((one) => one.component === 'facts').map((one) => one.id)).toEqual(['facts']);
+    const facts = database.sections.find((one) => one.id === 'facts')!;
+    const rows = facts.params['rows'] as readonly { readonly label: Record<string, string>; readonly path: string }[];
+    expect(rows.map((row) => row.path)).toEqual([
+      'name',
+      'codeDatabaseRepository.edges.0.node.node.label',
+      'tables.totalCount',
+      'indexes',
+      'migrations',
+    ]);
+    // A source that does not describe the migrations states no line at all.
+    const migrations = rows[4] as unknown as { readonly values: Record<string, Record<string, string>> };
+    expect(migrations.values['not-described']).toEqual({ en: '', ru: '' });
+    expect(facts.params['contestedPath']).toBe('contested');
+  });
+
+  test('the database route\'s pages compose and validate against the starter schema', () => {
+    const files = ['entity', 'code-database', 'code-table', 'code-index'].map((name) => [name, body(name)] as const);
+    const routeBootstrap: Bootstrap = {
+      ...bootstrap,
+      templates: [...files.map(([name, text]) => ({ name, body: text })), { name: 'catalogue-entity', body: body('catalogue-entity') }],
+      recordTemplates: [
+        { kind: 'code.database', template: 'code-database' },
+        { kind: 'code.table', template: 'code-table' },
+        { kind: 'code.index', template: 'code-index' },
+      ],
+    };
+    const id = '00000000-0000-0000-0000-00000000beef';
+    for (const kind of ['code.database', 'code.table', 'code.index']) {
+      const composition = composePage(routeBootstrap, { kind, id });
+      expect(composition.findings).toEqual([]);
+      expect(validate(schema, parse(composition.operation)).map((error) => error.message)).toEqual([]);
+      expect(openedTypes(parse(composition.operation))).toContain(entityTypeNameOf(kind));
+    }
+  });
+
+  test('a root section that asks two root fields answers each under its own alias and by the name its query gives it', () => {
+    const text = [
+      'template: probe',
+      'sections:',
+      '  - id: facts',
+      '    component: facts',
+      "    'on': root",
+      '    query: |',
+      '      record: entity(id: $id) { ... on KindCodeDatabase { name } }',
+      '      indexes: relationProjection(id: $id, mode: MEMBERS, fieldOwner: {edge: "code.index-table", direction: OUT}, first: 0) { fieldCount }',
+      '    params:',
+      '      rows: [{ label: { en: Name }, path: entity.name }]',
+      '',
+    ].join('\n');
+    const composed = composePage({ ...bootstrap, templates: [{ name: 'probe', body: text }], recordTemplates: [] }, { template: 'probe', id: 'x' });
+    expect(composed.findings).toEqual([]);
+    const facts = composed.sections[0]!;
+    expect(facts.rootFields).toEqual([{ name: 'record', alias: 's_facts_record' }, { name: 'indexes', alias: 's_facts_indexes' }]);
+    // The template's own alias names the reader's field; the operation's alias is the section's, so no two sections share one.
+    expect(parse(composed.operation)).toBeDefined();
+    expect(validate(schema, parse(composed.operation)).map((error) => error.message)).toEqual([]);
+    expect(splitResponse(composed, { s_facts_record: { name: 'src' }, s_facts_indexes: { fieldCount: 13 } })).toEqual({
+      facts: { record: { name: 'src' }, indexes: { fieldCount: 13 } },
+    });
+  });
+
+  test('multi-field aliases cannot collide with another section name', () => {
+    const text = [
+      'template: probe',
+      'sections:',
+      '  - id: facts',
+      '    component: facts',
+      "    'on': root",
+      '    query: |',
+      '      record: entity(id: $id) { id }',
+      '      indexes: relationProjection(id: $id, mode: MEMBERS, fieldOwner: {edge: "code.index-table", direction: OUT}, first: 0) { fieldCount }',
+      '    params:',
+      '      rows: [{ label: { en: Indexes }, path: indexes.fieldCount }]',
+      '  - id: facts_indexes',
+      '    component: facts',
+      "    'on': root",
+      '    query: |',
+      '      indexes: relationProjection(id: $id, mode: MEMBERS, fieldOwner: {edge: "code.index-table", direction: OUT}, first: 1) { fieldCount }',
+      '    params:',
+      '      rows: [{ label: { en: Indexes }, path: indexes.fieldCount }]',
+    ].join('\n');
+    const page = composePage({ ...bootstrap, templates: [{ name: 'probe', body: text }], recordTemplates: [] }, { template: 'probe', id: 'x' });
+    expect(page.findings).toEqual([]);
+    expect(validate(schema, parse(page.operation)).map((error) => error.message)).toEqual([]);
+    const fields = page.sections[0]!.rootFields!;
+    expect(fields[1]!.alias).not.toBe(page.sections[1]!.alias);
+    expect(splitResponse(page, { [fields[0]!.alias]: { id: 'x' }, [fields[1]!.alias]: { fieldCount: 3 }, [page.sections[1]!.alias]: { fieldCount: 7 } })).toEqual({
+      facts: { record: { id: 'x' }, indexes: { fieldCount: 3 } }, facts_indexes: { fieldCount: 7 },
+    });
+  });
+
+  test('two sections reusing one alias with different arguments keep their own answers', () => {
+    const text = [
+      'template: probe',
+      'sections:',
+      '  - id: here',
+      '    component: facts',
+      "    'on': root",
+      '    query: |',
+      '      indexes: relationProjection(id: $id, mode: MEMBERS, fieldOwner: {edge: "code.index-table", direction: OUT}, first: 0) { fieldCount }',
+      '    params:',
+      '      rows: [{ label: { en: Indexes }, path: indexes.fieldCount }]',
+      '  - id: there',
+      '    component: facts',
+      "    'on': root",
+      '    query: |',
+      '      indexes: relationProjection(id: $id, mode: MEMBERS, fieldOwner: {edge: "code.index-table", direction: OUT}, first: 1) { fieldCount }',
+      '    params:',
+      '      rows: [{ label: { en: Indexes }, path: indexes.fieldCount }]',
+      '',
+    ].join('\n');
+    const composed = composePage({ ...bootstrap, templates: [{ name: 'probe', body: text }], recordTemplates: [] }, { template: 'probe', id: 'x' });
+    expect(composed.findings).toEqual([]);
+    // Both sections ask one field, so each answer is the field itself under the section's own alias.
+    expect(composed.sections.map((one) => one.alias)).toEqual(['s_here', 's_there']);
+    expect(composed.operation.match(/relationProjection/gu)).toHaveLength(2);
+    expect(composed.operation).not.toMatch(/: indexes:/u);
+    expect(validate(schema, parse(composed.operation)).map((error) => error.message)).toEqual([]);
+    expect(splitResponse(composed, { s_here: { fieldCount: 4 }, s_there: { fieldCount: 9 } })).toEqual({
+      here: { fieldCount: 4 }, there: { fieldCount: 9 },
+    });
+  });
+
+  test('compatible repeated root keys merge their selections and keep a single-field response', () => {
+    const call = 'indexes: relationProjection(id: $id, mode: MEMBERS, fieldOwner: {edge: "code.index-table", direction: OUT}, first: 0)';
+    const text = [
+      'template: probe',
+      'sections:',
+      '  - id: facts',
+      '    component: facts',
+      "    'on': root",
+      '    query: |',
+      `      ${call} { fieldCount }`,
+      `      ... on Query { ${call} { totalCount } }`,
+      '    params:',
+      '      rows: [{ label: { en: Indexes }, path: fieldCount }]',
+    ].join('\n');
+    const page = composePage({ ...bootstrap, templates: [{ name: 'probe', body: text }] }, { template: 'probe', id: 'x' });
+    expect(page.findings).toEqual([]);
+    const document = parse(page.operation);
+    expect(validate(schema, document)).toEqual([]);
+    expect(page.sections[0]?.rootFields).toBeUndefined();
+    const answer = executeSync({
+      schema, document, variableValues: page.variables, rootValue: { relationProjection: { fieldCount: 3, totalCount: 7 } },
+    });
+    expect(answer.errors).toBeUndefined();
+    expect(splitResponse(page, answer.data)).toEqual({ facts: { fieldCount: 3, totalCount: 7 } });
+  });
+
+  test('one root field keeps the answer itself, so every template that asks one reads what it read before', () => {
+    const single = [
+      'template: probe',
+      'sections:',
+      '  - id: facts',
+      '    component: facts',
+      "    'on': root",
+      '    query: id',
+      '    params:',
+      '      rows: [{ label: { en: Name }, path: name }]',
+      '',
+    ].join('\n');
+    const one = composePage({ ...bootstrap, templates: [{ name: 'probe', body: single }], recordTemplates: [] }, { template: 'probe', id: 'x' });
+    expect(one.sections[0]?.rootFields).toBeUndefined();
+    expect(splitResponse(one, { s_facts: { name: 'src' } })['facts']).toEqual({ name: 'src' });
+  });
+
+  test('the databases list states whole-database counts and composes against the starter schema', () => {
+    const listBootstrap: Bootstrap = {
+      ...bootstrap,
+      templates: [
+        { name: 'entity', body: body('entity') },
+        { name: 'catalogue-entity', body: body('catalogue-entity') },
+        { name: 'catalogue-code-database', body: body('catalogue-code-database') },
+      ],
+      ownTemplates: [{ id: '00000000-0000-0000-0000-0000000000aa', template: 'catalogue-code-database' }],
+    };
+    const composition = composePage(listBootstrap, { kind: 'catalogue', id: '00000000-0000-0000-0000-0000000000aa', view: 'records' });
+    expect(composition.findings).toEqual([]);
+    expect(validate(schema, parse(composition.operation)).map((error) => error.message)).toEqual([]);
+    expect(composition.sections.map((one) => one.id)).toEqual(['header', 'fillKind', 'records', 'createAuthored']);
+    const records = composition.sections.find((one) => one.id === 'records')!;
+    const columns = records.params['columns'] as readonly { readonly path: string; readonly unspecified?: Record<string, string> }[];
+    expect(columns.map((column) => column.path)).toEqual(['node.label', 'node.tables.totalCount', 'node.indexes', 'node.dbms']);
+    expect(columns[3]?.unspecified).toEqual({ en: 'Not stated', ru: 'Не указана' });
+    // The tables amount is the whole database's, counted in one question for the page (`totalCount` of the batched
+    // relation), never a nested list the page had to cut.
+    expect(records.query ?? (bootstrap.templates.find((one) => one.name === 'catalogue-code-database')?.body ?? '')).toContain('totalCount');
+  });
 });

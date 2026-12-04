@@ -1,6 +1,7 @@
 /** A non-SQL product publishes a paged Archify ERD section. */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +10,7 @@ import { createTestDatabaseOwner } from './test-database.js';
 import { bindTestWriteCapability } from './write-capability-fixture.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
-import { validateProductManifests, publishValidatedManifests } from '../src/graph/manifest-publication.js';
+import { startupBinding, validateProductManifests, publishValidatedManifests } from '../src/graph/manifest-publication.js';
 import { readKinds, type KindsManifest } from '../src/product/manifest/kinds.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { executeGraphql, readErdProjection, type MessageBody } from '../src/graph/graphql-execute.js';
@@ -17,6 +18,10 @@ import { erdOf } from '../src/render/erd.js';
 import { writeFolderManifest } from './catalog-folder-fixture.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
+import { pinContext } from '../src/graph/context.js';
+import { activateGraphProducer, bindGraphProducer } from '../src/graph/producer-binding.js';
+import { registerSystemSource } from '../src/graph/system-installation.js';
+import { resolveDuplicate } from '../src/graph/merges.js';
 
 /** The fixture's own manifest: two kinds and the two relations between them, named by the product and by nothing else. */
 const MANIFEST = `
@@ -57,6 +62,15 @@ catalog:
   relations:
     contains: null
 edges:
+- name: fixture.member
+  from: [fixture.box]
+  to: [fixture.box]
+  labels:
+    en: {out: belongs to, in: contains}
+    ru: {out: входит в, in: содержит}
+  cardinality:
+    from: {min: 0, max: 1}
+    to: {min: 0, max: null}
 - name: fixture.holds
   from:
   - fixture.box
@@ -516,4 +530,149 @@ describe('a published ERD projection', () => {
     expect(paged.statements - large.statements).toBeLessThanOrEqual(7 * (paged.windows - large.windows));
     console.info(`ERD projection rows / windows / SQL: ${small.rows}/${small.windows}/${small.statements}, ${large.rows}/${large.windows}/${large.statements}, ${paged.rows}/${paged.windows}/${paged.statements}`);
   }, 120_000);
+});
+
+const MEMBER_STEP = '{edge: "fixture.member", direction: OUT}';
+const FIELD_STEP = '{edge: "fixture.holds", direction: IN}';
+
+test('the aggregate counts one target across two distinct intermediate rows', async () => {
+  const parent = box('convergence-root');
+  const members = ['convergence-left', 'convergence-right'].map(box);
+  const target = box('convergence-target');
+  await owner.transaction('write', async tx => {
+    await bindTestWriteCapability(tx, contract);
+    await publishGraphDrafts(tx, contract, {
+      vertices: [parent, ...members, target].map(ref => ({ ...ref, ...IDENTITY })),
+      edges: members.flatMap(member => [
+        { kind: 'fixture.member', from: member, to: parent, ...IDENTITY },
+        { kind: 'fixture.links', from: member, to: target, discriminator: 'converges', ...IDENTITY },
+      ]),
+      removals: [],
+    });
+  });
+  const { rows: [identity] } = await owner.run(tx => tx.query<{ uid: string }>(
+    "SELECT uid::text FROM node WHERE key->>'name'='convergence-root'",
+  ));
+
+  // The writer's single-owner constraint would prevent convergence. Use its real many-to-many rows with a narrowed
+  // read declaration to exercise the defensive SQL aggregate over both paths without invalidating the stored graph.
+  const edges = new Map(manifest.edges);
+  const link = edges.get('fixture.links')!;
+  edges.set(link.name, { ...link, repeats: false, cardinality: { ...link.cardinality, from: 'optional' } });
+  const readManifest: KindsManifest = { ...manifest, edges };
+  const links = '{edge: "fixture.links", direction: IN}';
+  const answer = await executeGraphql(owner, { folder, manifest: readManifest }, { query: `query ($id: ID!) {
+    entity(id: $id) { relationCountAggregate(members: ${MEMBER_STEP}, fieldOwner: ${links}) }
+    relationProjection(id: $id, mode: MEMBERS, members: ${MEMBER_STEP}, fieldOwner: ${links}) {
+      edges { node { rowType ownerId entity { id } } }
+    }
+  }`, variables: { id: identity!.uid } });
+  expect(answer.body.errors).toBeUndefined();
+  const data = answer.body.data as {
+    entity: { relationCountAggregate: number };
+    relationProjection: { edges: { node: { rowType: string; ownerId: string; entity: { id: string } } }[] };
+  };
+  const fields = data.relationProjection.edges.map(({ node }) => node).filter(node => node.rowType === 'FIELD');
+  expect(fields).toHaveLength(2);
+  expect(new Set(fields.map(node => node.ownerId)).size).toBe(2);
+  expect(new Set(fields.map(node => node.entity.id)).size).toBe(1);
+  expect(data.entity.relationCountAggregate).toBe(1);
+});
+
+test('the ownership count deduplicates canonical targets and observes time and context selectors', async () => {
+  const parent = box('count-parent');
+  const children = ['count-first', 'count-second'].map(box);
+  const shared = [row('count-canonical'), row('count-alias')] as const;
+  const later = row('count-later');
+  const future = row('count-future');
+  const link = (owner: ReturnType<typeof box>, child: ReturnType<typeof row>) =>
+    ({ kind: 'fixture.holds', from: owner, to: child, ...IDENTITY });
+  const content = 'The two source records describe the same row.';
+  const evidence = { kind: 'system.content-snapshot', key: { digest: createHash('sha256').update(content).digest('hex') } };
+  await owner.transaction('write', async tx => {
+    await bindTestWriteCapability(tx, contract);
+    await publishGraphDrafts(tx, contract, {
+      vertices: [
+        ...[parent, ...children, later, future].map(ref => ({ ...ref, ...IDENTITY })),
+        ...shared.map(ref => ({ ...ref, values: { marks: ['same row'] }, ...IDENTITY })),
+        { ...evidence, values: { content }, ...IDENTITY },
+      ],
+      edges: [
+        ...children.map(child => ({ kind: 'fixture.member', from: child, to: parent, ...IDENTITY })),
+        ...shared.map(child => link(children[1]!, child)),
+        { ...link(children[0]!, future), validFrom: '2099-01-01T00:00:00Z' },
+      ],
+      removals: [],
+    });
+  });
+  const id = await owner.run(async tx => (await tx.query<{ uid: string }>(
+    `SELECT uid::text FROM node WHERE key->>'name'='count-parent'`,
+  )).rows[0]!.uid);
+  const count = `{ relationCountAggregate(members: ${MEMBER_STEP}, fieldOwner: ${FIELD_STEP}) }`;
+  const beforeMerge = await executeGraphql(owner, { folder }, { query: `{ entity(id: "${id}") ${count} }` });
+  expect(beforeMerge.body).toEqual({ data: { entity: { relationCountAggregate: 2 } } });
+
+  const scope = await owner.transaction('write', async tx => (await startupBinding(tx, contract, 'fixture-host')).binding.productUid);
+  const source = await registerSystemSource(owner, contract, { type: 'plugin', installationKey: 'count-merge', scope, version: '1' });
+  const binding = bindGraphProducer(owner, contract, {
+    principal: source.principal, vertices: { 'fixture.row': ['marks'] }, edges: {}, actions: ['assert', 'merge'],
+  });
+  await owner.transaction('write', async tx => {
+    await activateGraphProducer(tx, contract, binding);
+    const { rows } = await tx.query<{ code: string; uid: string }>(`
+      SELECT n.key->>'code' AS code, n.uid::text AS uid
+      FROM node n JOIN entity e ON e.id=n.entity_id
+      WHERE e.name='fixture.row' AND n.key->>'code'=ANY($1::text[])
+    `, [shared.map(ref => ref.key.code)]);
+    const ids = new Map(rows.map(({ code, uid }) => [code, uid]));
+    const merge = await resolveDuplicate(tx, contract, binding, {
+      members: [{ ...shared[0], uid: ids.get(shared[0].key.code)! }, { ...shared[1], uid: ids.get(shared[1].key.code)! }],
+      signals: { kind: 'fixture.row', name: 'code', synonyms: 'marks', edges: ['fixture.holds'] },
+      decision: 'sure', reason: 'The source identifies the same row', evidence: [{ target: evidence }],
+    });
+    expect(merge.kind).toBe('system.merge');
+  });
+  const pinned = Number(await owner.transaction('write', tx => pinContext(tx, '1', 'count-fixture')));
+  const earlier = await owner.run(async tx => (await tx.query<{ now: string }>(
+    `SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS now`,
+  )).rows[0]!.now);
+  await owner.transaction('write', async tx => {
+    await bindTestWriteCapability(tx, contract);
+    await publishGraphDrafts(tx, contract, { vertices: [], edges: [link(children[0]!, later)], removals: [] });
+  });
+  const answer = await executeGraphql(owner, { folder }, { query: `query ($id: ID!, $context: Int!, $earlier: DateTime!) {
+    current: entity(id: $id) ${count}
+    pinned: entity(id: $id, context: $context) ${count}
+    historical: entity(id: $id, recordedAt: $earlier) ${count}
+    future: entity(id: $id, validAt: "2100-01-01T00:00:00Z") ${count}
+    empty: entity(id: "${boxA}") ${count}
+  }`, variables: { id, context: pinned, earlier } });
+  expect(answer.body.errors).toBeUndefined();
+  expect(answer.body.data).toEqual({
+    current: { relationCountAggregate: 2 }, pinned: { relationCountAggregate: 1 }, historical: { relationCountAggregate: 1 },
+    future: { relationCountAggregate: 3 }, empty: { relationCountAggregate: 0 },
+  });
+});
+
+test.each([
+  [MEMBER_STEP, '{edge: "fixture.absent", direction: OUT}', '/fieldOwner'],
+  [MEMBER_STEP, '{edge: "system.assertion-subject", direction: OUT}', '/fieldOwner'],
+  [MEMBER_STEP, '{edge: "fixture.links", direction: OUT}', '/fieldOwner'],
+  [FIELD_STEP, FIELD_STEP, '/members'],
+])('the ownership count refuses invalid steps (%s, %s)', async (members, fieldOwner, path) => {
+  const answer = await executeGraphql(owner, { folder }, { query: `{
+    entity(id: "${boxA}") { relationCountAggregate(members: ${members}, fieldOwner: ${fieldOwner}) }
+  }` });
+  expect(answer.body.errors?.[0]?.extensions).toMatchObject({ code: 'SCHEMA_INVALID', path });
+});
+
+test('the ownership count refuses a parent of the wrong kind', async () => {
+  const answer = await executeGraphql(owner, { folder }, { query: `{
+    entityByKey(kind: "fixture.row", key: {code: "a1"}) {
+      relationCountAggregate(members: ${MEMBER_STEP}, fieldOwner: ${FIELD_STEP})
+    }
+  }` });
+  expect(answer.body.errors?.[0]?.extensions).toMatchObject({
+    code: 'SCHEMA_INVALID', path: '/members', expected: 'an ownership step owned by fixture.row',
+  });
 });

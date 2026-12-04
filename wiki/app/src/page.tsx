@@ -148,13 +148,17 @@ export function PageView({ composition, data, runtime }: { readonly composition:
   const journal = composition.journal;
   const switchView = journal === undefined ? null : runtime.base + (journal.open
     ? entityAddress(journal.kind, journal.id) : entityJournalAddress(journal.kind, journal.id));
+  // A page's template says where its way into the journal stands: the top unless it puts it below the page's sections, and
+  // a page that asks for none keeps the journal's own address reachable elsewhere (madarch-47vw.23).
+  const journalPlace = composition.journalLink ?? 'top';
+  const journalLink = switchView === null || journalPlace === 'none' ? null : (
+    <InlineGroup data-journal="navigation">
+      <TextLink href={switchView} {...follow(runtime.open, switchView)}>{t(journal?.open ? 'journal.entity' : 'journal.title')}</TextLink>
+    </InlineGroup>
+  );
   return (
     <PageArticle data-testid="page">
-      {switchView === null ? null : (
-        <InlineGroup data-journal="navigation">
-          <TextLink href={switchView} {...follow(runtime.open, switchView)}>{t(journal?.open ? 'journal.entity' : 'journal.title')}</TextLink>
-        </InlineGroup>
-      )}
+      {journalPlace === 'top' ? journalLink : null}
       {findings.length === 0 ? null : (
         <Alert variant="problem" data-testid="template-findings">
           <AlertTitle>{t('knowledge.templateFindings')}</AlertTitle>
@@ -166,6 +170,7 @@ export function PageView({ composition, data, runtime }: { readonly composition:
         </Alert>
       )}
       {composition.sections.filter((section) => !tabbed.has(section.id)).map(render)}
+      {journalPlace === 'bottom' ? journalLink : null}
     </PageArticle>
   );
 }

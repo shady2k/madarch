@@ -113,6 +113,38 @@ test('query diagnostics keep an inherited yml section source and use the supplie
   }
 });
 
+test('query diagnostics point to an inherited multi-field root section', () => {
+  const base = join(product, 'templates', 'probe-facts-base.yml');
+  const child = join(product, 'templates', 'probe-facts-child.yaml');
+  const manifest = readKinds(product);
+  if (!manifest.present) throw new Error('fixture manifest is missing');
+  writeFileSync(base, [
+    'template: probe-facts-base',
+    'sections:',
+    '  - id: facts',
+    '    component: facts',
+    "    'on': root",
+    '    query: |',
+    '      selected: entity(id: $id) { id missingFactsField }',
+    '      starting: bootstrap { structureRevision }',
+    '',
+  ].join('\n'));
+  writeFileSync(child, 'template: probe-facts-child\nextends: probe-facts-base\nrecords: [code.file]\n');
+  try {
+    const templates = readFolderTemplates(product);
+    expect(templates.findings).toEqual([]);
+    const findings = checkProductTemplates(templates.files, templates.bodies, templates.findings, manifest.manifest)
+      .filter(finding => finding.message.includes('missingFactsField'));
+    expect(findings.some(finding => finding.message.includes('record template of the kind "code.file"'))).toBe(true);
+    for (const finding of findings) {
+      expect(finding).toMatchObject({ file: 'templates/probe-facts-base.yml', line: 3, path: 'sections.facts' });
+    }
+  } finally {
+    unlinkSync(base);
+    unlinkSync(child);
+  }
+});
+
 test('query diagnostics name the file a changed inherited section is written in', () => {
   // A template that changes how an inherited section is drawn copies the section; the query judged is still the one the
   // base states, so the refusal names the base's file and line (ALX-2703, finding 5).
