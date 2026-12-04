@@ -4,6 +4,12 @@
  * Dialog surfaces inside the kit are also checked: only their body may scroll.
  * Sidebar entries must declare the icon rendered by the shared navigation kit.
  *
+ * The app's own pictures are refused (ALX-2784, PR B): an SVG or canvas element, a factory that makes one
+ * (`createElementNS`, a drawing `document.createElement`, `getContext`, `OffscreenCanvas`), SVG or canvas markup written as
+ * a string, and an import of the kit's drawing primitives into a page module outside the kit. A page shows its picture
+ * through its `diagram` section's registered renderer (decision 0036, sections 7 and 8), and those four rules take no
+ * baseline: a self-written renderer is fixed, never listed.
+ *
  * bun run check:ui                         compare findings with the frozen debt
  * bun scripts/check-ui-architecture.ts --prune
  *                                         remove resolved debt; refuse new debt
@@ -23,7 +29,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { compareUiDebt, debtKey, readUiBaseline, renderUiBaseline, scanUi, UI_BASELINE } from './check/architecture/ui.js';
+import { compareUiDebt, debtKey, readUiBaseline, renderUiBaseline, scanUi, UI_BASELINE, UI_NO_BASELINE_RULES } from './check/architecture/ui.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const listPath = resolve(root, UI_BASELINE);
@@ -51,7 +57,12 @@ try {
     const found = scanUi(root);
     const comparison = compareUiDebt(found, listed);
     const locations = new Map(found.map(entry => [debtKey(entry), entry.line]));
-    for (const entry of comparison.added) console.error(`${resolve(root, entry.file)}:${locations.get(debtKey(entry))}: ${entry.rule}: new UI debt ${entry.subject}; compose components/ui instead`);
+    for (const entry of comparison.added) {
+      const advice = UI_NO_BASELINE_RULES.includes(entry.rule)
+        ? `${resolve(root, entry.file)}:${locations.get(debtKey(entry))}: ${entry.rule}: the app draws a picture of its own here; a page shows its picture through its diagram section's registered renderer`
+        : `${resolve(root, entry.file)}:${locations.get(debtKey(entry))}: ${entry.rule}: new UI debt ${entry.subject}; compose components/ui instead`;
+      console.error(advice);
+    }
     for (const entry of comparison.duplicated) console.error(`${listPath}:1: duplicate ${debtKey(entry)}`);
     if (args.includes('--prune') && comparison.added.length === 0 && comparison.duplicated.length === 0) {
       writeFileSync(listPath, renderUiBaseline(found));

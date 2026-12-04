@@ -1,5 +1,5 @@
 /** Validate a product's declarations once, then publish only metadata through the graph writer. */
-import { extname, isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { reconcileDisputes } from './disputes.js';
 import { withSpan } from '../obs/trace.js';
 import { installationReadSelection, readKindAssertions, readKindsAssertions, type AssertionRecord } from './records.js';
@@ -13,6 +13,7 @@ import { runningVersion } from '../product/version.js';
 import { vertexKindPresentSql, withAssertionContract } from './system-contract.js';
 import { sha256Hex } from './digest.js';
 import { byCodePoint } from '../model/order.js';
+import { templatePathsBelow } from '../page-contract/template.js';
 import { canonicalJson } from '../model/canonical.js';
 import { headCommitOf } from '../product/fill-updates.js';
 import { KINDS_FILE, readKindsFrom, declarationContent, declarationText, type Finding, type KindsFileSource, type KindsManifest } from '../product/manifest/kinds.js';
@@ -246,12 +247,13 @@ export function validateProductManifests(productFolder: string, files: KindsFile
   // collected: reading the evidence would otherwise end the run with the runtime's report instead of this answer
   // (madarch-64o5.197).
   const templateSources: { name: string; body: string; path: string }[] = [];
-  for (const path of files.filesBelow('templates').filter(path => ['.yaml', '.yml'].includes(extname(path)))) {
+  // The one discovery of a product's template files (ALX-2806, finding 3): the catalog check reads the same paths it
+  // publishes, so a `.yml` file or one in a nested folder is found, named and checked by both.
+  for (const { name, path } of templatePathsBelow(files.filesBelow('templates'))) {
     const body = declarationText(files, path);
     if (body === undefined) { findings.push({ file: path, line: 1, message: 'the template file cannot be read' }); continue; }
-    templateSources.push({ name: path.slice('templates/'.length, -extname(path).length), body, path });
+    templateSources.push({ name, body, path });
   }
-  templateSources.sort((left, right) => byCodePoint(left.name, right.name));
   const templatePaths = templateSources.map(template => template.path);
   for (const finding of findings) finding.file = isAbsolute(finding.file) ? finding.file : join(folder, finding.file);
   findings.sort((left, right) => byCodePoint(left.file, right.file) || left.line - right.line || byCodePoint(left.message, right.message));

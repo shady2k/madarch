@@ -7,6 +7,7 @@
  * file and the line. Inheritance is resolved here once, so the server (which validates at start) and the app (which
  * composes a page) order a page's sections by one rule.
  */
+import { extname } from 'node:path';
 import { isMap, isScalar, isSeq, parseDocument, type Node, type Pair } from 'yaml';
 import { byCodePoint } from '../model/order.js';
 import { COMPONENT_SCHEMAS, TEMPLATE_SCHEMA, parametersSchema, type ComponentName } from './schema.js';
@@ -144,11 +145,23 @@ function stringsOf(node: unknown): string[] {
 }
 
 /**
- * Whether a title holds a word a reader can read a press under: a title of no language, or one whose every word is blank,
- * is no word at all (madarch-47vw.20).
+ * A title's words in the language the reader reads, else English, else any language it states — and never a translation of
+ * spaces (ALX-2806, finding 4): the one selection the template's validation, the page's composition and the disclosure's
+ * rendering make, so a title one of them reads is a title every one of them reads, and a blank translation falls back to
+ * the words beside it instead of drawing an unnamed press.
  */
-function holdsTitle(title: LocalizedText | undefined): boolean {
-  return title !== undefined && Object.values(title).some((word) => typeof word === 'string' && word.trim() !== '');
+export function titleIn(title: LocalizedText | undefined, language: string): string | undefined {
+  if (title === undefined) return undefined;
+  const words = (one: string | undefined): string | undefined => (typeof one === 'string' && one.trim() !== '' ? one : undefined);
+  return words(title[language]) ?? words(title['en']) ?? Object.values(title).find((one) => words(one) !== undefined);
+}
+
+/**
+ * Whether a title holds a word a reader can read a press under: a title of no language, or one whose every word is blank,
+ * is no word at all (madarch-47vw.20). It reads the same nonblank selection the page draws with (ALX-2806, finding 4).
+ */
+export function holdsTitle(title: LocalizedText | undefined): boolean {
+  return title !== undefined && Object.keys(title).some((language) => titleIn(title, language) !== undefined);
 }
 
 /**
@@ -466,4 +479,18 @@ export function sectionShownFor(section: PageSection, role: string): boolean {
 export function sectionOpenFor(section: PageSection, role: string): boolean {
   const open = section.roles?.open;
   return open === undefined || open.length === 0 || open.includes(EVERY_ROLE) || role === EVERY_ROLE || open.includes(role);
+}
+
+/**
+ * The template files a product's tree states, found in the paths below its `templates/` folder the way the publication
+ * reads them (ALX-2806, finding 3): every `.yaml` and `.yml` file, a nested one included, and the template's name is its
+ * path below the folder without the extension (`templates/sub/chart.yml` is the template `sub/chart`). The catalog check
+ * reads a product's folder with this, so it finds the files the served page is published from.
+ */
+export function templatePathsBelow(paths: readonly string[], folder = 'templates'): { readonly name: string; readonly path: string }[] {
+  const prefix = `${folder}/`;
+  return paths
+    .filter((path) => path.startsWith(prefix) && ['.yaml', '.yml'].includes(extname(path)))
+    .map((path) => ({ name: path.slice(prefix.length, -extname(path).length), path }))
+    .sort((left, right) => byCodePoint(left.name, right.name));
 }

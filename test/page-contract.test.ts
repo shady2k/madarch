@@ -240,9 +240,16 @@ describe('the starter templates', () => {
     expect(bound.operation).toContain('$wanted: String');
   });
 
-  test('a template states the text of a title per language', () => {
+  test('a template states the text of a title per language, and a blank translation falls back to the words beside it', () => {
     expect(titleIn({ en: 'Facts', ru: 'Факты' }, 'ru')).toBe('Факты');
     expect(titleIn({ en: 'Facts', ru: 'Факты' }, 'de')).toBe('Facts');
+    // ALX-2806, finding 4: the selection validation, composition and disclosure render all make skips blank words.
+    expect(titleIn({ en: 'Facts', ru: '   ' }, 'ru')).toBe('Facts');
+    expect(titleIn({ en: 'Facts', ru: '' }, 'ru')).toBe('Facts');
+    expect(titleIn({ en: 'Facts' }, 'ru')).toBe('Facts');
+    expect(titleIn({ en: '   ', ru: '' }, 'ru')).toBeUndefined();
+    expect(titleIn({ en: '  ', de: 'Tatsachen' }, 'ru')).toBe('Tatsachen');
+    expect(titleIn(undefined, 'ru')).toBeUndefined();
   });
 });
 
