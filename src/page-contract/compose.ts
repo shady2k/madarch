@@ -10,7 +10,7 @@
  */
 import { MANIFEST_KIND, entityTypeNameOf } from '../graphql/names.js';
 import { byCodePoint } from '../model/order.js';
-import { EVERY_ROLE, sectionShownFor, readTemplate, resolveTemplate, type LocalizedText, type PageSection, type TemplateFile, type TemplateVariable } from './template.js';
+import { EVERY_ROLE, sectionShownFor, readTemplate, resolveTemplate, type PageSection, type TemplateFile, type TemplateVariable } from './template.js';
 import type { TemplateFinding } from './validate.js';
 
 /** The bootstrap the app reads once (section 1): the home, the templates, what opens each page and the roles. */
@@ -342,10 +342,4 @@ export function splitResponse(composition: PageComposition, data: Readonly<Recor
   const out: Record<string, unknown> = {};
   for (const section of composition.sections) out[section.id] = data?.[section.alias] ?? null;
   return out;
-}
-
-/** The title of a section in the reader's language, else English, else any language it holds. */
-export function titleIn(title: LocalizedText | undefined, language: string): string | undefined {
-  if (title === undefined) return undefined;
-  return title[language] ?? title['en'] ?? Object.values(title).find((one) => typeof one === 'string' && one !== '');
 }

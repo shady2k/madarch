@@ -5,16 +5,6 @@ template: catalogue-code-file
 extends: catalogue-entity
 catalogue: [code.file]
 sections:
-  - id: header
-    replace: true
-    component: header
-    title: { en: Kind, ru: Вид }
-    query: |
-      kind
-      label
-    params:
-      titlePath: label
-      kindPath: kind
   - id: facts
     replace: true
     component: facts
@@ -37,34 +27,10 @@ sections:
         - { label: { en: Audience, ru: Аудитория }, path: audience, format: audience }
         - { label: { en: In the product, ru: В продукте }, path: taken, format: boolean }
         - { label: { en: Sources, ru: Источники }, path: standards, format: links }
-  - id: count
-    component: facts
-    on: root
-    after: facts
-    title: { en: Files, ru: Файлы }
-    query: |
-      allCodeFileAggregate(where: { removedAt: { _is_null: true } }) {
-        count
-      }
-    params:
-      rows:
-        - { label: { en: In the repositories now, ru: Сейчас в репозиториях }, path: count, format: number }
-  - id: historyCount
-    component: facts
-    on: root
-    after: count
-    title: { en: Over the whole history, ru: Всего за историю }
-    query: |
-      allCodeFileAggregate {
-        count
-      }
-    params:
-      rows:
-        - { label: { en: Over the whole history, ru: Всего за историю }, path: count, format: number }
   - id: byLanguage
     component: bars
     on: root
-    after: historyCount
+    after: facts
     title: { en: By language, ru: По языку }
     query: |
       allCodeFileAggregate(where: { removedAt: { _is_null: true } }) {
@@ -73,10 +39,22 @@ sections:
     params:
       path: groupBy
       valuePath: count
+  - id: count
+    component: facts
+    on: root
+    after: byLanguage
+    title: { en: Files, ru: Файлы }
+    query: |
+      allCodeFileAggregate(where: { removedAt: { _is_null: true } }) {
+        count
+      }
+    params:
+      rows:
+        - { label: { en: In the repositories now, ru: Сейчас в репозиториях }, path: count, format: number }
   - id: byFolder
     component: bars
     on: root
-    after: byLanguage
+    after: count
     title: { en: By folder, ru: По папке }
     query: |
       allCodeDirectory(first: 20) {
@@ -86,10 +64,22 @@ sections:
       path: edges
       labelPath: node.label
       valuePath: node.codeFileDirectoryOf.totalCount
+  - id: historyCount
+    component: facts
+    on: root
+    after: byFolder
+    title: { en: Over the whole history, ru: Всего за историю }
+    query: |
+      allCodeFileAggregate {
+        count
+      }
+    params:
+      rows:
+        - { label: { en: Over the whole history, ru: Всего за историю }, path: count, format: number }
   - id: largest
     component: bars
     on: root
-    after: byFolder
+    after: historyCount
     title: { en: Largest files, ru: Самые большие }
     query: |
       allCodeFileAggregate(where: { removedAt: { _is_null: true } }) {

@@ -544,7 +544,7 @@
     "test/trace-retention.test.ts": 6600,
     "test/trace-stage-throw.test.ts": 1351,
     "test/u3-shots.test.ts": 9100,
-    "test/ui-architecture.test.ts": 6900,
+    "test/ui-architecture.test.ts": 8696,
     "test/unit-kind.test.ts": 6700,
     "test/value-set-kind-markers.test.ts": 13100,
     "test/value-types.test.ts": 2801,
@@ -580,6 +580,7 @@
     "test/template-placeholder-query.test.ts": 1281,
     "test/database-page-binding.test.ts": 23532,
     "test/archify-erd.test.ts": 1292,
-    "test/erd-projection.test.ts": 2551
+    "test/erd-projection.test.ts": 2551,
+    "test/drawing-names-guard.test.ts": 11821
   }
 }

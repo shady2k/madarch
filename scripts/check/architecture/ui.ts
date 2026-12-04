@@ -9,8 +9,66 @@ export const RAW_UI_ELEMENTS = new Set([
   'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption', 'colgroup', 'col',
   'details', 'summary', 'dialog', 'progress', 'meter',
 ]);
-export const UI_RULES = ['raw-ui-element', 'inline-style', 'styled-components', 'arbitrary-tailwind', 'local-styled-component', 'dialog-whole-scroll', 'sidebar-missing-icon'] as const;
+
+/**
+ * The elements that draw a picture: the SVG surface and the marks inside it, and the canvas (ALX-2784, PR B). A page shows
+ * a diagram through the registered renderer of its `diagram` section (decision 0036, sections 7 and 8); a component that
+ * draws its own picture is a second renderer nobody registered, and CI refuses it here.
+ *
+ * `text`, `title`, `desc` and `image` are left out: each is an HTML element of its own outside an `<svg>`, and the SVG
+ * surface above is what carries a picture's words.
+ */
+export const DRAWING_ELEMENTS = new Set([
+  'svg', 'canvas', 'g', 'defs', 'marker', 'mask', 'clipPath', 'pattern', 'linearGradient', 'radialGradient', 'stop',
+  'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'use', 'symbol', 'textPath', 'tspan',
+]);
+
+/**
+ * The kit's drawing primitives: the SVG parts of `components/ui/drawing.tsx`. A page component that imports them draws a
+ * picture with the kit's class names, which is a private renderer all the same — the kit owns them for the kit's own
+ * preview and for the renderer panes, and a page's `diagram` section draws through the registered renderer.
+ */
+export const DRAWING_PRIMITIVES = new Set([
+  'Drawing', 'DrawingGroup', 'DrawingLink', 'DrawingPath', 'DrawingRect', 'DrawingText', 'DrawingDefinitions', 'DrawingMarker', 'DrawingTitle',
+]);
+
+/**
+ * The production files the drawing rules except, each for a stated reason (ALX-2784, PR B: a narrow exception, never a
+ * folder by name).
+ */
+export const DRAWING_EXCEPTIONS: Readonly<Record<string, string>> = {
+  'wiki/app/src/kit-page.tsx': 'the kit review surface (decision 0020) shows every kit component, drawing primitives included',
+};
+
+/**
+ * The kit's own drawing surfaces, each for a stated reason (ALX-2806, finding 5): the three modules that own a picture —
+ * the kit's drawing parts, the shell's brand mark and the viewport frame a registered renderer's picture stands in. Every
+ * other module under `components/ui` is read like a page: a new component that draws an `<svg>` is a private renderer there
+ * as much as anywhere else.
+ */
+export const KIT_DRAWING_MODULES: Readonly<Record<string, string>> = {
+  'wiki/app/src/components/ui/drawing.tsx': "the kit's drawing parts: the SVG surface, its marks and the DOM the renderer panes mount",
+  'wiki/app/src/components/ui/shell.tsx': "the shell's brand mark, the app's own icon drawn once",
+  'wiki/app/src/components/ui/diagram-viewport.tsx': "the viewport frame a registered renderer's picture is placed in",
+};
+
+/** The canvas contexts that make a picture: an element's own `getContext()` method answers its data and is no drawing. */
+export const DRAWING_CONTEXTS = new Set(['2d', 'webgl', 'webgl2', 'bitmaprenderer', 'webgpu']);
+
+/** The SVG namespace: an element made in it is a mark of a picture. */
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+
+export const UI_RULES = [
+  'raw-ui-element', 'inline-style', 'styled-components', 'arbitrary-tailwind', 'local-styled-component', 'dialog-whole-scroll', 'sidebar-missing-icon',
+  'drawing-element', 'drawing-factory', 'drawing-markup', 'drawing-primitive',
+] as const;
 export type UiRule = typeof UI_RULES[number];
+
+/**
+ * The rules that take no baseline: a self-written renderer or a private drawing wrapper is fixed, never listed
+ * (ALX-2784, PR B). `readUiBaseline` refuses an entry of one, so the frozen list cannot hold a waiver for it.
+ */
+export const UI_NO_BASELINE_RULES: readonly UiRule[] = ['drawing-element', 'drawing-factory', 'drawing-markup', 'drawing-primitive'];
 export interface UiDebt {
   readonly rule: UiRule;
   readonly file: string;
@@ -24,9 +82,16 @@ const compare = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
 export const debtKey = (entry: UiDebt): string => JSON.stringify([entry.rule, entry.file, entry.subject]);
 
 export function isUiSource(file: string): boolean {
-  return file.startsWith('wiki/app/src/') && file.endsWith('.tsx') &&
+  return file.startsWith('wiki/app/src/') && (file.endsWith('.tsx') || file.endsWith('.ts')) &&
     !file.startsWith('wiki/app/src/components/ui/') &&
-    !/(?:^|\/)(?:__tests__|__fixtures__)\//.test(file) && !/\.(?:test|spec)\.tsx$/.test(file);
+    !/(?:^|\/)(?:__tests__|__fixtures__)\//.test(file) && !/\.(?:test|spec)\.tsx?$/.test(file);
+}
+
+/** Whether the drawing rules read the module (ALX-2806, finding 5): every production module of the app and of the kit except the kit's own drawing surfaces and the review page that shows them. */
+function readsDrawing(file: string): boolean {
+  return (file.startsWith('wiki/app/src/') && (file.endsWith('.tsx') || file.endsWith('.ts')) &&
+    !/(?:^|\/)(?:__tests__|__fixtures__)\//.test(file) && !/\.(?:test|spec)\.tsx?$/.test(file) &&
+    DRAWING_EXCEPTIONS[file] === undefined && KIT_DRAWING_MODULES[file] === undefined);
 }
 
 /**
@@ -37,14 +102,42 @@ export function isUiSource(file: string): boolean {
  */
 export function uiViolations(file: string, source: string): UiViolation[] {
   const kit = file.startsWith('wiki/app/src/components/ui/') && file.endsWith('.tsx') && !/\.(?:test|spec)\.tsx$/.test(file);
-  if (!isUiSource(file) && !kit) return [];
+  const draws = readsDrawing(file);
+  // A production module the page rules skip is still read where it can draw a picture (ALX-2806, finding 5): a `.ts` module
+  // of the kit that makes a canvas is a private renderer as much as a `.tsx` one, and the kit's own drawing modules are the
+  // only files the drawing rules except.
+  if (!isUiSource(file) && !kit && !draws) return [];
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const aliases = new Map<string, string>();
   const namespaces = new Set<string>();
+  // The names a module takes from the kit's drawing parts and from React's element factories (ALX-2806, finding 5): a
+  // namespace import draws as much as a named one, and `React.createElement('svg')` is the same picture as `<svg />`.
+  const drawingNamespaces = new Set<string>();
+  const reactNamespaces = new Set<string>();
+  const reactFactories = new Set<string>();
+  const REACT_FACTORY_NAMES = new Set(['createElement', 'jsx', 'jsxs', 'jsxDEV']);
   for (const statement of tree.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
-    if (!/(?:components\/ui\/|^\.\/)(?:dialog|sheet|navigation)\.js$/.test(statement.moduleSpecifier.text)) continue;
+    const module = statement.moduleSpecifier.text;
     const bindings = statement.importClause?.namedBindings;
+    if (/(?:^|\/)ui\/drawing\.js$/.test(module) || module === './drawing.js') {
+      if (bindings && ts.isNamespaceImport(bindings)) drawingNamespaces.add(bindings.name.text);
+      if (bindings && ts.isNamedImports(bindings)) {
+        for (const entry of bindings.elements) aliases.set(entry.name.text, entry.propertyName?.text ?? entry.name.text);
+      }
+      continue;
+    }
+    if (module === 'react' || module.startsWith('react/jsx-')) {
+      if (bindings && ts.isNamespaceImport(bindings)) reactNamespaces.add(bindings.name.text);
+      if (bindings && ts.isNamedImports(bindings)) {
+        for (const entry of bindings.elements) {
+          const taken = entry.propertyName?.text ?? entry.name.text;
+          if (REACT_FACTORY_NAMES.has(taken)) reactFactories.add(entry.name.text);
+        }
+      }
+      continue;
+    }
+    if (!/(?:components\/ui\/|^\.\/)(?:dialog|sheet|navigation)\.js$/.test(module)) continue;
     if (bindings && ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text);
     if (bindings && ts.isNamedImports(bindings)) {
       for (const entry of bindings.elements) aliases.set(entry.name.text, entry.propertyName?.text ?? entry.name.text);
@@ -67,6 +160,57 @@ export function uiViolations(file: string, source: string): UiViolation[] {
   }
   function intrinsic(node: ts.JsxOpeningLikeElement): boolean {
     return ts.isIdentifier(node.tagName) && /^[a-z]/.test(node.tagName.text);
+  }
+  /** The intrinsic tag a JSX element names, or undefined for a component of the app's own. */
+  function intrinsicTag(node: ts.JsxOpeningElement | ts.JsxSelfClosingElement): string | undefined {
+    return ts.isIdentifier(node.tagName) && /^[a-z]/.test(node.tagName.text) ? node.tagName.text : undefined;
+  }
+  /** Whether the element stands inside another drawing element: one picture is one finding, at its surface. */
+  function insideDrawing(node: ts.JsxOpeningElement | ts.JsxSelfClosingElement): boolean {
+    // An opening tag's parent is the element it opens, which is the drawing element itself, not its container.
+    let cursor: ts.Node = ts.isJsxOpeningElement(node) && ts.isJsxElement(node.parent) ? node.parent : node;
+    for (let parent: ts.Node | undefined = cursor.parent; parent !== undefined; parent = parent.parent) {
+      if (ts.isJsxElement(parent) && DRAWING_ELEMENTS.has(intrinsicTag(parent.openingElement) ?? '')) return true;
+      if (ts.isJsxSelfClosingElement(parent) && DRAWING_ELEMENTS.has(intrinsicTag(parent) ?? '')) return true;
+    }
+    return false;
+  }
+  /** The tag `document.createElement` is called with: a literal name, or undefined when the call reads a computed one. */
+  function literalTag(argument: ts.Expression | undefined): string | undefined {
+    if (argument === undefined) return undefined;
+    if (ts.isStringLiteralLike(argument)) return argument.text;
+    return undefined;
+  }
+  const DRAWING_MARKUP = /<(?:svg|canvas)(?=[\s/>])/i;
+  /** Whether an expression, or the constant it names, holds SVG or canvas markup as text (ALX-2806, finding 5). */
+  function holdsMarkup(expression: ts.Expression | undefined): boolean {
+    if (expression === undefined) return false;
+    const seen = new Set<ts.Node>();
+    let found = false;
+    function inspect(value: ts.Node): void {
+      if (found || seen.has(value)) return;
+      seen.add(value);
+      if (ts.isIdentifier(value)) {
+        const held = constants.get(value.text);
+        if (held !== undefined) inspect(held);
+        return;
+      }
+      if ((ts.isStringLiteralLike(value) || ts.isTemplateHead(value) || ts.isTemplateMiddle(value) || ts.isTemplateTail(value)) &&
+        DRAWING_MARKUP.test(value.text)) { found = true; return; }
+      ts.forEachChild(value, inspect);
+    }
+    inspect(expression);
+    return found;
+  }
+  /** The expression a `dangerouslySetInnerHTML` attribute hands the DOM: the `__html` it states. */
+  function innerHtmlOf(initializer: ts.JsxAttribute['initializer']): ts.Expression | undefined {
+    if (initializer === undefined || !ts.isJsxExpression(initializer) || initializer.expression === undefined) return undefined;
+    const object = initializer.expression;
+    if (!ts.isObjectLiteralExpression(object)) return undefined;
+    for (const property of object.properties) {
+      if (ts.isPropertyAssignment(property) && property.name.getText(tree) === '__html') return property.initializer;
+    }
+    return undefined;
   }
   function containsStyledIntrinsic(node: ts.Node): boolean {
     if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && intrinsic(node) &&
@@ -98,10 +242,30 @@ export function uiViolations(file: string, source: string): UiViolation[] {
   function visit(node: ts.Node): void {
     if (!kit && ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) &&
       (node.moduleSpecifier.text === 'styled-components' || node.moduleSpecifier.text.startsWith('styled-components/'))) add('styled-components', node);
+    // A page draws its picture through its `diagram` section's registered renderer (decision 0036, sections 7 and 8): the
+    // kit owns the surfaces, the renderer panes own the drawing, and a module that imports the SVG parts of the kit draws a
+    // picture of its own with the kit's class names (ALX-2784, PR B).
+    if (draws && ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) &&
+      (/(?:^|\/)ui\/drawing\.js$/.test(node.moduleSpecifier.text) || node.moduleSpecifier.text === './drawing.js')) {
+      const bindings = node.importClause?.namedBindings;
+      if (bindings !== undefined && ts.isNamedImports(bindings)) {
+        // One finding per import, naming every drawing part it takes: a module that draws needs none of them.
+        const taken = bindings.elements.map((entry) => entry.propertyName?.text ?? entry.name.text).filter((name) => DRAWING_PRIMITIVES.has(name));
+        if (taken.length > 0) add('drawing-primitive', node, [...taken].sort(compare).join(','));
+      }
+    }
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
       const rawTag = node.tagName.getText(tree);
       const tag = ts.isPropertyAccessExpression(node.tagName) && ts.isIdentifier(node.tagName.expression) && namespaces.has(node.tagName.expression.text)
         ? node.tagName.name.text : aliases.get(rawTag) ?? rawTag;
+      // The SVG surface and its marks, and the canvas: a picture the app draws itself instead of showing its renderer's.
+      const drawn = intrinsicTag(node);
+      if (draws && drawn !== undefined && DRAWING_ELEMENTS.has(drawn) && !insideDrawing(node)) add('drawing-element', node);
+      // The kit's drawing parts taken through a namespace draw exactly what the named ones draw (ALX-2806, finding 5).
+      if (draws && ts.isPropertyAccessExpression(node.tagName) && ts.isIdentifier(node.tagName.expression) &&
+        drawingNamespaces.has(node.tagName.expression.text) && DRAWING_PRIMITIVES.has(node.tagName.name.text)) {
+        add('drawing-primitive', node, node.tagName.name.text);
+      }
       if (!kit && ['NavigationLink', 'NavigationGroupTrigger', 'NavigationSubheading'].includes(tag)) {
         const icon = node.attributes.properties.find(attr => ts.isJsxAttribute(attr) && attr.name.getText(tree) === 'icon');
         const value = icon && ts.isJsxAttribute(icon) && icon.initializer && ts.isJsxExpression(icon.initializer) ? icon.initializer.expression : undefined;
@@ -138,6 +302,46 @@ export function uiViolations(file: string, source: string): UiViolation[] {
       const name = componentName(node);
       if (name && /^[A-Z]/.test(name) && returnsStyledJsx(node)) add('local-styled-component', node, name);
     }
+    // The factories a self-written renderer reaches for (ALX-2784, PR B; ALX-2806, finding 5): `document.createElement` and
+    // React's own `createElement` make a drawing tag or one nobody can name, and answer a panel or a style element fine,
+    // which is what the renderer panes do. `createElementNS` makes a mark in the SVG namespace or a drawing element, and
+    // answers the XHTML elements the app's own DOM work builds. `getContext` is a canvas's drawing surface only for the
+    // contexts that draw: an element's own `getContext()` method answers its data and is no picture.
+    if (draws && ts.isCallExpression(node)) {
+      const callee = node.expression;
+      const method = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : undefined;
+      const documentFactory = method === 'createElement' && ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && callee.expression.text === 'document';
+      const reactFactory = (ts.isIdentifier(callee) && reactFactories.has(callee.text)) ||
+        (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && reactNamespaces.has(callee.expression.text) && REACT_FACTORY_NAMES.has(callee.name.text));
+      if (method === 'createElementNS') {
+        const namespace = literalTag(node.arguments[0]);
+        const element = literalTag(node.arguments[1]);
+        if (namespace === SVG_NAMESPACE || element === undefined || DRAWING_ELEMENTS.has(element)) add('drawing-factory', node);
+      } else if (method === 'getContext') {
+        const context = literalTag(node.arguments[0]);
+        if (context !== undefined && DRAWING_CONTEXTS.has(context)) add('drawing-factory', node);
+      } else if (documentFactory || reactFactory) {
+        const tag = literalTag(node.arguments[0]);
+        // A component of the app's own is no tag: `createElement(Panel)` builds no picture.
+        const component = node.arguments[0] !== undefined && ts.isIdentifier(node.arguments[0]) && /^[A-Z]/.test((node.arguments[0] as ts.Identifier).text);
+        if (!component && (tag === undefined || DRAWING_ELEMENTS.has(tag))) add('drawing-factory', node);
+      }
+      if (method === 'insertAdjacentHTML' && holdsMarkup(node.arguments[1])) add('drawing-markup', node);
+      if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && callee.expression.text === 'document' &&
+        (callee.name.text === 'write' || callee.name.text === 'writeln') && holdsMarkup(node.arguments[0])) add('drawing-markup', node);
+    }
+    if (draws && ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'OffscreenCanvas') add('drawing-factory', node);
+    // A picture written as markup is the same self-written renderer in a string (ALX-2784, PR B; ALX-2806, finding 5): the
+    // rule reads the places that put markup into the DOM — `dangerouslySetInnerHTML`, `innerHTML`/`outerHTML`, an adjacent
+    // insertion, `document.write` — so a literal `<svg>` in help, a selector or a sentence is no picture.
+    if (draws && ts.isJsxAttribute(node) && node.name.getText(tree) === 'dangerouslySetInnerHTML') {
+      const html = innerHtmlOf(node.initializer);
+      if (holdsMarkup(html)) add('drawing-markup', node);
+    }
+    if (draws && ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isPropertyAccessExpression(node.left) && ['innerHTML', 'outerHTML'].includes(node.left.name.text) && holdsMarkup(node.right)) {
+      add('drawing-markup', node);
+    }
     ts.forEachChild(node, visit);
   }
   visit(tree);
@@ -152,7 +356,8 @@ export function scanUi(root: string): UiViolation[] {
       if (entry.isDirectory()) walk(path);
       else {
         const file = relative(root, path).split('\\').join('/');
-        if (isUiSource(file) || (file.startsWith('wiki/app/src/components/ui/') && file.endsWith('.tsx'))) found.push(...uiViolations(file, readFileSync(path, 'utf8')));
+        const kit = file.startsWith('wiki/app/src/components/ui/') && (file.endsWith('.tsx') || file.endsWith('.ts'));
+        if (isUiSource(file) || kit) found.push(...uiViolations(file, readFileSync(path, 'utf8')));
       }
     }
   }
@@ -165,6 +370,10 @@ export function readUiBaseline(text: string): UiDebt[] {
   if (!Array.isArray(value) || !value.every(entry => entry && typeof entry === 'object' &&
     UI_RULES.includes(entry.rule) && typeof entry.file === 'string' && isUiSource(entry.file) && typeof entry.subject === 'string' &&
     Object.keys(entry).sort().join(',') === 'file,rule,subject')) throw new Error('expected an array of UI debt entries (rule, file, subject)');
+  // A self-written renderer or a private drawing wrapper is fixed, never listed (ALX-2784, PR B): the frozen list holds no
+  // entry of those rules, so no baseline can accept one.
+  const unlistable = (value as UiDebt[]).find((entry) => UI_NO_BASELINE_RULES.includes(entry.rule));
+  if (unlistable !== undefined) throw new Error(`${unlistable.rule} takes no baseline: a picture the app draws itself is fixed, never written into the list (${unlistable.file})`);
   return value as UiDebt[];
 }
 
@@ -180,5 +389,7 @@ export function compareUiDebt(found: readonly UiDebt[], listed: readonly UiDebt[
 }
 
 export function renderUiBaseline(found: readonly UiDebt[]): string {
-  return JSON.stringify([...found].sort((a, b) => compare(debtKey(a), debtKey(b))).map(({ rule, file, subject }) => ({ rule, file, subject })), null, 2) + '\n';
+  // A drawing-rule finding is never written even if a caller asks: the list holds no waiver for a self-written renderer.
+  const listed = found.filter((entry) => !UI_NO_BASELINE_RULES.includes(entry.rule));
+  return JSON.stringify([...listed].sort((a, b) => compare(debtKey(a), debtKey(b))).map(({ rule, file, subject }) => ({ rule, file, subject })), null, 2) + '\n';
 }

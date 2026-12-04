@@ -6,7 +6,7 @@
  *   bun scripts/check-architecture.ts                      the rules against the list
  *   bun scripts/check-architecture.ts --update             write the list of what the rules find now
  *   bun scripts/check-architecture.ts --rules one-fill-entry[,graph-single-writer]   some rules only
- *   bun scripts/check-architecture.ts --base-guard [--base <rev>]   the list only shrinks (CI)
+ *   bun scripts/check-architecture.ts --base-guard [--base <rev>]   the list only shrinks, and the drawing names only grow by the owner's decision (CI)
  *
  * Every failure names the rule, the file's full path and the line, one problem per
  * line, and the command exits 1. A run that finds exactly what the list holds exits 0.
@@ -21,7 +21,8 @@ import {
   renderViolationListOf,
   VIOLATION_LIST,
 } from './check/architecture/check.js';
-import { baseGuard, baseGuardPasses, baseGuardProblemLines } from './check/architecture/base-guard.js';
+import { baseGuard, baseGuardProblemLines } from './check/architecture/base-guard.js';
+import { nameGuard, nameGuardPasses, nameGuardProblemLines, nameGuardSummary } from './check/architecture/name-guard.js';
 import { ARCHITECTURE_RULES, type ArchitectureRule } from './check/architecture/violation.js';
 
 interface Options {
@@ -38,7 +39,7 @@ const USAGE = [
   '  bun scripts/check-architecture.ts                     the rules against .architecture/violations.json',
   '  bun scripts/check-architecture.ts --update            write what the rules find now into the list',
   '  bun scripts/check-architecture.ts --rules <names>     run some of the rules, comma separated',
-  '  bun scripts/check-architecture.ts --base-guard        fail when the list gained an entry since the merge base',
+  '  bun scripts/check-architecture.ts --base-guard        fail when the list gained an entry, or the page\'s drawing names gained one no owner decision names, since the merge base',
   '  bun scripts/check-architecture.ts --base <rev>        the commit the guard compares against',
   '  bun scripts/check-architecture.ts --help              print this help',
   '',
@@ -88,13 +89,18 @@ async function main(argv: readonly string[]): Promise<number> {
     return 0;
   }
   if (options.baseGuardOnly) {
-    const report = baseGuard(options.base === undefined ? {} : { base: options.base });
-    if (baseGuardPasses(report)) {
-      console.log(`architecture: the list gained no entry since ${report.base}${report.baseHasList ? '' : ' (which holds no list)'}`);
-      return 0;
-    }
-    for (const line of baseGuardProblemLines(report)) console.log(line);
-    return 1;
+    const base = options.base;
+    const report = baseGuard(base === undefined ? {} : { base });
+    // The drawing names a page may use (ALX-2784, PR B): the components a template names, the renderers a diagram opens on,
+    // the renderer ids the app offers and the modules that render one. A name the branch leaves out passes; a name it adds
+    // needs the owner's decision, which names that entry and its type.
+    const names = nameGuard({ ...(report.base === null ? {} : { base: report.base }) });
+    const problems = [...baseGuardProblemLines(report), ...nameGuardProblemLines(names)];
+    for (const line of problems) console.log(line);
+    if (problems.length > 0) return 1;
+    console.log(`architecture: the list gained no entry since ${report.base}${report.baseHasList ? '' : ' (which holds no list)'}`);
+    console.log(nameGuardSummary(names));
+    return 0;
   }
   const report = await architectureCheck({ rules: options.rules });
   if (options.update) {

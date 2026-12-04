@@ -608,6 +608,66 @@ test('a section the template puts behind a press stands collapsed for every read
   }
 });
 
+test('the press a page draws is announced by the title of the section it holds, in the reader\'s language', async () => {
+  // The app draws a collapsed section as React's own disclosure (madarch-47vw.20, ALX-2784): the press a reader meets is
+  // the `<summary>` the browser announces, so its accessible name is the section's title and never empty, and the page
+  // states no aria-label that would replace it.
+  const accessibleName = (element: Element): string => {
+    const labelledby = element.getAttribute('aria-labelledby');
+    if (labelledby !== null) return labelledby.split(/\s+/).map((id) => element.ownerDocument.getElementById(id)?.textContent?.trim() ?? '').filter((one) => one !== '').join(' ');
+    const label = element.getAttribute('aria-label');
+    if (label !== null && label.trim() !== '') return label.trim();
+    const summary = element.querySelector('summary');
+    return (summary ?? element).textContent?.trim() ?? '';
+  };
+  const held = section('details', 'details', { path: 'details' }, { title: { en: 'Graph record', ru: 'Запись графа' }, collapsed: true });
+  const data = { details: { details: [{ name: 'path', type: 'text', key: false, value: 'db/schema.sql', contested: false, assertions: [] }] } };
+  for (const [language, words] of [['en', 'Graph record'], ['ru', 'Запись графа']] as const) {
+    const page = await renderPage([held], data, { language });
+    try {
+      const disclosure = page.container.querySelector('[data-testid="collapsed-section"]');
+      expect(disclosure).not.toBeNull();
+      expect(disclosure?.querySelector('summary')).not.toBeNull();
+      expect(accessibleName(disclosure!)).toBe(words);
+      expect(disclosure?.getAttribute('aria-label')).toBeNull();
+      expect(disclosure?.getAttribute('aria-labelledby')).toBeNull();
+      expect(disclosure?.hasAttribute('open')).toBe(false);
+    } finally {
+      await page.close();
+    }
+  }
+  // ALX-2806, finding 4: a blank translation is no word, and the words beside it are the press the reader reads. The
+  // template's validation reads the same selection, so a title it accepted is a title the page can draw.
+  for (const [title, language, words] of [
+    [{ en: 'Graph record', ru: '   ' }, 'ru', 'Graph record'],
+    [{ en: 'Graph record', ru: '' }, 'ru', 'Graph record'],
+    [{ en: 'Graph record' }, 'ru', 'Graph record'],
+    [{ en: '   ', ru: 'Запись графа' }, 'en', 'Запись графа'],
+  ] as const) {
+    const blank = section('details', 'details', { path: 'details' }, { title, collapsed: true });
+    const page = await renderPage([blank], data, { language });
+    try {
+      const disclosure = page.container.querySelector('[data-testid="collapsed-section"]');
+      expect(disclosure).not.toBeNull();
+      expect(disclosure?.hasAttribute('open')).toBe(false);
+      expect(accessibleName(disclosure!)).toBe(words);
+      expect(disclosure?.querySelector('summary')?.textContent?.trim()).toBe(words);
+    } finally {
+      await page.close();
+    }
+  }
+  // A section a template never titled stands open: the page draws no press it has no word for.
+  const untitled = section('outgoing', 'relations', { path: 'outgoing' }, { roles: { open: ['analyst'] } });
+  const page = await renderPage([untitled], { outgoing: { edges: [], totalCount: 0 } }, { role: 'engineer' });
+  try {
+    expect(page.container.querySelector('[data-testid="collapsed-section"]')).toBeNull();
+    expect(page.container.querySelector('details')).toBeNull();
+    expect(page.container.querySelector('summary')).toBeNull();
+  } finally {
+    await page.close();
+  }
+});
+
 test('the page\'s own fields and the graph\'s dump stand under words of their own, in every language', async () => {
   // A page that writes its own summary does not state the same heading twice: the dump behind the press is named for what
   // it is, in the reader's language (ALX-2703, finding 1).
