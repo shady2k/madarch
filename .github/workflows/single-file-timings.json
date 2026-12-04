@@ -581,6 +581,6 @@
     "test/database-page-binding.test.ts": 23532,
     "test/archify-erd.test.ts": 1292,
     "test/erd-projection.test.ts": 2551,
-    "test/drawing-names-guard.test.ts": 11821
+    "test/drawing-names-guard.test.ts": 12389
   }
 }

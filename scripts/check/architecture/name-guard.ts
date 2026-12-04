@@ -138,6 +138,7 @@ export interface ReadNames {
   readonly names: readonly { readonly name: string; readonly line: number }[];
   /** The place the guard could not read, in the words a reader of the report needs. */
   readonly unsupported?: string;
+  readonly unsupportedLine?: number;
 }
 
 const lineOf = (tree: ts.SourceFile, node: ts.Node): number => tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1;
@@ -254,28 +255,33 @@ function renderFormatNames(tree: ts.SourceFile): ReadNames | undefined {
 /**
  * The formats the read worker branches on (`asked.request.format === 'mermaid'`; a `!==` spells the answer's fallback,
  * which names no format of its own; a `switch` on the same field names the formats of its cases). The dispatch is read
- * whole or not at all (ALX-2806, finding 6): a branch beside a readable comparison that the guard cannot name — a case that
- * is no string literal — is a diagnostic, never a silently smaller set.
+ * whole (ALX-2806, finding 6). Every strict equality comparison and switch case on the dispatch field must state a
+ * string literal, even alongside comparisons the guard can already read.
  */
 function dispatchFormatNames(tree: ts.SourceFile): ReadNames | undefined {
   const names: { name: string; line: number }[] = [];
   let unsupported: string | undefined;
+  let unsupportedLine: number | undefined;
   /** Whether an expression reads the request's `format` field, the subject of every branch of the dispatch. */
   const isFormat = (node: ts.Node): boolean =>
     (ts.isPropertyAccessExpression(node) && node.name.text === 'format') || (ts.isIdentifier(node) && node.text === 'format');
+  const readFormat = (expression: ts.Expression, context: string): void => {
+    if (ts.isStringLiteralLike(expression)) {
+      names.push({ name: expression.text, line: lineOf(tree, expression) });
+    } else if (unsupported === undefined) {
+      unsupported = `the dispatch ${context} \`${expression.getText(tree)}\`, which this guard cannot read as a name: state the format as a string literal`;
+      unsupportedLine = lineOf(tree, expression);
+    }
+  };
   const visit = (node: ts.Node): void => {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken) {
-      const sides = [node.left, node.right];
-      for (const [index, side] of sides.entries()) {
-        const other = sides[1 - index]!;
-        if (ts.isPropertyAccessExpression(side) && side.name.text === 'format' && ts.isStringLiteralLike(other)) names.push({ name: other.text, line: lineOf(tree, other) });
-      }
+      if (isFormat(node.left)) readFormat(node.right, 'compares `format` with');
+      else if (isFormat(node.right)) readFormat(node.left, 'compares `format` with');
     }
     if (ts.isSwitchStatement(node) && isFormat(node.expression)) {
       for (const clause of node.caseBlock.clauses) {
         if (ts.isDefaultClause(clause)) continue;
-        if (ts.isStringLiteralLike(clause.expression)) names.push({ name: clause.expression.text, line: lineOf(tree, clause.expression) });
-        else unsupported ??= `the dispatch switches on \`format\` with the case \`${clause.expression.getText(tree)}\`, which this guard cannot read as a name: state every case as a string literal`;
+        readFormat(clause.expression, 'switches on `format` with the case');
       }
     }
     ts.forEachChild(node, visit);
@@ -285,7 +291,7 @@ function dispatchFormatNames(tree: ts.SourceFile): ReadNames | undefined {
   // A set holds each name once: a comparison and a case naming the same format state one format.
   const unique: { name: string; line: number }[] = [];
   for (const one of names) if (!unique.some((held) => held.name === one.name)) unique.push(one);
-  return unsupported === undefined ? { names: unique } : { names: unique, unsupported };
+  return unsupported === undefined ? { names: unique } : { names: unique, unsupported, unsupportedLine };
 }
 
 /**
@@ -369,7 +375,7 @@ export function diagramNameProblems(root: string): string[] {
     if (set === REGISTRY_SET || set.kind === 'component') continue;
     const held = namesOfBranch(root, set);
     if (held === undefined) continue;
-    if (held.unsupported !== undefined) problems.push(`${resolve(root, set.file)}:1: ${held.unsupported}`);
+    if (held.unsupported !== undefined) problems.push(`${resolve(root, set.file)}:${held.unsupportedLine ?? 1}: ${held.unsupported}`);
     for (const one of held.names) {
       const name = set.suffix === undefined ? one.name : one.name.slice(0, -set.suffix.length);
       if (known.has(name)) continue;
@@ -452,11 +458,15 @@ export function decisionNames(decision: string, addition: GuardedName): boolean 
       // The name stands beside its kind's word: an article or a quote may part them, nothing else.
       if (!joinsPairs(claim.slice(hit.after, hit.name.start))) continue;
       const previous = ordered[index - 1];
-      // A refusal stands in its own entry's claim, before the kind's word or between the word and its name.
+      // A refusal beside this pair applies even when the nearest act is affirmative.
       if (NEGATIONS.test(claim.slice(previous?.after ?? 0, hit.start)) || NEGATIONS.test(claim.slice(hit.after, hit.name.start))) continue;
-      // The approving act opens the claim this pair stands in, and no comparison parts them.
       const act = [...claim.slice(0, hit.start).matchAll(acts)].at(-1);
-      if (act === undefined || COMPARISONS.test(claim.slice((act.index ?? 0) + act[0].length, hit.start))) continue;
+      if (act === undefined) continue;
+      const actStart = act.index ?? 0;
+      // A negated act governs every pair it introduces. A later act has its own scope after the preceding pair.
+      const beforeAct = ordered.findLast(({ after }) => after <= actStart);
+      if (NEGATIONS.test(claim.slice(beforeAct?.after ?? 0, actStart))) continue;
+      if (COMPARISONS.test(claim.slice(actStart + act[0].length, hit.start))) continue;
       return true;
     }
   }
@@ -474,7 +484,7 @@ export function nameGuard(options: { readonly root?: string; readonly base?: str
     const before = namesAt(root, base, set);
     if (before === undefined) continue;
     baseHasSets = true;
-    if (before.unsupported !== undefined) errors.push(`${resolve(root, set.file)}:1: at ${base}: ${before.unsupported}`);
+    if (before.unsupported !== undefined) errors.push(`${resolve(root, set.file)}:${before.unsupportedLine ?? 1}: at ${base}: ${before.unsupported}`);
     const now = namesOfBranch(root, set);
     if (now === undefined) {
       // The base states this set and the branch's file still stands without a declaration the guard can read: a refactor
@@ -486,7 +496,7 @@ export function nameGuard(options: { readonly root?: string; readonly base?: str
       }
       continue;
     }
-    if (now.unsupported !== undefined) errors.push(`${resolve(root, set.file)}:1: ${now.unsupported}`);
+    if (now.unsupported !== undefined) errors.push(`${resolve(root, set.file)}:${now.unsupportedLine ?? 1}: ${now.unsupported}`);
     const held = new Set(before.names.map((one) => one.name));
     for (const one of now.names) {
       if (one.name === '' || held.has(one.name)) continue;

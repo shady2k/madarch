@@ -364,9 +364,60 @@ describe('the drawing names a page may use', () => {
     }), 'dispatch a case the guard cannot read');
     const unread = nameGuard({ root, base });
     expect(unread.errors).toHaveLength(1);
-    expect(unread.errors[0]).toContain('src/graph/read-worker.ts:1:');
+    expect(unread.errors[0]).toStartWith(`${join(root, 'src/graph/read-worker.ts')}:4:`);
     expect(unread.errors[0]).toContain('cannot read as a name');
     expect(nameGuardPasses(unread)).toBe(false);
+  });
+
+  test('an unreadable format comparison fails the guard beside a literal comparison', () => {
+    const root = repository(files());
+    const base = baseOf(root);
+    const worker = 'src/graph/read-worker.ts';
+    for (const comparison of ['asked.request.format === resolveFormat()', 'resolveFormat() === asked.request.format']) {
+      commit(root, files({
+        [worker]: [
+          'function picture(asked) {',
+          "  if (asked.request.format === 'mermaid') return mermaidText(asked);",
+          `  if (${comparison}) return anotherPicture(asked);`,
+          "  if (asked.request.format !== 'likec4') return archify(asked);",
+          '}',
+          '',
+        ].join('\n'),
+      }), 'dispatch a format through an expression');
+      const report = nameGuard({ root, base });
+      expect(report.added).toEqual([]);
+      expect(nameGuardPasses(report)).toBe(false);
+      const problems = nameGuardProblemLines(report);
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toStartWith(`${join(root, worker)}:3:`);
+      expect(problems[0]).toContain('resolveFormat()');
+    }
+  });
+
+  test('one denial rejects both a component and a renderer until each is explicitly approved', () => {
+    const root = repository(files());
+    const base = baseOf(root);
+    const schema = 'src/page-contract/schema.ts';
+    const registry = 'src/product/manifest/kinds.ts';
+    const additions = files({
+      [schema]: "export const COMPONENT_NAMES = ['header', 'facts', 'diagram', 'panel'] as const;\n",
+      [registry]: "export const DIAGRAM_RENDERER_NAMES = ['likec4', 'mermaid', 'archify', 'sketch'] as const;\n",
+    });
+    const pairs = 'the component "panel" and the renderer "sketch"';
+    commit(root, additions, `register two names\n\nOwner-decision: do not add ${pairs}`);
+    const refused = nameGuard({ root, base });
+    expect(nameGuardPasses(refused)).toBe(false);
+    expect(nameGuardProblemLines(refused)).toEqual([
+      expect.stringContaining(`${join(root, schema)}:1: the component "panel" joined`),
+      expect.stringContaining(`${join(root, registry)}:1: the renderer "sketch" joined`),
+    ]);
+
+    commit(root, additions, `record approval\n\nOwner-decision: do not add ${pairs}, but do add the renderer "sketch"`);
+    const partlyApproved = nameGuard({ root, base });
+    expect(partlyApproved.unapproved.map(({ name }) => name)).toEqual(['panel']);
+
+    commit(root, additions, `approve both names\n\nOwner-decision: add ${pairs}`);
+    expect(nameGuardPasses(nameGuard({ root, base }))).toBe(true);
   });
 
   test('the tree\'s diagram entry points may state a subset of the registry and no other name', () => {
