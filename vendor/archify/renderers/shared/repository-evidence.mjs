@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { throwDiagnosticError, withDiagnosticRecordingSuppressed } from './diagnostics.mjs';
 import { sameEntry } from './path-semantics.mjs';
-import { parseRepositoryRemote, redactRepositoryRemote, repositorySourceHref } from './repository-location.mjs';
+import { parseRepositoryRemote, redactRepositoryRemote, repositorySourceHref, repositoryTreeHref } from './repository-location.mjs';
 
-const FULL_SHA_RE = /^[a-f0-9]{40}$/i;
+export const FULL_SHA_RE = /^[a-f0-9]{40}$/i;
 const CONTROL_CHARACTER_RE = /[\u0000-\u001f\u007f]/;
 const MAX_SOURCE_BYTES = 16 * 1024 * 1024;
 
@@ -20,11 +20,13 @@ function evidenceFailure(code, message, { subject = {}, evidence = {}, supported
   }]);
 }
 
-function runGit(repoRoot, args) {
+export function runGit(repoRoot, args) {
   // 固定 SHA 的来源必须读取原始对象，不能使用本地 replacement refs 的替换内容。
   const result = spawnSync('git', ['--no-replace-objects', '-C', repoRoot, ...args], {
     encoding: 'utf8',
     maxBuffer: MAX_SOURCE_BYTES,
+    // Older Git may ignore NO_LAZY_FETCH; no transport is needed for local reads.
+    env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' },
   });
   if (result.error) evidenceFailure('repository-evidence/git-unavailable', `Could not run Git: ${result.error.message}`, {
     evidence: { reason: result.error.message },
@@ -55,6 +57,7 @@ function readBatchObjects(repoRoot, objects, includeContent) {
   const result = spawnSync('git', ['--no-replace-objects', '-C', repoRoot, 'cat-file', mode], {
     input: objects.join('\n') + '\n',
     maxBuffer: 64 * 1024 * 1024,
+    env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' },
   });
   if (result.error || result.status !== 0 || !Buffer.isBuffer(result.stdout)) return null;
   const buffer = result.stdout;
@@ -89,11 +92,16 @@ function gitValue(repoRoot, args, failure) {
     evidence: { gitArgs: args, exitCode: result.status },
     supportedFixes: ['use the intended local Git repository and verify its origin and revision'],
   });
-  return result.stdout.trim();
+  // Remove Git's record terminator without changing whitespace in a path.
+  return result.stdout.replace(/\n$/, '');
 }
 
 function verifiedSourcePath(value, where) {
-  const sourcePath = String(value || '');
+  const authoredPath = String(value || '');
+  if (authoredPath === '.' || authoredPath === './') return '.';
+  // Match code-analysis directory anchors while keeping internal dot/parent
+  // segments forbidden. These are syntax aliases, not filesystem traversal.
+  const sourcePath = authoredPath.replace(/^\.\//, '').replace(/\/$/, '');
   // path-contract-allow: git-path -- Git tree entries use repository-relative POSIX syntax.
   if (!sourcePath || sourcePath.startsWith('/') || sourcePath.includes('\\') || CONTROL_CHARACTER_RE.test(sourcePath)) {
     evidenceFailure('repository-evidence/path-invalid', `${where} must be a repo-relative POSIX path.`, {
@@ -113,10 +121,53 @@ function verifiedSourcePath(value, where) {
   return segments.join('/');
 }
 
+const sourceObject = (revision, sourcePath) => `${revision}:${sourcePath === '.' ? '' : sourcePath}`;
+
 function sourceLineCount(content) {
   if (!content.length) return 0;
   const lines = content.split(/\r\n|\n|\r/);
   return lines.length - (/(?:\r\n|\n|\r)$/.test(content) ? 1 : 0);
+}
+
+// PR table and story anchors use the same pinned Git blobs and line counting
+// as diagram evidence. Batch reads keep repeated navigation anchors cheap.
+export function verifyRepositorySourceAnchors(repoRoot, anchors) {
+  const checked = anchors.map((anchor) => {
+    try {
+      return { ...anchor, path: withDiagnosticRecordingSuppressed(() => verifiedSourcePath(anchor.path, anchor.subject.path)) };
+    } catch {
+      evidenceFailure('pr-pack/invalid-source-anchor', `${anchor.subject.path} must use a repository-relative POSIX path.`, {
+        subject: anchor.subject, evidence: { sourcePath: anchor.path },
+        supportedFixes: ['use a repository-relative path with forward slashes'],
+      });
+    }
+  });
+  const needsContent = new Map();
+  for (const anchor of checked) {
+    const object = `${anchor.revision}:${anchor.path}`;
+    needsContent.set(object, needsContent.get(object) || anchor.line !== undefined);
+  }
+  const blobs = prefetchBlobs(repoRoot, needsContent);
+  for (const anchor of checked) {
+    const object = `${anchor.revision}:${anchor.path}`;
+    const blob = blobs?.get(object);
+    const type = blob ? blob.type : runGit(repoRoot, ['cat-file', '-t', object]).stdout.trim();
+    let reason = type !== 'blob' ? 'does not identify a readable file' : null;
+    let lineCount;
+    if (!reason && anchor.line !== undefined) {
+      const content = blob && Object.hasOwn(blob, 'content') ? { status: 0, stdout: blob.content } : runGit(repoRoot, ['show', object]);
+      if (content.status !== 0) reason = 'could not be read';
+      else {
+        lineCount = sourceLineCount(content.stdout);
+        if (anchor.line > lineCount) reason = `requests line ${anchor.line}, but the file has ${lineCount} lines`;
+      }
+    }
+    if (reason) evidenceFailure('pr-pack/invalid-source-anchor', `${anchor.subject.path} ${reason} at revision ${anchor.revision}.`, {
+      subject: anchor.subject,
+      evidence: { sourcePath: anchor.path, revision: anchor.revision, ...(anchor.line !== undefined ? { line: anchor.line } : {}), ...(lineCount !== undefined ? { lineCount } : {}) },
+      supportedFixes: ['reread the file at the pinned revision and use an existing path and line'],
+    });
+  }
 }
 
 // Every diagram type carries its nodes under a different property name, and
@@ -129,6 +180,11 @@ const EVIDENCE_NODE_COLLECTIONS = {
   sequence: 'participants',
   dataflow: 'nodes',
   lifecycle: 'states',
+  erd: 'entities',
+  tree: 'nodes',
+  class: 'types',
+  timeline: 'events',
+  waterfall: 'spans',
 };
 
 function evidenceNodes(diagramType, diagram) {
@@ -159,7 +215,7 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
       supportedFixes: ['pin one full 40-character commit SHA'],
     });
   }
-  const location = parseRepositoryRemote(repository.url, { authored: true });
+  const location = parseRepositoryRemote(repository.url, { authored: true, provider: repository.provider });
   if (!location) {
     // A filesystem path is the common authoring mistake: the field carries the
     // remote origin identity, which `git remote get-url origin` reports.
@@ -172,16 +228,18 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
   }
   const linkMode = repository.link_mode ?? 'web';
   if (!['web', 'local-only'].includes(linkMode)) evidenceFailure('repository-evidence/link-mode-invalid', 'Repository link_mode must be web or local-only.');
-  if (repository.provider !== undefined && (!['github', 'gitee'].includes(repository.provider) || repository.provider !== location.provider)) {
-    evidenceFailure('repository-evidence/provider-invalid', 'Repository provider must match its supported public host (github.com or gitee.com).', {
+  if (repository.provider !== undefined && (!['github', 'gitee', 'gitlab'].includes(repository.provider) || repository.provider !== location.provider)) {
+    evidenceFailure('repository-evidence/provider-invalid', 'Repository provider must match its supported public host (github.com, gitee.com or gitlab.com); gitlab also names a self-managed GitLab host.', {
       subject: { path: '/meta/repository/provider' },
       supportedFixes: ['use the matching provider or omit provider and select link_mode: local-only'],
     });
   }
-  if (linkMode === 'web' && (!location.provider || location.protocol !== 'https:' || location.endpoint !== 'standard' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(location.path))) {
-    evidenceFailure('repository-evidence/links-unsupported', 'Web source links require a canonical GitHub or Gitee HTTPS owner/repository URL.', {
+  // GitLab projects may sit in nested groups; GitHub and Gitee are owner/repository.
+  const webPath = location.provider === 'gitlab' ? /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+$/ : /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+  if (linkMode === 'web' && (!location.provider || location.protocol !== 'https:' || location.endpoint !== 'standard' || !webPath.test(location.path))) {
+    evidenceFailure('repository-evidence/links-unsupported', 'Web source links require a canonical GitHub, Gitee, or GitLab HTTPS repository URL.', {
       subject: { path: '/meta/repository/url' },
-      supportedFixes: ['use a canonical GitHub or Gitee URL, or select link_mode: local-only to retain local verification without web links'],
+      supportedFixes: ['use a canonical GitHub, Gitee, or GitLab HTTPS URL; declare provider: gitlab for a self-managed GitLab host', 'select link_mode: local-only to retain local verification without web links'],
     });
   }
   if (!repoRootInput) {
@@ -218,8 +276,8 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
       supportedFixes: [`pass --repo-root ${gitRoot}`],
     });
   }
-  const origin = gitValue(realRoot, ['remote', 'get-url', 'origin'], 'Evidence repository must have an origin remote.');
-  if (parseRepositoryRemote(origin)?.identity !== location.identity) {
+  const origin = gitValue(realRoot, ['remote', 'get-url', 'origin'], 'Evidence repository must have an origin remote.').trim();
+  if (parseRepositoryRemote(origin, { provider: repository.provider })?.identity !== location.identity) {
     const safeOrigin = redactRepositoryRemote(origin);
     evidenceFailure('repository-evidence/origin-mismatch', `Evidence repository origin ${JSON.stringify(safeOrigin)} does not match ${JSON.stringify(repository.url)}.`, {
       subject: { repoRoot: realRoot },
@@ -229,7 +287,7 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
   }
 
   const revision = repository.revision.toLowerCase();
-  const commit = runGit(realRoot, ['cat-file', '-e', `${revision}^{commit}`]);
+  const commit = runGit(realRoot, ['cat-file', '-t', revision]);
   if (commit.status !== 0) {
     evidenceFailure('repository-evidence/revision-unavailable', `Evidence revision ${revision} is not available in the local repository.`, {
       subject: { repoRoot: realRoot },
@@ -237,10 +295,40 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
       supportedFixes: ['fetch the pinned commit or pin an available full commit SHA'],
     });
   }
+  // Removed nodes describe code that no longer exists at `revision`; their
+  // citations are checked against the declared merge-base instead.
+  let baseRevision = null;
+  if (repository.base_revision !== undefined) {
+    if (!FULL_SHA_RE.test(repository.base_revision || '')) {
+      evidenceFailure('repository-evidence/base-revision-invalid', '/meta/repository/base_revision must be a full 40-character commit SHA.', {
+        subject: { path: '/meta/repository/base_revision' },
+        evidence: { baseRevision: repository.base_revision },
+        supportedFixes: ['pin the merge-base as one full 40-character commit SHA'],
+      });
+    }
+    baseRevision = repository.base_revision.toLowerCase();
+    const baseCommit = runGit(realRoot, ['cat-file', '-e', `${baseRevision}^{commit}`]);
+    if (baseCommit.status !== 0) {
+      evidenceFailure('repository-evidence/base-revision-unavailable', `Evidence base revision ${baseRevision} is not available in the local repository.`, {
+        subject: { repoRoot: realRoot },
+        evidence: { baseRevision },
+        supportedFixes: ['fetch the merge-base commit or pin an available full commit SHA'],
+      });
+    }
+  }
+  const nodeRevision = (node) => (node?.change === 'removed' && baseRevision ? baseRevision : revision);
+
+  if (commit.stdout.trim() !== 'commit') {
+    evidenceFailure('repository-evidence/revision-not-commit', `Evidence revision ${revision} must identify a commit object.`, {
+      subject: { repoRoot: realRoot },
+      evidence: { revision, objectType: commit.stdout.trim() },
+      supportedFixes: ['pin the full peeled commit SHA instead of a tag, tree or blob object ID'],
+    });
+  }
 
   // The batch is an optimization only: every path, line-range, file and line
   // check still runs in source order in the verification loop below, so a
-  // citation the batch cannot answer for never reorders the first diagnostic.
+  // citation the batch cannot answer for never reorders the diagnostics.
   const citedObjects = new Map();
   for (const [nodeIndex, node] of authoredNodes.entries()) {
     if (!Array.isArray(node.sources) || node.sources.length === 0) continue;
@@ -252,13 +340,14 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
       } catch {
         continue;
       }
-      const object = `${revision}:${sourcePath}`;
+      const object = sourceObject(nodeRevision(node), sourcePath);
       citedObjects.set(object, citedObjects.get(object) || Boolean(authored.line));
     }
   }
   const prefetchedBlobs = prefetchBlobs(realRoot, citedObjects);
 
   const nodes = Object.create(null);
+  const sourceDiagnostics = [];
   let referenceCount = 0;
   for (const [nodeIndex, node] of authoredNodes.entries()) {
     if (!Array.isArray(node.sources) || node.sources.length === 0) continue;
@@ -268,66 +357,113 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
       ? { diagramType, collection, nodeId: node.id, componentId: node.id }
       : { diagramType, collection, nodeId: node.id };
     const verified = [];
+    const revision = nodeRevision(node);
     for (const [sourceIndex, authored] of node.sources.entries()) {
       const at = `/${collection}/${nodeIndex}/sources/${sourceIndex}`;
       const where = `${at}/path`;
-      const source = {
-        path: verifiedSourcePath(authored.path, where),
-        ...(authored.line ? { line: authored.line } : {}),
-        ...(authored.end_line ? { endLine: authored.end_line } : {}),
-        ...(authored.label ? { label: authored.label } : {}),
-      };
-      if (source.endLine && !source.line) {
-        evidenceFailure('repository-evidence/line-required', `${at}/end_line requires line.`, {
-          subject: { path: `${at}/end_line`, ...nodeSubject },
-          supportedFixes: ['add line or remove end_line'],
-        });
-      }
-      if (source.endLine && source.endLine < source.line) {
-        evidenceFailure('repository-evidence/line-range-invalid', `${at}/end_line must be greater than or equal to line.`, {
-          subject: { path: at, ...nodeSubject },
-          evidence: { line: source.line, endLine: source.endLine },
-          supportedFixes: ['use an end_line greater than or equal to line'],
-        });
-      }
-      const object = `${revision}:${source.path}`;
-      const prefetched = prefetchedBlobs ? prefetchedBlobs.get(object) : undefined;
-      const objectIsBlob = prefetched
-        ? !prefetched.missing && prefetched.type === 'blob'
-        : (() => {
-          const type = runGit(realRoot, ['cat-file', '-t', object]);
-          return type.status === 0 && type.stdout.trim() === 'blob';
-        })();
-      if (!objectIsBlob) {
-        evidenceFailure('repository-evidence/file-missing', `${where} does not identify a file at revision ${revision}.`, {
-          subject: { path: where, ...nodeSubject },
-          evidence: { sourcePath: source.path, revision },
-          supportedFixes: ['use a file path that exists at the pinned revision'],
-        });
-      }
-      if (source.line) {
-        const content = prefetched && Object.hasOwn(prefetched, 'content')
-          ? { status: 0, stdout: prefetched.content }
-          : runGit(realRoot, ['show', object]);
-        if (content.status !== 0) evidenceFailure('repository-evidence/file-unreadable', `${where} could not be read at revision ${revision}.`, {
-          subject: { path: where, ...nodeSubject },
-          evidence: { sourcePath: source.path, revision },
-          supportedFixes: ['verify the pinned blob is readable in the local checkout'],
-        });
-        const lineCount = sourceLineCount(content.stdout);
-        const requestedLine = source.endLine || source.line;
-        if (requestedLine > lineCount) {
-          evidenceFailure('repository-evidence/line-out-of-range', `${at} requests line ${requestedLine}, but ${source.path} has ${lineCount} lines at revision ${revision}.`, {
-            subject: { path: at, ...nodeSubject },
-            evidence: { sourcePath: source.path, requestedLine, lineCount, revision },
-            supportedFixes: ['use a line range that exists at the pinned revision'],
+      try {
+        const source = {
+          path: verifiedSourcePath(authored.path, where),
+          ...(authored.line ? { line: authored.line } : {}),
+          ...(authored.end_line ? { endLine: authored.end_line } : {}),
+          ...(authored.label ? { label: authored.label } : {}),
+        };
+        if (source.endLine && !source.line) {
+          evidenceFailure('repository-evidence/line-required', `${at}/end_line requires line.`, {
+            subject: { path: `${at}/end_line`, ...nodeSubject },
+            supportedFixes: ['add line or remove end_line'],
           });
         }
+        if (source.endLine && source.endLine < source.line) {
+          evidenceFailure('repository-evidence/line-range-invalid', `${at}/end_line must be greater than or equal to line.`, {
+            subject: { path: at, ...nodeSubject },
+            evidence: { line: source.line, endLine: source.endLine },
+            supportedFixes: ['use an end_line greater than or equal to line'],
+          });
+        }
+        const object = sourceObject(revision, source.path);
+        const prefetched = prefetchedBlobs ? prefetchedBlobs.get(object) : undefined;
+        const objectType = prefetched
+          ? prefetched.missing ? null : prefetched.type
+          : (() => {
+            const type = runGit(realRoot, ['cat-file', '-t', object]);
+            return type.status === 0 ? type.stdout.trim() : null;
+          })();
+        if (objectType === 'tree' && source.line) {
+          evidenceFailure('repository-evidence/directory-line', `${where} identifies a directory; only files have source lines.`, {
+            subject: { path: at, ...nodeSubject },
+            evidence: { sourcePath: source.path, revision },
+            supportedFixes: ['remove line and end_line for a directory reference, or cite a file inside the directory'],
+          });
+        }
+        if (objectType !== 'blob' && objectType !== 'tree') {
+          // A promisor blob can exist in the pinned tree without being stored
+          // locally. Do not tell the caller to change a correct source path.
+          const tree = runGit(realRoot, ['ls-tree', '-z', revision, '--', source.path]);
+          const knownObject = tree.status === 0 && tree.stdout.split('\0').some((entry) => {
+            const separator = entry.indexOf('\t');
+            return entry.slice(separator + 1) === source.path
+              && /^\d+ (?:blob|tree) [a-f0-9]+$/.test(entry.slice(0, separator));
+          });
+          if (knownObject) {
+            evidenceFailure('repository-evidence/object-unavailable', `${where} exists at revision ${revision}, but its content is unavailable in the local repository.`, {
+              subject: { path: where, ...nodeSubject },
+              evidence: { sourcePath: source.path, revision },
+              supportedFixes: ['explicitly fetch the pinned source objects into the local checkout, then retry verification'],
+            });
+          }
+          evidenceFailure('repository-evidence/file-missing', `${where} does not identify a file or directory at revision ${revision}.`, {
+            subject: { path: where, ...nodeSubject },
+            evidence: { sourcePath: source.path, revision },
+            supportedFixes: ['use a file or directory path that exists at the pinned revision'],
+          });
+        }
+        if (source.line) {
+          const content = prefetched && Object.hasOwn(prefetched, 'content')
+            ? { status: 0, stdout: prefetched.content }
+            : runGit(realRoot, ['show', object]);
+          if (content.status !== 0) evidenceFailure('repository-evidence/file-unreadable', `${where} could not be read at revision ${revision}.`, {
+            subject: { path: where, ...nodeSubject },
+            evidence: { sourcePath: source.path, revision },
+            supportedFixes: ['verify the pinned blob is readable in the local checkout'],
+          });
+          const lineCount = sourceLineCount(content.stdout);
+          const requestedLine = source.endLine || source.line;
+          if (requestedLine > lineCount) {
+            evidenceFailure('repository-evidence/line-out-of-range', `${at} requests line ${requestedLine}, but ${source.path} has ${lineCount} lines at revision ${revision}.`, {
+              subject: { path: at, ...nodeSubject },
+              evidence: { sourcePath: source.path, line: source.line, ...(source.endLine ? { endLine: source.endLine } : {}), requestedLine, lineCount, revision },
+              supportedFixes: [source.endLine && source.line <= lineCount
+                ? `set end_line to ${lineCount}, the last line of ${source.path}`
+                : `reread ${source.path} (${lineCount} lines) and cite the lines that show the fact`],
+            });
+          }
+        }
+        // A directory proves only the pinned tree path exists. Do not expand
+        // its descendants or imply that every file under it was inspected.
+        if (objectType === 'tree') source.kind = 'directory';
+        verified.push({
+          ...source,
+          ...(revision !== repository.revision.toLowerCase() ? { revision } : {}),
+          ...(linkMode === 'web' ? { href: repositorySourceHref(location.provider, location.url, revision, source) } : {}),
+        });
+        referenceCount += 1;
+      } catch (error) {
+        // Independent citations can be repaired together. Keep the first
+        // diagnostic and source order; an invalid reference never verifies.
+        if (!error?.archifyDiagnostics?.length) throw error;
+        sourceDiagnostics.push(...error.archifyDiagnostics);
+        // An unavailable Git process or an oversized read is not a bad
+        // citation. Stop rather than repeat that failure for every source.
+        if (error.archifyDiagnostics.some(({ code }) => code === 'repository-evidence/git-unavailable')) {
+          throwDiagnosticError(sourceDiagnostics[0].message, sourceDiagnostics);
+        }
       }
-      verified.push({ ...source, ...(linkMode === 'web' ? { href: repositorySourceHref(location.provider, location.url, revision, source) } : {}) });
-      referenceCount += 1;
     }
     nodes[node.id] = verified;
+  }
+  if (sourceDiagnostics.length) {
+    throwDiagnosticError(sourceDiagnostics[0].message, sourceDiagnostics);
   }
   if (referenceCount === 0) {
     evidenceFailure('repository-evidence/source-required', `/meta/repository requires at least one /${collection} source reference.`, {
@@ -343,8 +479,9 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
       url: location.url,
       revision,
       shortRevision: revision.slice(0, 7),
+      ...(baseRevision ? { baseRevision, shortBaseRevision: baseRevision.slice(0, 7) } : {}),
       label: location.provider === 'github' ? location.path : location.url.replace(/^(?:https?:\/\/|ssh:\/\/git@|git@)/, ''),
-      ...(linkMode === 'web' ? { href: `${location.url}/tree/${revision}` } : { linkMode }),
+      ...(linkMode === 'web' ? { href: repositoryTreeHref(location.provider, location.url, revision) } : { linkMode }),
     },
     referenceCount,
     nodes,

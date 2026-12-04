@@ -126,6 +126,7 @@ export function App(): ReactElement {
   const savedRole = useCommandRead<ReaderSettingsAnswer>('reader-settings', (signal) => readReaderSettings(base, signal));
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [lastDataAt, setLastDataAt] = useState<number | null>(null);
+  const [diagramRevision, setDiagramRevision] = useState<string>();
   const [changedKinds, setChangedKinds] = useState<ReadonlySet<string>>(new Set());
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const navigationRequest = useRef(0);
@@ -370,24 +371,6 @@ export function App(): ReactElement {
     void ask(loaded.composition, merged, loaded.address);
   }, [ask, loaded, path, reader]);
 
-  const loadSection = useCallback(async (id: string, after: string | null, signal: AbortSignal): Promise<unknown> => {
-    if (bootstrap === null || loaded === null || loaded.address !== path || loaded.reader !== reader) {
-      throw new Error(t('knowledge.entityRelations.continuationUnavailable'));
-    }
-    const composition = composePage(bootstrap, { ...address.page, lang: language, role }, id);
-    const cursor = `${id}_after`;
-    if (composition.operation === '' || composition.findings.length > 0 || !composition.variableNames?.includes(cursor)) {
-      throw new Error(t('knowledge.entityRelations.continuationUnavailable'));
-    }
-    const variables = Object.fromEntries(composition.variableNames.map(key => [
-      key, Object.hasOwn(loaded.variables, key) ? loaded.variables[key] : composition.variables[key],
-    ]));
-    const answer = await postQuery<Record<string, unknown>>(base, composition.operation, { ...variables, [cursor]: after }, signal);
-    if (answer.errors.length > 0) throw new Error(answer.errors.map(error => error.message).join('\n'));
-    if (answer.data == null) throw new Error(t('knowledge.entityRelations.continuationUnavailable'));
-    return splitResponse(composition, answer.data)[id];
-  }, [address, base, bootstrap, language, loaded, path, reader, role, t]);
-
   /**
    * A change notice (ALX-2181): the notice says which scopes moved, and the frame reads only what they cover. The
    * catalogue (or an unscoped notice, which stands for a product file moving) is the whole frame: its bootstrap,
@@ -400,6 +383,7 @@ export function App(): ReactElement {
     const moved: readonly ChangeScope[] = notice.moved ?? (notice.structure === true ? ['catalogue', 'fact', 'run'] : ['fact']);
     // A notice that names no scope and no kinds is a revision that moved while the stream was away: read everything.
     const everything = notice.structure === true || (notice.moved === undefined && notice.kinds === undefined);
+    if (everything || moved.includes('catalogue') || moved.includes('fact')) setDiagramRevision(notice.revision);
     if (everything || moved.includes('catalogue')) {
       void loadBootstrap();
       return;
@@ -465,7 +449,7 @@ export function App(): ReactElement {
   // This machine's plugin isolation is read here, once, beside the role: a page that offers the isolation choice reads
   // it from the runtime instead of asking the settings route for itself.
   const machine = savedRole.data === null ? undefined : { pluginIsolation: savedRole.data.pluginIsolation ?? null, pluginsUnconfined: savedRole.data.pluginsUnconfined, reload: savedRole.reload };
-  const runtime: PageRuntime = { base, language, busy, variables: loaded?.variables ?? {}, product: productName, navigation, pageName, role, open, reload, loadSection, onRole: applyRole, changedKinds, ...(loaded?.findings === undefined ? {} : { findings: loaded.findings }), ...(machine === undefined ? {} : { machine }) };
+  const runtime: PageRuntime = { base, language, busy, variables: loaded?.variables ?? {}, product: productName, navigation, pageName, role, open, reload, subject: address.home ? bootstrap?.home?.id : address.page.id, diagramRevision, onRole: applyRole, changedKinds, ...(loaded?.findings === undefined ? {} : { findings: loaded.findings }), ...(machine === undefined ? {} : { machine }) };
   const here = `/${path.split('?')[0] ?? ''}`;
   const tasks = { home: address.home, frame: section };
   // The groups the reader's role lists first (decision 0031), as the product's manifest declares them.

@@ -81,6 +81,7 @@ export interface TemplateFile {
   readonly catalogue: readonly string[];
   readonly variables: Readonly<Record<string, TemplateVariable>>;
   readonly sections: readonly PageSection[];
+  readonly exclusions?: readonly { readonly id: string; readonly line: number }[];
   /** The inherited sections this file changes without restating them, in the order it states them. */
   readonly modifiers: readonly SectionModifier[];
 }
@@ -238,6 +239,15 @@ export function readTemplate(text: string, options: { readonly name: string; rea
       }
       const onNode = childOf(sectionNode, 'on');
       const on = isScalar(onNode) && onNode.value === 'root' ? 'root' : 'subject';
+      if (component === 'diagram' && nodeValue(childOf(paramsNode, 'variant')) === 'erd' &&
+        (nodeValue(childOf(paramsNode, 'renderer')) !== 'archify' || on !== 'root')) {
+        findings.push({
+          file,
+          line: lineOfText(text, sectionNode),
+          path: `sections.${id}.params`,
+          message: 'an ERD diagram requires the archify renderer and a root projection query',
+        });
+      }
       const replaceNode = childOf(sectionNode, 'replace');
       const afterNode = childOf(sectionNode, 'after');
       const rolesNode = childOf(sectionNode, 'roles');
@@ -274,6 +284,9 @@ export function readTemplate(text: string, options: { readonly name: string; rea
   }
   if (findings.length > 0) return { findings };
   const variablesNode = childOf(root, 'variables');
+  const exclude = childOf(root, 'excludeSections');
+  const exclusions = isSeq(exclude) ? exclude.items.flatMap(item => isScalar(item) && typeof item.value === 'string'
+    ? [{ id: item.value, line: lineOfText(text, item) }] : []) : [];
   return {
     findings,
     template: {
@@ -286,6 +299,7 @@ export function readTemplate(text: string, options: { readonly name: string; rea
       variables: (nodeValue(variablesNode) ?? {}) as Record<string, TemplateVariable>,
       sections,
       modifiers,
+      ...(exclusions.length === 0 ? {} : { exclusions }),
     },
   };
 }
@@ -358,8 +372,20 @@ export function resolveTemplate(name: string, templates: ReadonlyMap<string, Tem
       ordered = [...rest.slice(0, anchor + 1), changed, ...rest.slice(anchor + 1)];
     }
   };
+  const exclude = (template: TemplateFile): void => {
+    for (const { id, line } of template.exclusions ?? []) {
+      const at = template.extends === undefined ? -1 : ordered.findIndex(section => section.id === id);
+      if (at < 0) {
+        findings.push({ file: template.file, line, path: 'excludeSections', message: `the template excludes "${id}", which it does not inherit` });
+      } else {
+        ordered.splice(at, 1);
+      }
+    }
+  };
+  exclude(chain[0]!);
   change(chain[0]!);
   for (const template of chain.slice(1)) {
+    exclude(template);
     variables = { ...variables, ...template.variables };
     for (const section of template.sections) {
       const at = ordered.findIndex((one) => one.id === section.id);
@@ -396,6 +422,35 @@ export function resolveTemplate(name: string, templates: ReadonlyMap<string, Tem
   }
   if (findings.length > 0) return { findings };
   return { findings, resolved: { name, sections: ordered, variables } };
+}
+
+/** Upgrade the previous stock binding before parsing the effective published template. */
+export function upgradeLegacyDiagram(body: string, name: string, upgradeQuery: (query: string) => string): string {
+  const doc = parseDocument(body);
+  if (doc.errors.length > 0 || !isMap(doc.contents) || doc.get('template') !== name) return body;
+  const sections = doc.get('sections');
+  if (!isSeq(sections)) return body;
+  const old = sections.items.find(item => isMap(item) && item.get('id') === 'diagram' && item.get('component') === 'entity-relations');
+  if (!isMap(old)) return body;
+  const oldQuery = old.get('query');
+  if (typeof oldQuery === 'string') old.set('query', upgradeQuery(oldQuery));
+  old.set('component', 'diagram');
+  if (old.get('replace') === true && doc.has('extends')) {
+    const exclusions = doc.get('excludeSections');
+    if (exclusions === undefined) doc.set('excludeSections', ['diagram']);
+    else if (isSeq(exclusions) && !exclusions.has('diagram')) exclusions.add('diagram');
+    old.delete('replace');
+    if (!old.has('after') && sections.items.some(item => isMap(item) && item.get('id') === 'facts')) old.set('after', 'facts');
+  }
+  const params = old.get('params');
+  if (isMap(params)) {
+    for (const key of ['projection', 'fieldMarks', 'outgoingMark', 'edgeGroupPath', 'edgePositionPath']) params.delete(key);
+    params.set('renderer', 'archify');
+    params.set('variant', 'erd');
+  } else if (params === undefined) {
+    old.set('params', { renderer: 'archify', variant: 'erd' });
+  }
+  return doc.toString();
 }
 
 /**

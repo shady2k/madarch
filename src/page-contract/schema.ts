@@ -19,7 +19,7 @@ export const LOCALIZED_TEXT_SCHEMA = {
 
 /** The components the app draws today. A template naming anything else is refused. */
 export const COMPONENT_NAMES = [
-  'header', 'details', 'facts', 'fact', 'text', 'file-text', 'relations', 'table', 'bars', 'treemap', 'diagram', 'entity-relations', 'source', 'source-page', 'tabs', 'search', 'kinds',
+  'header', 'details', 'facts', 'fact', 'text', 'file-text', 'relations', 'table', 'bars', 'treemap', 'diagram', 'source', 'source-page', 'tabs', 'search', 'kinds',
   // Command components (section 7): they call the command API and read what they show from the retained command reads.
   'catalogue', 'dependencies', 'prepare', 'runs', 'first-run', 'fill-kind', 'run', 'problem-actions', 'settings-form', 'sources',
   'product-overview', 'repositories', 'logs', 'authored', 'agent-journal',
@@ -217,65 +217,17 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
     },
     required: ['path', 'pathPath', 'valuePath'],
   },
-  diagram: { parameters: { depth: { type: 'integer', enum: [1] }, aggregateAbove: { type: 'integer' } }, required: [] },
-  /**
-   * The entities a page draws with their own rows and the directed links between them (madarch-47vw.18): one shape for a
-   * database's tables and their foreign keys, a service's neighbours, or any other set of entities the graph relates.
-   * Every path is relative to the value its parameter names, so the block reads whatever question the template asks and
-   * knows nothing of SQL: a row names an entity (`id`, `kind`, `label`), a node row may hold its own rows, and an edge
-   * row names the entity — or the row — at each of its ends.
-   */
-  'entity-relations': {
+  diagram: {
     parameters: {
-      /** Read all pages of a flat relation projection before laying it out. */
-      projection: { type: 'boolean' },
+      depth: { type: 'integer', enum: [1] },
+      aggregateAbove: { type: 'integer' },
+      renderer: { type: 'string', enum: ['archify'] },
+      variant: { type: 'string', enum: ['erd'] },
       pageSize: { type: 'integer', minimum: 1, maximum: 200 },
-      /** The node rows; absent, the section's own data is the list. */
-      nodesPath: { type: 'string' },
-      /** Inside one node row: the entity the block draws as a box, when the row wraps it (`edges.0.node`). */
-      nodePath: { type: 'string' },
-      /** Inside one node row: its child rows — a table's columns — drawn inside the box. */
-      fieldsPath: { type: 'string' },
-      /** Inside one child row: the entity the row names, when the row wraps it. */
-      fieldPath: { type: 'string' },
-      /** Inside one child row: the words its marks are (`PK`, `NOT NULL`): one text, or a list of them. */
-      fieldMarksPath: { type: 'string' },
-      fieldMarks: {
-        type: 'array', items: {
-          type: 'object', required: ['path', 'value', 'label'], additionalProperties: false,
-          properties: { path: { type: 'string' }, value: { type: 'boolean' }, label: LOCALIZED_TEXT_SCHEMA },
-        },
-      },
-      /** The mark for a field from which a projected link leaves. */
-      outgoingMark: LOCALIZED_TEXT_SCHEMA,
-      edgeGroupPath: { type: 'string' },
-      edgePositionPath: { type: 'string' },
+      emptyText: LOCALIZED_TEXT_SCHEMA,
       linkListTitle: LOCALIZED_TEXT_SCHEMA,
       linkEvidenceRepositoryKind: { type: 'string' },
-      /** The edge rows at the section's level; each names both ends. */
-      edgesPath: { type: 'string' },
-      /** Inside one node row: the edge rows whose source is that node, so a row names only the other end. */
-      nodeEdgesPath: { type: 'string' },
-      /** Inside one child row: the edge rows whose source is that row, so a row names only the other end. */
-      fieldEdgesPath: { type: 'string' },
-      /** Inside an edge row: the end the link starts at — an entity id or a child row's id (default `from`). */
-      edgeFromPath: { type: 'string' },
-      /** Inside an edge row: the end the link reaches — an entity id or a child row's id (default `to`). */
-      edgeToPath: { type: 'string' },
-      /** Inside an edge row: the link's own words (default `label`). */
-      edgeLabelPath: { type: 'string' },
-      /**
-       * Inside an edge row: the edge's own identity (default `edgeId`), so two links between the same two rows are two
-       * arrows and the same link answered twice is one. A row that names none is told apart by what it shows.
-       */
-      edgeIdPath: { type: 'string' },
-      /**
-       * Beside each list: the connection's page info (default `pageInfo`), whose `hasNextPage` the block counts — a list
-       * the question cut short is said under the picture, never shown as the whole one.
-       */
-      morePath: { type: 'string' },
-      /** The words over a picture the data leaves without a single entity. */
-      emptyText: LOCALIZED_TEXT_SCHEMA,
+      showDiagram: { type: 'boolean' },
     },
     required: [],
   },
@@ -412,6 +364,7 @@ export const TEMPLATE_SCHEMA = {
     entities: { type: 'array', items: { type: 'string', pattern: '^[^\\s]+$' } },
     /** The kinds whose catalogue page is this template (a product's own page of the catalogue entry of that kind). */
     catalogue: { type: 'array', items: { type: 'string', pattern: '^[^\\s]+$' } },
+    excludeSections: { type: 'array', items: { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_]*$' } },
     variables: { type: 'object', additionalProperties: VARIABLE_SCHEMA },
     sections: { type: 'array', minItems: 0, items: SECTION_SCHEMA },
   },

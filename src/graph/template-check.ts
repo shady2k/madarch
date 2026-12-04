@@ -12,10 +12,11 @@ import { publishedManifestOf } from '../graphql/manifest.js';
 import { graphqlSchemaOf } from '../graphql/schema.js';
 import { homeKind, type KindsManifest } from '../product/manifest/kinds.js';
 import { byCodePoint } from '../model/order.js';
-import { composePage, templateFor, type Bootstrap, type PageAddress } from '../page-contract/compose.js';
+import { composePage, templateFor, type PageAddress } from '../page-contract/compose.js';
 import { resolveTemplate, type TemplateFile } from '../page-contract/template.js';
 import type { TemplateFinding } from '../page-contract/validate.js';
-import { templatesOf, type ProductTemplates } from './product-templates.js';
+import { erdProjectionProblem } from './erd-projection-contract.js';
+import { templateBootstrap, templatesOf } from './product-templates.js';
 
 /**
  * The sections whose query asks the graph for nothing but a type name (ALX-2610, flow C): a `__typename`-only selection is
@@ -76,20 +77,6 @@ function onlyTypeNames(selectionSet: SelectionSetNode): boolean {
 /** The address a template is checked at: an id stands in for the page's entity, which the validity of a query never reads. */
 const PLACEHOLDER_ID = '00000000-0000-0000-0000-000000000000';
 
-/** The bootstrap a check composes with: the product's own templates and the pages they open, and nothing else. */
-function bootstrapOf(templates: ProductTemplates): Bootstrap {
-  return {
-    structureRevision: '',
-    home: null,
-    catalogueTemplate: templates.catalogue,
-    templates: templates.templates,
-    recordTemplates: [...templates.records.entries()].map(([kind, template]) => ({ kind, template })),
-    ownTemplates: [...templates.own.entries()].map(([id, template]) => ({ id, template })),
-    roles: [],
-    roleLeads: [],
-  };
-}
-
 /**
  * Every finding of a product's templates: the files' own, their inheritance's, and each bound page against the schema.
  * The files come from the graph, as entities of the kind its manifest declares for page templates (the owner's decision of
@@ -105,7 +92,7 @@ export function checkProductTemplates(files: readonly TemplateFile[], bodies: Re
   const byName = new Map<string, TemplateFile>(files.map((one) => [one.name, one]));
   // Inheritance: every template of the product resolves, bound or not, so a broken base is named where it stands.
   for (const template of files) findings.push(...resolveTemplate(template.name, byName).findings);
-  const bootstrap = bootstrapOf(templates);
+  const bootstrap = templateBootstrap(templates);
   const schema = buildSchema(graphqlSchemaOf(publishedManifestOf(read.manifest)));
   const lineOfSection = (template: string, alias: string): TemplateFinding => {
     const section = resolveTemplate(template, byName).resolved?.sections.find((one) => `s_${one.id}` === alias);
@@ -113,16 +100,31 @@ export function checkProductTemplates(files: readonly TemplateFile[], bodies: Re
     // drawn: the query judged is the query of that file (madarch-47vw.20).
     return { file: section?.file ?? byName.get(template)?.file ?? `templates/${template}.yaml`, line: section?.line ?? 1, path: `sections.${section?.id ?? alias}`, message: '' };
   };
-  const check = (address: PageAddress, template: string, at: string): void => {
-    const composition = composePage(bootstrap, address);
+  // A required Int may supply the ERD page size, so use a placeholder that allows pagination.
+  const placeholder = (type: string): string => type === 'Boolean' ? 'false' : type === 'Int' ? '1' : type === 'Float' ? '0' : type === 'JSON' ? 'null' : type.startsWith('[') ? '[]' : 'x';
+  const check = (address: PageAddress, template: string, at: string, onlySection?: string): void => {
+    const variables = resolveTemplate(template, byName).resolved?.variables ?? {};
+    const params = Object.fromEntries(Object.entries(variables).filter(([, declared]) => declared.required && declared.default === undefined)
+      .map(([name, declared]) => [name, placeholder(declared.type)]));
+    const composition = composePage(bootstrap, { ...address, params }, onlySection);
     for (const finding of composition.findings) findings.push({ ...finding, message: `${at}: ${finding.message}` });
-    if (composition.findings.length > 0 || composition.operation === '') return;
+    if (composition.findings.length > 0) return;
+    const section = onlySection === undefined ? undefined : composition.sections[0];
+    if (composition.operation === '') {
+      if (section !== undefined) findings.push({ ...lineOfSection(template, section.alias), message: `${at}: the diagram must read one root relationProjection` });
+      return;
+    }
     let document;
     try {
       document = parse(composition.operation);
     } catch (error) {
-      findings.push({ file: `templates/${template}.yaml`, line: 1, path: '', message: `${at}: the composed operation does not parse: ${(error as Error).message}` });
+      const place = section === undefined ? { file: `templates/${template}.yaml`, line: 1, path: '' } : lineOfSection(template, section.alias);
+      findings.push({ ...place, message: `${at}: the composed operation does not parse: ${(error as Error).message}` });
       return;
+    }
+    if (section !== undefined) {
+      const problem = erdProjectionProblem(document, section, composition.variables);
+      if (problem !== undefined) findings.push({ ...lineOfSection(template, section.alias), message: `${at}: ${problem}` });
     }
     for (const error of validate(schema, document)) {
       let alias = '';
@@ -140,6 +142,16 @@ export function checkProductTemplates(files: readonly TemplateFile[], bodies: Re
       findings.push({ ...place, message: `${at}: ${error.message}` });
     }
   };
+  // Check root projection sections even on own templates, which are bound by
+  // entity ID and don't necessarily declare a kind for their subject queries.
+  for (const file of files) {
+    const sections = resolveTemplate(file.name, byName).resolved?.sections ?? [];
+    for (const section of sections) {
+      if (section.component === 'diagram' && section.params['variant'] === 'erd') {
+        check({ template: file.name, id: PLACEHOLDER_ID }, file.name, `the ERD in "${file.name}"`, section.id);
+      }
+    }
+  }
   const bound = new Set<string>();
   for (const kind of [...templates.records.keys()].sort(byCodePoint)) {
     const template = templates.records.get(kind)!;
@@ -159,7 +171,6 @@ export function checkProductTemplates(files: readonly TemplateFile[], bodies: Re
   // A template bound to no kind or entity is a page of its own at `/p/<name>` (the fill page, one run): it is checked
   // with a placeholder for each variable it declares, so a command page broken at start is refused like any other.
   const named = new Set<string>([...templates.records.values(), ...templates.own.values(), templates.catalogue, 'entity', templateFor(bootstrap, { home: true })]);
-  const placeholder = (type: string): string => type === 'Boolean' ? 'false' : type === 'Int' || type === 'Float' ? '0' : type === 'JSON' || type.startsWith('[') ? 'null' : 'x';
   for (const file of files) {
     if (named.has(file.name)) continue;
     // The sections a template holds are the ones it reads after its inheritance: an intermediate template that only
@@ -169,8 +180,7 @@ export function checkProductTemplates(files: readonly TemplateFile[], bodies: Re
     // A template whose section reads a subject is a page of an entity, not a page of `/p/<name>`; the base pages
     // (`entity`, `text`, `catalogue-entity`) are checked through the kinds and the catalogue above.
     if (held.some((section) => section.on !== 'root' && (section.query ?? '').trim() !== '')) continue;
-    const params = Object.fromEntries(Object.entries(file.variables).map(([name, declared]) => [name, placeholder(declared.type)]));
-    check({ template: file.name, params }, file.name, `the template page "/p/${file.name}"`);
+    check({ template: file.name }, file.name, `the template page "/p/${file.name}"`);
   }
   // One finding per line and message: a base template used by a hundred kinds says each thing once.
   const seen = new Set<string>();

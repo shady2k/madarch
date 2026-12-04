@@ -157,11 +157,13 @@ class ReadPool {
 const pool = new ReadPool();
 
 export function readWorker<T extends ReadWork>(work: Promise<T> | T, deadlineMs: number, workerUrl?: URL): Promise<T extends { kind: 'graphql' } ? GraphqlAnswer : DiagramAnswer> {
+  type Answer = T extends { kind: 'graphql' } ? GraphqlAnswer : DiagramAnswer;
   const stage = requestStage.getStore();
   return new Promise((resolve, reject) => {
     let worker: ReadThread | undefined;
     let renderer: number | undefined;
     let folder: string | undefined;
+    let erdFallback: Extract<DiagramAnswer, { html: string }> | undefined;
     let finished = false;
     let finishStage: (() => void) | undefined;
     const abort = new AbortController();
@@ -185,7 +187,9 @@ export function readWorker<T extends ReadWork>(work: Promise<T> | T, deadlineMs:
       // its slot opens for the request waiting behind it.
       if (worker !== undefined) pool.release(worker, false);
       else abort.abort(error);
-      reject(error);
+      if (error.name === 'TimeoutError' && erdFallback !== undefined) {
+        resolve({ ...erdFallback, status: 504, diagnostic: error.message } as Answer);
+      } else reject(error);
     };
     const timer = setTimeout(() => stop(new DOMException(`the read did not finish within ${String(deadlineMs)} ms`, 'TimeoutError')), deadlineMs);
     void Promise.resolve(work).then(async (asked) => {
@@ -202,6 +206,10 @@ export function readWorker<T extends ReadWork>(work: Promise<T> | T, deadlineMs:
         }
         if (message.kind === 'stage') { markStage(message.stage ?? 'rendering'); return; }
         if (message.kind === 'renderer') { renderer = message.pid; folder = message.folder; return; }
+        if (message.kind === 'erd-fallback' && asked.kind === 'diagram' && message.answer !== undefined && 'html' in message.answer) {
+          erdFallback = message.answer;
+          return;
+        }
         if (message.kind === 'error') { stop(new Error(message.message ?? 'the read worker failed')); return; }
         if (message.kind !== 'read-complete') return;
         finished = true;
@@ -210,7 +218,7 @@ export function readWorker<T extends ReadWork>(work: Promise<T> | T, deadlineMs:
         renderer = undefined;
         folder = undefined;
         pool.release(held, true);
-        resolve(message.answer as T extends { kind: 'graphql' } ? GraphqlAnswer : DiagramAnswer);
+        resolve(message.answer as Answer);
       };
       held.postMessage({ ...asked, deadlineMs });
     }).catch((error: unknown) => stop(error instanceof Error ? error : new Error(String(error))));

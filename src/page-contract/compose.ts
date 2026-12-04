@@ -53,6 +53,8 @@ export interface PageComposition {
   readonly template: string;
   readonly operation: string;
   readonly variables: Record<string, unknown>;
+  /** The declared address bindings, in their original URL spelling for a separate section read. */
+  readonly routeParams?: Readonly<Record<string, string>>;
   /** The variables declared by an operation compiled for one section. */
   readonly variableNames?: readonly string[];
   readonly sections: readonly ComposedSection[];
@@ -222,7 +224,7 @@ export function composePage(bootstrap: Bootstrap, address: PageAddress, onlySect
     const alias = aliasOf(section.id);
     const query = section.query ?? '';
     // A section that asks the graph nothing (`tabs`, `search`) is drawn by the page alone: it has no part in the operation.
-    if (query.trim() === '') {
+    if (query.trim() === '' || (onlySection === undefined && section.component === 'diagram' && section.params['variant'] === 'erd')) {
       composed.push({ ...section, alias });
       continue;
     }
@@ -313,8 +315,11 @@ export function composePage(bootstrap: Bootstrap, address: PageAddress, onlySect
     : declared.length === 0
       ? `{\n${parts.join('\n')}\n}`
       : `query Page(${declared.map(([name, type]) => `$${name}: ${type}`).join(', ')}) {\n${parts.join('\n')}\n}`;
+  const routeParams = Object.entries(address.params ?? {}).filter(([name]) =>
+    !['id', 'lang', 'role'].includes(name) && Object.hasOwn(resolved.resolved!.variables, name));
   return {
     template, operation, variables: values, sections: composed, findings,
+    ...(routeParams.length === 0 ? {} : { routeParams: Object.fromEntries(routeParams) }),
     ...(onlySection === undefined ? {} : { variableNames: declared.map(([name]) => name) }),
     ...(journal === undefined ? {} : { journal }), ...(kindRecords === undefined ? {} : { kindRecords }),
   };

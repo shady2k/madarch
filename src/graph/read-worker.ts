@@ -3,7 +3,7 @@ import { createPostgresDatabaseOwner, type DatabaseOwner } from '../adapters/dat
 import { withSpan } from '../obs/trace.js';
 import { readPublishedManifestWithRevision } from '../graph/manifest-publication.js';
 import { publishedManifestOf } from '../graphql/manifest.js';
-import { executeGraphql } from '../graph/graphql-execute.js';
+import { executeGraphql, GraphqlRefusal, readErdProjection } from '../graph/graphql-execute.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 import { declareFileTextQueue, readFileTextByBlob } from '../knowledge/file-texts.js';
 import { readProduct } from '../product/manifest.js';
@@ -14,10 +14,13 @@ import { openFillRunQueue } from '../fill/run-jobs.js';
 import { join } from 'node:path';
 import { ReadContext, type DiagramNeighbourhood } from '../graph/graphql-read.js';
 import { templatesOf } from '../graph/product-templates.js';
-import { diagramGraphOf, archifyDocument, likec4PictureOf, mermaidText, renderArchify } from '../render/diagram.js';
+import { diagramGraphOf, archifyDocument, likec4PictureOf, mermaidText, renderArchify, archifyFrame, appendToBody } from '../render/diagram.js';
 import { DIAGRAM_DEPTH, DIAGRAM_AGGREGATE_ABOVE, DIAGRAM_MAX_BYTES, type DiagramAnswer } from '../render/diagram-render.js';
 import type { ReadDescriptor, ReadWork } from '../render/read-worker.js';
+import { erdOf } from '../render/erd.js';
+import { diagramFailurePage } from '../render/diagram-failure.js';
 import { LOG_LEVELS, LOG_SOURCES, logsAnswer } from '../knowledge/logs.js';
+import { here } from '../model/raise.js';
 
 declare const self: Worker;
 const stage = (name: string): void => self.postMessage({ kind: 'stage', stage: name });
@@ -58,7 +61,58 @@ async function neighbourhood(owner: DatabaseOwner, folder: string, asked: Extrac
     return await context.diagramNeighbourhood(asked.request.entity, asked.request.depth ?? DIAGRAM_DEPTH, asked.request.lang, asked.request.aggregateAbove ?? DIAGRAM_AGGREGATE_ABOVE);
   });
 }
+const rendererEvents = {
+  started: (pid: number, folder: string) => self.postMessage({ kind: 'renderer', pid, folder }),
+  stopped: () => self.postMessage({ kind: 'renderer' }),
+};
+
+async function erd(asked: Extract<ReadWork, {kind: 'diagram'}>, owner: DatabaseOwner | undefined, section: string): Promise<DiagramAnswer> {
+  const { request, descriptor, deadlineMs } = asked;
+  const lang = request.lang ?? 'en';
+  stage('reading the relation projection');
+  const projection = owner === undefined || descriptor === undefined ? undefined
+    : await readErdProjection(owner, { folder: descriptor.folder, deadlineMs, manifests }, { ...request, section }).catch((error: unknown) => {
+      if (error instanceof GraphqlRefusal && error.code === 'BAD_INPUT') return error;
+      throw error;
+    });
+  if (projection instanceof GraphqlRefusal) return { status: 400, code: 'BAD_INPUT', error: projection.message };
+  if (projection === undefined) {
+    return { status: 404, code: 'FAILED', error: `${here()}: no published Archify ERD section "${section}" for entity ${request.entity}` };
+  }
+  const picture = erdOf(projection.edges, { title: projection.entity.label || projection.entity.id, lang, base: request.base ?? '', subject: projection.entity.id });
+  const shell = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Archify ERD</title></head><body></body></html>';
+  const constraints = projection.section.params['linkListTitle'] === undefined ? [] : picture.constraints;
+  const result = (html: string, state: 'ready' | 'empty' | 'disabled' | 'failed', code?: 'TIMEOUT' | 'TOO_LARGE') =>
+    appendToBody(html, `<script id="madarch-erd-data" type="application/json">${JSON.stringify({ state, constraints, code }).replaceAll('<', '\\u003c')}</script>`);
+  if (projection.section.params['showDiagram'] === false) return boundedHtml(result(shell, 'disabled'));
+  if (picture.document.entities.length === 0) return boundedHtml(result(shell, 'empty'));
+  if (constraints.length > 0) {
+    // The API owns the whole-read deadline and can kill this worker during layout.
+    // Give it the complete textual result before starting the renderer.
+    const fallback = boundedHtml(result(shell, 'failed', 'TIMEOUT'));
+    if ('html' in fallback) self.postMessage({ kind: 'erd-fallback', answer: fallback });
+  }
+  stage('laying out (archify erd)');
+  try {
+    const html = await renderArchify(picture.document, undefined, { timeoutMs: deadlineMs, ...rendererEvents });
+    const answer = boundedHtml(result(archifyFrame(html, picture), 'ready'));
+    if ('html' in answer) return answer;
+    const fallback = boundedHtml(result(shell, 'failed', 'TOO_LARGE'));
+    return 'html' in fallback ? { ...fallback, diagnostic: answer.error } : answer;
+  } catch (error) {
+    const html = result(diagramFailurePage('Archify', lang), 'failed');
+    const fallback = boundedHtml(html);
+    return 'html' in fallback ? { ...fallback, status: 500, diagnostic: error instanceof Error ? error.message : String(error) } : fallback;
+  }
+}
+
+function boundedHtml(html: string): Extract<DiagramAnswer, { html: string } | { error: string }> {
+  return Buffer.byteLength(html) <= DIAGRAM_MAX_BYTES ? { status: 200, html }
+    : { status: 200, code: 'TOO_LARGE', error: `${here()}: the diagram answer is over ${String(DIAGRAM_MAX_BYTES)} bytes` };
+}
+
 async function diagram(asked: Extract<ReadWork, {kind: 'diagram'}>, owner?: DatabaseOwner): Promise<DiagramAnswer> {
+  if (asked.request.section !== undefined) return await erd(asked, owner, asked.request.section);
   const request = { entity: asked.request.entity, depth: asked.request.depth ?? DIAGRAM_DEPTH, aggregateAbove: asked.request.aggregateAbove ?? DIAGRAM_AGGREGATE_ABOVE, format: asked.request.format, lang: asked.request.lang ?? null, base: asked.request.base ?? '' };
   const warmKey = owner === undefined || asked.descriptor === undefined ? undefined : JSON.stringify(['diagram', asked.descriptor.folder, await graphRevision(owner), request]);
   const remembered = warmKey === undefined ? undefined : warm.get(warmKey);
@@ -83,7 +137,7 @@ async function diagram(asked: Extract<ReadWork, {kind: 'diagram'}>, owner?: Data
     answer = { status: 200, body: { format: 'likec4', entity: graph.entity, depth: graph.depth, folded: graph.folded, truncated: graph.truncated, workspace: liked.workspace, view: liked.view, links: liked.links, titles: liked.titles, root: liked.root } };
   } else {
     const document = await archifyDocument(graph);
-    answer = { status: 200, html: await renderArchify(document, graph, { timeoutMs: asked.deadlineMs ?? 30_000, started: (pid, folder) => self.postMessage({ kind: 'renderer', pid, folder }), stopped: () => self.postMessage({ kind: 'renderer' }) }) };
+    answer = { status: 200, html: await renderArchify(document, graph, { timeoutMs: asked.deadlineMs ?? 30_000, ...rendererEvents }) };
   }
   const bytes = Buffer.byteLength('html' in answer ? answer.html : JSON.stringify('body' in answer ? answer.body : answer));
   if (bytes > DIAGRAM_MAX_BYTES) return { status: 200, code: 'TOO_LARGE', error: `${import.meta.path}:1: the diagram answer is over ${String(DIAGRAM_MAX_BYTES)} bytes` };

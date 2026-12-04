@@ -38,8 +38,11 @@ export const commandRequests: Readonly<Record<string, z.ZodType>> = {
 const run = text;
 const flag = z.literal('1');
 const unsigned = z.string().refine(value => value !== '' && (value === '0' || !value.startsWith('0')) && [...value].every(char => char >= '0' && char <= '9'), 'unsigned integer');
+const letter = (char: string): boolean => (char >= 'A' && char <= 'Z') || (char >= 'a' && char <= 'z');
+const sectionId = z.string().refine(value => value !== '' && letter(value[0]!)
+  && [...value.slice(1)].every(char => letter(char) || (char >= '0' && char <= '9') || char === '_'), 'section identifier');
 export const queryRequests: Readonly<Record<string, z.ZodType>> = {
-  'render a diagram': z.strictObject({ entity: text, format: z.enum(['likec4', 'mermaid', 'archify']), depth: z.literal('1').optional(), aggregateAbove: unsigned.refine(value => value !== '0', 'positive integer').optional(), lang: text.optional(), present: flag.optional() }),
+  'render a diagram': z.strictObject({ entity: text, format: z.enum(['likec4', 'mermaid', 'archify']), section: sectionId.optional(), depth: z.literal('1').optional(), aggregateAbove: unsigned.refine(value => value !== '0', 'positive integer').optional(), lang: text.optional(), present: flag.optional(), role: text.optional(), params: text.optional() }),
   "read the kind's agent spend": z.strictObject({ kind: text }),
   'read the source': z.strictObject({ path: text, repo: text.optional(), at: text.optional() }),
   'read the run': z.strictObject({ run: run.optional() }),

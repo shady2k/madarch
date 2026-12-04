@@ -130,6 +130,9 @@ function stageAssets(stage: string, options: BuildOptions): { ok: true } | { ok:
   }
   const wikiApp = join(stage, 'wiki-app');
   cpSync(sourceDist, join(wikiApp, 'dist'), { recursive: true });
+  // Archify's text metrics are bundled into the read worker. Its locale module
+  // resolves ../../locales from the compiled worker at src/graph/read-worker.js.
+  cpSync(join(sourceDist, 'archify', 'vendor', 'archify', 'locales'), join(stage, 'locales'), { recursive: true });
   console.log(`embedded wiki index sha256 ${createHash('sha256').update(readFileSync(join(sourceDist, 'index.html'))).digest('hex')}`);
   // The dist of a working checkout carries the app-folder stamp its own
   // sources hash; inside the binary there are no sources to compare with,
@@ -387,6 +390,7 @@ async function main(argv: readonly string[]): Promise<number> {
     const run = spawnSync('bun', [
       'build', '--compile', '--compile-autoload-package-json', join(REPO_ROOT, 'scripts', 'madarch.ts'), join(REPO_ROOT, 'src', 'graph', 'read-worker.ts'),
       '--asset', join(stage, 'wiki-app'), '--asset', join(stage, 'version'), '--asset', join(stage, 'own-wiki'),
+      '--asset', join(stage, 'locales'),
       '--target', target, '--outfile', outfile,
     ], { encoding: 'utf8' });
     const said = `${run.stdout ?? ''}${run.stderr ?? ''}`.trim();

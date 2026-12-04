@@ -10,6 +10,7 @@
  * connection.
  */
 import { decodeSourceResponse, type SourceLanguage } from '../page-contract/source-response.js';
+import { z } from 'zod';
 import { here } from '../model/raise.js';
 import { commandRequests, queryRequests } from './knowledge-contract.js';
 import { GraphRefusal } from '../graph/validation.js';
@@ -275,6 +276,10 @@ function fillRefusalCode(message: string): string | undefined {
       // The door's generated contract refused a name outside the three before this handler ran (decision 0039, items
       // 7 and 30), as it does for the answer and propose-task bodies: the handler reads the parsed name.
       const format = (url.searchParams.get('format') ?? '') as DiagramRequest['format'];
+      const section = url.searchParams.get('section') ?? undefined;
+      if (section !== undefined && (format !== 'archify' || !z.uuid().safeParse(entity).success)) {
+        return refused(400, { field: 'section', message: `${here()}: a published Archify section requires a graph entity UUID` });
+      }
       const askedDepth = url.searchParams.get('depth');
       const depth = askedDepth === null ? undefined : Number(askedDepth);
       if (depth !== undefined && (!Number.isInteger(depth) || depth !== 1)) {
@@ -286,12 +291,21 @@ function fillRefusalCode(message: string): string | undefined {
         return refused(400, { field: 'aggregateAbove', message: `${here()}: "aggregateAbove" is a whole number of neighbours, 1 or more; it was ${JSON.stringify(askedAbove)}` });
       }
       const lang = url.searchParams.get('lang') ?? undefined;
+      const role = url.searchParams.get('role') ?? undefined;
+      const rawParams = url.searchParams.get('params');
+      let params: Readonly<Record<string, string>> | undefined;
+      if (rawParams !== null) {
+        const schema = z.record(z.string(), z.string());
+        try { params = schema.parse(JSON.parse(rawParams)); } catch {
+          return refused(400, { field: 'params', message: `${here()}: "params" must be a JSON object of route parameter strings` });
+        }
+      }
       // The product's own base, as the products-home server names it on the forwarded request: the product's handler
       // sees the path after the prefix, so the home passes the prefix in a header, and every node's page stands under
       // it (madarch-64o5.98). A server that serves one product at its root names none.
       const namedBase = request.headers.get('x-madarch-base') ?? '';
       const base = /^\/products\/[^/]+$/u.test(namedBase) ? namedBase : '';
-      const answer = await renderDiagram(product, { entity: entity.trim(), format, ...(base === '' ? {} : { base }), ...(depth === undefined ? {} : { depth }), ...(aggregateAbove === undefined ? {} : { aggregateAbove }), ...(lang === undefined ? {} : { lang }) });
+      const answer = await renderDiagram(product, { entity: entity.trim(), format, section, base, depth, aggregateAbove, lang, role, params });
       if ('error' in answer) {
         // A picture that could not be drawn answers its own words and the depth a reader may try, not a server wait.
         const held = answer as { status: number; error: string; code?: string };
@@ -300,7 +314,7 @@ function fillRefusalCode(message: string): string | undefined {
         if (format === 'archify') {
           // The reader gets one sentence; the cause stays in the server's log, where an operator looks for it.
           errorLog(`${here()}: the archify diagram of ${entity} could not be drawn (${held.code ?? 'FAILED'}): ${held.error}`);
-          const status = held.code === 'BAD_INPUT' ? 400 : held.code === 'TIMEOUT' ? 504 : 500;
+          const status = held.code === 'BAD_INPUT' ? 400 : held.code === 'TIMEOUT' ? 504 : section !== undefined && held.status === 404 ? 404 : 500;
           const response = new Response(diagramFailurePage('archify', lang), { status, headers: { 'content-type': 'text/html; charset=utf-8' } });
           response.headers.set('cache-control', 'no-store');
           return { response };
@@ -309,6 +323,7 @@ function fillRefusalCode(message: string): string | undefined {
         return refused(held.code === 'BAD_INPUT' ? 400 : held.code === 'TIMEOUT' ? 504 : 500, { message: held.error, ...(held.code === undefined ? {} : { code: held.code }) });
       }
       if ('html' in answer) {
+        if (answer.diagnostic !== undefined) errorLog(`${here()}: the Archify diagram of ${entity}: ${answer.diagnostic}`);
         const response = new Response(answer.html, { status: answer.status, headers: { 'content-type': 'text/html; charset=utf-8' } });
         response.headers.set('cache-control', 'no-store');
         return { response };

@@ -258,13 +258,21 @@ sections:
   walks to that entity), `source` (a citation with its line range), `tabs` (sections as tabs). A
   diagram is drawn on the server because the same pictures are served to clients on request (HTTP
   and MCP), not only to the wiki; the browser makes the server's answer interactive and lays
-  nothing out. `entity-relations` is the one picture the browser lays out itself, and the one
-  generic shape behind an ER drawing (madarch-47vw.18): the template names the paths to the entities
-  `(id, kind, label)`, to the rows a box holds and to the directed links, and the block assembles
-  them by identity and places them with ELK, loaded when such a picture is first drawn. A link's end
-  is an entity or one of the rows inside a box; the answer's own page info, cuts and unresolved ends
-  are counted under the picture rather than drawn as a smaller one. It holds no vocabulary of SQL,
-  and the database, table and index pages are templates that bind it like any other section. Command
+  nothing out. A template can bind `diagram` to Archify's `erd` variant. The existing
+  `/render/diagram` route resolves the entity's published section, compiles it for the page's
+  effective role and declared address parameters, and reads its `relationProjection` through
+  the last cursor in one graph snapshot. Template diagnostics and the render route check the same
+  projection contract. GraphQL admission and response bounds apply to each window. Archify renders
+  the typed attributes and relationship pairs once under the diagram deadline and size limits.
+  The named list keeps its exact pairs and source evidence when layout times out or the picture
+  exceeds its byte limit. Archify cards link self-references to a constraint in that list.
+  Entity and field labels offer native links. Archify handles its own node selection and tracing.
+  Wiki navigation accepts messages only from the associated same-origin iframe, for entity pages of
+  the current product. A template can remove an inherited section with `excludeSections` and bind
+  its own diagram in its place. Tabs omit absent sections. A table can disable the diagram with
+  `showDiagram: false` and keep its named link list and source evidence available. When a published
+  database or table template uses the earlier stock diagram binding, the reader upgrades that
+  binding while preserving authored YAML and source evidence. Command
   components: `catalogue` (the catalogue's reading and explicit selection
   mode), `prepare` (the one preparation panel a press starts from), `runs` (the history of fills),
   `fill-kind` (a kind page's press into that panel), `run` (a fill run's progress), `settings-form`,
@@ -281,8 +289,8 @@ sections:
   `text { path* }`; `relations { path*, labelPath, emptyText }`;
   `table { path* (a connection), columns*: [{ label*, path*, format, sortField }], filterFields,
   pageSize }`; `bars { path* (groups), labelPath, valuePath }`; `timeseries { path* (buckets) }`;
-  `treemap { path*, areaPath*, colourPath, groupPath }`; `diagram { depth = 1, aggregateAbove = 12 }`;
-  `entity-relations { nodesPath, nodePath, fieldsPath, fieldPath, fieldMarksPath, edgesPath, nodeEdgesPath, fieldEdgesPath, edgeFromPath = from, edgeToPath = to, edgeLabelPath = label, edgeIdPath = edgeId, morePath = pageInfo, emptyText }`;
+  `treemap { path*, areaPath*, colourPath, groupPath }`; `diagram { depth = 1, aggregateAbove = 12, renderer: archify, variant: erd, pageSize, emptyText,
+  linkListTitle, linkEvidenceRepositoryKind, showDiagram }`;
   `source { path* (evidence) }`; `tabs { sections*: [section ids] }`; `search { kinds }`;
   `catalogue`, `prepare`, `runs`, `first-run` and `sources` (no parameters); `fill-kind { kindPath* }`;
   `run { runVariable* }`; `authored { mode*: create|edit }`; `settings-form { group* }`; `problem-actions { path* }`. A template naming an unknown

@@ -20,7 +20,6 @@ import { TableSection } from './components/table.js';
 import { BarsSection } from './components/bars.js';
 import { TreemapSection } from './components/treemap.js';
 import { DiagramSection } from './components/diagram.js';
-import { EntityRelationsSection } from './components/entity-relations.js';
 import { SourceSection, SourcePageSection } from './components/source.js';
 import { FileTextSection } from './components/file-text.js';
 import { TabsSection } from './components/tabs.js';
@@ -53,7 +52,6 @@ export interface PageRuntime {
   readonly variables: Readonly<Record<string, unknown>>;
   readonly open: OpenPage;
   readonly reload: (variables: Record<string, unknown>) => void;
-  readonly loadSection?: SectionContext['loadSection'];
   /** The frame's own reading: the product's name and the kinds the sidebar lists. */
   readonly product: string | null;
   readonly navigation: Navigation | null;
@@ -65,6 +63,8 @@ export interface PageRuntime {
    */
   readonly machine?: MachineSettings;
   /** The frame page or template page the address names, when it names one; an entity's page trails its kind. */
+  readonly subject?: string;
+  readonly diagramRevision?: string;
   readonly pageName: string | null;
   /** The reader's role: a section its template does not open for that role stands collapsed under its title. */
   readonly role: string;
@@ -93,6 +93,10 @@ export function PageView({ composition, data, runtime }: { readonly composition:
     if (drawsNothing(section)) return null;
     const context: SectionContext = {
       section,
+      subject: runtime.subject,
+      diagramRevision: runtime.diagramRevision,
+      role: runtime.role,
+      routeParams: composition.routeParams,
       data: data[section.id],
       language: runtime.language,
       base: runtime.base,
@@ -100,7 +104,6 @@ export function PageView({ composition, data, runtime }: { readonly composition:
       variables: runtime.variables,
       open: runtime.open,
       reload: runtime.reload,
-      ...(runtime.loadSection === undefined ? {} : { loadSection: runtime.loadSection }),
       renderSection: (id) => {
         const held = composition.sections.find((one) => one.id === id);
         return held === undefined ? null : render(held);
@@ -113,7 +116,8 @@ export function PageView({ composition, data, runtime }: { readonly composition:
       ...(runtime.changedKinds === undefined ? {} : { changedKinds: runtime.changedKinds }),
     };
     // A header draws the page's own title, so it carries no section title above it.
-    const title = section.component === 'header' ? undefined : titleIn(section.title, runtime.language);
+    const title = section.component === 'header' || (section.component === 'diagram' && section.params['showDiagram'] === false)
+      ? undefined : titleIn(section.title, runtime.language);
     const named = title !== undefined && title !== '';
     // The role's own page (decision 0036, section 6): a section the template does not open for the reader's role stays on
     // the page, collapsed under its title. A section the template never titled stays open: it has no word to collapse under.
@@ -178,7 +182,6 @@ function componentOf(section: ComposedSection, context: SectionContext, sections
     case 'bars': return <BarsSection context={context} />;
     case 'treemap': return <TreemapSection context={context} />;
     case 'diagram': return <DiagramSection context={context} />;
-    case 'entity-relations': return <EntityRelationsSection context={context} />;
     case 'source': return <SourceSection context={context} />;
     case 'source-page': return <SourcePageSection context={context} />;
     case 'agent-journal': return <AgentJournalSection context={context} entity={journal} />;
