@@ -11,14 +11,15 @@ interface TabGroup {
   readonly sections?: unknown;
 }
 
-export function TabsSection({ context, sections }: { readonly context: SectionContext; readonly sections: readonly ComposedSection[] }): ReactElement {
+export function TabsSection({ context, sections }: { readonly context: SectionContext; readonly sections: readonly ComposedSection[] }): ReactElement | null {
   const params = context.section.params;
   const groups: TabGroup[] = Array.isArray(params['groups'])
     ? (params['groups'] as TabGroup[])
     : (Array.isArray(params['sections']) ? (params['sections'] as unknown[]).filter((one): one is string => typeof one === 'string') : []).map((id) => ({ sections: [id] }));
+  const available = new Map(sections.map(section => [section.id, section]));
   const tabs = groups.map((group) => {
-    const ids = (Array.isArray(group.sections) ? group.sections : []).filter((one): one is string => typeof one === 'string');
-    const first = sections.find((one) => one.id === ids[0]);
+    const ids = (Array.isArray(group.sections) ? group.sections : []).filter((one): one is string => typeof one === 'string' && available.has(one));
+    const first = available.get(ids[0] ?? '');
     const title = (typeof group.title === 'object' && group.title !== null ? titleIn(group.title as Record<string, string>, context.language) : undefined)
       ?? (first === undefined ? '' : titleIn(first.title, context.language))
       ?? ids[0]
@@ -36,20 +37,17 @@ export function TabsSection({ context, sections }: { readonly context: SectionCo
     return firstIds.includes(remembered) ? remembered : (firstIds[0] ?? '');
   });
   const held = tabs.find((tab) => (tab.ids[0] ?? '') === active) ?? tabs[0];
-  const choose = (title: string): void => {
-    const picked = tabs.find((tab) => tab.title === title);
-    const id = picked?.ids[0] ?? '';
+  const choose = (id: string): void => {
     setActive(id);
     try { window.localStorage.setItem(`madarch-wiki-tab:${window.location.pathname}${window.location.search}`, id); } catch { /* no storage */ }
   };
+  if (held === undefined) return null;
   return (
-    <Tabs value={held?.title ?? ''} onValueChange={choose}>
+    <Tabs value={held.ids[0]} onValueChange={choose}>
       <TabsList aria-label={titleIn(context.section.title, context.language) ?? context.section.id}>
-        {tabs.map((tab) => <TabsTrigger key={tab.title} value={tab.title}>{tab.title}</TabsTrigger>)}
+        {tabs.map((tab) => <TabsTrigger key={tab.ids[0]} value={tab.ids[0]!}>{tab.title}</TabsTrigger>)}
       </TabsList>
-      {tabs.map((tab) => (tab.title === held?.title
-        ? <TabsContent key={tab.title} value={tab.title}>{tab.ids.map((id) => <div key={id}>{context.renderSection(id)}</div>)}</TabsContent>
-        : null))}
+      <TabsContent value={held.ids[0]!}>{held.ids.map((id) => <div key={id}>{context.renderSection(id)}</div>)}</TabsContent>
     </Tabs>
   );
 }

@@ -1,7 +1,20 @@
 import { createHash } from 'node:crypto';
 import { byCodePoint } from '../model/order.js';
+import { raise } from '../model/raise.js';
 import { valueAt } from '../page-contract/index.js';
 import { entityAddress, type DiagramConstraint, type DiagramEndpoint } from '../page-contract/diagram-links.js';
+// Vendored Archify ESM has no TypeScript declarations.
+// @ts-expect-error TS7016
+import { textUnits as archifyTextUnits } from '../../vendor/archify/renderers/shared/utils.mjs';
+// @ts-expect-error TS7016
+import { DEFAULT_ER_GRID, entityHeight as archifyEntityHeight } from '../../vendor/archify/renderers/erd/grid.mjs';
+// @ts-expect-error TS7016
+import { nodeTextFit } from '../../vendor/archify/renderers/shared/text-fit.mjs';
+
+const textUnits: (text: string) => number = archifyTextUnits;
+const grid: { entityW: number; origin: [number, number]; headerH: number; rowH: number } = DEFAULT_ER_GRID;
+const entityHeight: (entity: { attributes: Attribute[] }, metrics: typeof grid) => number = archifyEntityHeight;
+const widthFactor: number = nodeTextFit.widthFactor;
 
 interface Field extends DiagramEndpoint {
   readonly owner: string;
@@ -33,6 +46,40 @@ interface Attribute {
   readonly type?: string;
   readonly key?: readonly Key[];
   readonly references?: string;
+}
+type Side = 'left' | 'right' | 'top' | 'bottom';
+interface Placement {
+  readonly row: number;
+  readonly col: number;
+  readonly width: number;
+  readonly height: number;
+  readonly used: Record<Side, number>;
+}
+
+// Archify leaves 16 units at the corners and uses a minimum spread of 16
+// (its 14-unit glyph plus stroke) for automatic ERD ports.
+const portCapacity = (extent: number): number => 1 + Math.floor(Math.max(0, extent - 32) / 16);
+const opposite: Readonly<Record<Side, Side>> = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' };
+
+function takeSide(entity: Placement, preferred: Side, toward: Placement): Side {
+  const horizontal = preferred === 'left' || preferred === 'right';
+  const alternate: Side = horizontal ? (toward.row < entity.row ? 'top' : 'bottom')
+    : (toward.col < entity.col ? 'left' : 'right');
+  const choices = [preferred, alternate, opposite[alternate], opposite[preferred]];
+  const side = choices.find(option => entity.used[option] < portCapacity(option === 'left' || option === 'right' ? entity.height : entity.width));
+  if (side === undefined) raise('Archify ERD has no available relationship port');
+  entity.used[side]++;
+  return side;
+}
+
+function measuredWidth(label: string, attributes: readonly Attribute[]): number {
+  // Use the renderer's text metrics for absolute positions or when a long
+  // title needs a wider box. Ordinary grid rows are measured by Archify.
+  const title = 42 + textUnits(label) * 13 * widthFactor;
+  const keyWidth = Math.max(30, ...attributes.map(attribute => (attribute.key?.length ?? 0) * 25));
+  const rows = attributes.map(({ name, type }) => 24 + keyWidth + textUnits(name) * 11 * widthFactor
+    + (type === undefined ? 0 : 8 + textUnits(type) * 10.5 * widthFactor));
+  return Math.ceil(Math.max(grid.entityW, title, ...rows));
 }
 
 const stable = (prefix: string, ...parts: string[]): string =>
@@ -153,29 +200,41 @@ export function erdOf(edges: readonly unknown[], options: { title: string; lang:
   const overflow = rows.length > columns * 13;
   const links: Record<string, string> = {};
   const fields: Record<string, string[]> = {};
-  let y = 40;
+  const placements = new Map<string, Placement>();
+  const ends = new Map<string, number>();
+  for (const { pairs } of constraints) {
+    const { from, to } = pairs[0]!;
+    if (from.owner === to.owner) continue;
+    for (const owner of [from.owner, to.owner]) ends.set(owner, (ends.get(owner) ?? 0) + 1);
+  }
+  let [x, y] = grid.origin;
   let height = 0;
-  let x = 32;
   const entities = rows.map((box, at) => {
     const id = stable('entity', box.id);
     links[id] = link(box);
     const attributes = attributesOf(box, targets);
     fields[id] = box.fields.map(link);
-    // Room for the actual title and for name, type and all three key badges at the upstream legible sizes.
-    const width = Math.max(240, box.label.length * 13 + 60, ...attributes.map(attribute => (attribute.name.length + (attribute.type?.length ?? 0)) * 11 + 108));
     const col = at % columns;
-    if (overflow && col === 0 && at !== 0) { y += height + 64; height = 0; x = 32; }
+    const row = Math.floor(at / columns);
+    const boxHeight = entityHeight({ attributes }, grid);
+    const topOrBottom = Math.ceil(((ends.get(box.id) ?? 0) - 2 * portCapacity(boxHeight)) / 2);
+    const portWidth = 32 + 16 * (topOrBottom - 1);
+    const explicit = overflow || portWidth > grid.entityW || 42 + textUnits(box.label) * 13 * widthFactor > grid.entityW;
+    const width = explicit ? Math.max(measuredWidth(box.label, attributes), portWidth) : grid.entityW;
+    placements.set(box.id, { row, col, width, height: boxHeight, used: { left: 0, right: 0, top: 0, bottom: 0 } });
+    if (overflow && col === 0 && at !== 0) { y += height + 64; height = 0; x = grid.origin[0]; }
     // Archify's native grid has 13 rows and columns. Its absolute position form keeps one complete input past that size.
-    const placement = overflow ? { pos: [x, y] } : { row: Math.floor(at / columns), col };
+    const placement = overflow ? { pos: [x, y] } : { row, col };
     x += width + 96;
-    height = Math.max(height, 36 + 20 * Math.max(1, attributes.length));
-    return { id, label: box.label, width, attributes, ...placement };
+    height = Math.max(height, boxHeight);
+    return { id, label: box.label, ...(explicit ? { width } : {}), attributes, ...placement };
   });
 
   const cards: { title: string; dot: string; items: string[] }[] = [];
   const cardLinks: string[] = [];
   const shown: DiagramConstraint[] = [];
   const relationships = [];
+  const unknownTo: string[] = [];
   constraints.sort((a, b) => byCodePoint(a.label ?? '', b.label ?? '') || byCodePoint(a.id, b.id));
   for (const constraint of constraints) {
     const pairs = constraint.pairs.sort((a, b) => ordered(a.position, b.position) || byCodePoint(a.id, b.id));
@@ -198,12 +257,22 @@ export function erdOf(edges: readonly unknown[], options: { title: string; lang:
     }
     const nullable = pairs.some(pair => pair.from.nullable === true) ? true
       : pairs.every(pair => pair.from.nullable === false) ? false : undefined;
+    const source = placements.get(from.owner)!;
+    const target = placements.get(to.owner)!;
+    const preferred = source.col < target.col ? 'right' : source.col > target.col ? 'left'
+      : source.row < target.row ? 'bottom' : 'top';
+    const fromSide = takeSide(source, preferred, target);
+    const toSide = takeSide(target, opposite[preferred], source);
+    const unknown = options.lang.startsWith('ru') ? 'минимум неизвестен' : 'minimum unknown';
+    const label = nullable === undefined ? [constraint.label, unknown].filter(Boolean).join(' · ') : constraint.label;
+    if (nullable === undefined) unknownTo.push(constraint.id);
     relationships.push({
       id: constraint.id, from: stable('entity', from.owner), to: stable('entity', to.owner),
+      fromSide, toSide,
       fromCardinality: uniqueTuple(boxes.get(from.owner)!, pairs) ? 'one' : 'many',
       toCardinality: 'one', fromOptional: true,
       ...(nullable === undefined ? {} : { toOptional: nullable }),
-      ...(constraint.label === undefined ? {} : { label: constraint.label }),
+      ...(label === undefined ? {} : { label }),
     });
   }
   const document = {
@@ -211,5 +280,5 @@ export function erdOf(edges: readonly unknown[], options: { title: string; lang:
     meta: { title: options.title, locale: options.lang.startsWith('ru') ? 'ru' : 'en', feedback_links: false },
     entities, relationships, cards,
   };
-  return { document, constraints: shown, links, fields, cardLinks };
+  return { document, constraints: shown, links, fields, cardLinks, unknownTo };
 }

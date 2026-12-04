@@ -19,6 +19,7 @@ import { productPageTemplate } from '../knowledge/page-template-kind.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import { byCodePoint } from '../model/order.js';
 import type { TemplateFinding } from '../page-contract/validate.js';
+import { upgradeStockErd } from './stock-erd-upgrade.js';
 
 /** The template a catalogue entity's page opens when the product holds no template of its own for it. */
 export const FALLBACK_TEMPLATE = 'entity';
@@ -117,9 +118,10 @@ export async function readPublishedTemplates(executor: SqlExecutor, manifest: Ki
     // The file a template's name opens, product-relative as `templateFiles` names it: the findings' file names are read
     // against the product folder once, and the graph holds no second path.
     const file = typeof row.path === 'string' ? row.path : `templates/${row.name}.yaml`;
-    const read = readTemplate(row.body, { name: row.name, file });
+    const body = upgradeStockErd(row.name, row.body);
+    const read = readTemplate(body, { name: row.name, file });
     findings.push(...read.findings);
-    bodies.set(row.name, row.body);
+    bodies.set(row.name, body);
     if (read.template !== undefined) files.push(read.template);
   }
   return { templates: templatesOf(files, bodies, findings), files, findings };

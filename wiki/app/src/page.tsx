@@ -95,6 +95,8 @@ export function PageView({ composition, data, runtime }: { readonly composition:
       section,
       subject: runtime.subject,
       diagramRevision: runtime.diagramRevision,
+      role: runtime.role,
+      routeParams: composition.routeParams,
       data: data[section.id],
       language: runtime.language,
       base: runtime.base,

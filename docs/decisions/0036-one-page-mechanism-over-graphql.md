@@ -259,16 +259,20 @@ sections:
   diagram is drawn on the server because the same pictures are served to clients on request (HTTP
   and MCP), not only to the wiki; the browser makes the server's answer interactive and lays
   nothing out. A template can bind `diagram` to Archify's `erd` variant. The existing
-  `/render/diagram` route resolves the entity's published section, compiles only that section and
-  reads its declared `relationProjection` to the end of its cursor in one graph snapshot. It
-  applies the GraphQL admission and response bounds per operation and the existing diagram deadline
-  and answer size. The route accepts a section ID and an entity UUID. The projection includes typed
-  attributes and exact relationship pairs, grouped by constraint. Archify renders the resulting ERD
-  once. Its cards link self-references to the precise declared constraint in the table's list.
+  `/render/diagram` route resolves the entity's published section, compiles it for the page's
+  effective role and declared address parameters, and reads its `relationProjection` through
+  the last cursor in one graph snapshot. Template diagnostics and the render route check the same
+  projection contract. GraphQL admission and response bounds apply to each window. Archify renders
+  the typed attributes and relationship pairs once under the diagram deadline and size limits.
+  The named list keeps its exact pairs and source evidence when layout times out or the picture
+  exceeds its byte limit. Archify cards link self-references to a constraint in that list.
+  Entity and field labels offer native links. Archify handles its own node selection and tracing.
   Wiki navigation accepts messages only from the associated same-origin iframe, for entity pages of
   the current product. A template can remove an inherited section with `excludeSections` and bind
-  its own diagram in its place. A table can disable the diagram with `showDiagram: false` and keep
-  its named link list and source evidence available. Command
+  its own diagram in its place. Tabs omit absent sections. A table can disable the diagram with
+  `showDiagram: false` and keep its named link list and source evidence available. When a published
+  database or table template uses the earlier stock diagram binding, the reader upgrades that
+  binding while preserving authored YAML and source evidence. Command
   components: `catalogue` (the catalogue's reading and explicit selection
   mode), `prepare` (the one preparation panel a press starts from), `runs` (the history of fills),
   `fill-kind` (a kind page's press into that panel), `run` (a fill run's progress), `settings-form`,

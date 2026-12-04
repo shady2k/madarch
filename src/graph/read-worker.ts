@@ -3,7 +3,7 @@ import { createPostgresDatabaseOwner, type DatabaseOwner } from '../adapters/dat
 import { withSpan } from '../obs/trace.js';
 import { readPublishedManifestWithRevision } from '../graph/manifest-publication.js';
 import { publishedManifestOf } from '../graphql/manifest.js';
-import { executeGraphql, readErdProjection } from '../graph/graphql-execute.js';
+import { executeGraphql, GraphqlRefusal, readErdProjection } from '../graph/graphql-execute.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 import { declareFileTextQueue, readFileTextByBlob } from '../knowledge/file-texts.js';
 import { readProduct } from '../product/manifest.js';
@@ -20,6 +20,7 @@ import type { ReadDescriptor, ReadWork } from '../render/read-worker.js';
 import { erdOf } from '../render/erd.js';
 import { diagramFailurePage } from '../render/diagram-failure.js';
 import { LOG_LEVELS, LOG_SOURCES, logsAnswer } from '../knowledge/logs.js';
+import { here } from '../model/raise.js';
 
 declare const self: Worker;
 const stage = (name: string): void => self.postMessage({ kind: 'stage', stage: name });
@@ -70,30 +71,44 @@ async function erd(asked: Extract<ReadWork, {kind: 'diagram'}>, owner: DatabaseO
   const lang = request.lang ?? 'en';
   stage('reading the relation projection');
   const projection = owner === undefined || descriptor === undefined ? undefined
-    : await readErdProjection(owner, { folder: descriptor.folder, deadlineMs, manifests }, { ...request, section });
+    : await readErdProjection(owner, { folder: descriptor.folder, deadlineMs, manifests }, { ...request, section }).catch((error: unknown) => {
+      if (error instanceof GraphqlRefusal && error.code === 'BAD_INPUT') return error;
+      throw error;
+    });
+  if (projection instanceof GraphqlRefusal) return { status: 400, code: 'BAD_INPUT', error: projection.message };
   if (projection === undefined) {
-    return { status: 404, code: 'FAILED', error: `${import.meta.path}:78: no published Archify ERD section "${section}" for entity ${request.entity}` };
+    return { status: 404, code: 'FAILED', error: `${here()}: no published Archify ERD section "${section}" for entity ${request.entity}` };
   }
   const picture = erdOf(projection.edges, { title: projection.entity.label || projection.entity.id, lang, base: request.base ?? '', subject: projection.entity.id });
   const shell = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Archify ERD</title></head><body></body></html>';
-  const result = (html: string, state: 'ready' | 'empty' | 'disabled' | 'failed') => appendToBody(html, `<script id="madarch-erd-data" type="application/json">${JSON.stringify({
-    state, constraints: projection.section.params['linkListTitle'] === undefined ? [] : picture.constraints,
-  }).replaceAll('<', '\\u003c')}</script>`);
+  const constraints = projection.section.params['linkListTitle'] === undefined ? [] : picture.constraints;
+  const result = (html: string, state: 'ready' | 'empty' | 'disabled' | 'failed', code?: 'TIMEOUT' | 'TOO_LARGE') =>
+    appendToBody(html, `<script id="madarch-erd-data" type="application/json">${JSON.stringify({ state, constraints, code }).replaceAll('<', '\\u003c')}</script>`);
   if (projection.section.params['showDiagram'] === false) return boundedHtml(result(shell, 'disabled'));
   if (picture.document.entities.length === 0) return boundedHtml(result(shell, 'empty'));
+  if (constraints.length > 0) {
+    // The API owns the whole-read deadline and can kill this worker during layout.
+    // Give it the complete textual result before starting the renderer.
+    const fallback = boundedHtml(result(shell, 'failed', 'TIMEOUT'));
+    if ('html' in fallback) self.postMessage({ kind: 'erd-fallback', answer: fallback });
+  }
   stage('laying out (archify erd)');
   try {
     const html = await renderArchify(picture.document, undefined, { timeoutMs: deadlineMs, ...rendererEvents });
-    return boundedHtml(result(archifyFrame(html, picture), 'ready'));
+    const answer = boundedHtml(result(archifyFrame(html, picture), 'ready'));
+    if ('html' in answer) return answer;
+    const fallback = boundedHtml(result(shell, 'failed', 'TOO_LARGE'));
+    return 'html' in fallback ? { ...fallback, diagnostic: answer.error } : answer;
   } catch (error) {
     const html = result(diagramFailurePage('Archify', lang), 'failed');
-    return { ...boundedHtml(html), status: 500, diagnostic: error instanceof Error ? error.message : String(error) };
+    const fallback = boundedHtml(html);
+    return 'html' in fallback ? { ...fallback, status: 500, diagnostic: error instanceof Error ? error.message : String(error) } : fallback;
   }
 }
 
-function boundedHtml(html: string): DiagramAnswer {
+function boundedHtml(html: string): Extract<DiagramAnswer, { html: string } | { error: string }> {
   return Buffer.byteLength(html) <= DIAGRAM_MAX_BYTES ? { status: 200, html }
-    : { status: 200, code: 'TOO_LARGE', error: `${import.meta.path}:101: the diagram answer is over ${String(DIAGRAM_MAX_BYTES)} bytes` };
+    : { status: 200, code: 'TOO_LARGE', error: `${here()}: the diagram answer is over ${String(DIAGRAM_MAX_BYTES)} bytes` };
 }
 
 async function diagram(asked: Extract<ReadWork, {kind: 'diagram'}>, owner?: DatabaseOwner): Promise<DiagramAnswer> {

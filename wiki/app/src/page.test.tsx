@@ -55,6 +55,19 @@ test('the header shows the title the section read and the kind as a badge', asyn
 });
 
 const ID = '00000000-0000-0000-0000-00000000dead';
+
+test('tabs omit sections excluded from the composed page and open the first surviving group', async () => {
+  const page = await renderPage([
+    section('tabs', 'tabs', { groups: [{ sections: ['diagram'] }, { sections: ['otherExcluded', 'details'] }] }),
+    section('details', 'header', { titlePath: 'label' }, { title: { en: 'Details' } }),
+  ], { details: { label: 'Visible information' } });
+  try {
+    expect([...page.container.querySelectorAll('[role="tab"]')].map(tab => tab.textContent)).toEqual(['Details']);
+    expect(page.container.querySelector('[role="tabpanel"]')?.textContent).toContain('Visible information');
+  } finally {
+    await page.close();
+  }
+});
 const navigation = {
   product: 'Madarch',
   groups: [],

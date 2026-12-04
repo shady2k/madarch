@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { withSpan, withSpanSync } from '../obs/trace.js';
 /**
  * The GraphQL API's executor (decision 0036, sections 1, 4 and 5): one operation, one read-only snapshot transaction,
@@ -9,6 +10,7 @@ import { GraphRefusal, type GraphRefusalBody } from './validation.js';
 import { buildSchema, execute, getNamedType, getVariableValues, isInterfaceType, isObjectType, Kind, parse, validate, visit, type GraphQLInterfaceType, type GraphQLScalarType, type GraphQLSchema, type DocumentNode, type FieldNode, type GraphQLNamedType, type OperationDefinitionNode, type SelectionSetNode } from 'graphql';
 import type { DatabaseOwner, OuterTransaction } from '../adapters/database-owner.js';
 import { composePage, type ComposedSection } from '../page-contract/compose.js';
+import { erdProjectionProblem } from './erd-projection-contract.js';
 import { collectProjection, sectionPageVariables } from '../page-contract/section-cursor.js';
 import { sha256Hex } from './digest.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
@@ -395,6 +397,7 @@ function admittedDocument(operation: GraphqlOperation): DocumentNode {
 /** Resolves a published render section and reads every cursor in the same graph snapshot. */
 export async function readErdProjection(owner: DatabaseOwner, product: GraphqlProduct, request: {
   readonly entity: string; readonly section: string; readonly lang?: string;
+  readonly role?: string; readonly params?: Readonly<Record<string, string>>;
 }): Promise<{ section: ComposedSection; entity: { id: string; label: string }; edges: readonly unknown[] } | undefined> {
   return await owner.transaction('snapshot', async tx => {
     const serial = serialReads(tx);
@@ -407,22 +410,20 @@ export async function readErdProjection(owner: DatabaseOwner, product: GraphqlPr
     if (found.errors?.length) throw found.errors[0]!;
     const entity = found.data?.['entity'] as { id: string; kind: string; label: string } | null | undefined;
     if (entity == null) return undefined;
-    const { templates } = await templatesFor(tx, { ...model, manifest: source.manifest, revision: source.revision, fingerprint: true });
-    const composition = composePage(templateBootstrap(templates), { ...entity, lang: request.lang }, request.section);
+    const { templates, files } = await templatesFor(tx, { ...model, manifest: source.manifest, revision: source.revision, fingerprint: true });
+    const composition = composePage(templateBootstrap(templates), { ...entity, lang: request.lang, role: request.role, params: request.params }, request.section);
     const section = composition.sections[0];
-    if (section?.component !== 'diagram' || section.params['renderer'] !== 'archify' || section.params['variant'] !== 'erd' || section.on !== 'root') return undefined;
-    if (composition.findings.length > 0 || composition.operation === '') {
-      throw new Error(`${section.file ?? product.folder}:${section.line}: the published diagram section could not be composed`);
+    if (section?.component !== 'diagram' || section.params['variant'] !== 'erd') return undefined;
+    const file = files.find(file => section.file === `templates/${file.name}.yaml`)?.file ?? section.file ?? 'templates';
+    const location = `${resolve(product.folder, file)}:${section.line}`;
+    if (composition.findings.length > 0) {
+      throw new GraphqlRefusal('BAD_INPUT', `${location}: ${composition.findings.map(finding => finding.message).join('; ')}`);
     }
+    if (composition.operation === '') throw new Error(`${location}: the diagram must read one root relationProjection`);
+    const document = admittedDocument({ query: composition.operation });
+    const problem = erdProjectionProblem(document, section);
+    if (problem !== undefined) throw new Error(`${location}: ${problem}`);
     const operation = { query: composition.operation, variables: sectionPageVariables(composition, section.id, null) };
-    const document = admittedDocument(operation);
-    const selections = selectedOperation(document, undefined)?.selectionSet.selections;
-    const selection = selections?.[0];
-    if (selections?.length !== 1 || selection?.kind !== Kind.FIELD || selection.name.value !== 'relationProjection'
-      || !selection.arguments?.some(arg => arg.name.value === 'id' && arg.value.kind === Kind.VARIABLE && arg.value.name.value === 'id')
-      || !selection.arguments.some(arg => arg.name.value === 'after' && arg.value.kind === Kind.VARIABLE && arg.value.name.value === `${section.id}_after`)) {
-      throw new Error(`${section.file ?? product.folder}:${section.line}: the diagram must read one relationProjection of its own entity with its section cursor`);
-    }
     prepare(source, document, operation);
     const edges = await collectProjection(async after => await withSpan('diagram.projection.page', {}, async () => {
       const answer = await execute({

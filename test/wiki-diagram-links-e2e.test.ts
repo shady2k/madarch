@@ -103,21 +103,25 @@ run('a diagram press under a products home', () => {
     server = await startPreparedServer({ productHome: home, appFolder: APP, port: 0, log: () => undefined, errorLog: () => undefined });
     browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
     const base = `/products/${name}`;
-    const found = await (await fetch(`${server.url}${base}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ catalogueEntity(name: "code.file") { id } }' }) })).json() as { data?: { catalogueEntity?: { id?: string } } };
+    const found = await (await fetch(`${server.url}${base}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ catalogueEntity(name: "code.file") { id } table: catalogueEntity(name: "code.table") { id } }' }) })).json() as { data?: { catalogueEntity?: { id?: string }; table?: { id?: string } } };
     const entity = found.data?.catalogueEntity?.id;
-    if (typeof entity !== 'string') throw new Error('the draft answers no catalogue entity for code.file');
+    const table = found.data?.table?.id;
+    if (typeof entity !== 'string' || typeof table !== 'string') throw new Error('the draft answers no catalogue entity for code.file or code.table');
     entityUrl = `${server.url}${base}/e/catalogue/${entity}`;
     const liked = await likec4PictureOf(graph);
     // LikeC4 draws the default rectangle using HTML. Its document shape exercises actual SVG fill and stroke.
     const view = liked.view as { views: { index: { nodes: Record<string, unknown>[] } } };
     const index = view.views.index;
+    const architecture = { ...graph, nodes: graph.nodes.map(node => ({
+      ...node, href: `${base}/e/catalogue/${node.id === 'fileA' ? table : entity}`,
+    })) };
     drawings = {
       likec4: JSON.stringify({
         ...liked,
         view: { ...view, views: { ...view.views, index: { ...index, nodes: index.nodes.map((node) => ({ ...node, shape: 'document' })) } } },
       }),
       mermaid: JSON.stringify({ format: 'mermaid', source: mermaidText(graph) }),
-      archify: await renderArchify(await archifyDocument(graph), graph),
+      archify: await renderArchify(await archifyDocument(architecture), architecture),
     };
   }, 300_000);
 
@@ -236,6 +240,37 @@ run('a diagram press under a products home', () => {
       }
     }, 120_000);
   }
+
+  test('archify traces a native route by pointer and keyboard and opens linked titles in the wiki', async () => {
+    const page = await browser!.newPage();
+    try {
+      const pane = await openDiagram(page, 'archify', 'light', 900);
+      const frame = await (await page.waitForSelector(pane))!.contentFrame();
+      const svg = '.diagram-container svg';
+      const from = `${svg} [data-node-label="Repository"] a[data-madarch-link]`;
+      const to = `${svg} [data-node-label="File A"] a[data-madarch-link]`;
+      await frame!.waitForSelector(from);
+      await frame!.click('#btn-route-probe');
+      await frame!.click(from);
+      await frame!.waitForSelector(`${svg} [data-node-label="Repository"][data-route-start]`);
+      await frame!.$eval(to, anchor => anchor.focus());
+      await page.keyboard.press('Enter');
+      await frame!.waitForSelector(`${svg} [data-node-label="File A"][data-route-end]`);
+      expect(page.url()).toBe(entityUrl);
+
+      await frame!.click('#route-probe-clear');
+      await frame!.$eval(`${svg} [data-node-label="File A"][data-node-id]`, node => (node as SVGElement).focus());
+      await page.keyboard.press('Enter');
+      await frame!.waitForSelector(`${svg} [data-node-label="File A"][data-focus-selected]`);
+      expect(page.url()).toBe(entityUrl);
+
+      const href = await frame!.$eval(to, link => link.getAttribute('href'));
+      await frame!.click(to);
+      await page.waitForFunction(path => location.pathname === path, {}, href);
+    } finally {
+      await page.close();
+    }
+  }, 120_000);
 
   test('archify labels and sublabels meet AA against the actual node fills in both themes', async () => {
     for (const scheme of ['light', 'dark'] as const) {

@@ -11,9 +11,12 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
 import { buildSchema, parse, validate } from 'graphql';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
+import { CLUSTER_USER, clusterEndpoint } from '../src/adapters/postgres-cluster.js';
+import type { KnowledgeProduct } from '../src/knowledge/product.js';
+import { DIAGRAM_MAX_BYTES, renderDiagram } from '../src/render/diagram-render.js';
 import { STARTER_FILES } from '../src/knowledge/seed.js';
 import type { HTTPRequest } from 'puppeteer';
 import { readKinds, type KindsManifest } from '../src/product/manifest/kinds.js';
@@ -21,12 +24,13 @@ import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { validateProductManifests, publishValidatedManifests } from '../src/graph/manifest-publication.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
+import { readPublishedTemplates } from '../src/graph/product-templates.js';
 import { executeGraphql, readErdProjection, MAX_NODES, MAX_DEPTH, queryCost, queryDepth, type MessageBody } from '../src/graph/graphql-execute.js';
 import { graphqlSchemaOf } from '../src/graphql/schema.js';
 import { publishedManifestOf } from '../src/graphql/manifest.js';
 import { composePage, splitResponse, titleIn, type Bootstrap, type PageComposition } from '../src/page-contract/index.js';
 import { erdOf } from '../src/render/erd.js';
-import { createTestDatabaseOwner } from './test-database.js';
+import { createTestDatabaseOwner, TEST_SERVER_VARIABLE } from './test-database.js';
 import { bindTestWriteCapability } from './write-capability-fixture.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
@@ -51,6 +55,16 @@ const alterLocator = { path: 'db/migration.sql', lineStart: 1, lineEnd: 1, diges
 
 const PAGES = ['entity', 'code-database', 'code-table', 'code-index'] as const;
 const SOURCE = join(import.meta.dir, '../catalog/templates/pages');
+const LEGACY = join(import.meta.dir, 'fixtures/legacy-database-templates');
+
+function legacyTemplate(name: 'code-database' | 'code-table'): string {
+  const authored = readFileSync(join(LEGACY, `${name}.yaml`), 'utf8');
+  // A product kept its own table-list title, FK display settings and graph context selector.
+  return name === 'code-table' ? authored.replace('en: Foreign keys', 'en: References') : authored
+    .replace('\n    en: Tables\n', '\n    en: Product tables\n')
+    .replace('sections:', 'variables:\n  scope: { type: Int }\nsections:')
+    .replace('after: $diagram_after, lang: $lang', 'after: $diagram_after, lang: $lang, context: $scope');
+}
 
 let root = '';
 let folder = '';
@@ -139,7 +153,7 @@ beforeAll(async () => {
         { ...column('orders', 'note', { type: 'text', nullable: true, primary_key: false, unique: false }), evidence: evidenceOf(LINES.orders) },
         { ...column('items', 'id', { type: 'bigint', nullable: false, primary_key: true, unique: true }), evidence: evidenceOf(LINES.items) },
         { ...column('items', 'order_id', { type: 'bigint', nullable: false, primary_key: false, unique: false }), evidence: evidenceOf(LINES.items) },
-        { ...column('items', 'qty', { type: 'integer', nullable: false, primary_key: false, unique: false }), evidence: evidenceOf(LINES.items) },
+        { ...column('items', 'qty', { type: 'integer', primary_key: false, unique: false }), evidence: evidenceOf(LINES.items) },
         { ...index, evidence: evidenceOf(LINES.index) },
       ].map((vertex) => ({ ...vertex, ...producer })),
       edges: [
@@ -158,6 +172,10 @@ beforeAll(async () => {
         // `items.order_id` references `orders.id`: one constraint, stated in a table this graph holds.
         { kind: 'code.foreign-key', from: column('items', 'order_id', {}), to: column('orders', 'id', {}), discriminator: JSON.stringify(['named', 'items_order_id_fkey']), values: { constraint: 'items_order_id_fkey', target_column: 'id', position: 0 } },
         { kind: 'code.foreign-key', from: column('items', 'order_id', {}), to: column('orders', 'id', {}), discriminator: 'pair', values: { constraint: 'pair', position: 0 }, evidence: alterEvidence },
+        ...['second', 'third'].map(name => ({
+          kind: 'code.foreign-key', from: column('items', 'order_id', {}), to: column('orders', 'id', {}),
+          discriminator: name, values: { constraint: name, position: 0 },
+        })),
         { kind: 'code.foreign-key', from: column('items', 'qty', {}), to: column('orders', 'note', {}), discriminator: 'pair', values: { constraint: 'pair', position: 1 }, evidence: alterEvidence },
         { kind: 'code.foreign-key', from: column('orders', 'note', {}), to: otherColumn, discriminator: 'outside', values: { constraint: 'outside', position: 0 } },
       ].map((edge) => ({ ...edge, ...producer })),
@@ -201,6 +219,96 @@ const sectionOf = (composition: PageComposition, id: string) => {
   return held;
 };
 
+
+/** Reopen the existing graph with the previous binary's templates, then restore the fresh fixture. */
+async function withLegacyTemplates(work: () => Promise<void>): Promise<void> {
+  const current = bootstrap;
+  const originals = new Map<string, string>();
+  const publish = async (message: string) => {
+    execFileSync('git', ['add', '--', 'templates/code-database.yaml', 'templates/code-table.yaml'], { cwd: folder, env: gitEnv(SAMPLE_IDENTITY) });
+    execFileSync('git', ['commit', '-qm', message], { cwd: folder, env: gitEnv(SAMPLE_IDENTITY) });
+    const validation = validateProductManifests(folder);
+    if (!validation.ok || validation.value === undefined) throw new Error(`${folder}/madarch/catalog.yaml:1: legacy fixture did not validate`);
+    await publishValidatedManifests(owner, validation.value);
+  };
+  try {
+    for (const name of ['code-database', 'code-table'] as const) {
+      const file = join(folder, 'templates', `${name}.yaml`);
+      originals.set(file, readFileSync(file, 'utf8'));
+      writeFileSync(file, legacyTemplate(name));
+    }
+    await publish('Install the earlier stock templates');
+    bootstrap = { ...current, templates: (await owner.run(tx => readPublishedTemplates(tx, manifest))).templates.templates };
+    await work();
+  } finally {
+    bootstrap = current;
+    for (const [file, before] of originals) writeFileSync(file, before);
+    await publish('Restore the current fixture templates');
+  }
+}
+
+test('published legacy database and table YAML upgrade without overwriting product edits', async () => {
+  await withLegacyTemplates(async () => {
+    for (const [name, kind, entity] of [['code-database', 'code.database', 'app'], ['code-table', 'code.table', 'items']] as const) {
+      const file = join(folder, 'templates', `${name}.yaml`);
+      const original = legacyTemplate(name);
+      const { composition } = await page(kind, uid(entity));
+      expect(composition.template).toBe(name);
+      expect(composition.sections.filter(section => section.id === 'diagram')).toHaveLength(1);
+      const diagram = sectionOf(composition, 'diagram');
+      expect(diagram.params['variant']).toBe('erd');
+      expect(await readErdProjection(owner, { folder }, { entity: uid(entity), section: 'diagram' })).toBeDefined();
+      expect(readFileSync(file, 'utf8')).toBe(original);
+    }
+    const database = await page('code.database', uid('app'));
+    expect(titleIn(sectionOf(database.composition, 'tables').title, 'en')).toBe('Product tables');
+    const table = await page('code.table', uid('items'));
+    expect(sectionOf(table.composition, 'diagram').params['linkListTitle']).toMatchObject({ en: 'References' });
+    expect(table.data['definition']).toBeDefined();
+  });
+});
+
+test.skipIf(browserEnabled)('the real ERD render preserves exact FK pairs and retained citations when SVG exceeds its limits', async () => {
+  const socket = process.env[TEST_SERVER_VARIABLE];
+  if (socket === undefined) throw new Error(`${import.meta.path}:243: the test PostgreSQL server has no socket`);
+  const database = await owner.run(async tx => (await tx.query<{ name: string }>('SELECT current_database() AS name')).rows[0]!.name);
+  const product = {
+    readDescriptor: async () => ({ folder, connection: { ...clusterEndpoint(socket), database, user: CLUSTER_USER } }),
+  } as unknown as KnowledgeProduct;
+  const runtime = Bun.which('node') ?? process.execPath;
+  const shim = join(root, 'renderer-limit');
+  mkdirSync(shim);
+  // Run the pinned renderer, then make its output exceed the byte limit or
+  // hold the renderer open after the worker has already collected the pairs.
+  writeFileSync(join(shim, 'node'), `#!${process.execPath}
+import { execFileSync } from 'node:child_process';
+import { appendFileSync } from 'node:fs';
+const args = process.argv.slice(2);
+execFileSync(${JSON.stringify(runtime)}, args, { stdio: 'inherit' });
+if (process.env.MADARCH_TEST_ERD_LIMIT === 'TIMEOUT') await new Promise(done => setTimeout(done, 30000));
+else appendFileSync(args[2], '<!--' + 'x'.repeat(${DIAGRAM_MAX_BYTES}) + '-->');
+`, { mode: 0o700 });
+  for (const code of ['TOO_LARGE', 'TIMEOUT'] as const) {
+    const worker = join(root, `renderer-${code}.ts`);
+    const real = new URL('../src/graph/read-worker.ts', import.meta.url);
+    writeFileSync(worker, `import ${JSON.stringify(real.href)};
+process.env.PATH = ${JSON.stringify(shim + delimiter + process.env.PATH)};
+process.env.MADARCH_TEST_ERD_LIMIT = ${JSON.stringify(code)};`);
+    const answer = await renderDiagram(product, { entity: uid('items'), format: 'archify', section: 'diagram' },
+      { deadlineMs: code === 'TIMEOUT' ? 3500 : 8000, workerUrl: new URL(`file://${worker}`) });
+    if (!('html' in answer)) throw new Error(`${import.meta.path}:273: expected FK fallback for ${code}, got ${JSON.stringify(answer)}`);
+    const data = answer.html.match(/<script id="madarch-erd-data" type="application\/json">([^<]*)<\/script>/u)?.[1] ?? '';
+    expect(JSON.parse(data)).toMatchObject({ state: 'failed', code, constraints: expect.arrayContaining([expect.objectContaining({
+      label: 'pair', pairs: [
+        expect.objectContaining({ from: expect.objectContaining({ name: 'order_id' }), to: expect.objectContaining({ name: 'id' }), evidence: expect.objectContaining({ locator: alterLocator }) }),
+        expect.objectContaining({ from: expect.objectContaining({ name: 'qty' }), to: expect.objectContaining({ name: 'note' }), evidence: expect.objectContaining({ locator: alterLocator }) }),
+      ],
+    })]) });
+    expect(answer.html).not.toContain('<svg');
+    expect(Buffer.byteLength(answer.html)).toBeLessThan(DIAGRAM_MAX_BYTES);
+  }
+}, 40_000);
+
 describe('the database page draws the schema and lists its tables', () => {
   test('the picture holds every table, field and directed constraint inside its database', async () => {
     const { composition } = await page('code.database', uid('app'));
@@ -209,13 +317,13 @@ describe('the database page draws the schema and lists its tables', () => {
     expect(section.params['variant']).toBe('erd');
     expect(composition.operation).not.toContain('s_diagram');
     const projection = await readErdProjection(owner, { folder }, { entity: uid('app'), section: section.id });
-    expect(projection?.edges).toHaveLength(11);
+    expect(projection?.edges).toHaveLength(13);
     const { document } = erdOf(projection!.edges, { title: 'App', lang: 'en', base: '', subject: uid('app') });
     expect(document.entities.map(entity => [entity.label, entity.attributes.map(field => field.name)])).toEqual([
       ['items', ['id', 'order_id', 'qty']], ['orders', ['id', 'note']], ['unused', []],
     ]);
-    expect(document.entities[0]?.attributes.map(field => field.type)).toEqual(['bigint NOT NULL', 'bigint NOT NULL', 'integer NOT NULL']);
-    expect(document.relationships.map(link => link.label)).toEqual(['items_order_id_fkey', 'pair']);
+    expect(document.entities[0]?.attributes.map(field => field.type)).toEqual(['bigint NOT NULL', 'bigint NOT NULL', 'integer']);
+    expect(document.relationships.map(link => link.label)).toEqual(['items_order_id_fkey', 'pair · minimum unknown', 'second', 'third']);
   });
 
   test('the list names every table with what it holds, and the migrations line states what the source said', async () => {
@@ -239,7 +347,7 @@ describe('the table page lists its columns with the foreign key each one carries
     const rows = data[sectionOf(composition, 'columns').id] as { edges: { node: { label: string; codeForeignKey: { totalCount: number } } }[]; totalCount: number };
     expect(rows.totalCount).toBe(3);
     const byName = new Map(rows.edges.map((edge) => [edge.node.label, edge.node.codeForeignKey]));
-    expect(byName.get('order_id')?.totalCount).toBe(2);
+    expect(byName.get('order_id')?.totalCount).toBe(4);
     expect(byName.get('qty')?.totalCount).toBe(1);
     const diagram = sectionOf(composition, 'diagram');
     const projection = await readErdProjection(owner, { folder }, { entity: uid('items'), section: diagram.id });
@@ -265,7 +373,7 @@ describe('the table page lists its columns with the foreign key each one carries
   });
 });
 
-test.skipIf(!browserEnabled)('Chromium follows the complete database diagram to the local diagram and opens pinned DDL', async () => {
+test.skipIf(!browserEnabled)('Chromium follows the complete database diagram to the local diagram and opens pinned DDL', () => withLegacyTemplates(async () => {
   const [{ default: puppeteer }, { resolveBrowserExecutable }, { startPreparedServer }] = await Promise.all([
     import('puppeteer'), import('../scripts/chromium.js'), import('./prepared-server.js'),
   ]);
@@ -295,7 +403,7 @@ test.skipIf(!browserEnabled)('Chromium follows the complete database diagram to 
         if (body.query?.includes('query RetainedCitation')) evidenceReads += 1;
       });
       const diagram = '[data-testid="projected-diagram"]';
-      const edge = 'svg[data-erd-ui] path[data-edge-from][marker-end]';
+      const edge = 'svg[data-erd-ui] path[data-edge-id]';
       const frameOf = async () => {
         const iframe = await page.waitForSelector(`${diagram} [data-testid="archify-pane"]:not([data-hidden]) iframe`);
         const frame = await iframe?.contentFrame();
@@ -303,20 +411,26 @@ test.skipIf(!browserEnabled)('Chromium follows the complete database diagram to 
         await frame.waitForSelector('svg[data-erd-ui]');
         return frame;
       };
-      await page.goto(`${server.url}/e/code.database/${uid('app')}`, { waitUntil: 'domcontentloaded' });
+      await page.goto(`${server.url}/e/code.database/${uid('app')}?scope=1&unused=ignored`, { waitUntil: 'domcontentloaded' });
       await page.waitForFunction(selector => document.querySelector(selector) !== null || document.querySelector('[data-testid="role-first-skip"]') !== null, {}, diagram);
       if (await page.$('[data-testid="role-first-skip"]')) await page.click('[data-testid="role-first-skip"]');
       await page.waitForSelector(`${diagram} [role="status"]`);
       expect(await page.$(`${diagram} [data-testid="archify-pane"]:not([data-hidden])`)).toBeNull();
-      await (await firstRender.promise).continue();
+      const render = await firstRender.promise;
+      expect(new URL(render.url()).searchParams.get('params')).toBe('{"scope":"1"}');
+      expect(new URL(render.url()).searchParams.get('role')).toBe('everything');
+      await render.continue();
       const database = await frameOf();
-      expect(await database.$$(edge)).toHaveLength(2);
+      expect(await database.$$(edge)).toHaveLength(4);
+      const optionality = await database.$$eval(edge, edges => edges.map(path => [path.getAttribute('data-edge-label'), path.getAttribute('marker-end')]));
+      expect(optionality.find(([label]) => label === 'pair · minimum unknown')?.[1]).toBeNull();
+      expect(optionality.find(([label]) => label === 'second')?.[1]).toBe('url(#er-one-end)');
       expect(renderRequests).toHaveLength(1);
       await page.evaluate(id => {
         const origin = location.origin;
         dispatchEvent(new MessageEvent('message', { origin, source: window, data: { madarch: 'open', href: `/e/code.table/${id}` } }));
       }, uid('items'));
-      expect(page.url().endsWith(uid('app'))).toBe(true);
+      expect(new URL(page.url()).pathname).toBe(`/e/code.database/${uid('app')}`);
       const scale = () => database.$eval('[data-view-percent]', element => element.textContent);
       const fitted = await scale();
       await database.click('[data-view="in"]');
@@ -325,12 +439,13 @@ test.skipIf(!browserEnabled)('Chromium follows the complete database diagram to 
       expect(await scale()).toBe(fitted);
       const titles = await database.$$('svg[data-erd-ui] [data-node-label]');
       const items = await Promise.all(titles.map(title => title.evaluate(node => node.textContent)));
+      expect(await page.$eval('[data-section="tables"] h2', heading => heading.textContent)).toBe('Product tables');
       const tableTitle = titles[items.indexOf('items')];
       expect(tableTitle).toBeDefined();
       await tableTitle!.click();
       await page.waitForFunction(id => location.pathname.endsWith(id) && document.querySelector('[data-section="definition"] summary') !== null, {}, uid('items'));
       const table = await frameOf();
-      expect(await table.$$(edge)).toHaveLength(2);
+      expect(await table.$$(edge)).toHaveLength(4);
       expect(renderRequests).toHaveLength(2);
       const pairs = await page.$eval('[data-testid="diagram-constraints"]', panel => panel.textContent ?? '');
       expect(pairs).toContain('order_id');
@@ -343,7 +458,15 @@ test.skipIf(!browserEnabled)('Chromium follows the complete database diagram to 
           && document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1;
       }, {}, diagram);
       await table.waitForFunction(() => document.documentElement.scrollHeight <= innerHeight + 2);
-      await table.$eval('[data-er-row][tabindex]', column => (column as SVGElement).focus());
+      const columnLink = 'a[data-madarch-link]:has([data-er-row])';
+      const href = await table.$eval(columnLink, column => column.getAttribute('href'));
+      expect(href).toMatch(/^\/e\/code\.column\//u);
+      const opened = browser.waitForTarget(target => target.type() === 'page' && new URL(target.url()).pathname === href, { timeout: 8000 });
+      await page.keyboard.down('Control');
+      try { await table.click(`${columnLink} text.t-primary`); } finally { await page.keyboard.up('Control'); }
+      await (await (await opened).page())?.close();
+      expect(new URL(page.url()).pathname).toBe(`/e/code.table/${uid('items')}`);
+      await table.$eval(columnLink, column => column.focus());
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => location.pathname.includes('/e/code.column/'));
       await page.goBack();
@@ -371,7 +494,7 @@ test.skipIf(!browserEnabled)('Chromium follows the complete database diagram to 
       expect(errors).toEqual([]);
     } finally { await browser.close(); }
   } finally { await server.stop(); }
-}, 120_000);
+}), 120_000);
 
 /** The sections a page draws behind a press, and the ones a reader opened: the graph's own dump (madarch-47vw.20). */
 async function collapsedSections(page: {

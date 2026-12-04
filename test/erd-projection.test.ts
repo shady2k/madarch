@@ -326,6 +326,52 @@ afterAll(async () => {
 });
 
 describe('a published ERD projection', () => {
+  test('render composition binds the typed route selector and uses the page role', async () => {
+    const path = join(folder, 'templates/neutral.yaml');
+    const original = neutral(20);
+    const scoped = original.replace('sections:', 'variables:\n  scope: { type: Int, required: true }\nsections:')
+      .replace('  component: diagram', '  component: diagram\n  roles: { show: [reader] }')
+      .replace('lang: $lang', 'lang: $lang, context: $scope');
+    const publish = async (source: string) => {
+      writeFileSync(path, source);
+      const validation = validateProductManifests(folder);
+      if (!validation.ok || validation.value === undefined) throw new Error(`${path}:1: publication fixture did not validate`);
+      await publishValidatedManifests(owner, validation.value);
+    };
+    try {
+      await publish(scoped);
+      const request = { entity: boxA, section: 'picture', params: { scope: '1', query: 'an unrelated address parameter' } };
+      expect((await readErdProjection(owner, { folder }, { ...request, role: 'reader' }))?.edges).toHaveLength(9);
+      expect(await readErdProjection(owner, { folder }, { ...request, role: 'another-role' })).toBeUndefined();
+      await expect(readErdProjection(owner, { folder }, { ...request, params: { scope: 'bad' }, role: 'reader' })).rejects.toThrow(`${path}:7`);
+      const { body } = await executeGraphql(owner, { folder }, { query: '{ templateFindings { file line path message } }' });
+      expect(body).toMatchObject({ data: { templateFindings: [] } });
+    } finally {
+      await publish(original);
+    }
+  });
+
+  test('diagnostics reject an ERD whose GraphQL query omits its continuation cursor', async () => {
+    const path = join(folder, 'templates/neutral.yaml');
+    const original = neutral(20);
+    const changed = original.replace(/,?\s*after: \$picture_after/u, '');
+    expect(changed).not.toBe(original);
+    try {
+      writeFileSync(path, changed);
+      const validation = validateProductManifests(folder);
+      if (!validation.ok || validation.value === undefined) throw new Error(`${path}:1: publication fixture did not validate`);
+      await publishValidatedManifests(owner, validation.value);
+      const { body } = await executeGraphql(owner, { folder }, { query: '{ templateFindings { file line path message } }' });
+      expect(body).toMatchObject({ data: { templateFindings: [expect.objectContaining({
+        file: path, path: 'sections.picture', message: expect.stringContaining('cursor'),
+      })] } });
+    } finally {
+      writeFileSync(path, original);
+      const validation = validateProductManifests(folder);
+      if (validation.ok && validation.value !== undefined) await publishValidatedManifests(owner, validation.value);
+    }
+  });
+
   test('the local projection pages the centre, direct neighbours and original directed links', async () => {
     const query = `query Projection($id: ID!, $after: String, $lang: String) {
       relationProjection(id: $id, mode: NEIGHBORS, fieldOwner: {edge: "fixture.holds", direction: IN},

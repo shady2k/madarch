@@ -52,7 +52,7 @@ function preferredTab(): Tab | null {
 
 export function DiagramSection({ context }: { readonly context: SectionContext }): ReactElement {
   if (context.section.params['variant'] === 'erd') {
-    return <ProjectedDiagram key={JSON.stringify([context.base, context.subject, context.section.id, context.language, context.diagramRevision])} context={context} />;
+    return <ProjectedDiagram key={JSON.stringify([context.base, context.subject, context.section.id, context.language, context.diagramRevision, context.role, context.routeParams])} context={context} />;
   }
   return <NeighbourhoodDiagram context={context} />;
 }
@@ -166,16 +166,20 @@ function NeighbourhoodDiagram({ context }: { readonly context: SectionContext })
 interface ProjectedDiagramAnswer {
   readonly state: 'ready' | 'empty' | 'disabled' | 'failed';
   readonly constraints: readonly DiagramConstraint[];
+  readonly code?: 'TIMEOUT' | 'TOO_LARGE';
 }
 
 function ProjectedDiagram({ context }: { readonly context: SectionContext }): ReactElement {
   const { t } = useTranslation();
   const [answer, setAnswer] = useState<ProjectedDiagramAnswer>();
   const [attempt, setAttempt] = useState(0);
+  const [pending, setPending] = useState(true);
   const header = titleIn(context.section.title, context.language) ?? 'Archify ERD';
   const listTitle = titleIn(context.section.params['linkListTitle'] as LocalizedText | undefined, context.language);
   const emptyText = titleIn(context.section.params['emptyText'] as LocalizedText | undefined, context.language) ?? t('knowledge.diagramEmpty');
   const query = new URLSearchParams({ entity: context.subject ?? '', format: 'archify', section: context.section.id, lang: context.language });
+  if (context.role !== undefined) query.set('role', context.role);
+  if (context.routeParams !== undefined) query.set('params', JSON.stringify(context.routeParams));
   useEffect(() => {
     if (answer === undefined) return;
     const id = new URLSearchParams(window.location.search).get('diagramLink');
@@ -199,22 +203,24 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
     context.open(href);
   };
   return <Stack data-testid="projected-diagram">
-    {answer === undefined ? <Paragraph role="status">{t('knowledge.loadingPicture')}</Paragraph> : null}
+    {pending ? <Paragraph role="status">{t('knowledge.loadingPicture')}</Paragraph> : null}
     <ArchifyPane key={attempt} src={`${context.base}/render/diagram?${query}`} root={null} base={context.base} open={open}
-      title={header} fitHeight hidden={answer?.state !== 'ready'} onDocument={page => {
+      title={header} fitHeight hidden={pending || answer?.state !== 'ready'} onDocument={page => {
         const data = page?.getElementById('madarch-erd-data')?.textContent;
         try {
           if (!data) throw new Error();
           const received = JSON.parse(data) as ProjectedDiagramAnswer;
           setAnswer(received);
         } catch {
-          setAnswer({ state: 'failed', constraints: [] });
+          setAnswer(previous => ({ state: 'failed', constraints: previous?.constraints ?? [] }));
         }
+        setPending(false);
       }} />
-    {answer?.state === 'empty' ? <Paragraph role="status">{emptyText}</Paragraph> : null}
-    {answer?.state === 'failed' ? <InlineGroup>
-      <Alert variant="problem"><AlertDescription>{t('knowledge.diagramFailed')}</AlertDescription></Alert>
-      <Button size="sm" data-testid="diagram-retry" onClick={() => { setAnswer(undefined); setAttempt(attempt + 1); }}>{t('knowledge.retry')}</Button>
+    {!pending && answer?.state === 'empty' ? <Paragraph role="status">{emptyText}</Paragraph> : null}
+    {!pending && answer?.state === 'failed' ? <InlineGroup>
+      <Alert variant="problem"><AlertDescription>{t(answer.code === 'TIMEOUT' ? 'knowledge.diagramTooLong'
+        : answer.code === 'TOO_LARGE' ? 'knowledge.diagramTooLarge' : 'knowledge.diagramFailed')}</AlertDescription></Alert>
+      <Button size="sm" data-testid="diagram-retry" onClick={() => { setPending(true); setAttempt(attempt + 1); }}>{t('knowledge.retry')}</Button>
     </InlineGroup> : null}
     {answer !== undefined && listTitle !== undefined && (answer.state !== 'failed' || answer.constraints.length > 0)
       ? <ConstraintList context={context} title={listTitle} constraints={answer.constraints} /> : null}

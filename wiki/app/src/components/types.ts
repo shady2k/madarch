@@ -29,6 +29,8 @@ export interface SectionContext {
   readonly reload: (variables: Record<string, unknown>) => void;
   readonly subject?: string;
   readonly diagramRevision?: string;
+  readonly role?: string;
+  readonly routeParams?: Readonly<Record<string, string>>;
   /** One section of this page drawn by its own component: what a `tabs` section shows inside its tab. */
   readonly renderSection: (id: string) => ReactNode;
   /** The product's name and the kinds the frame's navigation read: what a page's own words come from. */

@@ -399,7 +399,7 @@ export async function renderArchify(document: Record<string, unknown>, graph: Di
     copyArchifyVendor(vendor, join(folder, 'archify'));
     const renderer = join(folder, 'archify', ...entry);
     // Prefer upstream's Node CLI for ERD. A standalone binary can run the same module with its embedded Bun runtime.
-    const runtime = entry === ARCHIFY_ERD_RENDERER && Bun.embeddedFiles.length === 0 ? Bun.which('node') ?? process.execPath : process.execPath;
+    const runtime = entry === ARCHIFY_ERD_RENDERER && Bun.embeddedFiles.length === 0 ? Bun.which('node', { PATH: process.env.PATH }) ?? process.execPath : process.execPath;
     const args = [renderer, input, output];
     const child = withSpanSync('process.run', { 'process.command': runtime, 'process.args': args, 'process.cwd': folder }, () =>
       Bun.spawn({ cmd: [runtime, ...args], cwd: folder, stdout: 'pipe', stderr: 'pipe', env: sanitizedStartupEnv({ ...process.env, BUN_BE_BUN: '1' }) }));
@@ -491,15 +491,49 @@ export function archifyFrame(html: string, options: {
   titles?: Record<string, string>;
   fields?: Record<string, string[]>;
   cardLinks?: string[];
+  unknownTo?: readonly string[];
 }): string {
   const { focus = '', links, titles = {}, fields, cardLinks } = options;
   const erd = fields !== undefined;
-  const script = `<script>(function(){var focusId=${JSON.stringify(focus)};var links=${JSON.stringify(links).replaceAll('<', '\\u003c')};var titles=${JSON.stringify(titles).replaceAll('<', '\\u003c')};for(var tid in titles){var detailNode=document.querySelector('[data-node-id="'+tid+'"]');if(detailNode){detailNode.setAttribute('data-node-sublabel',titles[tid]);var titleNode=detailNode.querySelector('title');if(titleNode)titleNode.textContent=titles[tid];}}function open(event){var target=event.target;if(!(target instanceof Element))return;var node=target.closest('[data-node-id]');var row=target.closest('[data-er-row]');var attachment=target.closest('[data-madarch-card-link]');var id=node?.getAttribute('data-node-id');var href=attachment?.getAttribute('href')||(row&&id?fieldLinks[id]?.[Number(row.getAttribute('data-er-row'))]:null)||(id?links[id]:null);if(!href)return;event.preventDefault();event.stopImmediatePropagation();parent.postMessage({madarch:'open',href:href},location.origin);}
-  var fieldLinks=${JSON.stringify(fields ?? {}).replaceAll('<', '\\u003c')};
-  if(parent!==window){
-    document.addEventListener('click',open,true);
-    document.addEventListener('keydown',function(event){if(event.key==='Enter'||event.key===' ')open(event);},true);
+  const script = `<script>(function(){var focusId=${JSON.stringify(focus)};var links=${JSON.stringify(links).replaceAll('<', '\\u003c')};var titles=${JSON.stringify(titles).replaceAll('<', '\\u003c')};for(var tid in titles){var detailNode=document.querySelector('[data-node-id="'+tid+'"]');if(detailNode){detailNode.setAttribute('data-node-sublabel',titles[tid]);var titleNode=detailNode.querySelector('title');if(titleNode)titleNode.textContent=titles[tid];}}function svgLink(node, children, href, label) {
+    if (!href || children.length === 0) return;
+    var anchor = document.createElementNS('http://www.w3.org/2000/svg', 'a');
+    anchor.setAttribute('href', href);
+    anchor.setAttribute('target', '_top');
+    anchor.setAttribute('tabindex', '0');
+    anchor.setAttribute('data-madarch-link', '');
+    anchor.setAttribute('data-archify-drilldown', '');
+    if (label) anchor.setAttribute('aria-label', label);
+    node.insertBefore(anchor, children[0]);
+    anchor.append(...children);
+    // Archify's SVG capture listener still gets Enter first in trace mode.
+    anchor.addEventListener('keydown', function(event) {
+      if (event.key === 'Enter') event.stopPropagation();
+    });
   }
+  var fieldLinks=${JSON.stringify(fields ?? {}).replaceAll('<', '\\u003c')};
+  var isErd=${erd};
+  document.querySelectorAll('.diagram-container svg [data-node-id]').forEach(function(node) {
+    var id = node.getAttribute('data-node-id');
+    var children = Array.from(node.children);
+    var title = node.querySelector('[data-node-label]');
+    if (title && !title.closest('a')) svgLink(title.parentNode, [title], links[id], title.textContent);
+    if (!isErd) return;
+    children.filter(child => child.hasAttribute('data-er-row')).forEach(function(row) {
+      svgLink(node, [row], fieldLinks[id]?.[Number(row.getAttribute('data-er-row'))], row.querySelector('.er-type')?.previousElementSibling?.textContent || row.textContent);
+    });
+  });
+  for (var edgeId of ${JSON.stringify(options.unknownTo ?? []).replaceAll('<', '\\u003c')}) {
+    document.querySelector('path[data-edge-id="' + edgeId + '"]')?.removeAttribute('marker-end');
+  }
+  if(parent!==window) document.addEventListener('click',function(event) {
+    if(event.defaultPrevented || event.button !== 0 || event.altKey || event.shiftKey || event.ctrlKey || event.metaKey) return;
+    if(!(event.target instanceof Element) || event.target.closest('[data-just-panned="true"]')) return;
+    var link=event.target.closest('a[data-madarch-link]');
+    if(!link) return;
+    event.preventDefault();
+    parent.postMessage({madarch:'open',href:link.getAttribute('href')},location.origin);
+  });
   window.addEventListener('message',function(event){var data=event.data||{};if(event.source!==parent||event.origin!==location.origin||data.madarch!=='theme'||!data.theme)return;var theme=data.theme;var paints={'--bg':theme.canvas,'--grid':theme.nodeBorder,'--canvas-dot':theme.nodeBorder,'--text':theme.nodeText,'--text-muted':theme.nodeMuted??theme.nodeText,'--text-dim':theme.edge,'--text-faint':theme.edge,'--panel':theme.canvas,'--panel-border':theme.nodeBorder,'--lane-fill':theme.canvas,'--lane-stroke':theme.nodeBorder,'--arrow':theme.edge,'--arrow-emphasis':theme.nodeText,'--mask':theme.canvas,'--accept-fill':theme.nodeFill,'--accept-stroke':theme.nodeBorder,'--frontend-fill':theme.nodeFill,'--frontend-stroke':theme.nodeBorder,'--backend-fill':theme.nodeFill,'--backend-stroke':theme.nodeBorder,'--database-fill':theme.nodeFill,'--database-stroke':theme.nodeBorder,'--cloud-fill':theme.nodeFill,'--cloud-stroke':theme.nodeBorder,'--security-fill':theme.nodeFill,'--security-stroke':theme.nodeBorder,'--messagebus-fill':theme.nodeFill,'--messagebus-stroke':theme.nodeBorder,'--external-fill':theme.nodeFill,'--external-stroke':theme.nodeBorder,'--toolbar-bg':theme.canvas,'--toolbar-border':theme.nodeBorder,'--toolbar-text':theme.nodeText,'--toolbar-menu-bg':theme.canvas};var root=document.documentElement;for(var name in paints){root.style.setProperty(name,paints[name]);}root.setAttribute('data-theme',theme.scheme==='dark'?'dark':'light');var focus=document.querySelector('[data-node-id="'+focusId+'"]');if(focus){focus.querySelectorAll('rect,path,polygon').forEach(function(shape){shape.style.fill=theme.focusFill;shape.style.stroke=theme.focusBorder;shape.style.strokeWidth='2';});}parent.postMessage({madarch:'themed'},location.origin);});})();</script>`;
   if (!erd) return appendToBody(html, script + archifyFrameFit);
   // Browser wiring only: Archify owns the SVG, its layout, card markup and the camera.
@@ -510,18 +544,13 @@ export function archifyFrame(html: string, options: {
       var link = document.createElement('a');
       link.href = cardLinks[index];
       link.textContent = item.textContent;
-      link.setAttribute('data-madarch-card-link', '');
+      link.target = '_top';
+      link.setAttribute('data-madarch-link', '');
       item.replaceChildren(link);
     });
     if (parent === window) return;
     var container = document.querySelector('.container');
     document.documentElement.setAttribute('data-madarch-erd-frame', '');
-    document.querySelectorAll('[data-node-id] [data-er-row]').forEach(function (row) {
-      row.setAttribute('tabindex', '0');
-      row.setAttribute('role', 'link');
-      var name = row.querySelector('.er-type')?.previousElementSibling?.textContent || row.textContent;
-      if (name) row.setAttribute('aria-label', name.trim());
-    });
     var resize = function () {
       parent.postMessage({ madarch: 'height', height: Math.ceil(container.getBoundingClientRect().bottom) }, location.origin);
     };
@@ -536,8 +565,8 @@ export function archifyFrame(html: string, options: {
     html[data-madarch-erd-frame] .container .footer { display: none; }
     html[data-madarch-erd-frame] .container .diagram-container { height: clamp(260px, 55vw, 510px); overflow: hidden; box-sizing: border-box; }
     html[data-madarch-erd-frame] .container .diagram-container > svg { width: 100%; height: 100%; max-height: 100%; min-height: 0; min-width: 0; }
-    html[data-madarch-erd-frame] [data-er-row] { cursor: pointer; }
-    html[data-madarch-erd-frame] [data-er-row]:focus-visible { outline: 2px solid currentColor; }
+    html[data-madarch-erd-frame] [data-er-row] { cursor: pointer; pointer-events: bounding-box; }
+    html[data-madarch-erd-frame] a[data-madarch-link]:focus-visible { outline: 2px solid currentColor; }
     html[data-madarch-erd-frame] .cards a { color: var(--text); text-decoration: underline; }
   </style>`;
   return appendToBody(html, script + frame);

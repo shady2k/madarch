@@ -52,3 +52,21 @@ test('a model larger than the Archify grid retains every entity in one input', (
   expect(picture.document.entities.every(entity => 'pos' in entity)).toBe(true);
   expect(new Set(picture.document.entities.map(entity => JSON.stringify('pos' in entity ? entity.pos : []))).size).toBe(size);
 });
+
+test('Archify draws three parallel constraints on a one-column target with wide Unicode SQL identifiers', async () => {
+  const name = '列'.repeat(20);
+  const type = '型'.repeat(20);
+  const picture = erdOf([
+    box('source', 'items'), box('target', 'orders'),
+    field('to', name, 'target', { type }),
+    ...[1, 2, 3].flatMap(index => [
+      field(`from-${index}`, `order_${index}`, 'source', { type, nullable: false }),
+      link(`edge-${index}`, `fk_${index}`, `from-${index}`, 'to', 0),
+    ]),
+  ], { title: 'Dense schema', lang: 'en', base: '', subject: 'source' });
+  expect(picture.constraints).toHaveLength(3);
+  const html = await renderArchify(picture.document, undefined);
+  expect(html).toContain(name);
+  expect(html).toContain(type);
+  expect(html.match(/<path [^>]+data-er-ends=/gu)).toHaveLength(3);
+});

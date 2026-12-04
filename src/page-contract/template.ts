@@ -424,6 +424,35 @@ export function resolveTemplate(name: string, templates: ReadonlyMap<string, Tem
   return { findings, resolved: { name, sections: ordered, variables } };
 }
 
+/** Upgrade the previous stock binding before parsing the effective published template. */
+export function upgradeLegacyDiagram(body: string, name: string, upgradeQuery: (query: string) => string): string {
+  const doc = parseDocument(body);
+  if (doc.errors.length > 0 || !isMap(doc.contents) || doc.get('template') !== name) return body;
+  const sections = doc.get('sections');
+  if (!isSeq(sections)) return body;
+  const old = sections.items.find(item => isMap(item) && item.get('id') === 'diagram' && item.get('component') === 'entity-relations');
+  if (!isMap(old)) return body;
+  const oldQuery = old.get('query');
+  if (typeof oldQuery === 'string') old.set('query', upgradeQuery(oldQuery));
+  old.set('component', 'diagram');
+  if (old.get('replace') === true && doc.has('extends')) {
+    const exclusions = doc.get('excludeSections');
+    if (exclusions === undefined) doc.set('excludeSections', ['diagram']);
+    else if (isSeq(exclusions) && !exclusions.has('diagram')) exclusions.add('diagram');
+    old.delete('replace');
+    if (!old.has('after') && sections.items.some(item => isMap(item) && item.get('id') === 'facts')) old.set('after', 'facts');
+  }
+  const params = old.get('params');
+  if (isMap(params)) {
+    for (const key of ['projection', 'fieldMarks', 'outgoingMark', 'edgeGroupPath', 'edgePositionPath']) params.delete(key);
+    params.set('renderer', 'archify');
+    params.set('variant', 'erd');
+  } else if (params === undefined) {
+    old.set('params', { renderer: 'archify', variant: 'erd' });
+  }
+  return doc.toString();
+}
+
 /**
  * A section shown to the asked role: its `roles.show` names the role, names `everything`, or names nothing at all; and
  * a reader who reads as `everything` opens every section, since that role is every role at once.
