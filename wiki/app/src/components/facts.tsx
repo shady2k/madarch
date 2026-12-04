@@ -44,9 +44,11 @@ export function FactsSection({ context }: { readonly context: SectionContext }):
     const path = typeof row.path === 'string' ? row.path : '';
     const format = typeof row.format === 'string' ? row.format : 'text';
     const held = valueAt(context.data, path);
-    const words = typeof held === 'string' && row.values !== undefined && Object.hasOwn(row.values, held)
-      ? titleIn(row.values[held], context.language) : undefined;
-    const value = words ?? held;
+    // A template that names this value in `values` is the only place its words come from: a value it maps to no words
+    // states there is nothing to draw, and the raw token is no reader's word (madarch-47vw.23).
+    const stated = typeof held === 'string' && row.values !== undefined && Object.hasOwn(row.values, held)
+      ? titleIn(row.values[held], context.language) ?? '' : undefined;
+    const value = stated === undefined ? held : stated;
     const entity = row.entityPath === undefined ? undefined : valueAt(context.data, row.entityPath);
     const href = typeof entity === 'object' && entity !== null ? entityHref(entity as Record<string, unknown>) : undefined;
     const then = row.then === undefined ? undefined : {
