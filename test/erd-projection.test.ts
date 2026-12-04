@@ -243,11 +243,16 @@ let boxA = '';
 const box = (name: string) => ({ kind: 'fixture.box', key: { name } });
 const row = (code: string) => ({ kind: 'fixture.row', key: { code } });
 
-async function publishPage(first: number): Promise<void> {
-  writeFileSync(join(folder, 'templates/neutral.yaml'), neutral(first));
+async function publishPage(body: string): Promise<void> {
+  const path = 'templates/neutral.yaml';
+  writeFileSync(join(folder, path), body);
+  const env = gitEnv(SAMPLE_IDENTITY);
+  execFileSync('git', ['add', '--', path], { cwd: folder, env });
+  execFileSync('git', ['commit', '-qm', 'Change the published projection'], { cwd: folder, env });
   const validated = validateProductManifests(folder);
   if (!validated.ok) throw new Error(validated.findings.map(one => `${one.file}:${one.line}: ${one.message}`).join('\n'));
-  if (validated.value !== undefined) await publishValidatedManifests(owner, validated.value);
+  if (validated.value === undefined) throw new Error(`${join(folder, path)}:1: publication fixture holds no manifest`);
+  await publishValidatedManifests(owner, validated.value);
 }
 
 beforeAll(async () => {
@@ -332,22 +337,18 @@ describe('a published ERD projection', () => {
     const scoped = original.replace('sections:', 'variables:\n  scope: { type: Int, required: true }\nsections:')
       .replace('  component: diagram', '  component: diagram\n  roles: { show: [reader] }')
       .replace('lang: $lang', 'lang: $lang, context: $scope');
-    const publish = async (source: string) => {
-      writeFileSync(path, source);
-      const validation = validateProductManifests(folder);
-      if (!validation.ok || validation.value === undefined) throw new Error(`${path}:1: publication fixture did not validate`);
-      await publishValidatedManifests(owner, validation.value);
-    };
     try {
-      await publish(scoped);
+      await publishPage(scoped);
       const request = { entity: boxA, section: 'picture', params: { scope: '1', query: 'an unrelated address parameter' } };
-      expect((await readErdProjection(owner, { folder }, { ...request, role: 'reader' }))?.edges).toHaveLength(9);
+      const projection = await readErdProjection(owner, { folder }, { ...request, role: 'reader' });
+      expect(projection?.section).toMatchObject({ roles: { show: ['reader'] } });
+      expect(projection?.edges).toHaveLength(9);
       expect(await readErdProjection(owner, { folder }, { ...request, role: 'another-role' })).toBeUndefined();
       await expect(readErdProjection(owner, { folder }, { ...request, params: { scope: 'bad' }, role: 'reader' })).rejects.toThrow(`${path}:7`);
       const { body } = await executeGraphql(owner, { folder }, { query: '{ templateFindings { file line path message } }' });
       expect(body).toMatchObject({ data: { templateFindings: [] } });
     } finally {
-      await publish(original);
+      await publishPage(original);
     }
   });
 
@@ -357,18 +358,13 @@ describe('a published ERD projection', () => {
     const changed = original.replace(/,?\s*after: \$picture_after/u, '');
     expect(changed).not.toBe(original);
     try {
-      writeFileSync(path, changed);
-      const validation = validateProductManifests(folder);
-      if (!validation.ok || validation.value === undefined) throw new Error(`${path}:1: publication fixture did not validate`);
-      await publishValidatedManifests(owner, validation.value);
+      await publishPage(changed);
       const { body } = await executeGraphql(owner, { folder }, { query: '{ templateFindings { file line path message } }' });
       expect(body).toMatchObject({ data: { templateFindings: [expect.objectContaining({
         file: path, path: 'sections.picture', message: expect.stringContaining('cursor'),
       })] } });
     } finally {
-      writeFileSync(path, original);
-      const validation = validateProductManifests(folder);
-      if (validation.ok && validation.value !== undefined) await publishValidatedManifests(owner, validation.value);
+      await publishPage(original);
     }
   });
 
@@ -448,7 +444,7 @@ describe('a published ERD projection', () => {
       }, 1, { author: 'fixture@1' });
     });
     // A larger page reads the same quantity of SQL windows despite having many more entities.
-    await publishPage(65);
+    await publishPage(neutral(65));
     await read();
     const large = await read();
     expect(large.rows).toBe(39);
@@ -456,7 +452,7 @@ describe('a published ERD projection', () => {
     expect(large.windows).toBe(1);
     expect(large.statements).toBe(small.statements);
 
-    await publishPage(5);
+    await publishPage(neutral(5));
     await read();
     const paged = await read();
     expect(paged.model).toEqual(large.model);
