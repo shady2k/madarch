@@ -1,0 +1,193 @@
+# The table's diagram and complete list of foreign keys share a projection. Columns and indexes keep their own
+# cursors, and the definition opens the statement at the version the extractor recorded (madarch-47vw.19).
+template: code-table
+extends: entity
+excludeSections: [diagram]
+records:
+- code.table
+sections:
+- id: facts
+  after: header
+  component: facts
+  title:
+    en: Details
+    ru: Сведения
+  query: |
+    codeTableDatabase(first: 1) { edges { node { node { id kind label } } } }
+    schema
+    unsupported
+    constraint
+    contested
+  params:
+    rows:
+    - label:
+        en: Database
+        ru: База данных
+      path: codeTableDatabase.edges.0.node.node.label
+      entityPath: codeTableDatabase.edges.0.node.node
+    - label:
+        en: Schema
+        ru: Схема
+      path: schema
+    - label:
+        en: Unsupported
+        ru: Не поддерживается
+      path: unsupported
+    - label:
+        en: Constraints
+        ru: Ограничения
+      path: constraint
+- id: diagram
+  after: facts
+  component: diagram
+  'on': root
+  title: { en: Related tables, ru: Связанные таблицы }
+  query: |
+    relationProjection(id: $id, mode: NEIGHBORS,
+      fieldOwner: {edge: "code.column-table", direction: OUT},
+      link: "code.foreign-key", linkFields: ["constraint", "position"],
+      first: $diagram_first, after: $diagram_after, lang: $lang) {
+      edges { node {
+        rowType ownerId edgeId discriminator fromId toId
+        label: property(name: "constraint")
+        position: property(name: "position")
+        linkEvidence { targetUid locator }
+        entity {
+          id kind label
+          ... on KindCodeTable { uniqueTuples: constraint }
+          ... on KindCodeColumn { name type primaryKey nullable unique }
+        }
+      } }
+      pageInfo { hasNextPage endCursor }
+    }
+  params:
+    renderer: archify
+    variant: erd
+    pageSize: 65
+    linkListTitle: { en: Foreign keys, ru: Внешние ключи }
+    linkEvidenceRepositoryKind: code.repository
+- id: columns
+  component: table
+  'on': root
+  title:
+    en: Columns
+    ru: Столбцы
+  query: |
+    related(id: $id, edge: "code.has-column", inverse: false, kinds: ["code.column"], orderBy: [{field: "name"}], first: $columns_first, after: $columns_after) {
+      edges { node { id kind label ... on KindCodeColumn { name type nullable default primaryKey unique check codeForeignKey(first: 0) { totalCount } } } }
+      pageInfo { hasNextPage endCursor }
+      totalCount
+    }
+  params:
+    path: .
+    pageSize: 20
+    emptyText:
+      en: No records
+      ru: Нет записей
+    columns:
+    - label:
+        en: Name
+        ru: Название
+      path: node.label
+    - label:
+        en: Type
+        ru: Тип
+      path: node.type
+    - label:
+        en: Nullable
+        ru: Может быть пустым
+      path: node.nullable
+      format: boolean
+    - label:
+        en: Default
+        ru: По умолчанию
+      path: node.default
+    - label:
+        en: Primary key
+        ru: Первичный ключ
+      path: node.primaryKey
+      format: boolean
+    - label:
+        en: Unique
+        ru: Уникальное значение
+      path: node.unique
+      format: boolean
+    - label:
+        en: Check
+        ru: Проверка
+      path: node.check
+    - label:
+        en: Outgoing foreign keys
+        ru: Исходящие внешние ключи
+      path: node.codeForeignKey.totalCount
+      format: number
+- id: indexes
+  component: table
+  'on': root
+  title:
+    en: Indexes
+    ru: Индексы
+  query: |
+    related(id: $id, edge: "code.has-index", inverse: false, kinds: ["code.index"], orderBy: [{field: "name"}], first: $indexes_first, after: $indexes_after) {
+      edges { node { id kind label ... on KindCodeIndex { name unique columns: codeIndexColumns(orderBy: [{field: position}], first: 60) { edges { node { node { id kind label } } } pageInfo { hasNextPage } totalCount } where } } }
+      pageInfo { hasNextPage endCursor }
+      totalCount
+    }
+  params:
+    path: .
+    # Every field of a nested row costs the page's whole product (4 × 60 here), so
+    # the columns a page of four indexes shows are bounded rather than guessed.
+    pageSize: 4
+    emptyText:
+      en: No records
+      ru: Нет записей
+    columns:
+    - label:
+        en: Name
+        ru: Название
+      path: node.label
+    - label:
+        en: Columns
+        ru: Столбцы
+      path: node.columns
+      format: links
+    - label:
+        en: Unique
+        ru: Уникальный
+      path: node.unique
+      format: boolean
+    - label:
+        en: Condition
+        ru: Условие
+      path: node.where
+- id: definition
+  after: indexes
+  component: source
+  title:
+    en: Definition
+    ru: Определение
+  query: |
+    trail { kind label }
+    nameAssertions { selected evidence { targetUid locator } }
+  params:
+    # The statement the extractor read: its own lines, opened from the version the evidence names, never from a newer
+    # file under the old signature (the architect's boundary A → C).
+    assertionsPath: nameAssertions
+    repositoryPath: trail
+    repositoryKind: code.repository
+# What the graph itself states of the table stands behind a press (madarch-47vw.20): the page above names the table's
+# fields, its foreign keys, its columns and its indexes in the reader's words, and the graph's own dump — every declared
+# field, each value's opinion, the raw relation lists — opens on a click as the reader's evidence layer, never the first
+# screen.
+- id: details
+  collapsed: true
+  title:
+    en: Graph record
+    ru: Запись графа
+  after: definition
+- id: outgoing
+  collapsed: true
+  after: details
+- id: backlinks
+  collapsed: true
+  after: outgoing

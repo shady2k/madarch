@@ -9,22 +9,20 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, unlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, delimiter, dirname, join } from 'node:path';
-import { buildSchema, parse, validate } from 'graphql';
-import type { DatabaseOwner } from '../src/adapters/database-owner.js';
+import { basename, delimiter, join } from 'node:path';
+import { buildSchema, parse, validate, type GraphQLSchema } from 'graphql';
+import type { DatabaseOwner, OuterTransaction } from '../src/adapters/database-owner.js';
 import { CLUSTER_USER, clusterEndpoint } from '../src/adapters/postgres-cluster.js';
 import type { KnowledgeProduct } from '../src/knowledge/product.js';
 import { DIAGRAM_MAX_BYTES, renderDiagram } from '../src/render/diagram-render.js';
-import { STARTER_FILES } from '../src/knowledge/seed.js';
 import type { HTTPRequest } from 'puppeteer';
-import { readKinds, type KindsManifest } from '../src/product/manifest/kinds.js';
+import type { KindsManifest } from '../src/product/manifest/kinds.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { validateProductManifests, publishValidatedManifests } from '../src/graph/manifest-publication.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
-import { readPublishedTemplates } from '../src/graph/product-templates.js';
 import { executeGraphql, readErdProjection, MAX_NODES, MAX_DEPTH, queryCost, queryDepth, type MessageBody } from '../src/graph/graphql-execute.js';
 import { graphqlSchemaOf } from '../src/graphql/schema.js';
 import { publishedManifestOf } from '../src/graphql/manifest.js';
@@ -35,6 +33,8 @@ import { bindTestWriteCapability } from './write-capability-fixture.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
 import { createDraft } from '../src/product/draft.js';
+import { addCodeRepository } from '../src/product/lifecycle.js';
+import { readProduct } from '../src/product/manifest.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 
 const browserEnabled = process.env['MADARCH_WIKI_E2E'] === '1';
@@ -53,8 +53,9 @@ const ALTER = 'ALTER TABLE items ADD CONSTRAINT pair FOREIGN KEY (order_id, qty)
 const ALTER_DIGEST = createHash('sha256').update(ALTER).digest('hex');
 const alterLocator = { path: 'db/migration.sql', lineStart: 1, lineEnd: 1, digest: ALTER_DIGEST };
 
-const PAGES = ['entity', 'code-database', 'code-table', 'code-index'] as const;
-const SOURCE = join(import.meta.dir, '../catalog/templates/pages');
+const RECORD_TEMPLATES = [['code.database', 'code-database'], ['code.table', 'code-table'], ['code.index', 'code-index']] as const;
+/** The kind's own list page: the template a product names for its catalogue entry (madarch-47vw.23). */
+const CATALOGUE_TEMPLATE = 'catalogue-code-database';
 const LEGACY = join(import.meta.dir, 'fixtures/legacy-database-templates');
 
 function legacyTemplate(name: 'code-database' | 'code-table'): string {
@@ -62,14 +63,15 @@ function legacyTemplate(name: 'code-database' | 'code-table'): string {
   // A product kept its own table-list title, FK display settings and graph context selector.
   return name === 'code-table' ? authored.replace('en: Foreign keys', 'en: References') : authored
     .replace('\n    en: Tables\n', '\n    en: Product tables\n')
-    .replace('sections:', 'variables:\n  scope: { type: Int }\nsections:')
+    .replace('sections:', '# A product-maintained comment.\nvariables:\n  scope: { type: Int }\nsections:')
     .replace('after: $diagram_after, lang: $lang', 'after: $diagram_after, lang: $lang, context: $scope');
 }
 
 let root = '';
 let folder = '';
 let owner: DatabaseOwner;
-let manifest: KindsManifest;
+let schema: GraphQLSchema;
+const manifests = new Map<string, KindsManifest>();
 const ids: Record<string, string> = {};
 let bootstrap: Bootstrap;
 let contract: ReturnType<typeof graphContractOf>;
@@ -78,12 +80,11 @@ let contract: ReturnType<typeof graphContractOf>;
 async function page(kind: string, id: string): Promise<{ composition: PageComposition; data: Record<string, unknown> }> {
   const composition = composePage(bootstrap, { kind, id });
   expect(composition.findings).toEqual([]);
-  const schema = buildSchema(graphqlSchemaOf(publishedManifestOf(manifest)));
   expect(validate(schema, parse(composition.operation)).map((error) => error.message)).toEqual([]);
   expect(queryDepth(parse(composition.operation))).toBeLessThanOrEqual(MAX_DEPTH);
   expect(queryCost(parse(composition.operation), schema, composition.variables)).toBeLessThanOrEqual(MAX_NODES);
   const variables = composition.variables;
-  const answer = await executeGraphql(owner, { manifest, folder }, { query: composition.operation, variables });
+  const answer = await executeGraphql(owner, { folder, manifests }, { query: composition.operation, variables });
   const body = answer.body as MessageBody;
   expect(body.errors).toBeUndefined();
   return { composition, data: splitResponse(composition, body.data as Record<string, unknown>) };
@@ -91,47 +92,37 @@ async function page(kind: string, id: string): Promise<{ composition: PageCompos
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'madarch-database-pages-'));
-  folder = join(root, 'app');
-  if (browserEnabled) {
-    const draft = createDraft({ home: root, name: 'app', gitEnv: gitEnv(SAMPLE_IDENTITY) });
-    if (draft.outcome !== 'created') throw new Error(JSON.stringify(draft));
-    folder = draft.folder;
-  }
-  mkdirSync(join(folder, 'madarch'), { recursive: true });
-  mkdirSync(join(folder, 'templates'), { recursive: true });
-  for (const file of STARTER_FILES) {
-    const path = join(folder, file.path);
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, file.bytes ?? file.content);
-  }
-  for (const name of PAGES) {
-    const template = readFileSync(join(SOURCE, `${name}.yaml`), 'utf8');
-    writeFileSync(join(folder, 'templates', `${name}.yaml`), template.replace(/pageSize: (150|65)\b/u, 'pageSize: 2'));
-  }
+  const git = gitEnv(SAMPLE_IDENTITY);
+  const draft = createDraft({ home: root, name: 'madarch', template: 'everything', gitEnv: git });
+  if (draft.outcome !== 'created') throw new Error(JSON.stringify(draft));
+  folder = draft.folder;
   mkdirSync(join(folder, 'db'), { recursive: true });
   writeFileSync(join(folder, 'db/schema.sql'), SQL);
-  execFileSync('git', ['init', '-q'], { cwd: folder, env: gitEnv(SAMPLE_IDENTITY) });
-  execFileSync('git', ['add', '-A'], { cwd: folder, env: gitEnv(SAMPLE_IDENTITY) });
-  execFileSync('git', ['commit', '-qm', 'fixture'], { cwd: folder, env: gitEnv(SAMPLE_IDENTITY) });
-  const read = readKinds(folder);
-  if (!read.present) throw new Error(`${join(folder, 'madarch/catalog.yaml')}:1: the starter manifest is missing`);
-  if (read.manifest.findings.length > 0) throw new Error(read.manifest.findings.map((one) => `${one.file}:${String(one.line)}: ${one.message}`).join('\n'));
-  manifest = read.manifest;
+  execFileSync('git', ['add', '-A'], { cwd: folder, env: git });
+  execFileSync('git', ['commit', '-qm', 'fixture'], { cwd: folder, env: git });
+  const checkout = join(folder, 'repos', 'madarch');
+  execFileSync('git', ['clone', '-q', folder, checkout], { cwd: root, env: git });
+  const repositoryEntry = addCodeRepository({ folder, name: 'madarch', url: folder, gitEnv: git });
+  expect(repositoryEntry.outcome).toBe('entered');
+  expect(readProduct(folder)).toMatchObject({ ok: true, product: { name: 'madarch', repos: [{ name: 'madarch' }] } });
   const validation = validateProductManifests(folder);
   if (!validation.ok) throw new Error(validation.findings.map((one) => `${one.file}:${String(one.line)}: ${one.message}`).join('\n'));
+  if (validation.value === undefined) throw new Error(`${join(folder, 'madarch/catalog.yaml')}:1: the starter manifest is missing`);
+  const { manifest } = validation.value;
+  schema = buildSchema(graphqlSchemaOf(publishedManifestOf(manifest)));
   contract = withManifestContract(graphContractOf(manifest));
   const store = browserEnabled ? storeDatabasePath(productStoreFolder(folder, knowledgeRootOf(root))) : undefined;
   owner = await createTestDatabaseOwner({ graphContract: contract, ...(store === undefined ? {} : { store }) });
-  if (validation.value !== undefined) await publishValidatedManifests(owner, validation.value);
+  await publishValidatedManifests(owner, validation.value);
 
   const producer = { producer: 'db-schema', producerVersion: '1' };
-  const repository = { kind: 'code.repository', key: { name: 'app' } };
+  const repository = { kind: 'code.repository', key: { name: 'madarch' } };
   const file = { kind: 'code.file', key: { path: 'db/schema.sql' }, keyEdges: { 'code.file-repository': repository }, values: { blob: GIT_BLOB } };
   const blob = { kind: 'code.blob', key: { digest: DIGEST }, values: { content: SQL } };
   const alterFile = { ...file, key: { path: 'db/migration.sql' }, values: {} };
   const alterBlob = { kind: 'code.blob', key: { digest: ALTER_DIGEST }, values: { content: ALTER } };
   const alterEvidence = [{ target: alterBlob, locator: alterLocator }];
-  const database = { kind: 'code.database', key: { name: 'app' }, keyEdges: { 'code.database-repository': repository }, values: { migrations: 'not-described' } };
+  const database = { kind: 'code.database', key: { name: 'madarch' }, keyEdges: { 'code.database-repository': repository }, values: { migrations: 'not-described' } };
   const otherDatabase = { ...database, key: { name: 'other' } };
   const emptyDatabase = { ...database, key: { name: 'empty' } };
   const table = (name: string, parent = database) => ({ kind: 'code.table', key: { name }, keyEdges: { 'code.table-database': parent }, values: { schema: 'public' } });
@@ -191,15 +182,16 @@ beforeAll(async () => {
     if (found === undefined) throw new Error(`the graph holds no \`${name}\` entity`);
     return found.uid;
   };
-  bootstrap = {
-    structureRevision: 'fixture', home: null, catalogueTemplate: 'entity',
-    templates: PAGES.map((name) => ({ name, body: readFileSync(join(SOURCE, `${name}.yaml`), 'utf8') })),
-    recordTemplates: [{ kind: 'code.database', template: 'code-database' }, { kind: 'code.table', template: 'code-table' }, { kind: 'code.index', template: 'code-index' }],
-    ownTemplates: [], roles: [], roleLeads: [],
-  };
-  ids['app'] = uidOf('app');
+  const catalogue = await owner.run(async (tx) => (await tx.query<{ uid: string }>(
+    `SELECT n.uid::text AS uid FROM node n JOIN entity en ON en.id = n.entity_id
+     WHERE en.name = 'manifest.kind' AND n.key->>'name' = 'code.database'`)).rows[0]?.uid);
+  if (catalogue === undefined) throw new Error(`${import.meta.path}:1: the graph holds no catalogue entry for code.database`);
+  bootstrap = await publishedBootstrap();
+  ids['catalogue:code.database'] = catalogue;
+  ids['app'] = uidOf('madarch');
   ids['items'] = uidOf('items');
   ids['empty'] = uidOf('empty');
+  ids['other'] = uidOf('other');
   ids['items_order'] = uidOf('items_order');
 }, 120_000);
 
@@ -220,52 +212,90 @@ const sectionOf = (composition: PageComposition, id: string) => {
 };
 
 
-/** Reopen the existing graph with the previous binary's templates, then restore the fresh fixture. */
-async function withLegacyTemplates(work: () => Promise<void>): Promise<void> {
-  const current = bootstrap;
-  const originals = new Map<string, string>();
+async function publishedBootstrap(): Promise<Bootstrap> {
+  const answer = await executeGraphql(owner, { folder, manifests }, { query: `{
+    bootstrap {
+      structureRevision language home { id kind template } catalogueTemplate templates { name body }
+      recordTemplates { kind template } ownTemplates { id template } roles roleLeads { role lead }
+    }
+  }` });
+  expect(answer.status).toBe(200);
+  expect(answer.body.errors).toBeUndefined();
+  return (answer.body.data as { bootstrap: Bootstrap }).bootstrap;
+}
+
+type LegacyGeneration = 'pre-a' | 'a' | 'custom';
+
+/** Republish historical template sets over the fixture, then restore the starter declarations. */
+async function withLegacyTemplates(work: (generation: LegacyGeneration) => Promise<void>, generations: readonly LegacyGeneration[] = ['custom']): Promise<void> {
+  const files = [...RECORD_TEMPLATES.map(([, name]) => name), CATALOGUE_TEMPLATE];
+  const pathOf = (name: string) => join(folder, 'templates', `${name}.yaml`);
+  const originals = new Map(files.map((name) => [pathOf(name), readFileSync(pathOf(name))]));
+  const customPath = pathOf('historical-custom');
+  const customBytes = Buffer.from('# Product-maintained comment.\r\ntemplate: historical-custom\r\nextends: entity\r\n');
   const publish = async (message: string) => {
-    execFileSync('git', ['add', '--', 'templates/code-database.yaml', 'templates/code-table.yaml'], { cwd: folder, env: gitEnv(SAMPLE_IDENTITY) });
+    execFileSync('git', ['add', '-A', '--', 'templates'], { cwd: folder, env: gitEnv(SAMPLE_IDENTITY) });
     execFileSync('git', ['commit', '-qm', message], { cwd: folder, env: gitEnv(SAMPLE_IDENTITY) });
     const validation = validateProductManifests(folder);
-    if (!validation.ok || validation.value === undefined) throw new Error(`${folder}/madarch/catalog.yaml:1: legacy fixture did not validate`);
+    if (!validation.ok) throw new Error(validation.findings.map(finding => `${finding.file}:${finding.line}: ${finding.message}`).join('\n'));
+    if (validation.value === undefined) throw new Error(`${join(folder, 'madarch/catalog.yaml')}:1: the fixture has no catalogue to publish`);
     await publishValidatedManifests(owner, validation.value);
+    bootstrap = await publishedBootstrap();
   };
+  writeFileSync(customPath, customBytes);
   try {
-    for (const name of ['code-database', 'code-table'] as const) {
-      const file = join(folder, 'templates', `${name}.yaml`);
-      originals.set(file, readFileSync(file, 'utf8'));
-      writeFileSync(file, legacyTemplate(name));
+    unlinkSync(pathOf(CATALOGUE_TEMPLATE));
+    for (const generation of generations) {
+      for (const [, name] of RECORD_TEMPLATES) {
+        const body = generation === 'custom' && name !== 'code-index'
+          ? legacyTemplate(name)
+          : readFileSync(join(LEGACY, generation === 'a' ? 'archify' : '', `${name}.yaml`));
+        writeFileSync(pathOf(name), body);
+      }
+      await publish(`Publish ${generation} database templates`);
+      const before = RECORD_TEMPLATES.map(([, name]) => readFileSync(pathOf(name)));
+      await work(generation);
+      expect(RECORD_TEMPLATES.map(([, name]) => readFileSync(pathOf(name)))).toEqual(before);
+      expect(readFileSync(customPath)).toEqual(customBytes);
     }
-    await publish('Install the earlier stock templates');
-    bootstrap = { ...current, templates: (await owner.run(tx => readPublishedTemplates(tx, manifest))).templates.templates };
-    await work();
   } finally {
-    bootstrap = current;
+    unlinkSync(customPath);
     for (const [file, before] of originals) writeFileSync(file, before);
     await publish('Restore the current fixture templates');
   }
 }
 
-test('published legacy database and table YAML upgrade without overwriting product edits', async () => {
+// Republishing complete stock catalogues is part of the end-to-end run, alongside the Chromium checks.
+// The stock fixtures come from 35911d404 (pre-A) and 408cec3cd (A).
+test.skipIf(!browserEnabled)('published pre-A and A database templates keep their bindings, ERD and custom YAML bytes', async () => {
   await withLegacyTemplates(async () => {
-    for (const [name, kind, entity] of [['code-database', 'code.database', 'app'], ['code-table', 'code.table', 'items']] as const) {
-      const file = join(folder, 'templates', `${name}.yaml`);
-      const original = legacyTemplate(name);
-      const { composition } = await page(kind, uid(entity));
-      expect(composition.template).toBe(name);
-      expect(composition.sections.filter(section => section.id === 'diagram')).toHaveLength(1);
-      const diagram = sectionOf(composition, 'diagram');
-      expect(diagram.params['variant']).toBe('erd');
-      expect(await readErdProjection(owner, { folder }, { entity: uid(entity), section: 'diagram' })).toBeDefined();
-      expect(readFileSync(file, 'utf8')).toBe(original);
+    expect(bootstrap.recordTemplates).toEqual(expect.arrayContaining(
+      RECORD_TEMPLATES.map(([kind, template]) => ({ kind, template })),
+    ));
+    expect(bootstrap.ownTemplates).not.toContainEqual({ id: uid('catalogue:code.database'), template: CATALOGUE_TEMPLATE });
+    const records = composePage(bootstrap, { kind: 'catalogue', id: uid('catalogue:code.database'), view: 'records' });
+    expect(records.template).toBe('catalogue-entity');
+    const list = await executeGraphql(owner, { folder, manifests }, { query: records.operation, variables: records.variables });
+    expect(list.body.errors).toBeUndefined();
+
+    for (const [kind, entity] of [['code.database', 'app'], ['code.table', 'items']] as const) {
+      const id = uid(entity);
+      const diagram = composePage(bootstrap, { kind, id }, 'diagram');
+      expect(diagram.findings).toEqual([]);
+      expect(sectionOf(diagram, 'diagram').params['variant']).toBe('erd');
+      const answer = await executeGraphql(owner, { folder, manifests }, { query: diagram.operation, variables: diagram.variables });
+      expect(answer.body.errors).toBeUndefined();
+      expect(splitResponse(diagram, answer.body.data as Record<string, unknown>)).toMatchObject({
+        diagram: { edges: expect.arrayContaining([expect.objectContaining({ node: expect.objectContaining({ rowType: 'BOX' }) })]) },
+      });
     }
-    const database = await page('code.database', uid('app'));
-    expect(titleIn(sectionOf(database.composition, 'tables').title, 'en')).toBe('Product tables');
-    const table = await page('code.table', uid('items'));
-    expect(sectionOf(table.composition, 'diagram').params['linkListTitle']).toMatchObject({ en: 'References' });
-    expect(table.data['definition']).toBeDefined();
-  });
+    expect((await page('code.index', uid('items_order'))).composition.template).toBe('code-index');
+    expect(bootstrap.templates).toContainEqual({
+      name: 'historical-custom', body: '# Product-maintained comment.\r\ntemplate: historical-custom\r\nextends: entity\r\n',
+    });
+    // Reopening the product reads the same record and catalogue bindings in a new request.
+    expect(await publishedBootstrap()).toEqual(bootstrap);
+  }, ['pre-a', 'a']);
 });
 
 test.skipIf(browserEnabled)('the real ERD render preserves exact FK pairs and retained citations when SVG exceeds its limits', async () => {
@@ -335,10 +365,119 @@ describe('the database page draws the schema and lists its tables', () => {
       ['orders', 2, 0],
       ['unused', 0, 0],
     ]);
-    expect(data['indexCount']).toMatchObject({ fieldCount: 1 });
-    const facts = data[sectionOf(composition, 'facts').id] as { migrations: string };
-    expect(facts.migrations).toBe('not-described');
+    // One grid: the database's whole index amount stands beside its table amount, and the source's silence on the
+    // migrations is no row at all — the template maps that state to no words (madarch-47vw.23).
+    const factsSection = sectionOf(composition, 'facts');
+    expect(data[factsSection.id]).toMatchObject({ name: 'madarch', indexes: 1, tables: { totalCount: 3 }, migrations: 'not-described' });
+    expect(factsSection.params).toMatchObject({ contestedPath: 'contested' });
+    expect(composition.sections.filter((one) => one.component === 'facts')).toHaveLength(1);
+    const migrationRow = (factsSection.params['rows'] as { readonly path: string; readonly values?: Record<string, Record<string, string>> }[]).find((row) => row.path === 'migrations')!;
+    expect(migrationRow.values?.['not-described']).toEqual({ en: '', ru: '' });
+    // The tables list keeps the schema inside the name the graph states and draws no separate column for it.
+    expect((sectionOf(composition, 'tables').params['columns'] as { readonly path: string }[]).map((column) => column.path)).toEqual(['node.label', 'node.columns.totalCount', 'node.indexes.totalCount']);
+    expect(sectionOf(composition, 'tables').params['stickyHeader']).toBe(true);
+    // The page's way into the graph's own record is gone, and its way into the journal stands below the sections.
+    for (const id of ['details', 'outgoing', 'backlinks']) expect(composition.sections.map((one) => one.id)).not.toContain(id);
+    expect(composition.journalLink).toBe('bottom');
   });
+});
+
+test('the published Databases list returns exact totals across two cursor pages with one aggregate per page', async () => {
+  const repository = { kind: 'code.repository', key: { name: 'madarch' } };
+  const database = (name: string) => ({ kind: 'code.database', key: { name }, keyEdges: { 'code.database-repository': repository } });
+  const large = database('z-large');
+  const padding = Array.from({ length: 17 }, (_, at) => database(`sample-${String(at + 1).padStart(2, '0')}`));
+  const tables = Array.from({ length: 55 }, (_, at) => ({
+    kind: 'code.table', key: { name: `table-${String(at + 1).padStart(2, '0')}` }, keyEdges: { 'code.table-database': large },
+  }));
+  const indexes = [1, 50, 55].map(position => ({
+    kind: 'code.index', key: { name: `index-${String(position)}` }, keyEdges: { 'code.index-table': tables[position - 1]! },
+  }));
+  await owner.transaction('write', async (tx) => {
+    await bindTestWriteCapability(tx, contract);
+    await publishGraphDrafts(tx, contract, {
+      vertices: [...padding, large, ...tables, ...indexes].map(vertex => ({ ...vertex, producer: 'db-schema', producerVersion: '1' })),
+      edges: [], removals: [],
+    }, 1, { author: 'db-schema@1' });
+  });
+
+  const expectedTotals = new Map<string, readonly [number, number]>([
+    ['empty', [0, 0]], ['madarch', [3, 1]], ['other', [1, 0]],
+    ...padding.map(({ key }) => [key.name, [0, 0] as const] as const),
+    ['z-large', [55, 3]],
+  ]);
+  const { rows } = await owner.run(tx => tx.query<{ id: string; name: string }>(`
+    SELECT n.uid::text AS id, n.key->>'name' AS name
+    FROM node n JOIN entity en ON en.id=n.entity_id WHERE en.name='code.database'
+    ORDER BY (n.key->>'name') COLLATE "C"`));
+  const expected = rows.map(({ id, name }) => [id, name, ...expectedTotals.get(name)!]);
+
+  const catalogue = uid('catalogue:code.database');
+  const published = await publishedBootstrap();
+  expect(published.ownTemplates).toContainEqual({ id: catalogue, template: CATALOGUE_TEMPLATE });
+  const composition = composePage(published, { kind: 'catalogue', id: catalogue, view: 'records' });
+  expect(composition.template).toBe(CATALOGUE_TEMPLATE);
+  expect(composition.findings).toEqual([]);
+  expect(composition.sections.map((one) => one.id)).toEqual(['header', 'fillKind', 'records', 'createAuthored']);
+  expect(composition.variables['records_first']).toBe(20);
+  const document = parse(composition.operation);
+  expect(validate(schema, document).map(error => error.message)).toEqual([]);
+  const order = [{ field: 'name', direction: 'ASC' }];
+  const variables = { ...composition.variables, records_orderBy: order };
+  const depth = queryDepth(document);
+  const cost = queryCost(document, schema, variables);
+  expect(depth).toBeLessThanOrEqual(MAX_DEPTH);
+  expect(cost).toBeLessThanOrEqual(MAX_NODES);
+
+  type Records = {
+    instances: {
+      edges: { node: { id: string; label: string; tables: { totalCount: number }; indexes: number } }[];
+      pageInfo: { hasNextPage: boolean; endCursor: string };
+      totalCount: number;
+    };
+  };
+  const read = async (after?: string) => {
+    const statements: string[] = [];
+    const counting = new Proxy(owner, {
+      get: (target, name, receiver) => name !== 'transaction' ? Reflect.get(target, name, receiver)
+        : (kind: 'snapshot' | 'write', work: (tx: OuterTransaction) => Promise<unknown>, options?: unknown) =>
+          (target.transaction as (one: 'snapshot' | 'write', run: (tx: OuterTransaction) => Promise<unknown>, more?: unknown) => Promise<unknown>)(
+            kind, async (tx) => await work({ ...tx, query: (sql, values) => { statements.push(sql); return tx.query(sql, values); } }), options),
+    }) as DatabaseOwner;
+    const answer = await executeGraphql(counting, { folder, manifests }, {
+      query: composition.operation, variables: { ...variables, records_after: after },
+    });
+    expect(answer.status).toBe(200);
+    expect(answer.body.errors).toBeUndefined();
+    const data = splitResponse(composition, answer.body.data as Record<string, unknown>);
+    const { instances } = data['records'] as Records;
+    const aggregates = statements.filter(sql => sql.includes('COUNT(DISTINCT target.id)')).length;
+    return { ...instances, aggregates, reads: statements.length };
+  };
+  // Open the first page with the operation's own default and warm the cache for both measured reads.
+  const defaultQuery = composition.operation.replace('$records_first: Int', '$records_first: Int = 20');
+  expect(defaultQuery).not.toBe(composition.operation);
+  const defaultVariables: Record<string, unknown> = { ...variables };
+  delete defaultVariables['records_first'];
+  const defaultPage = await executeGraphql(owner, { folder, manifests }, { query: defaultQuery, variables: defaultVariables });
+  expect(defaultPage.body.errors).toBeUndefined();
+  const defaultRecords = splitResponse(composition, defaultPage.body.data as Record<string, unknown>)['records'] as Records;
+  expect(defaultRecords.instances.edges).toHaveLength(20);
+  const first = await read();
+  expect(first.totalCount).toBe(21);
+  expect(first.edges).toHaveLength(20);
+  expect(first.pageInfo).toEqual({ hasNextPage: true, endCursor: expect.any(String) });
+  const second = await read(first.pageInfo.endCursor);
+  expect(second.totalCount).toBe(21);
+  expect(second.edges).toHaveLength(1);
+  expect(second.pageInfo).toEqual({ hasNextPage: false, endCursor: expect.any(String) });
+  const actual = [...first.edges, ...second.edges].map(({ node }) => [node.id, node.label, node.tables.totalCount, node.indexes]);
+  expect(actual).toEqual(expected);
+  expect(new Set(actual.map(row => row[0])).size).toBe(21);
+  expect(first.aggregates).toBe(1);
+  expect(second.aggregates).toBe(1);
+  expect(first.reads).toBe(second.reads);
+  console.log(`Databases list depth/cost: ${depth}/${cost}; rows/aggregate/SQL: 20/${first.aggregates}/${first.reads}, 1/${second.aggregates}/${second.reads}`);
 });
 
 describe('the table page lists its columns with the foreign key each one carries', () => {
@@ -364,11 +503,11 @@ describe('the table page lists its columns with the foreign key each one carries
     expect(typeof evidence?.targetUid).toBe('string');
     const variables = { id: evidence!.targetUid, path: evidence!.locator.path };
     const query = `query Retained($id: ID!, $path: String!) {
-      source(repository: "app", path: $path, evidenceTarget: $id, from: 2, to: 2) { text moved }
+      source(repository: "madarch", path: $path, evidenceTarget: $id, from: 2, to: 2) { text moved }
     }`;
-    const source = await executeGraphql(owner, { manifest, folder, readText: async () => { throw new Error('the current file cannot prove the statement'); } }, { query, variables });
+    const source = await executeGraphql(owner, { folder, manifests, readText: async () => { throw new Error('the current file cannot prove the statement'); } }, { query, variables });
     expect(source.body).toMatchObject({ data: { source: { text: `${SQL.split('\n')[1]}\n`, moved: null } } });
-    const unavailable = await executeGraphql(owner, { manifest, folder }, { query, variables: { ...variables, path: 'another.sql' } });
+    const unavailable = await executeGraphql(owner, { folder, manifests }, { query, variables: { ...variables, path: 'another.sql' } });
     expect(unavailable.body).toMatchObject({ data: { source: null } });
   });
 });
@@ -506,6 +645,167 @@ async function collapsedSections(page: {
   });
 }
 
+test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to-DDL route in English and Russian', async () => {
+  const [{ default: puppeteer }, { resolveBrowserExecutable }, { startPreparedServer }] = await Promise.all([
+    import('puppeteer'), import('../scripts/chromium.js'), import('./prepared-server.js'),
+  ]);
+  const server = await startPreparedServer({ productHome: root, appFolder: join(import.meta.dir, '../wiki/app/dist'), port: 0, log() {} });
+  try {
+    const browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    try {
+      const base = `/products/${basename(folder)}`;
+      const steps = [
+        { lang: 'en', width: 1440, height: 900, list: 'Indexes', details: 'Details', evidence: 'Where it comes from', ddl: 'Open source' },
+        { lang: 'ru', width: 390, height: 844, list: 'Индексов', details: 'Сведения', evidence: 'Откуда это известно', ddl: 'Открыть исходный код' },
+      ];
+      for (const { lang, width, height, list, details, evidence, ddl } of steps) {
+        const page = await browser.newPage();
+        const errors: string[] = [];
+        const replies: Promise<void>[] = [];
+        let renders = 0;
+        page.on('pageerror', error => errors.push(String(error)));
+        page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+        page.on('response', response => {
+          const path = new URL(response.url()).pathname;
+          if (response.status() >= 400) errors.push(`HTTP ${response.status()} ${response.url()}`);
+          if (path.endsWith('/render/diagram')) renders += 1;
+          if (path.endsWith('/graphql')) replies.push(response.json().then((body: MessageBody) => {
+            if (body.errors?.length) errors.push(JSON.stringify(body.errors));
+          }));
+        });
+        const openDiagram = async () => {
+          const iframe = await page.waitForSelector('[data-testid="archify-pane"]:not([data-hidden]) iframe');
+          const frame = await iframe?.contentFrame();
+          if (frame == null) throw new Error(`${import.meta.path}: Archify iframe did not load`);
+          await frame.waitForSelector('svg[data-erd-ui]');
+        };
+        const follow = async (section: string, kind: string, id: string) => {
+          const suffix = `/e/${kind}/${id}`;
+          const link = await page.waitForSelector(`[data-section="${section}"] a[href$="${suffix}"]`);
+          await link!.click();
+          await page.waitForFunction(path => location.pathname.endsWith(path), {}, suffix);
+          const journal = await page.waitForSelector('[data-testid="page"] > [data-journal="navigation"]:last-child a');
+          expect(await journal!.evaluate(link => link.getAttribute('href'))).toBe(`${base}${suffix}?view=journal`);
+        };
+        await page.setViewport({ width, height });
+        await page.evaluateOnNewDocument(language => {
+          if (window === window.top) localStorage.setItem('madarch-wiki-language', language);
+        }, lang);
+        await page.goto(`${server.url}${base}/e/catalogue/${uid('catalogue:code.database')}?view=records`, { waitUntil: 'domcontentloaded' });
+        await page.waitForSelector('[data-section="records"] tbody, [data-testid="role-first-skip"]');
+        if (await page.$('[data-testid="role-first-skip"]')) await page.click('[data-testid="role-first-skip"]');
+        const row = await page.waitForSelector(`[data-section="records"] tr:has(a[href$="/e/code.database/${uid('app')}"])`);
+        expect(await row!.$$eval('td', cells => cells.slice(0, 3).map(cell => cell.textContent?.trim()))).toEqual(['madarch', '3', '1']);
+        expect(await page.$$eval('[data-section="records"] th', cells => cells.map(cell => cell.textContent?.trim()))).toContain(list);
+        const searched = page.waitForResponse(response => {
+          if (!new URL(response.url()).pathname.endsWith('/graphql')) return false;
+          const request = response.request().postData();
+          return request !== undefined && JSON.parse(request).variables?.records_where !== undefined;
+        });
+        await page.type('[data-section="records"] [data-testid="table-search"]', 'madarch');
+        await page.click('[data-section="records"] [data-testid="table-find"]');
+        const searchReply = await searched;
+        expect((await searchReply.json() as MessageBody).errors).toBeUndefined();
+        expect(JSON.parse(searchReply.request().postData()!).variables.records_where).toEqual({ name: { _contains: 'madarch' } });
+        await page.waitForFunction(() => {
+          const rows = document.querySelectorAll('[data-section="records"] tbody tr');
+          return rows.length === 1 && rows[0]?.querySelector('td')?.textContent?.trim() === 'madarch';
+        });
+        await follow('records', 'code.database', uid('app'));
+        await openDiagram();
+        expect(await page.$eval('[data-section="facts"] h2', heading => heading.textContent)).toBe(details);
+        expect(await page.$eval('[data-testid="header-provenance"] summary', summary => summary.textContent?.trim())).toBe(evidence);
+        const header = '[data-section="tables"] th';
+        await page.waitForSelector(header);
+        expect(await page.$eval(header, th => ({
+          position: getComputedStyle(th).position,
+          top: getComputedStyle(th).top,
+          wrap: getComputedStyle(th.closest('.table-wrap')!).overflow,
+          scrollRegion: th.closest('.shell-scroll') !== null,
+        }))).toEqual({ position: 'sticky', top: '0px', wrap: width === 390 ? 'auto' : 'visible', scrollRegion: true });
+        await follow('tables', 'code.table', uid('items'));
+        await openDiagram();
+        await follow('indexes', 'code.index', uid('items_order'));
+        const disclosure = await page.waitForSelector('[data-section="definition"] summary');
+        expect(await disclosure!.evaluate(summary => summary.textContent?.trim())).toBe(ddl);
+        await disclosure!.click();
+        await page.waitForFunction(() => document.querySelector('[data-section="definition"] [data-testid="source-excerpt"]')
+          ?.textContent?.includes('CREATE INDEX items_order'));
+        const source = await page.waitForSelector('[data-section="definition"] [data-testid="source-card"] a');
+        await source!.click();
+        await page.waitForFunction(() => location.pathname.endsWith('/p/source-evidence')
+          && document.querySelector('[data-testid="source-page"] #L3')?.textContent?.includes('CREATE INDEX items_order'));
+        await Promise.all(replies);
+        expect(renders).toBe(2);
+        expect(errors).toEqual([]);
+        console.log(`Chromium ${lang} ${width}×${height}: madarch 3 tables/1 index → 2 ERDs → index DDL → pinned line 3; ${replies.length} GraphQL responses, ${errors.length} errors`);
+        await page.close();
+      }
+    } finally { await browser.close(); }
+  } finally { await server.stop(); }
+}, 120_000);
+
+test.skipIf(!browserEnabled)('Chromium keeps a wide table local and its header sticky while scrolling on a phone', async () => {
+  const repository = { kind: 'code.repository', key: { name: 'madarch' } };
+  const database = { kind: 'code.database', key: { name: 'other' }, keyEdges: { 'code.database-repository': repository } };
+  const producer = { producer: 'db-schema', producerVersion: '1' };
+  const tables = Array.from({ length: 19 }, (_, at) => ({
+    kind: 'code.table', key: { name: `table_${String(at).padStart(2, '0')}` },
+    keyEdges: { 'code.table-database': database }, ...producer,
+  }));
+  await owner.transaction('write', async tx => {
+    await bindTestWriteCapability(tx, contract);
+    await publishGraphDrafts(tx, contract, { vertices: tables, edges: [], removals: [] }, 1, { author: 'db-schema@1' });
+  });
+
+  const [{ default: puppeteer }, { resolveBrowserExecutable }, { startPreparedServer }] = await Promise.all([
+    import('puppeteer'), import('../scripts/chromium.js'), import('./prepared-server.js'),
+  ]);
+  const server = await startPreparedServer({ productHome: root, appFolder: join(import.meta.dir, '../wiki/app/dist'), port: 0, log() {} });
+  try {
+    const browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    try {
+      const page = await browser.newPage();
+      await page.setViewport({ width: 390, height: 844 });
+      const base = `/products/${basename(folder)}`;
+      const list = '[data-section="records"]';
+      const tablesSection = '[data-section="tables"]';
+      await page.goto(`${server.url}${base}/e/catalogue/${uid('catalogue:code.database')}?view=records`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector(`${list} tbody, [data-testid="role-first-skip"]`);
+      if (await page.$('[data-testid="role-first-skip"]')) await page.click('[data-testid="role-first-skip"]');
+      const link = await page.waitForSelector(`${list} a[href$="/e/code.database/${uid('other')}"]`);
+      await link!.click();
+      await page.waitForFunction(section => document.querySelectorAll(section + ' tbody tr').length === 20, {}, tablesSection);
+      const metrics = await page.$eval(`${tablesSection} .table-wrap`, async wrap => {
+        const shell = wrap.closest('.shell-scroll')!;
+        const header = wrap.querySelector('thead th')!;
+        const row = wrap.querySelector('tbody tr')!;
+        wrap.scrollIntoView({ block: 'start' });
+        const beforeHeader = header.getBoundingClientRect().top - wrap.getBoundingClientRect().top;
+        const beforeRow = row.getBoundingClientRect().top - wrap.getBoundingClientRect().top;
+        wrap.scrollLeft = 120;
+        wrap.scrollTop = 180;
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        return {
+          shellWidth: shell.clientWidth, shellScrollWidth: shell.scrollWidth, shellScrollLeft: shell.scrollLeft,
+          wrapWidth: wrap.clientWidth, wrapScrollWidth: wrap.scrollWidth, localX: wrap.scrollLeft, localY: wrap.scrollTop,
+          headerDrift: Math.abs(header.getBoundingClientRect().top - wrap.getBoundingClientRect().top - beforeHeader),
+          rowTravel: beforeRow - (row.getBoundingClientRect().top - wrap.getBoundingClientRect().top),
+        };
+      });
+      await page.waitForSelector('[data-testid="archify-pane"]:not([data-hidden]) iframe');
+      console.log(`Chromium 390×844 table geometry: ${JSON.stringify(metrics)}`);
+      expect(metrics.shellScrollWidth).toBe(metrics.shellWidth);
+      expect(metrics.shellScrollLeft).toBe(0);
+      expect(metrics.wrapScrollWidth).toBeGreaterThan(metrics.wrapWidth);
+      expect(metrics.localX).toBeGreaterThan(0);
+      expect(metrics.localY).toBeGreaterThan(0);
+      expect(metrics.headerDrift).toBeLessThanOrEqual(1);
+      expect(metrics.rowTravel).toBeCloseTo(metrics.localY, 0);
+    } finally { await browser.close(); }
+  } finally { await server.stop(); }
+}, 120_000);
+
 test.skipIf(!browserEnabled)('the database route draws the reader\'s first screen and one Archify frame at the product\'s own address', async () => {
   const [{ default: puppeteer }, { resolveBrowserExecutable }, { startPreparedServer }] = await Promise.all([
     import('puppeteer'), import('../scripts/chromium.js'), import('./prepared-server.js'),
@@ -520,42 +820,47 @@ test.skipIf(!browserEnabled)('the database route draws the reader\'s first scree
       const errors: string[] = [];
       page.on('request', request => { if (request.url().includes('/render/diagram?')) requests.push(new URL(request.url()).pathname); });
       page.on('pageerror', error => errors.push(String(error)));
-      // Every raw section of the route, in the order the page inherits it, closed for the reader who opens the page.
-      const raw: { raw: [string, boolean][]; open: string[] } = { raw: [['details', false], ['outgoing', false], ['backlinks', false]], open: [] };
+      // The graph's own record of the entity, its raw relation lists and its neighbourhood picture are no part of the
+      // three pages (madarch-47vw.23): the base template keeps them, and each page names them in `excludeSections`. No
+      // unnamed press stands behind the reader's first screen either.
       await page.setViewport({ width: 1150, height: 900 });
       await page.goto(`${server.url}${base}/e/code.database/${uid('app')}`, { waitUntil: 'domcontentloaded' });
       if (await page.$('[data-testid="role-first-skip"]')) await page.click('[data-testid="role-first-skip"]');
       await page.waitForSelector('[data-testid="archify-pane"]:not([data-hidden]) iframe');
-      // Nothing on the first screen repeats what the reader's own sections state, and the evidence stays one press away.
-      expect(await collapsedSections(page)).toEqual(raw);
+      expect(await collapsedSections(page)).toEqual({ raw: [], open: [] });
+      expect(await page.$$('[data-testid="collapsed-section"]')).toHaveLength(0);
       expect(requests).toEqual([`${base}/render/diagram`]);
-      // A reader reads one heading per thing: the fields the page states first stand under «Details», and the graph's own
-      // dump under words of its own (ALX-2703, finding 1).
+      // A reader reads one heading per thing: the page states its own grid once and names nothing the graph keeps for itself.
       const headingsOf = async (): Promise<string[]> => await page.$$eval('[data-testid="page"] h2', (nodes) => nodes.map((node) => node.textContent ?? ''));
       expect((await headingsOf()).filter((word) => word === 'Details')).toHaveLength(1);
-      expect((await headingsOf()).filter((word) => word === 'Graph record')).toHaveLength(1);
-      // The press opens the dump the page kept: every field the graph answered is reachable, not only its title.
-      await page.evaluate(() => document.querySelector<HTMLElement>('[data-testid="collapsed-section"][data-section-id="details"] > summary')?.click());
-      await page.waitForFunction(() => document.querySelector('[data-testid="collapsed-section"][data-section-id="details"]')?.hasAttribute('open') === true);
-      const dumpFields = await page.$$eval('[data-section="details"] [data-testid="details"] code', (nodes) => nodes.map((node) => node.textContent ?? ''));
-      expect(dumpFields.length).toBeGreaterThan(0);
-      expect(dumpFields).toContain('name');
-      // The same page in Russian states the same two headings in the reader's words.
+      expect((await headingsOf()).filter((word) => word === 'Graph record')).toHaveLength(0);
+      // The named evidence stands on the page — the header keeps «Where it is known from» behind a press that names it —
+      // and the page's way into the journal stands below its content rather than above its title (madarch-47vw.23).
+      expect(await page.$('[data-testid="header-provenance"] summary')).not.toBeNull();
+      expect(await page.$$eval('[data-testid="header-provenance"] summary', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''))).toEqual(['Where it comes from']);
+      expect(await page.$$eval('[data-testid="page"] > *', (nodes) => nodes.at(-1)?.getAttribute('data-journal') ?? null)).toBe('navigation');
+      const journal = await page.$eval('[data-journal="navigation"] a', (link) => link.getAttribute('href') ?? '');
+      expect(journal).toBe(`${base}/e/code.database/${uid('app')}?view=journal`);
+      // The same page in Russian states the same one heading and no record of the graph.
       await page.evaluate(() => localStorage.setItem('madarch-wiki-language', 'ru'));
       await page.goto(`${server.url}${base}/e/code.database/${uid('app')}`, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('[data-testid="archify-pane"]:not([data-hidden]) iframe');
       expect((await headingsOf()).filter((word) => word === 'Сведения')).toHaveLength(1);
-      expect((await headingsOf()).filter((word) => word === 'Запись графа')).toHaveLength(1);
+      expect((await headingsOf()).filter((word) => word === 'Запись графа')).toHaveLength(0);
+      expect(await page.$$eval('[data-testid="header-provenance"] summary', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''))).toEqual(['Откуда это известно']);
       await page.evaluate(() => localStorage.removeItem('madarch-wiki-language'));
       // Each page a reader opens under the product's own address draws the same first screen and asks Archify once.
       requests.length = 0;
       await page.goto(`${server.url}${base}/e/code.table/${uid('items')}`, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('[data-testid="archify-pane"]:not([data-hidden]) iframe');
-      expect(await collapsedSections(page)).toEqual(raw);
+      expect(await collapsedSections(page)).toEqual({ raw: [], open: [] });
+      expect(await page.$('[data-section="definition"] summary')).not.toBeNull();
+      expect(await page.$$eval('[data-testid="page"] > *', (nodes) => nodes.at(-1)?.getAttribute('data-journal') ?? null)).toBe('navigation');
       expect(requests).toEqual([`${base}/render/diagram`]);
       await page.goto(`${server.url}${base}/e/code.index/${uid('items_order')}`, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('[data-section="definition"] summary');
-      expect(await collapsedSections(page)).toEqual(raw);
+      expect(await collapsedSections(page)).toEqual({ raw: [], open: [] });
+      expect(await page.$$eval('[data-testid="page"] > *', (nodes) => nodes.at(-1)?.getAttribute('data-journal') ?? null)).toBe('navigation');
       expect(await page.$('[data-testid="projected-diagram"]')).toBeNull();
       expect(errors).toEqual([]);
 
@@ -606,29 +911,32 @@ describe('the index page lists the columns it covers in the stated order', () =>
 /** The sections a page inherits from `entity` and draws in the reader's words instead (madarch-47vw.20). */
 const RAW_SECTIONS = ['backlinks', 'details', 'outgoing'];
 
-describe('the database route keeps the graph\'s own dump behind a press', () => {
-  test('every page still asks every raw field and relation list, and draws it collapsed', async () => {
+describe('the database route reads as documentation, not as the graph own record', () => {
+  test('the raw record and the relation lists are gone from every page, and the named evidence stands', async () => {
     for (const [kind, name] of [['code.database', 'app'], ['code.table', 'items'], ['code.index', 'items_order']] as const) {
-      const { composition } = await page(kind, uid(name));
-      const drawn = composition.sections.filter((section) => RAW_SECTIONS.includes(section.id));
-      // Nothing is deleted: each page still reads the graph's own fields and relations, so the evidence stays one press away.
-      expect(drawn.map((section) => section.id).sort()).toEqual(RAW_SECTIONS);
-      for (const section of drawn) {
-        expect({ id: section.id, collapsed: section.collapsed, asked: (section.query ?? '').trim() !== '' })
-          .toEqual({ id: section.id, collapsed: true, asked: true });
+      const { composition, data } = await page(kind, uid(name));
+      const ids = composition.sections.map((section) => section.id);
+      // The graph's own dump, its raw relation lists and its neighbourhood picture are no reader's documentation: the
+      // page says what the entity is, and a press it keeps is one it names (madarch-47vw.23).
+      for (const id of RAW_SECTIONS) expect(ids).not.toContain(id);
+      for (const section of composition.sections) {
+        if (section.collapsed !== true) continue;
+        expect(titleIn(section.title, 'en') ?? '').not.toBe('');
       }
-      // The reader's own sections stand on the first screen: a clean section is never hidden behind a press.
-      expect(composition.sections.filter((section) => !RAW_SECTIONS.includes(section.id)).every((section) => section.collapsed !== true)).toBe(true);
+      // The statement the extractor read stays reachable from the table and the index pages.
+      if (kind !== 'code.database') {
+        const definition = composition.sections.find((section) => section.id === 'definition')!;
+        expect(definition.component).toBe('source');
+        const held = data[definition.id] as { nameAssertions: { evidence: { locator: { path: string } }[] }[] };
+        expect(held.nameAssertions[0]?.evidence[0]?.locator.path).toContain('schema.sql');
+      }
     }
   });
 
-  test('the graph\'s own dump stands under words of its own, after the sections a page states first', async () => {
+  test('the page says one word once and puts its way into the journal below its sections', async () => {
     const summary = { en: 'Details', ru: 'Сведения' } as const;
-    const dump = { en: 'Graph record', ru: 'Запись графа' } as const;
     for (const [kind, name] of [['code.database', 'app'], ['code.table', 'items'], ['code.index', 'items_order']] as const) {
       const { composition } = await page(kind, uid(name));
-      // What a reader sees is the title each section stands under: the header draws the page's own title, and a section
-      // behind a press stands under the words of that press. One page never says one word twice (ALX-2703, finding 1).
       const words = (language: 'en' | 'ru'): string[] => composition.sections
         .filter((section) => section.component !== 'header')
         .map((section) => titleIn(section.title, language) ?? '')
@@ -637,15 +945,11 @@ describe('the database route keeps the graph\'s own dump behind a press', () => 
         const seen = words(language);
         expect(new Set(seen).size).toBe(seen.length);
         expect(seen.filter((word) => word === summary[language])).toHaveLength(1);
-        expect(seen.filter((word) => word === dump[language])).toHaveLength(1);
+        expect(seen).not.toContain(language === 'en' ? 'Graph record' : 'Запись графа');
       }
-      // The dump stands after every section the page states first, whatever the kind of page it stands on.
-      const at = composition.sections.findIndex((section) => section.id === 'details');
-      const firstScreen = composition.sections
-        .map((section, index) => ({ section, index }))
-        .filter(({ section }) => section.collapsed !== true && section.component !== 'header');
-      expect(firstScreen.length).toBeGreaterThan(0);
-      expect(at).toBeGreaterThan(Math.max(...firstScreen.map(({ index }) => index)));
+      // The way into the journal is one press away, under the page's own content, and its address is unchanged.
+      expect(composition.journalLink).toBe('bottom');
+      expect(composition.journal).toBeDefined();
     }
   });
 });

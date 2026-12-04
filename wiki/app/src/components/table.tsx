@@ -25,6 +25,30 @@ interface Column {
   readonly path?: unknown;
   readonly format?: unknown;
   readonly sortField?: unknown;
+  /**
+   * The cell is the amount of a nested list rather than one value: the field added up in each of its rows. The list's
+   * declared whole count (`completePath`) is compared with the rows read, so a list the page cut draws no smaller total.
+   */
+  readonly total?: { readonly of?: unknown; readonly completePath?: unknown };
+  /** The words a cell shows when it holds nothing, so a column the graph states no field for still says so. */
+  readonly unspecified?: unknown;
+}
+
+/** The amount a column totals over one row's nested list, or undefined when that list was cut (madarch-47vw.23). */
+function columnTotal(column: Column, row: Readonly<Record<string, unknown>>): number | undefined {
+  const of = column.total?.of;
+  const completePath = column.total?.completePath;
+  if (typeof of !== 'string' || typeof completePath !== 'string') return undefined;
+  const held = edgesOf(at(row, column.path));
+  const whole = at(row, completePath);
+  if (whole !== held.length) return undefined;
+  let sum = 0;
+  for (const edge of held) {
+    const value = at(edge, of);
+    if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+    sum += value;
+  }
+  return Number.isFinite(sum) ? sum : undefined;
 }
 
 interface FilterFieldDecl {
@@ -85,7 +109,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   const next = nextOf(connection);
   const declared = (Array.isArray(section.params['columns']) ? section.params['columns'] : []) as Column[];
   // A column every row leaves empty is not this list's shape: the template asks the fields its records may hold.
-  const columns = rows.length === 0 ? declared : declared.filter((column) => rows.some((row) => {
+  const columns = rows.length === 0 ? declared : declared.filter((column) => column.unspecified !== undefined || column.total !== undefined || rows.some((row) => {
     const value = at(row, column.path);
     return value !== null && value !== undefined && value !== '';
   }));
@@ -143,7 +167,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   const body: ReactNode[][] = rows.map((row) => {
     const href = hrefOf(row);
     return columns.map((column, index) => {
-      const value = at(row, column.path);
+      const value = column.total === undefined ? at(row, column.path) : columnTotal(column, row);
       const format = isFieldFormat(column.format) ? column.format : 'text';
       if (format === 'commit' && isCommit(value)) {
         return <CommitLine commit={value as CommitNode} base={context.base} open={context.open} language={language} withDate={false} withAuthor={false} />;
@@ -166,9 +190,10 @@ export function TableSection({ context }: { readonly context: SectionContext }):
         const url = typeof value === 'string' ? value : '';
         return url === '' ? t('knowledge.productRepository') : hostOf(url);
       }
-      const written = format === 'date'
+      const held = format === 'date'
         ? (dateOf(value, language) ?? '')
         : Array.isArray(value) ? value.map((one) => formatValue(one, format, language)).join(', ') : formatValue(value, format, language);
+      const written = held === '' ? (localized(column.unspecified, language) ?? '') : held;
       // The first column of a row that is an entity reads as the link to it: a list is where a reader goes next.
       return index === 0 && href !== undefined ? <TextLink href={context.base + href} {...follow(context.open, context.base + href)}>{written}</TextLink> : written;
     });
@@ -229,7 +254,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
         );
       })}
       {rows.length === 0 ? <Paragraph data-testid="table-empty">{localized(section.params['emptyText'], language) ?? t('knowledge.tableEmpty')}</Paragraph> : (
-        <Table data-testid="table">
+        <Table data-testid="table" stickyHeader={section.params['stickyHeader'] === true}>
           <TableHeader>
             <TableRow>{columns.map((column, index) => {
               const field = typeof column.sortField === 'string' ? column.sortField : '';

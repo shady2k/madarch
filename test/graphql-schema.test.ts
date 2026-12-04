@@ -8,7 +8,7 @@
  * `bun scripts/write-graphql-fixture.ts`, which derives it the way this file reads it; the SDL is never hand-edited.
  */
 import { describe, expect, test } from 'bun:test';
-import { buildSchema, type GraphQLObjectType } from 'graphql';
+import { buildSchema, graphql, parse, validate, type GraphQLObjectType } from 'graphql';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -64,6 +64,43 @@ describe('the schema of a published manifest', () => {
     expect(template.getInterfaces().map(type => type.name)).toContain('Entity');
     expect(template.getFields()['content']?.type.toString()).toBe('String');
     expect(schema.getType('KindPageTemplate')).toBeUndefined();
+  });
+
+  test('the ownership aggregate coexists with previously valid product fields and edges', async () => {
+    const manifest = manifestOf(`kinds:
+  demo.store:
+    source: graph
+    title: relation_count_field
+    fields:
+      - { name: relation_count, type: integer, producers: [person] }
+      - { name: relation_count_field, type: text, producers: [person] }
+      - { name: relation_count_aggregate, type: text, producers: [person] }
+  demo.other: { source: graph, title: label }
+edges:
+  - name: relation-count-aggregate
+    from: [demo.other]
+    to: [demo.other]
+    labels: { en: { out: counts, in: counted by }, ru: { out: считает, in: подсчитано } }
+    cardinality: { from: { min: 0, max: null }, to: { min: 0, max: null } }
+`);
+    const schema = buildSchema(graphqlSchemaOf(publishedManifestOf(manifest)));
+    const oldQuery = `{ entity(id: "store") { ... on KindDemoStore {
+      relationCount relationCountField relationCountAggregateField
+    } ... on KindDemoOther {
+      forward: relationCountAggregateField(first: 1) { totalCount }
+      relationCountAggregateFieldOf(first: 1) { totalCount }
+    } } }`;
+    expect(await graphql({
+      schema, source: oldQuery, rootValue: {
+        entity: { __typename: 'KindDemoStore', relationCount: 3, relationCountField: 'old', relationCountAggregateField: 'custom' },
+      },
+    })).toEqual({ data: { entity: { relationCount: 3, relationCountField: 'old', relationCountAggregateField: 'custom' } } });
+    const countQuery = `{ entity(id: "store") {
+      indexes: relationCountAggregate(
+        members: { edge: "relation-count-aggregate", direction: OUT },
+        fieldOwner: { edge: "relation-count-aggregate", direction: OUT })
+    } }`;
+    expect(validate(schema, parse(countQuery))).toEqual([]);
   });
 
   test('reproduces the golden SDL byte for byte', () => {
@@ -174,9 +211,12 @@ kinds:
     fields:
       - { name: id, type: text, producers: [agent] }
       - { name: backlinks, type: text, producers: [agent] }
+      - { name: relation_count, type: integer, producers: [agent] }
 `)));
     expect(sdl).toContain('idField: String');
     expect(sdl).toContain('backlinksField: String');
+    expect(sdl).toContain('relationCount: Int');
+    expect(sdl).toContain('relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!');
     expect(sdl).toContain('id: ID!');
   });
 

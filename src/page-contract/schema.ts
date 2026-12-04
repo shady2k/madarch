@@ -98,6 +98,8 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
           },
         },
       },
+      /** Where the disputed field names arrive when the section reads them below the answer's root (see `details`). */
+      contestedPath: { type: 'string' },
     },
     required: ['rows'],
   },
@@ -149,9 +151,24 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
             path: { type: 'string' },
             format: { type: 'string', enum: FORMATS },
             sortField: { type: 'string' },
+            /**
+             * The column's cell is the amount of a nested list rather than one value: the field to add up in each row of
+             * the list at `path`, and the list's declared whole count, which says when the page cut it (a cut list draws
+             * a dash, never a smaller total).
+             */
+            total: {
+              type: 'object',
+              required: ['of', 'completePath'],
+              additionalProperties: false,
+              properties: { of: { type: 'string' }, completePath: { type: 'string' } },
+            },
+            /** The words a cell shows when its value is empty, so the column stays and says it stated nothing. */
+            unspecified: LOCALIZED_TEXT_SCHEMA,
           },
         },
       },
+      /** The table's header stays at the top of the region that scrolls the page, so a long list keeps its columns named. */
+      stickyHeader: { type: 'boolean' },
       filterFields: {
         type: 'array',
         items: {
@@ -365,6 +382,8 @@ export const TEMPLATE_SCHEMA = {
     /** The kinds whose catalogue page is this template (a product's own page of the catalogue entry of that kind). */
     catalogue: { type: 'array', items: { type: 'string', pattern: '^[^\\s]+$' } },
     excludeSections: { type: 'array', items: { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_]*$' } },
+    /** Where the page's own way into the entity's journal stands: at the top (the default), below its sections, or nowhere. */
+    'journal-link': { type: 'string', enum: ['top', 'bottom', 'none'] },
     variables: { type: 'object', additionalProperties: VARIABLE_SCHEMA },
     sections: { type: 'array', minItems: 0, items: SECTION_SCHEMA },
   },

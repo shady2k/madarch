@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>The databases list and the database page as a reader meets them</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; margin: 2rem; color: #17202a; background: #fbfbfa; }
+  h1 { font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: #5a6672; }
+  h2 { font-size: 20px; margin: 2rem 0 .5rem; }
+  table { border-collapse: collapse; width: 100%; margin: .5rem 0 1rem; background: #fff; }
+  th, td { border: 1px solid #dde2e7; padding: .4rem .6rem; text-align: left; }
+  th { background: #f2f4f6; font-weight: 600; position: sticky; top: 0; }
+  .note { color: #5a6672; }
+  .absent { text-decoration: line-through; color: #b0453b; }
+</style>
+<body>
+<h1>Databases list — what the row states</h1>
+<table>
+  <thead><tr><th>Database</th><th>Tables</th><th>Indexes</th><th>DBMS</th></tr></thead>
+  <tbody><tr><td><a href="#">madarch</a></td><td>12</td><td>13</td><td>Not stated</td></tr></tbody>
+</table>
+<p class="note">The graph counts all tables and indexes for each database. The DBMS column shows what the source states.</p>
+
+<h1>Database page — one grid, no graph record, the journal below</h1>
+<h2>Details</h2>
+<table>
+  <tbody>
+    <tr><th>Name</th><td>madarch</td></tr>
+    <tr><th>Repository</th><td><a href="#">madarch</a></td></tr>
+    <tr><th>Tables</th><td>12</td></tr>
+    <tr><th>Indexes</th><td>13</td></tr>
+  </tbody>
+</table>
+<p class="note">No second details grid, and no migration line while no source describes the migrations.</p>
+<h2>Indexes</h2>
+<table>
+  <thead><tr><th>Name</th><th>Columns</th><th>Unique</th><th>Condition</th></tr></thead>
+  <tbody><tr><td><a href="#">edge_once</a></td><td><a href="#">from_id</a>, <a href="#">to_id</a></td><td>Yes</td><td>—</td></tr></tbody>
+</table>
+<p class="note">A long list keeps this header in view while the page scrolls.</p>
+<h2>Definition</h2>
+<p><a href="#">Open source</a></p>
+<p class="absent">Graph record · Leads to · Linked from · untitled press</p>
+<p class="note"><a href="#">Agent journal</a> stands here, below the page's content.</p>
+</body>
+</html>

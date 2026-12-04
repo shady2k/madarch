@@ -1,0 +1,53 @@
+# The «Databases» list (madarch-47vw.23): a reader who opens the kind from the sidebar meets a row that says what the
+# database is before opening it. The page reads whole-database table and index counts in one operation. The graph
+# batches each count across the page, and the index count follows ownership from each database through its tables.
+template: catalogue-code-database
+extends: catalogue-entity
+catalogue: [code.database]
+sections:
+  - id: records
+    replace: true
+    component: table
+    title: { en: Databases, ru: Базы данных }
+    query: |
+      instances(where: $records_where, orderBy: $records_orderBy, first: $records_first, after: $records_after) {
+        edges {
+          node {
+            id
+            kind
+            label
+            ... on KindCodeDatabase {
+              name
+              tables: related(edge: "code.table-database", inverse: true, kinds: ["code.table"], first: 0) {
+                totalCount
+              }
+              indexes: relationCountAggregate(members: {edge: "code.table-database", direction: OUT}, fieldOwner: {edge: "code.index-table", direction: OUT})
+            }
+          }
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+        totalCount
+      }
+    params:
+      path: instances
+      pageSize: 20
+      searchField: name
+      filterFields:
+        - { field: name, label: { en: Name, ru: Название } }
+      columns:
+        - label: { en: Database, ru: База данных }
+          path: node.label
+        - label: { en: Tables, ru: Таблиц }
+          path: node.tables.totalCount
+          format: number
+        - label: { en: Indexes, ru: Индексов }
+          path: node.indexes
+          format: number
+        # No producer states the database management system of a database yet, so the row says it stated none instead of
+        # leaving an empty column or guessing from the SQL dialect (madarch-47vw.23, report).
+        - label: { en: DBMS, ru: СУБД }
+          path: node.dbms
+          unspecified: { en: Not stated, ru: Не указана }

@@ -41,3 +41,51 @@ test('co-change shares are percentages, not ratios or guessed counts', () => {
   expect(formatValue(100 / 3, 'percent', 'en')).toBe('33.3%');
   expect(formatValue(null, 'percent', 'en')).toBe('');
 });
+
+/**
+ * A column that totals a nested list (madarch-47vw.23): the databases list states the indexes of each database, which
+ * the graph only reaches through its tables. A list the page cut draws a dash, never a smaller number, and a column the
+ * graph states no field for says so instead of standing empty.
+ */
+test('a total column requires a known whole count and a number in every row', async () => {
+  const container = document.createElement('div'); document.body.append(container);
+  const root = createRoot(container);
+  const row = (tables: readonly { indexes?: { totalCount: number | null } }[], totalCount: number | null): Record<string, unknown> => ({
+    node: {
+      id: 'db-1', kind: 'demo.store', label: 'shop',
+      tables: { totalCount, edges: tables.map((table) => ({ node: { ...table } })) },
+    },
+  });
+  const context = {
+    section: { id: 'records', component: 'table', on: 'root', replace: false, line: 1, alias: 's_records', params: {
+      path: 'instances', stickyHeader: true, columns: [
+        { label: { en: 'Database' }, path: 'node.label' },
+        { label: { en: 'Tables' }, path: 'node.tables.totalCount', format: 'number' },
+        { label: { en: 'Indexes' }, path: 'node.tables', total: { of: 'node.indexes.totalCount', completePath: 'node.tables.totalCount' }, format: 'number' },
+        { label: { en: 'DBMS' }, path: 'node.dbms', unspecified: { en: 'Not stated' } },
+      ],
+    } },
+    data: { instances: { edges: [
+      row([{ indexes: { totalCount: 2 } }, { indexes: { totalCount: 3 } }], 2),
+      row([{ indexes: { totalCount: 2 } }], 7),
+      row([{ indexes: { totalCount: 4 } }, {}], 2),
+      row([{ indexes: { totalCount: null } }], 1),
+      row([], null),
+      row([], 0),
+    ], totalCount: 6, pageInfo: { hasNextPage: false } } },
+    language: 'en', base: '', busy: false, variables: {}, open: () => undefined, reload: () => undefined,
+    renderSection: () => null, product: null, navigation: null, pageName: null,
+  } as unknown as Parameters<typeof TableSection>[0]['context'];
+  try {
+    await act(async () => { root.render(createElement(TableSection, { context })); });
+    const rows = [...container.querySelectorAll('tbody tr')].map((held) => [...held.querySelectorAll('td')].map((cell) => cell.textContent));
+    expect(rows).toEqual([
+      ['shop', '2', '5', 'Not stated'], ['shop', '7', '', 'Not stated'],
+      ['shop', '2', '', 'Not stated'], ['shop', '1', '', 'Not stated'],
+      ['shop', '', '', 'Not stated'], ['shop', '0', '0', 'Not stated'],
+    ]);
+    const wrap = container.querySelector('.table-wrap');
+    expect(wrap?.className).toContain('table-wrap-sticky');
+    expect(wrap?.className).toContain('[&_thead_th]:sticky');
+  } finally { await act(async () => { root.unmount(); }); container.remove(); }
+});

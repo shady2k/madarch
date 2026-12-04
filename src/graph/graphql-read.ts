@@ -32,7 +32,8 @@ import { repositoryPath } from '../fill/facts.js';
 import { withSpan } from '../obs/trace.js';
 import { byCodePoint } from '../model/order.js';
 import { fileTextKind, homeKind, isPersonAuthored, synonymFieldOf, type KindsManifest } from '../product/manifest/kinds.js';
-import { entityTypeNameOf, fieldNameOf, kindTypeNameOf, typeNameOf } from '../graphql/names.js';
+import { RELATION_COUNT_FIELD, entityTypeNameOf, fieldNameOf, kindTypeNameOf, typeNameOf } from '../graphql/names.js';
+import { COCHANGE_ROWS, MAX_TRAIL_ROWS, RANKED_ROWS, SEARCH_GROUP_ROWS } from '../graphql/read-limits.js';
 import { publishedRelationWords, type PublishedEdge, type PublishedField, type PublishedKind, type PublishedManifest } from '../graphql/manifest.js';
 import { templatesOf, type ProductTemplates } from './product-templates.js';
 import { withManifestContract, MANIFEST_DEPENDS_ON, MANIFEST_RELATION_EDGE } from './manifest-contract.js';
@@ -321,8 +322,8 @@ function edgeOf(source: unknown): EdgeRow | undefined {
 }
 
 /** One scheduled batch: the work runs in a microtask, after every resolver of the level has queued its keys. */
-function scheduled(work: () => Promise<void>): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
+function scheduled<T>(work: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
     queueMicrotask(() => {
       void work().then(resolve, reject);
     });
@@ -412,6 +413,8 @@ export class ReadContext {
   private readonly relatedCache = new Map<string, Map<string, { links: RelatedLink[]; total: number }>>();
   private relatedQueue: Map<string, { question: RelatedQuestion; uids: Set<string>; lang?: string }> | undefined;
   private relatedFlush: Promise<void> | undefined;
+
+  private readonly relationCounts = new Map<string, { ids: Set<string>; result: Promise<Map<string, number>> }>();
 
   private readonly linkCache = new Map<string, { relation: string; other: EntityValue; id: string }[]>();
   private readonly linkTotals = new Map<string, number>();
@@ -547,6 +550,7 @@ export class ReadContext {
       const entity = entityOf(source);
       const edge = edgeOf(source);
       if (aggregate !== undefined) value = await this.aggregateField(aggregate, info.fieldName, args as Record<string, unknown>);
+      else if (entity !== undefined && info.fieldName === RELATION_COUNT_FIELD) value = await this.relationCount(entity, args);
       else if (entity !== undefined) value = await this.entityField(entity, info.fieldName, args as ConnectionArgs, info.fieldNodes?.every(node =>
         node.selectionSet?.selections.every(field => field.kind === Kind.FIELD && field.name.value === 'totalCount')));
       else if (edge !== undefined) value = await this.edgeField(edge, info.fieldName);
@@ -692,7 +696,7 @@ export class ReadContext {
     const chain: EntityValue[] = [];
     const seen = new Set([entity.nodeId]);
     let current = entity;
-    for (let depth = 0; depth < 8; depth += 1) {
+    for (let depth = 0; depth < MAX_TRAIL_ROWS; depth += 1) {
       const declaration = this.manifest.kinds.get(current.kind);
       const parent = declaration?.keyEdges?.[0];
       if (parent === undefined) break;
@@ -729,7 +733,7 @@ export class ReadContext {
   }
   private canonicalNode(id:string):string {
     if(!this.hasMerges)return id;
-    return `graph_merge_target(${id},${this.contexts[0]},'${this.validAt}'::timestamptz,'${this.recordedAt}'::timestamptz)`;
+    return `graph_merge_target(${id},${this.contexts[0]},'${this.validAt.replaceAll("'", "''")}'::timestamptz,'${this.recordedAt.replaceAll("'", "''")}'::timestamptz)`;
   }
   private active(sort: 'vertex' | 'edge', alias: string, kinds?: ReadonlySet<string>): string {
     const names = this.readContract[sort].map(kind => kind.name).filter(name => kinds === undefined || kinds.has(name));
@@ -2099,7 +2103,7 @@ export class ReadContext {
   private async searchGroups(args: Record<string, unknown>, lang: string | undefined): Promise<unknown[]> {
     const text = typeof args['text'] === 'string' ? args['text'] : '';
     const wanted = Array.isArray(args['kinds']) ? new Set((args['kinds'] as unknown[]).filter((one): one is string => typeof one === 'string')) : undefined;
-    const perKind = boundedInteger(args['perKind'], 5, 1, 20, '/perKind');
+    const perKind = boundedInteger(args['perKind'], SEARCH_GROUP_ROWS.default, 1, SEARCH_GROUP_ROWS.max, '/perKind');
     const hits = await this.searchHits(text, wanted, lang, Math.max(perKind * 4, 40), true);
     const groups = new Map<string, { rows: Map<string, { hit: (typeof hits)[number]; best: number }> }>();
     for (const hit of hits) {
@@ -2460,7 +2464,7 @@ export class ReadContext {
       return buckets.map((one, at) => ({ from: one.from, to: one.to, count: counted.get(at) ?? 0 }));
     }
     if (name === 'topN') {
-      const n = boundedInteger(args['n'], 10, 0, 50, '/n');
+      const n = boundedInteger(args['n'], RANKED_ROWS.default, 0, RANKED_ROWS.max, '/n');
       const found = await this.readAggregate(aggregate, field, column => {
         // Keep bigint values and node ids exact when the result crosses the JSON batch boundary.
         const value = field.type === 'bigint' ? `v.${column}::text` : `v.${column}`;
@@ -2551,6 +2555,92 @@ export class ReadContext {
     };
   }
 
+  /** SQL for a visible ownership step, shared by the ERD and the two-step count. */
+  private projectionSql(sql: Sql) {
+    const kindId = (name: string) => `(SELECT id FROM entity WHERE name=${sql.param(name, '::text')})`;
+    const kindActive = (alias: string, kind: string) => `${alias}.entity_id=${kindId(kind)} AND ${this.active('vertex', alias, new Set([kind]))}`;
+    const keyEdges = new Set(this.declaredContract.vertex.flatMap(kind => (kind.keyEdges ?? []).map(role => role.edge)));
+    const keepsEndpoints = (edge: string) => !this.hasMerges || keyEdges.has(edge)
+      || this.declaredContract.edge.some(kind => kind.name === edge && kind.capability === 'system');
+    let endpoints: string | undefined;
+    const selectors = () => endpoints ??= `${sql.param(this.contexts[0], '::bigint')},${sql.param(this.validAt, '::timestamptz')},${sql.param(this.recordedAt, '::timestamptz')}`;
+    const adjacent = (seed: string, side: ProjectionStep['childSide'], edge: string, range = 'TRUE') => {
+      const kind = kindId(edge);
+      if (keepsEndpoints(edge)) {
+        return `SELECT e.id, e.entity_id, e.from_node, e.to_node FROM edge e
+          WHERE e.${side}=${seed} AND e.entity_id=${kind} AND ${range}`;
+      }
+      const endpoint = (side: 'from' | 'to') =>
+        `graph_edge_endpoint(e.id,e.${side}_node,'${side}',${selectors()})`;
+      return `SELECT * FROM (
+        SELECT e.id, e.entity_id, ${endpoint('from')} AS from_node, ${endpoint('to')} AS to_node
+        FROM (${mergedEdgeCandidatesSql(`SELECT ${seed}`, side, kind, range)}) e OFFSET 0
+      ) effective WHERE effective.${side}=${seed}`;
+    };
+    const activeEdge = (alias: string, edge: string) => this.active('edge', alias, new Set([edge]));
+    const owned = (step: ProjectionStep, seed: string, direction: 'children' | 'owners', boundary?: string) => {
+      const children = direction === 'children';
+      const near = children ? step.ownerSide : step.childSide;
+      const far = children ? step.childSide : step.ownerSide;
+      const target = children ? step.childKind : step.ownerKind;
+      const range = boundary === undefined ? 'TRUE' : `e.${far}${boundary}`;
+      return `SELECT DISTINCT candidate.endpoint AS id FROM (
+        SELECT e.${far} AS endpoint, e.id, e.entity_id
+        FROM (${adjacent(seed, near, step.edge, keepsEndpoints(step.edge) ? range : 'TRUE')}) e
+        WHERE ${range} OFFSET 0
+      ) candidate
+      CROSS JOIN LATERAL (SELECT id FROM node n WHERE n.id=candidate.endpoint AND ${kindActive('n', target)} OFFSET 0) target
+      WHERE ${activeEdge('candidate', step.edge)}`;
+    };
+    return { kindActive, adjacent, activeEdge, owned };
+  }
+
+  private async relationCount(entity: EntityValue, args: Record<string, unknown>): Promise<number> {
+    const members = this.projectionStep(args['members'], '/members');
+    const fieldOwner = this.projectionStep(args['fieldOwner'], '/fieldOwner');
+    if (members.childKind !== fieldOwner.ownerKind) {
+      throw new GraphRefusal('/members', `an ownership step for ${fieldOwner.ownerKind}`, args['members']);
+    }
+    if (entity.kind !== members.ownerKind) {
+      throw new GraphRefusal('/members', `an ownership step owned by ${entity.kind}`, args['members']);
+    }
+
+    const key = JSON.stringify([members, fieldOwner]);
+    let batch = this.relationCounts.get(key);
+    if (batch === undefined) {
+      const ids = new Set<string>();
+      const result = scheduled(async () => {
+        this.relationCounts.delete(key);
+        return await this.countOwnedTargets(ids, members, fieldOwner);
+      });
+      batch = { ids, result };
+      this.relationCounts.set(key, batch);
+    }
+    batch.ids.add(entity.nodeId);
+    const count = (await batch.result).get(entity.nodeId);
+    if (count === undefined) throw new GraphRefusal('/members', 'a visible parent entity', entity.uid);
+    return count;
+  }
+
+  private async countOwnedTargets(ids: ReadonlySet<string>, members: ProjectionStep, fieldOwner: ProjectionStep): Promise<Map<string, number>> {
+    const sql = new Sql();
+    const { kindActive, owned } = this.projectionSql(sql);
+    const { rows } = await withSpan('graph.relation-count.batch', {}, () => this.tx.query<{ parent: string; total: string }>(`
+      WITH parents AS MATERIALIZED (
+        SELECT n.id FROM node n
+        WHERE n.id=ANY(${sql.param([...ids], '::bigint[]')}) AND ${kindActive('n', members.ownerKind)}
+      )
+      SELECT parent.id::text AS parent, COUNT(DISTINCT target.id)::text AS total
+      FROM parents parent
+      LEFT JOIN LATERAL (
+        SELECT field.id
+        FROM (${owned(members, 'parent.id', 'children')}) member
+        CROSS JOIN LATERAL (${owned(fieldOwner, 'member.id', 'children')}) field
+      ) target ON TRUE
+      GROUP BY parent.id`, sql.params));
+    return new Map(rows.map(row => [row.parent, Number(row.total)]));
+  }
+
   /** A flat page of identities. Limit the SQL page before joining the rows' display values or loading assertions. */
   private async relationProjection(args: Record<string, unknown>, cursor: ReturnType<typeof projectionCursor>, selections: ReturnType<typeof projectionSelections>) {
     const id = String(args['id']).toLowerCase();
@@ -2584,39 +2674,7 @@ export class ReadContext {
       throw new GraphRefusal('/after', 'cursor for this relation projection and graph revision', args['after']);
     }
     const sql = new Sql();
-    const kindId = (name: string) => `(SELECT id FROM entity WHERE name=${sql.param(name, '::text')})`;
-    const kindActive = (alias: string, kind: string) => `${alias}.entity_id=${kindId(kind)} AND ${this.active('vertex', alias, new Set([kind]))}`;
-    const keyEdges = new Set(this.declaredContract.vertex.flatMap(kind => (kind.keyEdges ?? []).map(role => role.edge)));
-    const keepsEndpoints = (edge: string) => !this.hasMerges || keyEdges.has(edge)
-      || this.declaredContract.edge.some(kind => kind.name === edge && kind.capability === 'system');
-    const adjacent = (seed: string, side: ProjectionStep['childSide'], edge: string, range = 'TRUE') => {
-      const kind = kindId(edge);
-      if (keepsEndpoints(edge)) {
-        return `SELECT e.id, e.entity_id, e.from_node, e.to_node FROM edge e
-          WHERE e.${side}=${seed} AND e.entity_id=${kind} AND ${range}`;
-      }
-      const endpoint = (side: 'from' | 'to') =>
-        `graph_edge_endpoint(e.id,e.${side}_node,'${side}',${this.contexts[0]},'${this.validAt}'::timestamptz,'${this.recordedAt}'::timestamptz)`;
-      return `SELECT * FROM (
-        SELECT e.id, e.entity_id, ${endpoint('from')} AS from_node, ${endpoint('to')} AS to_node
-        FROM (${mergedEdgeCandidatesSql(`SELECT ${seed}`, side, kind, range)}) e OFFSET 0
-      ) effective WHERE effective.${side}=${seed}`;
-    };
-    const activeEdge = (alias: string, edge: string) => this.active('edge', alias, new Set([edge]));
-    const owned = (step: ProjectionStep, seed: string, direction: 'children' | 'owners', boundary?: string) => {
-      const children = direction === 'children';
-      const near = children ? step.ownerSide : step.childSide;
-      const far = children ? step.childSide : step.ownerSide;
-      const target = children ? step.childKind : step.ownerKind;
-      const range = boundary === undefined ? 'TRUE' : `e.${far}${boundary}`;
-      return `SELECT DISTINCT candidate.endpoint AS id FROM (
-        SELECT e.${far} AS endpoint, e.id, e.entity_id
-        FROM (${adjacent(seed, near, step.edge, keepsEndpoints(step.edge) ? range : 'TRUE')}) e
-        WHERE ${range} OFFSET 0
-      ) candidate
-      CROSS JOIN LATERAL (SELECT id FROM node n WHERE n.id=candidate.endpoint AND ${kindActive('n', target)} OFFSET 0) target
-      WHERE ${activeEdge('candidate', step.edge)}`;
-    };
+    const { kindActive, adjacent, activeEdge, owned } = this.projectionSql(sql);
     const uid = sql.param(id, '::uuid');
     const center = kindActive('n', members?.ownerKind ?? fields.ownerKind);
     const scopes: string[] = [`anchor AS MATERIALIZED (
@@ -2887,7 +2945,7 @@ export class ReadContext {
       const uid = typeof args['id'] === 'string' ? args['id'] : '';
       const through = typeof args['through'] === 'string' ? args['through'] : '';
       const edge = typeof args['edge'] === 'string' ? args['edge'] : '';
-      const first = boundedInteger(args['first'], 20, 1, 50, '/first');
+      const first = boundedInteger(args['first'], COCHANGE_ROWS.default, 1, COCHANGE_ROWS.max, '/first');
       if (uid === '' || through === '' || edge === '') return [];
       const rows = await this.tx.query<Record<string, unknown>>(
         `WITH me AS (SELECT n.id FROM node requested JOIN node n ON n.id=${this.canonicalNode('requested.id')} WHERE requested.uid = $1::uuid AND ${this.active('vertex', 'n')}),
@@ -2922,7 +2980,7 @@ export class ReadContext {
     return await withSpan('graph.cochange.read', {}, async () => {
       const uid = typeof args['id'] === 'string' ? args['id'] : '';
       const edgeName = typeof args['edge'] === 'string' ? args['edge'] : '';
-      const first = boundedInteger(args['first'], 20, 0, 50, '/first');
+      const first = boundedInteger(args['first'], COCHANGE_ROWS.default, 0, COCHANGE_ROWS.max, '/first');
       if (uid === '' || edgeName === '') return [];
       const rows = await this.tx.query<Record<string, unknown>>(
         `WITH me AS (SELECT n.id FROM node requested JOIN node n ON n.id=${this.canonicalNode('requested.id')} WHERE requested.uid = $1::uuid AND ${this.active('vertex', 'n')}),

@@ -23,18 +23,18 @@ function section(id: string, component: string, params: Record<string, unknown>,
   return { id, component, on: 'subject', replace: false, params, line: 1, alias: `s_${id}`, ...extra } as Section;
 }
 
-function compositionOf(sections: Section[]): Parameters<typeof PageView>[0]['composition'] {
-  return { template: 'probe', operation: '', variables: {}, sections, findings: [] };
+function compositionOf(sections: Section[], extra: Partial<Parameters<typeof PageView>[0]['composition']> = {}): Parameters<typeof PageView>[0]['composition'] {
+  return { template: 'probe', operation: '', variables: {}, sections, findings: [], ...extra };
 }
 
-async function renderPage(sections: Section[], data: Record<string, unknown>, runtime: Partial<Parameters<typeof PageView>[0]['runtime']> = {}): Promise<{ container: HTMLElement; reloads: Record<string, unknown>[]; close: () => Promise<void> }> {
+async function renderPage(sections: Section[], data: Record<string, unknown>, runtime: Partial<Parameters<typeof PageView>[0]['runtime']> = {}, composition: Partial<Parameters<typeof PageView>[0]['composition']> = {}): Promise<{ container: HTMLElement; reloads: Record<string, unknown>[]; close: () => Promise<void> }> {
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
   const reloads: Record<string, unknown>[] = [];
   await act(async () => {
     root.render(createElement(PageView, {
-      composition: compositionOf(sections),
+      composition: compositionOf(sections, composition),
       data,
       runtime: { base: '', language: 'en', busy: false, variables: {}, product: 'Madarch', navigation: null, pageName: null, role: 'everything', open: () => undefined, reload: (variables: Record<string, unknown>) => { reloads.push(variables); }, ...runtime },
     }));
@@ -764,4 +764,69 @@ test('a template finding is listed above the page, which still stands', async ()
     expect(findings).toContain('templates/entity.yaml:12');
     expect(findings).toContain('depth is 3');
   } finally { await page.close(); }
+});
+
+/**
+ * The page's way into its entity's journal (madarch-47vw.23): the template says where it stands, because a reader of a
+ * database opens its documentation, not the agent's working record — and the journal stays one press away.
+ */
+test('the template decides where the journal link stands', async () => {
+  const journal = { kind: 'a.b', id: 'one', open: false };
+  const page = (container: HTMLElement): Element | null => container.firstElementChild;
+  const top = await renderPage([section('header', 'header', { titlePath: 'label' })], { header: { label: 'Write' } }, {}, { journal, journalLink: 'top' });
+  try {
+    expect(top.container.querySelector('[data-journal="navigation"] a')?.getAttribute('href')).toBe('/e/a.b/one?view=journal');
+    expect(page(top.container)?.firstElementChild?.getAttribute('data-journal')).toBe('navigation');
+  } finally { await top.close(); }
+  const bottom = await renderPage([section('header', 'header', { titlePath: 'label' })], { header: { label: 'Write' } }, {}, { journal, journalLink: 'bottom' });
+  try {
+    expect(bottom.container.querySelector('[data-journal="navigation"]')).not.toBeNull();
+    expect(page(bottom.container)?.firstElementChild?.getAttribute('data-journal')).toBeNull();
+    expect(page(bottom.container)?.lastElementChild?.getAttribute('data-journal')).toBe('navigation');
+  } finally { await bottom.close(); }
+  const none = await renderPage([section('header', 'header', { titlePath: 'label' })], { header: { label: 'Write' } }, {}, { journal, journalLink: 'none' });
+  try {
+    expect(none.container.querySelector('[data-journal="navigation"]')).toBeNull();
+  } finally { await none.close(); }
+});
+
+/**
+ * The databases list's counters on two pages of results (madarch-47vw.23): each row states its own database's amounts,
+ * and a row whose tables the page cut says so instead of a smaller number. The second page is read by asking the same
+ * section again with the cursor the first page answered.
+ */
+test('a counting list keeps every row its own amount across two pages of results', async () => {
+  const database = (label: string, indexes: { totalCount: number }[], total: number): Record<string, unknown> => ({
+    node: { ...entity(label, label), kind: 'demo.store', tables: { totalCount: total, edges: indexes.map((one) => ({ node: { indexes: one } })) } },
+  });
+  const columns = [
+    { label: { en: 'Database' }, path: 'node.label' },
+    { label: { en: 'Tables' }, path: 'node.tables.totalCount', format: 'number' },
+    { label: { en: 'Indexes' }, path: 'node.tables', total: { of: 'node.indexes.totalCount', completePath: 'node.tables.totalCount' }, format: 'number' },
+  ];
+  const sectionOf = section('records', 'table', { path: 'instances', pageSize: 2, columns }, { query: 'instances(first: 2, after: $records_after)' });
+  const first = await renderPage([sectionOf], { records: { instances: {
+    totalCount: 4, pageInfo: { hasNextPage: true, endCursor: 'c2' },
+    edges: [database('one', [{ totalCount: 2 }, { totalCount: 3 }], 2), database('two', [{ totalCount: 1 }], 7)],
+  } } });
+  try {
+    const rows = [...first.container.querySelectorAll('tbody tr')].map((held) => [...held.querySelectorAll('td')].map((cell) => cell.textContent));
+    expect(rows).toEqual([['one', '2', '5'], ['two', '7', '']]);
+    expect(first.container.textContent).toContain('1–2 / 4');
+    const next = [...first.container.querySelectorAll('button')].find((one) => one.textContent === '→');
+    expect(next?.disabled).toBe(false);
+    await act(async () => { (next as HTMLButtonElement).click(); });
+    expect(first.reloads).toEqual([{ records_after: 'c2' }]);
+  } finally { await first.close(); }
+  const second = await renderPage([sectionOf], { records: { instances: {
+    totalCount: 4, pageInfo: { hasNextPage: false, endCursor: 'c4' },
+    edges: [database('three', [{ totalCount: 4 }], 1), database('four', [{ totalCount: 0 }, { totalCount: 2 }, { totalCount: 0 }], 3)],
+  } } });
+  try {
+    const rows = [...second.container.querySelectorAll('tbody tr')].map((held) => [...held.querySelectorAll('td')].map((cell) => cell.textContent));
+    // The second page states its own rows' amounts, and its last page draws no further page.
+    expect(rows).toEqual([['three', '1', '4'], ['four', '3', '2']]);
+    expect(second.container.querySelector('[data-testid="table"]')).not.toBeNull();
+    expect([...second.container.querySelectorAll('button')].some((one) => one.textContent === '→')).toBe(false);
+  } finally { await second.close(); }
 });

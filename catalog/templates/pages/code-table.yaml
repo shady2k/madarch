@@ -2,7 +2,10 @@
 # cursors, and the definition opens the statement at the version the extractor recorded (madarch-47vw.19).
 template: code-table
 extends: entity
-excludeSections: [diagram]
+# The graph's raw record of the table and its relation lists are no part of a reader's documentation of it: the
+# sections below state the table's own facts, and the foreign keys keep their exact records under the picture.
+excludeSections: [diagram, details, outgoing, backlinks]
+journal-link: bottom
 records:
 - code.table
 sections:
@@ -81,6 +84,8 @@ sections:
   params:
     path: .
     pageSize: 20
+    # A wide table's columns are read down the page: the header stays in view while the reader scrolls them.
+    stickyHeader: true
     emptyText:
       en: No records
       ru: Нет записей
@@ -138,6 +143,7 @@ sections:
     # Every field of a nested row costs the page's whole product (4 × 60 here), so
     # the columns a page of four indexes shows are bounded rather than guessed.
     pageSize: 4
+    stickyHeader: true
     emptyText:
       en: No records
       ru: Нет записей
@@ -175,19 +181,3 @@ sections:
     assertionsPath: nameAssertions
     repositoryPath: trail
     repositoryKind: code.repository
-# What the graph itself states of the table stands behind a press (madarch-47vw.20): the page above names the table's
-# fields, its foreign keys, its columns and its indexes in the reader's words, and the graph's own dump — every declared
-# field, each value's opinion, the raw relation lists — opens on a click as the reader's evidence layer, never the first
-# screen.
-- id: details
-  collapsed: true
-  title:
-    en: Graph record
-    ru: Запись графа
-  after: definition
-- id: outgoing
-  collapsed: true
-  after: details
-- id: backlinks
-  collapsed: true
-  after: outgoing

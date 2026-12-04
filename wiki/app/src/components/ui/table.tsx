@@ -4,14 +4,37 @@
  * and hover surfaces. A wide table scrolls inside its own container, never the
  * page.
  */
-import { forwardRef, type ColHTMLAttributes, type HTMLAttributes, type TdHTMLAttributes, type ThHTMLAttributes } from 'react';
+import { forwardRef, useLayoutEffect, useRef, type ColHTMLAttributes, type HTMLAttributes, type TdHTMLAttributes, type ThHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils.js';
 
-type TableProps = HTMLAttributes<HTMLTableElement> & { layout?: 'auto' | 'fixed'; density?: 'default' | 'compact' };
+type TableProps = HTMLAttributes<HTMLTableElement> & { layout?: 'auto' | 'fixed'; density?: 'default' | 'compact'; stickyHeader?: boolean };
 
-export const Table = forwardRef<HTMLTableElement, TableProps>(function Table({ className, layout = 'auto', density = 'default', ...props }, ref) {
+/**
+ * A sticky header follows the document when the table fits. Wide tables have their own scrollport to keep both the
+ * horizontal scrolling and the sticky header local to the table.
+ */
+export const Table = forwardRef<HTMLTableElement, TableProps>(function Table({ className, layout = 'auto', density = 'default', stickyHeader = false, ...props }, ref) {
+  const wrapper = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const wrap = wrapper.current;
+    const table = wrap?.querySelector('table');
+    if (!stickyHeader || wrap == null || table == null) return;
+    const measure = () => {
+      wrap.toggleAttribute('data-wide', table.offsetWidth > wrap.clientWidth);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(wrap);
+    observer.observe(table);
+    return () => {
+      observer.disconnect();
+      wrap.removeAttribute('data-wide');
+    };
+  }, [stickyHeader]);
   return (
-    <div className="table-wrap ui-table-wrap relative w-full overflow-x-auto rounded-[var(--radius-card)] border border-line">
+    <div ref={wrapper} className={cn('table-wrap ui-table-wrap relative w-full rounded-[var(--radius-card)] border border-line', stickyHeader
+      ? 'table-wrap-sticky [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-[var(--surface-soft)]'
+      : 'overflow-x-auto')}>
       <table ref={ref} className={cn('ui-table m-0 w-full caption-bottom border-collapse text-small', layout === 'fixed' && 'table-fixed min-w-full', density === 'compact' && '[&_td]:px-2 [&_th]:px-2', className)} {...props} />
     </div>
   );

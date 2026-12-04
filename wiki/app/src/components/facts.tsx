@@ -34,7 +34,12 @@ interface FactRow {
 export function FactsSection({ context }: { readonly context: SectionContext }): ReactElement {
   const { t } = useTranslation();
   const rows = Array.isArray(context.section.params['rows']) ? (context.section.params['rows'] as FactRow[]) : [];
-  const contested = Array.isArray(valueAt(context.data, 'contested')) ? (valueAt(context.data, 'contested') as unknown[]).filter((one): one is string => typeof one === 'string') : [];
+  // The disputed field names arrive at the answer's root, or below it when the section reads the entity under an alias
+  // (`details.contested` beside `details.name`): the row's own field is then the path without that prefix.
+  const contestedPath = typeof context.section.params['contestedPath'] === 'string' ? context.section.params['contestedPath'] : 'contested';
+  const held = valueAt(context.data, contestedPath);
+  const contested = Array.isArray(held) ? held.filter((one): one is string => typeof one === 'string') : [];
+  const prefix = contestedPath.includes('.') ? `${contestedPath.slice(0, contestedPath.lastIndexOf('.'))}.` : '';
   const drawn = rows.map((row) => {
     const path = typeof row.path === 'string' ? row.path : '';
     const format = typeof row.format === 'string' ? row.format : 'text';
@@ -58,7 +63,7 @@ export function FactsSection({ context }: { readonly context: SectionContext }):
       then,
       keep: row.keep === true,
       empty,
-      disputed: row.keep !== true && contested.includes(path),
+      disputed: row.keep !== true && contested.includes(prefix !== '' && path.startsWith(prefix) ? path.slice(prefix.length) : path),
     };
   }).filter((row) => !row.empty || row.keep);
   return (

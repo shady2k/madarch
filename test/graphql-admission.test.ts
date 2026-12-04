@@ -83,6 +83,72 @@ function fakeOwner(options: { readonly slowMs?: number; readonly statementTimeou
 }
 
 describe('the GraphQL admission and deadline', () => {
+  test('relation counts in fragments and aliases spend budget per entity', async () => {
+    const { owner, state } = fakeOwner();
+    const answer = await executeGraphql(owner, { manifest, folder }, { query: `{
+      allDemoFile(first: 20) { edges { node { ...Counts } } }
+    }
+    fragment Counts on KindDemoFile {
+      a: relationCountAggregate(members: { edge: "fixture.member", direction: OUT }, fieldOwner: { edge: "fixture.field", direction: OUT })
+      b: relationCountAggregate(members: { edge: "fixture.member", direction: OUT }, fieldOwner: { edge: "fixture.field", direction: OUT })
+    }` });
+    expect((answer.body as MessageBody).errors?.[0]?.extensions?.code).toBe('LIMIT_NODES');
+    expect(state.statements).toHaveLength(0);
+  });
+
+  test('admission uses the default of an omitted connection variable', async () => {
+    const { owner, state } = fakeOwner({ statementTimeout: true });
+    const query = `query ($first: Int = 20) {
+      allDemoFile(first: $first) { edges { node { ...Count } } }
+    }
+    fragment Count on Entity {
+      owned: relationCountAggregate(members: { edge: "fixture.member", direction: OUT }, fieldOwner: { edge: "fixture.field", direction: OUT })
+    }`;
+    const admitted = await executeGraphql(owner, { manifest, folder }, { query });
+    expect(admitted.body.errors?.[0]?.extensions?.code).toBe('TIMEOUT'); // It reached the store.
+    expect(state.statements.length).toBeGreaterThan(0);
+
+    const refused = await executeGraphql(owner, { manifest, folder }, { query, variables: { first: 26 } });
+    expect(refused.body.errors?.[0]?.extensions?.code).toBe('LIMIT_NODES');
+  });
+
+  test.each([
+    ['contributors(id: "00000000-0000-5000-8000-000000000001", through: "demo.contains", edge: "demo.touched", first: $rows)', 'node { ...Count }'],
+    ['cochange(id: "00000000-0000-5000-8000-000000000001", edge: "demo.contains", first: $rows)', 'node { ...Count }'],
+    ['allDemoFileAggregate', 'topN(field: "lines", n: $rows) { node { ...Count } }'],
+  ])('admission charges per bounded list row in %s', async (field, selection) => {
+    const { owner, state } = fakeOwner();
+    const query = `query ($rows: Int = 26) { rows: ${field} { ${selection} } }
+      fragment Count on Entity {
+        owned: relationCountAggregate(members: { edge: "fixture.member", direction: OUT }, fieldOwner: { edge: "fixture.field", direction: OUT })
+      }`;
+    const answer = await executeGraphql(owner, { manifest, folder }, { query });
+    expect(answer.body.errors?.[0]?.extensions?.code).toBe('LIMIT_NODES');
+    expect(state.statements).toHaveLength(0);
+  });
+
+  test('admission charges for both levels of grouped search and for nested trails', async () => {
+    const fragment = `fragment Count on Entity {
+      owned: relationCountAggregate(members: { edge: "fixture.member", direction: OUT }, fieldOwner: { edge: "fixture.field", direction: OUT })
+    }`;
+    const search = (perKind: number) => `{ searchGroups(text: "search", kinds: ["demo.file", "demo.repository"], perKind: ${perKind}) {
+      results { node { ...Count } }
+    } }`;
+    for (const query of [
+      search(13),
+      `{ entity(id: "00000000-0000-5000-8000-000000000001") { trail { trail { ...Count } } } }`,
+      `{ allDemoFile(first: 1) { edges { node { pathAssertions { source { ...Count } } } } } }`,
+    ]) {
+      const { owner, state } = fakeOwner();
+      const answer = await executeGraphql(owner, { manifest, folder }, { query: query + fragment });
+      expect(answer.body.errors?.[0]?.extensions?.code).toBe('LIMIT_NODES');
+      expect(state.statements).toHaveLength(0);
+    }
+    const { owner } = fakeOwner({ statementTimeout: true });
+    const admitted = await executeGraphql(owner, { manifest, folder }, { query: search(12) + fragment });
+    expect(admitted.body.errors?.[0]?.extensions?.code).toBe('TIMEOUT');
+  });
+
   test('count-only relation projections spend budget even at first zero', async () => {
     const aliases = Array.from({ length: 30 }, (_, at) => `a${String(at)}: relationProjection(
       id: "00000000-0000-4000-8000-000000000000", mode: MEMBERS, first: 0,

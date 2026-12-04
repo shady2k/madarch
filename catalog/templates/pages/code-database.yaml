@@ -3,23 +3,36 @@
 # total and cursor, so a page says what it cut; the migrations line states only what a source that lists them said.
 template: code-database
 extends: entity
-excludeSections: [diagram]
+# The graph's own record of this database and its raw relation lists are not a reader's documentation: the sections
+# below state what the database holds, and the ER picture stays the one the declaration chooses (madarch-47vw.23).
+excludeSections: [diagram, details, outgoing, backlinks]
+journal-link: bottom
 records:
 - code.database
 sections:
+# One grid of the database's own facts: the name the graph states, the repository it was read from, the whole
+# database's tables and indexes (not the page's portion of them), and the migrations a source that lists them states.
+# A source that does not describe them is no sentence at all: the row is not drawn.
 - id: facts
   after: header
   component: facts
+  'on': root
   title:
     en: Details
     ru: Сведения
   query: |
-    name
-    codeDatabaseRepository(first: 1) { edges { node { node { id kind label } } } }
-    tables: related(edge: "code.table-database", inverse: true, kinds: ["code.table"], first: 1) { totalCount }
-    migrations
-    contested
+    entity(id: $id, lang: $lang) {
+      ... on KindCodeDatabase {
+        name
+        migrations
+        contested
+        codeDatabaseRepository(first: 1) { edges { node { node { id kind label } } } }
+        tables: related(edge: "code.table-database", inverse: true, kinds: ["code.table"], first: 0) { totalCount }
+        indexes: relationCountAggregate(members: {edge: "code.table-database", direction: OUT}, fieldOwner: {edge: "code.index-table", direction: OUT})
+      }
+    }
   params:
+    contestedPath: contested
     rows:
     - label:
         en: Name
@@ -36,6 +49,11 @@ sections:
       path: tables.totalCount
       format: number
     - label:
+        en: Indexes
+        ru: Индексов
+      path: indexes
+      format: number
+    - label:
         en: Migrations
         ru: Миграции
       path: migrations
@@ -44,23 +62,8 @@ sections:
           en: The source lists this database's migrations and holds none.
           ru: Источник перечисляет миграции этой базы, и их нет.
         not-described:
-          en: The sources read do not describe this database's migrations.
-          ru: Прочитанные источники не описывают миграции этой базы.
-- id: indexCount
-  after: facts
-  component: facts
-  'on': root
-  query: |
-    relationProjection(id: $id, mode: MEMBERS,
-      members: {edge: "code.table-database", direction: OUT},
-      fieldOwner: {edge: "code.index-table", direction: OUT}, first: 0, lang: $lang) {
-      fieldCount
-    }
-  params:
-    rows:
-    - label: { en: Indexes, ru: Индексов }
-      path: fieldCount
-      format: number
+          en: ''
+          ru: ''
 - id: diagram
   after: facts
   component: diagram
@@ -118,18 +121,18 @@ sections:
   params:
     path: .
     pageSize: 20
+    # Keep the column names in view as the reader scrolls through the tables.
+    stickyHeader: true
     emptyText:
       en: The graph states no table for this database yet.
       ru: Граф ещё не описывает ни одной таблицы этой базы.
     columns:
+    # The graph's own name: schema-qualified when the SQL names a schema other than public, so a separate column that
+    # is empty for every table of the product says nothing the name does not (madarch-47vw.23).
     - label:
         en: Table
         ru: Таблица
       path: node.label
-    - label:
-        en: Schema
-        ru: Схема
-      path: node.schema
     - label:
         en: Columns
         ru: Столбцов
@@ -140,18 +143,3 @@ sections:
         ru: Индексов
       path: node.indexes.totalCount
       format: number
-# What the graph itself states of the database stands behind a press (madarch-47vw.20): the page above names the
-# database's fields, its schema and its tables in the reader's words, and the graph's own dump — every declared field,
-# each value's opinion, the raw relation lists — opens on a click as the reader's evidence layer, never the first screen.
-- id: details
-  collapsed: true
-  title:
-    en: Graph record
-    ru: Запись графа
-  after: tables
-- id: outgoing
-  collapsed: true
-  after: details
-- id: backlinks
-  collapsed: true
-  after: outgoing

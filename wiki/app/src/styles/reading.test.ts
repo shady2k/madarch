@@ -150,4 +150,9 @@ describe('the entry stylesheet', () => {
     expect(indexCss).toMatch(/main \.table-wrap \{[\s\S]*overflow: auto;/s);
     expect(indexCss).toMatch(/@media \(max-width: 700px\)[\s\S]*main \.table-wrap th,\s*main \.table-wrap td \{[\s\S]*min-width: 9em;/s);
   });
+
+  test('a sticky-header wrap scrolls locally only when its table is wide', () => {
+    expect(indexCss).toMatch(/main \.table-wrap\.table-wrap-sticky \{\s*overflow: visible;\s*\}/u);
+    expect(indexCss).toMatch(/main \.table-wrap-sticky\[data-wide\] \{\s*max-block-size: 65dvh;\s*overflow: auto;\s*\}/u);
+  });
 });
