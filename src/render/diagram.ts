@@ -517,7 +517,7 @@ export function archifyFrame(html: string, options: {
     var id = node.getAttribute('data-node-id');
     var children = Array.from(node.children);
     var title = node.querySelector('[data-node-label]');
-    if (title && !title.closest('a')) svgLink(title.parentNode, [title], links[id], title.textContent);
+    if (title && !title.closest('a')) svgLink(title, Array.from(title.childNodes), links[id], title.textContent);
     if (!isErd) return;
     children.filter(child => child.hasAttribute('data-er-row')).forEach(function(row) {
       svgLink(node, [row], fieldLinks[id]?.[Number(row.getAttribute('data-er-row'))], row.querySelector('.er-type')?.previousElementSibling?.textContent || row.textContent);
