@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
 
@@ -9,14 +9,12 @@ const actEnvironment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
 let previousActEnvironment: boolean | undefined;
 let RadioGroup: typeof import('./radio-group.js').RadioGroup;
 let RadioGroupItem: typeof import('./radio-group.js').RadioGroupItem;
-let Switch: typeof import('./switch.js').Switch;
 let Progress: typeof import('./progress.js').Progress;
 beforeAll(async () => {
   GlobalRegistrator.register();
   previousActEnvironment = actEnvironment.IS_REACT_ACT_ENVIRONMENT;
   actEnvironment.IS_REACT_ACT_ENVIRONMENT = true;
   ({ RadioGroup, RadioGroupItem } = await import('./radio-group.js'));
-  ({ Switch } = await import('./switch.js'));
   ({ Progress } = await import('./progress.js'));
 });
 afterEach(async () => {
@@ -55,29 +53,57 @@ test('a disabled button shows its reason beside it and preserves an existing des
   expect(container.querySelector('button')?.getAttribute('aria-describedby')).toBe('help');
 });
 
-test('radio and switch expose checked state; progress exposes bounds', async () => {
+test('radio exposes checked state and progress exposes bounds', async () => {
   const container = mount();
-  await act(async () => { root!.render(<><RadioGroup defaultValue="en" aria-label="Language"><RadioGroupItem value="en" aria-label="English" /><RadioGroupItem value="ru" aria-label="Russian" /></RadioGroup><Switch aria-label="Grounds" /><Progress value={25} max={50} aria-label="Published" /></>); });
+  await act(async () => { root!.render(<><RadioGroup defaultValue="en" aria-label="Language"><RadioGroupItem value="en" aria-label="English" /><RadioGroupItem value="ru" aria-label="Russian" /></RadioGroup><Progress value={25} max={50} aria-label="Published" /></>); });
   const radios = container.querySelectorAll<HTMLButtonElement>('[role="radio"]');
   await act(async () => { radios[1]!.click(); });
   expect(radios[0]?.getAttribute('aria-checked')).toBe('false');
   expect(radios[1]?.getAttribute('aria-checked')).toBe('true');
-  const toggle = container.querySelector<HTMLButtonElement>('[role="switch"]')!;
-  await act(async () => { toggle.click(); });
-  expect(toggle.getAttribute('aria-checked')).toBe('true');
   const progress = container.querySelector('[role="progressbar"]')!;
   expect(progress.getAttribute('aria-valuenow')).toBe('25');
   expect(progress.getAttribute('aria-valuemax')).toBe('50');
 });
 
+test('segmented choice keeps one selection and honors disabled options', async () => {
+  const { SegmentedChoice } = await import('./segmented-choice.js');
+  const chosen: string[] = [];
+  function Example({ disabled }: { disabled: boolean }) {
+    const [value, setValue] = useState('one');
+    return <SegmentedChoice
+      label="View"
+      testId="choice"
+      value={value}
+      options={[
+        { value: 'one', label: 'Summary', testId: 'one' },
+        { value: 'two', label: 'Details', testId: 'two' },
+      ]}
+      onChange={(next) => { chosen.push(next); setValue(next); }}
+      disabled={disabled}
+    />;
+  }
+  const container = mount();
+  await act(async () => { root!.render(<Example disabled={false} />); });
+  expect(container.querySelector('[role="group"]')?.getAttribute('aria-label')).toBe('View');
+  const [one, two] = container.querySelectorAll('button');
+  expect(one!.getAttribute('aria-checked')).toBe('true');
+  await act(async () => { two!.click(); });
+  await act(async () => { two!.click(); });
+  expect(chosen).toEqual(['two']);
+  expect(one!.getAttribute('aria-checked')).toBe('false');
+  expect(two!.getAttribute('aria-checked')).toBe('true');
+  await act(async () => { root!.render(<Example disabled />); });
+  expect(one!.disabled).toBe(true);
+  expect(two!.disabled).toBe(true);
+});
 
 test('invalid fields retain accessible names and error descriptions', async () => {
   const { Input } = await import('./input.js');
   const { Textarea } = await import('./textarea.js');
   const container = mount();
-  await act(async () => { root!.render(<><p id="required">Required</p><Input aria-label="Name" aria-invalid="true" aria-describedby="required" /><Textarea aria-label="Description" aria-invalid="true" aria-describedby="required" /><RadioGroup aria-label="Language" aria-invalid="true"><RadioGroupItem value="en" aria-label="English" /></RadioGroup><Switch aria-label="Grounds" aria-invalid="true" /></>); });
+  await act(async () => { root!.render(<><p id="required">Required</p><Input aria-label="Name" aria-invalid="true" aria-describedby="required" /><Textarea aria-label="Description" aria-invalid="true" aria-describedby="required" /><RadioGroup aria-label="Language" aria-invalid="true"><RadioGroupItem value="en" aria-label="English" /></RadioGroup></>); });
   const invalid = container.querySelectorAll('[aria-invalid="true"]');
-  expect(invalid.length).toBe(4);
+  expect(invalid.length).toBe(3);
   for (const field of invalid) expect(field.getAttribute('aria-label')).not.toBeNull();
   expect(container.querySelector('input')?.getAttribute('aria-describedby')).toBe('required');
   expect(container.querySelector('textarea')?.getAttribute('aria-describedby')).toBe('required');

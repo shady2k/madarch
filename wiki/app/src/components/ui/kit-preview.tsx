@@ -43,6 +43,10 @@ export function KitFigureState({ label, children }: { label: string; children: R
   return <KitState label={label} className="w-full">{children}</KitState>;
 }
 
+export function KitDrawingSample({ caption, children }: { caption: ReactNode; children: ReactNode }) {
+  return <figure>{children}<figcaption>{caption}</figcaption></figure>;
+}
+
 /** Fixed presentation of the kit's progress and menu examples. */
 export function KitProgressSample({ children }: { children: ReactNode }) {
   return <div className="grid w-80 max-w-full gap-3">{children}</div>;

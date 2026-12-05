@@ -270,7 +270,7 @@ function describe(violation: ArchitectureViolation): string {
     case 'route-aliases':
       return `${violation.file} spells the route ${JSON.stringify(violation.symbol ?? '?')} itself, and every route is one entry of src/knowledge/addresses.ts: a path written twice is two lists`;
     case 'ui-kit-only':
-      return `${violation.file} draws ${violation.symbol ?? 'an element'} outside components/ui, and every element and every className comes from the kit: one place owns the appearance`;
+      return `${violation.file} uses ${violation.symbol ?? 'an element'} outside components/ui. Compose the UI Kit to create and style elements`;
     case 'i18n-text':
       return `${violation.file} shows the literal ${JSON.stringify(violation.symbol ?? '?')}, and every visible string is a key of the app's locale files: a reader's language is the reader's`;
     case 'app-graph-reads':

@@ -2472,29 +2472,96 @@ function uiModules(modules: Map<string, GateModule>): GateModule[] {
   return [...modules.values()].filter((module) => module.file.endsWith('.tsx') && !module.file.startsWith('wiki/app/src/components/ui/'));
 }
 
-/** Gate 8: outside the kit no intrinsic element stands and no element carries a className. */
+function jsxTagName(name: Node): string | undefined {
+  if (name['type'] === 'Identifier') return String(name['value']);
+  if (name['type'] === 'JSXMemberExpression') return `${jsxTagName(name['object'] as Node)}.${jsxTagName(name['property'] as Node)}`;
+  if (name['type'] === 'JSXNamespacedName') return `${jsxTagName(name['namespace'] as Node)}:${jsxTagName(name['name'] as Node)}`;
+  return undefined;
+}
+
+function bindingKey(node: Node | undefined): string {
+  return node?.['type'] === 'Identifier' ? `${node['value']}:${node['ctxt']}` : '';
+}
+
+function reactElementBindings(tree: Node) {
+  const namespaces = new Set<string>();
+  const factories = new Set<string>();
+  for (const entry of tree['body'] as Node[]) {
+    if (entry['type'] !== 'ImportDeclaration' || entry['typeOnly'] === true || stringValue(entry['source'] as Node) !== 'react') continue;
+    for (const specifier of entry['specifiers'] as Node[]) {
+      const local = specifier['local'] as Node;
+      if (specifier['isTypeOnly'] === true) continue;
+      if (specifier['type'] !== 'ImportSpecifier' || named(specifier['imported'], 'default')) namespaces.add(bindingKey(local));
+      else if (named(specifier['imported'] ?? local, 'createElement')) factories.add(bindingKey(local));
+    }
+  }
+  return { namespaces, factories };
+}
+
+function unwrapCallee(node: Node): Node {
+  if (node['type'] === 'ParenthesisExpression') return unwrapCallee(node['expression'] as Node);
+  if (node['type'] === 'OptionalChainingExpression') return unwrapCallee(node['base'] as Node);
+  return node;
+}
+
+function uiElementFactory(call: Node, { namespaces, factories }: ReturnType<typeof reactElementBindings>): string | undefined {
+  const callee = unwrapCallee(call['callee'] as Node);
+  if (factories.has(bindingKey(callee))) return 'React.createElement()';
+  if (callee['type'] !== 'MemberExpression') return undefined;
+  const receiver = unwrapCallee(callee['object'] as Node);
+  const property = callee['property'] as Node;
+  const method = property['type'] === 'Computed' ? stringValue(property['expression'] as Node) : property['value'];
+  if (method !== 'createElement') return undefined;
+  if (named(receiver, 'document')) return 'document.createElement()';
+  if (named(receiver, 'React') || namespaces.has(bindingKey(receiver))) return 'React.createElement()';
+  return undefined;
+}
+
+function allowedDomElement(file: string, call: Node): boolean {
+  const [argument] = call['arguments'] as { expression: Node; spread?: unknown }[];
+  if (argument === undefined || argument.spread != null) return false;
+  const tag = stringValue(argument.expression);
+  const parent = call['parent'] as Node | undefined;
+  // A temporary anchor starts a Blob download without mounting a link in the UI.
+  if (file === 'wiki/app/src/components/file-text.tsx' && tag === 'a') {
+    return parent?.['type'] === 'VariableDeclarator' && parent['init'] === call && named(parent['id'], 'anchor');
+  }
+  // The embedded LikeC4 runtime owns its shadow root. Its theme and node colours need styles inside that root.
+  if (file === 'wiki/app/src/components/diagram-panes/likec4-pane.tsx' && tag === 'style') {
+    return parent?.['type'] === 'AssignmentExpression' && parent['operator'] === '=' && parent['right'] === call
+      && (named(parent['left'], 'style') || named(parent['left'], 'colours'));
+  }
+  return false;
+}
+
+/** Gate 8: wiki production modules compose the kit and leave element creation and styling to it. */
 export function uiKitViolations(root: string, modules: Map<string, GateModule> = modulesOf(root)): ArchitectureViolation[] {
   const found: ArchitectureViolation[] = [];
-  for (const module of uiModules(modules)) {
+  for (const module of modules.values()) {
+    if (!module.file.startsWith('wiki/app/src/') || module.file.startsWith('wiki/app/src/components/ui/')) continue;
+    const bindings = reactElementBindings(module.tree);
+    const report = (node: Node, symbol: string) => {
+      found.push({ rule: 'ui-kit-only', file: module.file, line: module.lineAt(spanOf(node)?.start ?? 1), symbol });
+    };
     for (const node of nodesOf(module.tree)) {
-      if (node['type'] !== 'JSXOpeningElement') continue;
-      const name = node['name'] as Node | undefined;
-      const tag = name?.['type'] === 'Identifier' ? String(name['value']) : undefined;
-      if (tag !== undefined && /^[a-z]/u.test(tag)) {
-        found.push({ rule: 'ui-kit-only', file: module.file, line: module.lineAt(spanOf(node)?.start ?? 1), symbol: `element <${tag}>` });
+      if (node['type'] === 'CallExpression') {
+        const factory = uiElementFactory(node, bindings);
+        if (factory !== undefined && (factory !== 'document.createElement()' || !allowedDomElement(module.file, node))) report(node, factory);
       }
-      const attributes = node['attributes'];
-      if (!Array.isArray(attributes)) continue;
-      for (const attribute of attributes as Node[]) {
+      if (node['type'] !== 'JSXOpeningElement') continue;
+      const name = node['name'] as Node;
+      const tag = jsxTagName(name);
+      if (tag !== undefined && (name['type'] === 'JSXNamespacedName' || (name['type'] === 'Identifier' && /^[a-z]/u.test(tag)))) report(node, `element <${tag}>`);
+      for (const attribute of node['attributes'] as Node[]) {
         if (attribute['type'] !== 'JSXAttribute') continue;
         const held = attribute['name'] as Node | undefined;
-        if (held?.['type'] === 'Identifier' && held['value'] === 'className') {
-          found.push({ rule: 'ui-kit-only', file: module.file, line: module.lineAt(spanOf(attribute)?.start ?? 1), symbol: `className on <${tag ?? 'a component'}>` });
+        if (named(held, 'className') || named(held, 'style')) {
+          report(attribute, `${held?.['value']} on <${tag ?? 'a component'}>`);
         }
       }
     }
   }
-  return once(found);
+  return orderedViolations(found);
 }
 
 // ---- gate 9: every visible string through i18n -------------------------------------------------

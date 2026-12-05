@@ -706,6 +706,59 @@ describe('gate 8: the UI is built from the kit only', () => {
       ['wiki/app/src/components/tile.tsx', 'element <div>'],
     ]);
   });
+
+  test('a className on a component and inline styles outside the kit are refused', () => {
+    const home = fixture({
+      'wiki/app/src/page.tsx': 'export const Page = () => <Panel.Body className="p-2" style={{ color: "red" }} />;',
+      'wiki/app/src/components/ui/panel.tsx': 'export const Panel = () => <div style={{ color: "red" }} />;',
+    });
+    expect(uiKitViolations(home).map(({ file, symbol }) => [file, symbol])).toEqual([
+      ['wiki/app/src/page.tsx', 'className on <Panel.Body>'],
+      ['wiki/app/src/page.tsx', 'style on <Panel.Body>'],
+    ]);
+  });
+
+  test('React element factories are refused in wiki TS and TSX modules', () => {
+    const home = fixture({
+      'wiki/app/src/page.tsx': 'import React from "react";\nexport const Page = () => React.createElement(Panel);',
+      'wiki/app/src/helpers.ts': [
+        'import * as R from "react";',
+        'import { createElement as make } from "react";',
+        'export const build = () => [R["createElement"]("div"), make(Panel)];',
+      ].join('\n'),
+      'wiki/app/src/components/ui/panel.ts': 'import React from "react"; export const Panel = () => React.createElement("div");',
+      'wiki/app/src/page.test.tsx': 'import React from "react"; export const fixture = React.createElement("div");',
+      'src/helpers.ts': 'import React from "react"; export const fixture = React.createElement("div");',
+    });
+    expect(uiKitViolations(home).map(({ file, line, symbol }) => [file, line, symbol])).toEqual([
+      ['wiki/app/src/helpers.ts', 3, 'React.createElement()'],
+      ['wiki/app/src/helpers.ts', 3, 'React.createElement()'],
+      ['wiki/app/src/page.tsx', 2, 'React.createElement()'],
+    ]);
+  });
+
+  test('DOM factories are refused outside the kit, except the named download and theme operations', () => {
+    const home = fixture({
+      'wiki/app/src/helpers.ts': 'export const make = (tag: string) => document.createElement(tag);',
+      'wiki/app/src/components/file-text.tsx': [
+        'const anchor = document.createElement("a");',
+        'const link = document.createElement("a");',
+      ].join('\n'),
+      'wiki/app/src/components/diagram-panes/likec4-pane.tsx': [
+        'style = document.createElement("style");',
+        'colours = document.createElement("style");',
+        'panel = document.createElement("style");',
+        'style = document.createElement("div");',
+      ].join('\n'),
+      'wiki/app/src/components/ui/imperative.ts': 'export const build = () => document.createElement("div");',
+    });
+    expect(uiKitViolations(home).map(({ file, line, symbol }) => [file, line, symbol])).toEqual([
+      ['wiki/app/src/components/diagram-panes/likec4-pane.tsx', 3, 'document.createElement()'],
+      ['wiki/app/src/components/diagram-panes/likec4-pane.tsx', 4, 'document.createElement()'],
+      ['wiki/app/src/components/file-text.tsx', 2, 'document.createElement()'],
+      ['wiki/app/src/helpers.ts', 1, 'document.createElement()'],
+    ]);
+  });
 });
 
 describe('gate 9: every visible string through i18n', () => {

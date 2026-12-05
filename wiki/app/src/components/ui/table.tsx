@@ -4,16 +4,21 @@
  * and hover surfaces. A wide table scrolls inside its own container, never the
  * page.
  */
-import { forwardRef, useLayoutEffect, useRef, type ColHTMLAttributes, type HTMLAttributes, type TdHTMLAttributes, type ThHTMLAttributes } from 'react';
+import { forwardRef, useLayoutEffect, useRef, type ColHTMLAttributes, type HTMLAttributes, type ReactNode, type TdHTMLAttributes, type ThHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils.js';
 
-type TableProps = HTMLAttributes<HTMLTableElement> & { layout?: 'auto' | 'fixed'; density?: 'default' | 'compact'; stickyHeader?: boolean };
+type TableProps = HTMLAttributes<HTMLTableElement> & {
+  layout?: 'auto' | 'fixed';
+  density?: 'default' | 'compact';
+  stickyHeader?: boolean;
+  columns?: ReactNode;
+};
 
 /**
  * A sticky header follows the document when the table fits. Wide tables have their own scrollport to keep both the
  * horizontal scrolling and the sticky header local to the table.
  */
-export const Table = forwardRef<HTMLTableElement, TableProps>(function Table({ className, layout = 'auto', density = 'default', stickyHeader = false, ...props }, ref) {
+export const Table = forwardRef<HTMLTableElement, TableProps>(function Table({ className, layout = 'auto', density = 'default', stickyHeader = false, columns, children, ...props }, ref) {
   const wrapper = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const wrap = wrapper.current;
@@ -35,7 +40,9 @@ export const Table = forwardRef<HTMLTableElement, TableProps>(function Table({ c
     <div ref={wrapper} className={cn('table-wrap ui-table-wrap relative w-full rounded-[var(--radius-card)] border border-line', stickyHeader
       ? 'table-wrap-sticky [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-[var(--surface-soft)]'
       : 'overflow-x-auto')}>
-      <table ref={ref} className={cn('ui-table m-0 w-full caption-bottom border-collapse text-small', layout === 'fixed' && 'table-fixed min-w-full', density === 'compact' && '[&_td]:px-2 [&_th]:px-2', className)} {...props} />
+      <table ref={ref} className={cn('ui-table m-0 w-full caption-bottom border-collapse text-small', layout === 'fixed' && 'table-fixed min-w-full', density === 'compact' && '[&_td]:px-2 [&_th]:px-2', className)} {...props}>
+        {columns == null ? children : <><colgroup>{columns}</colgroup>{children}</>}
+      </table>
     </div>
   );
 });
