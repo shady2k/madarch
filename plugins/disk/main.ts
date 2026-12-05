@@ -1,6 +1,16 @@
 import { createHash } from 'node:crypto';
-import type { ExtractContext, Unit, UnitResult, VertexResult, EdgeResult } from 'madarch-plugin-sdk';
+import type { ExtractContext, EntityRef, Unit, UnitResult, VertexResult, EdgeResult } from 'madarch-plugin-sdk';
 import { classOfPath, readRepositoryTree, type FileClassRule, type RepositoryAt } from './reader.js';
+import { GROUP_BYTES } from './partition.js';
+
+/**
+ * The bytes one file's own facts may weigh, its retained text included: the facts travel inside one atomic group, which
+ * no pack splits and no request carries past the host's one-message limit (1 048 576 bytes, `src/plugin/host-limits.ts`).
+ * The group bound this producer partitions by stands below that limit with room for the request beside the facts, so a
+ * file inside it is published whole. A larger file cites its Git tree row instead — the same immutable support a binary
+ * blob already stands on — and its text stays readable by blob id (decision 0037, madarch-47vw.28).
+ */
+const RETAINED_TEXT_FACTS_BYTES = GROUP_BYTES;
 
 /**
  * How long a pass over a repository's files may run before it hands the loop back: the host stops a plugin that stays
@@ -16,12 +26,7 @@ async function yieldToLoop(): Promise<void> {
 export async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult> {
   const inputs = unit.inputs as { repositories: readonly RepositoryAt[]; inventoryDigests?: Readonly<Record<string, string>>; edgeOutputs: readonly { kind: string; from: string; to: string }[]; contract: { vertices: readonly { kind: string; fields: readonly { name: string }[]; keyEdges?: readonly { role: string }[] }[]; edges: readonly { kind: string }[] }; declaredKeyEdges?: Readonly<Record<string, readonly string[]>>; paths?: readonly string[]; keys?: readonly { repository?: string; path: string }[]; classRules?: readonly FileClassRule[]; exclude?: readonly string[]; product?: { kind: string; key: Record<string, string | number | boolean> } };
   if (!Array.isArray(inputs?.repositories)) throw new Error('disk needs pinned repository inputs');
-  const vertices: VertexResult[] = [], edges: EdgeResult[] = [], problems: string[] = [], snapshots: { digest: string; content: string; about: import('madarch-plugin-sdk').EntityRef[] }[] = [];
-  const retainFile = (content: string, file: import('madarch-plugin-sdk').EntityRef) => {
-    const digest = createHash('sha256').update(content).digest('hex');
-    snapshots.push({ digest, content, about: [file] });
-    return { kind: 'code.blob', key: { digest } };
-  };
+  const vertices: VertexResult[] = [], edges: EdgeResult[] = [], problems: string[] = [], snapshots: { digest: string; content: string; about: EntityRef[] }[] = [];
   // A narrowed product declares only the kinds it holds; the immutable blob is its evidence support, and the selected
   // contract says whether it is installed. Evidence itself always stands on that snapshot (0039, item 31).
   const blobs = inputs.contract.vertices.some(vertex => vertex.kind === 'code.blob');
@@ -65,17 +70,35 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
     for (const file of tree.files) {
       if (Date.now() - lastYield >= LOOP_YIELD_MS) { await yieldToLoop(); lastYield = Date.now(); }
       const entity = { kind: 'code.file', key: { path: file.path }, keyEdges: { 'code.file-repository': repository } };
-      // A file-only catalogue has no repository snapshot. Cite the text or the file's own
-      // Git tree row, which stays the same when the partition is regrouped.
-      const target = file.content === null
-        ? inventoryTarget ?? retainFile(JSON.stringify([[file.path, file.blob]]), entity)
-        : retainFile(file.content, entity);
-      const fileEvidence = { target, commit: pin.commit, path: file.path };
-      const fileClass = classOfPath(file.path, inputs.classRules ?? []);
-      vertices.push({ ...entity, values: { mode: file.mode, blob: file.blob, bytes: file.bytes, form: file.form, lines: file.lines, language: file.language, languages: file.candidates, ...(fileClass === undefined ? {} : { class: fileClass }) }, evidence: fileEvidence });
       const parent = file.path.includes('/') ? { kind: 'code.directory', key: { path: file.path.slice(0, file.path.lastIndexOf('/')) }, keyEdges: { 'code.directory-repository': repository } } : repository;
-      edges.push({ kind: 'code.contains', from: parent, to: entity, evidence: evidence ?? fileEvidence });
-      if (parent.kind === 'code.directory') edges.push({ kind: 'code.file-directory', from: entity, to: parent, evidence: evidence ?? fileEvidence });
+      const fileClass = classOfPath(file.path, inputs.classRules ?? []);
+      // The facts one file publishes: its vertex and the edges that place it, each naming the evidence target the caller
+      // chose. A file's text and its Git tree row both answer for the same pinned bytes, so the choice moves no fact.
+      const factsOf = (target: EntityRef): { vertices: VertexResult[]; edges: EdgeResult[] } => {
+        const fileEvidence = { target, commit: pin.commit, path: file.path };
+        const vertex: VertexResult = { ...entity, values: { mode: file.mode, blob: file.blob, bytes: file.bytes, form: file.form, lines: file.lines, language: file.language, languages: file.candidates, ...(fileClass === undefined ? {} : { class: fileClass }) }, evidence: fileEvidence };
+        const placed: EdgeResult[] = [{ kind: 'code.contains', from: parent, to: entity, evidence: evidence ?? fileEvidence }];
+        if (parent.kind === 'code.directory') placed.push({ kind: 'code.file-directory', from: entity, to: parent, evidence: evidence ?? fileEvidence });
+        return { vertices: [vertex], edges: placed };
+      };
+      // The text is retained while the file's facts stay inside the group bound; a file past it is published on its own
+      // Git tree row, so the file stage keeps publishing instead of stopping the run. The row answers for that file
+      // alone, which is what an unchanged file needs when its siblings move (ALX-2914, madarch-47vw.28).
+      const row = JSON.stringify([[file.path, file.blob]]);
+      const rowDigest = createHash('sha256').update(row).digest('hex');
+      const textDigest = file.content === null ? undefined : createHash('sha256').update(file.content).digest('hex');
+      const withText = textDigest === undefined || file.content === null ? undefined : factsOf({ kind: 'code.blob', key: { digest: textDigest } });
+      const retained = withText !== undefined && file.content !== null && textDigest !== undefined
+        && Buffer.byteLength(JSON.stringify([...withText.vertices, { kind: 'code.blob', key: { digest: textDigest }, values: { content: file.content } }, ...withText.edges])) <= RETAINED_TEXT_FACTS_BYTES;
+      // Only a file whose text outgrew the bound moves off the inventory: its own row is the one evidence target that
+      // answers for that file alone, so a sibling's move leaves it current. A file with no text at all keeps the
+      // inventory the partition already published (madarch-64o5.160), and so does a text that fits.
+      const oversized = withText !== undefined && !retained;
+      const facts = oversized ? factsOf({ kind: 'code.blob', key: { digest: rowDigest } }) : retained ? withText! : factsOf(inventoryTarget ?? { kind: 'code.blob', key: { digest: rowDigest } });
+      if (retained) snapshots.push({ digest: textDigest!, content: file.content!, about: [entity] });
+      else if (oversized || inventoryTarget === undefined) snapshots.push({ digest: rowDigest, content: row, about: [entity] });
+      vertices.push(...facts.vertices);
+      edges.push(...facts.edges);
       let folder = file.path.slice(0, file.path.lastIndexOf('/'));
       if (!file.path.includes('/')) folder = '';
       while (folder !== '') { folders.add(folder); const at = folder.lastIndexOf('/'); folder = at < 0 ? '' : folder.slice(0, at); }

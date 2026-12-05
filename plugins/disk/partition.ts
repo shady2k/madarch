@@ -1,6 +1,12 @@
 import type { Unit, UnitResult, KeyValues, EdgeResult, ExtractContext } from 'madarch-plugin-sdk';
 
-const GROUP_BYTES = 1_000_000;
+/**
+ * The published bytes one key group may weigh: a group travels as one unit of work, and this stands below the host's
+ * one-message limit (1 048 576 bytes) with room for the request that carries it. One key always stands alone, so a key
+ * whose own output is larger is published on its own — and the producer keeps that single key inside this same bound
+ * (madarch-47vw.28), which is why `main.ts` imports this number as its own retained-text bound.
+ */
+export const GROUP_BYTES = 1_000_000;
 const PAGE_BYTES = 500_000;
 const keyOf = (key: KeyValues): string => JSON.stringify(Object.fromEntries(Object.entries(key).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)));
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));

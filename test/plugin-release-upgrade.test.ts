@@ -22,6 +22,9 @@ import { seedStarterSet } from '../src/knowledge/seed.js';
 const repository = fileURLToPath(new URL('..', import.meta.url));
 const baselineFixture = join(import.meta.dir, 'fixtures', 'plugin-release-917462379');
 const baselineDisk = () => readFileSync(join(baselineFixture, 'disk-main.ts.txt'), 'utf8');
+/** The disk folder the previous builds carried: their own `main.ts` and `partition.ts`, as exact fixture bytes. */
+const ALX2935 = join(import.meta.dir, 'fixtures', 'alx2935');
+const previousDiskPartition = () => readFileSync(join(ALX2935, 'disk-partition.ts.txt'));
 const roots: string[] = [];
 afterAll(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }); });
 
@@ -55,6 +58,7 @@ function previousDiskFolder(): string {
   const folder = join(root, 'plugins/disk');
   cpSync(join(repository, 'plugins/disk'), folder, { recursive: true });
   writeFileSync(join(folder, 'main.ts'), previousDiskMain(baselineDisk()));
+  writeFileSync(join(folder, 'partition.ts'), previousDiskPartition());
   return folder;
 }
 
@@ -137,6 +141,7 @@ test('the existing extracted-glossary product opens the recorded baseline locks 
   // Restore the exact changed plugin sources and lock captured from the baseline release.
   seedStarterSet(folder, 'extracted-glossary');
   writeFileSync(join(folder, 'plugins', 'disk', 'main.ts'), baselineDisk());
+  writeFileSync(join(folder, 'plugins', 'disk', 'partition.ts'), previousDiskPartition());
   const gitFolder = join(folder, 'plugins', 'git');
   writeFileSync(join(gitFolder, 'main.ts'), readFileSync(join(baselineFixture, 'git-main.ts.txt')));
   const gitReaderPath = join(gitFolder, 'reader.ts');
@@ -169,4 +174,48 @@ test('the existing extracted-glossary product opens the recorded baseline locks 
   const oneMiB = '73318377b4ccd70a6c21da84e0d7dc4f1d97ced60f0ffc7dd7ae0d3dc409302d';
   expect(closureOf(glossaryFolder).hash).toBe(oneMiB);
   expect(isReleaseClosure(oneMiB)).toBe(true);
+});
+
+
+/**
+ * The disk plugin folder the previous build carried: the former release's own `main.ts` and `partition.ts`, beside the
+ * files this release keeps byte for byte. The fixtures are those exact bytes, so no Git history is read and the hash the
+ * superseded list records is the one only they form beside the SDK every closure carries.
+ */
+function previousReleaseDiskFolder(root: string): string {
+  const folder = join(root, 'plugins/disk');
+  cpSync(join(repository, 'plugins/disk'), folder, { recursive: true });
+  writeFileSync(join(folder, 'main.ts'), readFileSync(join(ALX2935, 'disk-main.ts.txt')));
+  writeFileSync(join(folder, 'partition.ts'), readFileSync(join(ALX2935, 'disk-partition.ts.txt')));
+  return folder;
+}
+
+test('the previous build disk closure is trusted by its exact hash, and only those bytes', () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-release-disk-'));
+  roots.push(root);
+  const folder = previousReleaseDiskFolder(root);
+  const previous = closureOf(folder);
+  // The recorded entry is this folder's hash as THIS build hashes it: the former release's bytes beside the SDK this
+  // release hands every plugin. A product seeded by that build keeps its lock without a person's approval.
+  expect(previous.hash).toBe('a8c3232721381f80e1012019f854cd35123c325f48328756b441eada99a62ecb');
+  expect(SUPERSEDED_CLOSURE_HASHES).toContain(previous.hash);
+  expect(isReleaseClosure(previous.hash)).toBe(true);
+  expect(bundledClosureHashes()).not.toContain(previous.hash);
+  expect(lockedClosureOf(folder, { id: 'disk', closure: previous.hash }, undefined).hash).toBe(previous.hash);
+  expect(closureTrustProblem(previous, 'production', join(folder, 'plugin.json'))).toBeUndefined();
+  // The release carries its own disk folder: the changed bytes are no superseded closure, and a lock a product refreshed
+  // to them names the folder this build trusts.
+  const current = closureOf(join(repository, 'plugins/disk'));
+  expect(current.hash).not.toBe(previous.hash);
+  expect(bundledClosureHashes()).toContain(current.hash);
+  expect(lockedClosureOf(join(repository, 'plugins/disk'), { id: 'disk', closure: current.hash }, undefined).hash).toBe(current.hash);
+  // One byte edited in the former folder is not trusted, and a lock naming it is refused before trust is consulted.
+  const edited = mkdtempSync(join(tmpdir(), 'madarch-release-disk-edited-'));
+  roots.push(edited);
+  cpSync(folder, edited, { recursive: true });
+  writeFileSync(join(edited, 'main.ts'), `${readFileSync(join(edited, 'main.ts'), 'utf8')}\n// an edit in the product\n`);
+  const changed = closureOf(edited);
+  expect(isReleaseClosure(changed.hash)).toBe(false);
+  expect(closureTrustProblem(changed, 'production', join(edited, 'plugin.json'))?.code).toBe('needs-approval');
+  expect(refusalOf(() => lockedClosureOf(edited, { id: 'disk', closure: previous.hash }, undefined))?.code).toBe('closure-lock');
 });
