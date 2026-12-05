@@ -5,10 +5,11 @@
  * view, Mermaid's own renderer over the server's source, and archify's interactive page the server made. A press on a node
  * in any tab walks to the entity's page. Nothing here lays anything out.
  */
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { titleIn, valueAt, type LocalizedText } from '../../../../src/page-contract/index.js';
 import { withSpan } from '../trace.js';
+import { useConnection } from '../connection.js';
 import { Alert, AlertDescription } from './ui/alert.js';
 import { Button } from './ui/button.js';
 import { InlineGroup } from './ui/typography.js';
@@ -174,12 +175,21 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
   const [answer, setAnswer] = useState<ProjectedDiagramAnswer>();
   const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState(true);
+  const { generation } = useConnection();
+  const lastGeneration = useRef(generation);
   const header = titleIn(context.section.title, context.language) ?? 'Archify ERD';
   const listTitle = titleIn(context.section.params['linkListTitle'] as LocalizedText | undefined, context.language);
   const emptyText = titleIn(context.section.params['emptyText'] as LocalizedText | undefined, context.language) ?? t('knowledge.diagramEmpty');
   const query = new URLSearchParams({ entity: context.subject ?? '', format: 'archify', section: context.section.id, lang: context.language });
   if (context.role !== undefined) query.set('role', context.role);
   if (context.routeParams !== undefined) query.set('params', JSON.stringify(context.routeParams));
+  useEffect(() => {
+    if (lastGeneration.current === generation) return;
+    lastGeneration.current = generation;
+    // A cancelled iframe navigation can leave its initial about:blank document without a load event.
+    // Recover that pending navigation when the app's other reads recover.
+    if (pending) setAttempt(current => current + 1);
+  }, [generation, pending]);
   useEffect(() => {
     if (answer === undefined) return;
     const id = new URLSearchParams(window.location.search).get('diagramLink');

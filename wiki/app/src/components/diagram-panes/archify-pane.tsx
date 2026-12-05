@@ -14,6 +14,7 @@ import { readDiagramTheme, type DiagramTheme } from '../diagram-theme.js';
 const FRAME_OPTIONS = {
   loading: "lazy",
 } as const;
+const MAX_FITTED_FRAME_HEIGHT = 900;
 
 /** The component types archify's page paints: its own names, seven of them in the palette's own order. */
 export const ARCHIFY_LAYERS = [
@@ -77,7 +78,7 @@ export function ArchifyPane({ src, root, base = '', open, onDocument, hidden, fi
         if (page === null || page === undefined) return;
         for (const [name, value] of Object.entries(archifyLayerPaint(readDiagramTheme()))) page.documentElement.style.setProperty(name, value);
       } else if (data?.madarch === 'height' && fitHeight && typeof data.height === 'number' && Number.isSafeInteger(data.height) && data.height > 0) {
-        setHeight(data.height);
+        setHeight(Math.min(data.height, MAX_FITTED_FRAME_HEIGHT));
       } else if (data?.madarch === 'open' && typeof data.href === 'string') {
         const address = archifyDestination(data.href, base, location.origin);
         if (address !== undefined) open(address);
