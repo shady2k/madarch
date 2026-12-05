@@ -1318,6 +1318,18 @@ test('aggregates retain both allocated streams after an unmerge', async () => {
   } finally { await f.owner.close(); }
 }, 60000);
 
+test('navigation honors declared kind order with stable ties and absent orders', async () => {
+  const held = manifest as KindsManifest;
+  const entries = [...held.kinds.values()].filter(kind => kind.templatePolicy !== 'none').slice(0, 4);
+  entries.push({ ...entries[0]!, name: "demo.extra" });
+  expect(entries).toHaveLength(4);
+  const ordered = { ...held, kinds: new Map(entries.map((kind, i) => [kind.name, { ...kind, ...(i === 0 ? {} : { order: i === 1 ? 2 : 1 }) }])) };
+  const answer = await executeGraphql(owner, { manifest: ordered, folder }, { query: '{ navigation { kinds { kind } } }' });
+  const body = answer.body as MessageBody;
+  expect(body.errors).toBeUndefined();
+  expect((body.data as any).navigation.kinds.map((kind: any) => kind.kind)).toEqual([entries[2]!.name, entries[3]!.name, entries[1]!.name, entries[0]!.name]);
+});
+
 test('navigation counts use one aggregate over active vertices, not one graph selector per kind', async () => {
   const held = manifest as KindsManifest;
   const navigationManifest = { ...held, kinds: new Map(held.kinds) };

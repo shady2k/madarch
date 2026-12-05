@@ -1,3 +1,4 @@
+order: 3
 id: practice.column
 purpose: structure
 audience: [analyst, architect, developer]

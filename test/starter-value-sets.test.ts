@@ -13,6 +13,7 @@ import { createOneGraphSchema } from '../src/graph/one-graph.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { publishValidatedManifests, validateProductManifests, startupBinding } from '../src/graph/manifest-publication.js';
+import { executeGraphql, type MessageBody } from '../src/graph/graphql-execute.js';
 import { seedStarterSet } from '../src/knowledge/seed.js';
 import { graphqlSchemaOf } from '../src/graphql/schema.js';
 import { publishedManifestOf } from '../src/graphql/manifest.js';
@@ -37,6 +38,11 @@ test('the declared value sets have parent edges and assignments remain scalar va
   try {
     await createOneGraphSchema(owner, withManifestContract(graphContractOf(read.value.manifest)));
     expect(await publishValidatedManifests(owner, read.value)).toBeGreaterThan(0);
+    const navigation = await executeGraphql(owner, { folder }, { query: '{ navigation { kinds { kind } } }' });
+    const body = navigation.body as MessageBody;
+    expect(body.errors).toBeUndefined();
+    const names = (body.data as any).navigation.kinds.map((kind: any) => kind.kind).filter((name: string) => ['code.database', 'code.table', 'code.column', 'code.index'].includes(name));
+    expect(names).toEqual(['code.database', 'code.table', 'code.column', 'code.index']);
     const sets = await owner.run(tx => readKindAssertions(tx, 'vertex', 'value-set', []));
     expect(sets.map(row => row.key['name']).sort()).toEqual(['issue-type', 'label', 'link-type', 'priority', 'task-status']);
     const entries = await owner.run(tx => readKindAssertions(tx, 'vertex', 'value-set-entry', ['label_en']));
