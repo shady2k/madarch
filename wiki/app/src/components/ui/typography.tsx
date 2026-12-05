@@ -28,7 +28,7 @@ export function BulletList({ className, ...props }: HTMLAttributes<HTMLUListElem
 export function OrderedList({ className, compact = false, ...props }: HTMLAttributes<HTMLOListElement> & { compact?: boolean }) {
   return <ol className={cn('list-decimal pl-6', compact && 'm-0 grid gap-1', className)} {...props} />;
 }
-export function ListItem(props: HTMLAttributes<HTMLLIElement>) { return <li {...props} />; }
+export function ListItem({ repository = false, className, ...props }: HTMLAttributes<HTMLLIElement> & { repository?: boolean }) { return <li className={repository || className ? cn(repository && 'flex flex-wrap items-center gap-2 border-b border-line py-2 last:border-b-0', className) : undefined} {...props} />; }
 export function Metadata({ className, ...props }: HTMLAttributes<HTMLSpanElement>) {
   return <span className={cn('text-small text-muted', className)} {...props} />;
 }
@@ -77,7 +77,7 @@ export function DefinitionList({ columns = false, className, ...props }: HTMLAtt
 }
 export function DefinitionTerm(props: HTMLAttributes<HTMLElement>) { return <dt {...props} />; }
 export function DefinitionValue(props: HTMLAttributes<HTMLElement>) { return <dd {...props} />; }
-export function PlainList({ className, ...props }: HTMLAttributes<HTMLUListElement>) { return <ul className={cn('ui-plain-list list-none', className)} {...props} />; }
+export function PlainList({ className, flush = false, ...props }: HTMLAttributes<HTMLUListElement> & { flush?: boolean }) { return <ul className={cn('ui-plain-list list-none', flush && 'm-0 list-none p-0', className)} {...props} />; }
 export function SmallTitle(props: HTMLAttributes<HTMLHeadingElement>) { return <h3 {...props} />; }
 export function Form({ className, ...props }: FormHTMLAttributes<HTMLFormElement>) { return <form className={cn('my-4 max-w-2xl space-y-4', className)} {...props} />; }
 export function FieldLabel(props: LabelHTMLAttributes<HTMLLabelElement>) { return <label {...props} />; }

@@ -2186,26 +2186,6 @@
   },
   {
     "rule": "ui-kit-only",
-    "file": "wiki/app/src/components/repositories.tsx",
-    "symbol": "className on <ListItem>"
-  },
-  {
-    "rule": "ui-kit-only",
-    "file": "wiki/app/src/components/repositories.tsx",
-    "symbol": "className on <PlainList>"
-  },
-  {
-    "rule": "ui-kit-only",
-    "file": "wiki/app/src/components/repositories.tsx",
-    "symbol": "className on <Skeleton>"
-  },
-  {
-    "rule": "ui-kit-only",
-    "file": "wiki/app/src/components/repositories.tsx",
-    "symbol": "className on <Text>"
-  },
-  {
-    "rule": "ui-kit-only",
     "file": "wiki/app/src/components/run.tsx",
     "symbol": "className on <Alert>"
   },
