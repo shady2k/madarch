@@ -31,14 +31,14 @@ export function ConnectionBanner({ lastDataAt }: { readonly lastDataAt: number |
   const dataTime = lastDataAt === null ? null : new Date(lastDataAt).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
   return (
     <Alert
-      separated
+      space={{ bottom: 4 }}
       role="status"
       aria-live="polite"
       data-testid="connection-banner"
       data-state={connection.restored ? 'restored' : connection.reason ?? 'offline'}
     >
       <AlertDescription>
-        <Stack layout="connection">
+        <Stack row wrap align="center" gapX={3} gapY={2}>
           <Text emphasis data-testid="connection-message">{words(connection, t)}</Text>
           {connection.offline ? (
             <Text secondary data-testid="connection-countdown">

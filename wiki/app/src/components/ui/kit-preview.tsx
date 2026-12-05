@@ -42,3 +42,14 @@ export function KitNarrow({ children, className }: { children: ReactNode; classN
 export function KitFigureState({ label, children }: { label: string; children: ReactNode }) {
   return <KitState label={label} className="w-full">{children}</KitState>;
 }
+
+/** Fixed presentation of the kit's progress and menu examples. */
+export function KitProgressSample({ children }: { children: ReactNode }) {
+  return <div className="grid w-80 max-w-full gap-3">{children}</div>;
+}
+export function KitMenuSample({ children }: { children: ReactNode }) {
+  return <div className="w-56 rounded-lg border border-line bg-page p-1 text-ink shadow" data-testid="kit-choice-open" aria-hidden="true">{children}</div>;
+}
+export function KitMenuSampleItem({ selected = false, children }: { selected?: boolean; children: ReactNode }) {
+  return <div className={cn('px-2 py-1.5 text-small', selected && 'rounded bg-chrome')}>{children}</div>;
+}

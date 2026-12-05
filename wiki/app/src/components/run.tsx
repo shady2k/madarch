@@ -412,7 +412,7 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
 
   if (runId === '') return <Alert variant="problem" data-testid="fill-run-missing"><AlertDescription>{t('knowledge.fillRun.noRun')}</AlertDescription></Alert>;
   if (read.error !== null) return <Alert variant="problem" data-testid="fill-run-error"><AlertDescription>{read.error}</AlertDescription></Alert>;
-  if (run === null) return <Skeleton shape="choices" data-testid="fill-run-loading" />;
+  if (run === null) return <Skeleton shape="wide-block" data-testid="fill-run-loading" />;
 
   const started = new Date(run.startedAt);
   const elapsed = live ? Math.max(run.elapsedMs, now - started.getTime()) : run.elapsedMs;

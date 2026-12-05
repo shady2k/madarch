@@ -7,7 +7,7 @@ import type { HTMLAttributes } from 'react';
 import { cn } from '@/lib/utils.js';
 
 /** The place a page's part will take, named by the part: a title, a row, a row of choices, a block that fills its column. */
-export type SkeletonShape = 'heading' | 'title' | 'row' | 'line' | 'short-line' | 'label' | 'choices' | 'panel' | 'kit-label' | 'kit-control';
+export type SkeletonShape = 'heading' | 'title' | 'row' | 'line' | 'short-line' | 'label' | 'wide-block' | 'panel' | 'short-row' | 'medium-block';
 
 const shapes: Record<SkeletonShape, string> = {
   heading: 'h-9 w-72',
@@ -16,10 +16,10 @@ const shapes: Record<SkeletonShape, string> = {
   line: 'h-5 w-full',
   'short-line': 'h-5 w-4/5',
   label: 'h-5 w-48',
-  choices: 'h-10 w-80',
+  'wide-block': 'h-10 w-80',
   panel: 'h-16 w-full',
-  'kit-label': 'h-6 w-40',
-  'kit-control': 'h-10 w-64',
+  'short-row': 'h-6 w-40',
+  'medium-block': 'h-10 w-64',
 };
 
 export function Skeleton({ className, shape, ...props }: HTMLAttributes<HTMLDivElement> & { shape?: SkeletonShape }) {

@@ -24,7 +24,7 @@ export function RepositoriesSection({ context }: { readonly context: SectionCont
     <Stack data-testid="home-repositories">
       <PlainList flush>
         {listing.repositories.map((repository) => (
-          <ListItem key={repository.name ?? '\u0000product'} repository data-testid="home-repository">
+          <ListItem key={repository.name ?? '\u0000product'} row gap={2} variant="divided" density="normal" data-testid="home-repository">
             <Text emphasis>{repoName(repository.name)}</Text>
             <Badge variant={repository.present ? 'outline' : 'solid'}>{t(repository.present ? 'knowledge.sourcesPage.present' : 'knowledge.sourcesPage.absent')}</Badge>
             <Badge variant={repository.filled ? 'solid' : 'outline'}>{t(repository.filled ? 'knowledge.sourcesPage.filled' : 'knowledge.sourcesPage.notFilled')}</Badge>

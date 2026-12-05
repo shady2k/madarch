@@ -88,7 +88,7 @@ function ProblemRow({ problem, base, open, refresh, say }: {
         <Badge variant="outline" data-testid="problem-needs">{t(`loop.needs.${problem.section}`)}</Badge>
         <InlineCode data-testid="problem-summary-place">{problem.place.label}</InlineCode>
       </DisclosureSummary>
-      <Stack space={{ bottom: 3 }}>
+      <Stack padding={{ bottom: 3 }}>
         <Paragraph small data-testid="problem-place">
           {t('loop.problemPlace')} <Place link={problem.place} base={base} open={open} />
           {problem.entity === null ? null : <>{t('common.separator')}{t('loop.problemEntity')} <Place link={problem.entity} base={base} open={open} /></>}
@@ -109,7 +109,7 @@ function ProblemRow({ problem, base, open, refresh, say }: {
           <InlineCode>{problem.file}{problem.line === null ? '' : `:${problem.line}`}</InlineCode>
           {problem.by === null || problem.at === null ? null : <Text>{t('common.separator')}{t('loop.by', { name: problem.by.name, email: problem.by.email })}</Text>}
         </Paragraph>
-        <Stack row wrap gap={2} space={{ top: 2 }}>
+        <Stack row wrap align="center" gap={2} space={{ top: 2 }}>
           <Button size="default" disabled={working !== null} disabledReason={t('common.actionInProgress')} onClick={() => setAsking((held) => !held)} data-testid="problem-not-a-problem">{t('loop.problemNotAProblem')}</Button>
           <Button size="default" disabled={working !== null} disabledReason={t('common.actionInProgress')} onClick={task} data-testid="problem-create-task">{problem.task === undefined ? t('loop.problemCreateTask') : t('loop.problemOpenTask')}</Button>
           {done === null ? null : <Text small muted data-testid="problem-done">{done}</Text>}

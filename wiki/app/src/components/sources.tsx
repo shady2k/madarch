@@ -42,7 +42,7 @@ export function SourcesSection({ context }: { readonly context: SectionContext }
           <CardContent>
             <PlainList flush>
               {listing.repositories.map((repository) => (
-                <ListItem key={repository.name ?? '\u0000product'} repository data-testid="sources-repository">
+                <ListItem key={repository.name ?? '\u0000product'} row gap={2} variant="divided" density="normal" data-testid="sources-repository">
                   <Text emphasis>{repoName(repository.name)}</Text>
                   <Badge variant={repository.present ? 'outline' : 'solid'}>{t(repository.present ? 'knowledge.sourcesPage.present' : 'knowledge.sourcesPage.absent')}</Badge>
                   <Badge variant={repository.filled ? 'solid' : 'outline'}>{t(repository.filled ? 'knowledge.sourcesPage.filled' : 'knowledge.sourcesPage.notFilled')}</Badge>

@@ -1,7 +1,7 @@
 /** Shared reading-page structure and typography, themed by the wiki tokens. */
 import { forwardRef, type HTMLAttributes, type FormHTMLAttributes, type LabelHTMLAttributes, type AnchorHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils.js';
-import { gapClasses, spaceClasses, type Space, type SpaceAround } from './spacing.js';
+import { gapClasses, paddingClasses, spaceClasses, type Space, type SpaceAround } from './spacing.js';
 
 export const PageSection = forwardRef<HTMLElement, HTMLAttributes<HTMLElement> & { unstyled?: boolean }>(function PageSection({ className, unstyled = false, ...props }, ref) {
   return <section ref={ref} className={unstyled ? undefined : cn('min-w-0', className)} {...props} />;
@@ -40,11 +40,10 @@ export function OrderedList({ className, compact = false, ...props }: HTMLAttrib
   return <ol className={cn('list-decimal pl-6', compact && 'm-0 grid gap-1', className)} {...props} />;
 }
 /**
- * One line of a list. `repository` is a row of a repository listing; `divided` draws the divider between rows and closes
+ * One line of a list. `divided` draws the divider between rows and closes
  * the list without one under its last row, `trailing` keeps that divider, and `card` makes the row a box of its own.
  */
-export function ListItem({ repository = false, variant, density, row = false, gap, small = false, muted = false, space, className, ...props }: HTMLAttributes<HTMLLIElement> & {
-  readonly repository?: boolean;
+export function ListItem({ variant, density, row = false, gap, small = false, muted = false, space, className, ...props }: HTMLAttributes<HTMLLIElement> & {
   readonly variant?: 'divided' | 'trailing' | 'card';
   readonly density?: 'tight' | 'normal' | 'roomy';
   readonly row?: boolean;
@@ -54,7 +53,6 @@ export function ListItem({ repository = false, variant, density, row = false, ga
   readonly space?: SpaceAround;
 }) {
   const classes = cn(
-    repository && 'flex flex-wrap items-center gap-2 border-b border-line py-2 last:border-b-0',
     variant === 'divided' && 'border-b border-line last:border-b-0',
     variant === 'trailing' && 'border-b border-line',
     variant === 'card' && 'rounded-lg border border-line p-3',
@@ -82,7 +80,7 @@ export function InlineGroup({ align = 'center', flush = false, gap, gapX, gapY, 
   readonly gapY?: Space;
   readonly space?: SpaceAround;
 }) {
-  return <div className={cn('mb-2 flex flex-wrap', gap === undefined && gapX === undefined && gapY === undefined && 'gap-2', align === 'baseline' ? 'items-baseline' : 'items-center', flush && 'mb-0', gapClasses(gap, gapX, gapY), spaceClasses(space), className)} {...props} />;
+  return <div className={cn('flex flex-wrap', !flush && 'mb-2', gap === undefined && gapX === undefined && gapY === undefined && 'gap-2', gap === undefined && gapX !== undefined && gapY === undefined && 'gap-y-2', align === 'baseline' ? 'items-baseline' : 'items-center', gapClasses(gap, gapX, gapY), spaceClasses(space), className)} {...props} />;
 }
 export const CodeFrame = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(function CodeFrame({ className, ...props }, ref) {
   return <div ref={ref} className={cn('source-view overflow-hidden rounded-[var(--radius-card)] border border-line', className)} {...props} />;
@@ -108,19 +106,10 @@ export const INLINE_ALIGN = { baseline: 'baseline' } as const;
 const stackLayouts = {
   // A command page's sections: one column, a gap between the cards.
   page: 'grid min-w-0 gap-4',
-  walkthrough: 'grid gap-5',
-  walkthroughIntro: 'grid gap-2',
-  connection: 'flex flex-wrap items-center gap-x-3 gap-y-2',
   // A row of filters: as many fields beside each other as the width holds, two on a tablet and one on a phone.
   filters: 'grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4',
   pageContent: 'transition-opacity',
   stalePageContent: 'opacity-60 transition-opacity',
-  kitSwitches: 'flex flex-wrap items-center gap-3',
-  kitProgress: 'grid w-80 max-w-full gap-3',
-  kitMenu: 'w-56 rounded-lg border border-line bg-page p-1 text-ink shadow',
-  kitMenuSelected: 'rounded bg-chrome px-2 py-1.5 text-small',
-  kitMenuItem: 'px-2 py-1.5 text-small',
-  kitDescription: 'mt-2',
   fill: 'grid min-w-0 gap-6 lg:grid-cols-[minmax(18rem,1fr)_minmax(0,2fr)]',
   graph: 'max-h-[32rem] overflow-auto',
   catalogue: 'grid min-w-0 items-start gap-6 wide:grid-cols-[minmax(0,1fr)_200px]',
@@ -138,7 +127,7 @@ const stackLayouts = {
  * stand at the foot of the scrolling page as its action bar (`stickyBottom`); a stack that opens a section of a page is
  * an anchor and keeps its landing place clear of the chrome (`anchor`).
  */
-export function Stack({ layout, unstyled = false, row = false, grid = false, wrap = false, align, justify, gap, gapX, gapY, space, shrinkable = false, full = false, fill = false, stickyBottom = false, anchor = false, separated = false, className, ...props }: HTMLAttributes<HTMLDivElement> & {
+export function Stack({ layout, unstyled = false, row = false, grid = false, wrap = false, align, justify, gap, gapX, gapY, space, padding, shrinkable = false, full = false, fill = false, stickyBottom = false, anchor = false, separated = false, className, ...props }: HTMLAttributes<HTMLDivElement> & {
   readonly layout?: keyof typeof stackLayouts;
   readonly unstyled?: boolean;
   readonly row?: boolean;
@@ -150,6 +139,7 @@ export function Stack({ layout, unstyled = false, row = false, grid = false, wra
   readonly gapX?: Space;
   readonly gapY?: Space;
   readonly space?: SpaceAround;
+  readonly padding?: { readonly bottom?: Space };
   readonly shrinkable?: boolean;
   readonly full?: boolean;
   readonly fill?: boolean;
@@ -169,6 +159,7 @@ export function Stack({ layout, unstyled = false, row = false, grid = false, wra
         justify !== undefined && STACK_JUSTIFY[justify],
         gapClasses(gap, gapX, gapY),
         spaceClasses(space),
+        paddingClasses(padding),
         shrinkable && 'min-w-0',
         full && 'w-full',
         fill && 'min-w-0 flex-1',
@@ -186,6 +177,7 @@ export function Stack({ layout, unstyled = false, row = false, grid = false, wra
 export function Text({ muted = false, emphasis = false, secondary = false, small = false, block = false, mono = false, breakAll = false, breakWords = false, grow = false, shrinkable = false, pushed = false, space, className, ...props }: HTMLAttributes<HTMLSpanElement> & {
   readonly muted?: boolean;
   readonly emphasis?: boolean;
+  /** Secondary text uses the small size as well as the secondary tone. */
   readonly secondary?: boolean;
   readonly small?: boolean;
   readonly block?: boolean;
@@ -228,7 +220,7 @@ export function PlainList({ flush = false, grid = false, gap, space, className, 
   readonly gap?: Space;
   readonly space?: SpaceAround;
 }) {
-  return <ul className={cn('ui-plain-list list-none', flush && 'm-0 list-none p-0', grid && 'grid', gapClasses(gap), spaceClasses(space), className)} {...props} />;
+  return <ul className={cn('ui-plain-list list-none', flush && 'm-0 p-0', grid && 'grid', gapClasses(gap), spaceClasses(space), className)} {...props} />;
 }
 /** A heading inside a section: the name of a group a page lists under a section title. */
 export function SmallTitle({ small = false, emphasis = false, className, ...props }: HTMLAttributes<HTMLHeadingElement> & { small?: boolean; emphasis?: boolean }) {

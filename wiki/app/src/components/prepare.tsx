@@ -175,7 +175,7 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
 
   if (requested.length === 0) return <Alert variant="problem" data-testid="prepare-empty"><AlertDescription>{t('prepare.noKinds')}</AlertDescription></Alert>;
   if (planRead.error !== null) return <Alert variant="problem" data-testid="prepare-error"><AlertDescription>{planRead.error}</AlertDescription></Alert>;
-  if (plan === undefined) return <Skeleton shape="choices" data-testid="prepare-loading" />;
+  if (plan === undefined) return <Skeleton shape="wide-block" data-testid="prepare-loading" />;
 
   const deferredKinds = pluginsOnly ? skipped.filter((entry) => {
     const kind = planKindOf(plan, entry.kind);

@@ -555,7 +555,7 @@ export function App(): ReactElement {
                   <ConnectionBanner lastDataAt={lastDataAt} />
                   {publication === null || connection.offline ? null : <PublicationNote publication={publication} />}
                   {shownFailure === null ? null : (
-                    <Alert variant="problem" separated data-testid="wiki-error">
+                    <Alert variant="problem" space={{ bottom: 4 }} data-testid="wiki-error">
                       <AlertDescription>{shownFailure}</AlertDescription>
                     </Alert>
                   )}
@@ -605,7 +605,7 @@ function PublicationNote({ publication }: { readonly publication: PublicationSta
   return (
     <Alert
       variant="problem"
-      separated
+      space={{ bottom: 4 }}
       role={pending ? 'status' : 'alert'}
       data-publication={publication.status}
       data-testid="publication-note"
