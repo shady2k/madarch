@@ -75,7 +75,7 @@
     "test/database-owner-cancellation.test.ts": 1395,
     "test/database-owner-graph-check-trace.test.ts": 2247,
     "test/db-schema-path.test.ts": 82530,
-    "test/db-schema-reads.test.ts": 3426,
+    "test/db-schema-reads.test.ts": 9624,
     "test/deferred-checks.test.ts": 12856,
     "test/development-read.test.ts": 3159,
     "test/describe-repos.test.ts": 10500,
@@ -576,11 +576,12 @@
     "test/fill-ready-visibility.test.ts": 2399,
     "test/removed-routes.test.ts": 7880,
     "test/agent-journal-projection.test.ts": 3439,
-    "test/db-schema-facts.test.ts": 7141,
+    "test/db-schema-facts.test.ts": 8599,
     "test/template-placeholder-query.test.ts": 1281,
     "test/database-page-binding.test.ts": 23532,
     "test/archify-erd.test.ts": 1292,
     "test/erd-projection.test.ts": 2551,
-    "test/drawing-names-guard.test.ts": 12389
+    "test/drawing-names-guard.test.ts": 12389,
+    "test/db-schema-unread.test.ts": 17201
   }
 }

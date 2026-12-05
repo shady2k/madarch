@@ -293,7 +293,7 @@ jobs:
         include:
           - { file: test/agent-fill-e2e.test.ts, cases: 2 }
           - { file: test/architecture-repository.test.ts, cases: 1 }
-          - { file: test/db-schema-path.test.ts, cases: 5 }
+          - { file: test/db-schema-path.test.ts, cases: 8 }
           - { file: test/fill-updates-run.test.ts, cases: 7 }
           - { file: test/owner-fill-path.test.ts, cases: 1 }
           - { file: test/ordinary-plugin-partition.test.ts, cases: 16 }

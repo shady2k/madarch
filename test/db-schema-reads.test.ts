@@ -13,7 +13,7 @@ test('db-schema reads every pattern match with bounded overlap and keeps the sam
     writeFileSync(join(folder, 'main.ts'), source.replace("from 'madarch-plugin-sdk'", "from './sdk.ts'"));
     symlinkSync(new URL('node_modules', pluginFolder).pathname, join(folder, 'node_modules'), 'dir');
     const sdkPath = fileURLToPath(new URL('../src/plugin-sdk.ts', import.meta.url));
-    const sdkStub = `export { graphFileBlobs } from ${JSON.stringify(sdkPath)};
+    const sdkStub = `export { codePointOrder, graphFileBlobs, PLUGIN_MESSAGE_BYTES } from ${JSON.stringify(sdkPath)};
 export let plugin;
 export async function definePlugin(value) { plugin = value; }`;
     writeFileSync(join(folder, 'sdk.ts'), sdkStub);
@@ -65,7 +65,13 @@ export async function definePlugin(value) { plugin = value; }`;
     const sequential = await run(serial);
     const concurrent = await run(plugin);
     expect(concurrent.answer).toEqual(sequential.answer);
-    expect(concurrent.answer.end).toEqual({ state: 'complete' });
+    // Two files of the fixture hold no blob, and a selected file whose text was not read is stated, never dropped in
+    // silence: the unit ends partial and names each such place once.
+    expect(concurrent.answer.end.state).toBe('partial');
+    expect((concurrent.answer.problems ?? []).map((problem) => `${problem.repository ?? ''}/${problem.path}:${String(problem.line)} ${problem.message}`)).toEqual([
+      'own/0.ts:1 the graph read returned no blob for this file, so its text was not read',
+      'own/1.ts:1 the graph read returned no blob for this file, so its text was not read',
+    ]);
     const tables = concurrent.answer.vertices?.filter((vertex) => vertex.kind === 'code.table') ?? [];
     expect(tables).toHaveLength(16);
     expect(tables.every((vertex) => String(vertex.key['name']).startsWith('second_'))).toBe(true);

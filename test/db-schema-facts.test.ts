@@ -162,7 +162,7 @@ export let count = 0;
 export function createHash(algorithm) { count += 1; return hash(algorithm); }`);
     symlinkSync(new URL('node_modules', pluginFolder).pathname, join(folder, 'node_modules'), 'dir');
     const sdkPath = fileURLToPath(new URL('../src/plugin-sdk.ts', import.meta.url));
-    writeFileSync(join(folder, 'sdk.ts'), `export { graphFileBlobs } from ${JSON.stringify(sdkPath)};
+    writeFileSync(join(folder, 'sdk.ts'), `export { codePointOrder, graphFileBlobs, PLUGIN_MESSAGE_BYTES } from ${JSON.stringify(sdkPath)};
 export let plugin;
 export async function definePlugin(value) { plugin = value; }`);
     await import(join(folder, 'main.ts'));
@@ -241,11 +241,11 @@ test('a reference that names no column is proven by the target table\'s stated p
 
 test('a key the SQL does not pair, or a reference no primary key proves, ends partial and invents nothing', () => {
   expect(verdict.answer.end.state).toBe('partial');
-  const cause = verdict.answer.end.state === 'partial' ? verdict.answer.end.cause : '';
+  const problems = (verdict.answer.problems ?? []).map((problem) => `${problem.path}:${String(problem.line)} ${problem.message}`);
   // `FOREIGN KEY (m, n) REFERENCES pair (a)` joins two columns to one: the constraint's own line names the problem.
-  expect(cause).toContain(`${SCHEMA.path}:${String(lineOfText(SCHEMA, 'FOREIGN KEY (m, n) REFERENCES pair (a),'))} foreign key (m, n) joins 2 columns to 1: the pairs are not stated one to one`);
+  expect(problems).toContain(`${SCHEMA.path}:${String(lineOfText(SCHEMA, 'FOREIGN KEY (m, n) REFERENCES pair (a),'))} foreign key (m, n) joins 2 columns to 1: the pairs are not stated one to one`);
   // `FOREIGN KEY (n) REFERENCES nopk` names no column, and nopk states no primary key.
-  expect(cause).toContain(`${SCHEMA.path}:${String(lineOfText(SCHEMA, 'FOREIGN KEY (n) REFERENCES nopk'))} foreign key (n) references nopk without naming its columns, and that table states no primary key: the referenced columns cannot be proven`);
+  expect(problems).toContain(`${SCHEMA.path}:${String(lineOfText(SCHEMA, 'FOREIGN KEY (n) REFERENCES nopk'))} foreign key (n) references nopk without naming its columns, and that table states no primary key: the referenced columns cannot be proven`);
   // Not one edge puts a column where the SQL named none.
   expect(foreignKeys.some((key) => key.from === 'child.m' || key.from === 'child.n' || key.to.startsWith('nopk.'))).toBe(false);
 });
@@ -340,8 +340,8 @@ test('unnamed FK occurrences stay distinct after resolution and invalid composit
     [['x', 'code', 0], ['y', 'id', 1]],
     [['ref_id', 'id', 0]],
   ]);
-  const cause = verdict.answer.end.state === 'partial' ? verdict.answer.end.cause : '';
-  expect(cause).toContain(`${CONSTRAINTS.path}:9 foreign key (x, missing) names the column missing`);
-  expect(cause).toContain(`${CONSTRAINTS.path}:10 foreign key (y, x) references the column targets.missing`);
-  expect(cause).toContain(`${CONSTRAINTS.path}:11 foreign key (x, x)`);
+  const problems = (verdict.answer.problems ?? []).map((problem) => `${problem.path}:${String(problem.line)} ${problem.message}`);
+  expect(problems.some((problem) => problem.startsWith(`${CONSTRAINTS.path}:9 foreign key (x, missing) names the column missing`))).toBe(true);
+  expect(problems.some((problem) => problem.startsWith(`${CONSTRAINTS.path}:10 foreign key (y, x) references the column targets.missing`))).toBe(true);
+  expect(problems.some((problem) => problem.startsWith(`${CONSTRAINTS.path}:11 foreign key (x, x)`))).toBe(true);
 });

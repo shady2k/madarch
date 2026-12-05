@@ -17,7 +17,7 @@ import { bindTestWriteCapability } from './write-capability-fixture.js';
 import type { PluginEvidence } from '../src/plugin/protocol.js';
 import { readFolderManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
 import { useFixturePlugins } from './enabled-plugins-fixture.js';
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -44,6 +44,7 @@ import { productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { readRun, readRunUnits } from '../src/graph/fill-state.js';
 import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
 import { FILE_TEXT_MAX_BYTES } from '../src/knowledge/file-text-shape.js';
+import { createKnowledgePart } from '../src/server/knowledge.js';
 
 const IDENTITY = { GIT_AUTHOR_NAME: 'Fixture', GIT_AUTHOR_EMAIL: 'fixture@example.test', GIT_COMMITTER_NAME: 'Fixture', GIT_COMMITTER_EMAIL: 'fixture@example.test' };
 const PLUGINS = fileURLToPath(new URL('..', import.meta.url));
@@ -145,9 +146,10 @@ describe.skipIf(sandboxProblem !== undefined)('the db-schema plugin on a source 
       // The composed CREATE TABLE names its table at run time: it is no table of the answer, and the unit says so.
       expect(tables).toEqual(['child', 'parent']);
       expect(outcome.result.end.state).toBe('partial');
-      const cause = outcome.result.end.state === 'partial' ? outcome.result.end.cause : '';
-      // Every unreadable literal is named with its file and its line: the composed CREATE TABLE stands where it is written.
-      expect(cause).toContain(`app/src/schema.ts:${String(COMPOSED_LINE)}`);
+      // Every place the read could not take is named with its file and its line: the composed CREATE TABLE stands where it
+      // is written, and the answer's places are what the fill records beside the cause.
+      const problems = (outcome.result.problems ?? []).map((problem) => `${problem.repository ?? ''}/${problem.path}:${String(problem.line)} ${problem.message}`);
+      expect(problems.some((problem) => problem.includes(`app/src/schema.ts:${String(COMPOSED_LINE)}`))).toBe(true);
 
       const columns = operations.flatMap(operation=>operation.vertices??[]).filter((vertex) => vertex.kind === 'code.column' && vertex.keyEdges?.['code.column-table']?.key['name'] === 'child');
       expect(columns.map((column) => column.key['name']).sort()).toEqual(['amount', 'id', 'note', 'parent_id']);
@@ -247,9 +249,10 @@ describe.skipIf(sandboxProblem !== undefined)('declared SQL scope and explicit p
       expect(columns.every((v) => v.values?.['check'] === undefined || (v.values?.['check'] as unknown[]).length === 0)).toBe(true);
       expect(result.result.end.state).toBe('partial');
       if (result.result.end.state !== 'partial') throw new Error('expected source diagnostics');
-      expect(result.result.end.cause).toContain('app/src/foreign-schema.ts:1');
-      expect(result.result.end.cause).toContain('app/src/function-shadow.ts:1');
-      expect(result.result.end.cause).toContain('app/src/shadow.ts:1');
+      const problems = (result.result.problems ?? []).map((problem) => `${problem.path}:${String(problem.line)}`);
+      expect(problems).toContain('src/foreign-schema.ts:1');
+      expect(problems).toContain('src/function-shadow.ts:1');
+      expect(problems).toContain('src/shadow.ts:1');
       expect(requested.every((pattern) => pattern === 'src/*.ts')).toBe(true);
       requested.length = 0;
       operations.length=0;
@@ -386,6 +389,232 @@ describe.skipIf(sandboxProblem !== undefined)('a product database, filled from i
       expect((await reader.list('code.table', { limit: 100 })).rows.map((row) => row.properties['name']).sort()).toEqual(['child', 'parent']);
       expect((await reader.find('code.table:app/madarch_substitution')).length).toBe(0);
     } finally { await owner.close(); }
+  }, 300_000);
+});
+
+/**
+ * A partial read keeps what earlier runs published (madarch-47vw.29, ALX-2923; ALX-2926, step 4). Two sources state one
+ * table each. The next fill cannot read the first and finds the second changed, so the graph must keep the first table
+ * exactly as it stood — never inventing the column the unread file gained — take the changed second one and record
+ * partial coverage. The fill after that reads neither: nothing is retired, and the producer abstains instead of reporting
+ * a completion. A unit's end, a producer's outcome and the run's own state are read apart, and the run's history is read
+ * through the route a reader uses.
+ */
+describe.skipIf(sandboxProblem !== undefined)('a product database whose sources the next fill cannot read', () => {
+  const ALPHA = 'export const ALPHA = `CREATE TABLE alpha (id bigint PRIMARY KEY);`;';
+  const ALPHA_CHANGED = 'export const ALPHA = `CREATE TABLE alpha (id bigint PRIMARY KEY, extra text);`;';
+  const ALPHA_LATER = 'export const ALPHA = `CREATE TABLE alpha (id bigint PRIMARY KEY, extra text, later integer);`;';
+  const BETA = 'export const BETA = `CREATE TABLE beta (id bigint PRIMARY KEY);`;';
+  const BETA_CHANGED = 'export const BETA = `CREATE TABLE beta (id bigint PRIMARY KEY, note text);`;';
+  const BETA_LATER = 'export const BETA = `CREATE TABLE beta (id bigint PRIMARY KEY, note text, later integer);`;';
+  /** The answer that carries no text: a file the host reads as binary. */
+  const BINARY_ANSWER = '\u0000binary';
+  /** The blob Git names for one text: the object the host's reader is asked for (src/knowledge/product-pinned-source.ts). */
+  const gitBlob = (source: string) => createHash('sha1').update(`blob ${String(Buffer.byteLength(source))}\u0000`).update(source).digest('hex');
+
+  let work: string;
+  let folder: string;
+  let product: KnowledgeProduct;
+  let closeOwner: (() => Promise<void>) | undefined;
+  /** The blobs whose text the host stops answering, by blob id: the refusal's own words, or the binary answer. */
+  const unreadable = new Map<string, string>();
+
+  /** One table as the graph holds it: its identity, its own values and the columns it declares. */
+  interface TableRead {
+    readonly name: string;
+    readonly uid: string;
+    readonly values: Readonly<Record<string, unknown>>;
+    readonly columns: readonly { readonly name: string; readonly uid: string }[];
+  }
+
+  /** What one fill left: the run, the reader's outcomes, the graph's tables and the history a reader is served. */
+  interface Filled {
+    readonly state: string;
+    readonly end: string | undefined;
+    readonly outcome: string | undefined;
+    readonly produced: number | undefined;
+    readonly problems: number | undefined;
+    readonly tables: readonly TableRead[];
+    readonly historyStatus: number;
+    readonly reason: string;
+  }
+
+  /**
+   * Runs one fill of the product and waits for it to end, whether it ended done or failed: what the run itself answered
+   * is read back from its record, never assumed from the fill's message.
+   */
+  async function fill(): Promise<string> {
+    const started = await product.startFill({ agent: null });
+    if (!('started' in started) || started.started !== true) throw new Error(`the fill did not start: ${JSON.stringify(started)}`);
+    await product.settled();
+    const state = product.fillState();
+    if (state.state !== 'done' && state.state !== 'failed') throw new Error(`the fill did not finish: ${JSON.stringify(state)}`);
+    return started.runId;
+  }
+
+  /** Reads one fill back: its outcomes, the graph's tables and the product's own fill history for that run. */
+  async function readFilled(runId: string): Promise<Filled> {
+    const owner = await createTestDatabaseOwner({
+      store: storeDatabasePath(productStoreFolder(folder, join(work, 'store'))),
+      graphContract: withManifestContract(await readPinnedGraphContract(folder)),
+    });
+    try {
+      const run = await readRun(owner, runId);
+      const producer = (await readProducerOutcomes(owner, { runId })).find((one) => one.plugin === 'db-schema' && one.kind === 'code.database');
+      const read = readKinds(folder);
+      if (!read.present) throw new Error('the fixture manifest is absent');
+      const contract = graphContractOf(read.manifest);
+      const reader = new GraphReader(owner, () => new Date().toISOString(), undefined, undefined, new Set([...contract.vertex.map((vertex) => vertex.name), ...contract.edge.map((edge) => edge.name)]), declaredKindReads(read.manifest), declaredEdgeReads(read.manifest), contract);
+      const columns = await reader.list('code.column', { limit: 200 });
+      const tables: TableRead[] = [];
+      for (const row of (await reader.list('code.table', { limit: 100 })).rows) {
+        const held: { readonly name: string; readonly uid: string }[] = [];
+        for (const column of columns.rows) {
+          const ends = await reader.edgesOf(column, 'code.column-table', 'out', 2);
+          if (ends.rows.some((edge) => edge.other.uid === String(row.uid))) held.push({ name: String(column.properties['name']), uid: String(column.uid) });
+        }
+        tables.push({ name: String(row.properties['name']), uid: String(row.uid), values: row.properties, columns: held.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0)) });
+      }
+      const part = createKnowledgePart({ json: (status: number, body: unknown) => Response.json(body, { status }), refused: (status: number, error: unknown) => ({ response: Response.json({ error }, { status }) }), errorLog: () => undefined } as never, product, () => []);
+      const response = (await part.fillRuns(new Request(`http://wiki.test/api/fill-runs?run=${encodeURIComponent(runId)}`))).response;
+      const body = await response.json() as { run?: { outcomes?: readonly { plugin: string; kind: string; reason?: string }[] } };
+      const listed = body.run?.outcomes?.find((one) => one.plugin === 'db-schema' && one.kind === 'code.database');
+      return {
+        state: String(run?.state),
+        end: producer?.end,
+        outcome: producer?.outcome,
+        produced: producer?.produced,
+        problems: producer?.problems,
+        tables: tables.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0)),
+        historyStatus: response.status,
+        reason: listed?.reason ?? '',
+      };
+    } finally { await owner.close(); }
+  }
+
+  const fills: Filled[] = [];
+
+  beforeAll(async () => {
+    const fileReads = await import('../src/plugin/file-reads.js');
+    // The real reader is held before the module is replaced: the cases that are not about a broken read keep reading git
+    // through it, and the intercept never calls itself. The intercept names the blob Git gives a text, so it decides by
+    // the file the run asks for, never by a blob the test guessed from an earlier graph read.
+    const realRead = fileReads.readBlobThroughPlugin;
+    mock.module(new URL('../src/plugin/file-reads.js', import.meta.url).pathname, () => ({
+      ...fileReads,
+      readBlobThroughPlugin: async (read: Parameters<typeof realRead>[0], options?: Parameters<typeof realRead>[1]) => {
+        const held = unreadable.get(read.blob);
+        if (held === BINARY_ANSWER) return { text: '', lines: 0, bytes: 0, binary: true, complete: true, next: null };
+        if (held !== undefined) throw new Error(held);
+        return await realRead(read, options);
+      },
+    }));
+    work = mkdtempSync(join(tmpdir(), 'madarch-db-schema-unread-fill-'));
+    const draft = createDraft({ home: join(work, 'home'), name: 'schema-unread', gitEnv: gitEnv(IDENTITY) });
+    if (draft.outcome !== 'created') throw new Error(`the draft product was not made: ${JSON.stringify(draft)}`);
+    folder = draft.folder;
+    const code = join(folder, 'repos', 'app');
+    mkdirSync(join(code, 'src'), { recursive: true });
+    writeFileSync(join(code, 'src', 'alpha.ts'), ALPHA);
+    writeFileSync(join(code, 'src', 'beta.ts'), BETA);
+    useFixturePlugins(folder, ['disk', 'git', 'db-schema']);
+    const kinds = parseDocument(readFolderManifestText(folder));
+    kinds.addIn(['kinds', 'code.table', 'fields'], { name: 'source', type: 'json', schema: { $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object', properties: { repository: { type: 'string' }, path: { type: 'string' }, lineStart: { type: 'integer' }, lineEnd: { type: 'integer' } }, required: ['repository', 'path'], additionalProperties: false }, nullable: true, producers: ['person'] });
+    writeFolderManifest(folder, kinds.toString());
+    git(code, 'init', '--quiet', '--initial-branch=main');
+    git(code, 'add', '-A');
+    git(code, 'commit', '--quiet', '-m', 'Two sources, one table each');
+    const manifest = join(folder, 'workspace.yaml');
+    writeFileSync(manifest, manifestWithRepo(readFileSync(manifest, 'utf8'), { name: 'app', linked: true }));
+    git(folder, 'add', '-A');
+    git(folder, 'commit', '--quiet', '-m', 'Connect the code repository');
+    closeOwner = await retainTestStorePreparationOwner();
+    product = new KnowledgeProduct({ productFolder: folder, storeRoot: join(work, 'store') });
+
+    // The first fill reads both sources: the graph holds both tables and the run says it read everything.
+    fills.push(await readFilled(await fill()));
+
+    // The next fill cannot read the first source and finds the second changed. The refusal is an OS error naming the
+    // product's own absolute path, as the host writes one (src/plugin/file-reads.ts:92).
+    const refusal = (name: string) => `EACCES: permission denied, open '${join(folder, 'repos', 'app', '.git', 'objects', 'ab', name)}'`;
+    unreadable.set(gitBlob(ALPHA_CHANGED), refusal('alpha'));
+    writeFileSync(join(code, 'src', 'alpha.ts'), ALPHA_CHANGED);
+    writeFileSync(join(code, 'src', 'beta.ts'), BETA_CHANGED);
+    git(code, 'add', '-A');
+    git(code, 'commit', '--quiet', '-m', 'Both sources change');
+    fills.push(await readFilled(await fill()));
+
+    // The third fill reads neither source: one is refused, the other is answered as binary. Nothing is retired, and the
+    // producer abstains rather than reporting a completion over no fact at all.
+    unreadable.set(gitBlob(ALPHA_LATER), refusal('alpha-later'));
+    unreadable.set(gitBlob(BETA_LATER), BINARY_ANSWER);
+    writeFileSync(join(code, 'src', 'alpha.ts'), ALPHA_LATER);
+    writeFileSync(join(code, 'src', 'beta.ts'), BETA_LATER);
+    git(code, 'add', '-A');
+    git(code, 'commit', '--quiet', '-m', 'Both sources change again');
+    fills.push(await readFilled(await fill()));
+  }, 600_000);
+
+  afterAll(async () => {
+    mock.restore();
+    await product?.close();
+    await closeOwner?.();
+    rmSync(work, { recursive: true, force: true });
+  });
+
+  test('a partial read keeps the unread source\'s table and publishes the changed one', () => {
+    const [first, second] = fills;
+    if (first === undefined || second === undefined) throw new Error(`${import.meta.path}: the fills did not run`);
+    // The first fill read everything: complete, no problem, both tables with the one column each declares.
+    expect(first.state).toBe('succeeded');
+    expect(first.end).toBe('complete');
+    expect(first.problems).toBe(0);
+    expect(first.tables.map((table) => [table.name, table.columns.map((column) => column.name)])).toEqual([['alpha', ['id']], ['beta', ['id']]]);
+    // The second fill read one source: the first table keeps its identity, its values and its columns — the column the
+    // unread file gained is never invented — and the second takes the column it gained.
+    const before = first.tables.find((table) => table.name === 'alpha');
+    const after = second.tables.find((table) => table.name === 'alpha');
+    expect(after?.uid).toBe(before?.uid);
+    expect(after?.values).toEqual(before?.values);
+    expect(after?.columns).toEqual(before?.columns);
+    expect(second.tables.find((table) => table.name === 'beta')?.columns.map((column) => column.name)).toEqual(['id', 'note']);
+    // The unit's end, the producer's outcome and the run's state are three different answers, and each says its own.
+    expect(second.end).toBe('partial');
+    expect(second.problems).toBe(1);
+    expect(second.produced).toBeGreaterThan(0);
+    expect(second.outcome).toBe('completed');
+    expect(second.state).toBe('succeeded');
+    // The unread place is named by the history a reader is served: the repository, the relative path and the line, and
+    // neither the host's absolute path nor its OS error.
+    expect(second.historyStatus).toBe(200);
+    expect(second.reason).toContain('app/src/alpha.ts:1');
+    expect(second.reason).toContain("the host refused this file's text, so it was not read");
+    expect(second.reason).not.toContain(folder);
+    expect(second.reason).not.toContain('EACCES');
+    expect(second.reason).not.toContain('permission denied');
+  }, 300_000);
+
+  test('a fill that reads none of its sources retires nothing and abstains instead of completing', () => {
+    const [, second, third] = fills;
+    if (second === undefined || third === undefined) throw new Error(`${import.meta.path}: the fills did not run`);
+    // Both tables stand exactly as the second fill left them: a failed read never retires a fact.
+    expect(third.tables.map((table) => [table.name, table.uid])).toEqual(second.tables.map((table) => [table.name, table.uid]));
+    expect(third.tables.map((table) => [table.name, table.columns.map((column) => column.name)])).toEqual([['alpha', ['id']], ['beta', ['id', 'note']]]);
+    expect(third.end).toBe('partial');
+    expect(third.produced).toBe(0);
+    expect(third.outcome).toBe('abstained');
+    // The producer abstained, so the run that required it ends named for what it covered: the run's own state says
+    // `completed_partial`, never a success over the sources it could not read, and this change does not move that.
+    expect(third.state).toBe('completed_partial');
+    expect(third.historyStatus).toBe(200);
+    // Both boundaries are told apart in the reason, each with its own repository-relative place, and neither carries the
+    // host's own words.
+    expect(third.reason).toContain('app/src/alpha.ts:1');
+    expect(third.reason).toContain('app/src/beta.ts:1');
+    expect(third.reason).toContain("the host refused this file's text, so it was not read");
+    expect(third.reason).toContain('the host returned this file as binary, so its text was not read');
+    expect(third.reason).not.toContain(folder);
+    expect(third.reason).not.toContain('EACCES');
   }, 300_000);
 });
 
