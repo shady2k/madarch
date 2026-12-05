@@ -61,6 +61,8 @@ The assembled change's real-browser walk stays with the stage's acceptance (ALX-
 
 ### Second slice
 
+[PR #499](https://github.com/shady2k/madarch/pull/499) delivers this slice.
+
 - Gate 8 checks intrinsic JSX elements, explicit `className` and `style` props, React `createElement` calls, and direct `document.createElement` calls across wiki production modules outside the kit. The DOM allow-list covers the temporary download anchor and the two styles appended to the embedded LikeC4 shadow root.
 - The gate tests cover JSX call sites, React import aliases, DOM calls in TypeScript modules, the scoped exceptions and attempts to create other elements beside them. The three new scenarios fail on the first slice's gate.
 - `git grep` found preview-only consumers of `Figure`, `MetadataLine`, `OrderedList` from its standalone module, `Switch`, and `TableColumns`. The preview retains the drawing and caption in its own sample, uses typography's `OrderedList`, groups columns through `Table`, and drops the metadata-line and Switch examples.
