@@ -2303,25 +2303,5 @@
     "rule": "ui-kit-only",
     "file": "wiki/app/src/components/sources.tsx",
     "symbol": "className on <Text>"
-  },
-  {
-    "rule": "ui-kit-only",
-    "file": "wiki/app/src/frame.tsx",
-    "symbol": "className on <Input>"
-  },
-  {
-    "rule": "ui-kit-only",
-    "file": "wiki/app/src/kit-page.tsx",
-    "symbol": "className on <Progress>"
-  },
-  {
-    "rule": "ui-kit-only",
-    "file": "wiki/app/src/kit-page.tsx",
-    "symbol": "className on <Skeleton>"
-  },
-  {
-    "rule": "ui-kit-only",
-    "file": "wiki/app/src/kit-page.tsx",
-    "symbol": "className on <Stack>"
   }
 ]
