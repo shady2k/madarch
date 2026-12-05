@@ -145,9 +145,10 @@ describe.skipIf(sandboxProblem !== undefined)('the db-schema plugin on a source 
       // The composed CREATE TABLE names its table at run time: it is no table of the answer, and the unit says so.
       expect(tables).toEqual(['child', 'parent']);
       expect(outcome.result.end.state).toBe('partial');
-      const cause = outcome.result.end.state === 'partial' ? outcome.result.end.cause : '';
-      // Every unreadable literal is named with its file and its line: the composed CREATE TABLE stands where it is written.
-      expect(cause).toContain(`app/src/schema.ts:${String(COMPOSED_LINE)}`);
+      // Every place the read could not take is named with its file and its line: the composed CREATE TABLE stands where it
+      // is written, and the answer's places are what the fill records beside the cause.
+      const problems = (outcome.result.problems ?? []).map((problem) => `${problem.repository ?? ''}/${problem.path}:${String(problem.line)} ${problem.message}`);
+      expect(problems.some((problem) => problem.includes(`app/src/schema.ts:${String(COMPOSED_LINE)}`))).toBe(true);
 
       const columns = operations.flatMap(operation=>operation.vertices??[]).filter((vertex) => vertex.kind === 'code.column' && vertex.keyEdges?.['code.column-table']?.key['name'] === 'child');
       expect(columns.map((column) => column.key['name']).sort()).toEqual(['amount', 'id', 'note', 'parent_id']);
@@ -247,9 +248,10 @@ describe.skipIf(sandboxProblem !== undefined)('declared SQL scope and explicit p
       expect(columns.every((v) => v.values?.['check'] === undefined || (v.values?.['check'] as unknown[]).length === 0)).toBe(true);
       expect(result.result.end.state).toBe('partial');
       if (result.result.end.state !== 'partial') throw new Error('expected source diagnostics');
-      expect(result.result.end.cause).toContain('app/src/foreign-schema.ts:1');
-      expect(result.result.end.cause).toContain('app/src/function-shadow.ts:1');
-      expect(result.result.end.cause).toContain('app/src/shadow.ts:1');
+      const problems = (result.result.problems ?? []).map((problem) => `${problem.path}:${String(problem.line)}`);
+      expect(problems).toContain('src/foreign-schema.ts:1');
+      expect(problems).toContain('src/function-shadow.ts:1');
+      expect(problems).toContain('src/shadow.ts:1');
       expect(requested.every((pattern) => pattern === 'src/*.ts')).toBe(true);
       requested.length = 0;
       operations.length=0;

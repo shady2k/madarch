@@ -12,7 +12,11 @@ import { createHash } from 'node:crypto';
  *
  * A template literal with substitutions is read with each substitution standing as one harmless placeholder. A literal
  * the PostgreSQL parser refuses, and a statement whose table name is composed at run time, is never guessed: the unit
- * ends partial and names the file and the line of every such literal. Only CREATE TABLE, CREATE INDEX, CREATE UNIQUE INDEX
+ * ends partial and names the file and the line of every such literal.
+ *
+ * A selected file whose text the read did not reach is stated the same way, never dropped: the graph read returning no
+ * blob for it, the host refusing the read in its own words, and a binary answer are told apart in the unit's `problems`,
+ * so an empty catalogue always says which boundary answered nothing (ALX-2915, ALX-2890). Only CREATE TABLE, CREATE INDEX, CREATE UNIQUE INDEX
  * and ALTER TABLE state anything here; other SQL is read and left alone.
  *
  * A foreign key is read as the constraint the SQL states, not as a handful of column pairs: its pairs keep the order the
@@ -840,6 +844,9 @@ async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult>
     const definitions = await context.graph.files(pattern);
     const blobs = await graphFileBlobs(context.graph, definitions);
     const contents: (string | null | undefined)[] = new Array(definitions.length);
+    // Why a selected file's text was not read. A file left out of the read is stated, never dropped in silence: the graph
+    // read answering no blob and the host refusing the read are different boundaries, and the unit says which one it met.
+    const unread: (string | undefined)[] = new Array(definitions.length);
     let nextFile = 0;
     await Promise.all(Array.from({ length: Math.min(CONTENT_READ_CONCURRENCY, definitions.length) }, async () => {
       while (nextFile < definitions.length) {
@@ -848,13 +855,22 @@ async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult>
         // The text is the blob the graph names, read through the host (decision 0037): this plugin holds no environment,
         // and the host routes the read to the core plugin that owns git's store (decision 0038).
         const blob = blobs[index];
-        if (typeof blob !== 'string' || blob === '') { contents[index] = undefined; continue; }
+        if (typeof blob !== 'string' || blob === '') {
+          // The graph read did not return this file's blob in its slice: that is not a claim the store holds no opinion,
+          // and no request reached the host, so the cause names the value lookup rather than a refusal.
+          contents[index] = undefined;
+          unread[index] = 'the graph read returned no blob for this file, so its text was not read';
+          continue;
+        }
         try {
           const read = await context.read({ repository: String(file.keyEdges?.['code.file-repository']?.key['name'] ?? ''), blob });
           contents[index] = read.binary ? undefined : read.text;
-        } catch {
-          // A read the host cannot answer leaves this file out: the other files' facts stand.
+          if (read.binary) unread[index] = 'the host returned this file as binary, so its text was not read';
+        } catch (error) {
+          // A read the host cannot answer leaves this file out: the other files' facts stand, and this one is stated in the
+          // host's own words, so a refused read is never read as an absent blob.
           contents[index] = undefined;
+          unread[index] = `the host refused this file's text: ${error instanceof Error ? error.message : String(error)}`;
         }
       }
     }));
@@ -862,7 +878,10 @@ async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult>
       const repository = String(file.keyEdges?.['code.file-repository']?.key['name'] ?? '');
       const path = String(file.key['path'] ?? '');
       const content = contents[index];
-      if (typeof content === 'string' && content !== '') files.push({ repository, path, content });
+      if (typeof content === 'string' && content !== '') { files.push({ repository, path, content }); continue; }
+      const cause = unread[index];
+      // The place is stated once per unit by `statedProblems`, so two patterns that select one file cost one problem.
+      if (cause !== undefined) model.problems.push({ repository, path, line: 1, message: cause });
     }
   }
   const uniqueFiles = [...new Map(files.map((file) => [JSON.stringify([file.repository, file.path]), file])).values()]
@@ -1008,14 +1027,37 @@ function answerOf(model: Model, vertices: VertexResult[], edges: EdgeResult[]): 
       }
     }
   }
-  const partial = model.problems.length > 0;
+  const problems = statedProblems(model.problems);
   return {
     vertices,
     edges,
-    end: partial
-      ? { state: 'partial', cause: `${String(model.problems.length)} literal${model.problems.length === 1 ? '' : 's'} could not be read whole: ${model.problems.map((problem) => `${problem.repository}/${problem.path}:${String(problem.line)} ${problem.message}`).join('; ')}` }
-      : { state: 'complete' },
+    ...(problems.length === 0 ? {} : { problems }),
+    // The cause counts the places and repeats none of them: the places themselves are the answer's `problems`, which the
+    // core records beside the cause (`src/fill/plugin-turns.ts:1446`), so a mass skip states each place once and its
+    // message stays small enough for the host's one-message bound.
+    end: problems.length === 0
+      ? { state: 'complete' }
+      : { state: 'partial', cause: `${String(problems.length)} problem${problems.length === 1 ? '' : 's'} left the read incomplete` },
   };
+}
+
+/**
+ * The places a unit states, once each: one `Set` per unit holds the places already stated, so a file two patterns select
+ * is stated once and the accounting grows with the number of places, never with the square of it. Every place is written
+ * as the protocol's own shape: the reader's internal record of a place carries the source it came from, and a fact about
+ * the file that is not a place never travels as one.
+ */
+function statedProblems(problems: readonly Problem[]): Problem[] {
+  const seen = new Set<string>();
+  const stated: Problem[] = [];
+  for (const problem of problems) {
+    const place = { repository: problem.repository, path: problem.path, line: problem.line, message: problem.message };
+    const key = JSON.stringify([place.repository, place.path, place.line, place.message]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    stated.push(place);
+  }
+  return stated;
 }
 
 // ---- one entity's values ---------------------------------------------------------------------

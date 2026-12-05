@@ -65,7 +65,13 @@ export async function definePlugin(value) { plugin = value; }`;
     const sequential = await run(serial);
     const concurrent = await run(plugin);
     expect(concurrent.answer).toEqual(sequential.answer);
-    expect(concurrent.answer.end).toEqual({ state: 'complete' });
+    // Two files of the fixture hold no blob, and a selected file whose text was not read is stated, never dropped in
+    // silence: the unit ends partial and names each such place once.
+    expect(concurrent.answer.end.state).toBe('partial');
+    expect((concurrent.answer.problems ?? []).map((problem) => `${problem.repository ?? ''}/${problem.path}:${String(problem.line)} ${problem.message}`)).toEqual([
+      'own/0.ts:1 the graph read returned no blob for this file, so its text was not read',
+      'own/1.ts:1 the graph read returned no blob for this file, so its text was not read',
+    ]);
     const tables = concurrent.answer.vertices?.filter((vertex) => vertex.kind === 'code.table') ?? [];
     expect(tables).toHaveLength(16);
     expect(tables.every((vertex) => String(vertex.key['name']).startsWith('second_'))).toBe(true);
