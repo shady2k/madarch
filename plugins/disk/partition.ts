@@ -1,12 +1,33 @@
-import type { Unit, UnitResult, KeyValues, EdgeResult, ExtractContext } from 'madarch-plugin-sdk';
+import type { Unit, UnitResult, KeyValues, EdgeResult, ExtractContext, FactsOperation, Precondition, VertexResult } from 'madarch-plugin-sdk';
+
+/** The disk packing target leaves 48,576 bytes below the host's 1 MiB message limit. */
+export const GROUP_BYTES = 1_000_000;
 
 /**
- * The published bytes one key group may weigh: a group travels as one unit of work, and this stands below the host's
- * one-message limit (1 048 576 bytes) with room for the request that carries it. One key always stands alone, so a key
- * whose own output is larger is published on its own — and the producer keeps that single key inside this same bound
- * (madarch-47vw.28), which is why `main.ts` imports this number as its own retained-text bound.
+ * Budget the full publication of one retained text. The SDK can send the blob, file facts and old support withdrawal
+ * separately, so charge each its own envelope. Charge every mutable subject a full bigint revision as well. The fixed
+ * envelope makes retention independent of partition numbering and prior writes. The host limit leaves room for longer
+ * request IDs and the final reconciliation envelope when unrelated removals are deferred.
  */
-export const GROUP_BYTES = 1_000_000;
+export function retainedFileFits(blob: VertexResult, file: VertexResult, placements: readonly EdgeResult[], about: EdgeResult): boolean {
+  const sequence = '9223372036854775807';
+  const edgeTerm = ({ kind, from, to }: EdgeResult): Precondition => ({
+    subject: { sort: 'edge', kind, from, to }, recordedSequence: sequence,
+  });
+  const requestBytes = (operation: FactsOperation, preconditions?: readonly Precondition[]) => bytesOf({
+    jsonrpc: '2.0', id: 'plugin-0000000000000000', method: 'facts.apply',
+    params: { unitId: 'disk:code.file#' + '0'.repeat(64), key: 'reconcile-' + '0'.repeat(64), operation, preconditions },
+  });
+  const edges = [...placements, about];
+  const preconditions: Precondition[] = [{
+    subject: { sort: 'vertex', kind: file.kind, key: file.key, keyEdges: file.keyEdges }, recordedSequence: sequence,
+  }, ...edges.map(edgeTerm)];
+  return requestBytes({ vertices: [blob] })
+    + requestBytes({ vertices: [file], edges }, preconditions)
+    + requestBytes({ edgeRemovals: [about] }, [edgeTerm(about)])
+    <= GROUP_BYTES;
+}
+
 const PAGE_BYTES = 500_000;
 const keyOf = (key: KeyValues): string => JSON.stringify(Object.fromEntries(Object.entries(key).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)));
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));

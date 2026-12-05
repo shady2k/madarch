@@ -7,13 +7,27 @@
  */
 import { createHash } from 'node:crypto';
 import { expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DEFAULT_HOST_LIMITS } from '../src/plugin/host-limits.js';
+import type { PluginFactsApplyImmediate } from '../src/plugin/protocol.js';
+import { lineReader, protocolMessageProblem } from '../src/plugin/wire.js';
+import { applyPluginFacts, recordedOperationDrafts } from '../src/graph/graph-writes.js';
+import { producerFacts } from '../src/graph/producer-facts.js';
+import { readEvidenceStates } from '../src/graph/evidence-read.js';
+import { readKindAssertions } from '../src/graph/records.js';
+import { closureOf } from '../src/plugin/closure.js';
+import { snapshotClosure } from '../src/plugin/snapshot.js';
+import { readKinds } from '../src/product/manifest/kinds.js';
+import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
+import { seedRepositoryPlugins } from './enabled-plugins-fixture.js';
+import { createTestDatabaseOwner } from './test-database.js';
+import { TEST_SOURCE_UID } from './write-capability-fixture.js';
 import { extract as diskExtract } from '../plugins/disk/main.js';
 import { GROUP_BYTES } from '../plugins/disk/partition.js';
 import diskContract from '../plugins/disk/contract.json';
-import { PLUGIN_MESSAGE_BYTES, reconcileFacts, reconciliationBatches, type ContractDeclaration, type EntityRef, type FactsOperation, type UnitResult } from '../src/plugin-sdk.js';
+import { PLUGIN_MESSAGE_BYTES, reconcileFacts, reconciliationBatches, type OwnFacts, type ContractDeclaration, type EntityRef, type FactsOperation, type UnitResult } from '../src/plugin-sdk.js';
 
 // The shipped declarations are JSON: their field types are its strings, and the packer reads their shapes alone.
 const OUTPUTS = diskContract.outputs as unknown as ContractDeclaration;
@@ -28,7 +42,7 @@ const GENERATED_BYTES = 1_512_000;
 const GENERATED_TEXT = `// generated${'x'.repeat(GENERATED_BYTES)}\n`;
 const digestOf = (text: string): string => createHash('sha256').update(text).digest('hex');
 
-async function fixture(work: (repo: { root: string; pin: string; git: (...args: string[]) => string }) => Promise<void>): Promise<void> {
+async function fixture(work: (repo: { root: string; pin: string; git: (...args: string[]) => string }) => Promise<void>, largeText = GENERATED_TEXT): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), 'disk-large-file-'));
   const previousGit = process.env['MADARCH_TOOL_GIT'];
   const executable = Bun.which('git');
@@ -45,7 +59,7 @@ async function fixture(work: (repo: { root: string; pin: string; git: (...args: 
     mkdirSync(join(root, 'vendor'), { recursive: true });
     writeFileSync(join(root, SMALL), SMALL_TEXT);
     // The size of the vendored file that stopped the acceptance fill of ALX-2871: past the host's one message.
-    writeFileSync(join(root, LARGE), GENERATED_TEXT);
+    writeFileSync(join(root, LARGE), largeText);
     git('add', '-A');
     git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'A generated source past one message');
     await work({ root, pin: git('rev-parse', 'HEAD'), git });
@@ -58,16 +72,20 @@ async function fixture(work: (repo: { root: string; pin: string; git: (...args: 
 
 const context = (): Context => ({ signal: new AbortController().signal, progress() {}, graph: { files: async () => [], value: async () => '' } } as unknown as Context);
 
+const FILE_EDGES = [
+  { kind: 'code.contains', from: 'code.repository', to: 'code.file' },
+  { kind: 'code.contains', from: 'code.directory', to: 'code.file' },
+  { kind: 'code.file-directory', from: 'code.file', to: 'code.directory' },
+  { kind: 'code.blob-about', from: 'code.blob', to: 'code.file' },
+] as const;
+
 const unit = (root: string, pin: string, keys?: readonly { path: string }[]): Unit => ({
+  unitId: 'disk:code.file#fixture',
   kind: 'code.file',
+  key: {},
   inputs: {
     repositories: [{ repository: 'fixture', root, commit: pin, url: '' }],
-    edgeOutputs: [
-      { kind: 'code.contains', from: 'code.repository', to: 'code.file' },
-      { kind: 'code.contains', from: 'code.directory', to: 'code.file' },
-      { kind: 'code.file-directory', from: 'code.file', to: 'code.directory' },
-      { kind: 'code.blob-about', from: 'code.blob', to: 'code.file' },
-    ],
+    edgeOutputs: FILE_EDGES,
     contract: OUTPUTS,
     ...(keys === undefined ? {} : { keys }),
   },
@@ -75,15 +93,6 @@ const unit = (root: string, pin: string, keys?: readonly { path: string }[]): Un
 
 const fileOf = (result: UnitResult, path: string) => (result.vertices ?? []).find(one => one.kind === 'code.file' && one.key['path'] === path);
 const blobOf = (result: UnitResult, digest: unknown) => (result.vertices ?? []).find(one => one.kind === 'code.blob' && one.key['digest'] === digest);
-
-/** The facts one file publishes, weighed as the producer weighs them: its vertex, its text, and the edges placing it. */
-function factsWeigh(result: UnitResult, path: string): number {
-  const vertex = fileOf(result, path);
-  if (vertex === undefined) throw new Error(`${import.meta.path}:1: no code.file vertex for ${path}`);
-  const support = (result.vertices ?? []).filter(one => one.kind === 'code.blob' && one.key['digest'] === vertex.evidence?.target.key['digest']);
-  const placed = (result.edges ?? []).filter(edge => edge.kind === 'code.contains' || edge.kind === 'code.file-directory');
-  return Buffer.byteLength(JSON.stringify([vertex, ...support, ...placed]));
-}
 
 /** The requests the SDK forms for one answer, weighed as it writes them. */
 function requestsOf(result: UnitResult, keys: readonly { path: string }[]): { operation: FactsOperation; bytes: number }[] {
@@ -120,50 +129,125 @@ test('a file whose text outstays the group bound stands on its Git tree row, and
   });
 }, 60_000);
 
-test('the retained text stops exactly at the group bound: inside it the text is evidence, one byte past it is the row', async () => {
-  await fixture(async ({ root }) => {
-    const git = (...args: string[]) => {
-      const answer = Bun.spawnSync([process.env['MADARCH_TOOL_GIT']!, '-C', root, ...args], { env: process.env, stdout: 'pipe', stderr: 'pipe' });
-      if (answer.exitCode !== 0) throw new Error(`${import.meta.path}:1: git ${args.join(' ')} failed: ${answer.stderr.toString()}`);
-      return answer.stdout.toString().trim();
-    };
-    const measure = async (size: number): Promise<{ result: UnitResult; weigh: number; retained: boolean }> => {
-      const text = 'y'.repeat(size);
-      writeFileSync(join(root, LARGE), text);
-      git('add', '-A');
-      git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '-qm', `text of ${String(size)} bytes`);
-      const pin = git('rev-parse', 'HEAD');
-      const result = await diskExtract(unit(root, pin, [{ path: LARGE }]), context());
-      return { result, weigh: factsWeigh(result, LARGE), retained: blobOf(result, digestOf(text))?.values?.['content'] === text };
-    };
-    // Retention only shrinks as the text grows, so the last retained size is found by search and the case stands on it.
-    let kept = 1_024;
-    let dropped = GROUP_BYTES + 4_096;
-    expect((await measure(kept)).retained).toBe(true);
-    expect((await measure(dropped)).retained).toBe(false);
-    while (kept + 1 < dropped) {
-      const middle = Math.floor((kept + dropped) / 2);
-      if ((await measure(middle)).retained) kept = middle;
-      else dropped = middle;
-    }
-    const size = kept;
-    const atTheBound = await measure(size);
-    expect(atTheBound.retained).toBe(true);
-    expect(atTheBound.weigh).toBeLessThanOrEqual(GROUP_BYTES);
-    expect((await measure(size + 1)).retained).toBe(false);
-    // Exactly at the bound the text is retained whole: its digest answers the text and nothing stands on the tree row.
-    expect(fileOf(atTheBound.result, LARGE)!.evidence?.target.key['digest']).toBe(digestOf('y'.repeat(size)));
-    expect(blobOf(atTheBound.result, digestOf('y'.repeat(size)))?.values?.['content']).toBe('y'.repeat(size));
-    // One byte more and the same file stands on its tree row: the facts fall back inside the bound they left.
-    const past = await measure(size + 1);
-    expect(past.weigh).toBeLessThanOrEqual(GROUP_BYTES);
-    expect(fileOf(past.result, LARGE)!.evidence?.target.key['digest']).toBe(digestOf(JSON.stringify([[LARGE, git('rev-parse', `HEAD:${LARGE}`)]])));
-    expect(blobOf(past.result, digestOf('y'.repeat(size + 1)))).toBeUndefined();
-    // The answer the host would have refused now travels: the text stayed one byte past the promoted bound, which is
-    // still far below one message, so the whole answer is one request that fits.
-    for (const request of requestsOf(past.result, [{ path: LARGE }])) expect(request.bytes).toBeLessThanOrEqual(PLUGIN_MESSAGE_BYTES);
+type ApplyRequest = Pick<PluginFactsApplyImmediate, 'operation' | 'preconditions'>;
+
+async function wireRequests(
+  held: Unit,
+  graph: { read: () => Promise<OwnFacts>; apply: (params: ApplyRequest) => Promise<unknown> },
+  entry: string,
+): Promise<{ bytes: number; params: ApplyRequest }[]> {
+  const child = Bun.spawn([process.execPath, entry], {
+    env: { ...process.env }, stdin: 'pipe', stdout: 'pipe', stderr: 'inherit',
   });
-}, 60_000);
+  const send = (message: object) => {
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
+    child.stdin.flush();
+  };
+  const requests: { bytes: number; params: ApplyRequest }[] = [];
+  const limit = DEFAULT_HOST_LIMITS.maxMessageBytes;
+  const reader = lineReader(limit);
+  try {
+    for await (const chunk of child.stdout) {
+      const messages: { bytes: number; value: unknown }[] = [];
+      reader.push(chunk, message => messages.push(message),
+        bytes => { throw new Error(`${import.meta.path}: host refused a ${bytes}-byte line (limit ${limit})`); });
+      for (const { value, bytes } of messages) {
+        const problem = protocolMessageProblem(value);
+        if (problem !== undefined) throw new Error(`${import.meta.path}: invalid SDK message: ${problem}`);
+        const message = value as { method?: string; id?: string; params: ApplyRequest; error?: unknown; result?: UnitResult };
+        switch (message.method) {
+          case 'introduce':
+            send({ id: message.id, result: {} });
+            send({ id: 'run', method: 'unit', params: { unit: held } });
+            break;
+          case 'graph.ownFacts':
+            send({ id: message.id, result: await graph.read() });
+            break;
+          case 'facts.apply':
+            requests.push({ bytes, params: message.params });
+            await graph.apply(message.params);
+            send({ id: message.id, result: { accepted: true } });
+            break;
+          default:
+            if (message.id === 'run') {
+              if (message.error !== undefined) throw new Error(`${import.meta.path}: SDK unit failed: ${JSON.stringify(message.error)}`);
+              expect(message.result?.end.state).toBe('complete');
+              return requests;
+            }
+        }
+      }
+    }
+    throw new Error(`${import.meta.path}: disk exited before completing the SDK unit`);
+  } finally {
+    child.stdin.end();
+    child.kill();
+    await child.exited;
+  }
+}
+
+/** Boundary turns run on the graph already holding the previous version of this file. */
+async function checkWireBoundary(
+  root: string,
+  git: (...args: string[]) => string,
+  fill: (commit: string) => ReturnType<typeof wireRequests>,
+): Promise<void> {
+  const keys = [{ path: LARGE }];
+  const prefix = '// ' + 'é"\\\t'.repeat(2_000);
+  const measure = async (size: number) => {
+    const text = prefix + 'x'.repeat(size);
+    writeFileSync(join(root, LARGE), text);
+    git('add', LARGE);
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '-qm', `text with ${size} ASCII bytes`);
+    const commit = git('rev-parse', 'HEAD');
+    const held = unit(root, commit, keys);
+    const result = await diskExtract(held, context());
+    return { text, commit, retained: blobOf(result, digestOf(text))?.values?.['content'] === text };
+  };
+  // The JSON string alone sets the upper bound. The fixture's file facts fit comfortably in the initial 8 KiB gap.
+  let dropped = GROUP_BYTES - Buffer.byteLength(JSON.stringify(prefix));
+  let kept = dropped - 8_192;
+  expect((await measure(kept)).retained).toBe(true);
+  expect((await measure(dropped)).retained).toBe(false);
+  while (kept + 1 < dropped) {
+    const middle = Math.floor((kept + dropped) / 2);
+    if ((await measure(middle)).retained) kept = middle;
+    else dropped = middle;
+  }
+  const retained = await measure(kept);
+  const fallback = await measure(dropped);
+  expect(retained.retained).toBe(true);
+  expect(fallback.retained).toBe(false);
+  expect(Buffer.byteLength(JSON.stringify(fallback.text)) - Buffer.byteLength(JSON.stringify(retained.text))).toBe(1);
+  expect(Buffer.byteLength(JSON.stringify(retained.text))).toBeGreaterThan(Buffer.byteLength(retained.text));
+
+  const sentText = await fill(retained.commit);
+  const sentRow = await fill(fallback.commit);
+  const row = JSON.stringify([[LARGE, git('rev-parse', `HEAD:${LARGE}`)]]);
+  for (const [sent, content] of [[sentText, retained.text], [sentRow, row]] as const) {
+    const digest = digestOf(content);
+    const vertices = sent.flatMap(request => request.params.operation.vertices ?? []);
+    const publishedEdges = sent.flatMap(request => request.params.operation.edges ?? []);
+    const terms = sent.flatMap(request => request.params.preconditions ?? []);
+    expect(fileOf({ vertices, end: { state: 'complete' } }, LARGE)?.evidence?.target.key['digest']).toBe(digest);
+    expect(blobOf({ vertices, end: { state: 'complete' } }, digest)?.values?.['content']).toBe(content);
+    expect(publishedEdges.some(edge => edge.kind === 'code.blob-about' && edge.from.key['digest'] === digest && edge.to.key['path'] === LARGE)).toBe(true);
+    expect(terms).toContainEqual(expect.objectContaining({
+      subject: expect.objectContaining({ sort: 'vertex', kind: 'code.file', key: { path: LARGE } }),
+      recordedSequence: expect.stringMatching(/^\d+$/),
+    }));
+    expect(terms.some(term => term.subject.kind === 'code.blob-about' && term.recordedSequence !== undefined)).toBe(true);
+    expect(terms.some(term => term.subject.kind === 'code.blob-about' && term.recordedSequence === undefined)).toBe(true);
+    for (const request of sent) expect(request.bytes).toBeLessThanOrEqual(PLUGIN_MESSAGE_BYTES);
+  }
+
+  // Count the entire per-file publication on the wire. The retained-text policy leaves room under the
+  // host limit for the reconciliation envelope, including when the SDK sends the blob separately.
+  const bytes = (sent: typeof sentText) => sent.map(request => request.bytes);
+  console.info(JSON.stringify({ retainedFileBytes: Buffer.byteLength(retained.text), retained: bytes(sentText), fallback: bytes(sentRow) }));
+  expect(bytes(sentText).reduce((sum, part) => sum + part, 0)).toBeLessThanOrEqual(GROUP_BYTES);
+  expect(sentRow.flatMap(request => request.params.operation.vertices ?? [])
+    .some(vertex => vertex.kind === 'code.blob' && vertex.key['digest'] === digestOf(fallback.text))).toBe(false);
+}
 
 test('a published repository inventory keeps riding beside the file, and the file cites its own tree row', async () => {
   await fixture(async ({ root, pin, git }) => {
@@ -225,3 +309,93 @@ test('a sibling that moves leaves an unchanged large file citing the same file-l
     for (const request of requestsOf(second, [{ path: LARGE }, { path: SMALL }])) expect(request.bytes).toBeLessThanOrEqual(PLUGIN_MESSAGE_BYTES);
   });
 }, 60_000);
+
+test('disk upgrades keep the old proof current and publish both sides of the text boundary', async () => {
+  const text = '// ' + 'x'.repeat(1_009_997);
+  await fixture(async ({ root, git }) => {
+    const scratch = mkdtempSync(join(tmpdir(), 'disk-upgrade-fill-'));
+    const product = join(scratch, 'product');
+    seedRepositoryPlugins(product);
+    const declared = readKinds(product);
+    if (!declared.present) throw new Error(`${product}:1: the stock repository catalogue is missing`);
+    const stock = graphContractOf(declared.manifest);
+    const kinds = new Set(['code.repository', 'code.directory', 'code.file', 'code.blob']);
+    const contract = {
+      ...stock, vertex: stock.vertex.filter(vertex => kinds.has(vertex.name)),
+      edge: stock.edge.flatMap(edge => {
+        const from = edge.from.filter(kind => kinds.has(kind));
+        const to = edge.to.filter(kind => kinds.has(kind));
+        return from.length === 0 || to.length === 0 ? [] : [{ ...edge, from, to }];
+      }),
+    };
+    const owner = await createTestDatabaseOwner({ graphContract: contract });
+    try {
+      const disk = join(import.meta.dir, '../plugins/disk');
+      const previousDisk = join(scratch, 'old-disk');
+      cpSync(disk, previousDisk, { recursive: true });
+      for (const name of ['main.ts', 'partition.ts']) {
+        writeFileSync(join(previousDisk, name), readFileSync(join(import.meta.dir, 'fixtures/alx2935', `disk-${name}.txt`)));
+      }
+      const previous = await snapshotClosure(closureOf(previousDisk), scratch, 'previous');
+      expect(previous.hash).toBe('a8c3232721381f80e1012019f854cd35123c325f48328756b441eada99a62ecb');
+      const candidate = await snapshotClosure(closureOf(disk), scratch, 'candidate');
+
+      const apply = ({ operation }: ApplyRequest) => owner.transaction('write', tx =>
+        applyPluginFacts(tx, contract, recordedOperationDrafts(operation, { plugin: 'disk', version: '1.0.0' })));
+      const repository = { kind: 'code.repository', key: { name: 'fixture' } };
+      await apply({ operation: { vertices: [repository, ...['src', 'vendor'].map(path => ({
+        kind: 'code.directory', key: { path }, keyEdges: { 'code.directory-repository': repository },
+      }))] } });
+      const keys = [{ path: LARGE }, { path: SMALL }];
+      const edgeKinds = [...new Set(FILE_EDGES.map(edge => edge.kind))];
+      const fill = (commit: string, keys: readonly { path: string }[], folder = candidate.folder) => wireRequests(unit(root, commit, keys), {
+        read: () => producerFacts(owner, contract, TEST_SOURCE_UID, ['code.file'], edgeKinds,
+          { kind: 'code.file', keys, ownedEdges: FILE_EDGES }),
+        apply,
+      }, join(folder, 'entry.ts'));
+
+      const inspect = () =>
+        owner.transaction('snapshot', async tx => {
+          const at = (await tx.query<{ at: string }>('SELECT clock_timestamp()::text AS at')).rows[0]!.at;
+          const files = await readKindAssertions(tx, 'vertex', 'code.file', ['blob', 'bytes'],
+            { contract, validAt: at, recordedAt: at, includeEvidence: true });
+          const file = files.find(row => row.key['path'] === LARGE)!;
+          const neighbor = files.find(row => row.key['path'] === SMALL)!;
+          const proofs = file.selectedAssertions.flatMap(assertion => assertion.evidenceAttachments.filter(attachment => attachment.key['digest'] !== undefined).map(attachment => ({
+            assertion, targetUid: attachment.targetUid, locator: JSON.parse(attachment.locator).locator, digest: attachment.key['digest'],
+          })));
+          expect(proofs.map(proof => proof.assertion.property)).toEqual(expect.arrayContaining(['blob', 'bytes']));
+          expect(new Set(proofs.map(proof => proof.digest))).toEqual(new Set([digestOf(text)]));
+          const contextIds = [...new Set(proofs.map(proof => proof.assertion.context))];
+          const states = await readEvidenceStates(tx, contract, proofs, { validAt: at, recordedAt: at, contexts: contextIds },
+            { edgeKind: 'code.blob-about', direction: 'from' });
+          for (const state of states) expect(state).toMatchObject({ currentApplicability: 'current', historicalValidity: 'valid', availability: 'available' });
+          return {
+            selector: { validAt: at, recordedAt: at, contexts: contextIds }, proofs, states,
+            uid: file.uid, assertions: proofs.map(proof => proof.assertion.id).sort(), neighbor: neighbor.values['blob'],
+          };
+        });
+
+      await fill(git('rev-parse', 'HEAD'), keys, previous.folder);
+      const before = await inspect();
+      writeFileSync(join(root, SMALL), 'export const small = 2;\n');
+      git('add', SMALL);
+      git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Change only the neighbor');
+      const upgrade = await fill(git('rev-parse', 'HEAD'), keys);
+      expect(upgrade.some(({ params }) => params.operation.vertices?.some(vertex =>
+        vertex.kind === 'code.blob' && vertex.key['digest'] === digestOf(text)))).toBe(false);
+      const after = await inspect();
+      expect(after.uid).toBe(before.uid);
+      expect(after.assertions).toEqual(before.assertions);
+      expect(after.neighbor).toBe(git('rev-parse', `HEAD:${SMALL}`));
+      expect(after.neighbor).not.toBe(before.neighbor);
+      await checkWireBoundary(root, git, commit => fill(commit, [{ path: LARGE }]));
+      const historical = await owner.transaction('snapshot', tx => readEvidenceStates(tx, contract, before.proofs,
+        before.selector, { edgeKind: 'code.blob-about', direction: 'from' }));
+      expect(historical).toEqual(before.states);
+    } finally {
+      await owner.close();
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  }, text);
+}, 30_000);

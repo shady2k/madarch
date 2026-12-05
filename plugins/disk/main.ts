@@ -1,16 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { ExtractContext, EntityRef, Unit, UnitResult, VertexResult, EdgeResult } from 'madarch-plugin-sdk';
 import { classOfPath, readRepositoryTree, type FileClassRule, type RepositoryAt } from './reader.js';
-import { GROUP_BYTES } from './partition.js';
-
-/**
- * The bytes one file's own facts may weigh, its retained text included: the facts travel inside one atomic group, which
- * no pack splits and no request carries past the host's one-message limit (1 048 576 bytes, `src/plugin/host-limits.ts`).
- * The group bound this producer partitions by stands below that limit with room for the request beside the facts, so a
- * file inside it is published whole. A larger file cites its Git tree row instead — the same immutable support a binary
- * blob already stands on — and its text stays readable by blob id (decision 0037, madarch-47vw.28).
- */
-const RETAINED_TEXT_FACTS_BYTES = GROUP_BYTES;
+import { retainedFileFits } from './partition.js';
 
 /**
  * How long a pass over a repository's files may run before it hands the loop back: the host stops a plugin that stays
@@ -30,6 +21,20 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
   // A narrowed product declares only the kinds it holds; the immutable blob is its evidence support, and the selected
   // contract says whether it is installed. Evidence itself always stands on that snapshot (0039, item 31).
   const blobs = inputs.contract.vertices.some(vertex => vertex.kind === 'code.blob');
+  const hasAbout = blobs && inputs.contract.edges.some(edge => edge.kind === 'code.blob-about');
+  const heldAbout: EdgeResult[] = [];
+  const aboutKey = ({ from, to }: EdgeResult): string => JSON.stringify([
+    to.key['path'], to.keyEdges?.['code.file-repository']?.key['name'], from.key['digest'],
+  ]);
+  let priorAbout: Promise<Map<string, EdgeResult>> | undefined;
+  const retainedAbout = async (edge: EdgeResult): Promise<EdgeResult | undefined> => {
+    // Planning reads the pinned tree only. The keyed extraction can also see the support already published for its keys.
+    if (!hasAbout || inputs.keys === undefined || context.graph?.ownFacts === undefined) return undefined;
+    priorAbout ??= context.graph.ownFacts({}).then(current => new Map(current.edges.filter(edge =>
+      edge.kind === 'code.blob-about' && edge.from.kind === 'code.blob' && edge.to.kind === 'code.file',
+    ).map(edge => [aboutKey(edge), edge])));
+    return (await priorAbout).get(aboutKey({ ...edge, to: pruned(edge.to) }));
+  };
   for (const pin of inputs.repositories) {
     if (context.signal.aborted) throw new Error('disk extraction cancelled');
     // A partitioned key is the kind's own key: after 0039 the repository is the key edge, not a field of the key, so a
@@ -74,30 +79,45 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
       const fileClass = classOfPath(file.path, inputs.classRules ?? []);
       // The facts one file publishes: its vertex and the edges that place it, each naming the evidence target the caller
       // chose. A file's text and its Git tree row both answer for the same pinned bytes, so the choice moves no fact.
-      const factsOf = (target: EntityRef): { vertices: VertexResult[]; edges: EdgeResult[] } => {
+      const factsOf = (target: EntityRef): { vertex: VertexResult; edges: EdgeResult[] } => {
         const fileEvidence = { target, commit: pin.commit, path: file.path };
         const vertex: VertexResult = { ...entity, values: { mode: file.mode, blob: file.blob, bytes: file.bytes, form: file.form, lines: file.lines, language: file.language, languages: file.candidates, ...(fileClass === undefined ? {} : { class: fileClass }) }, evidence: fileEvidence };
         const placed: EdgeResult[] = [{ kind: 'code.contains', from: parent, to: entity, evidence: evidence ?? fileEvidence }];
         if (parent.kind === 'code.directory') placed.push({ kind: 'code.file-directory', from: entity, to: parent, evidence: evidence ?? fileEvidence });
-        return { vertices: [vertex], edges: placed };
+        return { vertex, edges: placed };
       };
-      // The text is retained while the file's facts stay inside the group bound; a file past it is published on its own
-      // Git tree row, so the file stage keeps publishing instead of stopping the run. The row answers for that file
-      // alone, which is what an unchanged file needs when its siblings move (ALX-2914, madarch-47vw.28).
+      // Oversized text cites the file's own stable tree row. The pinned text still reads by blob id (decision 0037).
       const row = JSON.stringify([[file.path, file.blob]]);
       const rowDigest = createHash('sha256').update(row).digest('hex');
-      const textDigest = file.content === null ? undefined : createHash('sha256').update(file.content).digest('hex');
-      const withText = textDigest === undefined || file.content === null ? undefined : factsOf({ kind: 'code.blob', key: { digest: textDigest } });
-      const retained = withText !== undefined && file.content !== null && textDigest !== undefined
-        && Buffer.byteLength(JSON.stringify([...withText.vertices, { kind: 'code.blob', key: { digest: textDigest }, values: { content: file.content } }, ...withText.edges])) <= RETAINED_TEXT_FACTS_BYTES;
-      // Only a file whose text outgrew the bound moves off the inventory: its own row is the one evidence target that
-      // answers for that file alone, so a sibling's move leaves it current. A file with no text at all keeps the
-      // inventory the partition already published (madarch-64o5.160), and so does a text that fits.
-      const oversized = withText !== undefined && !retained;
-      const facts = oversized ? factsOf({ kind: 'code.blob', key: { digest: rowDigest } }) : retained ? withText! : factsOf(inventoryTarget ?? { kind: 'code.blob', key: { digest: rowDigest } });
-      if (retained) snapshots.push({ digest: textDigest!, content: file.content!, about: [entity] });
-      else if (oversized || inventoryTarget === undefined) snapshots.push({ digest: rowDigest, content: row, about: [entity] });
-      vertices.push(...facts.vertices);
+      const rowTarget = { kind: 'code.blob', key: { digest: rowDigest } };
+      const text = file.content;
+      let target = inventoryTarget ?? rowTarget;
+      if (text !== null) {
+        const digest = createHash('sha256').update(text).digest('hex');
+        const textTarget = { kind: 'code.blob', key: { digest } };
+        const blob = { ...textTarget, values: { content: text } };
+        const withText = factsOf(textTarget);
+        const about = { kind: 'code.blob-about', from: textTarget, to: entity };
+        if (retainedFileFits(blob, withText.vertex, withText.edges, about)) {
+          target = textTarget;
+          snapshots.push({ digest, content: text, about: [entity] });
+        } else {
+          const standing = await retainedAbout(about);
+          if (standing !== undefined) {
+            // Equal file values keep their existing evidence in SDK reconciliation. Keep the matching about edge
+            // too, so the old proof stays current. The immutable text already stands and need not cross the wire.
+            target = textTarget;
+            heldAbout.push(standing);
+          } else {
+            target = rowTarget;
+            snapshots.push({ digest: rowDigest, content: row, about: [entity] });
+          }
+        }
+      } else if (inventoryTarget === undefined) {
+        snapshots.push({ digest: rowDigest, content: row, about: [entity] });
+      }
+      const facts = factsOf(target);
+      vertices.push(facts.vertex);
       edges.push(...facts.edges);
       let folder = file.path.slice(0, file.path.lastIndexOf('/'));
       if (!file.path.includes('/')) folder = '';
@@ -130,17 +150,16 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
   const selectedEdges = edges.filter(edge => edgeOutputs.has(JSON.stringify([edge.kind, edge.from.kind, edge.to.kind])));
   // A narrowed product declares only the kinds it holds: support (an immutable blob and its about edges) is published
   // only where the selected contract and edge outputs declare it, never because the plugin's own contract knows it.
-  const declaredEdges = new Set(inputs.contract.edges.map(edge => edge.kind));
   const support = blobs
     ? snapshots.filter(snapshot => selectedVertices.some(vertex => vertex.evidence?.target.key['digest'] === snapshot.digest) || selectedEdges.some(edge => edge.evidence?.target.key['digest'] === snapshot.digest))
     : [];
-  const supportEdges = declaredEdges.has('code.blob-about')
+  const supportEdges = hasAbout
     ? support.flatMap(snapshot => snapshot.about.map(to => ({ kind: 'code.blob-about', from: { kind: 'code.blob', key: { digest: snapshot.digest } }, to })))
     : [];
   // A parent role is the product's declaration too: after 0039 the reference is a key edge, and a narrowed product that
   // holds no such edge publishes an entity keyed by its own fields alone.
   type Keyed = { kind: string; key: Record<string, unknown>; keyEdges?: Record<string, import('madarch-plugin-sdk').EntityRef> };
-  const pruned = <T extends Keyed>(entity: T): T => {
+  function pruned<T extends Keyed>(entity: T): T {
     if (entity.keyEdges === undefined) return entity;
     // The host states the product's key-edge roles for every kind a fact reaches; a caller that states none keeps the
     // plugin's own contract, which is the direct-call shape of this extraction.
@@ -151,7 +170,7 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
     const kept = Object.fromEntries(Object.entries(entity.keyEdges).filter(([role]) => roles.includes(role)).map(([role, parent]) => [role, pruned(parent)]));
     const { keyEdges: _dropped, ...rest } = entity;
     return (Object.keys(kept).length === 0 ? rest : { ...rest, keyEdges: kept }) as T;
-  };
+  }
   const fact = <T>(held: T): T => {
     const record = held as Record<string, unknown>;
     const evidence = record['evidence'] as { target?: Keyed } | undefined;
@@ -164,7 +183,7 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
   };
   return {
     vertices: [...new Map(support.map(snapshot => [snapshot.digest, { kind: 'code.blob', key: { digest: snapshot.digest }, values: { content: snapshot.content } }])).values(), ...selectedVertices].map(vertex => fact(pruned(vertex))),
-    edges: [...supportEdges, ...selectedEdges].map(edge => fact(edge)),
+    edges: [...heldAbout, ...supportEdges, ...selectedEdges].map(edge => fact(edge)),
     end: problems.length ? { state: 'partial', cause: problems.join('\n') } : { state: 'complete' },
   };
 }
