@@ -3,6 +3,7 @@ import { useState, type ReactElement } from 'react';
 import type { ComposedSection } from '../../../../src/page-contract/index.js';
 import { titleIn } from '../../../../src/page-contract/index.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs.js';
+import { Stack } from './ui/typography.js';
 import type { SectionContext } from './types.js';
 
 /** One tab: its word and the sections it draws. */
@@ -47,7 +48,7 @@ export function TabsSection({ context, sections }: { readonly context: SectionCo
       <TabsList aria-label={titleIn(context.section.title, context.language) ?? context.section.id}>
         {tabs.map((tab) => <TabsTrigger key={tab.ids[0]} value={tab.ids[0]!}>{tab.title}</TabsTrigger>)}
       </TabsList>
-      <TabsContent value={held.ids[0]!}>{held.ids.map((id) => <div key={id}>{context.renderSection(id)}</div>)}</TabsContent>
+      <TabsContent value={held.ids[0]!}>{held.ids.map((id) => <Stack key={id} unstyled>{context.renderSection(id)}</Stack>)}</TabsContent>
     </Tabs>
   );
 }

@@ -2,8 +2,8 @@
 import { forwardRef, type HTMLAttributes, type FormHTMLAttributes, type LabelHTMLAttributes, type AnchorHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils.js';
 
-export const PageSection = forwardRef<HTMLElement, HTMLAttributes<HTMLElement>>(function PageSection({ className, ...props }, ref) {
-  return <section ref={ref} className={cn('min-w-0', className)} {...props} />;
+export const PageSection = forwardRef<HTMLElement, HTMLAttributes<HTMLElement> & { unstyled?: boolean }>(function PageSection({ className, unstyled = false, ...props }, ref) {
+  return <section ref={ref} className={unstyled ? undefined : cn('min-w-0', className)} {...props} />;
 });
 export function PageHeader({ className, ...props }: HTMLAttributes<HTMLElement>) {
   return <header className={cn('mb-6', className)} {...props} />;
@@ -65,7 +65,7 @@ const stackLayouts = {
   navigation: 'flex min-h-0 h-full w-full flex-col px-[14px] wide:px-[18px]',
   shell: 'shell flex h-dvh overflow-hidden bg-page text-ink [font-family:var(--font-sans)] text-body',
 };
-export function Stack({ layout, className, ...props }: HTMLAttributes<HTMLDivElement> & { layout?: keyof typeof stackLayouts }) { return <div className={cn(layout && stackLayouts[layout], className)} {...props} />; }
+export function Stack({ layout, className, unstyled = false, ...props }: HTMLAttributes<HTMLDivElement> & { layout?: keyof typeof stackLayouts; unstyled?: boolean }) { return <div className={unstyled ? undefined : cn(layout && stackLayouts[layout], className)} {...props} />; }
 export function Text(props: HTMLAttributes<HTMLSpanElement>) { return <span {...props} />; }
 export function PageArticle(props: HTMLAttributes<HTMLElement>) { return <article {...props} />; }
 export function DefinitionList({ columns = false, className, ...props }: HTMLAttributes<HTMLDListElement> & { columns?: boolean }) {

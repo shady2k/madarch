@@ -11,7 +11,7 @@ import { useRef, useState } from 'react';
 import { Button } from './ui/button.js';
 import { PaginationBar, PaginationSummary } from './ui/filter-bar.js';
 import { Table, TableBody, TableCell, TableRow } from './ui/table.js';
-import { Metadata, Paragraph, SectionTitle, TextLink } from './ui/typography.js';
+import { Metadata, PageSection, Paragraph, SectionTitle, TextLink } from './ui/typography.js';
 import { at, localized } from './format.js';
 import { CommitLine, isCommit, type CommitNode } from './commit.js';
 import { entityHref, edgesOf, nextOf, totalOf } from './connection.js';
@@ -66,7 +66,7 @@ export function RelationsSection({ context }: { readonly context: SectionContext
   return (
     <>
       {drawn.map((group) => (
-        <section key={group.key} data-testid="relation-group" data-relation={group.key}>
+        <PageSection unstyled key={group.key} data-testid="relation-group" data-relation={group.key}>
           <SectionTitle>{`${group.word} · ${String(group.total ?? group.rows.length)}`}</SectionTitle>
           {/* A list of one column needs no header row: an empty cell over every relation says nothing (ALX-2610, flow C). */}
           <Table>
@@ -76,7 +76,7 @@ export function RelationsSection({ context }: { readonly context: SectionContext
               ))}
             </TableBody>
           </Table>
-        </section>
+        </PageSection>
       ))}
       {/* A pager is drawn only when a page stands before or after this one: a lone page needs no bar (ALX-2610, flow C). */}
       {paged && (next.hasNext || page > 0) ? (

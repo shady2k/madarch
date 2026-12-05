@@ -2106,16 +2106,6 @@
   },
   {
     "rule": "ui-kit-only",
-    "file": "wiki/app/src/components/diagram-panes/mermaid-pane.tsx",
-    "symbol": "element <div>"
-  },
-  {
-    "rule": "ui-kit-only",
-    "file": "wiki/app/src/components/diagram.tsx",
-    "symbol": "element <div>"
-  },
-  {
-    "rule": "ui-kit-only",
     "file": "wiki/app/src/components/first-run.tsx",
     "symbol": "className on <InlineGroup>"
   },
@@ -2236,11 +2226,6 @@
   },
   {
     "rule": "ui-kit-only",
-    "file": "wiki/app/src/components/relations.tsx",
-    "symbol": "element <section>"
-  },
-  {
-    "rule": "ui-kit-only",
     "file": "wiki/app/src/components/repositories.tsx",
     "symbol": "className on <ListItem>"
   },
@@ -2356,11 +2341,6 @@
   },
   {
     "rule": "ui-kit-only",
-    "file": "wiki/app/src/components/search.tsx",
-    "symbol": "element <div>"
-  },
-  {
-    "rule": "ui-kit-only",
     "file": "wiki/app/src/components/settings.tsx",
     "symbol": "className on <FieldLabel>"
   },
@@ -2423,11 +2403,6 @@
     "rule": "ui-kit-only",
     "file": "wiki/app/src/components/sources.tsx",
     "symbol": "className on <Text>"
-  },
-  {
-    "rule": "ui-kit-only",
-    "file": "wiki/app/src/components/tabs.tsx",
-    "symbol": "element <div>"
   },
   {
     "rule": "ui-kit-only",
