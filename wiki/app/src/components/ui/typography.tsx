@@ -61,6 +61,7 @@ const stackLayouts = {
   reading: 'w-full',
   // A page whose parts stand one under another in a narrow column: a source view, its toolbar and its notes.
   text: 'grid gap-3',
+  contents: 'contents',
   navigation: 'flex min-h-0 h-full w-full flex-col px-[14px] wide:px-[18px]',
   shell: 'shell flex h-dvh overflow-hidden bg-page text-ink [font-family:var(--font-sans)] text-body',
 };

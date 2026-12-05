@@ -1,11 +1,12 @@
 /** Renderer-independent graphical surfaces. Data, layout and renderer binding stay with their callers. */
-import { forwardRef, type HTMLAttributes, type IframeHTMLAttributes, type SVGProps } from 'react';
+import { cloneElement, forwardRef, isValidElement, type HTMLAttributes, type IframeHTMLAttributes, type SVGProps } from 'react';
 import { cn } from '@/lib/utils.js';
 import { TextLink } from './typography.js';
 import { SyntaxToken } from './syntax-token.js';
 
-export const DrawingSurface = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement> & { width?: number | string; height?: number | string }>(function DrawingSurface({ width, height, style, ...props }, ref) {
-  return <div ref={ref} style={{ width, height, ...style }} {...props} />;
+export const DrawingSurface = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement> & { width?: number | string; height?: number | string; variant?: 'likec4' }>(function DrawingSurface({ width, height, style, variant, children, ...props }, ref) {
+  if (variant === 'likec4' && isValidElement<{ className?: string }>(children)) return cloneElement(children, { className: cn(children.props.className, 'dg-likec4-view') });
+  return <div ref={ref} style={{ width, height, ...style }} {...props}>{children}</div>;
 });
 
 export function ColourSwatch({ background, ...props }: HTMLAttributes<HTMLSpanElement> & { background: string }) {

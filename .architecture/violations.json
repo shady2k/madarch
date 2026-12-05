@@ -2101,16 +2101,6 @@
   },
   {
     "rule": "ui-kit-only",
-    "file": "wiki/app/src/components/diagram-panes/likec4-pane.tsx",
-    "symbol": "className on <ReactLikeC4>"
-  },
-  {
-    "rule": "ui-kit-only",
-    "file": "wiki/app/src/components/diagram-panes/likec4-pane.tsx",
-    "symbol": "className on <Stack>"
-  },
-  {
-    "rule": "ui-kit-only",
     "file": "wiki/app/src/components/diagram-panes/mermaid-pane.tsx",
     "symbol": "className on <DiagramZoomBox>"
   },
