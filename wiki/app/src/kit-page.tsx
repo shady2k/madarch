@@ -41,7 +41,7 @@ import { FilterBar, FilterField, FilterResults, PaginationBar, PaginationSummary
 import { InlineCode, Strong } from './components/ui/inline-content.js';
 import { Input } from './components/ui/input.js';
 import { LogViewer, type LogViewerEntry, type LogViewerFilters, type LogViewerLabels } from './components/ui/log-viewer.js';
-import { KitFigureState, KitNarrow, KitPageLayout, KitSection, KitState } from './components/ui/kit-preview.js';
+import { KitFigureState, KitNarrow, KitProgressSample, KitMenuSample, KitMenuSampleItem, KitPageLayout, KitSection, KitState } from './components/ui/kit-preview.js';
 import { MetadataLine } from './components/ui/metadata-line.js';
 import {
   NavigationCount, NavigationGroup, NavigationGroupTrigger, NavigationLabel, NavigationLink, NavigationPending,
@@ -225,16 +225,16 @@ export function KitPage(): ReactElement {
             ))}
           </RadioGroup>
         </KitState>
-        <KitState label={state('componentSwitch')}><Stack className="flex flex-wrap items-center gap-3"><Switch aria-label={state('action')} /><Switch defaultChecked aria-label={state('selected')} /><Switch disabled aria-label={state('disabled')} /></Stack></KitState>
+        <KitState label={state('componentSwitch')}><Stack row wrap align="center" gap={3}><Switch aria-label={state('action')} /><Switch defaultChecked aria-label={state('selected')} /><Switch disabled aria-label={state('disabled')} /></Stack></KitState>
         <KitState label={state('componentToggle')}><Toggle aria-label={state('action')} pressed={toggled} onPressedChange={setToggled}>{state('action')}</Toggle></KitState>
-        <KitState label={state('componentProgress')}><Stack className="grid w-80 max-w-full gap-3"><Progress value={45} aria-label={state('loading')} className="h-2.5" /><Progress value={null} aria-label={state('indeterminate')} className="h-2.5" /></Stack></KitState>
+        <KitState label={state('componentProgress')}><KitProgressSample><Progress value={45} aria-label={state('loading')} prominent /><Progress value={null} aria-label={state('indeterminate')} prominent /></KitProgressSample></KitState>
       </KitSection>
 
       <KitSection title={state('componentBadgeAlertCardSkeleton')}>
         <KitState label={state('default')}><Badge>{state('sample')}</Badge><Badge variant="outline">{state('outline')}</Badge><Badge variant="solid">{state('selected')}</Badge></KitState>
         <KitState label={state('error')}><Alert variant="problem"><AlertTitle>{state('error')}</AlertTitle><AlertDescription>{state('required')}</AlertDescription></Alert></KitState>
         <KitState label={state('componentCard')}><Card><CardHeader><CardTitle>{state('sample')}</CardTitle><CardDescription>{state('description')}</CardDescription></CardHeader><CardContent>{state('content')}</CardContent></Card></KitState>
-        <KitState label={state('loading')}><Skeleton className="h-6 w-40" /><Skeleton className="h-10 w-64" /></KitState>
+        <KitState label={state('loading')}><Skeleton shape="short-row" /><Skeleton shape="medium-block" /></KitState>
         <KitState label={state('componentConfirmation')}><ConfirmationPanel>{state('content')}</ConfirmationPanel></KitState>
       </KitSection>
 
@@ -266,11 +266,11 @@ export function KitPage(): ReactElement {
         </KitState>
         <KitState label={state('open')}>
           {/* The open state is a picture of the menu inside its own sample: the kit's menu itself opens over the page. */}
-          <Stack className="w-56 rounded-lg border border-line bg-page p-1 text-ink shadow" data-testid="kit-choice-open" aria-hidden="true">
+          <KitMenuSample>
             <Metadata>{t('logs.filters.source')}</Metadata>
-            <Stack className="rounded bg-chrome px-2 py-1.5 text-small">{t('logs.filters.all')}</Stack>
-            <Stack className="px-2 py-1.5 text-small">{t('logs.source.fill')}</Stack>
-          </Stack>
+            <KitMenuSampleItem selected>{t('logs.filters.all')}</KitMenuSampleItem>
+            <KitMenuSampleItem>{t('logs.source.fill')}</KitMenuSampleItem>
+          </KitMenuSample>
         </KitState>
         <KitState label={state('closed')}>
           <DateTimeField label={t('logs.filters.from')} value={moment} onChange={setMoment} locale={language} labels={dateTimeLabels} testId="kit-moment" />
@@ -459,7 +459,7 @@ export function KitPage(): ReactElement {
 
       <KitSection title={state('componentEmbedded')}>
         <EmbeddedFrame title={state('sample')} src="about:blank" width="100%" height={120} />
-        <Stack className="mt-2"><Text>{state('description')}</Text></Stack>
+        <Stack space={{ top: 2 }}><Text>{state('description')}</Text></Stack>
       </KitSection>
     </KitPageLayout>
   );

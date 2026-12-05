@@ -114,7 +114,7 @@ function NeighbourhoodDiagram({ context }: { readonly context: SectionContext })
   // One picture, one place: the renderers are a choice inside the figure, not three tabs beside each other — the page's
   // own tabs stay for the page's sections (madarch-64o5.83).
   const picture = (
-    <div data-testid="diagram-picture">
+    <Stack unstyled data-testid="diagram-picture">
       {tab === 'archify' ? (
         <ArchifyPane src={`${address('archify')}${full ? '&present=1' : ''}`} root={root} base={context.base} open={context.open} />
       ) : held === undefined ? (
@@ -135,7 +135,7 @@ function NeighbourhoodDiagram({ context }: { readonly context: SectionContext })
       ) : (
         <MermaidPane answer={held as MermaidAnswer} open={(path) => { context.open(path); }} />
       )}
-    </div>
+    </Stack>
   );
   // One picture, one place: the renderers are a choice inside the figure, not three tabs beside each other — the page's
   // own tabs stay for the page's sections (madarch-64o5.83). The same figure fills the window on a press, and Escape

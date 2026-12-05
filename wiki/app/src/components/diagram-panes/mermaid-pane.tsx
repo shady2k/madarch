@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../ui/button.js';
-import { Metadata } from '../ui/typography.js';
+import { Metadata, Stack } from '../ui/typography.js';
 import { DiagramScaled, DiagramZoomBar, DiagramZoomBox } from '../ui/drawing.js';
 import type { MermaidAnswer } from '../diagram-types.js';
 import { readDiagramTheme, type DiagramTheme } from '../diagram-theme.js';
@@ -157,7 +157,7 @@ export function MermaidPane({ answer, open }: { readonly answer: MermaidAnswer |
   if (answer === undefined) return <Metadata>{t('knowledge.loadingPicture')}</Metadata>;
   if (failed !== undefined) return <Metadata>{failed}</Metadata>;
   return svg === null ? <Metadata>{t('knowledge.loadingPicture')}</Metadata> : (
-    <div data-testid="mermaid-pane-zoom">
+    <Stack unstyled data-testid="mermaid-pane-zoom">
       <DiagramZoomBar>
         <Button size="icon-sm" variant="default" aria-label={t('knowledge.diagramZoomOut')} onClick={() => step(1 / 1.25)} data-testid="diagram-zoom-out">{t('common.zoomOutSymbol')}</Button>
         <Button size="icon-sm" variant="default" aria-label={t('knowledge.diagramZoomIn')} onClick={() => step(1.25)} data-testid="diagram-zoom-in">{t('common.zoomInSymbol')}</Button>
@@ -167,7 +167,7 @@ export function MermaidPane({ answer, open }: { readonly answer: MermaidAnswer |
       <DiagramZoomBox
         ref={holder}
         pannable={canPan}
-        className="dg-mermaid"
+        mermaid
         data-testid="mermaid-pane"
         onPointerDown={(event) => { if (!canPan) return; const held = event.currentTarget; drag.current = { x: event.clientX, y: event.clientY, left: held.scrollLeft, top: held.scrollTop }; }}
         onPointerMove={(event) => { const held = drag.current; if (held === null) return; event.currentTarget.scrollLeft = held.left - (event.clientX - held.x); event.currentTarget.scrollTop = held.top - (event.clientY - held.y); }}
@@ -176,6 +176,6 @@ export function MermaidPane({ answer, open }: { readonly answer: MermaidAnswer |
       >
         <DiagramScaled zoom={scale} {...(size === null ? {} : { width: size.width })} html={svg} />
       </DiagramZoomBox>
-    </div>
+    </Stack>
   );
 }

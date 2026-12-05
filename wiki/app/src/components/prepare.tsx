@@ -175,7 +175,7 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
 
   if (requested.length === 0) return <Alert variant="problem" data-testid="prepare-empty"><AlertDescription>{t('prepare.noKinds')}</AlertDescription></Alert>;
   if (planRead.error !== null) return <Alert variant="problem" data-testid="prepare-error"><AlertDescription>{planRead.error}</AlertDescription></Alert>;
-  if (plan === undefined) return <Skeleton className="h-10 w-80" data-testid="prepare-loading" />;
+  if (plan === undefined) return <Skeleton shape="wide-block" data-testid="prepare-loading" />;
 
   const deferredKinds = pluginsOnly ? skipped.filter((entry) => {
     const kind = planKindOf(plan, entry.kind);
@@ -192,14 +192,14 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
     ? t('prepare.estimatePause', { minutes, tokens: new Intl.NumberFormat(language).format(pauseAfter) })
     : t('prepare.estimateTime', { minutes });
   return (
-    <Stack layout={STACK_LAYOUT.reading} className="grid gap-5" data-testid="prepare-panel">
+    <Stack layout={STACK_LAYOUT.reading} grid gap={5} data-testid="prepare-panel">
       {wizard && !inline ? <Alert data-testid="prepare-wizard"><AlertDescription>{t('prepare.wizardIntro')}</AlertDescription></Alert> : null}
       {isolation !== null && !isolation.capable ? (
         unconfined === null ? (
           <Alert data-testid="prepare-isolation-question">
             <AlertDescription>
               {t('prepare.isolationQuestion', { reason: isolation.reason })}
-              <InlineGroup className="mt-2 flex flex-wrap gap-2">
+              <InlineGroup space={{ top: 2 }}>
                 <Button variant="default" size="default" disabled={isolationReason !== null} disabledReason={isolationReason ?? ''} onClick={() => saveIsolation(true)} data-testid="prepare-isolation-run">{t('prepare.isolationRun')}</Button>
                 <Button variant="outline" size="default" disabled={isolationReason !== null} disabledReason={isolationReason ?? ''} onClick={() => saveIsolation(false)} data-testid="prepare-isolation-no">{t('prepare.isolationNo')}</Button>
               </InlineGroup>
@@ -211,8 +211,8 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
           <Alert variant="problem" data-testid="prepare-isolation-denied"><AlertDescription>{t('prepare.isolationDenied')} <TextLink href={PAGE_ADDRESSES.settings} onClick={(event) => { event.preventDefault(); context.open(PAGE_ADDRESSES.settings); }} data-testid="prepare-isolation-link">{t('prepare.isolationSettings')}</TextLink></AlertDescription></Alert>
         )
       ) : null}
-      <Stack className="flex flex-wrap items-center justify-between gap-3">
-        <Paragraph className="m-0 text-secondary">{t('prepare.intro')}</Paragraph>
+      <Stack row wrap align="center" justify="between" gap={3}>
+        <Paragraph tone="secondary">{t('prepare.intro')}</Paragraph>
         <TextLink href={base + catalogueSelectionAddress(plan.requestedKinds.length > 0 ? plan.requestedKinds : requested)} onClick={(event) => { event.preventDefault(); context.open(catalogueSelectionAddress(plan.requestedKinds.length > 0 ? plan.requestedKinds : requested)); }} data-testid="prepare-change">
           {t('prepare.change')}
         </TextLink>
@@ -221,21 +221,21 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
       <Card data-testid="prepare-product">
         <CardHeader><CardTitle>{t('prepare.product')}</CardTitle></CardHeader>
         <CardContent>
-          <InlineGroup className="mb-2"><Text className="font-medium">{status.data?.product?.name ?? navigation?.product ?? t('brand.product')}</Text></InlineGroup>
-          <PlainList className="m-0 list-none p-0">
+          <InlineGroup><Text emphasis>{status.data?.product?.name ?? navigation?.product ?? t('brand.product')}</Text></InlineGroup>
+          <PlainList flush>
             {/* The product's own repository is named by the product: where this machine keeps the folder is the settings' «Places» card, and a machine path is no reader's word (madarch-blko). */}
-            <ListItem className="flex flex-wrap items-center gap-2 border-b border-line py-1.5" data-testid="prepare-product-repository">
-              <Text className="font-medium">{t('prepare.productRepository')}</Text>
+            <ListItem row gap={2} variant="trailing" density="tight" data-testid="prepare-product-repository">
+              <Text emphasis>{t('prepare.productRepository')}</Text>
               <Text>{product.data?.name ?? status.data?.product?.name ?? navigation?.product ?? ''}</Text>
             </ListItem>
             {(status.data?.repositories ?? []).map((repository) => (
-              <ListItem key={repository.name} className="flex flex-wrap items-center gap-2 border-b border-line py-1.5 last:border-b-0" data-testid="prepare-repository">
+              <ListItem key={repository.name} row gap={2} variant="divided" density="tight" data-testid="prepare-repository">
                 <Text>{repository.name}</Text>
                 <Badge variant={repository.filled ? 'solid' : 'outline'}>{t(repository.filled ? 'prepare.repositoryFilled' : 'prepare.repositoryNotFilled')}</Badge>
               </ListItem>
             ))}
           </PlainList>
-          {status.data === null ? <Skeleton className="h-5 w-48" /> : null}
+          {status.data === null ? <Skeleton shape="label" /> : null}
         </CardContent>
       </Card>
 
@@ -245,47 +245,47 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
           {inline ? (
             // The home's guide states the size of the set and keeps the whole list one press away: the wizard there is
             // for changing and starting, not for reading eighty kind rows before the first fill.
-            <Stack className="flex flex-wrap items-center gap-3" data-testid="prepare-inline-set">
-              <Paragraph className="m-0 text-secondary">{t('prepare.inlineSet', { count: plan.selectedKinds.length })}</Paragraph>
+            <Stack row wrap align="center" gap={3} data-testid="prepare-inline-set">
+              <Paragraph tone="secondary">{t('prepare.inlineSet', { count: plan.selectedKinds.length })}</Paragraph>
               <Button variant="outline" size="default" onClick={() => context.open(prepareAddress(plan.requestedKinds.length > 0 ? plan.requestedKinds : requested, pluginsOnly, true))} data-testid="prepare-open-plan">
                 {t('prepare.openPlan')}
               </Button>
             </Stack>
           ) : (
             <>
-          <PlainList className="m-0 grid list-none gap-2 p-0">
+          <PlainList flush grid gap={2}>
             {plan.selectedKinds.map((kind, at) => {
               const filled = filledBy(planKindOf(plan, kind));
               const needed = added.get(kind);
               return (
-                <ListItem key={kind} className="border-b border-line py-2 last:border-b-0" data-testid="prepare-kind">
-                  <Stack className="flex flex-wrap items-baseline gap-x-2">
-                    <Text className="font-medium">{at + 1}{t('common.numberSuffix')}{labelOf(navigation, kind)}</Text>
-                    {needed === undefined ? null : <Text className="text-small text-muted">{t('common.separator').trimStart()}{t('prepare.neededFor', { kind: labelOf(navigation, needed) })}</Text>}
+                <ListItem key={kind} variant="divided" density="normal" data-testid="prepare-kind">
+                  <Stack row wrap align="baseline" gapX={2}>
+                    <Text emphasis>{at + 1}{t('common.numberSuffix')}{labelOf(navigation, kind)}</Text>
+                    {needed === undefined ? null : <Text small muted>{t('common.separator').trimStart()}{t('prepare.neededFor', { kind: labelOf(navigation, needed) })}</Text>}
                   </Stack>
-                  {filled.plugins.length === 0 ? null : <Paragraph className="m-0 text-small text-muted" data-testid="prepare-plugins">{t('prepare.pluginsLine')} <PluginNames names={filled.plugins} plan={plan} language={language} /></Paragraph>}
-                  {filled.agent.length === 0 ? null : <Paragraph className="m-0 text-small text-muted" data-testid="prepare-agent-fields">{t('prepare.agentLine', { fields: filled.agent.map((field) => fieldLabel(plan, kind, field, language)).join(', ') })}</Paragraph>}
-                  {filled.plugins.length === 0 && filled.agent.length === 0 ? <Paragraph className="m-0 text-small text-muted">{t('prepare.noFields')}</Paragraph> : null}
+                  {filled.plugins.length === 0 ? null : <Paragraph small tone="muted" data-testid="prepare-plugins">{t('prepare.pluginsLine')} <PluginNames names={filled.plugins} plan={plan} language={language} /></Paragraph>}
+                  {filled.agent.length === 0 ? null : <Paragraph small tone="muted" data-testid="prepare-agent-fields">{t('prepare.agentLine', { fields: filled.agent.map((field) => fieldLabel(plan, kind, field, language)).join(', ') })}</Paragraph>}
+                  {filled.plugins.length === 0 && filled.agent.length === 0 ? <Paragraph small tone="muted">{t('prepare.noFields')}</Paragraph> : null}
                 </ListItem>
               );
             })}
           </PlainList>
           {otherSkips.length === 0 ? null : (
-            <Stack className="mt-3 grid gap-2" data-testid="prepare-skipped">
-              <Text className="text-small font-medium">{t('prepare.skippedTitle')}</Text>
-              <PlainList className="m-0 list-none p-0">
+            <Stack grid gap={2} space={{ top: 3 }} data-testid="prepare-skipped">
+              <Text small emphasis>{t('prepare.skippedTitle')}</Text>
+              <PlainList flush>
                 {otherSkips.map((entry) => (
-                  <ListItem key={`${entry.kind}:${entry.fields.join(',')}`} className="text-small text-muted">
-                    <Text className="font-medium">{labelOf(navigation, entry.kind)}</Text>{t('common.separator')}
+                  <ListItem key={`${entry.kind}:${entry.fields.join(',')}`} small muted>
+                    <Text emphasis>{labelOf(navigation, entry.kind)}</Text>{t('common.separator')}
                     {entry.applicability === undefined ? (entry.reason === 'no producer in the manifest' ? t('prepare.noProducer') : entry.reason) : (
                       <>
                         <Text>{t(`applicability.state.${entry.applicability.state}`)}</Text>
-                        <Paragraph className="m-0">{t('applicability.reason', { reason: entry.applicability.reason })}</Paragraph>
-                        {entry.applicability.ancestor === undefined ? null : <Paragraph className="m-0">{t('applicability.ancestor', { kind: labelOf(navigation, entry.applicability.ancestor) })}</Paragraph>}
+                        <Paragraph>{t('applicability.reason', { reason: entry.applicability.reason })}</Paragraph>
+                        {entry.applicability.ancestor === undefined ? null : <Paragraph>{t('applicability.ancestor', { kind: labelOf(navigation, entry.applicability.ancestor) })}</Paragraph>}
                       </>
                     )}
                     {pluginsOnly && entry.applicability === undefined && entry.fields.length > 0 ? (
-                      <Paragraph className="m-0">{t('prepare.unfilledFields', { fields: entry.fields.map((field) => fieldLabel(plan, entry.kind, field, language)).join(', ') })}</Paragraph>
+                      <Paragraph>{t('prepare.unfilledFields', { fields: entry.fields.map((field) => fieldLabel(plan, entry.kind, field, language)).join(', ') })}</Paragraph>
                     ) : null}
                   </ListItem>
                 ))}
@@ -300,49 +300,49 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
       <Card data-testid="prepare-controls">
         <CardHeader><CardTitle>{t('prepare.who')}</CardTitle></CardHeader>
         <CardContent>
-          {agents.data === null && agents.error === null ? <Skeleton className="h-16 w-full" data-testid="prepare-agents-loading" /> : null}
-          {agents.error === null ? null : <Paragraph role="alert" className="mt-0 text-small" data-testid="prepare-agents-error">{agents.error}</Paragraph>}
+          {agents.data === null && agents.error === null ? <Skeleton shape="panel" data-testid="prepare-agents-loading" /> : null}
+          {agents.error === null ? null : <Paragraph role="alert" small data-testid="prepare-agents-error">{agents.error}</Paragraph>}
           {agents.data === null ? null : (
-            <RadioGroup value={who} onValueChange={choose} aria-label={t('prepare.who')} className="mb-3" data-testid="prepare-who">
+            <RadioGroup value={who} onValueChange={choose} aria-label={t('prepare.who')} space={{ bottom: 3 }} data-testid="prepare-who">
               {agents.data.agents.map((offer) => (
                 <ChoiceCard key={offer.id} data-testid={`prepare-agent-${offer.id}`} data-chosen={agent === offer.id ? 'true' : 'false'} data-available={agentUsable(offer) ? 'true' : 'false'}>
                   <RadioGroupItem value={offer.id} aria-label={offer.label} disabled={!agentUsable(offer)} aria-describedby={!agentUsable(offer) ? `${descriptionId}-${offer.id}` : undefined} />
-                  <Text className="min-w-0 flex-1 text-small">
-                    <Text className="block font-medium">{offer.label}</Text>
-                    <Text className="block text-muted" id={`${descriptionId}-${offer.id}`} data-testid={`prepare-agent-state-${offer.id}`}>
+                  <Text grow small>
+                    <Text block emphasis>{offer.label}</Text>
+                    <Text block muted id={`${descriptionId}-${offer.id}`} data-testid={`prepare-agent-state-${offer.id}`}>
                     {!offer.installed ? (
                       <>{t('prepare.agentNotInstalled')} <TextLink href={PAGE_ADDRESSES.settings} onClick={(event) => { event.preventDefault(); context.open(PAGE_ADDRESSES.settings); }} data-testid={`prepare-agent-install-${offer.id}`}>{t('prepare.agentInstall')}</TextLink></>
                     ) : offer.auth === 'configured' ? t('prepare.agentAuthorized') : offer.auth === 'missing' ? t('prepare.agentNotAuthorized', { agent: offer.label }) : t('prepare.agentAuthorizationUnknown', { agent: offer.label })}
                   </Text>
                   {agentAuthSignal(offer) === null ? null : (
-                    <Text className="block break-all font-mono text-small text-muted" data-testid={`prepare-agent-auth-signal-${offer.id}`} data-auth-signal={offer.auth}>{agentAuthSignal(offer)}</Text>
+                    <Text block breakAll mono small muted data-testid={`prepare-agent-auth-signal-${offer.id}`} data-auth-signal={offer.auth}>{agentAuthSignal(offer)}</Text>
                   )}
                   </Text>
                 </ChoiceCard>
               ))}
               <ChoiceCard data-testid="prepare-plugins-only-choice" data-chosen={pluginsOnly ? 'true' : 'false'}>
                 <RadioGroupItem value={PLUGINS_ONLY} aria-label={t('prepare.pluginsOnly')} data-testid="prepare-plugins-only" />
-                <Text className="min-w-0 flex-1 text-small">
-                  <Text className="block font-medium">{t('prepare.pluginsOnly')}</Text>
-                  <Text className="block text-muted">{t('prepare.pluginsOnlyNote')}</Text>
+                <Text grow small>
+                  <Text block emphasis>{t('prepare.pluginsOnly')}</Text>
+                  <Text block muted>{t('prepare.pluginsOnlyNote')}</Text>
                 </Text>
               </ChoiceCard>
             </RadioGroup>
           )}
           {pluginsOnly && unfilled.size > 0 ? (
-            <Disclosure open className="mb-3" data-testid="prepare-unfilled">
-              <DisclosureSummary className="cursor-pointer text-small text-muted" data-testid="prepare-unfilled-summary">
+            <Disclosure open space={{ bottom: 3 }} data-testid="prepare-unfilled">
+              <DisclosureSummary small muted data-testid="prepare-unfilled-summary">
                 {leavesWholeKind ? t('prepare.unfilledDetails') : t('prepare.unfilledSummary', { fields: t('prepare.fieldsN', { count: emptyFields }), kinds: t('prepare.kindsN', { count: unfilled.size }) })}
               </DisclosureSummary>
-              <PlainList className="m-0 mt-2 list-none p-0">
+              <PlainList flush space={{ top: 2 }}>
                 {[...unfilled.values()].map((need) => {
                   const kind = labelOf(navigation, need.kind);
                   const fields = need.fields.map((field) => fieldLabel(plan, need.kind, field, language)).join(', ');
                   const wholeKind = planKindOf(plan, need.kind)?.agentOnly === true;
                   return (
-                    <ListItem key={need.kind} className="text-small text-muted" data-testid="prepare-unfilled-kind">
+                    <ListItem key={need.kind} small muted data-testid="prepare-unfilled-kind">
                       {wholeKind ? t('prepare.unfilledWholeKind', { kind }) : t('prepare.unfilledKind', { kind, fields })}
-                      {wholeKind && fields !== '' ? <Paragraph className="m-0">{t('prepare.unfilledFields', { fields })}</Paragraph> : null}
+                      {wholeKind && fields !== '' ? <Paragraph>{t('prepare.unfilledFields', { fields })}</Paragraph> : null}
                     </ListItem>
                   );
                 })}
@@ -350,37 +350,37 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
             </Disclosure>
           ) : null}
           {!pluginsOnly && requiresAgent ? (
-            <Stack className="flex flex-wrap items-end gap-4">
+            <Stack row wrap align="end" gap={4}>
               {modelChoice === null ? null : (
-                <FieldLabel className="grid gap-1 text-small">{t('prepare.modelChoice')}
+                <FieldLabel stacked small>{t('prepare.modelChoice')}
                   <ChoiceMenu label={t('prepare.modelChoice')} testId="prepare-model" value={modelValue} onChange={(next) => { setModel(next); setSavedDefaults('idle'); }} options={modelChoice.values.map((entry) => ({ value: entry.value, label: entry.name }))} />
                 </FieldLabel>
               )}
               {reasoningChoice === null ? null : (
-                <FieldLabel className="grid gap-1 text-small">{t('prepare.reasoningChoice')}
+                <FieldLabel stacked small>{t('prepare.reasoningChoice')}
                   <ChoiceMenu label={t('prepare.reasoningChoice')} testId="prepare-reasoning" value={reasoningValue} onChange={(next) => { setReasoning(next); setSavedDefaults('idle'); }} options={reasoningChoice.values.map((entry) => ({ value: entry.value, label: entry.name }))} />
                 </FieldLabel>
               )}
               {modelChoice === null && reasoningChoice === null ? null : (
-                <InlineGroup className="mb-0 gap-2">
+                <InlineGroup flush>
                   <Button variant="default" size="default" disabled={defaultsReason !== null} disabledReason={defaultsReason ?? ''} onClick={saveDefaults} data-testid="prepare-save-defaults">{t(savedDefaults === 'saved' ? 'prepare.savedDefaults' : 'prepare.saveDefaults')}</Button>
                 </InlineGroup>
               )}
             </Stack>
           ) : null}
           {!pluginsOnly && requiresAgent ? (
-            <Paragraph className="mt-2 text-small text-muted" data-testid="prepare-pause-note">
+            <Paragraph small tone="muted" space={{ top: 2 }} data-testid="prepare-pause-note">
               {pauseAfter === null ? t('prepare.pauseOff') : t('prepare.pauseAfter', { tokens: new Intl.NumberFormat(language).format(pauseAfter) })}
               {' '}<TextLink href={PAGE_ADDRESSES.settings} onClick={(event) => { event.preventDefault(); context.open(PAGE_ADDRESSES.settings); }} data-testid="prepare-pause-settings">{t('prepare.pauseSettings')}</TextLink>
             </Paragraph>
           ) : null}
-          {errors.map((error) => <Alert key={error.kind} variant="problem" className="mt-3" data-testid="prepare-plan-error"><AlertDescription>{t('prepare.planError', { kind: labelOf(navigation, error.kind), message: error.plugin === undefined ? error.message : t('prepare.missingPlugin', { plugin: error.plugin }) })}</AlertDescription></Alert>)}
-          {failure === null ? null : <Alert variant="problem" className="mt-3"><AlertDescription>{failure}</AlertDescription></Alert>}
-          <Stack className="mt-4 flex flex-wrap items-center gap-3">
+          {errors.map((error) => <Alert key={error.kind} variant="problem" space={{ top: 3 }} data-testid="prepare-plan-error"><AlertDescription>{t('prepare.planError', { kind: labelOf(navigation, error.kind), message: error.plugin === undefined ? error.message : t('prepare.missingPlugin', { plugin: error.plugin }) })}</AlertDescription></Alert>)}
+          {failure === null ? null : <Alert variant="problem" space={{ top: 3 }}><AlertDescription>{failure}</AlertDescription></Alert>}
+          <Stack row wrap align="center" gap={3} space={{ top: 4 }}>
             <Button variant="default" size="default" disabled={runDisabledReason !== null} disabledReason={runDisabledReason ?? ''} onClick={run} data-testid="prepare-run">
               {t(busy ? 'prepare.starting' : 'prepare.run')}
             </Button>
-            {runnable ? <Text className="text-small text-muted" data-testid="prepare-estimate">{estimate}</Text> : null}
+            {runnable ? <Text small muted data-testid="prepare-estimate">{estimate}</Text> : null}
           </Stack>
         </CardContent>
       </Card>

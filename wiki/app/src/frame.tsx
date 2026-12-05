@@ -425,7 +425,7 @@ function SearchBox({ base, open }: { readonly base: string; readonly open: OpenP
       <Input
         ref={field}
         type="search"
-        className="shell-search-input"
+        shellSearch
         value={text}
         aria-label={t('knowledge.searchLabel')}
         placeholder={t('knowledge.searchPlaceholder')}

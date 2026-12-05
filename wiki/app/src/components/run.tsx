@@ -412,7 +412,7 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
 
   if (runId === '') return <Alert variant="problem" data-testid="fill-run-missing"><AlertDescription>{t('knowledge.fillRun.noRun')}</AlertDescription></Alert>;
   if (read.error !== null) return <Alert variant="problem" data-testid="fill-run-error"><AlertDescription>{read.error}</AlertDescription></Alert>;
-  if (run === null) return <Skeleton className="h-10 w-80" data-testid="fill-run-loading" />;
+  if (run === null) return <Skeleton shape="wide-block" data-testid="fill-run-loading" />;
 
   const started = new Date(run.startedAt);
   const elapsed = live ? Math.max(run.elapsedMs, now - started.getTime()) : run.elapsedMs;
@@ -432,41 +432,41 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
   const liveRun = run;
 
   return (
-    <Stack className="grid gap-6" data-testid="fill-run-page" data-state={run.state} data-phase={run.phase}>
+    <Stack grid gap={6} data-testid="fill-run-page" data-state={run.state} data-phase={run.phase}>
       <Card>
         <CardHeader>
-          <Stack className="flex flex-wrap items-center gap-2" data-testid="fill-run-status" data-phase={run.phase}>
-            <Badge variant={terminal ? 'solid' : 'outline'} className="px-2 py-0.5 text-small" data-testid="fill-run-status-badge">{t(`knowledge.fillRun.status.${run.phase}`, { defaultValue: run.phase })}</Badge>
-            {finished === null ? null : <Text className="text-small text-muted" data-testid="fill-run-ended">{finished}{t('common.separator')}{t('knowledge.fillRun.duration', { seconds: seconds(elapsed) })}</Text>}
+          <Stack row wrap align="center" gap={2} data-testid="fill-run-status" data-phase={run.phase}>
+            <Badge variant={terminal ? 'solid' : 'outline'} status data-testid="fill-run-status-badge">{t(`knowledge.fillRun.status.${run.phase}`, { defaultValue: run.phase })}</Badge>
+            {finished === null ? null : <Text small muted data-testid="fill-run-ended">{finished}{t('common.separator')}{t('knowledge.fillRun.duration', { seconds: seconds(elapsed) })}</Text>}
           </Stack>
           <CardTitle data-testid="fill-run-result-title">{resultWords}</CardTitle>
           {terminal && (run.phase === 'partial' || run.phase === 'failed') ? (
-            <Alert variant="problem" className="mt-2" data-testid="fill-run-final" data-phase={run.phase}>
+            <Alert variant="problem" space={{ top: 2 }} data-testid="fill-run-final" data-phase={run.phase}>
               <AlertTitle data-testid="fill-run-final-title">{t('knowledge.fillRun.attention')}</AlertTitle>
               <AlertDescription>
-                <Paragraph className="m-0">{cause === undefined ? t(`knowledge.fillRun.final.${run.phase}`) : t(`knowledge.fillRun.cause.${cause}`)}</Paragraph>
-                <Paragraph className="m-0">{t('knowledge.fillRun.next.retry')}</Paragraph>
-                <Button variant="default" size="sm" className="mt-2" data-testid="fill-run-retry" onClick={() => context.open('/p/catalogue?select=1')}>{t('knowledge.fillRun.next.retryAction')}</Button>
+                <Paragraph>{cause === undefined ? t(`knowledge.fillRun.final.${run.phase}`) : t(`knowledge.fillRun.cause.${cause}`)}</Paragraph>
+                <Paragraph>{t('knowledge.fillRun.next.retry')}</Paragraph>
+                <Button variant="default" size="sm" space={{ top: 2 }} data-testid="fill-run-retry" onClick={() => context.open('/p/catalogue?select=1')}>{t('knowledge.fillRun.next.retryAction')}</Button>
               </AlertDescription>
             </Alert>
           ) : null}
-          {names.length === 0 ? null : <Paragraph className="m-0 text-small text-muted" data-testid="fill-run-selection">{names.join(', ')}</Paragraph>}
+          {names.length === 0 ? null : <Paragraph small tone="muted" data-testid="fill-run-selection">{names.join(', ')}</Paragraph>}
         </CardHeader>
         <CardContent>
           {run.units.length > 0 && !terminal ? <Progress value={run.publishedUnits} max={run.units.length} aria-label={t('knowledge.fillRun.progress')} /> : null}
-          <Paragraph className="mt-3 text-small" data-testid="fill-run-time">
+          <Paragraph small space={{ top: 3 }} data-testid="fill-run-time">
             {t('knowledge.fillRun.elapsed', { seconds: seconds(elapsed) })}{terminal ? null : <>{t('common.separator')}{run.remainingMs === null ? t('knowledge.fillRun.remainingUnknown') : t('knowledge.fillRun.remaining', { seconds: seconds(run.remainingMs) })}</>}
           </Paragraph>
-          <Paragraph className="m-0 text-small" data-testid="fill-run-tokens">{tokens}</Paragraph>
-          <Paragraph className="m-0 text-small" data-testid="fill-run-records">{t('knowledge.fillRun.records', { count: run.records })}</Paragraph>
+          <Paragraph small data-testid="fill-run-tokens">{tokens}</Paragraph>
+          <Paragraph small data-testid="fill-run-records">{t('knowledge.fillRun.records', { count: run.records })}</Paragraph>
           {run.phase !== 'paused' ? null : (
-            <Paragraph className="m-0 text-small" data-testid="fill-run-paused-reason">
+            <Paragraph small data-testid="fill-run-paused-reason">
               {run.pauseReason === undefined
                 ? t('knowledge.fillRun.pausedByPerson')
                 : run.pauseAfterTokens === undefined ? run.pauseReason : t('knowledge.fillRun.pausedByBudget', { tokens: run.pauseAfterTokens })}
             </Paragraph>
           )}
-          <Stack className="mt-4 flex flex-wrap gap-2">
+          <Stack row wrap gap={2} space={{ top: 4 }}>
             {run.phase === 'running' ? (
               <OfflineAction offline={connection.offline}>
                 <Button variant="default" size="default" disabled={connection.offline || busy} disabledReason={connection.offline ? t('connection.actionsDisabled') : t('common.actionInProgress')} onClick={() => act('pause')} data-testid="run-pause">{t('knowledge.fillPage.pause')}</Button>
@@ -488,14 +488,14 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
               </OfflineAction>
             ) : null}
           </Stack>
-          {failure === null ? null : <Paragraph role="alert" className="mt-2 text-small">{failure}</Paragraph>}
+          {failure === null ? null : <Paragraph role="alert" small space={{ top: 2 }}>{failure}</Paragraph>}
         </CardContent>
       </Card>
 
       <Card data-testid="fill-run-groups">
         <CardHeader><CardTitle>{t('knowledge.fillRun.resultTitle')}</CardTitle></CardHeader>
         <CardContent>
-          <PlainList className="m-0 list-none p-0">
+          <PlainList flush>
             {liveRun.groups.filter((group) => group.total > 0).map((group) => {
               const kind = labelOf(group.kind);
               if (kind === undefined) return null;
@@ -505,22 +505,22 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
               const words = groupResultWords(result, kind, t);
               const because = groupCauseWords(result, t);
               return (
-                <ListItem key={`${group.kind}:${group.plugin}`} className="mb-3" data-testid="fill-run-group" data-created={result.created} data-updated={result.updated}>
-                  <Paragraph className="m-0">
-                    {area === undefined || area === kind ? null : <Text className="text-muted">{area}{t('common.separator')}</Text>}
+                <ListItem key={`${group.kind}:${group.plugin}`} space={{ bottom: 3 }} data-testid="fill-run-group" data-created={result.created} data-updated={result.updated}>
+                  <Paragraph>
+                    {area === undefined || area === kind ? null : <Text muted>{area}{t('common.separator')}</Text>}
                     {kind}{t('common.separator')}{pluginName(group.plugin) === undefined ? <InlineCode>{group.plugin}</InlineCode> : pluginName(group.plugin)}
                   </Paragraph>
-                  <Paragraph className="m-0 text-small text-muted" data-testid="fill-run-group-result">
+                  <Paragraph small tone="muted" data-testid="fill-run-group-result">
                     {settled && words !== null ? <>{words}{t('common.separator')}</> : null}{t(`knowledge.fillRun.phase.${group.phase}`, { defaultValue: group.phase })}
                   </Paragraph>
-                  {because === null ? null : <Paragraph className="m-0 text-small text-muted" data-testid="fill-run-group-cause">{because}</Paragraph>}
+                  {because === null ? null : <Paragraph small tone="muted" data-testid="fill-run-group-cause">{because}</Paragraph>}
                   {group.total > 0 ? <Progress value={group.done} max={group.total} aria-label={kind} /> : null}
                 </ListItem>
               );
             })}
           </PlainList>
           {terminal && liveRun.units.some((unit) => unit.phase === 'failed' || unit.phase === 'skipped') ? (
-            <PlainList className="m-0 mt-3 list-none p-0" data-testid="fill-run-units">
+            <PlainList flush space={{ top: 3 }} data-testid="fill-run-units">
               {liveRun.units.filter((unit) => unit.phase === 'failed' || unit.phase === 'skipped').map((unit) => {
                 const group = groupOf(liveRun.groups, unit.unitId);
                 const unitKind = group === undefined ? undefined : labelOf(group.kind);
@@ -536,7 +536,7 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
                   })()
                   : unit.phase === 'skipped' ? t('knowledge.fillRun.phase.skippedBecauseRunEnded') : null;
                 return (
-                  <ListItem key={`${unit.unitId}@${String(unit.generation)}:${unit.scope}`} className="text-small" data-testid="fill-run-unit">
+                  <ListItem key={`${unit.unitId}@${String(unit.generation)}:${unit.scope}`} small data-testid="fill-run-unit">
                     {t(`knowledge.fillRun.phase.${unit.phase}`, { defaultValue: unit.phase })}{words === undefined ? null : ` · ${words}`}
                     {because === null ? null : ` — ${because}`}
                   </ListItem>
@@ -552,8 +552,8 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
         <Card data-testid="fill-run-agents">
           <CardHeader><CardTitle>{t('knowledge.fillRun.agents.title')}</CardTitle></CardHeader>
           <CardContent>
-            {liveRun.agentExchanges.length === 0 ? <Paragraph className="m-0 text-small text-muted">{t('knowledge.fillRun.agents.empty')}</Paragraph> : (
-              <PlainList className="m-0 list-none p-0">
+            {liveRun.agentExchanges.length === 0 ? <Paragraph small tone="muted">{t('knowledge.fillRun.agents.empty')}</Paragraph> : (
+              <PlainList flush>
                 {liveRun.agentExchanges.map((exchange) => {
                   const colon = exchange.unit.indexOf(':');
                   const plugin = colon < 0 ? exchange.unit : exchange.unit.slice(0, colon);
@@ -562,27 +562,27 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
                   const usage = exchange.usage;
                   const answered = exchange.returned === null ? null : exchange.returned.text;
                   return (
-                    <ListItem key={JSON.stringify([exchange.unit, exchange.generation, exchange.attempt])} className="mb-3" data-testid="agent-unit">
+                    <ListItem key={JSON.stringify([exchange.unit, exchange.generation, exchange.attempt])} space={{ bottom: 3 }} data-testid="agent-unit">
                       <Disclosure data-testid="agent-details">
                         <DisclosureSummary data-testid="agent-summary">
                           {kind} · {pluginName(plugin) ?? plugin} · {t(`knowledge.fillRun.agents.state.${exchange.state}`, { defaultValue: exchange.state })} · {t('knowledge.fillRun.agents.details')}
                         </DisclosureSummary>
-                        <Stack className="mt-2 grid gap-3">
+                        <Stack grid gap={3} space={{ top: 2 }}>
                           <Metadata data-testid="agent-facts">
                             {t('knowledge.fillRun.agents.model', { model: exchange.model ?? '—' })} · {t('knowledge.fillRun.agents.agent', { agent: exchange.agent })} · {t('knowledge.fillRun.agents.time', { seconds: seconds(exchange.durationMs) })}
                           </Metadata>
-                          <Stack className="grid gap-1">
-                            <Text className="font-medium">{t('knowledge.fillRun.agents.given')}</Text>
+                          <Stack grid gap={1}>
+                            <Text emphasis>{t('knowledge.fillRun.agents.given')}</Text>
                             <Metadata>{t('knowledge.fillRun.agents.givenFiles', { count: exchange.given.filesTotal })} · {t('knowledge.fillRun.agents.opened', { count: exchange.opened.length })}</Metadata>
                             <TechnicalText data-testid="agent-prompt">{exchange.given.prompt}</TechnicalText>
                             {exchange.given.cut ? <Metadata>{t('knowledge.fillRun.agents.cut')} · {t('knowledge.fillRun.agents.bytes', { count: exchange.given.bytes })}</Metadata> : null}
                           </Stack>
-                          <Stack className="grid gap-1">
-                            <Text className="font-medium">{t('knowledge.fillRun.agents.opened', { count: exchange.opened.length })}</Text>
-                            {exchange.opened.length === 0 ? <Paragraph className="m-0 text-small text-muted">{t('knowledge.fillRun.agents.openedEmpty')}</Paragraph> : (
-                              <PlainList className="m-0 list-none p-0" data-testid="agent-opened">
+                          <Stack grid gap={1}>
+                            <Text emphasis>{t('knowledge.fillRun.agents.opened', { count: exchange.opened.length })}</Text>
+                            {exchange.opened.length === 0 ? <Paragraph small tone="muted">{t('knowledge.fillRun.agents.openedEmpty')}</Paragraph> : (
+                              <PlainList flush data-testid="agent-opened">
                                 {exchange.opened.map((open, at) => (
-                                  <ListItem key={`${String(at)}:${open.repository}/${open.path}`} className="text-small">
+                                  <ListItem key={`${String(at)}:${open.repository}/${open.path}`} small>
                                     <TextLink href={`${context.base}/api/source?${new URLSearchParams({ repo: open.repository, path: open.path }).toString()}`}>{`${open.repository}: ${open.path}`}</TextLink>
                                     <Metadata>{open.line === undefined ? '' : ` · ${t('knowledge.fillRun.agents.line', { line: open.line })}`} · {t('knowledge.fillRun.agents.bytes', { count: open.bytes })}</Metadata>
                                   </ListItem>
@@ -591,12 +591,12 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
                             )}
                             {exchange.openedDropped === 0 ? null : <Metadata>{t('knowledge.fillRun.agents.openedDropped', { count: exchange.openedDropped })}</Metadata>}
                           </Stack>
-                          <Stack className="grid gap-1">
-                            <Text className="font-medium">{t('knowledge.fillRun.agents.steps')}</Text>
-                            {exchange.steps.length === 0 ? <Paragraph className="m-0 text-small text-muted">{t('knowledge.fillRun.agents.stepsEmpty')}</Paragraph> : (
-                              <PlainList className="m-0 list-none p-0" data-testid="agent-steps">
+                          <Stack grid gap={1}>
+                            <Text emphasis>{t('knowledge.fillRun.agents.steps')}</Text>
+                            {exchange.steps.length === 0 ? <Paragraph small tone="muted">{t('knowledge.fillRun.agents.stepsEmpty')}</Paragraph> : (
+                              <PlainList flush data-testid="agent-steps">
                                 {exchange.steps.map((step, at) => (
-                                  <ListItem key={`${String(at)}:${step.at}`} className="mb-2 text-small">
+                                  <ListItem key={`${String(at)}:${step.at}`} small space={{ bottom: 2 }}>
                                     <Metadata>{new Date(step.at).toLocaleTimeString(language)} · {t(`knowledge.fillRun.agents.step.${step.kind}`, { defaultValue: step.sessionUpdate })}</Metadata>
                                     {step.title === undefined ? null : <Text> · {step.title}</Text>}
                                     {step.status === undefined ? null : <Metadata> · {step.status}</Metadata>}
@@ -609,10 +609,10 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
                             )}
                             {exchange.stepsDropped === 0 ? null : <Metadata>{t('knowledge.fillRun.agents.stepsDropped', { count: exchange.stepsDropped })}</Metadata>}
                           </Stack>
-                          <Stack className="grid gap-1">
-                            <Text className="font-medium">{t('knowledge.fillRun.agents.returned')}</Text>
-                            {answered === null ? <Paragraph className="m-0 text-small text-muted">{t('knowledge.fillRun.agents.returnedMissing')}</Paragraph>
-                              : answered.trim() === '' ? <Paragraph className="m-0 text-small text-muted">{t('knowledge.fillRun.agents.returnedEmpty')}</Paragraph>
+                          <Stack grid gap={1}>
+                            <Text emphasis>{t('knowledge.fillRun.agents.returned')}</Text>
+                            {answered === null ? <Paragraph small tone="muted">{t('knowledge.fillRun.agents.returnedMissing')}</Paragraph>
+                              : answered.trim() === '' ? <Paragraph small tone="muted">{t('knowledge.fillRun.agents.returnedEmpty')}</Paragraph>
                                 : <TechnicalText data-testid="agent-answer">{answered}</TechnicalText>}
                             {exchange.returned !== null && exchange.returned.cut ? <Metadata>{t('knowledge.fillRun.agents.cut')} · {t('knowledge.fillRun.agents.bytes', { count: exchange.returned.bytes })}</Metadata> : null}
                           </Stack>
@@ -620,7 +620,7 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
                             {usage === null || !usage.reported ? t('knowledge.fillRun.tokensUnknown') : t('knowledge.fillRun.tokens', { input: usage.inputTokens ?? 0, output: usage.outputTokens ?? 0, cacheWrite: usage.cachedWriteTokens ?? 0, cacheRead: usage.cachedReadTokens ?? 0, total: usage.totalTokens ?? 0 })}
                             {usage?.context === undefined ? null : <> · {t('knowledge.fillRun.agents.context', { used: usage.context.used, size: usage.context.size })}</>}
                           </Metadata>
-                          {exchange.failure === null ? null : <Paragraph className="m-0 text-small" data-testid="agent-failure">{t('knowledge.fillRun.agents.failure')}: {exchange.failure}</Paragraph>}
+                          {exchange.failure === null ? null : <Paragraph small data-testid="agent-failure">{t('knowledge.fillRun.agents.failure')}: {exchange.failure}</Paragraph>}
                           <Disclosure data-testid="agent-raw">
                             <DisclosureSummary>{t('knowledge.fillRun.agents.raw')}</DisclosureSummary>
                             <TechnicalText>{JSON.stringify(exchange, null, 2)}</TechnicalText>
@@ -639,13 +639,13 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
       <Card data-testid="fill-run-journal">
         <CardHeader><CardTitle>{t('knowledge.fillRun.log')}</CardTitle></CardHeader>
         <CardContent>
-          {lines.length === 0 ? <Paragraph className="m-0 text-small text-muted">{t('knowledge.fillRun.logEmpty')}</Paragraph> : (
-            <PlainList className="m-0 list-none p-0">
+          {lines.length === 0 ? <Paragraph small tone="muted">{t('knowledge.fillRun.logEmpty')}</Paragraph> : (
+            <PlainList flush>
               {lines.map((line, at) => (
-                <ListItem key={`${String(at)}:${line.at}`} className="mb-2 text-small" data-testid="fill-run-journal-line">
+                <ListItem key={`${String(at)}:${line.at}`} small space={{ bottom: 2 }} data-testid="fill-run-journal-line">
                   <Metadata>{line.at} · </Metadata>{line.text}{line.times > 1 ? ` ×${String(line.times)}` : ''}
                   {line.cause === null ? null : (
-                    <Stack className="mt-1 grid gap-1" data-testid="fill-run-journal-cause">
+                    <Stack grid gap={1} space={{ top: 1 }} data-testid="fill-run-journal-cause">
                       <TechnicalText>{line.cause.text}</TechnicalText>
                       <Metadata>{t(`knowledge.fillRun.next.${line.cause.next}`)} <TextLink href={context.base + line.cause.link} onClick={(event) => { event.preventDefault(); context.open(line.cause!.link); }} data-testid="fill-run-and-logs">{t('knowledge.fillRun.logRow')}</TextLink></Metadata>
                     </Stack>
@@ -655,14 +655,14 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
             </PlainList>
           )}
           {liveRun.summary === undefined || liveRun.summary.steps.length === 0 ? null : (
-            <Stack className="mt-3 grid gap-1" data-testid="fill-run-stage-times">
-              <Text className="font-medium">{t('knowledge.fillRun.stageTimes')}</Text>
+            <Stack grid gap={1} space={{ top: 3 }} data-testid="fill-run-stage-times">
+              <Text emphasis>{t('knowledge.fillRun.stageTimes')}</Text>
               {liveRun.summary.steps.map((step) => (
                 <Metadata key={step.step}>{t(`knowledge.fillRun.stage.${step.step}`, { defaultValue: t('knowledge.fillRun.stageOther') })} · {t('knowledge.fillRun.agents.time', { seconds: seconds(step.wallMs) })}</Metadata>
               ))}
             </Stack>
           )}
-          <Paragraph className="mt-3"><TextLink href={context.base + logsAddress(runId)} onClick={(event) => { event.preventDefault(); context.open(logsAddress(runId)); }} data-testid="fill-run-logs-link">{t('knowledge.fillRun.logsLink')}</TextLink></Paragraph>
+          <Paragraph space={{ top: 3 }}><TextLink href={context.base + logsAddress(runId)} onClick={(event) => { event.preventDefault(); context.open(logsAddress(runId)); }} data-testid="fill-run-logs-link">{t('knowledge.fillRun.logsLink')}</TextLink></Paragraph>
         </CardContent>
       </Card>
 

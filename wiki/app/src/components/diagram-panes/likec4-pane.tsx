@@ -6,6 +6,7 @@
 import { useEffect, useId, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Metadata, Stack } from '../ui/typography.js';
+import { DrawingSurface } from '../ui/drawing.js';
 import type { LikeC4Answer } from '../diagram-types.js';
 import { linkOfNode } from '../diagram-links.js';
 import { DIAGRAM_CATEGORY_TOKENS, DIAGRAM_TINT, DIAGRAM_TOKENS } from '../diagram-theme.js';
@@ -152,9 +153,9 @@ export function LikeC4Pane({ answer, open }: { readonly answer: LikeC4Answer | u
         const model = LikeC4Model.create(answer.view as never);
         setPane(
           <LikeC4ModelProvider likec4model={model}>
-            <ReactLikeC4 viewId={MODEL_VIEW.viewId} className="dg-likec4-view" pannable zoomable controls fitViewPadding={12}>
+            <DrawingSurface variant="likec4"><ReactLikeC4 viewId={MODEL_VIEW.viewId} pannable zoomable controls fitViewPadding={12}>
               <NodeClicks links={answer.links ?? {}} open={open} />
-            </ReactLikeC4>
+            </ReactLikeC4></DrawingSurface>
           </LikeC4ModelProvider>,
         );
         setFailed(undefined);
@@ -194,5 +195,5 @@ export function LikeC4Pane({ answer, open }: { readonly answer: LikeC4Answer | u
 
   if (answer === undefined) return <Metadata>{t('knowledge.loadingPicture')}</Metadata>;
   if (failed !== undefined) return <Metadata>{failed}</Metadata>;
-  return <Stack id={themeId} className="contents">{pane ?? <Metadata>{t('knowledge.loadingPicture')}</Metadata>}</Stack>;
+  return <Stack id={themeId} layout="contents">{pane ?? <Metadata>{t('knowledge.loadingPicture')}</Metadata>}</Stack>;
 }

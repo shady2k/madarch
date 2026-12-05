@@ -116,7 +116,7 @@ export function GroupsOf({ groups, base, open, resultsHref, testId, active = -1 
   return (
     <SearchResults data-testid={testId ?? 'search-results'}>
       {groups.map((group) => (
-        <div key={group.kind}>
+        <Stack unstyled key={group.kind}>
           <SearchGroupTitle>{`${group.kind === 'catalogue' ? t('knowledge.catalogueKinds') : group.label} · ${new Intl.NumberFormat().format(group.count)}`}</SearchGroupTitle>
           {group.results.map((hit) => {
             const href = typeof hit.node['kind'] === 'string' && typeof hit.node['id'] === 'string'
@@ -128,7 +128,7 @@ export function GroupsOf({ groups, base, open, resultsHref, testId, active = -1 
               ? <Paragraph key={hit.line}>{hit.line}</Paragraph>
               : <SearchResultLink key={href} active={here} aria-current={here ? 'true' : undefined} data-testid="search-row" href={href} {...follow(open, href)}>{titleOfHit(hit)}</SearchResultLink>;
           })}
-        </div>
+        </Stack>
       ))}
       {resultsHref === undefined ? null : (
         <SearchResultLink active={false} href={base + resultsHref} {...follow(open, base + resultsHref)} data-testid="search-all">

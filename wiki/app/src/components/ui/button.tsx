@@ -6,6 +6,7 @@
  */
 import { forwardRef, useId, type ButtonHTMLAttributes, type ReactElement } from 'react';
 import { cn } from '@/lib/utils.js';
+import { spaceClasses, type SpaceAround } from './spacing.js';
 
 type ButtonVariant = 'default' | 'ghost' | 'link' | 'outline';
 type ButtonSize = keyof typeof sizeClasses;
@@ -13,6 +14,10 @@ type ButtonSize = keyof typeof sizeClasses;
 export type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'disabled'> & {
   variant?: ButtonVariant;
   size?: ButtonSize;
+  /** The room above the button, where it follows another part of its section. */
+  space?: SpaceAround;
+  /** Keeps the control at its own width where its column would stretch it. */
+  fit?: boolean;
 } & (
   | { disabled?: false; disabledReason?: string }
   | { disabled: boolean | undefined; disabledReason: string }
@@ -34,7 +39,7 @@ const sizeClasses = {
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { className, variant = 'ghost', size = 'icon', disabled, disabledReason, 'aria-describedby': describedBy, ...props },
+  { className, variant = 'ghost', size = 'icon', space, fit = false, disabled, disabledReason, 'aria-describedby': describedBy, ...props },
   ref,
 ): ReactElement {
   const reasonId = useId();
@@ -48,6 +53,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
           'disabled:pointer-events-none disabled:opacity-50',
           variantClasses[variant],
           sizeClasses[size],
+          spaceClasses(space),
+          fit && 'w-fit',
           className,
         )}
         {...props}

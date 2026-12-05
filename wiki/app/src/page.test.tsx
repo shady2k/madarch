@@ -523,6 +523,7 @@ test('a tabs section draws the chosen section and hides the rest', async () => {
   ], { around: null, one: { a: 1 }, two: { b: 2 } });
   try {
     expect(page.container.querySelector('[role="tabpanel"]')?.textContent).toContain('One');
+    expect(page.container.querySelector('[role="tabpanel"] > div')?.getAttribute('class')).toBeNull();
     expect(page.container.querySelector('[role="tabpanel"]')?.textContent).not.toContain('Two');
     const second = [...page.container.querySelectorAll('[role="tab"]')].find((one) => one.textContent === 'Second');
     await act(async () => { second?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); });
