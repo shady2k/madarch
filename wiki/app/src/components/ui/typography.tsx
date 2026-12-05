@@ -57,6 +57,8 @@ const stackLayouts = {
   guide: 'grid gap-5',
   guideIntro: 'grid gap-2',
   connection: 'flex flex-wrap items-center gap-x-3 gap-y-2',
+  pageContent: 'transition-opacity',
+  stalePageContent: 'opacity-60 transition-opacity',
   fill: 'grid min-w-0 gap-6 lg:grid-cols-[minmax(18rem,1fr)_minmax(0,2fr)]',
   graph: 'max-h-[32rem] overflow-auto',
   catalogue: 'grid min-w-0 items-start gap-6 wide:grid-cols-[minmax(0,1fr)_200px]',

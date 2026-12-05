@@ -28,7 +28,7 @@ import { withSpan } from './trace.js';
 import { PageView, type PageRuntime } from './page.js';
 import { Alert, AlertDescription } from './components/ui/alert.js';
 import {
-  ShellDocument, ShellError, ShellFixed, ShellMain, ShellNavigationLoading, ShellRow, ShellScroll, ShellSidebar,
+  ShellContent, ShellDocument, ShellError, ShellFixed, ShellMain, ShellNavigationLoading, ShellRow, ShellScroll, ShellSidebar,
   ShellToolbarLoading,
 } from './components/ui/shell.js';
 import { Skeleton } from './components/ui/skeleton.js';
@@ -502,9 +502,9 @@ export function App(): ReactElement {
           <ShellToolbarLoading />
           <ShellScroll data-testid="shell-content">
             <ShellDocument>
-              <main>
+              <ShellContent>
                 <PageLoading />
-              </main>
+              </ShellContent>
             </ShellDocument>
           </ShellScroll>
         </ShellMain>
@@ -551,15 +551,15 @@ export function App(): ReactElement {
           <ShellRow>
             <ShellScroll data-testid="shell-content">
               <ShellDocument>
-                <main data-testid="wiki-main">
+                <ShellContent data-testid="wiki-main">
                   <ConnectionBanner lastDataAt={lastDataAt} />
                   {publication === null || connection.offline ? null : <PublicationNote publication={publication} />}
                   {shownFailure === null ? null : (
-                    <Alert variant="problem" className="mb-4" data-testid="wiki-error">
+                    <Alert variant="problem" separated data-testid="wiki-error">
                       <AlertDescription>{shownFailure}</AlertDescription>
                     </Alert>
                   )}
-                  <Stack className={connection.offline ? 'opacity-60 transition-opacity' : 'transition-opacity'} data-testid="page-content" data-stale={connection.offline ? 'true' : 'false'}>
+                  <Stack layout={connection.offline ? 'stalePageContent' : 'pageContent'} data-testid="page-content" data-stale={connection.offline ? 'true' : 'false'}>
                     {section === null ? null : <PageBreadcrumb label={t('knowledge.breadcrumb')} items={[{ label: frameWord(section, t) }]} />}
                     {page}
                     {/* The body is the answer of the address in front: a page that just moved shows its shapes while its
@@ -569,7 +569,7 @@ export function App(): ReactElement {
                       ? (page === null && shownFailure === null ? <PageLoading /> : null)
                       : <PageView composition={loaded.composition} data={loaded.data} runtime={runtime} />}
                   </Stack>
-                </main>
+                </ShellContent>
               </ShellDocument>
             </ShellScroll>
           </ShellRow>
@@ -588,9 +588,9 @@ function PageLoading(): ReactElement {
   return (
     <PageSection data-testid="page-loading">
       <Paragraph role="status">{t('common.loading')}</Paragraph>
-      <Skeleton className="h-9 w-72" />
-      <Skeleton className="h-5 w-full" />
-      <Skeleton className="h-5 w-4/5" />
+      <Skeleton shape="heading" />
+      <Skeleton shape="line" />
+      <Skeleton shape="short-line" />
     </PageSection>
   );
 }
@@ -605,7 +605,7 @@ function PublicationNote({ publication }: { readonly publication: PublicationSta
   return (
     <Alert
       variant="problem"
-      className="mb-4"
+      separated
       role={pending ? 'status' : 'alert'}
       data-publication={publication.status}
       data-testid="publication-note"

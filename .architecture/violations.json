@@ -1981,26 +1981,6 @@
   },
   {
     "rule": "ui-kit-only",
-    "file": "wiki/app/src/app.tsx",
-    "symbol": "className on <Alert>"
-  },
-  {
-    "rule": "ui-kit-only",
-    "file": "wiki/app/src/app.tsx",
-    "symbol": "className on <Skeleton>"
-  },
-  {
-    "rule": "ui-kit-only",
-    "file": "wiki/app/src/app.tsx",
-    "symbol": "className on <Stack>"
-  },
-  {
-    "rule": "ui-kit-only",
-    "file": "wiki/app/src/app.tsx",
-    "symbol": "element <main>"
-  },
-  {
-    "rule": "ui-kit-only",
     "file": "wiki/app/src/components/catalogue.tsx",
     "symbol": "className on <Disclosure>"
   },
