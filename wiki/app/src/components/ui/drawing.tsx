@@ -4,16 +4,16 @@ import { cn } from '@/lib/utils.js';
 import { TextLink } from './typography.js';
 import { SyntaxToken } from './syntax-token.js';
 
-export const DrawingSurface = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement> & { width?: number | string; height?: number | string; variant?: 'likec4' }>(function DrawingSurface({ width, height, style, variant, children, ...props }, ref) {
+export const DrawingSurface = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement> & { width?: number | string; height?: number | string; variant?: 'likec4' | 'frame' | 'erd-frame' }>(function DrawingSurface({ width, height, style, variant, className, children, ...props }, ref) {
   if (variant === 'likec4' && isValidElement<{ className?: string }>(children)) return cloneElement(children, { className: cn(children.props.className, 'dg-likec4-view') });
-  return <div ref={ref} style={{ width, height, ...style }} {...props}>{children}</div>;
+  return <div ref={ref} style={{ width, height, ...style }} className={variant === 'frame' || variant === 'erd-frame' || className ? cn(variant && 'dg-frame-box', variant === 'erd-frame' && 'dg-erd-frame', className) : undefined} {...props}>{children}</div>;
 });
 
 export function ColourSwatch({ background, ...props }: HTMLAttributes<HTMLSpanElement> & { background: string }) {
   return <span style={{ background }} {...props} />;
 }
-export const EmbeddedFrame = forwardRef<HTMLIFrameElement, IframeHTMLAttributes<HTMLIFrameElement> & { readonly blockSize?: number }>(function EmbeddedFrame({ blockSize, style, ...props }, ref) {
-  return <iframe ref={ref} style={blockSize === undefined ? style : { ...style, height: blockSize }} {...props} />;
+export const EmbeddedFrame = forwardRef<HTMLIFrameElement, IframeHTMLAttributes<HTMLIFrameElement> & { readonly blockSize?: number; readonly diagram?: boolean }>(function EmbeddedFrame({ blockSize, style, diagram = false, className, ...props }, ref) {
+  return <iframe ref={ref} style={blockSize === undefined ? style : { ...style, height: blockSize }} className={diagram || className ? cn(diagram && 'dg-iframe', className) : undefined} {...props} />;
 });
 export function Drawing(props: SVGProps<SVGSVGElement>) { return <svg {...props} />; }
 export function DrawingGroup(props: SVGProps<SVGGElement>) { return <g {...props} />; }
@@ -55,8 +55,8 @@ export const FileSource = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivEleme
 export function DiagramZoomBar({ className, ...props }: HTMLAttributes<HTMLDivElement>) { return <div className={cn('dg-zoom-bar', className)} {...props} />; }
 
 /** The frame a picture is drawn in: it fits the picture by default and scrolls at the reader's zoom. */
-export const DiagramZoomBox = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement> & { readonly pannable?: boolean }>(function DiagramZoomBox({ pannable = false, className, ...props }, ref) {
-  return <div ref={ref} className={cn('dg-frame-box dg-zoom-box', pannable && 'dg-pannable', className)} {...props} />;
+export const DiagramZoomBox = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement> & { readonly pannable?: boolean; readonly mermaid?: boolean }>(function DiagramZoomBox({ pannable = false, mermaid = false, className, ...props }, ref) {
+  return <div ref={ref} className={cn('dg-frame-box dg-zoom-box', pannable && 'dg-pannable', mermaid && 'dg-mermaid', className)} {...props} />;
 });
 
 /** A drawn picture at a scale, laid out at its own width so the frame scrolls it rather than shrinking its words. */

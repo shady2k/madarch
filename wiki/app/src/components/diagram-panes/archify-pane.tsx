@@ -93,8 +93,8 @@ export function ArchifyPane({ src, root, base = '', open, onDocument, hidden, fi
     return () => scheme.removeEventListener('change', paint);
   }, []);
   return (
-    <DrawingSurface className={fitHeight ? 'dg-frame-box dg-erd-frame' : 'dg-frame-box'} data-testid="archify-pane" data-hidden={hidden || undefined} aria-hidden={hidden || undefined}>
-      <EmbeddedFrame ref={frame} className="dg-iframe" src={`${root === null ? '' : location.origin}${src}`} title={title}
+    <DrawingSurface variant={fitHeight ? 'erd-frame' : 'frame'} data-testid="archify-pane" data-hidden={hidden || undefined} aria-hidden={hidden || undefined}>
+      <EmbeddedFrame ref={frame} diagram src={`${root === null ? '' : location.origin}${src}`} title={title}
         loading={fitHeight ? 'eager' : FRAME_OPTIONS.loading} blockSize={height}
         onLoad={() => {
           paint();

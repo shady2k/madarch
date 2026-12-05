@@ -167,7 +167,7 @@ export function MermaidPane({ answer, open }: { readonly answer: MermaidAnswer |
       <DiagramZoomBox
         ref={holder}
         pannable={canPan}
-        className="dg-mermaid"
+        mermaid
         data-testid="mermaid-pane"
         onPointerDown={(event) => { if (!canPan) return; const held = event.currentTarget; drag.current = { x: event.clientX, y: event.clientY, left: held.scrollLeft, top: held.scrollTop }; }}
         onPointerMove={(event) => { const held = drag.current; if (held === null) return; event.currentTarget.scrollLeft = held.left - (event.clientX - held.x); event.currentTarget.scrollTop = held.top - (event.clientY - held.y); }}
