@@ -28,10 +28,10 @@ export function FirstRunSection({ context }: { readonly context: SectionContext 
   // preparation address does, and tells it not to rewrite the address it stands on.
   const wizard: SectionContext = { ...context, variables: { ...context.variables, kinds: chosen.join(','), wizard: '1' } };
   return (
-    <Stack layout="guide" data-testid="first-run">
-      <Stack layout="guideIntro">
+    <Stack layout="walkthrough" data-testid="first-run">
+      <Stack layout="walkthroughIntro">
         {context.section.title === undefined ? <SectionTitle>{t('firstRun.title')}</SectionTitle> : null}
-        <Paragraph variant="guide-intro" data-testid="first-run-what">{t('firstRun.what')}</Paragraph>
+        <Paragraph tone="secondary" data-testid="first-run-what">{t('firstRun.what')}</Paragraph>
         <OrderedList compact data-testid="first-run-steps">
           <ListItem>{t('firstRun.stepOne')}</ListItem>
           <ListItem>{t('firstRun.stepTwo')}</ListItem>

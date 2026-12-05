@@ -81,46 +81,46 @@ function ProblemRow({ problem, base, open, refresh, say }: {
   const sentence = problem.sentence ?? problem.statement;
   return (
     <Disclosure data-testid="problem-row" data-kind={problem.kind} data-rule={problem.rule}>
-      <DisclosureSummary className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 py-3" data-testid="problem-summary">
-        <Text className="font-medium" data-testid="problem-rule">{t(`loop.rule.${problem.rule}`, { defaultValue: t(`loop.problem.${problem.kind}`, { defaultValue: problem.kind }) })}</Text>
+      <DisclosureSummary row align="center" spacious gapX={3} gapY={1} data-testid="problem-summary">
+        <Text emphasis data-testid="problem-rule">{t(`loop.rule.${problem.rule}`, { defaultValue: t(`loop.problem.${problem.kind}`, { defaultValue: problem.kind }) })}</Text>
         <Badge variant="outline" data-testid="problem-sonar">{t(`loop.sonar.${problem.sonar}`, { defaultValue: problem.sonar })}</Badge>
         <Badge variant={problem.severity === 'blocker' || problem.severity === 'critical' ? 'solid' : 'outline'} data-testid="problem-severity">{t(`loop.severity.${problem.severity}`, { defaultValue: problem.severity })}</Badge>
         <Badge variant="outline" data-testid="problem-needs">{t(`loop.needs.${problem.section}`)}</Badge>
         <InlineCode data-testid="problem-summary-place">{problem.place.label}</InlineCode>
       </DisclosureSummary>
-      <Stack className="pb-3">
-        <Paragraph className="mb-0 text-small" data-testid="problem-place">
+      <Stack space={{ bottom: 3 }}>
+        <Paragraph small data-testid="problem-place">
           {t('loop.problemPlace')} <Place link={problem.place} base={base} open={open} />
           {problem.entity === null ? null : <>{t('common.separator')}{t('loop.problemEntity')} <Place link={problem.entity} base={base} open={open} /></>}
         </Paragraph>
-        {sentence === null ? null : <Paragraph className="mb-0 mt-1.5 text-secondary" data-testid="problem-sentence">{t('common.quoted', { text: sentence })}</Paragraph>}
-        <Paragraph className="mb-0 mt-1 text-small" data-testid="problem-text">{sentenceOf(problem, say)}</Paragraph>
+        {sentence === null ? null : <Paragraph tone="secondary" space={{ top: 1.5 }} data-testid="problem-sentence">{t('common.quoted', { text: sentence })}</Paragraph>}
+        <Paragraph small space={{ top: 1 }} data-testid="problem-text">{sentenceOf(problem, say)}</Paragraph>
         {problem.evidence.length === 0 ? null : (
-          <Paragraph className="mb-0 mt-1 text-small text-muted" data-testid="problem-evidence">
+          <Paragraph small tone="muted" space={{ top: 1 }} data-testid="problem-evidence">
             {t('loop.problemEvidence')} {problem.evidence.map((link, at) => <Text key={`${String(at)}:${link.label}`}>{at > 0 ? ' → ' : ''}<Place link={link} base={base} open={open} /></Text>)}
           </Paragraph>
         )}
         {problem.task === undefined ? null : (
-          <Paragraph className="mb-0 mt-1 text-small" data-testid="problem-task">
+          <Paragraph small space={{ top: 1 }} data-testid="problem-task">
             {t('loop.problemHasTask')} <Place link={problem.task} base={base} open={open} />
           </Paragraph>
         )}
-        <Paragraph className="mb-0 mt-1 text-small text-muted">
+        <Paragraph small tone="muted" space={{ top: 1 }}>
           <InlineCode>{problem.file}{problem.line === null ? '' : `:${problem.line}`}</InlineCode>
           {problem.by === null || problem.at === null ? null : <Text>{t('common.separator')}{t('loop.by', { name: problem.by.name, email: problem.by.email })}</Text>}
         </Paragraph>
-        <Stack className="mt-2 flex flex-wrap items-center gap-2">
+        <Stack row wrap gap={2} space={{ top: 2 }}>
           <Button size="default" disabled={working !== null} disabledReason={t('common.actionInProgress')} onClick={() => setAsking((held) => !held)} data-testid="problem-not-a-problem">{t('loop.problemNotAProblem')}</Button>
           <Button size="default" disabled={working !== null} disabledReason={t('common.actionInProgress')} onClick={task} data-testid="problem-create-task">{problem.task === undefined ? t('loop.problemCreateTask') : t('loop.problemOpenTask')}</Button>
-          {done === null ? null : <Text className="text-small text-muted" data-testid="problem-done">{done}</Text>}
-          {error === null ? null : <Text className="text-small" role="alert" data-testid="problem-action-error">{error}</Text>}
+          {done === null ? null : <Text small muted data-testid="problem-done">{done}</Text>}
+          {error === null ? null : <Text small role="alert" data-testid="problem-action-error">{error}</Text>}
         </Stack>
         {asking ? (
-          <Stack className="mt-2" data-testid="problem-dismiss">
-            <FieldLabel className="block text-small">{t('loop.problemDismissPrompt')}
-              <Textarea className="mt-1 w-full" rows={2} value={reason} onInput={(event) => setReason(event.currentTarget.value)} data-testid="problem-dismiss-reason" />
+          <Stack space={{ top: 2 }} data-testid="problem-dismiss">
+            <FieldLabel block small>{t('loop.problemDismissPrompt')}
+              <Textarea space={{ top: 1 }} rows={2} value={reason} onInput={(event) => setReason(event.currentTarget.value)} data-testid="problem-dismiss-reason" />
             </FieldLabel>
-            <Stack className="mt-1 flex gap-2">
+            <Stack row gap={2} space={{ top: 1 }}>
               <Button size="default" data-testid="problem-dismiss-confirm" disabled={working !== null || reason.trim() === ''} disabledReason={working !== null ? t('common.actionInProgress') : t('loop.explainDismissal')} onClick={act}>{t('loop.problemDismissConfirm')}</Button>
               <Button size="default" onClick={() => setAsking(false)}>{t('loop.cancel')}</Button>
             </Stack>
@@ -149,33 +149,33 @@ export function ProblemsSection({ context }: { readonly context: SectionContext 
   const selected = section === 'all' ? undefined : section;
   const categories = (listing?.categories ?? []).filter((category) => category.open > 0 && (selected === undefined || category.section === selected));
   return (
-    <Stack className="grid gap-4" data-testid="problems-page">
-      <Paragraph className="m-0 text-secondary" data-testid="problems-intro">{t('loop.problemsIntro')}</Paragraph>
+    <Stack grid gap={4} data-testid="problems-page">
+      <Paragraph tone="secondary" data-testid="problems-intro">{t('loop.problemsIntro')}</Paragraph>
       {read.error === null ? null : <Alert variant="problem" data-testid="problems-error"><AlertDescription>{read.error}</AlertDescription></Alert>}
       {listing?.notes.map((note) => <Alert key={note.message} data-testid="problems-note"><AlertDescription>{note.textKey === undefined ? note.message : t(`loop.problemNote.${note.textKey}`, { ...(note.textArgs ?? {}), defaultValue: note.message })}</AlertDescription></Alert>)}
       <Stack data-testid="problems-filters">
         <SegmentedChoice label={t('loop.problemFilterLabel')} testId="problems-filters-segments" value={section} options={filters.map((filter) => ({ value: filter.value, label: filter.label, testId: filter.testId }))} onChange={setSection} />
       </Stack>
-      {listing === null ? null : <Paragraph className="m-0 text-secondary" data-testid="problems-total">{t('loop.problemCount', { count: listing.open, total: listing.open + listing.closed })}</Paragraph>}
-      {listing === null ? null : categories.length === 0 ? <Paragraph className="text-muted" data-testid="problems-empty">{t('loop.noProblems')}</Paragraph> : (
+      {listing === null ? null : <Paragraph tone="secondary" data-testid="problems-total">{t('loop.problemCount', { count: listing.open, total: listing.open + listing.closed })}</Paragraph>}
+      {listing === null ? null : categories.length === 0 ? <Paragraph tone="muted" data-testid="problems-empty">{t('loop.noProblems')}</Paragraph> : (
         <Card>
           <CardHeader><CardTitle>{t('loop.problemsTitle')}</CardTitle></CardHeader>
           <CardContent>
-            <PlainList className="m-0 grid list-none gap-0 p-0">
+            <PlainList flush grid gap={0}>
               {categories.map((category) => {
                 const rows = listing.problems.filter((problem) => !problem.closed && problem.rule === category.rule && (selected === undefined || problem.section === selected));
                 const meaning = t(`loop.ruleMeaning.${category.rule}`, { defaultValue: '' });
                 return (
-                  <ListItem key={category.rule} className="border-b border-line py-2 last:border-b-0">
+                  <ListItem key={category.rule} variant="divided" density="normal">
                     <Disclosure data-testid="problem-category" data-rule={category.rule}>
-                      <DisclosureSummary className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1">
-                        <Text className="font-medium">{t(`loop.rule.${category.rule}`, { defaultValue: category.label?.[language] ?? category.rule })}</Text>
+                      <DisclosureSummary row align="center" gapX={3} gapY={1}>
+                        <Text emphasis>{t(`loop.rule.${category.rule}`, { defaultValue: category.label?.[language] ?? category.rule })}</Text>
                         <Badge variant={category.severity === 'blocker' || category.severity === 'critical' ? 'solid' : 'outline'} data-testid="problem-category-severity">{t(`loop.severity.${category.severity}`, { defaultValue: category.severity })}</Badge>
-                        <Text className="text-small text-secondary" data-testid="problem-category-needs">{t(`loop.needs.${category.section}`)}</Text>
-                        <Text className="ml-auto font-medium" data-testid="problem-category-count">{rows.length}</Text>
+                        <Text secondary data-testid="problem-category-needs">{t(`loop.needs.${category.section}`)}</Text>
+                        <Text pushed emphasis data-testid="problem-category-count">{rows.length}</Text>
                       </DisclosureSummary>
-                      {meaning === '' ? null : <Paragraph className="mb-2 mt-1 text-small text-secondary" data-testid="problem-category-meaning">{meaning}</Paragraph>}
-                      <PlainList className="m-0 list-none p-0">
+                      {meaning === '' ? null : <Paragraph small tone="secondary" space={{ top: 1, bottom: 2 }} data-testid="problem-category-meaning">{meaning}</Paragraph>}
+                      <PlainList flush>
                         {rows.map((problem) => (
                           <ProblemRow key={problem.id} problem={problem} base={context.base} open={context.open} refresh={read.reload} say={say} />
                         ))}
@@ -188,7 +188,7 @@ export function ProblemsSection({ context }: { readonly context: SectionContext 
           </CardContent>
         </Card>
       )}
-      {listing !== null && listing.dismissed > 0 ? <Paragraph className="m-0 text-small text-muted" data-testid="problems-dismissed">{t('loop.problemDismissedCount', { count: listing.dismissed })}</Paragraph> : null}
+      {listing !== null && listing.dismissed > 0 ? <Paragraph small tone="muted" data-testid="problems-dismissed">{t('loop.problemDismissedCount', { count: listing.dismissed })}</Paragraph> : null}
     </Stack>
   );
 }

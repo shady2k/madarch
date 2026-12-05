@@ -108,7 +108,7 @@ function FilterSelect({ label, value, options, onChange, testId }: {
   readonly testId: string;
 }): ReactElement {
   return (
-    <FieldLabel className="grid gap-1 text-small">
+    <FieldLabel stacked small>
       {label}
       <ChoiceMenu label={label} value={value} options={options} onChange={onChange} testId={testId} />
     </FieldLabel>
@@ -235,7 +235,7 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
     if (!selecting) return null;
     const box = groupCheck(kinds, active);
     return (
-      <FieldLabel className="ml-auto flex items-center gap-2 text-small text-muted">
+      <FieldLabel inline small muted pushed>
         <Checkbox
           checked={box.all ? true : box.some ? 'indeterminate' : false}
           onCheckedChange={() => toggle(kinds.filter((kind) => !added.has(kind.kind)).map((kind) => kind.kind), !box.all)}
@@ -257,8 +257,8 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
     const link = linkOf(kind);
     const state = stateOf(kind, failed);
     return (
-      <ListItem key={kind.kind} className="border-b border-line py-3 last:border-b-0" data-testid="catalogue-kind" data-kind={kind.kind} data-changed={context.changedKinds?.has(kind.kind) ? 'true' : undefined}>
-        <Stack className="flex items-start gap-3">
+      <ListItem key={kind.kind} variant="divided" density="roomy" data-testid="catalogue-kind" data-kind={kind.kind} data-changed={context.changedKinds?.has(kind.kind) ? 'true' : undefined}>
+        <Stack row align="start" gap={3}>
           {selecting ? (
             <Checkbox
               checked={active.has(kind.kind)}
@@ -269,33 +269,33 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
               data-testid={`catalogue-kind-check-${kind.kind}`}
             />
           ) : null}
-          <Stack className="min-w-0 flex-1 gap-1">
-            <InlineGroup className="mb-0 gap-x-3">
-              {link === null ? <Text className="font-medium">{kind.many}</Text> : <TextLink href={link.href} onClick={link.onClick} className="font-medium">{kind.many}</TextLink>}
-              <Text className="text-small text-muted" data-testid="catalogue-count">{t('knowledge.catalogueEntities', { count: kind.count })}</Text>
+          <Stack fill>
+            <InlineGroup flush gapX={3}>
+              {link === null ? <Text emphasis>{kind.many}</Text> : <TextLink href={link.href} onClick={link.onClick} emphasis>{kind.many}</TextLink>}
+              <Text small muted data-testid="catalogue-count">{t('knowledge.catalogueEntities', { count: kind.count })}</Text>
               <Badge variant={state === 'never' ? 'outline' : 'solid'} data-testid="catalogue-state" data-state={state}>{t(`knowledge.catalogueState.${state}`)}</Badge>
               {kind.taken ? <Badge variant="outline" data-testid="catalogue-taken">{t('catalogue.taken')}</Badge> : null}
             </InlineGroup>
-            {kind.definition === null || kind.definition === '' ? null : <Paragraph className="m-0 text-small text-secondary" data-testid="catalogue-definition">{kind.definition}</Paragraph>}
+            {kind.definition === null || kind.definition === '' ? null : <Paragraph small tone="secondary" data-testid="catalogue-definition">{kind.definition}</Paragraph>}
             {applicability === undefined ? null : (
-              <Stack className="grid gap-1" data-testid="catalogue-applicability">
-                <InlineGroup className="mb-0 gap-2">
+              <Stack grid gap={1} data-testid="catalogue-applicability">
+                <InlineGroup flush>
                   <Badge variant="outline" data-testid="catalogue-applicability-state">{t(`applicability.state.${applicability.state}`)}</Badge>
                   {applicability.contested ? <Badge variant="outline">{t('applicability.contested')}</Badge> : null}
                 </InlineGroup>
-                {applicability.state === 'not-searched' ? null : <Paragraph className="m-0 text-small text-muted wrap-anywhere" data-testid="catalogue-applicability-reason">{t('applicability.reason', { reason: applicability.reason })}</Paragraph>}
-                {applicability.ancestor === undefined ? null : <Paragraph className="m-0 text-small text-muted" data-testid="catalogue-applicability-ancestor">{t('applicability.ancestor', { kind: kindLabel(navigation, applicability.ancestor) ?? applicability.ancestor })}</Paragraph>}
+                {applicability.state === 'not-searched' ? null : <Paragraph small tone="muted" wrap="anywhere" data-testid="catalogue-applicability-reason">{t('applicability.reason', { reason: applicability.reason })}</Paragraph>}
+                {applicability.ancestor === undefined ? null : <Paragraph small tone="muted" data-testid="catalogue-applicability-ancestor">{t('applicability.ancestor', { kind: kindLabel(navigation, applicability.ancestor) ?? applicability.ancestor })}</Paragraph>}
               </Stack>
             )}
-            {error !== undefined ? <Paragraph className="m-0 text-small" data-testid="catalogue-fill-error">{error.plugin === undefined ? error.message : t('catalogue.errorPlugin', { plugin: error.plugin })}</Paragraph> : null}
-            {error === undefined && filled.plugins.length > 0 ? <Paragraph className="m-0 text-small text-muted" data-testid="catalogue-fill-line">{t('catalogue.filledBy')} <PluginNames names={filled.plugins} plan={allPlan} language={language} /></Paragraph> : null}
+            {error !== undefined ? <Paragraph small data-testid="catalogue-fill-error">{error.plugin === undefined ? error.message : t('catalogue.errorPlugin', { plugin: error.plugin })}</Paragraph> : null}
+            {error === undefined && filled.plugins.length > 0 ? <Paragraph small tone="muted" data-testid="catalogue-fill-line">{t('catalogue.filledBy')} <PluginNames names={filled.plugins} plan={allPlan} language={language} /></Paragraph> : null}
             {planKind?.agentOnly ? (
-              <Paragraph className="m-0 text-small text-muted" data-testid="catalogue-agent-line">{t('catalogue.agentOnly')}</Paragraph>
+              <Paragraph small tone="muted" data-testid="catalogue-agent-line">{t('catalogue.agentOnly')}</Paragraph>
             ) : error === undefined && filled.agent.length > 0 ? (
-              <Paragraph className="m-0 text-small text-muted" data-testid="catalogue-agent-line">{t('catalogue.agentFills', { fields: filled.agent.map((field) => fieldLabel(allPlan, kind.kind, field, language)).join(', ') })}</Paragraph>
+              <Paragraph small tone="muted" data-testid="catalogue-agent-line">{t('catalogue.agentFills', { fields: filled.agent.map((field) => fieldLabel(allPlan, kind.kind, field, language)).join(', ') })}</Paragraph>
             ) : null}
-            {error === undefined && !planKind?.agentOnly && filled.plugins.length === 0 && filled.agent.length === 0 ? <Paragraph className="m-0 text-small text-muted" data-testid="catalogue-no-fields">{t('catalogue.noFields')}</Paragraph> : null}
-            {neededLabel === undefined ? null : <Paragraph className="m-0 text-small text-muted" id={neededId} data-testid="catalogue-needed">{t('catalogue.neededFor', { kind: neededLabel })}</Paragraph>}
+            {error === undefined && !planKind?.agentOnly && filled.plugins.length === 0 && filled.agent.length === 0 ? <Paragraph small tone="muted" data-testid="catalogue-no-fields">{t('catalogue.noFields')}</Paragraph> : null}
+            {neededLabel === undefined ? null : <Paragraph small tone="muted" id={neededId} data-testid="catalogue-needed">{t('catalogue.neededFor', { kind: neededLabel })}</Paragraph>}
           </Stack>
         </Stack>
       </ListItem>
@@ -303,10 +303,10 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
   };
 
   return (
-    <Stack layout="catalogue" className="gap-4" data-testid="catalogue-page">
-      <Stack className="grid min-w-0 gap-4">
-        <Stack className="flex flex-wrap items-end justify-between gap-3">
-          <Paragraph className="m-0 text-secondary">{t('knowledge.catalogueIntro')}</Paragraph>
+    <Stack layout="catalogue" gap={4} data-testid="catalogue-page">
+      <Stack grid gap={4} shrinkable>
+        <Stack row wrap align="end" justify="between" gap={3}>
+          <Paragraph tone="secondary">{t('knowledge.catalogueIntro')}</Paragraph>
           {selecting ? (
             <Button variant="ghost" size="default" onClick={leaveSelection} data-testid="catalogue-exit">{t('catalogue.exitSelection')}</Button>
           ) : (
@@ -314,19 +314,19 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
           )}
         </Stack>
         {allRead.error === null ? null : <Alert variant="problem" data-testid="catalogue-error"><AlertDescription>{allRead.error}</AlertDescription></Alert>}
-        {allPlan === undefined && allRead.error === null ? <Skeleton className="h-8 w-72" /> : null}
+        {allPlan === undefined && allRead.error === null ? <Skeleton shape="title" /> : null}
         {allPlan === undefined ? null : (
           <>
-            <Stack className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <FieldLabel className="grid gap-1 text-small">{t('catalogue.search')}
-                <Input type="search" className="w-full" value={search} onInput={(event) => setSearch(event.currentTarget.value)} placeholder={t('catalogue.search')} aria-label={t('catalogue.search')} data-testid="catalogue-search" />
+            <Stack layout="filters">
+              <FieldLabel stacked small>{t('catalogue.search')}
+                <Input type="search" value={search} onInput={(event) => setSearch(event.currentTarget.value)} placeholder={t('catalogue.search')} aria-label={t('catalogue.search')} data-testid="catalogue-search" />
               </FieldLabel>
               <FilterSelect label={t('catalogue.area')} value={area} onChange={setArea} testId="catalogue-area" options={[{ value: '', label: t('catalogue.areaAll') }, ...topAreas.map((name) => ({ value: name, label: groupLabels(name) }))]} />
               <FilterSelect label={t('catalogue.inProduct')} value={taken} onChange={setTaken} testId="catalogue-taken-filter" options={[{ value: 'any', label: t('catalogue.any') }, { value: 'in', label: t('catalogue.inProductOnly') }, { value: 'out', label: t('catalogue.notInProduct') }]} />
               <FilterSelect label={t('catalogue.filledByFilter')} value={fill} onChange={setFill} testId="catalogue-fill-filter" options={[{ value: 'any', label: t('catalogue.any') }, { value: 'plugins', label: t('catalogue.fillPlugins') }, { value: 'agent', label: t('catalogue.fillAgent') }]} />
             </Stack>
-            <Stack className="flex flex-wrap items-center gap-3">
-              <Text className="text-small text-muted" data-testid="catalogue-total">{t('knowledge.catalogueKinds', { count: shownKinds.length })}{', '}{t('knowledge.catalogueEntities', { count: shownRecords })}</Text>
+            <Stack row wrap align="center" gap={3}>
+              <Text small muted data-testid="catalogue-total">{t('knowledge.catalogueKinds', { count: shownKinds.length })}{', '}{t('knowledge.catalogueEntities', { count: shownRecords })}</Text>
               {selecting ? (
                 <>
                   <Button size="default" variant={onlySelected ? 'default' : 'ghost'} onClick={() => setOnlySelected((held) => !held)} data-testid="catalogue-show-selected">{t(onlySelected ? 'catalogue.showAll' : 'catalogue.showSelected')}</Button>
@@ -334,23 +334,23 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
                 </>
               ) : null}
             </Stack>
-            {areas.length === 0 ? <Paragraph className="text-small text-muted" data-testid="catalogue-nomatch">{t('catalogue.noMatch')}</Paragraph> : null}
+            {areas.length === 0 ? <Paragraph small tone="muted" data-testid="catalogue-nomatch">{t('catalogue.noMatch')}</Paragraph> : null}
             {areas.map((top) => (
-              <Stack key={top.id === '' ? '\u0000other' : top.id} id={sectionId(top.id === '' ? '\u0000other' : top.id)} className="grid scroll-mt-4 gap-3" data-testid="catalogue-area" data-group={top.id}>
-                <Stack className="flex w-full flex-wrap items-baseline justify-between gap-3">
-                  <SectionTitle className="m-0 min-w-0">{top.id === '' ? t('knowledge.groupOther') : top.label}</SectionTitle>
-                  <Text className="text-small text-muted" data-testid="catalogue-group-total">{totalsOf(kindsOf(top))}</Text>
+              <Stack key={top.id === '' ? '\u0000other' : top.id} id={sectionId(top.id === '' ? '\u0000other' : top.id)} grid gap={3} anchor data-testid="catalogue-area" data-group={top.id}>
+                <Stack row wrap full align="baseline" justify="between" gap={3}>
+                  <SectionTitle narrow>{top.id === '' ? t('knowledge.groupOther') : top.label}</SectionTitle>
+                  <Text small muted data-testid="catalogue-group-total">{totalsOf(kindsOf(top))}</Text>
                   {groupBox(kindsOf(top))}
                 </Stack>
-                {top.direct.length === 0 ? null : <PlainList className="m-0 list-none p-0">{top.direct.map(row)}</PlainList>}
+                {top.direct.length === 0 ? null : <PlainList flush>{top.direct.map(row)}</PlainList>}
                 {top.subgroups.map((subgroup) => (
-                  <Disclosure key={subgroup.id} open id={sectionId(subgroup.id)} className="scroll-mt-4 rounded-lg border border-line p-3" data-testid="catalogue-subgroup" data-subgroup={subgroup.id}>
-                    <DisclosureSummary className="flex w-full cursor-pointer flex-wrap items-baseline gap-x-3 gap-y-1">
-                      <SmallTitle className="m-0 text-small font-medium">{subgroup.label}</SmallTitle>
-                      <Text className="text-small text-muted" data-testid="catalogue-subgroup-count">{totalsOf(subgroup.kinds)}</Text>
+                  <Disclosure key={subgroup.id} open id={sectionId(subgroup.id)} card anchor data-testid="catalogue-subgroup" data-subgroup={subgroup.id}>
+                    <DisclosureSummary row full align="baseline" gapX={3} gapY={1}>
+                      <SmallTitle small emphasis>{subgroup.label}</SmallTitle>
+                      <Text small muted data-testid="catalogue-subgroup-count">{totalsOf(subgroup.kinds)}</Text>
                       {groupBox(subgroup.kinds)}
                     </DisclosureSummary>
-                    <PlainList className="m-0 list-none p-0">{subgroup.kinds.map(row)}</PlainList>
+                    <PlainList flush>{subgroup.kinds.map(row)}</PlainList>
                   </Disclosure>
                 ))}
               </Stack>
@@ -358,9 +358,9 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
           </>
         )}
         {selecting ? (
-          <Stack className="sticky bottom-0 z-10 mt-2 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-page px-4 py-2 shadow-sm" data-testid="catalogue-bottom">
-            <Text className="text-small" data-testid="catalogue-selected-count">{t('catalogue.selectedCount', { count: selected.size })}{' · '}{t('catalogue.dependencyCount', { count: added.size })}</Text>
-            <InlineGroup className="mb-0 gap-2">
+          <Stack stickyBottom space={{ top: 2 }} data-testid="catalogue-bottom">
+            <Text small data-testid="catalogue-selected-count">{t('catalogue.selectedCount', { count: selected.size })}{' · '}{t('catalogue.dependencyCount', { count: added.size })}</Text>
+            <InlineGroup flush>
               {selectionActions}
               <Button variant="default" size="default" disabled={selection.length === 0} disabledReason={t('catalogue.chooseKind')} onClick={() => context.open(prepareAddress(selection))} data-testid="catalogue-prepare">{t('catalogue.toPrepare')}</Button>
             </InlineGroup>

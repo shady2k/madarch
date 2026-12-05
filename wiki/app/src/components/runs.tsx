@@ -27,16 +27,16 @@ export function RunsSection({ context }: { readonly context: SectionContext }): 
     return kinds.length === 0 ? t('knowledge.fillRun.selectionUnknown') : kinds.join(', ');
   };
   return (
-    <Stack className="grid gap-4" data-testid="runs-page">
-      <Paragraph className="m-0 text-secondary">{t('runs.intro')}</Paragraph>
-      <Button variant="default" size="default" className="w-fit" onClick={() => context.open(catalogueSelectionAddress())} data-testid="runs-new">
+    <Stack grid gap={4} data-testid="runs-page">
+      <Paragraph tone="secondary">{t('runs.intro')}</Paragraph>
+      <Button variant="default" size="default" fit onClick={() => context.open(catalogueSelectionAddress())} data-testid="runs-new">
         {t('runs.newFill')}
       </Button>
       {read.error === null ? null : <Alert variant="problem" data-testid="runs-error"><AlertDescription>{read.error}</AlertDescription></Alert>}
-      {read.data === null && read.error === null ? <Skeleton className="h-6 w-72" /> : null}
-      {read.data !== null && read.data.runs.length === 0 ? <Paragraph className="text-small text-muted" data-testid="runs-empty">{t('runs.none')}</Paragraph> : null}
+      {read.data === null && read.error === null ? <Skeleton shape="row" /> : null}
+      {read.data !== null && read.data.runs.length === 0 ? <Paragraph small tone="muted" data-testid="runs-empty">{t('runs.none')}</Paragraph> : null}
       {read.data === null ? null : (
-        <PlainList className="m-0 grid list-none gap-2 p-0">
+        <PlainList flush grid gap={2}>
           {read.data.runs.map((run) => {
             const failed = run.failedUnits;
             const live = ['queued', 'running', 'paused'].includes(run.phase);
@@ -44,23 +44,23 @@ export function RunsSection({ context }: { readonly context: SectionContext }): 
             // says so, instead of reading as a publication of one unit after a long agent turn.
             const words = live ? t('runs.live') : run.recordCount > 0 ? t('knowledge.fillRun.records', { count: run.recordCount }) : t('knowledge.fillRun.result.nothing');
             return (
-            <ListItem key={run.runId} className="rounded-lg border border-line p-3" data-testid="runs-run" data-state={run.phase}>
-              <Stack className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <TextLink href={context.base + runAddress(run.runId)} onClick={(event) => { event.preventDefault(); context.open(runAddress(run.runId)); }} className="font-medium">
+            <ListItem key={run.runId} variant="card" data-testid="runs-run" data-state={run.phase}>
+              <Stack row wrap align="baseline" gapX={3} gapY={1}>
+                <TextLink href={context.base + runAddress(run.runId)} onClick={(event) => { event.preventDefault(); context.open(runAddress(run.runId)); }} emphasis>
                   {momentWords(run.startedAt, language)}
                 </TextLink>
                 <Badge variant={run.phase === 'running' || run.phase === 'paused' ? 'solid' : 'outline'}>{t(`knowledge.fillRun.status.${run.phase}`, { defaultValue: run.phase })}</Badge>
-                {run.finishedAt === null ? null : <Paragraph className="m-0 text-small text-muted">{momentWords(run.finishedAt, language)}</Paragraph>}
+                {run.finishedAt === null ? null : <Paragraph small tone="muted">{momentWords(run.finishedAt, language)}</Paragraph>}
               </Stack>
-              <Paragraph className="m-0 mt-1 text-small text-secondary" data-testid="runs-summary" data-records={run.recordCount}>
+              <Paragraph small tone="secondary" space={{ top: 1 }} data-testid="runs-summary" data-records={run.recordCount}>
                 {words}
                 {' · '}{t('runs.took', { duration: durationWords(run.elapsedMs, language) })}
                 {failed === 0 ? '' : ` · ${t('runs.failed', { count: failed })}`}
               </Paragraph>
               {/* The kinds a run asked for are one long sentence; a reader who wants them opens them. */}
-              <Disclosure className="mt-1 text-small">
-                <DisclosureSummary className="cursor-pointer text-muted">{t('runs.kinds', { count: (run.order ?? run.selected ?? []).length })}</DisclosureSummary>
-                <Paragraph className="m-0 mt-1 text-small text-muted" data-testid="runs-selection">{selection(run)}</Paragraph>
+              <Disclosure small space={{ top: 1 }}>
+                <DisclosureSummary muted>{t('runs.kinds', { count: (run.order ?? run.selected ?? []).length })}</DisclosureSummary>
+                <Paragraph small tone="muted" space={{ top: 1 }} data-testid="runs-selection">{selection(run)}</Paragraph>
               </Disclosure>
             </ListItem>
             );

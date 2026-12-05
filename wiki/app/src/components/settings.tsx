@@ -40,7 +40,7 @@ function Section({ id, title, intro, children }: { readonly id: string; readonly
     <Card data-testid={`settings-${id}`}>
       <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
       <CardContent>
-        {intro === undefined ? null : <Paragraph className="mt-0 text-secondary">{intro}</Paragraph>}
+        {intro === undefined ? null : <Paragraph tone="secondary">{intro}</Paragraph>}
         {children}
       </CardContent>
     </Card>
@@ -59,8 +59,8 @@ function ChoiceSelect({ id, label, choice, value, disabledReason, onChange }: {
   const { t } = useTranslation();
   const picked = choice.values.find((entry) => entry.value === (value ?? choice.current));
   return (
-    <Stack className="mb-3 last:mb-0">
-      <FieldLabel className="mb-1 block text-small font-medium">{label}
+    <Stack separated>
+      <FieldLabel block small emphasis space={{ bottom: 1 }}>{label}
         <ChoiceMenu
           label={label}
           testId={id}
@@ -70,7 +70,7 @@ function ChoiceSelect({ id, label, choice, value, disabledReason, onChange }: {
           options={[{ value: '', label: choice.current === null ? t('settings.model.agentsOwn') : t('settings.model.agentsOwnNamed', { name: choice.values.find((entry) => entry.value === choice.current)?.name ?? choice.current }) }, ...choice.values.map((entry) => ({ value: entry.value, label: entry.name }))]}
         />
       </FieldLabel>
-      {picked?.description === undefined ? null : <Paragraph className="m-0 text-small text-muted">{picked.description}</Paragraph>}
+      {picked?.description === undefined ? null : <Paragraph small tone="muted">{picked.description}</Paragraph>}
     </Stack>
   );
 }
@@ -104,22 +104,22 @@ function RoleRow({ role, settings, base, names, options, disabled, assign, reloa
     chooseModelRole(base, role.role, agent, change).then(() => { setWorking(false); reload(); }, (failure: unknown) => { setWorking(false); setError(message(failure)); });
   };
   return (
-    <ListItem className="rounded-lg border border-line p-3" data-testid={`settings-role-${role.role}`} data-source={role.source}>
-      <Stack className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <Text className="font-medium">{t(`settings.roles.${role.role}`, { defaultValue: role.role })}</Text>
-        <Text className="text-small text-secondary" data-testid={`settings-role-pair-${role.role}`}>{pairLabel}</Text>
+    <ListItem variant="card" data-testid={`settings-role-${role.role}`} data-source={role.source}>
+      <Stack row wrap align="baseline" gapX={3} gapY={1}>
+        <Text emphasis>{t(`settings.roles.${role.role}`, { defaultValue: role.role })}</Text>
+        <Text secondary data-testid={`settings-role-pair-${role.role}`}>{pairLabel}</Text>
       </Stack>
-      {role.source === 'fallback' && role.fallbackFrom !== undefined ? <Paragraph className="mb-0 mt-1 text-small text-muted" data-testid={`settings-role-fallback-${role.role}`}>{t('settings.roles.fallback', { role: t(`settings.roles.${role.fallbackFrom}`) })}</Paragraph> : null}
-      {role.source === 'none' ? <Paragraph className="mb-0 mt-1 text-small text-muted" data-testid={`settings-role-none-${role.role}`}>{t('settings.roles.noDefault')}</Paragraph> : null}
+      {role.source === 'fallback' && role.fallbackFrom !== undefined ? <Paragraph small tone="muted" space={{ top: 1 }} data-testid={`settings-role-fallback-${role.role}`}>{t('settings.roles.fallback', { role: t(`settings.roles.${role.fallbackFrom}`) })}</Paragraph> : null}
+      {role.source === 'none' ? <Paragraph small tone="muted" space={{ top: 1 }} data-testid={`settings-role-none-${role.role}`}>{t('settings.roles.noDefault')}</Paragraph> : null}
       {assigned && choices.data !== null ? (
-        <Stack className="mt-3" data-testid={`settings-role-choices-${role.role}`}>
+        <Stack space={{ top: 3 }} data-testid={`settings-role-choices-${role.role}`}>
           {choices.data.choices.model === null ? null : <ChoiceSelect id={`settings-role-model-${role.role}`} label={t('settings.model.model')} choice={choices.data.choices.model} value={role.pair?.model} disabledReason={choiceDisabledReason} onChange={(value) => save({ model: value })} />}
           {choices.data.choices.reasoning === null ? null : <ChoiceSelect id={`settings-role-reasoning-${role.role}`} label={t('settings.model.reasoning')} choice={choices.data.choices.reasoning} value={role.pair?.reasoning} disabledReason={choiceDisabledReason} onChange={(value) => save({ reasoning: value })} />}
         </Stack>
       ) : null}
       {role.role === 'writing' ? null : (
-        <Stack className="mt-2">
-          <FieldLabel className="mb-1 block text-small font-medium">{t('settings.roles.assign', { role: t(`settings.roles.${role.role}`) })}
+        <Stack space={{ top: 2 }}>
+          <FieldLabel block small emphasis space={{ bottom: 1 }}>{t('settings.roles.assign', { role: t(`settings.roles.${role.role}`) })}
             <ChoiceMenu
               label={t('settings.roles.assign', { role: t(`settings.roles.${role.role}`) })}
               testId={`settings-role-select-${role.role}`}
@@ -131,7 +131,7 @@ function RoleRow({ role, settings, base, names, options, disabled, assign, reloa
           </FieldLabel>
         </Stack>
       )}
-      {error === null ? null : <Paragraph className="mb-0 mt-2 text-small" role="alert" data-testid={`settings-role-error-${role.role}`}>{error}</Paragraph>}
+      {error === null ? null : <Paragraph small space={{ top: 2 }} role="alert" data-testid={`settings-role-error-${role.role}`}>{error}</Paragraph>}
     </ListItem>
   );
 }
@@ -473,23 +473,23 @@ export function SettingsSection({ context }: { readonly context: SectionContext 
   if (data === null) return <Alert data-testid="settings-loading"><AlertDescription>{t('knowledge.loading')}</AlertDescription></Alert>;
 
   return (
-    <Stack className="grid gap-5" data-testid="settings-page">
-      <Paragraph className="m-0 text-secondary" data-testid="settings-intro">{t('settings.intro', { product: data.product.name })}</Paragraph>
+    <Stack grid gap={5} data-testid="settings-page">
+      <Paragraph tone="secondary" data-testid="settings-intro">{t('settings.intro', { product: data.product.name })}</Paragraph>
       {data.own === true ? <Alert data-testid="settings-own"><AlertDescription>{t('settings.own')}</AlertDescription></Alert> : null}
       {error === null ? null : <Alert variant="problem" data-testid="settings-error-action"><AlertDescription>{error}</AlertDescription></Alert>}
-      {data.busy ? <Paragraph className="m-0 text-small text-muted">{t('settings.busy')}</Paragraph> : null}
+      {data.busy ? <Paragraph small tone="muted">{t('settings.busy')}</Paragraph> : null}
 
       <Section id="agent" title={t('settings.agent.title')} intro={t('settings.agent.intro')}>
-        <PlainList className="m-0 grid list-none gap-2 p-0">
+        <PlainList flush grid gap={2}>
           {(agents.data?.agents ?? []).map((agent) => (
-            <ListItem key={agent.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-line p-3" data-testid={`settings-agent-${agent.id}`} data-chosen={chosen?.id === agent.id ? 'true' : 'false'}>
-              <Text className="min-w-0 flex-1">
-                <Text className="block font-medium">{agent.label}</Text>
-                <Text className="block min-w-0 break-words text-small text-muted">
+            <ListItem key={agent.id} variant="card" row gap={3} data-testid={`settings-agent-${agent.id}`} data-chosen={chosen?.id === agent.id ? 'true' : 'false'}>
+              <Text grow>
+                <Text block emphasis>{agent.label}</Text>
+                <Text block shrinkable breakWords small muted>
                   {agentNote(t, agent)}
                   {agent.auth === 'configured' ? ` ${t('knowledge.writer.authorized')}` : agent.auth === 'missing' ? ` ${t('knowledge.writer.notAuthorized', { agent: agent.label })}` : ` ${t('knowledge.writer.authorizationUnknown', { agent: agent.label })}`}
                   {agentAuthSignal(agent) === null ? null : (
-                    <Text className="mt-1 block break-all font-mono text-muted" data-testid={`settings-agent-auth-signal-${agent.id}`} data-auth-signal={agent.auth}>{agentAuthSignal(agent)}</Text>
+                    <Text block breakAll mono muted space={{ top: 1 }} data-testid={`settings-agent-auth-signal-${agent.id}`} data-auth-signal={agent.auth}>{agentAuthSignal(agent)}</Text>
                   )}
                 </Text>
               </Text>
@@ -498,36 +498,36 @@ export function SettingsSection({ context }: { readonly context: SectionContext 
               )}
             </ListItem>
           ))}
-          {agents.data === null && agents.error === null ? <ListItem className="text-muted">{t('knowledge.loading')}</ListItem> : null}
+          {agents.data === null && agents.error === null ? <ListItem muted>{t('knowledge.loading')}</ListItem> : null}
         </PlainList>
-        {agents.error === null ? null : <Paragraph className="mb-0 mt-3 text-small" role="alert">{agents.error}</Paragraph>}
-        {chosen === null ? null : <Paragraph className="mb-0 mt-3"><Button variant="default" size="default" disabled={fillBusyReason !== null} disabledReason={fillBusyReason ?? ''} onClick={() => choose(null)} data-testid="settings-agent-none">{t('settings.agent.none')}</Button></Paragraph>}
+        {agents.error === null ? null : <Paragraph small space={{ top: 3 }} role="alert">{agents.error}</Paragraph>}
+        {chosen === null ? null : <Paragraph space={{ top: 3 }}><Button variant="default" size="default" disabled={fillBusyReason !== null} disabledReason={fillBusyReason ?? ''} onClick={() => choose(null)} data-testid="settings-agent-none">{t('settings.agent.none')}</Button></Paragraph>}
       </Section>
 
       <Section id="model" title={t('settings.model.title')} intro={t('settings.model.intro')}>
-        {chosen === null ? <Paragraph className="m-0 text-muted" data-testid="settings-model-none">{t('settings.model.noAgent')}</Paragraph> : null}
-        {chosen !== null && choices.data === null && choices.error === null ? <Paragraph className="m-0 text-muted" data-testid="settings-model-asking">{t('settings.model.asking', { agent: chosen.label })}</Paragraph> : null}
-        {choices.data !== null && choices.data.choices.model === null && choices.data.choices.reasoning === null ? <Paragraph className="m-0 text-muted" data-testid="settings-model-reports-none">{t('settings.model.reportsNone', { agent: chosen?.label ?? '' })}</Paragraph> : null}
+        {chosen === null ? <Paragraph tone="muted" data-testid="settings-model-none">{t('settings.model.noAgent')}</Paragraph> : null}
+        {chosen !== null && choices.data === null && choices.error === null ? <Paragraph tone="muted" data-testid="settings-model-asking">{t('settings.model.asking', { agent: chosen.label })}</Paragraph> : null}
+        {choices.data !== null && choices.data.choices.model === null && choices.data.choices.reasoning === null ? <Paragraph tone="muted" data-testid="settings-model-reports-none">{t('settings.model.reportsNone', { agent: chosen?.label ?? '' })}</Paragraph> : null}
         {choices.data?.choices.model == null ? null : <ChoiceSelect id="settings-model-select" label={t('settings.model.model')} choice={choices.data.choices.model} value={chosen?.model} disabledReason={fillBusyReason} onChange={(value) => saveSettings({ model: value })} />}
         {choices.data?.choices.reasoning == null ? null : <ChoiceSelect id="settings-reasoning-select" label={t('settings.model.reasoning')} choice={choices.data.choices.reasoning} value={chosen?.reasoning} disabledReason={fillBusyReason} onChange={(value) => saveSettings({ reasoning: value })} />}
         {choices.error === null ? null : (
           <Alert variant="problem" data-testid="settings-model-error">
             <AlertDescription>
               {t('settings.model.failed')}{t('common.labelSeparator')}{choices.error}
-              <Paragraph className="mt-2"><Button variant="default" size="default" disabled={connection.offline} disabledReason={t('connection.actionsDisabled')} onClick={() => setRound(round + 1)}>{t('settings.model.retry')}</Button></Paragraph>
+              <Paragraph space={{ top: 2 }}><Button variant="default" size="default" disabled={connection.offline} disabledReason={t('connection.actionsDisabled')} onClick={() => setRound(round + 1)}>{t('settings.model.retry')}</Button></Paragraph>
             </AlertDescription>
           </Alert>
         )}
-        {choices.data === null ? null : <Paragraph className="mb-0 mt-3 text-small text-muted">{t('settings.model.note')}</Paragraph>}
+        {choices.data === null ? null : <Paragraph small tone="muted" space={{ top: 3 }}>{t('settings.model.note')}</Paragraph>}
       </Section>
 
       <Section id="roles" title={t('settings.roles.title')} intro={t('settings.roles.intro')}>
-        <PlainList className="m-0 grid list-none gap-3 p-0">
+        <PlainList flush grid gap={3}>
           {roles.map((role) => (
             <RoleRow key={role.role} role={role} settings={data} base={base} names={allNames} options={roleOptions} disabled={working !== null} assign={assign} reload={settings.reload} />
           ))}
         </PlainList>
-        <Paragraph className="mb-0 mt-3 text-small text-muted">{t('settings.roles.note')}</Paragraph>
+        <Paragraph small tone="muted" space={{ top: 3 }}>{t('settings.roles.note')}</Paragraph>
       </Section>
 
       <VerdictsSection base={base} disabledReason={workingReason} busy={data.busy} />
@@ -544,18 +544,18 @@ export function SettingsSection({ context }: { readonly context: SectionContext 
           disabled={connection.offline}
           onChange={(value) => saveSettings({ language: value })}
         />
-        <Paragraph className="mb-0 mt-2 text-small text-muted">{t('settings.language.note')}</Paragraph>
+        <Paragraph small tone="muted" space={{ top: 2 }}>{t('settings.language.note')}</Paragraph>
       </Section>
 
       <Section id="fills" title={t('settings.fills.title')} intro={t('settings.fills.intro')}>
-        <Stack className="flex flex-wrap items-end gap-3">
-          <FieldLabel className="grid gap-1 text-small">{t('settings.fills.pauseAfterTokens')}
+        <Stack row wrap align="end" gap={3}>
+          <FieldLabel stacked small>{t('settings.fills.pauseAfterTokens')}
             <Input data-testid="settings-pause-tokens" type="number" min={1} step={1} value={pauseText} aria-invalid={!pauseValid} onInput={(event) => setPause(event.currentTarget.value)} />
           </FieldLabel>
           <Button variant="default" size="default" disabled={workingReason !== null || !pauseValid || pauseValue === pauseSaved} disabledReason={workingReason ?? t(pauseValid ? 'settings.noChanges' : 'settings.fills.pauseAfterTokensInvalid')} onClick={() => saveSettings({ pauseAfterTokens: pauseValue })} data-testid="settings-pause-tokens-save">{t('settings.fills.save')}</Button>
           <Button variant="outline" size="default" disabled={workingReason !== null || pauseSaved === null} disabledReason={workingReason ?? t('settings.noChanges')} onClick={() => { setPause(''); saveSettings({ pauseAfterTokens: null }); }} data-testid="settings-pause-tokens-off">{t('settings.fills.pauseOff')}</Button>
         </Stack>
-        <Paragraph className="mb-0 mt-2 text-small text-muted" data-testid="settings-pause-tokens-note">{pauseValid ? t(pauseValue === null ? 'settings.fills.pauseAfterTokensNoteOff' : 'settings.fills.pauseAfterTokensNote', { tokens: pauseValue ?? 0 }) : t('settings.fills.pauseAfterTokensInvalid')}</Paragraph>
+        <Paragraph small tone="muted" space={{ top: 2 }} data-testid="settings-pause-tokens-note">{pauseValid ? t(pauseValue === null ? 'settings.fills.pauseAfterTokensNoteOff' : 'settings.fills.pauseAfterTokensNote', { tokens: pauseValue ?? 0 }) : t('settings.fills.pauseAfterTokensInvalid')}</Paragraph>
       </Section>
 
       <BoundsSection base={base} settings={data} disabledReason={workingReason} busy={data.busy} reload={settings.reload} />
@@ -563,15 +563,15 @@ export function SettingsSection({ context }: { readonly context: SectionContext 
       <PlacesSection settings={data} />
 
       <Section id="isolation" title={t('settings.isolation.title')} intro={t('settings.isolation.intro')}>
-        {reader.data === null ? <Paragraph className="m-0 text-muted">{t('knowledge.loading')}</Paragraph> : (
-          <Stack className="grid gap-2" data-testid="settings-isolation">
-            {reader.data.pluginIsolation.capable ? <Paragraph className="m-0 text-small" data-testid="settings-isolation-capable">{t('settings.isolation.capable')}</Paragraph> : (
-              <Paragraph className="m-0 text-small" data-testid="settings-isolation-reason">{t('settings.isolation.unavailable', { reason: reader.data.pluginIsolation.reason })}</Paragraph>
+        {reader.data === null ? <Paragraph tone="muted">{t('knowledge.loading')}</Paragraph> : (
+          <Stack grid gap={2} data-testid="settings-isolation">
+            {reader.data.pluginIsolation.capable ? <Paragraph small data-testid="settings-isolation-capable">{t('settings.isolation.capable')}</Paragraph> : (
+              <Paragraph small data-testid="settings-isolation-reason">{t('settings.isolation.unavailable', { reason: reader.data.pluginIsolation.reason })}</Paragraph>
             )}
             {reader.data.pluginIsolation.capable ? null : (
               <>
-                {reader.data.pluginsUnconfined === true ? <Paragraph className="m-0 text-small" data-testid="settings-isolation-allowed">{t('settings.isolation.allowed')}</Paragraph> : null}
-                {reader.data.pluginsUnconfined === false ? <Paragraph className="m-0 text-small" data-testid="settings-isolation-denied">{t('settings.isolation.denied')}</Paragraph> : null}
+                {reader.data.pluginsUnconfined === true ? <Paragraph small data-testid="settings-isolation-allowed">{t('settings.isolation.allowed')}</Paragraph> : null}
+                {reader.data.pluginsUnconfined === false ? <Paragraph small data-testid="settings-isolation-denied">{t('settings.isolation.denied')}</Paragraph> : null}
                 <InlineGroup>
                   {reader.data.pluginsUnconfined === true ? null : <Button variant="default" size="default" disabled={workingReason !== null} disabledReason={workingReason ?? ''} onClick={() => saveIsolation(true)} data-testid="settings-isolation-allow">{t('settings.isolation.allow')}</Button>}
                   {reader.data.pluginsUnconfined === false ? null : <Button variant="outline" size="default" disabled={workingReason !== null} disabledReason={workingReason ?? ''} onClick={() => saveIsolation(false)} data-testid="settings-isolation-deny">{t('settings.isolation.deny')}</Button>}
@@ -580,11 +580,11 @@ export function SettingsSection({ context }: { readonly context: SectionContext 
             )}
           </Stack>
         )}
-        {reader.error === null ? null : <Paragraph className="mb-0 mt-2 text-small" role="alert">{reader.error}</Paragraph>}
+        {reader.error === null ? null : <Paragraph small space={{ top: 2 }} role="alert">{reader.error}</Paragraph>}
       </Section>
 
       <Section id="reader" title={t('settings.reader.title')} intro={t('settings.reader.intro')}>
-        {reader.data === null ? <Paragraph className="m-0 text-muted">{t('knowledge.loading')}</Paragraph> : (
+        {reader.data === null ? <Paragraph tone="muted">{t('knowledge.loading')}</Paragraph> : (
           <SegmentedChoice
             label={t('settings.reader.title')}
             testId={SETTINGS_CONTROLS.reader}
@@ -598,7 +598,7 @@ export function SettingsSection({ context }: { readonly context: SectionContext 
             onChange={saveReader}
           />
         )}
-        {reader.error === null ? null : <Paragraph className="mb-0 mt-2 text-small" role="alert">{reader.error}</Paragraph>}
+        {reader.error === null ? null : <Paragraph small space={{ top: 2 }} role="alert">{reader.error}</Paragraph>}
       </Section>
 
       {data.own === true ? null : <DangerSection key={base} base={base} settings={data} disabledReason={fillBusyReason} open={context.open} reload={settings.reload} />}

@@ -53,7 +53,7 @@ export function RoleFirstVisit({ base, onChosen }: { readonly base: string; read
               </ChoiceCard>
             ))}
           </RadioGroup>
-          <Paragraph variant="dialog-note">{t('knowledge.roles.cardNote')}</Paragraph>
+          <Paragraph small tone="muted" space={{ top: 2 }}>{t('knowledge.roles.cardNote')}</Paragraph>
           {error === null ? null : <Alert variant="problem"><AlertDescription>{error}</AlertDescription></Alert>}
         </DialogBody>
         <DialogFooter>
