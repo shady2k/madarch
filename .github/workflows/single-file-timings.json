@@ -582,6 +582,6 @@
     "test/archify-erd.test.ts": 1292,
     "test/erd-projection.test.ts": 2551,
     "test/drawing-names-guard.test.ts": 12389,
-    "test/db-schema-unread.test.ts": 16682
+    "test/db-schema-unread.test.ts": 17201
   }
 }

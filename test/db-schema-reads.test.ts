@@ -13,7 +13,7 @@ test('db-schema reads every pattern match with bounded overlap and keeps the sam
     writeFileSync(join(folder, 'main.ts'), source.replace("from 'madarch-plugin-sdk'", "from './sdk.ts'"));
     symlinkSync(new URL('node_modules', pluginFolder).pathname, join(folder, 'node_modules'), 'dir');
     const sdkPath = fileURLToPath(new URL('../src/plugin-sdk.ts', import.meta.url));
-    const sdkStub = `export { graphFileBlobs } from ${JSON.stringify(sdkPath)};
+    const sdkStub = `export { codePointOrder, graphFileBlobs, PLUGIN_MESSAGE_BYTES } from ${JSON.stringify(sdkPath)};
 export let plugin;
 export async function definePlugin(value) { plugin = value; }`;
     writeFileSync(join(folder, 'sdk.ts'), sdkStub);

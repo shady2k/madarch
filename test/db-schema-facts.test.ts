@@ -162,7 +162,7 @@ export let count = 0;
 export function createHash(algorithm) { count += 1; return hash(algorithm); }`);
     symlinkSync(new URL('node_modules', pluginFolder).pathname, join(folder, 'node_modules'), 'dir');
     const sdkPath = fileURLToPath(new URL('../src/plugin-sdk.ts', import.meta.url));
-    writeFileSync(join(folder, 'sdk.ts'), `export { graphFileBlobs } from ${JSON.stringify(sdkPath)};
+    writeFileSync(join(folder, 'sdk.ts'), `export { codePointOrder, graphFileBlobs, PLUGIN_MESSAGE_BYTES } from ${JSON.stringify(sdkPath)};
 export let plugin;
 export async function definePlugin(value) { plugin = value; }`);
     await import(join(folder, 'main.ts'));

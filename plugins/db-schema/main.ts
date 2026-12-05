@@ -31,7 +31,7 @@ import { createHash } from 'node:crypto';
  */
 import { parse as parseTypeScript } from '@babel/parser';
 import { loadModule as loadPostgres, parseSync as parsePostgres, scanSync as scanPostgres, type ScanToken } from 'libpg-query';
-import { definePlugin, graphFileBlobs, type EdgeResult, type ExtractContext, type Unit, type UnitResult, type VertexResult } from 'madarch-plugin-sdk';
+import { codePointOrder, definePlugin, graphFileBlobs, PLUGIN_MESSAGE_BYTES, type EdgeResult, type ExtractContext, type Unit, type UnitResult, type VertexResult } from 'madarch-plugin-sdk';
 
 /** The kinds the plugin fills. */
 const DATABASE_KIND = 'code.database';
@@ -66,6 +66,11 @@ interface Problem {
   readonly path: string;
   readonly line: number;
   readonly message: string;
+  /**
+   * The place is a file the read did not reach, not a fault in a text the read took: one file is one such place, however
+   * many patterns selected it, while a fault keeps its own line, its own words and its own place.
+   */
+  readonly unread?: boolean;
 }
 
 /** One column as the SQL states it. */
@@ -866,11 +871,12 @@ async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult>
           const read = await context.read({ repository: String(file.keyEdges?.['code.file-repository']?.key['name'] ?? ''), blob });
           contents[index] = read.binary ? undefined : read.text;
           if (read.binary) unread[index] = 'the host returned this file as binary, so its text was not read';
-        } catch (error) {
-          // A read the host cannot answer leaves this file out: the other files' facts stand, and this one is stated in the
-          // host's own words, so a refused read is never read as an absent blob.
+        } catch {
+          // A read the host cannot answer leaves this file out: the other files' facts stand. The host's own words are not
+          // repeated here: a refusal it writes may carry a product path and an OS error (`src/plugin/file-reads.ts:92`),
+          // and a reader-facing reason names the place and the boundary, never the host's account of it (ALX-2923).
           contents[index] = undefined;
-          unread[index] = `the host refused this file's text: ${error instanceof Error ? error.message : String(error)}`;
+          unread[index] = "the host refused this file's text, so it was not read";
         }
       }
     }));
@@ -881,7 +887,7 @@ async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult>
       if (typeof content === 'string' && content !== '') { files.push({ repository, path, content }); continue; }
       const cause = unread[index];
       // The place is stated once per unit by `statedProblems`, so two patterns that select one file cost one problem.
-      if (cause !== undefined) model.problems.push({ repository, path, line: 1, message: cause });
+      if (cause !== undefined) model.problems.push({ repository, path, line: 1, message: cause, unread: true });
     }
   }
   const uniqueFiles = [...new Map(files.map((file) => [JSON.stringify([file.repository, file.path]), file])).values()]
@@ -911,7 +917,7 @@ async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult>
     }
     if ((at + 1) % 32 === 0 || at + 1 === uniqueFiles.length) context.progress(at + 1, uniqueFiles.length, file.path);
   }
-  const result = answerOf(model, [...snapshots.values()], about);
+  const result = answerOf(model, [...snapshots.values()], about, unit.unitId);
   if (inputs.contract === undefined) return result;
   const output = inputs.contract.vertices.find((vertex) => vertex.kind === unit.kind || vertex.kind === 'code.blob');
   if (output === undefined) throw new Error(`no selected output contract for ${unit.kind}`);
@@ -950,7 +956,7 @@ function pairsOf(foreignKey: ForeignKey, target: Table, named: string): { pairs:
 }
 
 /** The vertices and edges of the model, and how the unit ended. */
-function answerOf(model: Model, vertices: VertexResult[], edges: EdgeResult[]): UnitResult {
+function answerOf(model: Model, vertices: VertexResult[], edges: EdgeResult[], unitId: string): UnitResult {
   const databases = [...model.databases.values()].filter((database) => database.tables.size > 0).sort((left, right) => compare(left.name, right.name));
   const databaseRef = (database: Database) => ({ kind: DATABASE_KIND, key: { name: database.name }, keyEdges: { 'code.database-repository': repositoryRef(database.repository) } });
   const tableRef = (database: Database, name: string) => ({ kind: TABLE_KIND, key: { name }, keyEdges: { 'code.table-database': databaseRef(database) } });
@@ -1027,37 +1033,89 @@ function answerOf(model: Model, vertices: VertexResult[], edges: EdgeResult[]): 
       }
     }
   }
-  const problems = statedProblems(model.problems);
-  return {
-    vertices,
-    edges,
-    ...(problems.length === 0 ? {} : { problems }),
-    // The cause counts the places and repeats none of them: the places themselves are the answer's `problems`, which the
-    // core records beside the cause (`src/fill/plugin-turns.ts:1446`), so a mass skip states each place once and its
-    // message stays small enough for the host's one-message bound.
-    end: problems.length === 0
-      ? { state: 'complete' }
-      : { state: 'partial', cause: `${String(problems.length)} problem${problems.length === 1 ? '' : 's'} left the read incomplete` },
-  };
+  return { vertices, edges, ...answeredProblems(model.problems, unitId) };
 }
 
 /**
- * The places a unit states, once each: one `Set` per unit holds the places already stated, so a file two patterns select
- * is stated once and the accounting grows with the number of places, never with the square of it. Every place is written
- * as the protocol's own shape: the reader's internal record of a place carries the source it came from, and a fact about
- * the file that is not a place never travels as one.
+ * The longest `unit-N` request id a host writes: a host counts its ids in a JavaScript number, and a count that reached
+ * sixteen decimal digits is the last one such a number holds whole (2^53), so no host writes a longer id. Reserving the
+ * longest one is this answer's own caution, never a new limit of the protocol.
+ */
+const HOST_UNIT_ID = `unit-${'9'.repeat(16)}`;
+
+/** The most a cause count can weigh: the largest sixteen-digit number a host's own counter can reach. */
+const WIDEST_COUNT = 10 ** 16 - 1;
+
+/**
+ * The words a partial answer ends with: how many places it holds and, where some could not be stated, how many. The place
+ * list itself is the answer's `problems`, which the core records beside the cause (`src/fill/plugin-turns.ts:1446`), so
+ * the cause repeats none of it.
+ */
+function problemsCause(total: number, stated: number, omitted: number): string {
+  const places = `${String(total)} problem${total === 1 ? '' : 's'} left the read incomplete`;
+  return omitted === 0 ? places : `${places}: ${String(stated)} stated, ${String(omitted)} omitted, because one answer may not pass ${String(PLUGIN_MESSAGE_BYTES)} bytes`;
+}
+
+/**
+ * The places one answer states, and the end it reaches with them. The whole answer is weighed as the host reads it — the
+ * JSON-RPC envelope, the id it answers by, the unit id, the places and the end — against the one-message bound the host
+ * holds (`src/plugin/host-limits.ts`), because a longer line stops the plugin instead of failing the unit (ALX-2923,
+ * ALX-2925). The places are ranked and deduplicated first, so which of them fit never depends on the order the read met
+ * them in; the ones that do not fit are counted in the cause, never dropped in silence. An answer that fits no place at
+ * all still ends `partial` with the whole count, never `complete` over a read that reached nothing.
+ */
+function answeredProblems(problems: readonly Problem[], unitId: string): Pick<UnitResult, 'problems' | 'end'> {
+  const stated = statedProblems(problems);
+  if (stated.length === 0) return { end: { state: 'complete' } };
+  const total = stated.length;
+  // What the answer holds besides the places: its envelope, the longest id a host may answer by, and the widest cause it
+  // may write — sixteen decimal digits for each count in it.
+  const frameBytes = (carried: readonly Problem[], shown: number, omitted: number): number => Buffer.byteLength(JSON.stringify({
+    jsonrpc: '2.0', id: HOST_UNIT_ID, result: { unitId, problems: carried, end: { state: 'partial', cause: problemsCause(total, shown, omitted) } },
+  }), 'utf8');
+  let budget = PLUGIN_MESSAGE_BYTES - frameBytes([], WIDEST_COUNT, WIDEST_COUNT);
+  const carried: Problem[] = [];
+  for (const problem of stated) {
+    // One record as the list writes it, and the comma ahead of it when it is not the first: each is weighed once, and the
+    // list is never serialized again as it grows.
+    const bytes = Buffer.byteLength(JSON.stringify(problem), 'utf8') + (carried.length === 0 ? 0 : 1);
+    if (bytes > budget) break;
+    budget -= bytes;
+    carried.push(problem);
+  }
+  return { ...(carried.length === 0 ? {} : { problems: carried }), end: { state: 'partial', cause: problemsCause(total, carried.length, total - carried.length) } };
+}
+
+/**
+ * The places a unit states, once each and in one order: one `Set` per unit holds the places already stated, so a file two
+ * patterns select is stated once and the accounting grows with the number of places, never with the square of it. Every
+ * place is written as the protocol's own shape: the reader's internal record of a place carries the source it came from,
+ * and a fact about the file that is not a place never travels as one.
+ *
+ * One file the read did not reach is one place, however many patterns selected it, while a fault in a text the read took
+ * keeps its own line and its own words. The order is the reader's own — repository and path by code point, then the line
+ * as a number, then the words — so a place's position never depends on the order the patterns selected it in.
  */
 function statedProblems(problems: readonly Problem[]): Problem[] {
   const seen = new Set<string>();
   const stated: Problem[] = [];
   for (const problem of problems) {
-    const place = { repository: problem.repository, path: problem.path, line: problem.line, message: problem.message };
-    const key = JSON.stringify([place.repository, place.path, place.line, place.message]);
+    const key = problem.unread === true
+      ? JSON.stringify(['unread', problem.repository, problem.path])
+      : JSON.stringify([problem.repository, problem.path, problem.line, problem.message]);
     if (seen.has(key)) continue;
     seen.add(key);
-    stated.push(place);
+    stated.push({ repository: problem.repository, path: problem.path, line: problem.line, message: problem.message });
   }
-  return stated;
+  return stated.sort(placeOrder);
+}
+
+/** The order one stated place stands in: its repository and path by code point, then its line, then its words. */
+function placeOrder(left: Problem, right: Problem): number {
+  return codePointOrder(left.repository, right.repository)
+    || codePointOrder(left.path, right.path)
+    || left.line - right.line
+    || codePointOrder(left.message, right.message);
 }
 
 // ---- one entity's values ---------------------------------------------------------------------
