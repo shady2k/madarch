@@ -22,7 +22,7 @@ import type { KindsManifest } from '../src/product/manifest/kinds.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { validateProductManifests, publishValidatedManifests } from '../src/graph/manifest-publication.js';
-import { publishGraphDrafts } from '../src/graph/write.js';
+import { bootstrapWriteIdentity, publishGraphDrafts } from '../src/graph/write.js';
 import { executeGraphql, readErdProjection, MAX_NODES, MAX_DEPTH, queryCost, queryDepth, type MessageBody } from '../src/graph/graphql-execute.js';
 import { graphqlSchemaOf } from '../src/graphql/schema.js';
 import { publishedManifestOf } from '../src/graphql/manifest.js';
@@ -113,6 +113,11 @@ beforeAll(async () => {
   contract = withManifestContract(graphContractOf(manifest));
   const store = browserEnabled ? storeDatabasePath(productStoreFolder(folder, knowledgeRootOf(root))) : undefined;
   owner = await createTestDatabaseOwner({ graphContract: contract, ...(store === undefined ? {} : { store }) });
+  if (browserEnabled) {
+    // The graph identity breaks layout ties between equally named tables, so keep it fixed in this fixture.
+    const productUid = '019a0000-0000-7000-8000-000000000001';
+    await owner.transaction('write', tx => bootstrapWriteIdentity(tx, 'system.product', productUid, productUid));
+  }
   await publishValidatedManifests(owner, validation.value);
 
   const producer = { producer: 'db-schema', producerVersion: '1' };
@@ -190,6 +195,7 @@ beforeAll(async () => {
   ids['catalogue:code.database'] = catalogue;
   ids['app'] = uidOf('madarch');
   ids['items'] = uidOf('items');
+  ids['orders'] = uidOf('orders');
   ids['empty'] = uidOf('empty');
   ids['other'] = uidOf('other');
   ids['items_order'] = uidOf('items_order');
@@ -1112,3 +1118,206 @@ describe('the database route reads as documentation, not as the graph own record
     }
   });
 });
+
+test.skipIf(!browserEnabled)('Chromium settles embedded ERDs across direct opens, reloads and language changes', async () => {
+  const [{ default: puppeteer }, { resolveBrowserExecutable }, { startPreparedServer }] = await Promise.all([
+    import('puppeteer'), import('../scripts/chromium.js'), import('./prepared-server.js'),
+  ]);
+  const server = await startPreparedServer({ productFolder: folder, appFolder: join(import.meta.dir, '../wiki/app/dist'), port: 0, log() {} });
+  try {
+    const browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    try {
+      const page = await browser.newPage();
+      await page.setViewport({ width: 1905, height: 995 });
+      const errors: string[] = [];
+      const renders: string[] = [];
+      page.on('pageerror', error => errors.push(String(error)));
+      page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+      page.on('requestfailed', request => {
+        const failure = request.failure()?.errorText;
+        if (failure !== 'net::ERR_ABORTED') errors.push(`${request.url()} ${failure}`);
+      });
+      page.on('response', response => {
+        if (!response.ok() && response.status() !== 304) errors.push(`HTTP ${response.status()} ${response.url()}`);
+        if (new URL(response.url()).pathname === '/render/diagram') renders.push(response.url());
+      });
+      const frameSelector = '[data-testid="projected-diagram"] [data-testid="archify-pane"]:not([data-hidden]) iframe';
+      const loaded = async (lang: 'en' | 'ru', table: boolean) => {
+        const links = table ? lang === 'ru' ? 'Внешние ключи' : 'Foreign keys' : null;
+        await page.waitForFunction((selector, expected, language) => {
+          const frame = document.querySelector<HTMLIFrameElement>(selector);
+          const data = frame?.contentDocument;
+          return document.documentElement.lang === language && !!data?.querySelector('svg[data-erd-ui]')
+            && !!data.getElementById('madarch-erd-data') && !!frame?.style.height
+            && (expected === null || document.querySelector('[data-testid="diagram-constraints"]')?.textContent?.includes(expected));
+        }, { timeout: 12_000 }, frameSelector, links, lang).catch(async (cause: unknown) => {
+          const state = await page.evaluate(() => {
+            const section = document.querySelector('[data-testid="projected-diagram"]');
+            return {
+              language: document.documentElement.lang,
+              document: section?.querySelector('iframe')?.contentDocument?.URL,
+              status: section?.querySelector('[role="status"], [role="alert"]')?.textContent,
+            };
+          });
+          throw new Error(`${page.url()}: waiting for the ${lang} ERD timed out with ${JSON.stringify({ ...state, renders, errors })}`, { cause });
+        });
+        expect(new URL(renders.at(-1)!).searchParams.get('lang')).toBe(lang);
+        expect(await page.$('[data-testid="projected-diagram"] [role="status"]')).toBeNull();
+      };
+      const measure = async (name: string) => {
+        const sizes = await page.$eval(frameSelector, async (node) => {
+          const frame = node as HTMLIFrameElement;
+          const child = frame.contentDocument!;
+          const inner = child.querySelector('.diagram-container')!;
+          const root = child.documentElement;
+          const previousArea = root.getAttribute('data-reader-area');
+          const previousFloor = root.style.getPropertyValue('--archify-diagram-min-height');
+          const first = { outer: frame.clientHeight, inner: inner.getBoundingClientRect().height };
+          // Exercise the upstream reader floor even when the neutral fixture fits without it.
+          root.setAttribute('data-reader-area', 'true');
+          root.style.setProperty('--archify-diagram-min-height', `${frame.clientHeight + 160}px`);
+          const withReaderFloor = inner.getBoundingClientRect().height;
+          if (previousArea === null) root.removeAttribute('data-reader-area');
+          else root.setAttribute('data-reader-area', previousArea);
+          root.style.setProperty('--archify-diagram-min-height', previousFloor);
+          await new Promise(resolve => setTimeout(resolve, 3000));
+          return { first, withReaderFloor, last: { outer: frame.clientHeight, inner: inner.getBoundingClientRect().height } };
+        });
+        expect(sizes.last.outer, name).toBeLessThanOrEqual(900);
+        expect(sizes.first.inner, name).toBe(510);
+        expect(sizes.withReaderFloor, name).toBe(sizes.first.inner);
+        expect(Math.abs(sizes.last.outer - sizes.first.outer), name).toBeLessThanOrEqual(2);
+        expect(sizes.last.inner, name).toBe(sizes.first.inner);
+      };
+      const choose = async (label: string, option: string) => {
+        await page.click(`button[aria-label="${label}"]`);
+        await page.waitForFunction(choice => {
+          const item = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
+            .find(menuItem => menuItem.textContent?.trim() === choice);
+          item?.focus();
+          return item !== undefined;
+        }, {}, option);
+        await page.keyboard.press('Enter');
+      };
+      const reloadInterruptedAtResponse = async (table: boolean) => {
+        const client = await page.createCDPSession();
+        const settled = Promise.withResolvers<void>();
+        const deadline = setTimeout(() => settled.reject(new Error(`${page.url()}: no diagram response and recovery probe reached the browser`)), 15_000);
+        try {
+          await client.send('Fetch.enable', { patterns: [
+            { urlPattern: '*/render/diagram?*', requestStage: 'Response' },
+            { urlPattern: '*/api/product', requestStage: 'Request' },
+          ] });
+          let interrupted = false;
+          let released = false;
+          const diagramStatuses: (number | undefined)[] = [];
+          const pendingFrame = '[data-testid="projected-diagram"] iframe';
+          client.on('Fetch.requestPaused', ({ requestId, request, responseStatusCode }) => {
+            void (async () => {
+              if (new URL(request.url).pathname === '/render/diagram') {
+                diagramStatuses.push(responseStatusCode);
+                if (!interrupted) {
+                  interrupted = true;
+                  await page.evaluate(() => window.stop());
+                  return; // This response belonged to the cancelled navigation.
+                }
+              } else if (interrupted && !released) {
+                expect(await page.$eval(pendingFrame, (node) => (node as HTMLIFrameElement).contentDocument?.URL)).toBe('about:blank');
+                expect(diagramStatuses).toEqual([200]);
+                released = true;
+                await client.send('Fetch.continueRequest', { requestId });
+                settled.resolve();
+                return;
+              }
+              await client.send('Fetch.continueRequest', { requestId });
+            })().catch(settled.reject);
+          });
+          await Promise.all([page.reload({ waitUntil: 'domcontentloaded' }), settled.promise]);
+          await loaded('en', table);
+          expect(diagramStatuses).toEqual([200, 200]);
+          const frame = (await page.$(frameSelector))!;
+          const diagram = (await frame.contentFrame())!;
+          await frame.scrollIntoView();
+          const percent = () => diagram.$eval('[data-view-percent]', node => node.textContent);
+          const fitted = await percent();
+          await diagram.click('button[data-view="in"]');
+          const zoomed = await percent();
+          expect(zoomed).not.toBe(fitted);
+          const settings = page.waitForResponse(response => response.url().endsWith('/api/settings'), { timeout: 12_000 });
+          await page.evaluate(() => window.stop());
+          expect((await settings).status()).toBe(200);
+          expect(await frame.evaluate(node => node.isConnected)).toBe(true);
+          expect(await percent()).toBe(zoomed);
+          expect(diagramStatuses).toEqual([200, 200]);
+          await diagram.click('button[data-view="reset"]');
+          expect(await percent()).toBe(fitted);
+          if (table) {
+            const endpoints = await page.$$eval('[data-testid="diagram-constraints"] a', links => links.map(link => link.textContent));
+            expect(endpoints).toEqual(expect.arrayContaining(['items.order_id', 'orders.id']));
+            const path = `/e/code.table/${uid('orders')}`;
+            await diagram.click(`svg a[data-madarch-link][href="${path}"]`);
+            await page.waitForFunction(next => location.pathname === next, {}, path);
+          }
+        } finally {
+          clearTimeout(deadline);
+          await client.detach();
+        }
+      };
+      const reachEndOfTallFrame = async () => {
+        const frame = (await page.$(frameSelector))!;
+        const diagram = (await frame.contentFrame())!;
+        await diagram.evaluate(() => {
+          const container = document.querySelector('.container')!;
+          const start = document.createElement('button');
+          const end = document.createElement('button');
+          end.id = 'browser-test-frame-end';
+          end.style.cssText = 'display:block; margin-top:950px';
+          start.textContent = 'Start';
+          end.textContent = 'End';
+          container.append(start, end);
+          start.focus({ preventScroll: true });
+        });
+        await page.waitForFunction(selector => document.querySelector(selector)?.getBoundingClientRect().height === 900, {}, frameSelector);
+        await page.keyboard.press('Tab');
+        await diagram.waitForFunction(() => {
+          const end = document.getElementById('browser-test-frame-end');
+          return document.activeElement === end && scrollY > 0 && end!.getBoundingClientRect().bottom <= innerHeight;
+        });
+      };
+
+      for (const [kind, name] of [['code.database', 'app'], ['code.table', 'items'], ['code.table', 'orders']] as const) {
+        const url = `${server.url}/e/${kind}/${uid(name)}`;
+        const settings = page.waitForResponse(response => response.url().endsWith('/api/settings'), { timeout: 12_000 });
+        await page.goto(url, { waitUntil: 'domcontentloaded' });
+        if (!(await (await settings).json() as { asked: boolean }).asked) {
+          const skip = await page.waitForSelector('[data-testid="role-first-skip"]');
+          await skip!.click();
+          await page.waitForSelector('[data-testid="role-first"]', { hidden: true });
+        }
+        const table = kind === 'code.table';
+        if (name === 'orders') {
+          await loaded('en', true);
+          await measure(name);
+          await reachEndOfTallFrame();
+          continue;
+        }
+        await loaded('en', table);
+        if (table) await measure(name);
+        await reloadInterruptedAtResponse(table);
+        if (table) {
+          await page.goBack({ waitUntil: 'domcontentloaded' });
+          await loaded('en', true);
+        }
+        await choose('Language', 'Russian');
+        await loaded('ru', table);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await loaded('ru', table);
+        await page.goto(url, { waitUntil: 'domcontentloaded' });
+        await loaded('ru', table);
+        await choose('Язык', 'English');
+        await loaded('en', table);
+      }
+      expect(errors).toEqual([]);
+    } finally { await browser.close(); }
+  } finally { await server.stop(); }
+}, 120_000);

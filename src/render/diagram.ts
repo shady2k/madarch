@@ -558,12 +558,14 @@ export function archifyFrame(html: string, options: {
     resize();
   })();</script>
   <style>
-    html[data-madarch-erd-frame], html[data-madarch-erd-frame] body { overflow: hidden; min-height: 0; margin: 0; padding: 0; }
+    html[data-madarch-erd-frame], html[data-madarch-erd-frame] body { min-height: 0; margin: 0; padding: 0; }
+    html[data-madarch-erd-frame] { overflow-x: hidden; overflow-y: auto; }
     html[data-madarch-erd-frame] .container { width: 100%; max-width: none; box-sizing: border-box; padding: 0; }
     html[data-madarch-erd-frame] .toolbar,
     html[data-madarch-erd-frame] .container .header,
     html[data-madarch-erd-frame] .container .footer { display: none; }
-    html[data-madarch-erd-frame] .container .diagram-container { height: clamp(260px, 55vw, 510px); overflow: hidden; box-sizing: border-box; }
+    /* Archify's standalone reader floor follows innerHeight, which an embedded page reports to its parent. */
+    html[data-madarch-erd-frame] .container .diagram-container { height: clamp(260px, 55vw, 510px); min-height: 0; overflow: hidden; box-sizing: border-box; }
     html[data-madarch-erd-frame] .container .diagram-container > svg { width: 100%; height: 100%; max-height: 100%; min-height: 0; min-width: 0; }
     html[data-madarch-erd-frame] .diagram-nav {
       box-sizing: border-box;
