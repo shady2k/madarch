@@ -31,17 +31,17 @@ export function ConnectionBanner({ lastDataAt }: { readonly lastDataAt: number |
   const dataTime = lastDataAt === null ? null : new Date(lastDataAt).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
   return (
     <Alert
-      className="mb-4"
+      separated
       role="status"
       aria-live="polite"
       data-testid="connection-banner"
       data-state={connection.restored ? 'restored' : connection.reason ?? 'offline'}
     >
       <AlertDescription>
-        <Stack className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <Text className="font-medium" data-testid="connection-message">{words(connection, t)}</Text>
+        <Stack layout="connection">
+          <Text emphasis data-testid="connection-message">{words(connection, t)}</Text>
           {connection.offline ? (
-            <Text className="text-small text-secondary" data-testid="connection-countdown">
+            <Text secondary data-testid="connection-countdown">
               {seconds === null ? t('connection.checking') : t('connection.retryIn', { seconds })}
             </Text>
           ) : null}

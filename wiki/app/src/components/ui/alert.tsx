@@ -13,8 +13,8 @@ const variants: Record<AlertVariant, string> = {
   problem: 'border border-ink bg-[var(--surface-soft)]',
 };
 
-export const Alert = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement> & { variant?: AlertVariant }>(function Alert({ className, variant = 'default', ...props }, ref) {
-  return <div ref={ref} role="alert" className={cn('ui-alert rounded-[var(--radius-card)] px-4 py-3 text-small text-ink', variants[variant], className)} {...props} />;
+export const Alert = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement> & { variant?: AlertVariant; separated?: boolean }>(function Alert({ className, variant = 'default', separated = false, ...props }, ref) {
+  return <div ref={ref} role="alert" className={cn('ui-alert rounded-[var(--radius-card)] px-4 py-3 text-small text-ink', variants[variant], separated && 'mb-4', className)} {...props} />;
 });
 
 export const AlertTitle = forwardRef<HTMLHeadingElement, HTMLAttributes<HTMLHeadingElement>>(function AlertTitle({ className, ...props }, ref) {

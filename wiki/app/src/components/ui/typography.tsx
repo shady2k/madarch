@@ -56,6 +56,7 @@ const stackLayouts = {
   page: 'grid min-w-0 gap-4',
   guide: 'grid gap-5',
   guideIntro: 'grid gap-2',
+  connection: 'flex flex-wrap items-center gap-x-3 gap-y-2',
   fill: 'grid min-w-0 gap-6 lg:grid-cols-[minmax(18rem,1fr)_minmax(0,2fr)]',
   graph: 'max-h-[32rem] overflow-auto',
   catalogue: 'grid min-w-0 items-start gap-6 wide:grid-cols-[minmax(0,1fr)_200px]',
@@ -68,7 +69,7 @@ const stackLayouts = {
   shell: 'shell flex h-dvh overflow-hidden bg-page text-ink [font-family:var(--font-sans)] text-body',
 };
 export function Stack({ layout, className, unstyled = false, ...props }: HTMLAttributes<HTMLDivElement> & { layout?: keyof typeof stackLayouts; unstyled?: boolean }) { return <div className={unstyled ? undefined : cn(layout && stackLayouts[layout], className)} {...props} />; }
-export function Text({ muted = false, className, ...props }: HTMLAttributes<HTMLSpanElement> & { muted?: boolean }) { return <span className={muted || className ? cn(muted && 'text-muted', className) : undefined} {...props} />; }
+export function Text({ muted = false, emphasis = false, secondary = false, className, ...props }: HTMLAttributes<HTMLSpanElement> & { muted?: boolean; emphasis?: boolean; secondary?: boolean }) { return <span className={muted || emphasis || secondary || className ? cn(muted && 'text-muted', emphasis && 'font-medium', secondary && 'text-small text-secondary', className) : undefined} {...props} />; }
 export function PageArticle(props: HTMLAttributes<HTMLElement>) { return <article {...props} />; }
 export function DefinitionList({ columns = false, className, ...props }: HTMLAttributes<HTMLDListElement> & { columns?: boolean }) {
   // Two columns where the width is there, one below: a long term or a path never widens a phone's page.
