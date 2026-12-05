@@ -1320,14 +1320,18 @@ test('aggregates retain both allocated streams after an unmerge', async () => {
 
 test('navigation honors declared kind order with stable ties and absent orders', async () => {
   const held = manifest as KindsManifest;
-  const entries = [...held.kinds.values()].filter(kind => kind.templatePolicy !== 'none').slice(0, 4);
-  entries.push({ ...entries[0]!, name: "demo.extra" });
-  expect(entries).toHaveLength(4);
-  const ordered = { ...held, kinds: new Map(entries.map((kind, i) => [kind.name, { ...kind, ...(i === 0 ? {} : { order: i === 1 ? 2 : 1 }) }])) };
+  const entries = [...held.kinds.values()].filter(kind => kind.templatePolicy !== 'none');
+  expect(entries).toHaveLength(3);
+  const [first, second, third] = [entries[0]!, entries[1]!, entries[2]!];
+  const later = { ...first, name: 'demo.extra', order: 1 };
+  const last = { ...first, name: 'demo.last' };
+  const kinds = [first, { ...second, order: 2 }, { ...third, order: 1 }, later, last];
+  const ordered = { ...held, kinds: new Map(kinds.map(kind => [kind.name, kind])) };
   const answer = await executeGraphql(owner, { manifest: ordered, folder }, { query: '{ navigation { kinds { kind } } }' });
   const body = answer.body as MessageBody;
   expect(body.errors).toBeUndefined();
-  expect((body.data as any).navigation.kinds.map((kind: any) => kind.kind)).toEqual([entries[2]!.name, entries[3]!.name, entries[1]!.name, entries[0]!.name]);
+  const data = body.data as { navigation: { kinds: { kind: string }[] } };
+  expect(data.navigation.kinds.map(kind => kind.kind)).toEqual([third.name, later.name, second.name, first.name, last.name]);
 });
 
 test('navigation counts use one aggregate over active vertices, not one graph selector per kind', async () => {

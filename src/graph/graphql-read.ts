@@ -2205,7 +2205,10 @@ export class ReadContext {
   private async navigation(lang: string | undefined): Promise<unknown> {
     const language = lang ?? this.lang;
     const visible = [...this.manifest.kinds.values()].filter((kind) => kind.templatePolicy !== 'none')
-      .sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || 0);
+      .sort((a, b) => {
+        if (a.order === b.order) return 0;
+        return (a.order ?? Infinity) - (b.order ?? Infinity);
+      });
     const counts = await this.vertexCounts(visible.map(kind => kind.name));
     const catalogue = new Map((await this.catalogueKinds()).map(({ name, uid }) => [name, uid]));
     // The product's own name is the home entity's label, as the top bar and the product card show it.

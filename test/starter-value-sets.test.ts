@@ -41,7 +41,9 @@ test('the declared value sets have parent edges and assignments remain scalar va
     const navigation = await executeGraphql(owner, { folder }, { query: '{ navigation { kinds { kind } } }' });
     const body = navigation.body as MessageBody;
     expect(body.errors).toBeUndefined();
-    const names = (body.data as any).navigation.kinds.map((kind: any) => kind.kind).filter((name: string) => ['code.database', 'code.table', 'code.column', 'code.index'].includes(name));
+    const data = body.data as { navigation: { kinds: { kind: string }[] } };
+    const databaseKinds = ['code.database', 'code.table', 'code.column', 'code.index'];
+    const names = data.navigation.kinds.map(kind => kind.kind).filter(name => databaseKinds.includes(name));
     expect(names).toEqual(['code.database', 'code.table', 'code.column', 'code.index']);
     const sets = await owner.run(tx => readKindAssertions(tx, 'vertex', 'value-set', [], { contract: owner.graphContract }));
     expect(sets.map(row => row.key['name']).sort()).toEqual(['issue-type', 'label', 'link-type', 'priority', 'task-status']);

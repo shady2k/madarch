@@ -721,6 +721,59 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
           const frame = await iframe?.contentFrame();
           if (frame == null) throw new Error(`${import.meta.path}: Archify iframe did not load`);
           await frame.waitForSelector('svg[data-erd-ui]');
+          const zoom = (direction: string) => `button[data-view="${direction}"]`;
+          const percent = () => frame.$eval('[data-view-percent]', label => label.textContent);
+          const checkControls = async () => {
+            for (const direction of ['in', 'out', 'reset']) {
+              const control = zoom(direction);
+              const visible = await frame.$eval(control, button => {
+                const rect = button.getBoundingClientRect();
+                const dock = button.parentElement!.getBoundingClientRect();
+                return rect.width > 0 && rect.left >= Math.max(dock.left, 0) &&
+                  rect.right <= Math.min(dock.right, innerWidth) && rect.top >= Math.max(dock.top, 0) &&
+                  rect.bottom <= Math.min(dock.bottom, innerHeight) && !!button.getAttribute('aria-label') &&
+                  button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+              });
+              expect({ direction, lang, width, visible }).toEqual({ direction, lang, width, visible: true });
+            }
+          };
+          await iframe!.scrollIntoView();
+          await checkControls();
+          expect(await frame.$eval(zoom('in'), button => button.getAttribute('aria-label')))
+            .toBe(lang === 'ru' ? 'Приблизить' : 'Zoom in');
+          const initial = await percent();
+          for (let step = 0; step < 4; step++) await frame.click(zoom('in'));
+          expect(await percent()).not.toBe(initial);
+          await checkControls();
+          const enlarged = await percent();
+          await frame.click(zoom('out'));
+          expect(await percent()).not.toBe(enlarged);
+          const surface = await frame.$('.diagram-container');
+          const origin = await surface!.boundingBox();
+          const point = await frame.$eval('.diagram-container', container => {
+            const rect = container.getBoundingClientRect();
+            for (let y = 12; y < rect.height - 50; y += 12) {
+              for (let x = 12; x < rect.width - 50; x += 12) {
+                const hit = document.elementFromPoint(rect.left + x, rect.top + y);
+                if (hit && container.contains(hit) &&
+                    !hit.closest('[data-node-id], [data-relationship-hit-key], button, [role="toolbar"]')) return { x, y };
+              }
+            }
+            return null;
+          });
+          expect(origin).not.toBeNull();
+          expect(point).not.toBeNull();
+          const transform = () => frame.$eval('svg[data-erd-ui]', svg => svg.style.transform);
+          const before = await transform();
+          await page.mouse.move(origin!.x + point!.x, origin!.y + point!.y);
+          await page.mouse.down();
+          await page.mouse.move(origin!.x + point!.x + 45, origin!.y + point!.y + 45, { steps: 5 });
+          await page.mouse.up();
+          expect(await transform()).not.toBe(before);
+          await checkControls();
+          await frame.click(zoom('reset'));
+          expect(await percent()).toBe(initial);
+          return frame;
         };
         const follow = async (section: string, kind: string, id: string) => {
           const suffix = `/e/${kind}/${id}`;
@@ -755,7 +808,7 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
           return rows.length === 1 && rows[0]?.querySelector('td')?.textContent?.trim() === 'madarch';
         });
         await follow('records', 'code.database', uid('app'));
-        await openDiagram();
+        const schemaFrame = await openDiagram();
         expect(await page.$eval('[data-section="facts"] h2', heading => heading.textContent)).toBe(details);
         expect(await page.$eval('[data-testid="header-provenance"] summary', summary => summary.textContent?.trim())).toBe(evidence);
         const header = '[data-section="tables"] th';
@@ -766,8 +819,17 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
           wrap: getComputedStyle(th.closest('.table-wrap')!).overflow,
           scrollRegion: th.closest('.shell-scroll') !== null,
         }))).toEqual({ position: 'sticky', top: '0px', wrap: width === 390 ? 'auto' : 'visible', scrollRegion: true });
-        await follow('tables', 'code.table', uid('items'));
-        await openDiagram();
+        const tablePath = `/e/code.table/${uid('items')}`;
+        await schemaFrame.click(`svg a[data-madarch-link][href$="${tablePath}"]`);
+        await page.waitForFunction(path => location.pathname.endsWith(path), {}, tablePath);
+        const tableFrame = await openDiagram();
+        const columnLink = 'svg a[data-madarch-link]:has([data-er-row])';
+        const columnPath = await tableFrame.$eval(columnLink, link => link.getAttribute('href'));
+        expect(columnPath).toMatch(new RegExp(`^${base}/e/code\\.column/`));
+        const opened = browser.waitForTarget(target => target.type() === 'page' && new URL(target.url()).pathname === columnPath);
+        await page.keyboard.down('Control');
+        try { await tableFrame.click(`${columnLink} text.t-primary`); } finally { await page.keyboard.up('Control'); }
+        await (await (await opened).page())?.close();
         await follow('indexes', 'code.index', uid('items_order'));
         const disclosure = await page.waitForSelector('[data-section="definition"] summary');
         expect(await disclosure!.evaluate(summary => summary.textContent?.trim())).toBe(ddl);
