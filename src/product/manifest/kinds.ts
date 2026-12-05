@@ -350,6 +350,7 @@ export interface KindDecl {
   readonly identity?: { readonly namespace: string; readonly origin: readonly string[] };
   readonly keyEdges?: readonly KeyEdgeContract[];
   purpose?: string;
+  order?: number;
   audience?: readonly string[];
   facts?: readonly FactDecl[];
   name: string;
@@ -751,7 +752,7 @@ const BINDING_PATTERN = /^([a-z][a-z0-9-]*)@(\d+)\.([a-z][a-z0-9_]*)$/u;
  * the check read this one list: a field added here is listed by the finding and expected by the test alike.
  */
 export const KIND_FIELDS: readonly string[] = [
-  'contract-uid', 'identity', 'evidence', 'purpose', 'audience', 'facts', 'source', 'folder', 'file', 'import-folder', 'import-file', 'title', 'naming', 'duplicate-subject-edge', 'attributes', 'relations', 'labels', 'group', 'origin', 'description',
+  'contract-uid', 'identity', 'evidence', 'purpose', 'order', 'audience', 'facts', 'source', 'folder', 'file', 'import-folder', 'import-file', 'title', 'naming', 'duplicate-subject-edge', 'attributes', 'relations', 'labels', 'group', 'origin', 'description',
   'identifier', 'terms', 'headings', 'semantics', 'structure', 'details', 'member', 'card', 'history', 'findings', 'reference-set', 'reference-set-entry',
   'views', 'er', 'sequence', 'system', 'definition-block', 'listing', 'nav', 'fields', 'key', 'key-edges', 'capability', 'derives-from', 'applicability', 'profile-markers', 'profile-technologies', 'agent', 'classes', 'exclude', 'page-template', 'file-text',
   // the catalog's row of the kind (decision 0033, items 8 to 10): read when the manifest declares a catalog
@@ -1751,7 +1752,7 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
     if (inherited !== undefined) {
       const start = findings.length;
       if (base === undefined) { problem(['extends'], 'a system extension names the same engine-owned kind as its declaration'); continue; }
-      const metadata = new Set(['extends', 'fields', 'source', 'derives-from', 'title', 'labels', 'description', 'group', 'origin', 'purpose', 'audience', 'facts', 'attributes', 'details', 'relations', 'card', 'history', 'views', 'er', 'sequence', 'system', 'definition-block', 'listing', 'nav', 'member', 'import-folder', 'import-file', ...CATALOG_ONLY_FIELDS]);
+      const metadata = new Set(['extends', 'fields', 'source', 'derives-from', 'title', 'labels', 'description', 'group', 'origin', 'purpose', 'order', 'audience', 'facts', 'attributes', 'details', 'relations', 'card', 'history', 'views', 'er', 'sequence', 'system', 'definition-block', 'listing', 'nav', 'member', 'import-folder', 'import-file', ...CATALOG_ONLY_FIELDS]);
       for (const key of Object.keys(raw)) if (!metadata.has(key)) problem([key], `"${key}" cannot replace an inherited system contract`);
       if (raw['source'] !== undefined && raw['source'] !== 'graph') problem(['source'], 'a system extension has source graph');
       const additions = raw['fields'];
@@ -1789,6 +1790,8 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
       return raw as string[];
     };
     const audience = audienceOf(decl['audience'], ['audience']);
+    const order = decl['order'];
+    if (order !== undefined && !Number.isSafeInteger(order)) problem(['order'], 'order is a safe integer');
     const purpose = decl['purpose'];
     if ((rawPurposes !== undefined || purpose !== undefined) && (typeof purpose !== 'string' || !purposes.has(purpose))) catalogProblem(['purpose'], `purpose names a declared purpose (${[...purposes.keys()].join(', ')}), got ${JSON.stringify(purpose)}`);
     // The catalogue's row carries the purpose and audience its file declares, so a kind the product does not take
@@ -2320,6 +2323,7 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
       ...(member === undefined ? {} : { member }),
       ...(fields.length === 0 ? {} : { fields }),
       ...(typeof purpose === 'string' ? { purpose } : {}),
+      ...(typeof order === 'number' ? { order } : {}),
       ...(audience === undefined ? {} : { audience }),
       ...(facts.length === 0 ? {} : { facts }),
       ...(isUuid(contractUid) ? { contractUid } : {}),

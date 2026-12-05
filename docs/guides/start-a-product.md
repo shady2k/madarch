@@ -207,6 +207,23 @@ command serves in the foreground until you stop it with Ctrl-C; with
 `--no-open` it prints the address and serves the same way, and
 `timeout 60 madarch serve --no-open` gives a bounded look.
 
+### Apply database navigation order to an existing product
+
+New products that use the stock database kinds get their navigation order from
+the installed kind files. To update an existing product, edit just the
+top-level `order` in its declarations under `madarch/kinds/data/storage/`.
+Use the values from the new stock catalogue for `code.database.yaml`,
+`code.table.yaml`, `code.column.yaml`, and `code.index.yaml` in that order.
+Keep any other settings in those files. If your product already sets a custom
+order, keep it or change it deliberately. Leave any kinds your product does
+not use undeclared.
+
+Review the four file diffs, then restart the wiki with the updated executable
+and the same products home. On startup, madarch publishes the catalogue into
+the existing store. Open the sidebar to verify the order. The existing graph
+and its source evidence are reused, so a fill is unnecessary. Reverting those
+edits and restarting restores the previous order.
+
 ## Start the work with your agent
 
 The skills run where the product runs. Start Claude Code in the product

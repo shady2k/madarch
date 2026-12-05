@@ -1,3 +1,4 @@
+order: 2
 id: practice.table
 purpose: structure
 audience: [analyst, architect, developer]

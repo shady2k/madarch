@@ -565,6 +565,12 @@ export function archifyFrame(html: string, options: {
     html[data-madarch-erd-frame] .container .footer { display: none; }
     html[data-madarch-erd-frame] .container .diagram-container { height: clamp(260px, 55vw, 510px); overflow: hidden; box-sizing: border-box; }
     html[data-madarch-erd-frame] .container .diagram-container > svg { width: 100%; height: 100%; max-height: 100%; min-height: 0; min-width: 0; }
+    html[data-madarch-erd-frame] .diagram-nav {
+      box-sizing: border-box;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      overflow: visible;
+    }
     html[data-madarch-erd-frame] [data-er-row] { cursor: pointer; pointer-events: bounding-box; }
     html[data-madarch-erd-frame] a[data-madarch-link]:focus-visible { outline: 2px solid currentColor; }
     html[data-madarch-erd-frame] .cards a { color: var(--text); text-decoration: underline; }

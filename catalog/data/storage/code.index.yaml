@@ -1,3 +1,4 @@
+order: 4
 id: practice.database-index
 purpose: structure
 audience: [analyst, architect, developer]
