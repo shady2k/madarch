@@ -3,12 +3,26 @@ import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import type { SectionContext } from './types.js';
 import { LIKE_C4_THEME_CSS } from './diagram-panes/likec4-pane.js';
 
-GlobalRegistrator.register({ url: 'http://localhost/' });
+let renderRecoveryDiagram: (() => Promise<string>) | undefined;
+GlobalRegistrator.register({
+  url: 'http://localhost/',
+  settings: {
+    fetch: {
+      interceptor: {
+        async beforeAsyncRequest({ request, window }) {
+          if (renderRecoveryDiagram === undefined || new URL(request.url).searchParams.get('entity') !== 'recovery-example') return;
+          return new window.Response(await renderRecoveryDiagram(), { headers: { 'content-type': 'text/html' } });
+        },
+      },
+    },
+  },
+});
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
 await import('../i18n.js');
 const { DiagramSection } = await import('./diagram.js');
+const { connectionGeneration, reportOffline, reportOnline, setConnectionProbe } = await import('../connection.js');
 afterAll(() => { GlobalRegistrator.unregister(); });
 
 async function settle(): Promise<void> {
@@ -21,6 +35,49 @@ function context(id: string, depth = 1, aggregateAbove = 12, language = 'en'): S
     data: { id }, language, base: '', busy: false, variables: {}, open: () => undefined, reload: () => undefined,
     renderSection: () => null, product: null, navigation: null, pageName: null,
   };
+}
+
+for (const [source, revalidate] of [['stream', false], ['probe', true]] as const) {
+  test(`connection recovery by ${source} retries one pending ER diagram and keeps a loaded frame`, async () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const stopProbe = setConnectionProbe(async () => {});
+    const fixture = context('recovery-example');
+    const projection = { ...fixture, subject: 'recovery-example', section: { ...fixture.section, params: { variant: 'erd' } } };
+    const answer = '<script id="madarch-erd-data" type="application/json">{"state":"ready","constraints":[]}</script>';
+    let requests = 0;
+    // The interrupted request never commits a document in its frame.
+    renderRecoveryDiagram = async () => ++requests === 1 ? new Promise<string>(() => {}) : answer;
+    const iframe = () => host.querySelector('iframe');
+    try {
+      await act(async () => { root.render(createElement(DiagramSection, { context: projection })); });
+      const pending = iframe()!;
+      expect(host.querySelector('[role="status"]')).not.toBeNull();
+      expect(requests).toBe(1);
+      const generation = connectionGeneration();
+      await act(async () => { reportOffline(); });
+      expect(pending.isConnected).toBe(true);
+      await act(async () => { reportOnline({ revalidate }); });
+      await settle();
+      expect(pending.isConnected).toBe(false);
+      const replacement = iframe()!;
+      expect(replacement.src).toBe(pending.src);
+      expect(connectionGeneration()).toBe(generation + Number(revalidate));
+      expect(host.querySelector('[role="status"]')).toBeNull();
+      expect(host.querySelector('[data-testid="archify-pane"]')?.hasAttribute('data-hidden')).toBe(false);
+      expect(requests).toBe(2);
+      await act(async () => { reportOnline({ revalidate }); });
+      await act(async () => { reportOffline(); reportOnline({ revalidate }); });
+      expect(replacement.isConnected).toBe(true);
+      expect(requests).toBe(2);
+    } finally {
+      await act(async () => { root.unmount(); });
+      renderRecoveryDiagram = undefined;
+      stopProbe();
+      host.remove();
+    }
+  });
 }
 
  test('diagram answers belong to the full render address, including late answers', async () => {

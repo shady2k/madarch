@@ -175,8 +175,8 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
   const [answer, setAnswer] = useState<ProjectedDiagramAnswer>();
   const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState(true);
-  const { generation } = useConnection();
-  const lastGeneration = useRef(generation);
+  const { recovery } = useConnection();
+  const lastRecovery = useRef(recovery);
   const header = titleIn(context.section.title, context.language) ?? 'Archify ERD';
   const listTitle = titleIn(context.section.params['linkListTitle'] as LocalizedText | undefined, context.language);
   const emptyText = titleIn(context.section.params['emptyText'] as LocalizedText | undefined, context.language) ?? t('knowledge.diagramEmpty');
@@ -184,12 +184,12 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
   if (context.role !== undefined) query.set('role', context.role);
   if (context.routeParams !== undefined) query.set('params', JSON.stringify(context.routeParams));
   useEffect(() => {
-    if (lastGeneration.current === generation) return;
-    lastGeneration.current = generation;
-    // A cancelled iframe navigation can leave its initial about:blank document without a load event.
-    // Recover that pending navigation when the app's other reads recover.
-    if (pending) setAttempt(current => current + 1);
-  }, [generation, pending]);
+    const recovered = recovery > lastRecovery.current;
+    lastRecovery.current = recovery;
+    // A cancelled iframe can stay on about:blank without a load event. The stream can restore the connection
+    // without invalidating other reads, so retry the pending navigation on either kind of recovery.
+    if (recovered && pending) setAttempt(current => current + 1);
+  }, [recovery, pending]);
   useEffect(() => {
     if (answer === undefined) return;
     const id = new URLSearchParams(window.location.search).get('diagramLink');

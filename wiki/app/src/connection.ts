@@ -9,7 +9,7 @@ import { useSyncExternalStore } from 'react';
 /** Why the server cannot answer: it is not there, or it says it is starting. */
 export type UnreachableReason = 'offline' | 'starting';
 
-/** What the app knows of the link: whether it is down and why, the next probe, and the recovery count. */
+/** What the app knows of the link and which consumers need to recover. */
 export interface ConnectionState {
   readonly offline: boolean;
   readonly reason: UnreachableReason | null;
@@ -17,8 +17,10 @@ export interface ConnectionState {
   readonly attempt: number;
   /** The epoch millisecond of the next probe, or null while one is under way. */
   readonly nextRetryAt: number | null;
-  /** Grows once for each return from offline, so readers know to ask again. */
+  /** Grows when a return from offline requires reads to be revalidated. */
   readonly generation: number;
+  /** Grows on every return from offline, including when the stream reconnects on its own. */
+  readonly recovery: number;
   /** True for a short while after a return, while the frame says «Связь восстановлена». */
   readonly restored: boolean;
 }
@@ -35,15 +37,16 @@ let reason: UnreachableReason | null = null;
 let attempt = 0;
 let nextRetryAt: number | null = null;
 let generation = 0;
+let recovery = 0;
 let restored = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let restoredTimer: ReturnType<typeof setTimeout> | undefined;
 let probe: (() => Promise<void>) | undefined;
 const listeners = new Set<Listener>();
-let snapshot: ConnectionState = { offline: false, reason: null, attempt: 0, nextRetryAt: null, generation: 0, restored: false };
+let snapshot: ConnectionState = { offline: false, reason: null, attempt: 0, nextRetryAt: null, generation: 0, recovery: 0, restored: false };
 
 function publish(): void {
-  snapshot = { offline, reason, attempt, nextRetryAt, generation, restored };
+  snapshot = { offline, reason, attempt, nextRetryAt, generation, recovery, restored };
   for (const listener of listeners) listener();
 }
 
@@ -116,6 +119,7 @@ export function reportOnline(options: { readonly revalidate?: boolean } = {}): v
   }
   nextRetryAt = null;
   if (revalidate) generation += 1;
+  recovery += 1;
   restored = true;
   if (restoredTimer !== undefined) clearTimeout(restoredTimer);
   restoredTimer = setTimeout(() => {
@@ -165,6 +169,7 @@ function forgetConnection(): void {
   attempt = 0;
   nextRetryAt = null;
   generation = 0;
+  recovery = 0;
   restored = false;
   publish();
 }

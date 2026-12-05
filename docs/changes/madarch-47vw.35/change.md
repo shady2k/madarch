@@ -17,7 +17,7 @@ Demo deployment and graph filling.
 
 The embedded diagram surface uses a width-based height. Archify's standalone viewport-based minimum fed the frame's measured height back into the next minimum. The embedded surface now owns that minimum, and the app caps the frame at 900 px while keeping taller content scrollable.
 
-When the browser cancels the iframe navigation before committing its response, the iframe can stay on its initial blank document. The app's existing connection recovery replaces the pending frame once. Completed views retain their camera and links.
+When the browser cancels the iframe navigation before committing its response, the iframe can stay on its initial blank document. A successful connection probe or a reconnect of the event stream replaces the pending frame once. The event stream still controls which page reads need revalidation, and completed views retain their camera and links.
 
 ## Preserved contracts
 
