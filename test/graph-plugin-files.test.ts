@@ -27,12 +27,12 @@ const encode = (value: unknown): unknown => value instanceof Map
   : value !== null && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, held]) => [key, encode(held)]))
   : value;
 
-const manifestOf = (): ReturnType<typeof parseKinds> => {
+const manifestOf = (pathField = 'path'): ReturnType<typeof parseKinds> => {
   const manifest = parseKinds({ root: {
     kinds: {
       'fixture.file': {
         source: 'graph', key: ['path'], 'key-edges': [{ role: 'repository', edge: 'fixture.owner', side: 'from' }],
-        fields: [{ name: 'path', type: 'text', producers: ['fixture'] }],
+        fields: [...new Set(['path', pathField])].map(name => ({ name, type: 'text', producers: ['fixture'] })),
       },
       'fixture.repository': { source: 'graph', key: ['name'], fields: [{ name: 'name', type: 'text', producers: ['fixture'] }] },
       'fixture.other': { source: 'graph', key: ['name'], fields: [{ name: 'name', type: 'text', producers: ['fixture'] }] },
@@ -46,7 +46,7 @@ const manifestOf = (): ReturnType<typeof parseKinds> => {
         labels: { en: { out: 'belongs to', in: 'holds' }, ru: { out: 'принадлежит', in: 'держит' } } },
     ],
     'semantic-bindings': {
-      file: { kind: 'fixture.file', fields: { path: 'path' }, edges: { repository: { kind: 'fixture.contains', direction: 'from' } } },
+      file: { kind: 'fixture.file', fields: { path: pathField }, edges: { repository: { kind: 'fixture.contains', direction: 'from' } } },
       repository: { kind: 'fixture.repository', fields: { name: 'name' } },
     },
   }, at: () => 1 }, '/fixture/catalog.yaml', '/fixture');
@@ -60,8 +60,7 @@ interface Fixture {
   readonly publish: (draft: Parameters<typeof publishGraphDrafts>[2]) => Promise<number>;
 }
 
-async function fixture(): Promise<Fixture> {
-  const manifest = manifestOf();
+async function fixture(manifest = manifestOf()): Promise<Fixture> {
   const contract = withManifestContract(graphContractOf(manifest));
   const owner = await createTestDatabaseOwner({ graphContract: contract });
   const publish = async (draft: Parameters<typeof publishGraphDrafts>[2]): Promise<number> => await owner.transaction('write', async tx => {
@@ -181,6 +180,65 @@ test('file listing returns the same rows in the same order', async () => {
     const rows = await graphFiles(owner, contract);
     expect(rows).toEqual(expected);
     expect(JSON.stringify(rows)).toBe(JSON.stringify(expected));
+  } finally { await owner.close(); }
+}, 60_000);
+
+test('a plugin glob scopes assertion and key-edge reads to its matching paths', async () => {
+  const { owner, contract, publish } = await fixture();
+  const store = mkdtempSync(join(tmpdir(), 'graph-plugin-glob-'));
+  const previousDetail = process.env['MADARCH_TRACE_DETAIL'];
+  process.env['MADARCH_TRACE_DETAIL'] = '1';
+  try {
+    const paths = ['src/schema.ts', 'src/other.ts', ...Array.from({ length: 40 }, (_, i) => `docs/${i}.md`)];
+    await publish({
+      vertices: [repositoryDraft('repo'), ...paths.map(path => file(path, 'repo'))],
+      edges: paths.map(path => membership(path, 'repo')),
+      removals: [],
+    });
+    const answerer = pluginGraphAnswerer({ owner, contract, manifest: manifestOf(), sourceUid: TEST_SOURCE_UID });
+    const read = async (pattern: string, paths?: readonly string[]) => {
+      const trace = openTrace({ store, runId: pattern });
+      const rows = await runInTrace(trace, () => answerer.files(pattern, undefined, paths)).finally(() => closeTrace(trace));
+      const scopes = readTraceSpans(trace.file).filter(span => span.name === 'graph.assertions.read')
+        .flatMap(({ attributes }) => {
+          const kinds = JSON.parse(String(attributes['graph.kinds'])) as string[];
+          const counts = JSON.parse(String(attributes['graph.subject.counts'])) as number[];
+          return kinds.map((kind, index) => [kind, counts[index]]);
+        });
+      return { rows, scopes };
+    };
+    const { rows, scopes } = await read('src/**/*.ts', ['src/schema.ts', 'docs/0.md']);
+    expect(rows.map(canonicalRow)).toEqual(['repo/src/schema.ts']);
+    for (const kind of ['fixture.file', 'fixture.contains', 'fixture.owner']) {
+      expect(scopes.filter(([name]) => name === kind)).toEqual([[kind, 1]]);
+    }
+    const empty = await read('src/**/*.tsx');
+    expect(empty.rows).toEqual([]);
+    expect(empty.scopes.filter(([name]) => String(name).startsWith('fixture.'))).toEqual([]);
+  } finally {
+    if (previousDetail === undefined) delete process.env['MADARCH_TRACE_DETAIL'];
+    else process.env['MADARCH_TRACE_DETAIL'] = previousDetail;
+    await owner.close();
+    rmSync(store, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('a plugin glob uses the semantic path when the path is an asserted value', async () => {
+  const manifest = manifestOf('source_path');
+  const { owner, contract, publish } = await fixture(manifest);
+  try {
+    await publish({
+      vertices: [
+        repositoryDraft('repo'),
+        { ...file('schema-id', 'repo'), values: { source_path: 'src/schema.ts' } },
+        { ...file('other-id', 'repo'), values: { source_path: 'docs/notes.md' } },
+      ],
+      edges: [membership('schema-id', 'repo'), membership('other-id', 'repo')],
+      removals: [],
+    });
+    const answerer = pluginGraphAnswerer({ owner, contract, manifest, sourceUid: TEST_SOURCE_UID });
+    const rows = await answerer.files('src/**/*.ts');
+    expect(rows.map(canonicalRow)).toEqual(['repo/src/schema.ts']);
   } finally { await owner.close(); }
 }, 60_000);
 

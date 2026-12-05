@@ -511,8 +511,13 @@ export function pluginGraphAnswerer(wiring: Pick<PluginTurnWiring, 'owner' | 'ma
       let files: readonly FileEntry[];
       if (snapshot === undefined) {
         const wanted = paths === undefined ? undefined : new Set(paths);
-        files = (await graphFiles(wiring.owner, wiring.contract, pinned === undefined ? {} : { repositories: [...pinned] }))
-          .filter(file => (wanted === undefined || wanted.has(file.path)) && matches(file));
+        const matchesPath = wanted === undefined && (pattern === '**' || pattern === '**/*') ? undefined
+          : (path: string) => (wanted === undefined || wanted.has(path)) && matchesAny([pattern], path);
+        files = await graphFiles(wiring.owner, wiring.contract, {
+          ...(pinned === undefined ? {} : { repositories: [...pinned] }),
+          ...(matchesPath === undefined ? {} : { matchesPath }),
+        });
+        if (matchesPath === undefined) files = files.filter(matches);
       } else {
         const identity = canonicalJsonDigest({ snapshot, ...(wiring.pinnedRepositories === undefined ? {} : { repositories: wiring.pinnedRepositories }) });
         const index = await memoize(cache.files, identity, async () => {
