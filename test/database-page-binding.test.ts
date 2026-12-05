@@ -22,7 +22,7 @@ import type { KindsManifest } from '../src/product/manifest/kinds.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { validateProductManifests, publishValidatedManifests } from '../src/graph/manifest-publication.js';
-import { publishGraphDrafts } from '../src/graph/write.js';
+import { bootstrapWriteIdentity, publishGraphDrafts } from '../src/graph/write.js';
 import { executeGraphql, readErdProjection, MAX_NODES, MAX_DEPTH, queryCost, queryDepth, type MessageBody } from '../src/graph/graphql-execute.js';
 import { graphqlSchemaOf } from '../src/graphql/schema.js';
 import { publishedManifestOf } from '../src/graphql/manifest.js';
@@ -113,6 +113,9 @@ beforeAll(async () => {
   contract = withManifestContract(graphContractOf(manifest));
   const store = browserEnabled ? storeDatabasePath(productStoreFolder(folder, knowledgeRootOf(root))) : undefined;
   owner = await createTestDatabaseOwner({ graphContract: contract, ...(store === undefined ? {} : { store }) });
+  // The graph identity breaks layout ties between equally named tables, so keep it fixed in this fixture.
+  const productUid = '019a0000-0000-7000-8000-000000000001';
+  await owner.transaction('write', tx => bootstrapWriteIdentity(tx, 'system.product', productUid, productUid));
   await publishValidatedManifests(owner, validation.value);
 
   const producer = { producer: 'db-schema', producerVersion: '1' };

@@ -19,6 +19,8 @@ The embedded diagram surface uses a width-based height. Archify's standalone vie
 
 When the browser cancels the iframe navigation before committing its response, the iframe can stay on its initial blank document. A successful connection probe or a reconnect of the event stream replaces the pending frame once. The event stream still controls which page reads need revalidation, and completed views retain their camera and links.
 
+The browser fixture uses a fixed graph product identity. This keeps the grid order of two tables with the same display name reproducible while exercising the full set of foreign-key records.
+
 ## Preserved contracts
 
 - product-wiki/views: the published templates still declare each ER view. Archify renders every entity and relation the projection supplies, and the table page exposes its foreign-key details and links.
