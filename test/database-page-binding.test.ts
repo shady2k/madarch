@@ -113,9 +113,11 @@ beforeAll(async () => {
   contract = withManifestContract(graphContractOf(manifest));
   const store = browserEnabled ? storeDatabasePath(productStoreFolder(folder, knowledgeRootOf(root))) : undefined;
   owner = await createTestDatabaseOwner({ graphContract: contract, ...(store === undefined ? {} : { store }) });
-  // The graph identity breaks layout ties between equally named tables, so keep it fixed in this fixture.
-  const productUid = '019a0000-0000-7000-8000-000000000001';
-  await owner.transaction('write', tx => bootstrapWriteIdentity(tx, 'system.product', productUid, productUid));
+  if (browserEnabled) {
+    // The graph identity breaks layout ties between equally named tables, so keep it fixed in this fixture.
+    const productUid = '019a0000-0000-7000-8000-000000000001';
+    await owner.transaction('write', tx => bootstrapWriteIdentity(tx, 'system.product', productUid, productUid));
+  }
   await publishValidatedManifests(owner, validation.value);
 
   const producer = { producer: 'db-schema', producerVersion: '1' };
