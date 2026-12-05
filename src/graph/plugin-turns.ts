@@ -153,7 +153,10 @@ export interface GraphFileRow {
  * how a `git`/`imports` turn reconciles and retires what it stated there: a listing answers what this run may fill, never
  * what an older run left behind. A read that names no set lists every active file, as a conformance probe asks it.
  */
-export async function graphFiles(owner: DatabaseOwner, contract: GraphContract, options: { readonly repositories?: readonly string[] } = {}): Promise<GraphFileRow[]> {
+export async function graphFiles(owner: DatabaseOwner, contract: GraphContract, options: {
+  readonly repositories?: readonly string[];
+  readonly matchesPath?: (path: string) => boolean;
+} = {}): Promise<GraphFileRow[]> {
   return await withSpan('graph.pluginFiles', {}, async () => await owner.transaction('snapshot', async tx => {
     const { readPublishedManifest } = await import('./manifest-publication.js');
     const manifest = await readPublishedManifest(tx);
@@ -170,18 +173,31 @@ export async function graphFiles(owner: DatabaseOwner, contract: GraphContract, 
       if (!vertex.fields.some(declaration => declaration.name === field)) throw new Error(`${manifest.file}:${fileRole.line}: semantic role names undeclared field ${kind}.${field}`);
       return vertex.key.includes(field) ? [] : [field];
     };
-    const files = await readKindAssertions(tx, 'vertex', fileRole.kind, fieldsOf(fileRole.kind, pathField), { contract, currentValues: true });
-    const repositories = await readKindAssertions(tx, 'vertex', repositoryRole.kind, fieldsOf(repositoryRole.kind, nameField), { contract, currentValues: true });
-    const links = await readKindAssertions(tx, 'edge', parent.kind, [], { contract, currentValues: true });
+    const fields = fieldsOf(fileRole.kind, pathField);
+    const repositoryFields = fieldsOf(repositoryRole.kind, nameField);
+    const selection = { contract, currentValues: true, includeEvidence: false } as const;
+    const scalar = (row: import('./records.js').AssertionRecord, field: string): unknown => Object.hasOwn(row.key, field) ? row.key[field] : row.values[field];
+    const matchesPath = (path: unknown): boolean => typeof path !== 'string' || options.matchesPath?.(path) !== false;
+    // When path is a key, discard nonmatching identities before loading their assertions. A catalogue may also bind
+    // path to a value, in which case the value must be read before it can be matched.
+    const files = (await readKindAssertions(tx, 'vertex', fileRole.kind, fields, {
+      ...selection,
+      ...(options.matchesPath === undefined || fields.length > 0 ? {} : { matchIdentity: row => matchesPath(row.key[pathField]) }),
+    })).filter(file => matchesPath(scalar(file, pathField)));
+    if (files.length === 0) return [];
+    const repositories = await readKindAssertions(tx, 'vertex', repositoryRole.kind, repositoryFields, selection);
+    const [links] = await readKindsAssertions(tx, [{
+      sort: 'edge', kind: parent.kind, fields: [],
+      ...(options.matchesPath === undefined ? {} : { edgeEndpoints: { direction: parent.direction, ids: files.map(file => file.id) } }),
+    }], selection);
     const linksByFile = new Map<number, import('./records.js').AssertionRecord[]>();
-    for (const edge of links) {
+    for (const edge of links!) {
       const fileId = parent.direction === 'from' ? edge.from : edge.to;
       if (fileId === undefined) continue;
       const held = linksByFile.get(fileId);
       if (held === undefined) linksByFile.set(fileId, [edge]); else held.push(edge);
     }
     const repositoriesById = new Map(repositories.map(row => [row.id, row]));
-    const scalar = (row: import('./records.js').AssertionRecord, field: string): unknown => Object.hasOwn(row.key, field) ? row.key[field] : row.values[field];
     const listed: { file: import('./records.js').AssertionRecord; path: string; name: string }[] = [];
     for (const file of files) {
       const linksOfFile = linksByFile.get(file.id) ?? [];
@@ -194,8 +210,8 @@ export async function graphFiles(owner: DatabaseOwner, contract: GraphContract, 
       if (typeof path !== 'string' || typeof name !== 'string') throw new Error(`${manifest.file}:${fileRole.line}: file path and repository name bindings require text values`);
       listed.push({ file, path, name });
     }
-    const references = await referencesOf(tx, contract, fileRole.kind, listed.map(entry => entry.file.id));
     const pinned = options.repositories === undefined ? undefined : new Set(options.repositories);
+    const references = await referencesOf(tx, contract, fileRole.kind, listed.map(entry => entry.file.id), {}, { scoped: options.matchesPath !== undefined });
     const rows: GraphFileRow[] = listed.filter(entry => pinned === undefined || pinned.has(entry.name)).map(entry => ({ repository: entry.name, path: entry.path, keyEdges: sdkReference(references.get(entry.file.id)!).keyEdges ?? {} }));
     return rows.sort((a,b)=>a.repository<b.repository?-1:a.repository>b.repository?1:a.path<b.path?-1:a.path>b.path?1:0);
   }));

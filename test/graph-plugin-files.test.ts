@@ -184,6 +184,39 @@ test('file listing returns the same rows in the same order', async () => {
   } finally { await owner.close(); }
 }, 60_000);
 
+test('a plugin glob scopes assertion and key-edge reads to its matching paths', async () => {
+  const { owner, contract, publish } = await fixture();
+  const store = mkdtempSync(join(tmpdir(), 'graph-plugin-glob-'));
+  const previousDetail = process.env['MADARCH_TRACE_DETAIL'];
+  process.env['MADARCH_TRACE_DETAIL'] = '1';
+  try {
+    const paths = ['src/schema.ts', 'src/other.ts', ...Array.from({ length: 40 }, (_, i) => `docs/${i}.md`)];
+    await publish({
+      vertices: [repositoryDraft('repo'), ...paths.map(path => file(path, 'repo'))],
+      edges: paths.map(path => membership(path, 'repo')),
+      removals: [],
+    });
+    const answerer = pluginGraphAnswerer({ owner, contract, manifest: manifestOf(), sourceUid: TEST_SOURCE_UID });
+    const trace = openTrace({ store, runId: 'glob' });
+    const rows = await runInTrace(trace, () => answerer.files('src/**/*.ts', undefined, ['src/schema.ts', 'docs/0.md'])).finally(() => closeTrace(trace));
+    expect(rows.map(canonicalRow)).toEqual(['repo/src/schema.ts']);
+    const scopes = readTraceSpans(trace.file).filter(span => span.name === 'graph.assertions.read')
+      .flatMap(({ attributes }) => {
+        const kinds = JSON.parse(String(attributes['graph.kinds'])) as string[];
+        const counts = JSON.parse(String(attributes['graph.subject.counts'])) as number[];
+        return kinds.map((kind, index) => [kind, counts[index]]);
+      });
+    for (const kind of ['fixture.file', 'fixture.contains', 'fixture.owner']) {
+      expect(scopes.filter(([name]) => name === kind)).toEqual([[kind, 1]]);
+    }
+  } finally {
+    if (previousDetail === undefined) delete process.env['MADARCH_TRACE_DETAIL'];
+    else process.env['MADARCH_TRACE_DETAIL'] = previousDetail;
+    await owner.close();
+    rmSync(store, { recursive: true, force: true });
+  }
+}, 60_000);
+
 test('file listing fails as before for ambiguous membership', async () => {
   const { owner, contract, publish } = await fixture();
   try {
