@@ -51,6 +51,10 @@ export const SUPERSEDED_CLOSURE_HASHES: readonly string[] = [
   '81105057989f09f45dbd98b5e846962354382419129d386a0fca50ad519c7586',
   // Git shipped in the previous private build 6227b0a9ef; only its exact closure is trusted.
   'c8b70599deda8820046428c0276ad6278376598748363e456d0f4098c883a1fa',
+  // Disk as the previous build carried it, before madarch-47vw.28 moved a file whose facts outgrow the group bound onto
+  // its own Git tree row. A product seeded by that build keeps its lock without a person's approval, and only these
+  // exact bytes: the release's own disk folder is one of `bundledClosureHashes()` above.
+  'a8c3232721381f80e1012019f854cd35123c325f48328756b441eada99a62ecb',
 ];
 
 /** Every closure this release trusts: its own, and the closures of the release it supersedes. */

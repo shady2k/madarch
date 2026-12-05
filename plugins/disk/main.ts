@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import type { ExtractContext, Unit, UnitResult, VertexResult, EdgeResult } from 'madarch-plugin-sdk';
+import type { ExtractContext, EntityRef, Unit, UnitResult, VertexResult, EdgeResult } from 'madarch-plugin-sdk';
 import { classOfPath, readRepositoryTree, type FileClassRule, type RepositoryAt } from './reader.js';
+import { retainedFileFits } from './partition.js';
 
 /**
  * How long a pass over a repository's files may run before it hands the loop back: the host stops a plugin that stays
@@ -16,15 +17,24 @@ async function yieldToLoop(): Promise<void> {
 export async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult> {
   const inputs = unit.inputs as { repositories: readonly RepositoryAt[]; inventoryDigests?: Readonly<Record<string, string>>; edgeOutputs: readonly { kind: string; from: string; to: string }[]; contract: { vertices: readonly { kind: string; fields: readonly { name: string }[]; keyEdges?: readonly { role: string }[] }[]; edges: readonly { kind: string }[] }; declaredKeyEdges?: Readonly<Record<string, readonly string[]>>; paths?: readonly string[]; keys?: readonly { repository?: string; path: string }[]; classRules?: readonly FileClassRule[]; exclude?: readonly string[]; product?: { kind: string; key: Record<string, string | number | boolean> } };
   if (!Array.isArray(inputs?.repositories)) throw new Error('disk needs pinned repository inputs');
-  const vertices: VertexResult[] = [], edges: EdgeResult[] = [], problems: string[] = [], snapshots: { digest: string; content: string; about: import('madarch-plugin-sdk').EntityRef[] }[] = [];
-  const retainFile = (content: string, file: import('madarch-plugin-sdk').EntityRef) => {
-    const digest = createHash('sha256').update(content).digest('hex');
-    snapshots.push({ digest, content, about: [file] });
-    return { kind: 'code.blob', key: { digest } };
-  };
+  const vertices: VertexResult[] = [], edges: EdgeResult[] = [], problems: string[] = [], snapshots: { digest: string; content: string; about: EntityRef[] }[] = [];
   // A narrowed product declares only the kinds it holds; the immutable blob is its evidence support, and the selected
   // contract says whether it is installed. Evidence itself always stands on that snapshot (0039, item 31).
   const blobs = inputs.contract.vertices.some(vertex => vertex.kind === 'code.blob');
+  const hasAbout = blobs && inputs.contract.edges.some(edge => edge.kind === 'code.blob-about');
+  const heldAbout: EdgeResult[] = [];
+  const aboutKey = ({ from, to }: EdgeResult): string => JSON.stringify([
+    to.key['path'], to.keyEdges?.['code.file-repository']?.key['name'], from.key['digest'],
+  ]);
+  let priorAbout: Promise<Map<string, EdgeResult>> | undefined;
+  const retainedAbout = async (edge: EdgeResult): Promise<EdgeResult | undefined> => {
+    // Planning reads the pinned tree only. The keyed extraction can also see the support already published for its keys.
+    if (!hasAbout || inputs.keys === undefined || context.graph?.ownFacts === undefined) return undefined;
+    priorAbout ??= context.graph.ownFacts({}).then(current => new Map(current.edges.filter(edge =>
+      edge.kind === 'code.blob-about' && edge.from.kind === 'code.blob' && edge.to.kind === 'code.file',
+    ).map(edge => [aboutKey(edge), edge])));
+    return (await priorAbout).get(aboutKey({ ...edge, to: pruned(edge.to) }));
+  };
   for (const pin of inputs.repositories) {
     if (context.signal.aborted) throw new Error('disk extraction cancelled');
     // A partitioned key is the kind's own key: after 0039 the repository is the key edge, not a field of the key, so a
@@ -65,17 +75,50 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
     for (const file of tree.files) {
       if (Date.now() - lastYield >= LOOP_YIELD_MS) { await yieldToLoop(); lastYield = Date.now(); }
       const entity = { kind: 'code.file', key: { path: file.path }, keyEdges: { 'code.file-repository': repository } };
-      // A file-only catalogue has no repository snapshot. Cite the text or the file's own
-      // Git tree row, which stays the same when the partition is regrouped.
-      const target = file.content === null
-        ? inventoryTarget ?? retainFile(JSON.stringify([[file.path, file.blob]]), entity)
-        : retainFile(file.content, entity);
-      const fileEvidence = { target, commit: pin.commit, path: file.path };
-      const fileClass = classOfPath(file.path, inputs.classRules ?? []);
-      vertices.push({ ...entity, values: { mode: file.mode, blob: file.blob, bytes: file.bytes, form: file.form, lines: file.lines, language: file.language, languages: file.candidates, ...(fileClass === undefined ? {} : { class: fileClass }) }, evidence: fileEvidence });
       const parent = file.path.includes('/') ? { kind: 'code.directory', key: { path: file.path.slice(0, file.path.lastIndexOf('/')) }, keyEdges: { 'code.directory-repository': repository } } : repository;
-      edges.push({ kind: 'code.contains', from: parent, to: entity, evidence: evidence ?? fileEvidence });
-      if (parent.kind === 'code.directory') edges.push({ kind: 'code.file-directory', from: entity, to: parent, evidence: evidence ?? fileEvidence });
+      const fileClass = classOfPath(file.path, inputs.classRules ?? []);
+      // The facts one file publishes: its vertex and the edges that place it, each naming the evidence target the caller
+      // chose. A file's text and its Git tree row both answer for the same pinned bytes, so the choice moves no fact.
+      const factsOf = (target: EntityRef): { vertex: VertexResult; edges: EdgeResult[] } => {
+        const fileEvidence = { target, commit: pin.commit, path: file.path };
+        const vertex: VertexResult = { ...entity, values: { mode: file.mode, blob: file.blob, bytes: file.bytes, form: file.form, lines: file.lines, language: file.language, languages: file.candidates, ...(fileClass === undefined ? {} : { class: fileClass }) }, evidence: fileEvidence };
+        const placed: EdgeResult[] = [{ kind: 'code.contains', from: parent, to: entity, evidence: evidence ?? fileEvidence }];
+        if (parent.kind === 'code.directory') placed.push({ kind: 'code.file-directory', from: entity, to: parent, evidence: evidence ?? fileEvidence });
+        return { vertex, edges: placed };
+      };
+      // Oversized text cites the file's own stable tree row. The pinned text still reads by blob id (decision 0037).
+      const row = JSON.stringify([[file.path, file.blob]]);
+      const rowDigest = createHash('sha256').update(row).digest('hex');
+      const rowTarget = { kind: 'code.blob', key: { digest: rowDigest } };
+      const text = file.content;
+      let target = inventoryTarget ?? rowTarget;
+      if (text !== null) {
+        const digest = createHash('sha256').update(text).digest('hex');
+        const textTarget = { kind: 'code.blob', key: { digest } };
+        const blob = { ...textTarget, values: { content: text } };
+        const withText = factsOf(textTarget);
+        const about = { kind: 'code.blob-about', from: textTarget, to: entity };
+        if (retainedFileFits(blob, withText.vertex, withText.edges, about)) {
+          target = textTarget;
+          snapshots.push({ digest, content: text, about: [entity] });
+        } else {
+          const standing = await retainedAbout(about);
+          if (standing !== undefined) {
+            // Equal file values keep their existing evidence in SDK reconciliation. Keep the matching about edge
+            // too, so the old proof stays current. The immutable text already stands and need not cross the wire.
+            target = textTarget;
+            heldAbout.push(standing);
+          } else {
+            target = rowTarget;
+            snapshots.push({ digest: rowDigest, content: row, about: [entity] });
+          }
+        }
+      } else if (inventoryTarget === undefined) {
+        snapshots.push({ digest: rowDigest, content: row, about: [entity] });
+      }
+      const facts = factsOf(target);
+      vertices.push(facts.vertex);
+      edges.push(...facts.edges);
       let folder = file.path.slice(0, file.path.lastIndexOf('/'));
       if (!file.path.includes('/')) folder = '';
       while (folder !== '') { folders.add(folder); const at = folder.lastIndexOf('/'); folder = at < 0 ? '' : folder.slice(0, at); }
@@ -107,17 +150,16 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
   const selectedEdges = edges.filter(edge => edgeOutputs.has(JSON.stringify([edge.kind, edge.from.kind, edge.to.kind])));
   // A narrowed product declares only the kinds it holds: support (an immutable blob and its about edges) is published
   // only where the selected contract and edge outputs declare it, never because the plugin's own contract knows it.
-  const declaredEdges = new Set(inputs.contract.edges.map(edge => edge.kind));
   const support = blobs
     ? snapshots.filter(snapshot => selectedVertices.some(vertex => vertex.evidence?.target.key['digest'] === snapshot.digest) || selectedEdges.some(edge => edge.evidence?.target.key['digest'] === snapshot.digest))
     : [];
-  const supportEdges = declaredEdges.has('code.blob-about')
+  const supportEdges = hasAbout
     ? support.flatMap(snapshot => snapshot.about.map(to => ({ kind: 'code.blob-about', from: { kind: 'code.blob', key: { digest: snapshot.digest } }, to })))
     : [];
   // A parent role is the product's declaration too: after 0039 the reference is a key edge, and a narrowed product that
   // holds no such edge publishes an entity keyed by its own fields alone.
   type Keyed = { kind: string; key: Record<string, unknown>; keyEdges?: Record<string, import('madarch-plugin-sdk').EntityRef> };
-  const pruned = <T extends Keyed>(entity: T): T => {
+  function pruned<T extends Keyed>(entity: T): T {
     if (entity.keyEdges === undefined) return entity;
     // The host states the product's key-edge roles for every kind a fact reaches; a caller that states none keeps the
     // plugin's own contract, which is the direct-call shape of this extraction.
@@ -128,7 +170,7 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
     const kept = Object.fromEntries(Object.entries(entity.keyEdges).filter(([role]) => roles.includes(role)).map(([role, parent]) => [role, pruned(parent)]));
     const { keyEdges: _dropped, ...rest } = entity;
     return (Object.keys(kept).length === 0 ? rest : { ...rest, keyEdges: kept }) as T;
-  };
+  }
   const fact = <T>(held: T): T => {
     const record = held as Record<string, unknown>;
     const evidence = record['evidence'] as { target?: Keyed } | undefined;
@@ -141,7 +183,7 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
   };
   return {
     vertices: [...new Map(support.map(snapshot => [snapshot.digest, { kind: 'code.blob', key: { digest: snapshot.digest }, values: { content: snapshot.content } }])).values(), ...selectedVertices].map(vertex => fact(pruned(vertex))),
-    edges: [...supportEdges, ...selectedEdges].map(edge => fact(edge)),
+    edges: [...heldAbout, ...supportEdges, ...selectedEdges].map(edge => fact(edge)),
     end: problems.length ? { state: 'partial', cause: problems.join('\n') } : { state: 'complete' },
   };
 }
