@@ -66,6 +66,8 @@ The assembled change's real-browser walk stays with the stage's acceptance (ALX-
 - `git grep` found preview-only consumers of `Figure`, `MetadataLine`, `OrderedList` from its standalone module, `Switch`, and `TableColumns`. The preview retains the drawing and caption in its own sample, uses typography's `OrderedList`, groups columns through `Table`, and drops the metadata-line and Switch examples.
 - `SegmentedChoice` was the sole consumer of the local `ToggleGroup` wrapper. It now uses the same Radix root and items directly, with the same classes and selection behavior. Its control test covers the initial selection, repeated clicks, and disabled options.
 - `DateTimeField` and `Toggle` remain in use through `LogViewer` for date-time filters and live following.
+- In the Nomad box, `bun run check:architecture` reports 396 findings and 396 listed, with zero `ui-kit-only` findings. The base guards report no additions against the first slice. The architecture gate suites pass all 78 tests.
+- The wiki type and UI architecture checks pass. `bun test` passes all 322 tests across 48 files, and `bun run build` succeeds.
 
 ## DONE WHEN
 

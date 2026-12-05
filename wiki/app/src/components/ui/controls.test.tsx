@@ -84,7 +84,7 @@ test('segmented choice keeps one selection and honors disabled options', async (
   }
   const container = mount();
   await act(async () => { root!.render(<Example disabled={false} />); });
-  expect(container.querySelector('[role="group"]')?.getAttribute('aria-label')).toBe('View');
+  expect(container.querySelector('[role="radiogroup"]')?.getAttribute('aria-label')).toBe('View');
   const [one, two] = container.querySelectorAll('button');
   expect(one!.getAttribute('aria-checked')).toBe('true');
   await act(async () => { two!.click(); });
