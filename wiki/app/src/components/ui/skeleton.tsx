@@ -6,6 +6,22 @@
 import type { HTMLAttributes } from 'react';
 import { cn } from '@/lib/utils.js';
 
-export function Skeleton({ className, shape, ...props }: HTMLAttributes<HTMLDivElement> & { shape?: 'heading' | 'line' | 'short-line' | 'kit-label' | 'kit-control' }) {
-  return <div aria-hidden="true" className={cn('ui-skeleton animate-pulse rounded-[var(--radius-row)] bg-[var(--surface-active)] motion-reduce:animate-none', shape === 'heading' && 'h-9 w-72', shape === 'line' && 'h-5 w-full', shape === 'short-line' && 'h-5 w-4/5', shape === 'kit-label' && 'h-6 w-40', shape === 'kit-control' && 'h-10 w-64', className)} {...props} />;
+/** The place a page's part will take, named by the part: a title, a row, a row of choices, a block that fills its column. */
+export type SkeletonShape = 'heading' | 'title' | 'row' | 'line' | 'short-line' | 'label' | 'choices' | 'panel' | 'kit-label' | 'kit-control';
+
+const shapes: Record<SkeletonShape, string> = {
+  heading: 'h-9 w-72',
+  title: 'h-8 w-72',
+  row: 'h-6 w-72',
+  line: 'h-5 w-full',
+  'short-line': 'h-5 w-4/5',
+  label: 'h-5 w-48',
+  choices: 'h-10 w-80',
+  panel: 'h-16 w-full',
+  'kit-label': 'h-6 w-40',
+  'kit-control': 'h-10 w-64',
+};
+
+export function Skeleton({ className, shape, ...props }: HTMLAttributes<HTMLDivElement> & { shape?: SkeletonShape }) {
+  return <div aria-hidden="true" className={cn('ui-skeleton animate-pulse rounded-[var(--radius-row)] bg-[var(--surface-active)] motion-reduce:animate-none', shape !== undefined && shapes[shape], className)} {...props} />;
 }

@@ -3,9 +3,10 @@ import { forwardRef, type ComponentProps } from 'react';
 import * as RadioGroupPrimitive from '@radix-ui/react-radio-group';
 import { CircleIcon } from 'lucide-react';
 import { cn } from '@/lib/utils.js';
+import { spaceClasses, type SpaceAround } from './spacing.js';
 
-export const RadioGroup = forwardRef<HTMLDivElement, ComponentProps<typeof RadioGroupPrimitive.Root>>(function RadioGroup({ className, ...props }, ref) {
-  return <RadioGroupPrimitive.Root ref={ref} className={cn('grid gap-2 [&[aria-invalid=true]_[role=radio]]:border-ink [&[aria-invalid=true]_[role=radio]]:ring-2 [&[aria-invalid=true]_[role=radio]]:ring-ink/30', className)} {...props} />;
+export const RadioGroup = forwardRef<HTMLDivElement, ComponentProps<typeof RadioGroupPrimitive.Root> & { space?: SpaceAround }>(function RadioGroup({ className, space, ...props }, ref) {
+  return <RadioGroupPrimitive.Root ref={ref} className={cn('grid gap-2 [&[aria-invalid=true]_[role=radio]]:border-ink [&[aria-invalid=true]_[role=radio]]:ring-2 [&[aria-invalid=true]_[role=radio]]:ring-ink/30', spaceClasses(space), className)} {...props} />;
 });
 
 export const RadioGroupItem = forwardRef<HTMLButtonElement, ComponentProps<typeof RadioGroupPrimitive.Item>>(function RadioGroupItem({ className, ...props }, ref) {

@@ -14,6 +14,6 @@ const variants: Record<BadgeVariant, string> = {
   solid: 'border border-ink bg-ink text-page',
 };
 
-export const Badge = forwardRef<HTMLSpanElement, HTMLAttributes<HTMLSpanElement> & { variant?: BadgeVariant }>(function Badge({ className, variant = 'outline', ...props }, ref) {
-  return <span ref={ref} className={cn('ui-badge inline-flex shrink-0 items-center rounded-[var(--radius-row)] px-[6px] py-px text-[12px] leading-4', variants[variant], className)} {...props} />;
+export const Badge = forwardRef<HTMLSpanElement, HTMLAttributes<HTMLSpanElement> & { variant?: BadgeVariant; status?: boolean }>(function Badge({ className, variant = 'outline', status = false, ...props }, ref) {
+  return <span ref={ref} className={cn('ui-badge inline-flex shrink-0 items-center rounded-[var(--radius-row)] px-[6px] py-px text-[12px] leading-4', variants[variant], status && 'px-2 py-0.5 text-small', className)} {...props} />;
 });
