@@ -50,7 +50,12 @@ Keep styling in existing UI Kit components with explicit semantic variants; do n
 
 ## Acceptance evidence
 
-Pending the assembled change's checks and review.
+- `bun scripts/check-architecture.ts --rules ui-kit-only` finds no ui-kit-only violation, and the baseline's 65 ui-kit-only entries are removed with this change.
+- `cd wiki/app && bun run check` passes: the type check and the UI architecture check report no violation.
+- `cd wiki/app && bun test` passes: 320 tests across 47 files.
+- `cd wiki/app && bun run build` builds the app.
+
+The assembled change's real-browser walk stays with the stage's acceptance (ALX-2963).
 
 ## DONE WHEN
 
