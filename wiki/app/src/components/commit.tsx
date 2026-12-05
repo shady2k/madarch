@@ -56,8 +56,8 @@ export function CommitLine({ commit, base, open, language, withDate = true, with
         ? <Text><InlineCode>{hash}</InlineCode></Text>
         : <TextLink href={href} onClick={(event) => { if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); open(href); }}><InlineCode>{hash}</InlineCode></TextLink>}
       {subject === '' ? null : <Text>{` · ${subject}`}</Text>}
-      {date === undefined || date === '' ? null : <Text className="text-muted">{` · ${date}`}</Text>}
-      {author === undefined || author === '' ? null : <Text className="text-muted">{` · ${author}`}</Text>}
+      {date === undefined || date === '' ? null : <Text muted>{` · ${date}`}</Text>}
+      {author === undefined || author === '' ? null : <Text muted>{` · ${author}`}</Text>}
     </>
   );
 }

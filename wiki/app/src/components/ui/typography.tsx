@@ -18,22 +18,22 @@ export function PageHeading({ path, children, className, ...props }: HTMLAttribu
 export function SectionTitle({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) {
   return <h2 className={cn('text-h2', className)} {...props} />;
 }
-export function Paragraph({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) {
-  return <p className={cn('text-body', className)} {...props} />;
+export function Paragraph({ className, variant, ...props }: HTMLAttributes<HTMLParagraphElement> & { variant?: 'dialog-note' | 'guide-intro' }) {
+  return <p className={cn('text-body', variant === 'dialog-note' && 'm-0 mt-2 text-small text-muted', variant === 'guide-intro' && 'm-0 text-secondary', className)} {...props} />;
 }
 export function BulletList({ className, ...props }: HTMLAttributes<HTMLUListElement>) {
   return <ul className={cn('list-disc pl-6', className)} {...props} />;
 }
 /** A numbered list: the steps of an instruction, in the order the reader follows them. */
-export function OrderedList({ className, ...props }: HTMLAttributes<HTMLOListElement>) {
-  return <ol className={cn('list-decimal pl-6', className)} {...props} />;
+export function OrderedList({ className, compact = false, ...props }: HTMLAttributes<HTMLOListElement> & { compact?: boolean }) {
+  return <ol className={cn('list-decimal pl-6', compact && 'm-0 grid gap-1', className)} {...props} />;
 }
 export function ListItem(props: HTMLAttributes<HTMLLIElement>) { return <li {...props} />; }
 export function Metadata({ className, ...props }: HTMLAttributes<HTMLSpanElement>) {
   return <span className={cn('text-small text-muted', className)} {...props} />;
 }
-export function InlineGroup({ className, align = 'center', ...props }: HTMLAttributes<HTMLDivElement> & { readonly align?: 'center' | 'baseline' }) {
-  return <div className={cn('mb-2 flex flex-wrap gap-2', align === 'baseline' ? 'items-baseline' : 'items-center', className)} {...props} />;
+export function InlineGroup({ className, align = 'center', flush = false, ...props }: HTMLAttributes<HTMLDivElement> & { readonly align?: 'center' | 'baseline'; readonly flush?: boolean }) {
+  return <div className={cn('mb-2 flex flex-wrap gap-2', align === 'baseline' ? 'items-baseline' : 'items-center', flush && 'mb-0', className)} {...props} />;
 }
 export const CodeFrame = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(function CodeFrame({ className, ...props }, ref) {
   return <div ref={ref} className={cn('source-view overflow-hidden rounded-[var(--radius-card)] border border-line', className)} {...props} />;
@@ -54,6 +54,8 @@ export const INLINE_ALIGN = { baseline: 'baseline' } as const;
 const stackLayouts = {
   // A command page's sections: one column, a gap between the cards.
   page: 'grid min-w-0 gap-4',
+  guide: 'grid gap-5',
+  guideIntro: 'grid gap-2',
   fill: 'grid min-w-0 gap-6 lg:grid-cols-[minmax(18rem,1fr)_minmax(0,2fr)]',
   graph: 'max-h-[32rem] overflow-auto',
   catalogue: 'grid min-w-0 items-start gap-6 wide:grid-cols-[minmax(0,1fr)_200px]',
@@ -66,7 +68,7 @@ const stackLayouts = {
   shell: 'shell flex h-dvh overflow-hidden bg-page text-ink [font-family:var(--font-sans)] text-body',
 };
 export function Stack({ layout, className, unstyled = false, ...props }: HTMLAttributes<HTMLDivElement> & { layout?: keyof typeof stackLayouts; unstyled?: boolean }) { return <div className={unstyled ? undefined : cn(layout && stackLayouts[layout], className)} {...props} />; }
-export function Text(props: HTMLAttributes<HTMLSpanElement>) { return <span {...props} />; }
+export function Text({ muted = false, className, ...props }: HTMLAttributes<HTMLSpanElement> & { muted?: boolean }) { return <span className={muted || className ? cn(muted && 'text-muted', className) : undefined} {...props} />; }
 export function PageArticle(props: HTMLAttributes<HTMLElement>) { return <article {...props} />; }
 export function DefinitionList({ columns = false, className, ...props }: HTMLAttributes<HTMLDListElement> & { columns?: boolean }) {
   // Two columns where the width is there, one below: a long term or a path never widens a phone's page.

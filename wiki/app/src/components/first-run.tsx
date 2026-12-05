@@ -28,16 +28,16 @@ export function FirstRunSection({ context }: { readonly context: SectionContext 
   // preparation address does, and tells it not to rewrite the address it stands on.
   const wizard: SectionContext = { ...context, variables: { ...context.variables, kinds: chosen.join(','), wizard: '1' } };
   return (
-    <Stack className="grid gap-5" data-testid="first-run">
-      <Stack className="grid gap-2">
+    <Stack layout="guide" data-testid="first-run">
+      <Stack layout="guideIntro">
         {context.section.title === undefined ? <SectionTitle>{t('firstRun.title')}</SectionTitle> : null}
-        <Paragraph className="m-0 text-secondary" data-testid="first-run-what">{t('firstRun.what')}</Paragraph>
-        <OrderedList className="m-0 grid gap-1" data-testid="first-run-steps">
+        <Paragraph variant="guide-intro" data-testid="first-run-what">{t('firstRun.what')}</Paragraph>
+        <OrderedList compact data-testid="first-run-steps">
           <ListItem>{t('firstRun.stepOne')}</ListItem>
           <ListItem>{t('firstRun.stepTwo')}</ListItem>
           <ListItem>{t('firstRun.stepThree')}</ListItem>
         </OrderedList>
-        <InlineGroup className="mb-0">
+        <InlineGroup flush>
           <Button variant="outline" size="default" onClick={() => context.open(catalogueSelectionAddress(chosen))} data-testid="first-run-manual">
             {t('firstRun.manual')}
           </Button>

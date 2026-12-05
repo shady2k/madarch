@@ -2071,11 +2071,6 @@
   },
   {
     "rule": "ui-kit-only",
-    "file": "wiki/app/src/components/commit.tsx",
-    "symbol": "className on <Text>"
-  },
-  {
-    "rule": "ui-kit-only",
     "file": "wiki/app/src/components/connection-banner.tsx",
     "symbol": "className on <Alert>"
   },
@@ -2103,26 +2098,6 @@
     "rule": "ui-kit-only",
     "file": "wiki/app/src/components/diagram-panes/mermaid-pane.tsx",
     "symbol": "className on <DiagramZoomBox>"
-  },
-  {
-    "rule": "ui-kit-only",
-    "file": "wiki/app/src/components/first-run.tsx",
-    "symbol": "className on <InlineGroup>"
-  },
-  {
-    "rule": "ui-kit-only",
-    "file": "wiki/app/src/components/first-run.tsx",
-    "symbol": "className on <OrderedList>"
-  },
-  {
-    "rule": "ui-kit-only",
-    "file": "wiki/app/src/components/first-run.tsx",
-    "symbol": "className on <Paragraph>"
-  },
-  {
-    "rule": "ui-kit-only",
-    "file": "wiki/app/src/components/first-run.tsx",
-    "symbol": "className on <Stack>"
   },
   {
     "rule": "ui-kit-only",
@@ -2243,11 +2218,6 @@
     "rule": "ui-kit-only",
     "file": "wiki/app/src/components/repositories.tsx",
     "symbol": "className on <Text>"
-  },
-  {
-    "rule": "ui-kit-only",
-    "file": "wiki/app/src/components/role-first.tsx",
-    "symbol": "className on <Paragraph>"
   },
   {
     "rule": "ui-kit-only",
@@ -2403,11 +2373,6 @@
     "rule": "ui-kit-only",
     "file": "wiki/app/src/components/sources.tsx",
     "symbol": "className on <Text>"
-  },
-  {
-    "rule": "ui-kit-only",
-    "file": "wiki/app/src/components/text.tsx",
-    "symbol": "className on <ReadingContent>"
   },
   {
     "rule": "ui-kit-only",

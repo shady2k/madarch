@@ -18,5 +18,5 @@ export function TextSection({ context }: { readonly context: SectionContext }): 
   // and relative addresses.
   const html = renderMarkdown(source);
   // The reading rules are scoped to `.reading`: the column's lead, its headings and its lists are the document's own.
-  return <ReadingContent className="reading" data-testid="page-text" dangerouslySetInnerHTML={{ __html: html }} />;
+  return <ReadingContent reading data-testid="page-text" dangerouslySetInnerHTML={{ __html: html }} />;
 }
