@@ -197,6 +197,7 @@ export function erdOf(edges: readonly unknown[], options: { title: string; lang:
   const link = (item: DiagramEndpoint): string => options.base + entityAddress(item.kind, item.id);
   const connected = new Set(constraints.flatMap(({ pairs }) => pairs.flatMap(({ from, to }) => [from.owner, to.owner])));
   const isolatedCount = boxes.size - connected.size;
+  const singleIsolated = boxes.size === 1 && isolatedCount === 1;
   const rows = [...boxes.values()].filter(box => !options.hideIsolated || connected.has(box.id)).sort((a, b) => byCodePoint(a.label, b.label) || byCodePoint(a.id, b.id));
   const columns = Math.min(13, Math.max(1, Math.ceil(Math.sqrt(rows.length))));
   const overflow = rows.length > columns * 13;
@@ -282,5 +283,5 @@ export function erdOf(edges: readonly unknown[], options: { title: string; lang:
     meta: { title: options.title, locale: options.lang.startsWith('ru') ? 'ru' : 'en', feedback_links: false },
     entities, relationships, cards,
   };
-  return { document, constraints: shown, links, fields, cardLinks, unknownTo, isolatedCount };
+  return { document, constraints: shown, links, fields, cardLinks, unknownTo, isolatedCount, singleIsolated };
 }

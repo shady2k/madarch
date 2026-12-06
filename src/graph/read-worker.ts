@@ -83,9 +83,8 @@ async function erd(asked: Extract<ReadWork, {kind: 'diagram'}>, owner: DatabaseO
   const picture = erdOf(projection.edges, { title: projection.entity.label || projection.entity.id, lang, base: request.base ?? '', subject: projection.entity.id, hideIsolated: request.hideIsolated === true && projection.section.params['filterIsolated'] === true });
   const shell = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Archify ERD</title></head><body></body></html>';
   const constraints = projection.section.params['linkListTitle'] === undefined ? [] : picture.constraints;
-  const isolated = picture.document.entities.length === 1 && picture.isolatedCount === 1;
   const state = projection.section.params['showDiagram'] === false ? 'disabled'
-    : projection.section.params['hideWhenIsolated'] === true && isolated ? 'isolated'
+    : projection.section.params['hideWhenIsolated'] === true && picture.singleIsolated ? 'isolated'
       : picture.document.entities.length === 0 ? 'empty' : 'ready';
   const data = { constraints, isolatedCount: picture.isolatedCount };
   // Mermaid's own ERD text (ALX-2962): the same projection the archify page draws, answered as data so the renderer runs

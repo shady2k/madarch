@@ -89,8 +89,17 @@ test('filtering isolated entities keeps self-references, their citations and the
     link('self', 'ancestor', 'parent', 'root', 0),
   ], { title: 'Relationship diagram', lang: 'ru', base: '', subject: 'single', hideIsolated: true });
   expect(picture.isolatedCount).toBe(1);
+  expect(picture.singleIsolated).toBe(false);
   expect(picture.document.entities.map(entity => entity.label)).toEqual(['context']);
   expect(picture.document.cards[0]?.items).toEqual(['context.parent → context.id']);
   expect(picture.constraints).toHaveLength(1);
   expect(picture.document.meta.locale).toBe('ru');
+});
+
+test('an originally isolated single entity stays identified when the filter removes it', () => {
+  const picture = erdOf([box('single', 'context')], {
+    title: 'Relationship diagram', lang: 'en', base: '', subject: 'single', hideIsolated: true,
+  });
+  expect(picture.document.entities).toHaveLength(0);
+  expect(picture.singleIsolated).toBe(true);
 });
