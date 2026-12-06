@@ -79,7 +79,7 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
   },
   // Every field the graph states of the entity, with the opinions that hold it (madarch-64o5.134).
   details: { parameters: { path: { type: 'string' }, omitEmpty: { type: 'boolean' } }, required: [] },
-  'stats-strip': { parameters: { counters: labelledPaths() }, required: ['counters'] },
+  'stats-strip': { parameters: { counters: labelledPaths({ kind: { type: 'string' } }) }, required: ['counters'] },
   facts: {
     parameters: {
       rows: {
@@ -162,8 +162,9 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
           properties: {
             label: LOCALIZED_TEXT_SCHEMA,
             path: { type: 'string' },
-            format: { type: 'string', enum: [...FORMATS, 'badges'] },
-            badges: labelledPaths(),
+            format: { type: 'string', enum: [...FORMATS, 'badges', 'chips'] },
+            entityPath: { type: 'string' },
+            badges: labelledPaths({ when: { type: 'string', enum: ['true', 'present'] } }),
             hideIfAllEmpty: { type: 'boolean' },
             sortField: { type: 'string' },
             /**

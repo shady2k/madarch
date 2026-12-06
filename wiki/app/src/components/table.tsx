@@ -28,7 +28,8 @@ interface Column {
   readonly format?: unknown;
   readonly sortField?: unknown;
   readonly hideIfAllEmpty?: boolean;
-  readonly badges?: readonly { readonly path: string; readonly label: unknown }[];
+  readonly entityPath?: unknown;
+  readonly badges?: readonly { readonly path: string; readonly label: unknown; readonly when?: 'true' | 'present' }[];
   /**
    * The cell is the amount of a nested list rather than one value: the field added up in each of its rows. The list's
    * declared whole count (`completePath`) is compared with the rows read, so a list the page cut draws no smaller total.
@@ -65,7 +66,8 @@ function badgeLabels(column: Column, row: Readonly<Record<string, unknown>>, lan
   const candidates = column.badges ?? (typeof column.path === 'string' ? [{ path: column.path, label: column.label }] : []);
   return candidates.flatMap(flag => {
     const label = localized(flag.label, language);
-    return label !== undefined && at(row, flag.path) === true ? [label] : [];
+    const value = at(row, flag.path);
+    return label !== undefined && (flag.when === 'present' ? hasValue(value) : value === true) ? [label] : [];
   });
 }
 function hasValue(value: unknown): boolean {
@@ -198,7 +200,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
       if (format === 'commit' && isCommit(value)) {
         return <CommitLine commit={value as CommitNode} base={context.base} open={context.open} language={language} withDate={false} withAuthor={false} />;
       }
-      if (format === 'links') {
+      if (format === 'links' || column.format === 'chips') {
         const linked = edgesOf(value);
         const more = nextOf(value);
         return <>
@@ -207,7 +209,8 @@ export function TableSection({ context }: { readonly context: SectionContext }):
             const target = (linkedNode['node'] ?? linkedNode) as Record<string, unknown>;
             const address = entityHref(target);
             const label = String(target['label'] ?? '');
-            return <TextLink key={String(target['id'] ?? at2)} href={address === undefined ? undefined : context.base + address} {...(address === undefined ? {} : follow(context.open, context.base + address))}>{label}{at2 + 1 < linked.length ? ', ' : ''}</TextLink>;
+            const link = <TextLink href={address === undefined ? undefined : context.base + address} {...(address === undefined ? {} : follow(context.open, context.base + address))}>{label}{column.format !== 'chips' && at2 + 1 < linked.length ? ', ' : ''}</TextLink>;
+            return column.format === 'chips' ? <Badge key={String(target['id'] ?? at2)}>{link}</Badge> : <span key={String(target['id'] ?? at2)}>{link}</span>;
           })}
           {more.hasNext ? <Paragraph>{t('knowledge.tableMoreRelations', { shown: linked.length, total: totalOf(value) })}</Paragraph> : null}
         </>;
@@ -221,8 +224,10 @@ export function TableSection({ context }: { readonly context: SectionContext }):
         : Array.isArray(value) ? value.map((one) => formatValue(one, format, language)).join(', ') : formatValue(value, format, language);
       const written = held === '' ? (localized(column.unspecified, language) ?? '') : held;
       // The first column of a row that is an entity reads as the link to it: a list is where a reader goes next.
-      const label = index === 0 && href !== undefined
-        ? <TextLink href={context.base + href} {...follow(context.open, context.base + href)}>{written}</TextLink>
+      const entity = at(row, column.entityPath);
+      const target = column.entityPath === undefined ? (index === 0 ? href : undefined) : typeof entity === 'object' && entity !== null ? hrefOf({ node: entity }) : undefined;
+      const label = target !== undefined
+        ? <TextLink href={context.base + target} {...follow(context.open, context.base + target)}>{written}</TextLink>
         : written;
       const flags = column.badges === undefined ? [] : badgeLabels(column, row, language);
       return flags.length === 0 ? label : <InlineGroup flush>{label}{flags.map((flag, at) => <Badge key={at}>{flag}</Badge>)}</InlineGroup>;

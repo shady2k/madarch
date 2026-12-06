@@ -7,9 +7,12 @@ export function StatsStripSection({ context }: { readonly context: SectionContex
   const counters = context.section.params['counters'];
   if (!Array.isArray(counters)) return null;
   const formatter = new Intl.NumberFormat(context.language);
-  const items = counters.flatMap((counter: { label: unknown; path: string }) => {
+  const items = counters.flatMap((counter: { label: unknown; path: string; kind?: string }) => {
     const label = localized(counter.label, context.language);
-    const value = valueAt(context.data, counter.path);
+    const source = valueAt(context.data, counter.path);
+    const value = counter.kind === undefined ? source : Array.isArray(source)
+      ? (source.find((entry: unknown) => typeof entry === 'object' && entry !== null && (entry as Record<string, unknown>)['kind'] === counter.kind) as Record<string, unknown> | undefined)?.['count']
+      : undefined;
     return label === undefined ? [] : [{ label, value: typeof value === 'number' && Number.isFinite(value) ? formatter.format(value) : '—' }];
   });
   return <StatsStrip items={items} />;
