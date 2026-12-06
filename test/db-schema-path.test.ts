@@ -45,6 +45,10 @@ import { readRun, readRunUnits } from '../src/graph/fill-state.js';
 import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
 import { FILE_TEXT_MAX_BYTES } from '../src/knowledge/file-text-shape.js';
 import { createKnowledgePart } from '../src/server/knowledge.js';
+import { prepareStore } from '../src/adapters/prepare-store.js';
+import { runFill } from '../src/fill/run.js';
+import { readKindAssertions } from '../src/graph/records.js';
+import { commitProduct, makeProduct } from './knowledge-fixture.js';
 
 const IDENTITY = { GIT_AUTHOR_NAME: 'Fixture', GIT_AUTHOR_EMAIL: 'fixture@example.test', GIT_COMMITTER_NAME: 'Fixture', GIT_COMMITTER_EMAIL: 'fixture@example.test' };
 const PLUGINS = fileURLToPath(new URL('..', import.meta.url));
@@ -391,6 +395,66 @@ describe.skipIf(sandboxProblem !== undefined)('a product database, filled from i
     } finally { await owner.close(); }
   }, 300_000);
 });
+
+test.skipIf(sandboxProblem !== undefined)('an incremental plugins-only fill reads unchanged schema sources and retires a removed table', async () => {
+  const work = mkdtempSync(join(tmpdir(), 'madarch-schema-incremental-'));
+  const code = join(work, 'app');
+  const owner = await createTestDatabaseOwner({ btreeGist: true });
+  try {
+    mkdirSync(join(code, 'src'), { recursive: true });
+    git(code, 'init', '--quiet', '--initial-branch=main');
+    writeFileSync(join(code, 'src', 'kept.ts'), 'export const ddl = `CREATE TABLE kept (id bigint PRIMARY KEY);`;');
+    writeFileSync(join(code, 'src', 'changed.ts'), 'export const ddl = `CREATE TABLE retired (id bigint PRIMARY KEY); CREATE TEMP TABLE scratch (id bigint);`;');
+    git(code, 'add', '-A');
+    git(code, 'commit', '--quiet', '-m', 'Two schema sources');
+
+    const home = join(work, 'home');
+    const product = makeProduct(home, 'schema-incremental', code, 'app');
+    useFixturePlugins(product, ['disk', 'git', 'db-schema']);
+    commitProduct(product, 'Use repository and database schema plugins');
+    const contract = await readPinnedGraphContract(product);
+    await prepareStore(owner, { contract });
+    const kinds = ['code.file', 'code.database', 'code.table'];
+
+    const fill = async (runId: string) => {
+      const result = await runFill({
+        product, database: owner, home, runId, steps: ['plugin-turns'],
+        targets: { kinds, pluginsOnly: true },
+        prepareContract: async held => { await prepareStore(owner, { contract: held }); },
+      });
+      if (!result.ok) throw new Error(`${product}:1: fill ${runId} refused (${result.code}): ${result.reason}`);
+      const tables = await owner.transaction('snapshot', tx =>
+        readKindAssertions(tx, 'vertex', 'code.table', [], { contract, currentValues: true }));
+      return {
+        state: result.state,
+        outcomes: await readProducerOutcomes(owner, { runId }),
+        tables: tables.map(table => String(table.key['name'])).sort(),
+      };
+    };
+
+    const first = await fill('initial');
+    expect(first.state, JSON.stringify(first.outcomes)).toBe('succeeded');
+    expect(first.tables).toEqual(['kept', 'retired']);
+
+    // The unchanged source needs its previous publication. The other table becomes session-local.
+    writeFileSync(join(code, 'src', 'changed.ts'), 'export const ddl = `CREATE TEMP TABLE retired (id bigint PRIMARY KEY);`;');
+    git(code, 'add', '-A');
+    git(code, 'commit', '--quiet', '-m', 'Make one table session-local');
+    const second = await fill('incremental');
+
+    for (const kind of ['code.database', 'code.table']) {
+      expect(second.outcomes.find(outcome => outcome.plugin === 'db-schema' && outcome.kind === kind))
+        .toMatchObject({ end: 'complete', problems: 0 });
+    }
+    expect(second.state, JSON.stringify(second.outcomes)).toBe('succeeded');
+    expect(second.outcomes.find(outcome => outcome.kind === 'finalize-retirements'), JSON.stringify(second.outcomes))
+      .toMatchObject({ end: 'complete', problems: 0 });
+    expect(second.tables).toEqual(['kept']);
+  } finally {
+    await owner.close();
+    rmSync(work, { recursive: true, force: true });
+  }
+}, 120_000);
 
 /**
  * A partial read keeps what earlier runs published (madarch-47vw.29, ALX-2923; ALX-2926, step 4). Two sources state one
