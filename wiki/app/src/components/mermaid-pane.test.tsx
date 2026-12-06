@@ -111,3 +111,21 @@ test('the three node slots take their own categorical hues, never one grey', asy
   expect(vars['background']).toBe(theme.canvas);
   expect(vars['primaryTextColor']).toBe(theme.nodeText);
 });
+
+test('an ERD box is a link to its table\'s page, and only the entities the server named', async () => {
+  const { linkErdEntities } = await import('./diagram-panes/mermaid-pane.js');
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><g class="node default" id="d1-entity-entity_aaa-0">'
+    + '<g class="outer-path"><path d="M0 0"/></g><text class="er entityLabel">items</text></g>'
+    + '<g class="node default" id="d1-entity-entity_bbb-1"><text class="er entityLabel">orders</text></g>'
+    + '<g class="node default" id="d1-entity-entity_ccc-2"><text class="er entityLabel">unused</text></g></svg>';
+  const linked = linkErdEntities(svg, { entity_aaa: '/products/example/e/code.table/1', entity_bbb: '/products/example/e/code.table/2' });
+  const holder = document.createElement('div');
+  holder.innerHTML = linked;
+  const anchors = [...holder.querySelectorAll('a')];
+  expect(anchors.map(anchor => anchor.getAttribute('href'))).toEqual(['/products/example/e/code.table/1', '/products/example/e/code.table/2']);
+  expect(anchors.map(anchor => anchor.textContent)).toEqual(['items', 'orders']);
+  // A box the map does not name stays plain text a reader cannot mistake for a link.
+  const unused = holder.querySelector('g[id*="entity_ccc"]');
+  expect(unused?.querySelector('a')).toBeNull();
+  expect(unused?.querySelector('text')?.textContent).toBe('unused');
+});

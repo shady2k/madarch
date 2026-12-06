@@ -1,9 +1,13 @@
 /**
  * The diagram of the page's entity (decision 0036, sections 7 and 8): the server renders the picture — the neighbourhood
  * at a depth, an edge and its inverse drawn once, more than `aggregateAbove` neighbours of one kind folded into one node
- * with the count — and this section only shows it, in three tabs: LikeC4's interactive runtime over the server's computed
- * view, Mermaid's own renderer over the server's source, and archify's interactive page the server made. A press on a node
- * in any tab walks to the entity's page. Nothing here lays anything out.
+ * with the count — and this section only shows it: LikeC4's interactive runtime over the server's computed view,
+ * Mermaid's own renderer over the server's source, and archify's interactive page the server made. A press on a node in
+ * any tab walks to the entity's page. Nothing here lays anything out.
+ *
+ * The whole frame — the renderer control, «На весь экран», and the loading, empty and failed states — is one shell for
+ * every diagram of the wiki (`diagram-shell.tsx`, ALX-2962). A database or table page draws its projected ERD through
+ * the same shell with the engines it supports: archify's own page and Mermaid's `erDiagram` text.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,43 +17,46 @@ import { useConnection } from '../connection.js';
 import { Alert, AlertDescription } from './ui/alert.js';
 import { Button } from './ui/button.js';
 import { InlineGroup } from './ui/typography.js';
-import { SegmentedChoice } from './ui/segmented-choice.js';
-import { DefinitionList, DefinitionTerm, DefinitionValue, Metadata, Paragraph, SectionTitle, Stack, TextLink } from './ui/typography.js';
-import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from './ui/dialog.js';
+import { DefinitionList, DefinitionTerm, DefinitionValue, Metadata, SectionTitle, Stack, TextLink } from './ui/typography.js';
 import { LikeC4Pane } from './diagram-panes/likec4-pane.js';
 import { MermaidPane } from './diagram-panes/mermaid-pane.js';
 import { ArchifyPane } from './diagram-panes/archify-pane.js';
 import type { LikeC4Answer, MermaidAnswer } from './diagram-types.js';
-import { type DiagramConstraint, type DiagramEndpoint } from '../../../../src/page-contract/diagram-links.js';
+import { DiagramShell, useDiagramEngine, type DiagramEngine, type DiagramEngineId, type DiagramStatus } from './diagram-shell.js';
+import type { DiagramConstraint, DiagramEndpoint } from '../../../../src/page-contract/diagram-links.js';
 import { entityAddress } from '../address.js';
 import { follow } from './relations.js';
 import { RelationSource } from './source.js';
 import type { SectionContext } from './types.js';
 
-const RENDERER_CONTROL = {
-  testId: "diagram-renderer",
-} as const;
-
-type Tab = 'likec4' | 'mermaid' | 'archify';
-
-const TABS: readonly { readonly id: Tab; readonly label: string }[] = [
+/**
+ * Every renderer the page's diagrams can draw with, stated once (ALX-2806, finding 6: the architecture check reads this
+ * array for the renderer choices, so a renderer joins here and nowhere else). A view states the subset it draws, in the
+ * order its control shows them, and the first of them is its default.
+ */
+const TABS: readonly DiagramEngine[] = [
   { id: 'likec4', label: 'LikeC4' },
   { id: 'mermaid', label: 'Mermaid' },
   { id: 'archify', label: 'archify' },
 ];
 
-/** The format the reader opened last; the first visit draws the server's own LikeC4 picture until the reader picks another. */
-const PREFERRED_KEY = 'madarch-wiki-diagram';
-
-function preferredTab(): Tab | null {
-  try {
-    const held = window.localStorage.getItem(PREFERRED_KEY);
-    if (held === 'likec4' || held === 'mermaid' || held === 'archify') return held;
-  } catch {
-    // A browser that refuses storage keeps the choice for this page only.
-  }
-  return 'likec4';
+/** The engines a view names, in its own order: a name the wiki cannot draw breaks the build, not a reader's page. */
+function enginesNamed(...ids: readonly DiagramEngineId[]): readonly DiagramEngine[] {
+  return ids.map((id) => {
+    const engine = TABS.find((one) => one.id === id);
+    if (engine === undefined) throw new Error(`${import.meta.path}:1: the page names the renderer ${id}, and the wiki draws ${TABS.map((one) => one.id).join(', ')}`);
+    return engine;
+  });
 }
+
+/** The engines a neighbourhood picture has: the server draws all three, so the reader chooses freely. */
+const NEIGHBOURHOOD_ENGINES = TABS;
+
+/**
+ * The engines a projected ERD has: archify's own page is its default, Mermaid's text is the alternative. LikeC4 joins
+ * this list when the server can project one section into its view, and the shell needs nothing else.
+ */
+const ERD_ENGINES = enginesNamed('archify', 'mermaid');
 
 export function DiagramSection({ context }: { readonly context: SectionContext }): ReactElement {
   if (context.section.params['variant'] === 'erd') {
@@ -58,20 +65,27 @@ export function DiagramSection({ context }: { readonly context: SectionContext }
   return <NeighbourhoodDiagram context={context} />;
 }
 
+interface DiagramFailure {
+  readonly failed: string;
+  readonly place?: string;
+}
+
+const isFailure = (answer: unknown): answer is DiagramFailure =>
+  typeof answer === 'object' && answer !== null && 'failed' in answer;
+
 function NeighbourhoodDiagram({ context }: { readonly context: SectionContext }): ReactElement {
   const { t } = useTranslation();
+  const [engine, choose] = useDiagramEngine(NEIGHBOURHOOD_ENGINES);
   const id = typeof valueAt(context.data, 'id') === 'string' ? String(valueAt(context.data, 'id')) : '';
   const depth = typeof context.section.params['depth'] === 'number' ? context.section.params['depth'] : 1;
   const aggregateAbove = typeof context.section.params['aggregateAbove'] === 'number' ? context.section.params['aggregateAbove'] : 12;
-  const [tab, setTab] = useState<Tab>(() => preferredTab() ?? 'likec4');
   // A renderer that fails hands the picture to the next one, and the page says which one drew it (madarch-64o5.134).
-  const [full, setFull] = useState(false);
-  const [answers, setAnswers] = useState<Record<string, LikeC4Answer | MermaidAnswer | { failed: string; place?: string }>>({});
+  const [answers, setAnswers] = useState<Record<string, LikeC4Answer | MermaidAnswer | DiagramFailure>>({});
   const [root, setRoot] = useState<HTMLElement | null>(null);
   useEffect(() => { setRoot(document.getElementById('root')); }, []);
   const address = useMemo(() => {
     const query = new URLSearchParams({ entity: id, depth: String(depth), aggregateAbove: String(aggregateAbove), lang: context.language });
-    return (format: Tab): string => `${context.base}/render/diagram?${query.toString()}&format=${format}`;
+    return (format: DiagramEngineId): string => `${context.base}/render/diagram?${query.toString()}&format=${format}`;
   }, [id, depth, aggregateAbove, context.base, context.language]);
   const failure = useCallback((code: string | undefined): string => {
     switch (code) {
@@ -81,7 +95,7 @@ function NeighbourhoodDiagram({ context }: { readonly context: SectionContext })
       default: return t('knowledge.diagramFailed');
     }
   }, [t]);
-  const ask = useCallback(async (format: Tab): Promise<void> => {
+  const ask = useCallback(async (format: DiagramEngineId): Promise<void> => {
     if (format === 'archify') return; // The iframe loads this HTML document itself.
     const key = address(format);
     if (id === '' || answers[key] !== undefined) return;
@@ -109,59 +123,40 @@ function NeighbourhoodDiagram({ context }: { readonly context: SectionContext })
       clearTimeout(timer);
     }
   }, [address, answers, id, failure, t]);
-  useEffect(() => { void ask(tab); }, [tab, ask]);
-  const held = answers[address(tab)];
-  // One picture, one place: the renderers are a choice inside the figure, not three tabs beside each other — the page's
-  // own tabs stay for the page's sections (madarch-64o5.83).
-  const picture = (
-    <Stack unstyled data-testid="diagram-picture">
-      {tab === 'archify' ? (
-        <ArchifyPane src={`${address('archify')}${full ? '&present=1' : ''}`} root={root} base={context.base} open={context.open} />
-      ) : held === undefined ? (
-        <Paragraph>{t('knowledge.loadingPicture')}</Paragraph>
-      ) : 'failed' in held ? (
-        <Stack>
-          <Alert variant="problem"><AlertDescription>{held.failed}</AlertDescription></Alert>
-          {held.place === undefined ? null : <Metadata data-testid="diagram-failure-place">{held.place}</Metadata>}
-          <InlineGroup>
-            <Button variant="default" size="sm" data-testid="diagram-retry" onClick={() => {
-              setAnswers((current) => { const next = { ...current }; delete next[address(tab)]; return next; });
-              void ask(tab);
-            }}>{t('knowledge.retry')}</Button>
-          </InlineGroup>
-        </Stack>
-      ) : tab === 'likec4' ? (
-        <LikeC4Pane answer={held as LikeC4Answer} open={(path) => { context.open(path); }} />
-      ) : (
-        <MermaidPane answer={held as MermaidAnswer} open={(path) => { context.open(path); }} />
-      )}
-    </Stack>
-  );
+  useEffect(() => { void ask(engine.id); }, [engine, ask]);
+  const held = answers[address(engine.id)];
+  const failed = isFailure(held);
+  const drawn = !failed && held !== undefined;
+  // The archify page draws itself in its frame; the two JSON renderers answer the shell's states here.
+  const status: DiagramStatus = engine.id === 'archify' ? 'ready' : drawn ? 'ready' : failed ? 'failed' : 'loading';
+  const retry = (): void => {
+    setAnswers((current) => { const next = { ...current }; delete next[address(engine.id)]; return next; });
+    void ask(engine.id);
+  };
+  const render = (fullscreen: boolean): ReactElement | null => {
+    if (engine.id === 'archify') {
+      return <ArchifyPane src={`${address('archify')}${fullscreen ? '&present=1' : ''}`} root={root} base={context.base} open={context.open} />;
+    }
+    if (!drawn) return null;
+    return engine.id === 'likec4'
+      ? <LikeC4Pane answer={held as LikeC4Answer} open={(path) => { context.open(path); }} />
+      : <MermaidPane answer={held as MermaidAnswer} open={(path) => { context.open(path); }} />;
+  };
   // One picture, one place: the renderers are a choice inside the figure, not three tabs beside each other — the page's
   // own tabs stay for the page's sections (madarch-64o5.83). The same figure fills the window on a press, and Escape
-  // closes it (madarch-64o5.134). The body is the modal's filling part, so the picture takes its whole height instead of
-  // hanging under a fixed frame with the rest of the modal empty (madarch-47vw.15).
-  return (
-    <Stack>
-      <InlineGroup>
-        <SegmentedChoice
-          label={t('knowledge.diagramRenderer')}
-          testId={RENDERER_CONTROL.testId}
-          value={tab}
-          options={TABS.map((one) => ({ value: one.id, label: one.label, testId: `diagram-renderer-${one.id}` }))}
-          onChange={(next) => { const chosen = next as Tab; setTab(chosen); try { window.localStorage.setItem(PREFERRED_KEY, chosen); } catch { /* no storage */ } }}
-        />
-        <Button size="sm" data-testid="diagram-fullscreen" onClick={() => { setFull(true); }}>{t('knowledge.fullScreen')}</Button>
-      </InlineGroup>
-      {full ? null : picture}
-      <Dialog open={full} onOpenChange={setFull}>
-        <DialogContent size="window" closeLabel={t('knowledge.close')}>
-          <DialogHeader><DialogTitle>{t('knowledge.fullScreen')}</DialogTitle></DialogHeader>
-          <DialogBody fill data-testid="diagram-fullscreen-body">{full ? picture : null}</DialogBody>
-        </DialogContent>
-      </Dialog>
-    </Stack>
-  );
+  // closes it (madarch-64o5.134).
+  return <DiagramShell
+    engines={NEIGHBOURHOOD_ENGINES}
+    engine={engine}
+    onEngineChange={choose}
+    status={status}
+    failure={failed ? <Stack>
+      <Alert variant="problem"><AlertDescription>{held.failed}</AlertDescription></Alert>
+      {held.place === undefined ? null : <Metadata data-testid="diagram-failure-place">{held.place}</Metadata>}
+      <InlineGroup><Button variant="default" size="sm" data-testid="diagram-retry" onClick={retry}>{t('knowledge.retry')}</Button></InlineGroup>
+    </Stack> : undefined}
+    render={render}
+  />;
 }
 
 interface ProjectedDiagramAnswer {
@@ -170,35 +165,105 @@ interface ProjectedDiagramAnswer {
   readonly code?: 'TIMEOUT' | 'TOO_LARGE';
 }
 
+/** Mermaid's answer for one section: the server's ERD text, and the pages its table boxes open. */
+interface ErdMermaidAnswer extends ProjectedDiagramAnswer {
+  readonly format: 'mermaid';
+  readonly source: string;
+  readonly links: Readonly<Record<string, string>>;
+}
+
 function ProjectedDiagram({ context }: { readonly context: SectionContext }): ReactElement {
   const { t } = useTranslation();
+  const [engine, choose] = useDiagramEngine(ERD_ENGINES);
   const [answer, setAnswer] = useState<ProjectedDiagramAnswer>();
   const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState(true);
+  const [mermaid, setMermaid] = useState<ErdMermaidAnswer>();
+  const [mermaidFailure, setMermaidFailure] = useState<string>();
+  // The server's own words about where a picture failed stay data beside the sentence the interface gives it
+  // (`diagram-failure-place`), never a replacement for the cause (ALX-2962, review minor).
+  const [mermaidPlace, setMermaidPlace] = useState<string>();
+  const [mermaidStage, setMermaidStage] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle');
+  // One attempt's own number: a press on «Повторить» starts the next one, and an answer from an older attempt is dropped.
+  const [mermaidTry, setMermaidTry] = useState(0);
+  const mermaidRun = useRef(0);
   const { recovery } = useConnection();
   const lastRecovery = useRef(recovery);
   const header = titleIn(context.section.title, context.language) ?? 'Archify ERD';
+  // A section that turns its picture off (`showDiagram: false`, decision 0036) still names the links of its tables; it
+  // asks the server for them as data and draws no picture (ALX-2962, review finding 3).
+  const disabled = context.section.params['showDiagram'] === false;
   const listTitle = titleIn(context.section.params['linkListTitle'] as LocalizedText | undefined, context.language);
   const emptyText = titleIn(context.section.params['emptyText'] as LocalizedText | undefined, context.language) ?? t('knowledge.diagramEmpty');
   const query = new URLSearchParams({ entity: context.subject ?? '', format: 'archify', section: context.section.id, lang: context.language });
   if (context.role !== undefined) query.set('role', context.role);
   if (context.routeParams !== undefined) query.set('params', JSON.stringify(context.routeParams));
+  const mermaidQuery = new URLSearchParams(query);
+  mermaidQuery.set('format', 'mermaid');
+  const mermaidAddress = `${context.base}/render/diagram?${mermaidQuery.toString()}`;
+  // A cancelled iframe can stay on about:blank without a load event. The stream can restore the connection without
+  // invalidating other reads, so retry the pending navigation on either kind of recovery.
   useEffect(() => {
     const recovered = recovery > lastRecovery.current;
     lastRecovery.current = recovery;
-    // A cancelled iframe can stay on about:blank without a load event. The stream can restore the connection
-    // without invalidating other reads, so retry the pending navigation on either kind of recovery.
-    if (recovered && pending) setAttempt(current => current + 1);
-  }, [recovery, pending]);
+    if (!recovered) return;
+    if (engine.id === 'archify' && pending) setAttempt(current => current + 1);
+    if (engine.id === 'mermaid' && (mermaid === undefined || mermaidStage === 'failed')) setMermaidTry(current => current + 1);
+  }, [recovery, pending, engine.id, mermaid, mermaidStage]);
   useEffect(() => {
-    if (answer === undefined) return;
+    if ((engine.id !== 'mermaid' && !disabled) || mermaid !== undefined) return;
+    const run = mermaidRun.current + 1;
+    mermaidRun.current = run;
+    const current = (): boolean => mermaidRun.current === run;
+    setMermaidStage('loading');
+    setMermaidFailure(undefined);
+    setMermaidPlace(undefined);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    void (async () => {
+      const stop = new AbortController();
+      timer = setTimeout(() => { stop.abort(); }, 15000);
+      try {
+        const response = await withSpan('net.fetch', { 'http.method': 'GET', 'http.url': mermaidAddress }, async (span) => {
+          const held = await fetch(mermaidAddress, { signal: stop.signal });
+          span.setAttribute('http.status', held.status);
+          return held;
+        });
+        if (!response.ok) {
+          const said = (await response.json().catch(() => ({}))) as { code?: string; message?: unknown };
+          if (!current()) return;
+          const place = typeof said.message === 'string' ? said.message : '';
+          setMermaidFailure(said.code === 'TIMEOUT' ? t('knowledge.diagramTooLong')
+            : said.code === 'TOO_LARGE' ? t('knowledge.diagramTooLarge')
+              : said.code === 'BAD_INPUT' ? t('knowledge.diagramBadRequest') : t('knowledge.diagramFailed'));
+          setMermaidPlace(place === '' ? undefined : place);
+          setMermaidStage('failed');
+          return;
+        }
+        const body = (await response.json()) as ErdMermaidAnswer;
+        if (!current()) return;
+        setMermaid(body);
+        setMermaidStage('ready');
+      } catch (error) {
+        if (!current()) return;
+        setMermaidFailure(t(error instanceof Error && error.name === 'AbortError' ? 'knowledge.diagramTooLong' : 'knowledge.diagramFailed'));
+        setMermaidStage('failed');
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
+    })();
+    return () => { if (mermaidRun.current === run) mermaidRun.current = run + 1; if (timer !== undefined) clearTimeout(timer); };
+  }, [engine.id, disabled, mermaid, mermaidTry, mermaidAddress, t]);
+  // The constraints the active renderer answered with: archify reports them from inside its page, Mermaid from its data.
+  const shown = engine.id === 'archify' && !disabled ? answer : mermaid;
+  useEffect(() => {
+    if (shown === undefined) return;
     const id = new URLSearchParams(window.location.search).get('diagramLink');
-    if (id !== null && answer.constraints.some(constraint => constraint.id === id)) {
+    if (id !== null && shown.constraints.some(constraint => constraint.id === id)) {
       const row = document.getElementById(id);
       row?.scrollIntoView({ block: 'center' });
       row?.focus({ preventScroll: true });
     }
-  }, [answer]);
+  }, [shown]);
   const open: SectionContext['open'] = (href) => {
     const address = new URL(href, window.location.origin);
     const constraint = address.searchParams.get('diagramLink');
@@ -212,28 +277,72 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
     }
     context.open(href);
   };
+  const status: DiagramStatus = engine.id === 'archify'
+    ? pending ? 'loading'
+      : answer === undefined ? 'failed'
+        : answer.state === 'ready' ? 'ready' : answer.state === 'empty' ? 'empty' : 'failed'
+    : mermaidStage === 'ready' && mermaid !== undefined
+      ? (mermaid.state === 'ready' ? 'ready' : mermaid.state === 'empty' ? 'empty' : 'failed')
+      : mermaidStage === 'failed' ? 'failed' : 'loading';
+  const retry = (): void => {
+    if (engine.id === 'archify') {
+      setPending(true);
+      setAnswer(undefined);
+      setAttempt(attempt + 1);
+      return;
+    }
+    setMermaid(undefined);
+    setMermaidFailure(undefined);
+    setMermaidPlace(undefined);
+    setMermaidStage('idle');
+    setMermaidTry(mermaidTry + 1);
+  };
+  const failed = engine.id === 'archify'
+    ? answer !== undefined && answer.state === 'failed'
+    : mermaidStage === 'failed';
+  const failureText = engine.id === 'archify'
+    ? t(answer?.code === 'TIMEOUT' ? 'knowledge.diagramTooLong' : answer?.code === 'TOO_LARGE' ? 'knowledge.diagramTooLarge' : 'knowledge.diagramFailed')
+    : mermaidFailure ?? t('knowledge.diagramFailed');
+  const render = (fullscreen: boolean): ReactElement | null => {
+    if (engine.id === 'archify') {
+      return <ArchifyPane key={attempt} src={`${context.base}/render/diagram?${query}${fullscreen ? '&present=1' : ''}`} root={null} base={context.base} open={open}
+        title={header} fitHeight={!fullscreen} hidden={pending || answer?.state !== 'ready'} onDocument={page => {
+          const data = page?.getElementById('madarch-erd-data')?.textContent;
+          try {
+            if (!data) throw new Error();
+            const received = JSON.parse(data) as ProjectedDiagramAnswer;
+            setAnswer(received);
+          } catch {
+            setAnswer(previous => ({ state: 'failed', constraints: previous?.constraints ?? [] }));
+          }
+          setPending(false);
+        }} />;
+    }
+    if (mermaid === undefined || mermaid.source === '') return null;
+    return <MermaidPane answer={{ format: 'mermaid', source: mermaid.source }} links={mermaid.links} open={open} />;
+  };
+  const constraints = shown?.constraints ?? [];
+  const list = shown !== undefined && listTitle !== undefined && (shown.state !== 'failed' || constraints.length > 0)
+    ? <ConstraintList context={context} title={listTitle} constraints={constraints} /> : undefined;
+  // The picture-less section draws the list alone: a renderer choice and «На весь экран» over an empty surface are a
+  // control for a picture the page does not want (ALX-2962, review finding 3).
+  if (disabled) return <Stack data-testid="projected-diagram">{list}</Stack>;
   return <Stack data-testid="projected-diagram">
-    {pending ? <Paragraph role="status">{t('knowledge.loadingPicture')}</Paragraph> : null}
-    <ArchifyPane key={attempt} src={`${context.base}/render/diagram?${query}`} root={null} base={context.base} open={open}
-      title={header} fitHeight hidden={pending || answer?.state !== 'ready'} onDocument={page => {
-        const data = page?.getElementById('madarch-erd-data')?.textContent;
-        try {
-          if (!data) throw new Error();
-          const received = JSON.parse(data) as ProjectedDiagramAnswer;
-          setAnswer(received);
-        } catch {
-          setAnswer(previous => ({ state: 'failed', constraints: previous?.constraints ?? [] }));
-        }
-        setPending(false);
-      }} />
-    {!pending && answer?.state === 'empty' ? <Paragraph role="status">{emptyText}</Paragraph> : null}
-    {!pending && answer?.state === 'failed' ? <InlineGroup>
-      <Alert variant="problem"><AlertDescription>{t(answer.code === 'TIMEOUT' ? 'knowledge.diagramTooLong'
-        : answer.code === 'TOO_LARGE' ? 'knowledge.diagramTooLarge' : 'knowledge.diagramFailed')}</AlertDescription></Alert>
-      <Button size="sm" data-testid="diagram-retry" onClick={() => { setPending(true); setAttempt(attempt + 1); }}>{t('knowledge.retry')}</Button>
-    </InlineGroup> : null}
-    {answer !== undefined && listTitle !== undefined && (answer.state !== 'failed' || answer.constraints.length > 0)
-      ? <ConstraintList context={context} title={listTitle} constraints={answer.constraints} /> : null}
+    <DiagramShell
+      engines={ERD_ENGINES}
+      engine={engine}
+      onEngineChange={choose}
+      status={status}
+      title={header}
+      failure={failed ? <Stack>
+        <Alert variant="problem"><AlertDescription>{failureText}</AlertDescription></Alert>
+        {mermaidPlace === undefined || engine.id === 'archify' ? null : <Metadata data-testid="diagram-failure-place">{mermaidPlace}</Metadata>}
+        <InlineGroup><Button variant="default" size="sm" data-testid="diagram-retry" onClick={retry}>{t('knowledge.retry')}</Button></InlineGroup>
+      </Stack> : undefined}
+      emptyText={emptyText}
+      render={render}
+      below={list}
+    />
   </Stack>;
 }
 

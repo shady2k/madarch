@@ -9,7 +9,6 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '../ui/button.js';
 import { Metadata, Stack } from '../ui/typography.js';
 import { DiagramScaled, DiagramZoomBar, DiagramZoomBox } from '../ui/drawing.js';
-import type { MermaidAnswer } from '../diagram-types.js';
 import { readDiagramTheme, type DiagramTheme } from '../diagram-theme.js';
 import { fitScale, pans, zoomStep, type Size } from '../diagram-zoom.js';
 
@@ -51,6 +50,50 @@ function mermaidKindStyles(theme: DiagramTheme): string {
   ).join('\n');
 }
 
+/** A rendered box's own token: the group id ends in the box's index (`-entity-<token>-<n>`). */
+function tokenOf(held: string): string {
+  const at = held.lastIndexOf('-');
+  if (at < 0) return held;
+  const index = held.slice(at + 1);
+  if (index === '' || Number.isNaN(Number(index))) return held;
+  for (const char of index) if (char < '0' || char > '9') return held;
+  return held.slice(0, at);
+}
+
+/**
+ * An ERD's entity boxes as links (ALX-2962): Mermaid's `erDiagram` has no `click` statement, so the box's label is
+ * wrapped in the anchor its table's page names. The server writes each entity token into the box's own group id
+ * (`<diagram>-entity-<token>-<n>`), which is how the box finds its page; a box the map does not name stays plain.
+ */
+export function linkErdEntities(svg: string, links: Readonly<Record<string, string>>): string {
+  if (Object.keys(links).length === 0) return svg;
+  // The picture is Mermaid's own SVG text, and an XML parser reads it as the markup it is: an HTML container would
+  // read the same text by HTML's rules. A text the XML parser refuses (an HTML entity or an unclosed tag in a label)
+  // answers the parser's own error document, so the picture is handed back untouched rather than replaced by that error
+  // (ALX-2962, review finding 4).
+  const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  if (parsed.querySelector('parsererror') !== null || parsed.documentElement.localName !== 'svg') return svg;
+  const namespace = 'http://www.w3.org/2000/svg';
+  for (const box of Array.from(parsed.documentElement.querySelectorAll('g[id*="-entity-"]'))) {
+    const name = box.getAttribute('id') ?? '';
+    const at = name.indexOf('-entity-');
+    if (at < 0) continue;
+    const token = tokenOf(name.slice(at + '-entity-'.length));
+    const href = links[token];
+    if (href === undefined) continue;
+    const label = box.querySelector('text');
+    if (label === null || label.closest('a') !== null) continue;
+    const anchor = parsed.createElementNS(namespace, 'a');
+    anchor.setAttribute('href', href);
+    anchor.setAttribute('target', '_top');
+    anchor.setAttribute('data-madarch-link', '');
+    anchor.setAttribute('aria-label', label.textContent ?? token);
+    label.parentNode?.insertBefore(anchor, label);
+    anchor.append(label);
+  }
+  return new XMLSerializer().serializeToString(parsed.documentElement);
+}
+
 /** The scheme on screen, so a picture drawn in one scheme is drawn again in the other. */
 function useScheme(): 'light' | 'dark' {
   const [scheme, setScheme] = useState<'light' | 'dark'>(() => (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
@@ -63,7 +106,17 @@ function useScheme(): 'light' | 'dark' {
   return scheme;
 }
 
-export function MermaidPane({ answer, open }: { readonly answer: MermaidAnswer | undefined; readonly open: (path: string) => void }): ReactElement {
+/** What the pane draws: the server's Mermaid text, and the rest of the answer it may have come with. */
+export interface MermaidPicture {
+  readonly source: string;
+  readonly format?: string;
+  readonly entity?: unknown;
+  readonly depth?: number;
+  readonly folded?: number;
+  readonly truncated?: boolean;
+}
+
+export function MermaidPane({ answer, open, links }: { readonly answer: MermaidPicture | undefined; readonly open: (path: string) => void; readonly links?: Readonly<Record<string, string>> }): ReactElement {
   const { t } = useTranslation();
   const holder = useRef<HTMLDivElement | null>(null);
   const [svg, setSvg] = useState<string | null>(null);
@@ -87,6 +140,9 @@ export function MermaidPane({ answer, open }: { readonly answer: MermaidAnswer |
           startOnLoad: false,
           securityLevel: 'loose',
           theme: 'base',
+          // Labels as SVG text, not HTML in a foreignObject: an ERD box's name has to be wrapped in its page's anchor,
+          // and Mermaid's HTML labels never are (ALX-2962). The flowchart already draws text this way.
+          htmlLabels: false,
           themeVariables: mermaidThemeVariables(theme),
           themeCSS: mermaidKindStyles(theme),
           flowchart: { curve: 'linear', useMaxWidth: false, htmlLabels: false },
@@ -94,14 +150,14 @@ export function MermaidPane({ answer, open }: { readonly answer: MermaidAnswer |
         const drawn = await mermaid.render(`diagram-${String(Math.random()).slice(2)}`, source);
         if (!alive) return;
         bind.current = drawn.bindFunctions === undefined ? undefined : (element: Element) => drawn.bindFunctions?.(element);
-        setSvg(drawn.svg);
+        setSvg(links === undefined ? drawn.svg : linkErdEntities(drawn.svg, links));
         setFailed(undefined);
       } catch (error) {
         if (alive) setFailed(error instanceof Error ? error.message : String(error));
       }
     })();
     return () => { alive = false; };
-  }, [source, scheme]);
+  }, [source, scheme, links]);
   // A press on a node's anchor opens the entity's page through the app, never a full page load.
   useEffect(() => {
     const root = holder.current;

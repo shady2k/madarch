@@ -277,8 +277,10 @@ function fillRefusalCode(message: string): string | undefined {
       // 7 and 30), as it does for the answer and propose-task bodies: the handler reads the parsed name.
       const format = (url.searchParams.get('format') ?? '') as DiagramRequest['format'];
       const section = url.searchParams.get('section') ?? undefined;
-      if (section !== undefined && (format !== 'archify' || !z.uuid().safeParse(entity).success)) {
-        return refused(400, { field: 'section', message: `${here()}: a published Archify section requires a graph entity UUID` });
+      // A published section draws through the archify page or Mermaid's own ERD text (ALX-2962); LikeC4 has no
+      // projection of one section's relation list.
+      if (section !== undefined && ((format !== 'archify' && format !== 'mermaid') || !z.uuid().safeParse(entity).success)) {
+        return refused(400, { field: 'section', message: `${here()}: a published diagram section is drawn by archify or mermaid and requires a graph entity UUID` });
       }
       const askedDepth = url.searchParams.get('depth');
       const depth = askedDepth === null ? undefined : Number(askedDepth);
