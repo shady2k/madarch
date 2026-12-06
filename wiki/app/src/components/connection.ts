@@ -31,6 +31,15 @@ export function nextOf(connection: unknown): { hasNext: boolean; cursor?: string
   return { hasNext: info['hasNextPage'] === true, ...(cursor === undefined ? {} : { cursor }) };
 }
 
+/** Qualify a name with its nearest declared container when the graph states one. */
+export function qualifiedLabel(entity: Record<string, unknown>): string {
+  const label = typeof entity['label'] === 'string' ? entity['label'] : '';
+  const trail = entity['trail'];
+  const parent = Array.isArray(trail) ? trail.at(-1) : undefined;
+  const prefix = typeof parent === 'object' && parent !== null ? (parent as Record<string, unknown>)['label'] : undefined;
+  return typeof prefix === 'string' && prefix !== '' && label !== '' ? `${prefix}.${label}` : label;
+}
+
 /** The address of one entity: its kind and its id, as the graph answered them. */
 export function entityHref(entity: Record<string, unknown>): string | undefined {
   const kind = entity['kind'];

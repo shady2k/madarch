@@ -17,7 +17,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { Paragraph, TextLink } from './ui/typography.js';
 import { at, dateOf, formatValue, hostOf, localized } from './format.js';
 import { CommitLine, isCommit, type CommitNode } from './commit.js';
-import { edgesOf, entityHref, nextOf, totalOf } from './connection.js';
+import { edgesOf, entityHref, nextOf, qualifiedLabel, totalOf } from './connection.js';
 import { follow } from './relations.js';
 import { isFieldFormat } from '../../../../src/page-contract/schema.js';
 import type { SectionContext } from './types.js';
@@ -30,6 +30,7 @@ interface Column {
   readonly hideIfAllEmpty?: boolean;
   readonly entityPath?: unknown;
   readonly distinctLinks?: boolean;
+  readonly qualifyByTrail?: boolean;
   readonly parts?: readonly { readonly path: string; readonly label: unknown; readonly values?: Readonly<Record<string, unknown>> }[];
   readonly badges?: readonly { readonly path: string; readonly label: unknown; readonly when?: 'true' | 'present' }[];
   /**
@@ -227,7 +228,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
         return <>
           {linked.map((target, at2) => {
             const address = entityHref(target);
-            const label = String(target['label'] ?? '');
+            const label = column.qualifyByTrail === true ? qualifiedLabel(target) : String(target['label'] ?? '');
             const link = <TextLink href={address === undefined ? undefined : context.base + address} {...(address === undefined ? {} : follow(context.open, context.base + address))}>{label}{column.format !== 'chips' && at2 + 1 < linked.length ? ', ' : ''}</TextLink>;
             // A chip is its own element; a plain list stays one run of links with its commas, so an index's columns
             // never break into separate lines (ALX-3037).

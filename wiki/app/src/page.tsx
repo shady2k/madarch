@@ -140,8 +140,8 @@ export function PageView({ composition, data, runtime }: { readonly composition:
     };
     return (
       <PageSection key={section.id} data-section={section.id}>
-        {kindHelp !== null && section.component === 'table' ? (
-          <InlineGroup><TextLink href={kindHelp} {...follow(runtime.open, kindHelp)}>{t('knowledge.aboutKind')}</TextLink></InlineGroup>
+        {kindHelp !== null && section.component === 'fill-kind' ? (
+          <InlineGroup><FillKindSection context={context} /><TextLink href={kindHelp} {...follow(runtime.open, kindHelp)}>{t('knowledge.aboutKind')}</TextLink></InlineGroup>
         ) : null}
         {collapsed
           ? (
@@ -153,7 +153,7 @@ export function PageView({ composition, data, runtime }: { readonly composition:
           : (
             <>
               {named && section.component !== 'diagram' ? <SectionTitle>{title}</SectionTitle> : null}
-              {componentOf(section, context, composition.sections, composition.journal)}
+              {kindHelp !== null && section.component === 'fill-kind' ? null : componentOf(section, context, composition.sections, composition.journal)}
             </>
           )}
       </PageSection>

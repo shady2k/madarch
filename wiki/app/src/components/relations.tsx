@@ -17,7 +17,7 @@ import { formatValue } from './format.js';
 import { InlineGroup, Metadata, PageSection, Paragraph, SectionTitle, TextLink } from './ui/typography.js';
 import { at, localized } from './format.js';
 import { CommitLine, isCommit, type CommitNode } from './commit.js';
-import { entityHref, edgesOf, nextOf, totalOf } from './connection.js';
+import { entityHref, edgesOf, nextOf, qualifiedLabel, totalOf } from './connection.js';
 import type { OpenPage } from '../address.js';
 import type { SectionContext } from './types.js';
 
@@ -211,7 +211,7 @@ function RelationLink({ row, labelPath, context, chip = false }: { row: Relation
     return <CommitLine commit={other as CommitNode} base={context.base} open={context.open} language={context.language} />;
   }
   const href = entityHref(other);
-  const label = String(other['label'] ?? '') || (href ?? '');
+  const label = (context.section.params['qualifyByTrail'] === true ? qualifiedLabel(other) : String(other['label'] ?? '')) || (href ?? '');
   const relationWord = localized(node[labelPath], context.language);
   const Link = chip ? LinkChip : TextLink;
   return href === undefined

@@ -809,6 +809,15 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         await page.goto(`${server.url}${base}/e/catalogue/${uid('catalogue:code.database')}?view=records`, { waitUntil: 'domcontentloaded' });
         await page.waitForSelector('[data-section="records"] tbody, [data-testid="role-first-skip"]');
         if (await page.$('[data-testid="role-first-skip"]')) await page.click('[data-testid="role-first-skip"]');
+        await page.waitForSelector('[data-testid="page-title"]');
+        expect(await page.$eval('[data-testid="page-title"]', el => el.textContent)).toBe(lang === 'ru' ? 'Базы данных' : 'Databases');
+        await page.waitForSelector('[data-section="fillKind"] a');
+        const aligned = await page.$eval('[data-section="fillKind"]', el => {
+          const button = el.querySelector('[data-testid="fill-kind"]')!.getBoundingClientRect();
+          const link = el.querySelector('a')!.getBoundingClientRect();
+          return Math.abs((button.top + button.height / 2) - (link.top + link.height / 2));
+        });
+        expect(aligned).toBeLessThanOrEqual(2);
         const row = await page.waitForSelector(`[data-section="records"] tr:has(a[href$="/e/code.database/${uid('app')}"])`);
         const cells = await row!.$$eval('td', values => values.map(cell => cell.textContent?.trim()));
         expect(cells.slice(0, 4)).toEqual(['madarch', '3', '5', '1']);
@@ -896,8 +905,16 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         await citation!.click();
         await page.waitForFunction(selector => document.querySelector(`${selector} [data-testid="source-excerpt"]`)
           ?.textContent?.includes('ALTER TABLE items ADD CONSTRAINT pair'), {}, fkTable);
-        await follow('columns', 'code.column', columnPath!.split('/').at(-1)!);
+        const orderColumn = await page.$eval('[data-section="columns"] tbody tr:has(a[href*="/e/code.column/"])', row => {
+          const matches = [...document.querySelectorAll('[data-section="columns"] tbody tr')];
+          const held = matches.find(item => item.querySelector('td')?.textContent?.includes('order_id')) ?? row;
+          return held.querySelector('a[href*="/e/code.column/"]')!.getAttribute('href')!;
+        });
+        await follow('columns', 'code.column', orderColumn.split('/').at(-1)!);
         expect(await page.$('[data-testid="projected-diagram"]')).toBeNull();
+        await page.waitForSelector('[data-section="references"] [data-testid="relation-chips"] a');
+        const refs = await page.$$eval('[data-section="references"] [data-testid="relation-chips"] a', links => links.map(link => link.textContent));
+        expect(refs).toContain('orders.id');
         expect(await page.$eval('[data-testid="header-metadata"]', header => header.textContent)).toContain('NOT NULL');
         await page.click('[data-section="definition"] summary');
         await page.waitForSelector('[data-section="definition"] [data-testid="source-excerpt"]');

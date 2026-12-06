@@ -6,6 +6,15 @@ template: catalogue-code-database
 extends: catalogue-entity
 catalogue: [code.database]
 sections:
+  - id: header
+    replace: true
+    component: header
+    title: { en: Databases, ru: Базы данных }
+    query: |
+      kind
+    params:
+      titlePath: missing
+      kindPath: kind
   # The product's database picture in one row of numbers: the kinds this product reads, counted by the graph's own
   # navigation, so the strip costs one query and no count per number (madarch-47vw.41).
   - id: stats

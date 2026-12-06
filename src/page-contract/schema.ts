@@ -63,7 +63,7 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
       titlePath: { type: 'string' },
       kindPath: { type: 'string' },
       provenancePath: { type: 'string' },
-      'metadata-line': labelledPaths({ format: { type: 'string', enum: ['text', 'number', 'badge'] }, entityPath: { type: 'string' }, values: { type: 'object', additionalProperties: LOCALIZED_TEXT_SCHEMA } }),
+      'metadata-line': labelledPaths({ format: { type: 'string', enum: ['text', 'number', 'badge'] }, entityPath: { type: 'string' }, qualifyByTrail: { type: 'boolean' }, values: { type: 'object', additionalProperties: LOCALIZED_TEXT_SCHEMA } }),
       provenanceRepositoryKind: { type: 'string' },
       /** The home page takes the product's own name from the frame, not the home entity's page title. */
       productTitle: { type: 'boolean' },
@@ -143,6 +143,7 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
       sourcePath: { type: 'string' },
       unspecified: LOCALIZED_TEXT_SCHEMA,
       labelPath: { type: 'string' },
+      qualifyByTrail: { type: 'boolean' },
       layout: { type: 'string', enum: ['table', 'chips'] },
       emptyText: LOCALIZED_TEXT_SCHEMA,
       /** A section that asks one relation of its own names the edge and the direction it was read in. */
@@ -171,6 +172,7 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
             format: { type: 'string', enum: [...FORMATS, 'badges', 'chips'] },
             entityPath: { type: 'string' },
             distinctLinks: { type: 'boolean' },
+            qualifyByTrail: { type: 'boolean' },
             parts: labelledPaths({ values: { type: 'object', minProperties: 1, additionalProperties: LOCALIZED_TEXT_SCHEMA } }),
             badges: labelledPaths({ when: { type: 'string', enum: ['true', 'present'] } }),
             hideIfAllEmpty: { type: 'boolean' },
