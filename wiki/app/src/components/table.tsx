@@ -29,6 +29,7 @@ interface Column {
   readonly sortField?: unknown;
   readonly hideIfAllEmpty?: boolean;
   readonly entityPath?: unknown;
+  readonly parts?: readonly { readonly path: string; readonly label: unknown; readonly values?: Readonly<Record<string, unknown>> }[];
   readonly badges?: readonly { readonly path: string; readonly label: unknown; readonly when?: 'true' | 'present' }[];
   /**
    * The cell is the amount of a nested list rather than one value: the field added up in each of its rows. The list's
@@ -210,7 +211,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
             const address = entityHref(target);
             const label = String(target['label'] ?? '');
             const link = <TextLink href={address === undefined ? undefined : context.base + address} {...(address === undefined ? {} : follow(context.open, context.base + address))}>{label}{column.format !== 'chips' && at2 + 1 < linked.length ? ', ' : ''}</TextLink>;
-            return column.format === 'chips' ? <Badge key={String(target['id'] ?? at2)}>{link}</Badge> : <span key={String(target['id'] ?? at2)}>{link}</span>;
+            return column.format === 'chips' ? <Badge key={String(target['id'] ?? at2)}>{link}</Badge> : <InlineGroup flush key={String(target['id'] ?? at2)}>{link}</InlineGroup>;
           })}
           {more.hasNext ? <Paragraph>{t('knowledge.tableMoreRelations', { shown: linked.length, total: totalOf(value) })}</Paragraph> : null}
         </>;
@@ -222,7 +223,15 @@ export function TableSection({ context }: { readonly context: SectionContext }):
       const held = format === 'date'
         ? (dateOf(value, language) ?? '')
         : Array.isArray(value) ? value.map((one) => formatValue(one, format, language)).join(', ') : formatValue(value, format, language);
-      const written = held === '' ? (localized(column.unspecified, language) ?? '') : held;
+      const parts = (column.parts ?? []).flatMap(part => {
+        const partValue = at(row, part.path);
+        if (!hasValue(partValue)) return [];
+        const mapped = localized(part.values?.[String(partValue)], language);
+        const text = mapped ?? formatValue(partValue, 'text', language);
+        const prefix = localized(part.label, language) ?? '';
+        return text === '' ? [] : [prefix === '' ? text : `${prefix} ${text}`];
+      });
+      const written = [held === '' ? (localized(column.unspecified, language) ?? '') : held, ...parts].filter(Boolean).join(' · ');
       // The first column of a row that is an entity reads as the link to it: a list is where a reader goes next.
       const entity = at(row, column.entityPath);
       const target = column.entityPath === undefined ? (index === 0 ? href : undefined) : typeof entity === 'object' && entity !== null ? hrefOf({ node: entity }) : undefined;
@@ -250,7 +259,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
 
   return (
     <>
-      {canFilter ? (
+      {canFilter && section.params['searchInHeader'] !== true ? (
         <FilterBar>
           {searchField === '' ? null : (
             <FilterField>
@@ -297,6 +306,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
               return (
                 <TableHead key={String(index)} numeric={isNumeric(column)} aria-sort={canSort && field !== '' && field === sortField ? (sortDirection === 'ASC' ? 'ascending' : 'descending') : undefined}>
                   {canSort && field !== '' ? <Button variant="ghost" size="sm" onClick={() => askSort(field)} data-testid={`table-sort-${field}`}>{label}</Button> : label}
+                  {index === 0 && canFilter && searchField !== '' && section.params['searchInHeader'] === true ? <Input value={filterText} type="search" aria-label={t('knowledge.tableSearch')} placeholder={t('knowledge.tableSearch')} onChange={(event) => { setFilterText(event.target.value); }} onKeyDown={(event) => { if (event.key === 'Enter') askText(filterText); }} data-testid="table-search" /> : null}
                 </TableHead>
               );
             })}</TableRow>

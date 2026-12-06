@@ -931,6 +931,33 @@ test('a counting list keeps every row its own amount across two pages of results
   } finally { await second.close(); }
 });
 
+test('table cells render entity links, constraints, condition badges, and chips', async () => {
+  const page = await renderPage([section('records', 'table', { path: '.', columns: [
+    { label: { en: 'Type' }, path: 'node.type', parts: [{ label: { en: '' }, path: 'node.nullable', values: { false: { en: 'NOT NULL' }, true: { en: 'NULL' } } }] },
+    { label: { en: 'Reference' }, path: 'node.target.label', entityPath: 'node.target' },
+    { label: { en: 'Flags' }, path: 'node.condition', format: 'badges', badges: [{ label: { en: 'PARTIAL' }, path: 'node.condition', when: 'present' }] },
+    { label: { en: 'Fields' }, path: 'node.fields', format: 'chips' },
+  ] })], { records: { edges: [{ node: { type: 'bigint', nullable: false, target: { id: 't', kind: 'demo.table', label: 'Table' }, condition: 'x > 0', fields: { edges: [{ node: { id: 'f', kind: 'demo.field', label: 'Field' } }] } } }] } });
+  try {
+    const cells = page.container.querySelectorAll('tbody td');
+    expect(cells[0]?.textContent).toBe('bigint · NOT NULL');
+    expect(cells[1]?.querySelector('a')?.getAttribute('href')).toBe('/e/demo.table/t');
+    expect(cells[2]?.textContent).toContain('PARTIAL');
+    expect(cells[3]?.querySelector('a')?.getAttribute('href')).toBe('/e/demo.field/f');
+  } finally { await page.close(); }
+});
+
+test('stats strip selects a count from navigation by kind and preserves missing values', async () => {
+  const page = await renderPage([section('stats', 'stats-strip', { counters: [
+    { label: { en: 'Tables' }, path: 'navigation.kinds', kind: 'demo.table' },
+    { label: { en: 'Missing' }, path: 'navigation.kinds', kind: 'demo.missing' },
+  ] })], { stats: { navigation: { kinds: [{ kind: 'demo.table', count: 12 }] } } });
+  try {
+    expect(page.container.querySelector('[data-testid="stats-strip"]')?.textContent).toContain('Tables12');
+    expect(page.container.querySelector('[data-testid="stats-strip"]')?.textContent).toContain('Missing—');
+  } finally { await page.close(); }
+});
+
 test('compact sections render linked provenance, metadata, counters, and relation chips', async () => {
   const page = await renderPage([
     section('header', 'header', { titlePath: 'label', provenancePath: 'origin', 'metadata-line': [{ label: { en: 'Rows' }, path: 'count', format: 'number' }] }),
