@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { renderArchify } from '../src/render/diagram.js';
+import { archifyFrame, renderArchify } from '../src/render/diagram.js';
 import { erdOf } from '../src/render/erd.js';
 
 const entity = (id: string, name: string, fields: Record<string, unknown> = {}) => ({
@@ -69,4 +69,15 @@ test('Archify draws three parallel constraints on a one-column target with wide 
   expect(html).toContain(name);
   expect(html).toContain(type);
   expect(html.match(/<path [^>]+data-er-ends=/gu)).toHaveLength(3);
+});
+
+test('ERD frame geometry stays put when the viewer chrome toggles its stage rail', () => {
+  const html = archifyFrame('<html><body></body></html>', { links: {}, fields: {} });
+  // The frame's height message is the page container's bottom. The rail's own compact spacing changes the page's cards,
+  // so the override must be more specific than the rail rule and live inside the same compact viewport query.
+  expect(html).toContain('@media (min-width: 768px) and (max-height: 920px)');
+  expect(html).toContain('html[data-madarch-erd-frame][data-nav-stage-rail="true"] body { padding-block: 0; }');
+  expect(html).toContain('html[data-madarch-erd-frame][data-nav-stage-rail="true"] .cards { margin-top: 0.75rem; }');
+  // «На весь экран» draws the page at the dialog's height, not the compact in-page frame height.
+  expect(html).toContain('html[data-madarch-erd-frame][data-present="true"] .container .diagram-container { height: auto; min-height: 0; }');
 });

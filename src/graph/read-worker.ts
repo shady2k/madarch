@@ -18,6 +18,7 @@ import { diagramGraphOf, archifyDocument, likec4PictureOf, mermaidText, renderAr
 import { DIAGRAM_DEPTH, DIAGRAM_AGGREGATE_ABOVE, DIAGRAM_MAX_BYTES, type DiagramAnswer } from '../render/diagram-render.js';
 import type { ReadDescriptor, ReadWork } from '../render/read-worker.js';
 import { erdOf } from '../render/erd.js';
+import { erdMermaid } from '../render/erd-mermaid.js';
 import { diagramFailurePage } from '../render/diagram-failure.js';
 import { LOG_LEVELS, LOG_SOURCES, logsAnswer } from '../knowledge/logs.js';
 import { here } from '../model/raise.js';
@@ -82,10 +83,19 @@ async function erd(asked: Extract<ReadWork, {kind: 'diagram'}>, owner: DatabaseO
   const picture = erdOf(projection.edges, { title: projection.entity.label || projection.entity.id, lang, base: request.base ?? '', subject: projection.entity.id });
   const shell = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Archify ERD</title></head><body></body></html>';
   const constraints = projection.section.params['linkListTitle'] === undefined ? [] : picture.constraints;
+  const state = projection.section.params['showDiagram'] === false ? 'disabled' : picture.document.entities.length === 0 ? 'empty' : 'ready';
+  // Mermaid's own ERD text (ALX-2962): the same projection the archify page draws, answered as data so the renderer runs
+  // in the reader's browser and the frame never has to be measured.
+  if (request.format === 'mermaid') {
+    return { status: 200, body: {
+      format: 'mermaid', state, constraints, links: picture.links,
+      source: state === 'ready' ? erdMermaid({ entities: picture.document.entities, relationships: picture.document.relationships }) : '',
+    } };
+  }
   const result = (html: string, state: 'ready' | 'empty' | 'disabled' | 'failed', code?: 'TIMEOUT' | 'TOO_LARGE') =>
     appendToBody(html, `<script id="madarch-erd-data" type="application/json">${JSON.stringify({ state, constraints, code }).replaceAll('<', '\\u003c')}</script>`);
-  if (projection.section.params['showDiagram'] === false) return boundedHtml(result(shell, 'disabled'));
-  if (picture.document.entities.length === 0) return boundedHtml(result(shell, 'empty'));
+  if (state === 'disabled') return boundedHtml(result(shell, 'disabled'));
+  if (state === 'empty') return boundedHtml(result(shell, 'empty'));
   if (constraints.length > 0) {
     // The API owns the whole-read deadline and can kill this worker during layout.
     // Give it the complete textual result before starting the renderer.

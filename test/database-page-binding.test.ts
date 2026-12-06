@@ -1321,3 +1321,149 @@ test.skipIf(!browserEnabled)('Chromium settles embedded ERDs across direct opens
     } finally { await browser.close(); }
   } finally { await server.stop(); }
 }, 120_000);
+
+test.skipIf(!browserEnabled)('Chromium holds the ERD steady and switches it to Mermaid at 1320×750 and 1440×900', async () => {
+  const [{ default: puppeteer }, { resolveBrowserExecutable }, { startPreparedServer }] = await Promise.all([
+    import('puppeteer'), import('../scripts/chromium.js'), import('./prepared-server.js'),
+  ]);
+  const server = await startPreparedServer({ productFolder: folder, appFolder: join(import.meta.dir, '../wiki/app/dist'), port: 0, log() {} });
+  try {
+    const browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    try {
+      const page = await browser.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', error => errors.push(String(error)));
+      page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+      const frameSelector = '[data-testid="projected-diagram"] [data-testid="archify-pane"]:not([data-hidden]) iframe';
+      const openDatabase = async (width: number, height: number) => {
+        await page.setViewport({ width, height });
+        const settings = page.waitForResponse(response => response.url().endsWith('/api/settings'), { timeout: 12_000 });
+        await page.goto(`${server.url}/e/code.database/${uid('app')}`, { waitUntil: 'domcontentloaded' });
+        if (!(await (await settings).json() as { asked: boolean }).asked) {
+          const skip = await page.waitForSelector('[data-testid="role-first-skip"]');
+          await skip!.click();
+          await page.waitForSelector('[data-testid="role-first"]', { hidden: true });
+        }
+        // The archify page measured its own height and the parent applied it.
+        await page.waitForFunction((selector) => {
+          const frame = document.querySelector<HTMLIFrameElement>(selector);
+          return frame !== null && frame.contentDocument?.querySelector('svg[data-erd-ui]') != null
+            && Number.parseFloat(getComputedStyle(frame).height) > 200;
+        }, { timeout: 12_000 }, frameSelector);
+      };
+      // A frame that stopped moving: the page's own container reports the same height twice a second apart.
+      const settled = async () => {
+        await page.waitForFunction((selector) => {
+          const frame = document.querySelector<HTMLIFrameElement>(selector);
+          const container = frame?.contentDocument?.querySelector('.container');
+          if (container === undefined || container === null) return false;
+          const held = (window as unknown as { __madarchBottom?: number }).__madarchBottom;
+          const bottom = container.getBoundingClientRect().bottom;
+          (window as unknown as { __madarchBottom?: number }).__madarchBottom = bottom;
+          return held !== undefined && Math.abs(held - bottom) < 0.5;
+        }, { timeout: 12_000, polling: 1000 }, frameSelector);
+      };
+      const drift = async (width: number, height: number) => {
+        await openDatabase(width, height);
+        await settled();
+        // Watch the frame's own container and the parent's message channel for four seconds: the viewer chrome probes its
+        // stage rail on resize, and a change to the container's style is exactly what wrote the height loop (ALX-2962).
+        const counted = await page.evaluate(async (selector) => {
+          const frame = document.querySelector<HTMLIFrameElement>(selector);
+          const child = frame?.contentDocument;
+          const container = child?.querySelector('.diagram-container');
+          if (frame === null || child === null || child === undefined || container === null || container === undefined) {
+            throw new Error('the ERD frame is not mounted');
+          }
+          let styleMutations = 0;
+          const observer = new child.defaultView!.MutationObserver((records) => {
+            for (const record of records) if (record.attributeName === 'style') styleMutations += 1;
+          });
+          observer.observe(container, { attributes: true, attributeFilter: ['style'] });
+          let heights = 0;
+          const listen = (event: MessageEvent): void => {
+            const data = event.data as { madarch?: unknown } | null;
+            if (data?.madarch === 'height') heights += 1;
+          };
+          window.addEventListener('message', listen);
+          const before = frame.style.height;
+          await new Promise(resolve => setTimeout(resolve, 4000));
+          observer.disconnect();
+          window.removeEventListener('message', listen);
+          return { styleMutations, heights, before, after: frame.style.height, bottom: container.getBoundingClientRect().bottom };
+        }, frameSelector);
+        expect(counted.styleMutations, `${width}×${height}: the container's style never moves once settled`).toBe(0);
+        expect(counted.heights, `${width}×${height}: the frame reports no further height once settled`).toBe(0);
+        expect(counted.after, `${width}×${height}: the applied height is the one it reported`).toBe(counted.before);
+      };
+      await drift(1320, 750);
+      await drift(1440, 900);
+      // The same section draws Mermaid's own ERD: its table boxes open their pages, and «На весь экран» keeps it.
+      await page.setViewport({ width: 1440, height: 900 });
+      await openDatabase(1440, 900);
+      await page.click('[data-testid="diagram-renderer-mermaid"]');
+      await page.waitForSelector('[data-testid="projected-diagram"] [data-testid="mermaid-pane"] svg', { timeout: 15_000 }).catch(async (cause: unknown) => {
+        const state = await page.evaluate(() => {
+          const section = document.querySelector('[data-testid="projected-diagram"]');
+          const frame = section?.querySelector('iframe') as HTMLIFrameElement | null;
+          return {
+            selected: [...document.querySelectorAll('[data-testid^="diagram-renderer-"]')].map(button => [button.getAttribute('data-testid'), button.getAttribute('data-state')]),
+            text: section?.textContent,
+            iframe: frame?.getAttribute('src'),
+            mermaid: section?.querySelector('[data-testid="mermaid-pane"]')?.innerHTML?.slice(0, 500),
+          };
+        });
+        throw new Error(`${page.url()}: the ERD Mermaid picture did not draw with ${JSON.stringify({ ...state, errors })}`, { cause });
+      });
+      const entityLinks = await page.$$eval('[data-testid="projected-diagram"] [data-testid="mermaid-pane"] svg a[data-madarch-link]',
+        links => links.map(link => [link.getAttribute('href'), link.textContent]));
+      expect(entityLinks.map(([href]) => href)).toEqual(expect.arrayContaining([
+        `/e/code.table/${uid('items')}`, `/e/code.table/${uid('orders')}`,
+      ]));
+      expect(entityLinks.map(([, label]) => label)).toEqual(expect.arrayContaining(['items', 'orders']));
+      const press = await page.$('[data-testid="projected-diagram"] [data-testid="diagram-fullscreen"]');
+      await press!.click();
+      await page.waitForSelector('[data-testid="diagram-fullscreen-body"] [data-testid="mermaid-pane"] svg', { timeout: 12_000 });
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => document.querySelector('[data-testid="diagram-fullscreen-body"]') === null);
+      await page.waitForSelector('[data-testid="projected-diagram"] [data-testid="mermaid-pane"] svg a[data-madarch-link]', { timeout: 15_000 });
+      // A press on a table's box walks to the table's page; the table page then draws the ERD Mermaid too.
+      const target = `/e/code.table/${uid('items')}`;
+      await page.click(`[data-testid="projected-diagram"] [data-testid="mermaid-pane"] svg a[data-madarch-link][href="${target}"]`);
+      await page.waitForFunction(next => location.pathname === next, { timeout: 12_000 }, target);
+      await page.waitForSelector('[data-testid="projected-diagram"] [data-testid="mermaid-pane"] svg', { timeout: 15_000 });
+      expect(errors).toEqual([]);
+    } finally { await browser.close(); }
+  } finally { await server.stop(); }
+}, 120_000);
+
+test.skipIf(browserEnabled)('the database ERD answers Mermaid text with the same projection, keys and table pages', async () => {
+  const socket = process.env[TEST_SERVER_VARIABLE];
+  if (socket === undefined) throw new Error(`${import.meta.path}:1: the test PostgreSQL server has no socket`);
+  const database = await owner.run(async tx => (await tx.query<{ name: string }>('SELECT current_database() AS name')).rows[0]!.name);
+  const product = {
+    readDescriptor: async () => ({ folder, connection: { ...clusterEndpoint(socket), database, user: CLUSTER_USER } }),
+  } as unknown as KnowledgeProduct;
+  const answer = await renderDiagram(product, { entity: uid('app'), format: 'mermaid', section: 'diagram', base: '/products/app' });
+  if (!('body' in answer)) throw new Error(`${import.meta.path}:1: expected Mermaid data, got ${JSON.stringify(answer)}`);
+  const body = answer.body as { state: string; source: string; constraints: { id: string }[]; links: Record<string, string> };
+  expect(body.state).toBe('ready');
+  expect(body.source.startsWith('erDiagram\n')).toBe(true);
+  // Every table of the fixture is an entity box with its columns, and its keys are Mermaid's own words.
+  expect(body.source).toContain('[ "items" ]');
+  expect(body.source).toContain('[ "orders" ]');
+  expect(body.source).toContain('[ "unused" ]');
+  expect(body.source).toContain('bigint id PK');
+  expect(body.source).toContain('bigint order_id FK');
+  // The foreign keys are the same relation list the archify page draws, by the labels the graph holds.
+  expect(body.source).toContain(' : "items_order_id_fkey"');
+  expect(body.source).toContain(' : "pair · minimum unknown"');
+  expect(body.source).toContain(' : "second"');
+  expect(body.source).toContain(' : "third"');
+  // The database page lists no separate reference list; a table page's section does (its own test covers it).
+  expect(body.constraints).toEqual([]);
+  // A table box opens its page under the product's own base.
+  const links = Object.values(body.links);
+  expect(links).toContain(`/products/app/e/code.table/${uid('items')}`);
+  expect(links).toContain(`/products/app/e/code.table/${uid('orders')}`);
+});

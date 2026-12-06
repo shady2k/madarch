@@ -185,3 +185,131 @@ test('a picture fills the window on a press, and the same figure lets a reader l
     globalThis.fetch = previousFetch;
   }
 });
+
+/** A database or table page's projected section: the ERD the server projects for one section of one entity. */
+function erdContext(language = 'en'): SectionContext {
+  return {
+    section: {
+      id: 'diagram', component: 'diagram', on: 'subject', replace: false, line: 1, alias: 's_diagram',
+      params: {
+        variant: 'erd',
+        linkListTitle: { en: 'References', ru: 'Ссылки' },
+        emptyText: { en: 'No tables yet.', ru: 'Таблиц пока нет.' },
+      },
+    },
+    data: {}, subject: '11111111-1111-4111-8111-111111111111', language, base: '', busy: false, variables: {},
+    open: () => undefined, reload: () => undefined, renderSection: () => null, product: null, navigation: null, pageName: null,
+  };
+}
+
+test('both diagram kinds draw the one shared shell: the renderer choice and «На весь экран»', async () => {
+  window.localStorage.setItem('madarch-wiki-diagram', 'archify');
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => { root.render(createElement(DiagramSection, { context: context('uid') })); });
+    await settle();
+    expect(container.querySelector('[data-testid="diagram-renderer"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="diagram-fullscreen"]')).not.toBeNull();
+    await act(async () => { root.render(createElement(DiagramSection, { context: erdContext() })); });
+    await settle();
+    // The same control and the same full-screen press, from the ERD side of the one shell.
+    expect(container.querySelector('[data-testid="diagram-renderer"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="diagram-fullscreen"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="diagram-renderer-archify"]')?.getAttribute('data-state')).toBe('on');
+    const iframe = container.querySelector<HTMLIFrameElement>('[data-testid="projected-diagram"] iframe');
+    expect(iframe?.getAttribute('src')).toContain('format=archify');
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+    window.localStorage.removeItem('madarch-wiki-diagram');
+  }
+});
+
+test('an engine this view cannot draw falls back to its own default and is not forgotten', async () => {
+  // The reader chose LikeC4 for the neighbourhood pictures; a projected ERD has no LikeC4 picture, so it draws its own
+  // default without throwing the reader's choice away.
+  window.localStorage.setItem('madarch-wiki-diagram', 'likec4');
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => { root.render(createElement(DiagramSection, { context: erdContext() })); });
+    await settle();
+    const iframe = container.querySelector<HTMLIFrameElement>('[data-testid="projected-diagram"] iframe');
+    expect(iframe?.getAttribute('src')).toContain('format=archify');
+    expect(container.querySelector('[data-testid="diagram-renderer-mermaid"]')?.getAttribute('data-state')).toBe('off');
+    expect(window.localStorage.getItem('madarch-wiki-diagram')).toBe('likec4');
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+    window.localStorage.removeItem('madarch-wiki-diagram');
+  }
+});
+
+test('the ERD Mermaid engine asks the server for its text and retries a failed answer', async () => {
+  const previousFetch = globalThis.fetch;
+  const asked: string[] = [];
+  let calls = 0;
+  globalThis.fetch = (async (input: string) => {
+    asked.push(String(input));
+    calls += 1;
+    if (calls === 1) {
+      return new Response(JSON.stringify({ code: 'FAILED', message: 'the relation read was refused' }), {
+        status: 500, headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify({ format: 'mermaid', state: 'ready', constraints: [], source: '', links: {} }), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    });
+  }) as unknown as typeof fetch;
+  window.localStorage.setItem('madarch-wiki-diagram', 'mermaid');
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => { root.render(createElement(DiagramSection, { context: erdContext() })); });
+    for (let at = 0; at < 20; at += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+    expect(asked).toHaveLength(1);
+    const address = new URL(asked[0]!, 'http://localhost');
+    expect(address.searchParams.get('format')).toBe('mermaid');
+    expect(address.searchParams.get('section')).toBe('diagram');
+    expect(address.searchParams.get('entity')).toBe('11111111-1111-4111-8111-111111111111');
+    expect(container.textContent).toContain('the relation read was refused');
+    const retry = container.querySelector<HTMLButtonElement>('[data-testid="diagram-retry"]');
+    expect(retry).not.toBeNull();
+    await act(async () => { retry?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    for (let at = 0; at < 20; at += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+    expect(asked).toHaveLength(2);
+    expect(container.querySelector('[data-testid="diagram-retry"]')).toBeNull();
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+    window.localStorage.removeItem('madarch-wiki-diagram');
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test('the projected ERD fills the window with the same engine, at the dialog\'s own height', async () => {
+  window.localStorage.setItem('madarch-wiki-diagram', 'archify');
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => { root.render(createElement(DiagramSection, { context: erdContext() })); });
+    await settle();
+    const press = container.querySelector<HTMLButtonElement>('[data-testid="diagram-fullscreen"]');
+    await act(async () => { press?.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); });
+    const body = document.querySelector('[data-testid="diagram-fullscreen-body"]');
+    const iframe = body?.querySelector<HTMLIFrameElement>('[data-testid="diagram-picture"] iframe');
+    expect(iframe?.getAttribute('src')).toContain('format=archify');
+    expect(iframe?.getAttribute('src')).toContain('present=1');
+    await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await Promise.resolve(); });
+    expect(document.querySelector('[data-testid="diagram-fullscreen-body"]')).toBeNull();
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+    window.localStorage.removeItem('madarch-wiki-diagram');
+  }
+});

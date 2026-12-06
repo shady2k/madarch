@@ -269,8 +269,8 @@ export function erdOf(edges: readonly unknown[], options: { title: string; lang:
     relationships.push({
       id: constraint.id, from: stable('entity', from.owner), to: stable('entity', to.owner),
       fromSide, toSide,
-      fromCardinality: uniqueTuple(boxes.get(from.owner)!, pairs) ? 'one' : 'many',
-      toCardinality: 'one', fromOptional: true,
+      fromCardinality: (uniqueTuple(boxes.get(from.owner)!, pairs) ? 'one' : 'many') as 'one' | 'many',
+      toCardinality: 'one' as const, fromOptional: true,
       ...(nullable === undefined ? {} : { toOptional: nullable }),
       ...(label === undefined ? {} : { label }),
     });

@@ -573,6 +573,19 @@ export function archifyFrame(html: string, options: {
       justify-content: flex-end;
       overflow: visible;
     }
+    /* The frame measures this page's own container and hands the height to the wiki. Archify's viewer chrome toggles its
+       stage rail while it probes, and the rail's compact spacing must never move that measurement: the page keeps the
+       roomy geometry it has with the rail off, so a probe cannot grow or shrink the frame and the wiki's own resize
+       answer cannot start the height loop again (ALX-2962). */
+    @media (min-width: 768px) and (max-height: 920px) {
+      html[data-madarch-erd-frame] body,
+      html[data-madarch-erd-frame][data-nav-stage-rail="true"] body { padding-block: 0; }
+      html[data-madarch-erd-frame] .cards,
+      html[data-madarch-erd-frame][data-nav-stage-rail="true"] .cards { margin-top: 0.75rem; }
+    }
+    /* «На весь экран» draws the page at the dialog's own height; the page's presentation stage already fills its
+       viewport, so the compact fixed height stands aside. */
+    html[data-madarch-erd-frame][data-present="true"] .container .diagram-container { height: auto; min-height: 0; }
     html[data-madarch-erd-frame] [data-er-row] { cursor: pointer; pointer-events: bounding-box; }
     html[data-madarch-erd-frame] a[data-madarch-link]:focus-visible { outline: 2px solid currentColor; }
     html[data-madarch-erd-frame] .cards a { color: var(--text); text-decoration: underline; }
