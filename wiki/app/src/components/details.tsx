@@ -53,6 +53,13 @@ export function DetailsSection({ context }: { readonly context: SectionContext }
     <DefinitionList columns data-testid="details">
       {values.map(({ row, name, primary, voices }) => {
         const words = name.replaceAll('_', ' ').replaceAll('-', ' ');
+        const evidence = (shared && row.contested !== true) || (primary.length === 0 && voices.length === 0) ? null : (
+          <Disclosure data-testid="detail-source">
+            <DisclosureSummary><Metadata>{t('knowledge.details.evidence')}</Metadata></DisclosureSummary>
+            {voices.length === 0 ? <Provenance parts={primary} context={context} /> : voices.map(({ parts, value }, index) =>
+              <InlineGroup key={index}><Text>{value}</Text><Provenance parts={parts} context={context} /></InlineGroup>)}
+          </Disclosure>
+        );
         return <Fragment key={name}>
           <DefinitionTerm>
             {words.charAt(0).toLocaleUpperCase(context.language) + words.slice(1)}
@@ -61,14 +68,9 @@ export function DetailsSection({ context }: { readonly context: SectionContext }
           <DefinitionValue data-testid="detail-value">
             {empty(row.value) ? <Metadata>—</Metadata>
               : <Text data-testid="detail-text">{valueText(row.value, typeof row.type === 'string' ? row.type : 'text', context.language)}</Text>}
-            {row.contested === true ? <Alert variant="warning" data-testid="contested"><AlertDescription>{t('knowledge.contested')}</AlertDescription></Alert> : null}
-            {(shared && row.contested !== true) || (primary.length === 0 && voices.length === 0) ? null : (
-              <Disclosure data-testid="detail-source">
-                <DisclosureSummary><Metadata>{t('knowledge.details.evidence')}</Metadata></DisclosureSummary>
-                {voices.length === 0 ? <Provenance parts={primary} context={context} /> : voices.map(({ parts, value }, index) =>
-                  <InlineGroup key={index}><Text>{value}</Text><Provenance parts={parts} context={context} /></InlineGroup>)}
-              </Disclosure>
-            )}
+            {row.contested === true
+              ? <Alert variant="warning" data-testid="contested"><AlertDescription>{t('knowledge.contested')}</AlertDescription>{evidence}</Alert>
+              : evidence}
           </DefinitionValue>
         </Fragment>;
       })}

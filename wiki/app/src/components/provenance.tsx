@@ -1,4 +1,4 @@
-import { sourceAddress } from '../address.js';
+import { retainedSourceAddress, sourceAddress } from '../address.js';
 import { entityHref } from './connection.js';
 import { shortHash } from './format.js';
 import { follow } from './relations.js';
@@ -32,8 +32,13 @@ export function provenanceParts(value: unknown, base: string, translate: (key: s
     if (path === undefined || (path.length >= 40 && shortHash(path) !== undefined)) continue;
     const line = typeof locator['lineStart'] === 'number' && Number.isInteger(locator['lineStart']) && locator['lineStart'] > 0
       ? locator['lineStart'] : undefined;
-    const repository = text(locator['repository']);
-    const address = repository !== undefined ? sourceAddress(repository, path, line) : entityHref(target);
+    const repository = text(locator['repository']) ?? text(provenance['repository']);
+    const snapshot = text(entry['targetUid']);
+    const end = typeof locator['lineEnd'] === 'number' && Number.isInteger(locator['lineEnd']) ? locator['lineEnd'] : line;
+    const address = repository === undefined ? entityHref(target)
+      : snapshot !== undefined && line !== undefined && end !== undefined && end >= line
+        ? retainedSourceAddress(repository, path, line, end, snapshot)
+        : sourceAddress(repository, path, line);
     const href = address === undefined ? undefined : base + address + (repository === undefined && line !== undefined ? `#L${line}` : '');
     parts.push({ label: line === undefined ? path : `${path}:${line}`, href });
   }

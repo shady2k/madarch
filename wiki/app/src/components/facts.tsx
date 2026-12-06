@@ -73,28 +73,29 @@ export function FactsSection({ context }: { readonly context: SectionContext }):
       disputed: row.keep !== true && contested.includes(prefix !== '' && path.startsWith(prefix) ? path.slice(prefix.length) : path),
     };
   }).filter((row) => !row.empty || row.keep);
-  const firstWarning = drawn.findIndex(row => row.warning);
-  return (
-    <>
-    {proof.length === 0 || firstWarning >= 0 ? null : <InlineGroup><Provenance parts={proof} context={context} /></InlineGroup>}
+  const firstAlert = drawn.findIndex(row => row.warning || row.disputed);
+  return <>
+    {proof.length === 0 || firstAlert >= 0 ? null : <InlineGroup><Provenance parts={proof} context={context} /></InlineGroup>}
     <DefinitionList columns data-testid="facts">
-      {drawn.map((row, at) => (
-        <Fragment key={`${row.label}-${String(at)}`}>
-          <DefinitionTerm>
-            {row.label}
-          </DefinitionTerm>
-          <DefinitionValue data-testid="fact-value">{row.warning
-            ? <Alert variant="warning"><AlertDescription>{row.warningText ?? t('knowledge.details.incomplete')}</AlertDescription>{at === firstWarning ? <Provenance parts={proof} context={context} /> : null}</Alert>
-            : row.empty ? '—' : row.href === undefined
-            ? factOf(row.value, row.format, row.then, context, t)
-            : <TextLink href={row.href} {...follow(context.open, row.href)}>{formatValue(row.value, row.format, context.language)}</TextLink>}
-            {row.disputed ? <Alert variant="warning" data-testid="contested"><AlertDescription>{t('knowledge.contested')}</AlertDescription></Alert> : null}
+      {drawn.map((row, index) => (
+        <Fragment key={`${row.label}-${index}`}>
+          <DefinitionTerm>{row.label}</DefinitionTerm>
+          <DefinitionValue data-testid="fact-value">
+            {row.warning ? null : row.empty ? '—' : row.href === undefined
+              ? factOf(row.value, row.format, row.then, context, t)
+              : <TextLink href={row.href} {...follow(context.open, row.href)}>{formatValue(row.value, row.format, context.language)}</TextLink>}
+            {row.warning || row.disputed ? (
+              <Alert variant="warning" data-testid={row.disputed ? 'contested' : undefined}>
+                {row.warning ? <AlertDescription>{row.warningText ?? t('knowledge.details.incomplete')}</AlertDescription> : null}
+                {row.disputed ? <AlertDescription>{t('knowledge.contested')}</AlertDescription> : null}
+                {index === firstAlert ? <Provenance parts={proof} context={context} /> : null}
+              </Alert>
+            ) : null}
           </DefinitionValue>
         </Fragment>
       ))}
     </DefinitionList>
-    </>
-  );
+  </>;
 }
 
 /** One value written its way: a commit's line, a link, a paragraph of Markdown-less text, or a formatted scalar. */
