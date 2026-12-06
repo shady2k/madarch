@@ -339,6 +339,9 @@ test('the projected ERD fills the window with the same engine, at the dialog\'s 
     const iframe = body?.querySelector<HTMLIFrameElement>('[data-testid="diagram-picture"] iframe');
     expect(iframe?.getAttribute('src')).toContain('format=archify');
     expect(iframe?.getAttribute('src')).toContain('present=1');
+    // The dialog's own close control is labelled in the reader's language, not by the catalog key it reads (ALX-2962).
+    const close = document.querySelector<HTMLButtonElement>('[data-testid="diagram-fullscreen-body"]')?.closest('[role="dialog"]')?.querySelector<HTMLButtonElement>('button[aria-label]');
+    expect(close?.getAttribute('aria-label')).toBe('Close');
     await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await Promise.resolve(); });
     expect(document.querySelector('[data-testid="diagram-fullscreen-body"]')).toBeNull();
   } finally {
