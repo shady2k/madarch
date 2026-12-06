@@ -2545,6 +2545,8 @@ function uiElementFactory(call: Node, { namespaces, factories }: ReturnType<type
 }
 
 function allowedDomElement(file: string, call: Node): boolean {
+  const callee = unwrapCallee(call['callee'] as Node);
+  if (callee['type'] !== 'MemberExpression' || !named(callee['object'], 'document')) return false;
   const [argument] = call['arguments'] as { expression: Node; spread?: unknown }[];
   if (argument === undefined || argument.spread != null) return false;
   const tag = stringValue(argument.expression);

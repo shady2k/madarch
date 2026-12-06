@@ -764,6 +764,7 @@ describe('gate 8: the UI is built from the kit only', () => {
       'wiki/app/src/components/file-text.tsx': [
         'const anchor = document.createElement("a");',
         'const link = document.createElement("a");',
+        'const anchor = other.createElement("a");',
       ].join('\n'),
       'wiki/app/src/components/diagram-panes/likec4-pane.tsx': [
         'style = document.createElement("style");',
@@ -777,6 +778,7 @@ describe('gate 8: the UI is built from the kit only', () => {
       ['wiki/app/src/components/diagram-panes/likec4-pane.tsx', 3, 'document.createElement()'],
       ['wiki/app/src/components/diagram-panes/likec4-pane.tsx', 4, 'document.createElement()'],
       ['wiki/app/src/components/file-text.tsx', 2, 'document.createElement()'],
+      ['wiki/app/src/components/file-text.tsx', 3, 'document.createElement()'],
       ['wiki/app/src/helpers.ts', 1, 'document.createElement()'],
     ]);
   });
