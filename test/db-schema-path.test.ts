@@ -661,15 +661,18 @@ test('GraphQL serves a bounded retained file range after the source changes', as
       },
     };
     const evidence = await executeGraphql(owner, product, { query: `{
-      allCodeTable(where: { name: { _eq: "old" } }) { edges { node { schemaAssertions {
+      allCodeTable(where: { name: { _eq: "old" } }) { edges { node { origin schemaAssertions {
         evidence { targetUid locator target { details { name } } }
       } } } }
     }` });
     expect(evidence.body.errors).toBeUndefined();
     type Evidence = { targetUid: string; locator: { path: string; lineStart: number; lineEnd: number }; target: { details: { name: string }[] } };
-    const blob = (evidence.body.data as { allCodeTable: { edges: { node: { schemaAssertions: { evidence: Evidence[] }[] } }[] } })
-      .allCodeTable.edges[0]!.node.schemaAssertions[0]!.evidence[0]!;
+    const held = (evidence.body.data as { allCodeTable: { edges: { node: { origin: string | null; schemaAssertions: { evidence: Evidence[] }[] } }[] } }).allCodeTable.edges[0]!.node;
+    const blob = held.schemaAssertions[0]!.evidence[0]!;
     expect(blob.locator).toMatchObject({ path: 'src/schema.ts', lineStart: 2, lineEnd: 2 });
+    // The page's origin is the place a reader opens, never the 64-character digest the store keeps for the text
+    // (ALX-3016): the locator names the file and the line, and the digest stays for the fragment read alone.
+    expect(held.origin).toBe('src/schema.ts:2');
 
     // The current source has moved on and the old snapshot's support edge is historical.
     await owner.transaction('write', async tx => {

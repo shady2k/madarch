@@ -58,6 +58,8 @@ interface Place {
   readonly digest: string;
   readonly lineStart: number;
   readonly lineEnd: number;
+  /** The commit the repository was pinned at when the file was read, when the host stated one: the reader's shares. */
+  readonly commit?: string;
 }
 
 /** A literal the plugin could not read whole, with the place that says where: never a silence. */
@@ -131,16 +133,32 @@ interface Table {
   readonly primaryKey: string[];
   primaryKeyAmbiguous?: boolean;
   readonly notes: string[];
+  /**
+   * Every place the SQL declares this table, in the order it states them. An identical `CREATE TABLE IF NOT EXISTS`
+   * states the same table a second time, so the table keeps both places instead of one being dropped or warned about
+   * (ALX-3016): the vertex rests on the first, and every place is a `code.declared-in` edge of its own.
+   */
+  readonly declarations: Place[];
   declaration?: Place;
   readonly place: Place;
+  /** Whether the first declaration the SQL states is `IF NOT EXISTS`, the form a repeated declaration may fold into. */
+  ifNotExists: boolean;
 }
 
-/** One database: the repository whose code holds the SQL, and the tables. */
+/**
+ * One database: the repository whose code holds the SQL, and the tables. It also keeps what the read learned of the
+ * dialect (PostgreSQL-only syntax, types and functions, and the driver the code imports) and the session-local tables
+ * the SQL creates, which are no tables of the product's schema.
+ */
 interface Database {
   readonly name: string;
   readonly repository: string;
   readonly tables: Map<string, Table>;
   readonly place: Place;
+  /** Why this database reads as PostgreSQL: the dialect's own markers, never a guess from a generic statement. */
+  readonly dialect: Set<string>;
+  /** The names of the session-local (`TEMP`) tables the SQL creates: they never reach the published schema. */
+  readonly sessionTables: Set<string>;
 }
 
 /** Everything the unit read, by repository and database name. */
@@ -389,15 +407,22 @@ function lineAt(starts: readonly number[], offset: number): number {
   return low + 1;
 }
 
+/** What one TypeScript file holds for this reader: its SQL literals, and the modules it imports. */
+interface FileRead {
+  readonly literals: readonly Literal[];
+  /** The module names the file imports, so the database driver is read from the code and not guessed from the SQL. */
+  readonly modules: readonly string[];
+}
+
 /** The string and template literals of one TypeScript file, in source order, with the lines they open on. */
-function literalsOf(text: string, path: string, problems: Problem[], place: (line: number) => Problem): Literal[] {
+function literalsOf(text: string, path: string, problems: Problem[], place: (line: number) => Problem): FileRead {
   let ast: unknown;
   try {
     ast = parseTypeScript(text, { sourceType: 'unambiguous', plugins: path.endsWith('.tsx') ? ['typescript', 'jsx'] : ['typescript'], errorRecovery: false });
   } catch (error) {
     const failure = error as Error & { loc?: { line?: number; column?: number } };
     problems.push(place(failure.loc?.line ?? 1));
-    return [];
+    return { literals: [], modules: [] };
   }
   const constants = new Map<string, string>();
   const collect = (node: unknown): void => {
@@ -438,12 +463,25 @@ function literalsOf(text: string, path: string, problems: Problem[], place: (lin
   countBindings(ast);
   for (const name of constants.keys()) if (bindings.get(name) !== 1) constants.delete(name);
   const found: Literal[] = [];
+  const modules = new Set<string>();
   const starts = lineStartsOf(text);
   const walk = (node: unknown): void => {
     if (node === null || typeof node !== 'object') return;
     if (Array.isArray(node)) { for (const one of node) walk(one); return; }
     const held = node as Record<string, unknown>;
     const type = held['type'];
+    // A module name of an import, a re-export or a `require` call: the code's own statement of its database driver.
+    if (type === 'ImportDeclaration' || type === 'ExportNamedDeclaration' || type === 'ExportAllDeclaration') {
+      const source = held['source'];
+      if (source !== null && typeof source === 'object' && (source as Record<string, unknown>)['type'] === 'StringLiteral' && typeof (source as Record<string, unknown>)['value'] === 'string') modules.add((source as Record<string, unknown>)['value'] as string);
+    }
+    if (type === 'CallExpression') {
+      const callee = held['callee'];
+      const args = held['arguments'];
+      const argument = Array.isArray(args) && args.length === 1 ? args[0] as Record<string, unknown> : undefined;
+      if (callee !== null && typeof callee === 'object' && (callee as Record<string, unknown>)['type'] === 'Identifier' && (callee as Record<string, unknown>)['name'] === 'require'
+        && argument?.['type'] === 'StringLiteral' && typeof argument['value'] === 'string') modules.add(argument['value'] as string);
+    }
     if (type === 'StringLiteral') {
       const value = held['value'];
       const start = held['start'];
@@ -493,7 +531,7 @@ function literalsOf(text: string, path: string, problems: Problem[], place: (lin
     }
   };
   walk(ast);
-  return found;
+  return { literals: found, modules: [...modules] };
 }
 
 // ---- building the model ----------------------------------------------------------------------
@@ -523,8 +561,8 @@ function offsetOf(node: PgNode, field: string): number {
 /** One place's evidence, as a claim or a vertex names it. */
 const repositoryRef = (name: string) => ({ kind: 'code.repository', key: { name } });
 
-function evidenceOf({ digest, path, lineStart, lineEnd }: Place) {
-  return { target: { kind: 'code.blob', key: { digest } }, digest, path, lineStart, lineEnd };
+function evidenceOf({ digest, path, lineStart, lineEnd, commit }: Place) {
+  return { target: { kind: 'code.blob', key: { digest } }, digest, path, lineStart, lineEnd, ...(commit === undefined ? {} : { commit }) };
 }
 
 /** The column a table holds, made on first sight so a later ALTER TABLE can add to it. */
@@ -536,12 +574,40 @@ function columnOf(table: Table, name: string, place: Place): Column {
   return made;
 }
 
+/** The module names a PostgreSQL client is imported by: the driver the code states, never a guess from its SQL. */
+const POSTGRES_DRIVERS: ReadonlySet<string> = new Set([
+  'pg', 'pg-native', 'pg-promise', 'postgres', 'postgres.js', 'slonik', '@electric-sql/pglite', 'pg-boss',
+  'drizzle-orm/node-postgres', 'drizzle-orm/pg-core',
+]);
+
+/**
+ * The type names PostgreSQL alone states. A type outside this list is no evidence of a dialect: `text`, `bigint` and
+ * `numeric` are written the same way by several databases, and the catalogue says nothing rather than guess.
+ */
+const POSTGRES_TYPES: ReadonlySet<string> = new Set([
+  'jsonb', 'jsonpath', 'timestamptz', 'timetz', 'bytea', 'tsvector', 'tsquery', 'hstore', 'macaddr8', 'regclass',
+  'regtype', 'regproc', 'pg_lsn', 'pg_snapshot', 'xid', 'xid8', 'cid', 'tid', 'oid', 'int4range', 'int8range',
+  'numrange', 'tsrange', 'tstzrange', 'daterange', 'int4multirange', 'int8multirange', 'nummultirange',
+  'tsmultirange', 'tstzmultirange', 'datemultirange', 'trigger',
+]);
+
+/**
+ * What one column's type states of the dialect. The parser writes every type as `pg_catalog`'s own name for it, so the
+ * schema says nothing; the name under it is what counts, and only a type PostgreSQL alone holds is the dialect.
+ */
+function noteTypeDialect(database: Database, typeName: PgNode | undefined): void {
+  if (typeName === undefined) return;
+  const last = stringsOf(typeName['names']).filter((name) => name !== 'pg_catalog').at(-1);
+  if (last !== undefined && POSTGRES_TYPES.has(last)) database.dialect.add(`the type ${last}`);
+}
+
 /** One `ColumnDef` added to a table. Its evidence is the statement that states it: the CREATE or the ALTER. */
-function readColumn(table: Table, definition: PgNode, statementPlace: Place, placeAt: (offset: number) => Place, checkAt: (offset: number) => string | undefined, problems: Problem[], where: (offset: number) => Problem): void {
+function readColumn(database: Database, table: Table, definition: PgNode, statementPlace: Place, placeAt: (offset: number) => Place, checkAt: (offset: number) => string | undefined, problems: Problem[], where: (offset: number) => Problem): void {
   const name = definition['colname'];
   if (typeof name !== 'string' || name === '') return;
   const column = columnOf(table, name, statementPlace);
   column.declaration = statementPlace;
+  noteTypeDialect(database, only(definition, 'typeName'));
   column.type = typeTextOf(only(definition, 'typeName'));
   const constraints = Array.isArray(definition['constraints']) ? (definition['constraints'] as unknown[]) : [];
   for (const element of constraints) {
@@ -551,6 +617,7 @@ function readColumn(table: Table, definition: PgNode, statementPlace: Place, pla
     if (type === 'CONSTR_NOTNULL') column.nullable = false;
     else if (type === 'CONSTR_PRIMARY') { column.primary_key = true; column.nullable = false; addPrimaryKey(table, [name]); }
     else if (type === 'CONSTR_UNIQUE') column.unique = true;
+    else if (type === 'CONSTR_IDENTITY') column.nullable = false;
     else if (type === 'CONSTR_DEFAULT') {
       const text = expressionTextOf(constraint['raw_expr']);
       if (text === undefined) problems.push(where(offsetOf(constraint, 'location')));
@@ -663,12 +730,102 @@ function readIndex(database: Database, statement: PgNode, place: Place, problems
   table.indexes.set(name, { name, unique: statement['unique'] === true, columns, where: whereText ?? null, place });
 }
 
+/** Every `TypeName` a statement holds, at any depth: a column's type, a cast's target, a return type. */
+function typesOf(node: unknown, found: PgNode[] = [], depth = 0): PgNode[] {
+  if (depth > 24 || node === null || typeof node !== 'object') return found;
+  if (Array.isArray(node)) {
+    for (const one of node) typesOf(one, found, depth + 1);
+    return found;
+  }
+  for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+    if (key === 'TypeName' && value !== null && typeof value === 'object' && !Array.isArray(value)) found.push(value as PgNode);
+    else typesOf(value, found, depth + 1);
+  }
+  return found;
+}
+
+/**
+ * What one statement states of the dialect. Only PostgreSQL's own markers count: its own types (above), a function of
+ * the `pg_catalog` or `pg_temp` schema, and the PL/pgSQL language. A statement several databases share states nothing
+ * even where they differ in detail — `CREATE TRIGGER`, `CREATE SEQUENCE` and `GENERATED … AS IDENTITY` all exist
+ * elsewhere — so the catalogue answers nothing rather than guess (ALX-3016).
+ */
+function noteStatementDialect(database: Database, statement: PgNode): void {
+  for (const typeName of typesOf(statement)) noteTypeDialect(database, typeName);
+  const createFunction = only(statement, 'CreateFunctionStmt');
+  if (createFunction !== undefined) {
+    if (stringsOf(createFunction['funcname']).some((name) => name === 'pg_temp' || name === 'pg_catalog')) database.dialect.add('a pg_catalog function');
+    for (const element of Array.isArray(createFunction['options']) ? (createFunction['options'] as unknown[]) : []) {
+      const option = only(element, 'DefElem');
+      if (option?.['defname'] === 'language' && stringOf(option['arg']) === 'plpgsql') database.dialect.add('the PL/pgSQL language');
+    }
+  }
+}
+
+/** The columns and table-level constraints one CREATE TABLE states, added to the table the read holds. */
+function readTableBody(database: Database, table: Table, create: PgNode, place: Place, placeAt: (offset: number) => Place, checkAt: (offset: number) => string | undefined, problems: Problem[], where: (offset: number) => Problem): void {
+  for (const element of Array.isArray(create['tableElts']) ? (create['tableElts'] as unknown[]) : []) {
+    const column = only(element, 'ColumnDef');
+    if (column !== undefined) { readColumn(database, table, column, place, placeAt, checkAt, problems, where); continue; }
+    const constraint = only(element, 'Constraint');
+    if (constraint !== undefined) readTableConstraint(table, constraint, place, placeAt, checkAt, problems);
+  }
+}
+
+/** One column as two declarations of the same table compare: its type, nullability, default, keys and checks. */
+function columnSignature(column: Column): string {
+  return JSON.stringify([column.type, column.nullable, column.defaultText, column.primary_key, column.unique, column.checks]);
+}
+
+/** How a repeated declaration differs from the one the read holds, or undefined when the two state the same table. */
+function declarationDifference(first: Table, second: Table): string | undefined {
+  const firstName = [...first.columns.keys()].sort(compare);
+  const secondName = [...second.columns.keys()].sort(compare);
+  // A column both declarations state differently is the substantive conflict: it is named first.
+  for (const name of firstName) {
+    const other = second.columns.get(name);
+    if (other !== undefined && columnSignature(first.columns.get(name)!) !== columnSignature(other)) return `the column ${name} differs`;
+  }
+  if (firstName.join('\u0000') !== secondName.join('\u0000')) {
+    const added = secondName.filter((name) => !firstName.includes(name));
+    const missing = firstName.filter((name) => !secondName.includes(name));
+    return [
+      added.length === 0 ? '' : `it adds the column${added.length === 1 ? '' : 's'} ${added.join(', ')}`,
+      missing.length === 0 ? '' : `it states no column ${missing.join(', ')}`,
+    ].filter((one) => one !== '').join(' and ');
+  }
+  if (first.primaryKey.join('\u0000') !== second.primaryKey.join('\u0000') || (first.primaryKeyAmbiguous === true) !== (second.primaryKeyAmbiguous === true)) return 'its primary key differs';
+  if (JSON.stringify(first.constraints) !== JSON.stringify(second.constraints)) return 'its table constraints differ';
+  const foreignKeys = (table: Table): string => JSON.stringify(table.foreignKeys.map((key) => [key.name, key.targetTable, key.pairs.map((pair) => [pair.source, pair.target])]));
+  if (foreignKeys(first) !== foreignKeys(second)) return 'its foreign keys differ';
+  return undefined;
+}
+
+/**
+ * A repeated declaration of a table the read already holds. Two `CREATE TABLE IF NOT EXISTS` statements that state the
+ * same columns and constraints declare the same table, so the repeat folds into it and both places stay as its
+ * declarations (ALX-3016). Every other repeat is a real conflict, answered with how it differs: a plain `CREATE TABLE`
+ * beside it fails a second time a store prepares its schema, so folding that pair would hide a hazard.
+ */
+function foldDeclaration(database: Database, table: Table, create: PgNode, place: Place, placeAt: (offset: number) => Place, checkAt: (offset: number) => string | undefined): string | undefined {
+  if (create['if_not_exists'] !== true) return 'the second declaration is not stated IF NOT EXISTS';
+  if (!table.ifNotExists) return 'the first declaration is not stated IF NOT EXISTS';
+  const candidate: Table = { database: table.database, name: table.name, schema: table.schema, columns: new Map(), indexes: new Map(), foreignKeys: [], constraints: [], primaryKey: [], notes: [], declarations: [], place, ifNotExists: true };
+  const unread: Problem[] = [];
+  readTableBody(database, candidate, create, place, placeAt, checkAt, unread, (offset) => ({ ...placeAt(offset), line: placeAt(offset).lineStart, message: '' }));
+  if (unread.length > 0) return 'its second declaration could not be read whole';
+  const difference = declarationDifference(table, candidate);
+  if (difference !== undefined) return difference;
+  table.declarations.push(place);
+  return undefined;
+}
+
 /** The table a database holds, made on first sight so an ALTER TABLE before its CREATE TABLE finds it. */
 function tableOf(database: Database, name: string, place: Place): Table {
   const held = database.tables.get(name);
   if (held !== undefined) return held;
   const dot = name.indexOf('.');
-  const made: Table = { database: database.name, name, schema: dot < 0 ? null : name.slice(0, dot), columns: new Map(), indexes: new Map(), foreignKeys: [], constraints: [], primaryKey: [], notes: [], place };
+  const made: Table = { database: database.name, name, schema: dot < 0 ? null : name.slice(0, dot), columns: new Map(), indexes: new Map(), foreignKeys: [], constraints: [], primaryKey: [], notes: [], declarations: [], place, ifNotExists: false };
   database.tables.set(name, made);
   return made;
 }
@@ -677,7 +834,7 @@ function tableOf(database: Database, name: string, place: Place): Table {
 function databaseOf(model: Model, repository: string, place: Place): Database {
   const held = model.databases.get(repository);
   if (held !== undefined) return held;
-  const made: Database = { name: repository, repository, tables: new Map(), place };
+  const made: Database = { name: repository, repository, tables: new Map(), place, dialect: new Set(), sessionTables: new Set() };
   model.databases.set(repository, made);
   return made;
 }
@@ -693,30 +850,40 @@ function readStatement(database: Database, statement: PgNode, place: Place, line
     return { ...place, lineStart: line, lineEnd: line };
   };
   const where = (offset: number): Problem => ({ ...placeAt(offset), line: placeAt(offset).lineStart, message: 'a value of the statement could not be read as the SQL writes it' });
+  noteStatementDialect(database, statement);
   if (create !== undefined) {
-    const name = tableNameOf(only(create, 'relation'));
+    const relation = only(create, 'relation');
+    const name = tableNameOf(relation);
     if (name === undefined || name.includes(PLACEHOLDER)) {
       if (name === undefined) problems.push(where(0));
       return;
     }
+    // A session-local table is a measurement of this read, never a table of the product's schema (ALX-3016): the SQL
+    // creates it `TEMP`, and the statement that makes it stays in the source without ever reaching the catalogue.
+    if (relation?.['relpersistence'] === 't') {
+      database.sessionTables.add(name);
+      return;
+    }
     const existing = database.tables.get(name);
     if (existing?.declaration !== undefined) {
-      const message = `unsupported duplicate table declaration ${name}: ${database.repository}/${existing.declaration.path}:${existing.declaration.lineStart} and ${place.repository}/${place.path}:${place.lineStart}; definitions were not merged`;
+      const folded = foldDeclaration(database, existing, create, place, placeAt, checkAt);
+      if (folded === undefined) return;
+      const message = `unsupported duplicate table declaration ${name}: ${database.repository}/${existing.declaration.path}:${existing.declaration.lineStart} and ${place.repository}/${place.path}:${place.lineStart}; ${folded}; definitions were not merged`;
       existing.notes.push(message);
       problems.push({ repository: place.repository, path: place.path, line: place.lineStart, message });
       return;
     }
     const table = tableOf(database, name, place);
     table.declaration = place;
-    for (const element of Array.isArray(create['tableElts']) ? (create['tableElts'] as unknown[]) : []) {
-      const column = only(element, 'ColumnDef');
-      if (column !== undefined) { readColumn(table, column, place, placeAt, checkAt, problems, where); continue; }
-      const constraint = only(element, 'Constraint');
-      if (constraint !== undefined) readTableConstraint(table, constraint, place, placeAt, checkAt, problems);
-    }
+    table.ifNotExists = create['if_not_exists'] === true;
+    table.declarations.push(place);
+    readTableBody(database, table, create, place, placeAt, checkAt, problems, where);
     return;
   }
   if (index !== undefined) {
+    // An index on a session-local table is session-local too: no table of it stands, so the index names none.
+    const indexed = tableNameOf(only(index, 'relation'));
+    if (indexed !== undefined && database.sessionTables.has(indexed)) return;
     readIndex(database, index, place, problems, where);
     return;
   }
@@ -726,6 +893,7 @@ function readStatement(database: Database, statement: PgNode, place: Place, line
       if (name === undefined) problems.push(where(0));
       return;
     }
+    if (database.sessionTables.has(name)) return;
     const table = tableOf(database, name, place);
     for (const element of Array.isArray(alter['cmds']) ? (alter['cmds'] as unknown[]) : []) {
       const command = only(element, 'AlterTableCmd');
@@ -733,7 +901,7 @@ function readStatement(database: Database, statement: PgNode, place: Place, line
       const subtype = command['subtype'];
       if (subtype === 'AT_AddColumn') {
         const definition = only(command['def'], 'ColumnDef');
-        if (definition !== undefined) readColumn(table, definition, place, placeAt, checkAt, problems, where);
+        if (definition !== undefined) readColumn(database, table, definition, place, placeAt, checkAt, problems, where);
         continue;
       }
       if (subtype === 'AT_AddConstraint') {
@@ -839,11 +1007,19 @@ async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult>
     patterns?: unknown;
     contract?: { vertices: readonly { kind: string; fields: readonly { name: string }[] }[] };
     edgeOutputs?: readonly { kind: string; from: string; to: string }[];
+    /** The repositories this run pinned, each with the commit the host read it at. */
+    repositories?: readonly { readonly repository?: unknown; readonly commit?: unknown }[];
   };
   const patterns = Array.isArray(inputs.patterns) && inputs.patterns.length > 0 && inputs.patterns.every((one) => typeof one === 'string' && one !== '')
     ? (inputs.patterns as string[])
     : [];
   const model: Model = { databases: new Map(), problems: [] };
+  // The commit each repository is pinned at, as the host states it (ALX-3016): a fact read from a file rests on that
+  // revision, so the reader's provenance names it instead of a content digest alone.
+  const commits = new Map<string, string>();
+  for (const pin of Array.isArray(inputs.repositories) ? inputs.repositories : []) {
+    if (pin !== null && typeof pin === 'object' && typeof pin.repository === 'string' && typeof pin.commit === 'string' && pin.commit !== '') commits.set(pin.repository, pin.commit);
+  }
   const files: { repository: string; path: string; content: string }[] = [];
   for (const pattern of patterns) {
     const definitions = await context.graph.files(pattern);
@@ -903,13 +1079,17 @@ async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult>
     if (!snapshots.has(digest)) snapshots.set(digest, { ...blob, values: { content: file.content } });
     const fileRef = { kind: 'code.file', key: { path: file.path }, keyEdges: { 'code.file-repository': repositoryRef(file.repository) } };
     about.push({ kind: 'code.blob-about', from: blob, to: fileRef });
-    const original: Place = { repository: file.repository, path: file.path, digest, lineStart: 1, lineEnd: 1 };
+    const commit = commits.get(file.repository);
+    const original: Place = { repository: file.repository, path: file.path, digest, lineStart: 1, lineEnd: 1, ...(commit === undefined ? {} : { commit }) };
     const literalProblems: Problem[] = [];
     const literalPlace = (line: number): Problem => ({ repository: file.repository, path: file.path, line, message: 'the TypeScript parser refused the file, so the SQL it holds was not read' });
-    const literals = literalsOf(file.content, file.path, literalProblems, literalPlace);
+    const read = literalsOf(file.content, file.path, literalProblems, literalPlace);
     model.problems.push(...literalProblems);
     const database = databaseOf(model, file.repository, original);
-    for (const literal of literals) {
+    // The code's own driver states the dialect as plainly as its SQL does: a PostgreSQL driver in the repository is
+    // PostgreSQL, whatever the statements a single file happens to write.
+    if (read.modules.some((module) => POSTGRES_DRIVERS.has(module))) database.dialect.add('the PostgreSQL driver');
+    for (const literal of read.literals) {
       const scanned = schemaTokensOf(literal.text);
       if (scanned.tokens === undefined) continue;
       const place: Place = { ...original, lineStart: literal.line, lineEnd: literal.line };
@@ -962,13 +1142,21 @@ function answerOf(model: Model, vertices: VertexResult[], edges: EdgeResult[], u
   const tableRef = (database: Database, name: string) => ({ kind: TABLE_KIND, key: { name }, keyEdges: { 'code.table-database': databaseRef(database) } });
   const columnRef = (database: Database, table: string, name: string) => ({ kind: COLUMN_KIND, key: { name }, keyEdges: { 'code.column-table': tableRef(database, table) } });
   for (const database of databases) {
-    vertices.push({ ...databaseRef(database), values: databaseValuesOf(), evidence: evidenceOf(database.place) });
+    vertices.push({ ...databaseRef(database), values: databaseValuesOf(database), evidence: evidenceOf(database.place) });
     const tables = [...database.tables.values()].sort((left, right) => compare(left.name, right.name));
     for (const table of tables) {
       const ref = tableRef(database, table.name);
       const declared = table.declaration ?? table.place;
       vertices.push({ ...ref, values: tableValuesOf(database, table), evidence: evidenceOf(declared) });
-      edges.push({ kind: DECLARED_IN, from: ref, to: { kind: 'code.file', key: { path: declared.path }, keyEdges: { 'code.file-repository': repositoryRef(declared.repository) } }, evidence: evidenceOf(declared) });
+      // Every place that declares the table is an edge of its own: a folded repeat keeps both its sources (ALX-3016).
+      const places = table.declarations.length === 0 ? [declared] : table.declarations;
+      const seen = new Set<string>();
+      for (const place of places) {
+        const key = JSON.stringify([place.repository, place.path, place.lineStart]);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        edges.push({ kind: DECLARED_IN, from: ref, to: { kind: 'code.file', key: { path: place.path }, keyEdges: { 'code.file-repository': repositoryRef(place.repository) } }, evidence: evidenceOf(place) });
+      }
       for (const column of [...table.columns.values()].sort((left, right) => compare(left.name, right.name))) {
         const child = columnRef(database, table.name, column.name);
         const declared = column.declaration ?? column.place;
@@ -1135,10 +1323,11 @@ function tableValuesOf(_database: Database, table: Table): Values {
 /**
  * A database's values: what this reader can state about the migrations of the database it read. It reads the SQL of
  * TypeScript literals and no migration source, so it answers `not-described` — `none` would claim a source listed the
- * migrations and held none, which this reader never sees.
+ * migrations and held none, which this reader never sees. The DBMS is PostgreSQL only when the read met a statement,
+ * type or driver that states it (ALX-3016); otherwise it states none rather than guess from a shared syntax.
  */
-function databaseValuesOf(): Values {
-  return { migrations: NOT_DESCRIBED };
+function databaseValuesOf(database: Database): Values {
+  return { migrations: NOT_DESCRIBED, dbms: database.dialect.size === 0 ? null : 'PostgreSQL' };
 }
 
 /** A column's values: its type, whether it admits null, its default, its key flags and its checks. Its table is its key. */
@@ -1176,6 +1365,7 @@ const CONTRACT = {
       fields: [
         field('name', 'text', 'The database a code repository\'s SQL writes to, named after the repository.', 'madarch', true),
         field('migrations', 'text', 'What the read can state of the database\'s migrations: "none" when a source that lists them was read and holds none, "not-described" when the sources read do not describe them; this reader of TypeScript SQL literals reads no migration source and answers "not-described".', NOT_DESCRIBED, true),
+        field('dbms', 'text', 'The database management system the read states: "PostgreSQL" when the SQL, its types or the code\'s driver say so, null when nothing the read met states a dialect.', 'PostgreSQL', false),
       ],
     },
     {

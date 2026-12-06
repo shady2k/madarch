@@ -27,6 +27,12 @@ fields:
 - name: migrations
   type: text
   binding: db-schema@1.migrations
+# The dialect the read states: PostgreSQL when the SQL, its types or the code's driver say so, and nothing when
+# nothing the read met states one (ALX-3016). A catalogue shows the value or omits the row, never a guess.
+- name: dbms
+  type: text
+  nullable: true
+  binding: db-schema@1.dbms
 - name: path
   type: path
   nullable: true

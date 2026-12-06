@@ -685,6 +685,10 @@ export class ReadContext {
       const evidence = await this.assertionEvidence(assertion);
       const first = evidence[0];
       if (first === undefined) continue;
+      // The place a value was read is the file and the line the locator names, and the revision it was read at
+      // (ALX-3016): a content digest is the store's own id for the text, never the reader's name for the place.
+      const place = readablePlace(first.locator);
+      if (place !== null) return place;
       const row = await this.metadataEntityRow(first.uid);
       const target = row === null ? undefined : this.entityFromRow(row, entity.lang);
       if (target !== undefined) return await this.labelOf(target);
@@ -3488,3 +3492,19 @@ function compareCatalogueValues(left: readonly unknown[], right: readonly unknow
 }
 
 /** The empty connection a relation that cannot apply answers. */
+
+/**
+ * The place a value was read as a reader reads it (ALX-3016): the file path the locator names and the line it opens at,
+ * with the revision's short commit when the locator carries one. A locator that names no file answers null, and the
+ * caller falls back to what the evidence target itself is called. The digest the store holds for the text is never a
+ * reader's name for the place: it stays in the locator for the fragment read.
+ */
+function readablePlace(locator: Readonly<Record<string, unknown>> | null | undefined): string | null {
+  if (locator === null || locator === undefined) return null;
+  const path = locator['path'];
+  if (typeof path !== 'string' || path === '') return null;
+  const line = typeof locator['lineStart'] === 'number' ? `:${String(locator['lineStart'])}` : '';
+  const commit = locator['commit'];
+  const revision = typeof commit === 'string' && commit !== '' ? ` · ${commit.slice(0, 7)}` : '';
+  return `${path}${line}${revision}`;
+}
