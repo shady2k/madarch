@@ -136,6 +136,11 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
   relations: {
     parameters: {
       path: { type: 'string' },
+      sources: { type: 'array', minItems: 1, items: { type: 'object', required: ['path', 'direction'], additionalProperties: false, properties: { path: { type: 'string' }, direction: { type: 'string', enum: ['outgoing', 'incoming', 'self'] } } } },
+      columns: labelledPaths(),
+      showDirection: { type: 'boolean' },
+      sourcePath: { type: 'string' },
+      unspecified: LOCALIZED_TEXT_SCHEMA,
       labelPath: { type: 'string' },
       layout: { type: 'string', enum: ['table', 'chips'] },
       emptyText: LOCALIZED_TEXT_SCHEMA,
@@ -145,7 +150,7 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
       /** How many rows a relation shows on one page, when its query pages through `$<section>_first`. */
       pageSize: { type: 'integer' },
     },
-    required: ['path'],
+    required: [],
   },
   table: {
     parameters: {

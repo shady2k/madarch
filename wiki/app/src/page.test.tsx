@@ -931,6 +931,18 @@ test('a counting list keeps every row its own amount across two pages of results
   } finally { await second.close(); }
 });
 
+test('directed relations merge sources in direction order without invented evidence', async () => {
+  const page = await renderPage([section('relations', 'relations', { sources: [
+    { path: 'incoming', direction: 'incoming' }, { path: 'outgoing', direction: 'outgoing' }, { path: 'self', direction: 'self' },
+  ], showDirection: true, columns: [{ label: { en: 'Constraint' }, path: 'node.name' }], sourcePath: 'node.evidence', unspecified: { en: 'Not stated' } })], {
+    relations: { incoming: { edges: [{ node: { name: 'B' } }] }, outgoing: { edges: [{ node: { name: 'A' } }] }, self: { edges: [{ node: { name: 'C' } }] } },
+  });
+  try {
+    const rows = [...page.container.querySelectorAll('[data-testid="directed-relations"] tbody tr')];
+    expect(rows.map(row => row.textContent)).toEqual(['Outgoing ↗ANot stated', 'Incoming ↙BNot stated', 'Self ↺CNot stated']);
+  } finally { await page.close(); }
+});
+
 test('table cells render entity links, constraints, condition badges, and chips', async () => {
   const page = await renderPage([section('records', 'table', { path: '.', columns: [
     { label: { en: 'Type' }, path: 'node.type', parts: [{ label: { en: '' }, path: 'node.nullable', values: { false: { en: 'NOT NULL' }, true: { en: 'NULL' } } }] },

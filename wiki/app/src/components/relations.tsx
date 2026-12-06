@@ -11,7 +11,9 @@ import { useRef, useState } from 'react';
 import { LinkChip } from './ui/metadata-line.js';
 import { Button } from './ui/button.js';
 import { PaginationBar, PaginationSummary } from './ui/filter-bar.js';
-import { Table, TableBody, TableCell, TableRow } from './ui/table.js';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.js';
+import { Provenance, provenanceParts } from './provenance.js';
+import { formatValue } from './format.js';
 import { InlineGroup, Metadata, PageSection, Paragraph, SectionTitle, TextLink } from './ui/typography.js';
 import { at, localized } from './format.js';
 import { CommitLine, isCommit, type CommitNode } from './commit.js';
@@ -40,6 +42,7 @@ export function RelationsSection({ context }: { readonly context: SectionContext
   const { t } = useTranslation();
   const [page, setPage] = useState(0);
   const cursors = useRef<(string | undefined)[]>([undefined]);
+  const sources = context.section.params['sources'];
   const connection = at(context.data, context.section.params['path']);
   const labelPath = typeof context.section.params['labelPath'] === 'string' ? context.section.params['labelPath'] : 'relation';
   // A section that asks one relation of its own (`related`) names the edge it read; a backlinks section reads them all.
@@ -59,6 +62,7 @@ export function RelationsSection({ context }: { readonly context: SectionContext
         rows: rowsOf(edgesOf(connection), paged),
         total: totalOf(connection) || edgesOf(connection).length,
       }];
+  if (Array.isArray(sources)) return <DirectedRelations context={context} sources={sources as { path: string; direction: string }[]} />;
   // A relation with no rows is no relation: a zero count over nothing is not drawn as a group (madarch-64o5.83).
   const drawn = groups.filter((group) => group.rows.length > 0);
   if (drawn.length === 0) {
@@ -101,6 +105,33 @@ export function RelationsSection({ context }: { readonly context: SectionContext
       ) : null}
     </>
   );
+}
+
+function DirectedRelations({ context, sources }: { readonly context: SectionContext; readonly sources: readonly { path: string; direction: string }[] }): ReactElement {
+  const { t } = useTranslation();
+  const params = context.section.params;
+  const columns = (Array.isArray(params['columns']) ? params['columns'] : []) as { label: unknown; path: string }[];
+  const directions = ['outgoing', 'incoming', 'self'];
+  const rows = directions.flatMap(direction => sources.filter(source => source.direction === direction).flatMap(source => edgesOf(at(context.data, source.path)).map(row => ({ direction, row }))));
+  if (rows.length === 0) return <Paragraph data-testid="relations-empty">{localized(params['emptyText'], context.language) ?? t('knowledge.linksHere')}</Paragraph>;
+  const ru = context.language.startsWith('ru');
+  const labels: Record<string, string> = ru ? { outgoing: 'Исходящий ↗', incoming: 'Входящий ↙', self: 'На себя ↺' } : { outgoing: 'Outgoing ↗', incoming: 'Incoming ↙', self: 'Self ↺' };
+  const unspecified = localized(params['unspecified'], context.language) ?? '—';
+  return <Table data-testid="directed-relations"><TableHeader><TableRow>
+    {params['showDirection'] === true ? <TableHead>{ru ? 'Направление' : 'Direction'}</TableHead> : null}
+    {columns.map((column, index) => <TableHead key={index}>{localized(column.label, context.language) ?? ''}</TableHead>)}
+    {typeof params['sourcePath'] === 'string' ? <TableHead>{ru ? 'Источник' : 'Source'}</TableHead> : null}
+  </TableRow></TableHeader><TableBody>{rows.map(({ direction, row }, index) => <TableRow key={index}>
+    {params['showDirection'] === true ? <TableCell>{labels[direction]}</TableCell> : null}
+    {columns.map((column, columnIndex) => <TableCell key={columnIndex}>{formatValue(at(row, column.path), 'text', context.language) || unspecified}</TableCell>)}
+    {typeof params['sourcePath'] === 'string' ? <TableCell>{(() => {
+      const value = at(row, params['sourcePath']);
+      const source = typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
+      const evidence = typeof source['path'] === 'string' ? { evidence: [{ locator: { path: source['path'], lineStart: source['line'], repository: source['repository'] }, target: source['target'], targetUid: source['targetUid'] }], commit: source['commit'] } : value;
+      const parts = provenanceParts(evidence, context.base, (key, options) => t(key, options));
+      return parts.length > 0 ? <Provenance parts={parts} context={context} /> : unspecified;
+    })()}</TableCell> : null}
+  </TableRow>)}</TableBody></Table>;
 }
 
 /** One row per entity: a relation may repeat between the same ends (two imports on two lines), and a reader sees the file once. */
