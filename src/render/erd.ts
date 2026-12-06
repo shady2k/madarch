@@ -38,6 +38,8 @@ interface Pair {
 interface Constraint {
   readonly id: string;
   readonly label?: string;
+  readonly onDelete?: string;
+  readonly onUpdate?: string;
   readonly pairs: Pair[];
 }
 type Key = 'pk' | 'uk' | 'fk';
@@ -149,7 +151,7 @@ function assemble(edges: readonly unknown[]) {
     if (seen.has(id)) continue;
     seen.add(id);
     const key = stable('fk', from.owner, to.owner, text(row, 'discriminator') ?? id);
-    const group = constraints.get(key) ?? { id: key, label: text(row, 'label'), pairs: [] };
+    const group = constraints.get(key) ?? { id: key, label: text(row, 'label'), onDelete: text(row, 'onDelete'), onUpdate: text(row, 'onUpdate'), pairs: [] };
     group.pairs.push({ id, from, to, position: position(row, 'position'), evidence: valueAt(row, 'linkEvidence') });
     constraints.set(key, group);
     const referenced = targets.get(from.id) ?? new Set<Field>();
@@ -250,6 +252,8 @@ export function erdOf(edges: readonly unknown[], options: { title: string; lang:
         id: constraint.id,
         direction: from.owner === to.owner ? 'self' : from.owner === options.subject ? 'outgoing' : 'incoming',
         ...(constraint.label === undefined ? {} : { label: constraint.label }),
+        ...(constraint.onDelete === undefined ? {} : { onDelete: constraint.onDelete }),
+        ...(constraint.onUpdate === undefined ? {} : { onUpdate: constraint.onUpdate }),
         pairs: pairs.map(pair => ({ from: endpoint(pair.from), to: endpoint(pair.to), evidence: pair.evidence })),
       });
     }

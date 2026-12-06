@@ -874,6 +874,20 @@ describe('a page that leaves out inherited sections', () => {
     expect(splitResponse(one, { s_facts: { name: 'src' } })['facts']).toEqual({ name: 'src' });
   });
 
+  test('database entity catalogues compose against the starter schema', () => {
+    for (const kind of ['table', 'column', 'index']) {
+      const name = `catalogue-code-${kind}`;
+      const listBootstrap: Bootstrap = {
+        ...bootstrap,
+        templates: ['entity', 'catalogue-entity', name].map(template => ({ name: template, body: body(template) })),
+        ownTemplates: [{ id: '00000000-0000-0000-0000-0000000000aa', template: name }],
+      };
+      const composition = composePage(listBootstrap, { kind: 'catalogue', id: '00000000-0000-0000-0000-0000000000aa', view: 'records' });
+      expect({ name, findings: composition.findings }).toEqual({ name, findings: [] });
+      expect({ name, errors: validate(schema, parse(composition.operation)).map(error => error.message) }).toEqual({ name, errors: [] });
+    }
+  });
+
   test('the databases list states whole-database counts and composes against the starter schema', () => {
     const listBootstrap: Bootstrap = {
       ...bootstrap,

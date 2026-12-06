@@ -9,6 +9,23 @@ journal-link: bottom
 records:
 - code.index
 sections:
+- id: header
+  replace: true
+  component: header
+  title: { en: Index, ru: Индекс }
+  query: |
+    id
+    kind
+    label
+    template
+    trail { id kind label }
+    nameAssertions { source { id kind label } author { id kind label } selected evidence { targetUid locator } }
+  params:
+    titlePath: label
+    kindPath: kind
+    chainPath: trail
+    provenancePath: nameAssertions
+    provenanceRepositoryKind: code.repository
 - id: facts
   after: header
   component: facts
