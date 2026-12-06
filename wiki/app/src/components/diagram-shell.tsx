@@ -98,6 +98,7 @@ export function DiagramShell({ engines, engine, onEngineChange, status, failure,
         <InlineGroup flush>
         {controls}
         <SegmentedChoice
+          hideLabel
           label={t('knowledge.diagramRenderer')}
           testId={RENDERER_CONTROL.testId}
           value={engine.id}

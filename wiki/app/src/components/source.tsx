@@ -138,9 +138,26 @@ export function RelationSource({ context, evidence, entityId, repositoryKind, co
 }): ReactElement {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [trail, setTrail] = useState<unknown>();
+  useEffect(() => {
+    if (!compact) return;
+    const controller = new AbortController();
+    void postQuery<{ entity: { trail: unknown } | null }>(context.base,
+      'query EvidenceRepository($id: ID!) { entity(id: $id) { trail { kind label } } }',
+      { id: entityId }, controller.signal).then(answer => {
+      if (!controller.signal.aborted && answer.errors.length === 0) setTrail(answer.data?.entity?.trail);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [compact, context.base, entityId]);
   const path = at(evidence, 'locator.path');
   const line = at(evidence, 'locator.lineStart');
   const label = compact && typeof path === 'string' && sourceLine(line) ? `${path}:${line}` : t('knowledge.source.open');
+  if (compact) {
+    const place = pinnedCitation(evidence, trail, repositoryKind);
+    if (place === undefined || place.lineEnd === null || place.lineStart === null || place.repository === null || place.path === null) return <Metadata>{label}</Metadata>;
+    const href = context.base + retainedSourceAddress(place.repository, place.path, place.lineStart, place.lineEnd, place.snapshot);
+    return <TextLink href={href} onClick={event => { if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) { event.preventDefault(); context.open(href); } }}>{label}</TextLink>;
+  }
   return <Disclosure onToggle={event => { setOpen(event.currentTarget.open); }}>
     <DisclosureSummary small={compact}>{label}</DisclosureSummary>
     {open ? <RelationSourceExcerpt context={context} evidence={evidence} entityId={entityId} repositoryKind={repositoryKind} /> : null}
