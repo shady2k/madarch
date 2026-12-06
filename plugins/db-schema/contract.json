@@ -30,6 +30,13 @@
             "meaning": "What the read can state of the database's migrations: \"none\" when a source that lists them was read and holds none, \"not-described\" when the sources read do not describe them; this reader of TypeScript SQL literals reads no migration source and answers \"not-described\".",
             "example": "not-described",
             "required": true
+          },
+          {
+            "name": "dbms",
+            "type": "text",
+            "meaning": "The database management system the read states: \"PostgreSQL\" when the SQL, its types or the code's driver say so, null when nothing the read met states a dialect.",
+            "example": "PostgreSQL",
+            "required": false
           }
         ]
       },

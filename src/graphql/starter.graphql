@@ -3551,6 +3551,8 @@ type KindCodeDatabase implements Entity {
   nameAssertions: [Assertion!]!
   migrations: String
   migrationsAssertions: [Assertion!]!
+  dbms: String
+  dbmsAssertions: [Assertion!]!
   path: String
   pathAssertions: [Assertion!]!
   codeDatabaseRepository(first: Int, after: String): CodeDatabaseRepositoryConnection!
@@ -14896,6 +14898,20 @@ input KindCodeCycleWhere {
   size: KindCodeCycleSizeFilter
 }
 
+input KindCodeDatabaseDbmsFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
 input KindCodeDatabaseMigrationsFilter {
   _eq: String
   _neq: String
@@ -14947,6 +14963,7 @@ input KindCodeDatabasePathFilter {
 input KindCodeDatabaseWhere {
   name: KindCodeDatabaseNameFilter
   migrations: KindCodeDatabaseMigrationsFilter
+  dbms: KindCodeDatabaseDbmsFilter
   path: KindCodeDatabasePathFilter
 }
 
@@ -25319,6 +25336,7 @@ enum KindCodeCycleOrderField {
 enum KindCodeDatabaseOrderField {
   name
   migrations
+  dbms
   path
 }
 

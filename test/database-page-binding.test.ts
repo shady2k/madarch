@@ -816,11 +816,11 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         await follow('records', 'code.database', uid('app'));
         const schemaFrame = await openDiagram();
         expect(await page.$eval('[data-section="facts"] h2', heading => heading.textContent)).toBe(details);
-        // The header states where the page's data comes from as one compact chip of the parts the graph answered, never
-        // as the content digest it also records: db-schema's evidence names the blob, and a digest is no provenance the
-        // reader reads (madarch-47vw.39). The parts a readable source yields are proven on the header in
-        // `wiki/app/src/page.test.tsx`.
-        expect(await page.$$eval('[data-testid="header-metadata"] [data-testid="provenance-chip"]', nodes => nodes.length)).toBe(0);
+        // The header states where the page's data comes from as one compact chip of the parts the graph answered: the
+        // place the statement was read at, with its line, never the content digest the store keeps for the text. The
+        // origin reads as that place rather than as the blob's name since `madarch-47vw.38`; the chip itself and the
+        // parts a readable source yields are proven on the header in `wiki/app/src/page.test.tsx` (madarch-47vw.39).
+        expect(await page.$$eval('[data-testid="header-metadata"] [data-testid="provenance-chip"]', nodes => nodes.map(node => node.textContent?.trim() ?? ''))).toEqual(['db/schema.sql:1']);
         expect(await page.$eval('[data-testid="page-header"]', header => header.textContent ?? '')).not.toContain(DIGEST);
         // Archify puts its index under the picture at this width. The page's override keeps every table's whole name on
         // one line with an ellipsis and the whole name on hover: Archify's own bottom rail wraps a long name mid-word and
@@ -969,10 +969,12 @@ test.skipIf(!browserEnabled)('the database route draws the reader\'s first scree
       expect((await headingsOf()).filter((word) => word === 'Details')).toHaveLength(1);
       expect((await headingsOf()).filter((word) => word === 'Graph record')).toHaveLength(0);
       // The header states where the page's data comes from as one compact chip of readable parts, never as the content
-      // digest the graph also records (madarch-47vw.39): the digest is no provenance a reader reads. The page's way into
-      // the journal stands below its content rather than above its title (madarch-47vw.23).
+      // digest the graph also records (madarch-47vw.39): the digest is no provenance a reader reads. The one part here is
+      // the place db-schema read the statement at, `db/schema.sql` line 1, which is what `madarch-47vw.38` made the
+      // origin say instead of the blob's name. The page's way into the journal stands below its content rather than
+      // above its title (madarch-47vw.23).
       const provenance = async (): Promise<string[]> => await page.$$eval('[data-testid="header-metadata"] [data-testid="provenance-chip"]', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
-      expect(await provenance()).toEqual([]);
+      expect(await provenance()).toEqual(['db/schema.sql:1']);
       expect(await page.$eval('[data-testid="page-header"]', (header) => header.textContent ?? '')).not.toContain(DIGEST);
       expect(await page.$$eval('[data-testid="page"] > *', (nodes) => nodes.at(-1)?.getAttribute('data-journal') ?? null)).toBe('navigation');
       const journal = await page.$eval('[data-journal="navigation"] a', (link) => link.getAttribute('href') ?? '');
@@ -983,7 +985,7 @@ test.skipIf(!browserEnabled)('the database route draws the reader\'s first scree
       await page.waitForSelector('[data-testid="archify-pane"]:not([data-hidden]) iframe');
       expect((await headingsOf()).filter((word) => word === 'Сведения')).toHaveLength(1);
       expect((await headingsOf()).filter((word) => word === 'Запись графа')).toHaveLength(0);
-      expect(await provenance()).toEqual([]);
+      expect(await provenance()).toEqual(['db/schema.sql:1']);
       await page.evaluate(() => localStorage.removeItem('madarch-wiki-language'));
       // Each page a reader opens under the product's own address draws the same first screen and asks Archify once.
       requests.length = 0;
