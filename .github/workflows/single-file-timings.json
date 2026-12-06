@@ -584,6 +584,7 @@
     "test/drawing-names-guard.test.ts": 12389,
     "test/db-schema-unread.test.ts": 17201,
     "test/disk-large-file.test.ts": 27203,
-    "test/erd-mermaid.test.ts": 3488
+    "test/erd-mermaid.test.ts": 3488,
+    "test/db-schema-schema.test.ts": 3564
   }
 }
