@@ -153,6 +153,26 @@ test('legacy provenance shows useful text and a shortened commit without a conte
   } finally { await page.close(); }
 });
 
+test('an origin that names only the place a value was read shows that place, never a digest', async () => {
+  // A database's origin is the file and the line db-schema read its statement at since `madarch-47vw.38`, and the reader
+  // reads that place on the header: a content digest names no place (madarch-47vw.39).
+  const page = await renderPage(
+    [section('header', 'header', { titlePath: 'label', provenancePath: 'origin' })],
+    { header: { label: 'madarch', origin: 'db/schema.sql:1' } },
+  );
+  try {
+    expect(page.container.querySelector('[data-testid="provenance-chip"]')?.textContent).toBe('db/schema.sql:1');
+  } finally { await page.close(); }
+  const digest = 'a'.repeat(64);
+  const stored = await renderPage(
+    [section('header', 'header', { titlePath: 'label', provenancePath: 'origin' })],
+    { header: { label: 'madarch', origin: digest } },
+  );
+  try {
+    expect(stored.container.querySelector('[data-testid="provenance-chip"]')).toBeNull();
+  } finally { await stored.close(); }
+});
+
 test('a trail whose folder repeats the repository\'s name says it once (ALX-2610)', async () => {
   const page = await renderPage(
     [section('header', 'header', { titlePath: 'label', kindPath: 'kind', trail: { repository: 'repository', path: 'path' } })],
