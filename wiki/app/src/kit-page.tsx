@@ -36,18 +36,15 @@ import {
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from './components/ui/dropdown-menu.js';
 import { FactChart } from './components/ui/fact-chart.js';
-import { Figure, FigureCaption } from './components/ui/figure.js';
 import { FilterBar, FilterField, FilterResults, PaginationBar, PaginationSummary } from './components/ui/filter-bar.js';
 import { InlineCode, Strong } from './components/ui/inline-content.js';
 import { Input } from './components/ui/input.js';
 import { LogViewer, type LogViewerEntry, type LogViewerFilters, type LogViewerLabels } from './components/ui/log-viewer.js';
-import { KitFigureState, KitNarrow, KitProgressSample, KitMenuSample, KitMenuSampleItem, KitPageLayout, KitSection, KitState } from './components/ui/kit-preview.js';
-import { MetadataLine } from './components/ui/metadata-line.js';
+import { KitDrawingSample, KitFigureState, KitNarrow, KitProgressSample, KitMenuSample, KitMenuSampleItem, KitPageLayout, KitSection, KitState } from './components/ui/kit-preview.js';
 import {
   NavigationCount, NavigationGroup, NavigationGroupTrigger, NavigationLabel, NavigationLink, NavigationPending,
   NavigationSubheading,
 } from './components/ui/navigation.js';
-import { OrderedList } from './components/ui/ordered-list.js';
 import { Progress } from './components/ui/progress.js';
 import { RadioGroup, RadioGroupItem } from './components/ui/radio-group.js';
 import { Blockquote, ReadingContent } from './components/ui/reading-content.js';
@@ -61,12 +58,10 @@ import {
   ShellTab, ShellTabClose, ShellTabTrigger, ShellTabs,
 } from './components/ui/shell.js';
 import { Skeleton } from './components/ui/skeleton.js';
-import { Switch } from './components/ui/switch.js';
 import { SyntaxToken } from './components/ui/syntax-token.js';
 import {
   Table, TableBody, TableCell, TableColumn, TableHead, TableHeader, TableRow,
 } from './components/ui/table.js';
-import { TableColumns } from './components/ui/table-columns.js';
 import { ResponsiveContents, TableOfContents } from './components/ui/table-of-contents.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/ui/tabs.js';
 import { TechnicalText } from './components/ui/technical-text.js';
@@ -75,7 +70,7 @@ import { Toggle } from './components/ui/toggle.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from './components/ui/tooltip.js';
 import {
   BulletList, ClippedLabel, CodeFrame, ContentsSidebar, DefinitionList, DefinitionTerm, DefinitionValue, FieldLabel,
-  FileTitle, Form, InlineGroup, ListItem, Metadata, PageArticle, PageHeader, PageSection, PageTitle, Paragraph,
+  FileTitle, Form, InlineGroup, ListItem, Metadata, OrderedList, PageArticle, PageHeader, PageSection, PageTitle, Paragraph,
   PlainList, Preformatted, SectionTitle, SmallTitle, Stack, Text, TextLink,
 } from './components/ui/typography.js';
 
@@ -190,7 +185,6 @@ export function KitPage(): ReactElement {
             <SmallTitle>{state('sample')}</SmallTitle>
             <DefinitionList columns><DefinitionTerm>{state('name')}</DefinitionTerm><DefinitionValue>{state('sample')}</DefinitionValue></DefinitionList>
             <InlineGroup><Badge>{state('sample')}</Badge><TextLink href="/">{state('home')}</TextLink></InlineGroup>
-            <MetadataLine label={state('name')}>{state('sample')}</MetadataLine>
             <Text>{state('sample')}</Text>
           </PageArticle>
         </KitState>
@@ -210,7 +204,7 @@ export function KitPage(): ReactElement {
         <KitState label={state('fieldLabel')}><Form><FieldLabel>{state('name')}<Input aria-label={state('name')} /></FieldLabel></Form></KitState>
       </KitSection>
 
-      <KitSection title={state('componentCheckboxRadioSwitchToggle')}>
+      <KitSection title={state('componentCheckboxRadioToggle')}>
         <KitState label={`${state('componentCheckbox')} — ${state('default')}`}><Checkbox aria-label={state('name')} /></KitState>
         <KitState label={`${state('componentCheckbox')} — ${state('selected')}`}><Checkbox aria-label={state('name')} defaultChecked /></KitState>
         <KitState label={`${state('componentCheckbox')} — ${state('indeterminate')}`}><Checkbox aria-label={state('name')} checked="indeterminate" /></KitState>
@@ -225,7 +219,6 @@ export function KitPage(): ReactElement {
             ))}
           </RadioGroup>
         </KitState>
-        <KitState label={state('componentSwitch')}><Stack row wrap align="center" gap={3}><Switch aria-label={state('action')} /><Switch defaultChecked aria-label={state('selected')} /><Switch disabled aria-label={state('disabled')} /></Stack></KitState>
         <KitState label={state('componentToggle')}><Toggle aria-label={state('action')} pressed={toggled} onPressedChange={setToggled}>{state('action')}</Toggle></KitState>
         <KitState label={state('componentProgress')}><KitProgressSample><Progress value={45} aria-label={state('loading')} prominent /><Progress value={null} aria-label={state('indeterminate')} prominent /></KitProgressSample></KitState>
       </KitSection>
@@ -239,8 +232,7 @@ export function KitPage(): ReactElement {
       </KitSection>
 
       <KitSection title={state('componentTable')}>
-        <Table>
-          <TableColumns><TableColumn width={EXAMPLE_GEOMETRY.columnWidth} /></TableColumns>
+        <Table columns={<TableColumn width={EXAMPLE_GEOMETRY.columnWidth} />}>
           <TableHeader><TableRow><TableHead>{state('name')}</TableHead><TableHead>{state('description')}</TableHead></TableRow></TableHeader>
           <TableBody><TableRow><TableCell>{state('sample')}</TableCell><TableCell>{state('content')}</TableCell></TableRow></TableBody>
         </Table>
@@ -349,9 +341,9 @@ export function KitPage(): ReactElement {
         </Breadcrumb>
       </KitSection>
 
-      <KitSection title={state('componentDisclosureFigureContents')}>
+      <KitSection title={state('componentDisclosureDrawingContents')}>
         <Disclosure><DisclosureSummary>{state('content')}</DisclosureSummary><Paragraph>{state('sample')}</Paragraph></Disclosure>
-        <Figure><DrawingSurface width={120} height={40}><Drawing width={120} height={40}><DrawingGroup><DrawingRect x={0} y={0} width={120} height={40} /><DrawingPath d={EXAMPLE_GEOMETRY.drawingPath} /><DrawingText x={4} y={16}>{state('sample')}</DrawingText></DrawingGroup></Drawing></DrawingSurface><FigureCaption>{state('description')}</FigureCaption></Figure>
+        <KitDrawingSample caption={state('description')}><DrawingSurface width={120} height={40}><Drawing width={120} height={40}><DrawingGroup><DrawingRect x={0} y={0} width={120} height={40} /><DrawingPath d={EXAMPLE_GEOMETRY.drawingPath} /><DrawingText x={4} y={16}>{state('sample')}</DrawingText></DrawingGroup></Drawing></DrawingSurface></KitDrawingSample>
         <ColourSwatch background={EXAMPLE_GEOMETRY.swatchBackground} />
         <TableOfContents title={state('content')} items={CONTENTS} activeId={EXAMPLE_GEOMETRY.contentsStart} />
         <ContentsSidebar><ResponsiveContents title={state('content')} items={CONTENTS} /></ContentsSidebar>

@@ -1,11 +1,9 @@
 import type { ReactElement } from 'react';
-import { ToggleGroup, ToggleGroupItem } from './toggle-group.js';
+import * as ToggleGroup from '@radix-ui/react-toggle-group';
 
 /**
- * One group of the map's controls: its label and a segmented choice, never
- * breaking inside the group. The choice is the kit's ToggleGroup — Radix's
- * single-selection toggle group, which carries the group's name, the roving
- * focus and the pressed state — rather than a radio group rebuilt on buttons.
+ * A labelled segmented choice. Radix owns single selection, roving focus and
+ * the pressed state.
  */
 export function SegmentedChoice({ label, testId, value, options, onChange, disabled = false }: {
   label: string;
@@ -18,17 +16,25 @@ export function SegmentedChoice({ label, testId, value, options, onChange, disab
   return (
     <div className="dg-seg" data-testid={testId}>
       <span className="dg-seg-label" aria-hidden="true">{label}</span>
-      <ToggleGroup
+      <ToggleGroup.Root
         type="single"
         value={value}
         aria-label={label}
-        className="dg-seg-options"
+        className="flex items-center gap-0.5 rounded-[var(--radius-control)] border border-line p-0.5 dg-seg-options"
         onValueChange={(next) => { if (next !== '') onChange(next); }}
       >
         {options.map((option) => (
-          <ToggleGroupItem key={option.value} value={option.value} disabled={disabled} data-testid={option.testId}>{option.label}</ToggleGroupItem>
+          <ToggleGroup.Item
+            key={option.value}
+            value={option.value}
+            disabled={disabled}
+            data-testid={option.testId}
+            className="inline-flex cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-[var(--radius-control)] font-medium text-secondary outline-none transition-colors hover:bg-[var(--surface-hover)] hover:text-ink focus-visible:ring-2 focus-visible:ring-ink disabled:pointer-events-none disabled:opacity-50 data-[state=on]:bg-[var(--surface-active)] data-[state=on]:font-semibold data-[state=on]:text-ink h-8 px-2.5 text-small"
+          >
+            {option.label}
+          </ToggleGroup.Item>
         ))}
-      </ToggleGroup>
+      </ToggleGroup.Root>
     </div>
   );
 }

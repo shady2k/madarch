@@ -696,6 +696,27 @@ describe('gate 7: a page reads the graph, never a bespoke route', () => {
 });
 
 describe('gate 8: the UI is built from the kit only', () => {
+  for (const source of [
+    'const look = { className: "p-9" }; const x = <Card {...look} />;',
+    'const x = <Card {...{ style: { color: "red" } }} />;',
+    'import React from "react"; const { createElement } = React; createElement("div");',
+    'import React from "react"; const h = React.createElement; h("div");',
+    'const { createElement } = await import("react"); createElement("div");',
+    'import { jsx } from "react/jsx-runtime"; jsx("div", {});',
+    'window.document.createElement("div");',
+    'globalThis.document.createElement("div");',
+    'const d = document; d.createElement("div");',
+    'node.ownerDocument.createElement("div");',
+    'import React from "react"; React[`createElement`]("div");',
+    'const Tag = "div"; const x = <Tag />;',
+    'const tags = { div: "div" }; const x = <tags.div />;',
+  ]) {
+    test(`refuses bypass: ${source}`, () => {
+      const home = fixture({ 'wiki/app/src/page.tsx': source });
+      expect(uiKitViolations(home).length).toBeGreaterThan(0);
+    });
+  }
+
   test('an intrinsic element and a className are refused outside the kit, and pass inside it', async () => {
     const home = fixture({
       'wiki/app/src/components/tile.tsx': 'export const Tile = () => <div className="p-2" />;\n',
@@ -704,6 +725,61 @@ describe('gate 8: the UI is built from the kit only', () => {
     expect(uiKitViolations(home).map((violation) => [violation.file, violation.symbol])).toEqual([
       ['wiki/app/src/components/tile.tsx', 'className on <div>'],
       ['wiki/app/src/components/tile.tsx', 'element <div>'],
+    ]);
+  });
+
+  test('a className on a component and inline styles outside the kit are refused', () => {
+    const home = fixture({
+      'wiki/app/src/page.tsx': 'export const Page = () => <Panel.Body className="p-2" style={{ color: "red" }} />;',
+      'wiki/app/src/components/ui/panel.tsx': 'export const Panel = () => <div style={{ color: "red" }} />;',
+    });
+    expect(uiKitViolations(home).map(({ file, symbol }) => [file, symbol])).toEqual([
+      ['wiki/app/src/page.tsx', 'className on <Panel.Body>'],
+      ['wiki/app/src/page.tsx', 'style on <Panel.Body>'],
+    ]);
+  });
+
+  test('React element factories are refused in wiki TS and TSX modules', () => {
+    const home = fixture({
+      'wiki/app/src/page.tsx': 'import React from "react";\nexport const Page = () => React.createElement(Panel);',
+      'wiki/app/src/helpers.ts': [
+        'import * as R from "react";',
+        'import { createElement as make } from "react";',
+        'export const build = () => [R["createElement"]("div"), make(Panel)];',
+      ].join('\n'),
+      'wiki/app/src/components/ui/panel.ts': 'import React from "react"; export const Panel = () => React.createElement("div");',
+      'wiki/app/src/page.test.tsx': 'import React from "react"; export const fixture = React.createElement("div");',
+      'src/helpers.ts': 'import React from "react"; export const fixture = React.createElement("div");',
+    });
+    expect(uiKitViolations(home).map(({ file, line, symbol }) => [file, line, symbol])).toEqual([
+      ['wiki/app/src/helpers.ts', 3, 'React.createElement()'],
+      ['wiki/app/src/helpers.ts', 3, 'React.createElement()'],
+      ['wiki/app/src/page.tsx', 2, 'React.createElement()'],
+    ]);
+  });
+
+  test('DOM factories are refused outside the kit, except the named download and theme operations', () => {
+    const home = fixture({
+      'wiki/app/src/helpers.ts': 'export const make = (tag: string) => document.createElement(tag);',
+      'wiki/app/src/components/file-text.tsx': [
+        'const anchor = document.createElement("a");',
+        'const link = document.createElement("a");',
+        'const anchor = other.createElement("a");',
+      ].join('\n'),
+      'wiki/app/src/components/diagram-panes/likec4-pane.tsx': [
+        'style = document.createElement("style");',
+        'colours = document.createElement("style");',
+        'panel = document.createElement("style");',
+        'style = document.createElement("div");',
+      ].join('\n'),
+      'wiki/app/src/components/ui/imperative.ts': 'export const build = () => document.createElement("div");',
+    });
+    expect(uiKitViolations(home).map(({ file, line, symbol }) => [file, line, symbol])).toEqual([
+      ['wiki/app/src/components/diagram-panes/likec4-pane.tsx', 3, 'document.createElement()'],
+      ['wiki/app/src/components/diagram-panes/likec4-pane.tsx', 4, 'document.createElement()'],
+      ['wiki/app/src/components/file-text.tsx', 2, 'document.createElement()'],
+      ['wiki/app/src/components/file-text.tsx', 3, 'document.createElement()'],
+      ['wiki/app/src/helpers.ts', 1, 'document.createElement()'],
     ]);
   });
 });
