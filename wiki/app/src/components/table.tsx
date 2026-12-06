@@ -289,9 +289,12 @@ export function TableSection({ context }: { readonly context: SectionContext }):
         const url = typeof value === 'string' ? value : '';
         return url === '' ? t('knowledge.productRepository') : hostOf(url);
       }
-      const held = format === 'date'
-        ? (dateOf(value, language) ?? '')
-        : Array.isArray(value) ? value.map((one) => formatValue(one, format, language)).join(', ') : formatValue(value, format, language);
+      const entityRow = at(row, 'node');
+      const held = column.qualifyByTrail === true && typeof entityRow === 'object' && entityRow !== null && index === 0
+        ? qualifiedLabel(entityRow as Record<string, unknown>)
+        : format === 'date'
+          ? (dateOf(value, language) ?? '')
+          : Array.isArray(value) ? value.map((one) => formatValue(one, format, language)).join(', ') : formatValue(value, format, language);
       const parts = (column.parts ?? []).flatMap(part => {
         const partValue = at(row, part.path);
         if (!hasValue(partValue)) return [];
