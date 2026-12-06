@@ -137,6 +137,7 @@ function spanOf(node: Node): { start: number } | undefined {
 
 function stringValue(node: Node): string | undefined {
   if (node['type'] === 'StringLiteral' && typeof node['value'] === 'string') return node['value'];
+  if (node['type'] === 'TemplateLiteral' && (node['expressions'] as Node[]).length === 0) return stringValue((node['quasis'] as Node[])[0]!);
   if (node['type'] === 'TemplateElement') {
     const value = node['cooked'] ?? node['raw'];
     return typeof value === 'string' ? value : undefined;
@@ -2487,15 +2488,43 @@ function reactElementBindings(tree: Node) {
   const namespaces = new Set<string>();
   const factories = new Set<string>();
   for (const entry of tree['body'] as Node[]) {
-    if (entry['type'] !== 'ImportDeclaration' || entry['typeOnly'] === true || stringValue(entry['source'] as Node) !== 'react') continue;
+    if (entry['type'] !== 'ImportDeclaration' || entry['typeOnly'] === true || !['react', 'react/jsx-runtime', 'react/jsx-dev-runtime'].includes(stringValue(entry['source'] as Node) ?? '')) continue;
     for (const specifier of entry['specifiers'] as Node[]) {
       const local = specifier['local'] as Node;
       if (specifier['isTypeOnly'] === true) continue;
       if (specifier['type'] !== 'ImportSpecifier' || named(specifier['imported'], 'default')) namespaces.add(bindingKey(local));
-      else if (named(specifier['imported'] ?? local, 'createElement')) factories.add(bindingKey(local));
+      else if (['createElement', 'jsx', 'jsxs', 'jsxDEV'].some((method) => named(specifier['imported'] ?? local, method))) factories.add(bindingKey(local));
+    }
+  }
+  const declarations = nodesOf(tree).filter((node) => node['type'] === 'VariableDeclarator');
+  const reactSource = (node: Node): boolean => {
+    if (namespaces.has(bindingKey(node))) return true;
+    if (node['type'] === 'AwaitExpression') return reactSource(node['argument'] as Node);
+    if (node['type'] !== 'CallExpression' || (node['callee'] as Node)['type'] !== 'Import') return false;
+    const args = node['arguments'] as { expression: Node }[];
+    return ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime'].includes(stringValue(args[0]?.expression ?? {}) ?? '');
+  };
+  for (let pass = 0; pass <= declarations.length; pass++) {
+    for (const declaration of declarations) {
+      const id = declaration['id'] as Node;
+      const init = declaration['init'] as Node | undefined;
+      if (init === undefined || init === null) continue;
+      if (reactSource(init)) {
+        if (id['type'] === 'Identifier') namespaces.add(bindingKey(id));
+        if (id['type'] === 'ObjectPattern') for (const prop of id['properties'] as Node[]) {
+          const key = prop['key'] as Node;
+          if (['createElement', 'jsx', 'jsxs', 'jsxDEV'].some((method) => named(key, method))) factories.add(bindingKey((prop['value'] as Node | undefined) ?? key));
+        }
+      }
+      if (id['type'] === 'Identifier' && (factories.has(bindingKey(init)) || (init['type'] === 'MemberExpression' && reactSource(init['object'] as Node) && ['createElement', 'jsx', 'jsxs', 'jsxDEV'].includes(memberName(init) ?? '')))) factories.add(bindingKey(id));
     }
   }
   return { namespaces, factories };
+}
+
+function memberName(node: Node): string | undefined {
+  const property = node['property'] as Node;
+  return property['type'] === 'Computed' ? stringValue(property['expression'] as Node) : typeof property['value'] === 'string' ? property['value'] : undefined;
 }
 
 function unwrapCallee(node: Node): Node {
@@ -2509,11 +2538,9 @@ function uiElementFactory(call: Node, { namespaces, factories }: ReturnType<type
   if (factories.has(bindingKey(callee))) return 'React.createElement()';
   if (callee['type'] !== 'MemberExpression') return undefined;
   const receiver = unwrapCallee(callee['object'] as Node);
-  const property = callee['property'] as Node;
-  const method = property['type'] === 'Computed' ? stringValue(property['expression'] as Node) : property['value'];
-  if (method !== 'createElement') return undefined;
-  if (named(receiver, 'document')) return 'document.createElement()';
-  if (named(receiver, 'React') || namespaces.has(bindingKey(receiver))) return 'React.createElement()';
+  const method = memberName(callee);
+  if (namespaces.has(bindingKey(receiver)) && ['createElement', 'jsx', 'jsxs', 'jsxDEV'].includes(method ?? '')) return 'React.createElement()';
+  if (method === 'createElement') return 'document.createElement()';
   return undefined;
 }
 
@@ -2540,6 +2567,19 @@ export function uiKitViolations(root: string, modules: Map<string, GateModule> =
   for (const module of modules.values()) {
     if (!module.file.startsWith('wiki/app/src/') || module.file.startsWith('wiki/app/src/components/ui/')) continue;
     const bindings = reactElementBindings(module.tree);
+    const values = new Map<string, Node>();
+    for (const node of nodesOf(module.tree)) {
+      if (node['type'] !== 'VariableDeclaration' || node['kind'] !== 'const') continue;
+      for (const declaration of node['declarations'] as Node[]) {
+        const init = declaration['init'] as Node | undefined;
+        if (init != null) values.set(bindingKey(declaration['id'] as Node), init);
+      }
+    }
+    const resolveValue = (node: Node): Node => values.get(bindingKey(node)) ?? node;
+    const properties = (node: Node): Node[] => {
+      const value = resolveValue(node);
+      return value['type'] === 'ObjectExpression' ? value['properties'] as Node[] : [];
+    };
     const report = (node: Node, symbol: string) => {
       found.push({ rule: 'ui-kit-only', file: module.file, line: module.lineAt(spanOf(node)?.start ?? 1), symbol });
     };
@@ -2551,8 +2591,17 @@ export function uiKitViolations(root: string, modules: Map<string, GateModule> =
       if (node['type'] !== 'JSXOpeningElement') continue;
       const name = node['name'] as Node;
       const tag = jsxTagName(name);
-      if (tag !== undefined && (name['type'] === 'JSXNamespacedName' || (name['type'] === 'Identifier' && /^[a-z]/u.test(tag)))) report(node, `element <${tag}>`);
+      const literalTag = name['type'] === 'Identifier' ? stringValue(resolveValue(name)) : name['type'] === 'JSXMemberExpression'
+        ? properties(name['object'] as Node).some((prop) => named(prop['key'], String((name['property'] as Node)['value'])) && stringValue((prop['value'] as Node | undefined) ?? {}) !== undefined) : false;
+      if (tag !== undefined && (literalTag || name['type'] === 'JSXNamespacedName' || (name['type'] === 'Identifier' && /^[a-z]/u.test(tag)))) report(node, `element <${tag}>`);
       for (const attribute of node['attributes'] as Node[]) {
+        if (attribute['type'] === 'SpreadElement') {
+          for (const prop of properties(attribute['arguments'] as Node)) {
+            const key = prop['key'] as Node | undefined;
+            if (named(key, 'className') || named(key, 'style')) report(attribute, `${key?.['value']} on <${tag ?? 'a component'}>`);
+          }
+          continue;
+        }
         if (attribute['type'] !== 'JSXAttribute') continue;
         const held = attribute['name'] as Node | undefined;
         if (named(held, 'className') || named(held, 'style')) {

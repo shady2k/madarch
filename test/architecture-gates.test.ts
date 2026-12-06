@@ -696,6 +696,27 @@ describe('gate 7: a page reads the graph, never a bespoke route', () => {
 });
 
 describe('gate 8: the UI is built from the kit only', () => {
+  for (const source of [
+    'const look = { className: "p-9" }; const x = <Card {...look} />;',
+    'const x = <Card {...{ style: { color: "red" } }} />;',
+    'import React from "react"; const { createElement } = React; createElement("div");',
+    'import React from "react"; const h = React.createElement; h("div");',
+    'const { createElement } = await import("react"); createElement("div");',
+    'import { jsx } from "react/jsx-runtime"; jsx("div", {});',
+    'window.document.createElement("div");',
+    'globalThis.document.createElement("div");',
+    'const d = document; d.createElement("div");',
+    'node.ownerDocument.createElement("div");',
+    'import React from "react"; React[`createElement`]("div");',
+    'const Tag = "div"; const x = <Tag />;',
+    'const tags = { div: "div" }; const x = <tags.div />;',
+  ]) {
+    test(`refuses bypass: ${source}`, () => {
+      const home = fixture({ 'wiki/app/src/page.tsx': source });
+      expect(uiKitViolations(home).length).toBeGreaterThan(0);
+    });
+  }
+
   test('an intrinsic element and a className are refused outside the kit, and pass inside it', async () => {
     const home = fixture({
       'wiki/app/src/components/tile.tsx': 'export const Tile = () => <div className="p-2" />;\n',
