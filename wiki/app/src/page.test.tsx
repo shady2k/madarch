@@ -1116,7 +1116,7 @@ test('empty optional facts do not repeat their provenance', async () => {
   } finally { await page.close(); }
 });
 
-test('details consolidate agreed provenance and facts localize warnings with file links', async () => {
+test('details consolidate agreed provenance and facts show warning reasons with file links', async () => {
   const evidence = [{ target: { id: 'file', kind: 'demo.file', label: 'src/model.ts' }, locator: { lineStart: 12 } }];
   const shared = { source: { label: 'file-index' }, evidence, selected: true };
   const page = await renderPage([
@@ -1134,7 +1134,7 @@ test('details consolidate agreed provenance and facts localize warnings with fil
         { ...shared, value: 'a' }, { source: { label: 'manual' }, value: 'b' },
       ] },
     ] },
-    facts: { warning: 'unsupported parser diagnostic', proof: shared },
+    facts: { warning: 'src/model.ts:12: unsupported operator class on index term_prefix: text_pattern_ops', proof: shared },
   });
   try {
     expect(page.container.querySelectorAll('[data-testid="detail-source"]')).toHaveLength(1);
@@ -1142,7 +1142,8 @@ test('details consolidate agreed provenance and facts localize warnings with fil
     expect(page.container.textContent).toContain('First value');
     expect(page.container.textContent).not.toContain('empty_value');
     expect(page.container.textContent).not.toContain('Optional');
-    expect(page.container.textContent).not.toContain('unsupported parser diagnostic');
+    expect(page.container.querySelector('[data-testid="facts"] [role="alert"]')?.textContent)
+      .toContain('src/model.ts:12: unsupported operator class on index term_prefix: text_pattern_ops');
     expect(page.container.querySelector('[data-testid="facts"] [role="alert"] a')?.getAttribute('href')).toBe('/e/demo.file/file#L12');
   } finally { await page.close(); }
 });

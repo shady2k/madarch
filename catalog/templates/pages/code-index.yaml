@@ -1,6 +1,5 @@
 # The index page (madarch-47vw.19, the architect's contract ALX-2610): the table it stands over, the columns it covers
-# in the order the SQL states them, whether it is unique, the predicate of a partial index, and the statement the
-# extractor read. An index is a structure over columns, so the page draws no diagram: its columns are its picture.
+# in the order the SQL states them, its method and expressions, uniqueness, the predicate, and the source statement.
 template: code-index
 extends: entity
 # An index is a structure over columns, so its page draws no diagram, and the graph's raw record of it and its relation
@@ -19,6 +18,8 @@ sections:
   query: |
     codeIndexTable(first: 1) { edges { node { node { id kind label } } } }
     unique
+    method
+    expressions
     where
     contested
   params:
@@ -33,6 +34,14 @@ sections:
         ru: Уникальный
       path: unique
       format: boolean
+    - label:
+        en: Method
+        ru: Метод
+      path: method
+    - label:
+        en: Expressions
+        ru: Выражения
+      path: expressions
     - label:
         en: Condition
         ru: Условие

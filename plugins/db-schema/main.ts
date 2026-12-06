@@ -114,7 +114,8 @@ interface ForeignKey {
 interface Index {
   readonly name: string;
   readonly unique: boolean;
-  readonly columns: readonly string[];
+  readonly method: string;
+  readonly keys: readonly ({ readonly column: string } | { readonly expression: string })[];
   readonly where: string | null;
   readonly place: Place;
 }
@@ -633,7 +634,7 @@ function readColumn(database: Database, table: Table, definition: PgNode, statem
     if (constraint === undefined) continue;
     const type = constraint['contype'];
     if (type === 'CONSTR_NOTNULL') column.nullable = false;
-    else if (type === 'CONSTR_PRIMARY') { column.primary_key = true; column.nullable = false; addPrimaryKey(table, [name]); }
+    else if (type === 'CONSTR_PRIMARY') { column.primary_key = true; column.nullable = false; addPrimaryKey(table, [name], placeAt(offsetOf(constraint, 'location'))); }
     else if (type === 'CONSTR_UNIQUE') column.unique = true;
     else if (type === 'CONSTR_IDENTITY') column.nullable = false;
     else if (type === 'CONSTR_DEFAULT') {
@@ -654,12 +655,12 @@ function readColumn(database: Database, table: Table, definition: PgNode, statem
  * The columns of a table's primary key, in the order the SQL states them, so a reference that names no column can be
  * proven by them. A second statement of the key is kept out of the order and named as unsupported.
  */
-function addPrimaryKey(table: Table, columns: readonly string[]): void {
+function addPrimaryKey(table: Table, columns: readonly string[], place: Place): void {
   if (columns.length === 0) return;
   if (table.primaryKey.length === 0) table.primaryKey.push(...columns);
   else if (table.primaryKey.join('\u0000') !== columns.join('\u0000')) {
     table.primaryKeyAmbiguous = true;
-    table.notes.push(`unsupported second PRIMARY KEY (${columns.join(', ')}): the table states (${table.primaryKey.join(', ')})`);
+    table.notes.push(`${place.path}:${place.lineStart}: unsupported second PRIMARY KEY (${columns.join(', ')}): the table states (${table.primaryKey.join(', ')})`);
   }
 }
 
@@ -698,7 +699,7 @@ function readTableConstraint(table: Table, constraint: PgNode, statementPlace: P
       if (type === 'CONSTR_PRIMARY') { column.primary_key = true; column.nullable = false; }
       else column.unique = true;
     }
-    if (type === 'CONSTR_PRIMARY') addPrimaryKey(table, keys);
+    if (type === 'CONSTR_PRIMARY') addPrimaryKey(table, keys, placeAt(offsetOf(constraint, 'location')));
     return;
   }
   if (type === 'CONSTR_FOREIGN') {
@@ -714,38 +715,92 @@ function readTableConstraint(table: Table, constraint: PgNode, statementPlace: P
   }
 }
 
+interface IndexSource {
+  readonly expressions: readonly (string | undefined)[];
+  readonly predicate: string | undefined;
+}
+
+/** Read source text from the lexer so index keys and predicates retain quoting and operator precedence. */
+function indexSourceOf(tokens: readonly ScanToken[], bytes: Buffer): IndexSource {
+  const expressions: (string | undefined)[] = [];
+  const open = tokens.findIndex((token) => token.text === '(');
+  let depth = 1;
+  let keyStart = open + 1;
+  let expression: string | undefined;
+  for (let at = keyStart; open >= 0 && at < tokens.length; at += 1) {
+    const token = tokens[at]!;
+    if (token.text === '(') depth += 1;
+    if (token.text === ')') {
+      depth -= 1;
+      if (depth === 1 && expression === undefined) {
+        const first = tokens[keyStart]!;
+        // A key expression is either parenthesized or a function call. Modifiers follow the closing parenthesis.
+        expression = first.text === '('
+          ? bytes.subarray(first.end, token.start).toString('utf8').trim()
+          : bytes.subarray(first.start, token.end).toString('utf8').trim();
+      }
+    }
+    if (depth === 1 && token.text === ',') {
+      expressions.push(expression);
+      expression = undefined;
+      keyStart = at + 1;
+    }
+    if (depth === 0) {
+      expressions.push(expression);
+      const where = tokens.slice(at + 1).find((next) => next.text.toUpperCase() === 'WHERE');
+      const end = tokens.at(-1);
+      const predicate = where === undefined || end === undefined
+        ? undefined
+        : bytes.subarray(where.end, end.text === ';' ? end.start : end.end).toString('utf8').trim();
+      return { expressions, predicate };
+    }
+  }
+  return { expressions, predicate: undefined };
+}
+
 /** One `IndexStmt` added to its table. */
-function readIndex(database: Database, statement: PgNode, place: Place, problems: Problem[], where: (line: number) => Problem): void {
+function readIndex(database: Database, statement: PgNode, place: Place, source: IndexSource, problems: Problem[]): void {
   const name = statement['idxname'];
   const tableName = tableNameOf(only(statement, 'relation'));
   if (typeof name !== 'string' || name === '' || tableName === undefined || name.includes(PLACEHOLDER)) {
     if (name !== undefined && typeof name === 'string' && name.includes(PLACEHOLDER)) return;
-    problems.push(where(typeof statement['location'] === 'number' ? (statement['location'] as number) : 0));
+    problems.push({ ...place, line: place.lineStart, message: 'the index name or its table could not be read' });
     return;
   }
   const table = tableOf(database, tableName, place);
-  if (typeof statement['accessMethod'] === 'string' && statement['accessMethod'] !== 'btree') {
-    table.notes.push(`unsupported access method ${statement['accessMethod']} on index ${name}`);
+  const note = (reason: string) => table.notes.push(`${place.path}:${place.lineStart}: ${reason} on index ${name}`);
+  const method = typeof statement['accessMethod'] === 'string' ? statement['accessMethod'] : 'btree';
+  if (method.includes(PLACEHOLDER)) {
+    note('the access method is composed at run time');
     return;
   }
-  const columns: string[] = [];
+  const keys: Index['keys'][number][] = [];
   const params = Array.isArray(statement['indexParams']) ? (statement['indexParams'] as unknown[]) : [];
-  for (const element of params) {
+  for (const [position, element] of params.entries()) {
     const parameter = only(element, 'IndexElem');
-    const column = parameter === undefined ? undefined : parameter['name'];
-    if (typeof column !== 'string' || column === '') {
-      table.notes.push(`unsupported expression index ${name}`);
+    const opclass = stringsOf(parameter?.['opclass']);
+    if (opclass.length > 0) {
+      table.notes.push(`${place.path}:${place.lineStart}: unsupported operator class on index ${name}: ${opclass.join('.')}`);
       return;
     }
-    if (parameter !== undefined && (Array.isArray(parameter['opclass']) && parameter['opclass'].length > 0)) {
-      table.notes.push(`unsupported operator class on index ${name}: ${stringsOf(parameter['opclass']).join('.')}`);
+    const column = parameter?.['name'];
+    if (typeof column === 'string' && column !== '' && !column.includes(PLACEHOLDER)) {
+      keys.push({ column });
+      continue;
+    }
+    const expression = source.expressions[position];
+    if (parameter?.['expr'] === undefined || expression === undefined || expression === '' || expression.includes(PLACEHOLDER)) {
+      note(`could not read key ${position + 1}`);
       return;
     }
-    columns.push(column);
+    keys.push({ expression });
   }
-  const whereText = statement['whereClause'] === undefined ? null : expressionTextOf(statement['whereClause']);
-  if (statement['whereClause'] !== undefined && whereText === undefined) problems.push(where(0));
-  table.indexes.set(name, { name, unique: statement['unique'] === true, columns, where: whereText ?? null, place });
+  if (statement['whereClause'] !== undefined && (source.predicate === undefined || source.predicate === '' || source.predicate.includes(PLACEHOLDER))) {
+    note('could not read the WHERE predicate');
+    return;
+  }
+  const where = statement['whereClause'] === undefined ? null : source.predicate ?? null;
+  table.indexes.set(name, { name, unique: statement['unique'] === true, method, keys, where, place });
 }
 
 /** Every `TypeName` a statement holds, at any depth: a column's type, a cast's target, a return type. */
@@ -879,7 +934,7 @@ function databaseOf(model: Model, repository: string, place: Place): Database {
 }
 
 /** One statement of a literal, applied to the model. `lineOf` maps a byte offset of the literal to a file line. */
-function readStatement(database: Database, statement: PgNode, place: Place, lineOf: (offset: number) => number, checkAt: (offset: number) => string | undefined, problems: Problem[]): void {
+function readStatement(database: Database, statement: PgNode, place: Place, lineOf: (offset: number) => number, checkAt: (offset: number) => string | undefined, problems: Problem[], indexSource: () => IndexSource): void {
   const create = only(statement, 'CreateStmt');
   const index = only(statement, 'IndexStmt');
   const alter = only(statement, 'AlterTableStmt');
@@ -924,7 +979,7 @@ function readStatement(database: Database, statement: PgNode, place: Place, line
     // An index on a session-local table is session-local too: no table of it stands, so the index names none.
     const indexed = tableNameOf(only(index, 'relation'));
     if (indexed !== undefined && sessionLocal(database, indexed)) return;
-    readIndex(database, index, place, problems, where);
+    readIndex(database, index, place, indexSource(), problems);
     return;
   }
   if (alter !== undefined) {
@@ -981,12 +1036,14 @@ function readLiteral(database: Database, literal: Literal, place: Place, problem
     if (statement === null || typeof statement !== 'object') continue;
     const at = typeof held['stmt_location'] === 'number' ? held['stmt_location'] : 0;
     const length = typeof held['stmt_len'] === 'number' ? held['stmt_len'] : 0;
-    const last = length > 0 ? tokens[lineAt(tokenStarts, at + length) - 1] : tokens.at(-1);
-    const statementPlace: Place = { ...place, lineStart: lineAtByte(at), lineEnd: lineAtByte(Math.max(at, (last?.end ?? at) - 1)) };
+    const start = at <= (tokenStarts[0] ?? 0) ? 0 : lineAt(tokenStarts, at - 1);
+    const end = length > 0 ? lineAt(tokenStarts, at + length) : tokens.length;
+    const last = tokens[end - 1];
+    const statementPlace: Place = { ...place, lineStart: lineAtByte(tokens[start]?.start ?? at), lineEnd: lineAtByte(Math.max(at, (last?.end ?? at) - 1)) };
     if (literal.substituted && composedName(statement as PgNode)) {
       problems.push({ repository: place.repository, path: place.path, line: statementPlace.lineStart, message: 'the table or index is named by a substitution, so the SQL does not state which one it creates: the literal is read as far as the names it holds' });
     }
-    readStatement(database, statement as PgNode, statementPlace, lineAtByte, checkAt, problems);
+    readStatement(database, statement as PgNode, statementPlace, lineAtByte, checkAt, problems, () => indexSourceOf(tokens.slice(start, end), bytes));
   }
 }
 
@@ -1210,7 +1267,9 @@ function answerOf(model: Model, vertices: VertexResult[], edges: EdgeResult[], u
         const child = { kind: INDEX_KIND, key: { name: index.name }, keyEdges: { 'code.index-table': ref } };
         vertices.push({ ...child, values: indexValuesOf('', index), evidence: evidenceOf(index.place) });
         edges.push({ kind: HAS_INDEX, from: ref, to: child, evidence: evidenceOf(index.place) });
-        for (const [position, name] of index.columns.entries()) {
+        for (const [position, key] of index.keys.entries()) {
+          if (!('column' in key)) continue;
+          const name = key.column;
           if (!table.columns.has(name)) {
             model.problems.push({ repository: index.place.repository, path: index.place.path, line: index.place.lineStart, message: `index ${index.name} names missing column ${name}` });
             continue;
@@ -1378,9 +1437,10 @@ function columnValuesOf(_tableKey: string, column: Column): Values {
   return { type: column.type, nullable: column.nullable, default: column.defaultText, primary_key: column.primary_key, unique: column.unique, check: column.checks };
 }
 
-/** An index's values: whether it is unique, the columns it covers and a partial index's predicate. Its table is its key. */
+/** An index's values. Its table is part of its key, and named columns are edges. */
 function indexValuesOf(_tableKey: string, index: Index): Values {
-  return { unique: index.unique, where: index.where };
+  const expressions = index.keys.flatMap((key) => 'expression' in key ? [key.expression] : []);
+  return { unique: index.unique, method: index.method, expressions, where: index.where };
 }
 
 /** Code point order, as the host orders keys. */
@@ -1418,7 +1478,7 @@ const CONTRACT = {
       fields: [
         field('name', 'text', 'The table\'s name, schema-qualified when the SQL names a schema other than public.', 'node', true),
         field('schema', 'text', 'The schema the table stands in, when the SQL names one other than public.', 'graph', false),
-        field('unsupported', 'text', 'Unsupported SQL and ambiguous declarations that prevent a complete table description.', 'unsupported expression index', false),
+        field('unsupported', 'text', 'Unsupported SQL and ambiguous declarations that prevent a complete table description.', 'src/schema.ts:12: unsupported operator class on index term_prefix: text_pattern_ops', false),
         field('constraint', 'json', 'The constraints the SQL states for the table as a whole, as it writes them: its CHECK expressions and its composite UNIQUE keys.', ['UNIQUE (a, b)', 'CHECK (a <> b)'], false),
       ],
     },
@@ -1443,6 +1503,8 @@ const CONTRACT = {
       fields: [
         field('name', 'text', 'The index\'s name.', 'edge_once', true),
         field('unique', 'boolean', 'Whether the index is unique.', true, true),
+        field('method', 'text', 'The PostgreSQL index access method, with btree as the default.', 'btree', false),
+        field('expressions', 'json', 'The index key expressions in their declared order, as written in SQL.', ['lower(name)'], false),
         field('where', 'text', 'The predicate of a partial index, as the SQL writes it; null when it covers every row.', 'parent IS NULL', false),
       ],
     },
