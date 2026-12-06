@@ -788,7 +788,9 @@ describe.skipIf(sandboxProblem !== undefined)('db-schema output in the table pag
       const index = indexes.edges.find(edge => edge.node.name === 'child_parent')?.node;
       expect(index).toBeDefined();
       const cell = page.sections.find(section => section.id === 'indexes')?.params['columns'] as { path: string; format?: string }[];
-      expect(cell.find(column => column.path === 'node.columns')?.format).toBe('links');
+      // The index's columns are chips in the compact data dictionary of the accepted redesign (ALX-2609, package C),
+      // while the binding this case guards is unchanged: every column reaches the cell through the declared edge.
+      expect(cell.find(column => column.path === 'node.columns')?.format).toBe('chips');
       expect(index!.columns.edges.map(edge => edge.node.node.label)).toEqual(names);
       expect(index!.columns.totalCount).toBe(width);
       expect(index!.columns.pageInfo.hasNextPage).toBe(false);

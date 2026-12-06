@@ -1538,6 +1538,15 @@
     "diagramZoomOut": "Уменьшить",
     "diagramEmpty": "Граф ещё не описывает сущности для этой диаграммы.",
     "diagramFallbackTitle": "ER-диаграмма",
+    "diagramLinks": {
+      "direction": "Направление",
+      "from": "Откуда",
+      "to": "Куда",
+      "source": "Источник",
+      "outgoing": "Исходящий ↗",
+      "incoming": "Входящий ↙",
+      "self": "На себя ↺"
+    },
     "diagramNoLinks": "Граф не описывает связей.",
     "tableFind": "Найти"
   },

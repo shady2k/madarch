@@ -13,6 +13,7 @@ export interface DiagramEndpoint {
 export interface DiagramConstraint {
   readonly id: string;
   readonly label?: string;
+  readonly direction?: 'outgoing' | 'incoming' | 'self';
   readonly pairs: readonly {
     readonly from: DiagramEndpoint;
     readonly to: DiagramEndpoint;

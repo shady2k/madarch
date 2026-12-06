@@ -1538,6 +1538,15 @@
     "diagramZoomOut": "Zoom out",
     "diagramEmpty": "The graph has no entities for this diagram yet.",
     "diagramFallbackTitle": "ER diagram",
+    "diagramLinks": {
+      "direction": "Direction",
+      "from": "From",
+      "to": "To",
+      "source": "Source",
+      "outgoing": "Outgoing ↗",
+      "incoming": "Incoming ↙",
+      "self": "Self ↺"
+    },
     "diagramNoLinks": "The graph states no links.",
     "tableFind": "Find"
   },

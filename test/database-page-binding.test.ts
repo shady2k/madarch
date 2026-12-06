@@ -127,9 +127,9 @@ beforeAll(async () => {
   const alterFile = { ...file, key: { path: 'db/migration.sql' }, values: {} };
   const alterBlob = { kind: 'code.blob', key: { digest: ALTER_DIGEST }, values: { content: ALTER } };
   const alterEvidence = [{ target: alterBlob, locator: alterLocator }];
-  const database = { kind: 'code.database', key: { name: 'madarch' }, keyEdges: { 'code.database-repository': repository }, values: { migrations: 'not-described' } };
-  const otherDatabase = { ...database, key: { name: 'other' } };
-  const emptyDatabase = { ...database, key: { name: 'empty' } };
+  const database = { kind: 'code.database', key: { name: 'madarch' }, keyEdges: { 'code.database-repository': repository }, values: { migrations: 'not-described', dbms: 'PostgreSQL' as string | null } };
+  const otherDatabase = { ...database, key: { name: 'other' }, values: { ...database.values, dbms: null } };
+  const emptyDatabase = { ...database, key: { name: 'empty' }, values: { ...database.values, dbms: null } };
   const table = (name: string, parent = database) => ({ kind: 'code.table', key: { name }, keyEdges: { 'code.table-database': parent }, values: { schema: 'public' } });
   const column = (tableName: string, name: string, values: Record<string, unknown>) =>
     ({ kind: 'code.column', key: { name }, keyEdges: { 'code.column-table': table(tableName) }, values });
@@ -379,14 +379,14 @@ describe('the database page draws the schema and lists its tables', () => {
     ]);
     // One grid: the database's whole index amount stands beside its table amount, and the source's silence on the
     // migrations is no row at all — the template maps that state to no words (madarch-47vw.23).
-    const factsSection = sectionOf(composition, 'facts');
-    expect(data[factsSection.id]).toMatchObject({ name: 'madarch', indexes: 1, tables: { totalCount: 3 }, migrations: 'not-described' });
-    expect(factsSection.params).toMatchObject({ contestedPath: 'contested' });
+    const factsSection = sectionOf(composition, 'migrations');
+    expect(data['header']).toMatchObject({ indexes: 1, columns: 5, tables: { totalCount: 3 } });
+    expect(data[factsSection.id]).toMatchObject({ migrations: 'not-described' });
     expect(composition.sections.filter((one) => one.component === 'facts')).toHaveLength(1);
     const migrationRow = (factsSection.params['rows'] as { readonly path: string; readonly values?: Record<string, Record<string, string>> }[]).find((row) => row.path === 'migrations')!;
-    expect(migrationRow.values?.['not-described']).toEqual({ en: '', ru: '' });
+    expect(migrationRow.values?.['not-described']).toEqual({ en: 'The source does not describe this database\'s migrations.', ru: 'Источник не описывает миграции этой базы.' });
     // The tables list keeps the schema inside the name the graph states and draws no separate column for it.
-    expect((sectionOf(composition, 'tables').params['columns'] as { readonly path: string }[]).map((column) => column.path)).toEqual(['node.label', 'node.columns.totalCount', 'node.indexes.totalCount']);
+    expect((sectionOf(composition, 'tables').params['columns'] as { readonly path: string }[]).map((column) => column.path)).toEqual(['node.label', 'node.columns.totalCount', 'node.relations.totalCount', 'node.indexes.totalCount']);
     expect(sectionOf(composition, 'tables').params['stickyHeader']).toBe(true);
     // The page's way into the graph's own record is gone, and its way into the journal stands below the sections.
     for (const id of ['details', 'outgoing', 'backlinks']) expect(composition.sections.map((one) => one.id)).not.toContain(id);
@@ -394,7 +394,7 @@ describe('the database page draws the schema and lists its tables', () => {
   });
 });
 
-test('the published Databases list returns exact totals across two cursor pages with one aggregate per page', async () => {
+test('the published Databases list returns exact totals across cursor pages with batched aggregates', async () => {
   const repository = { kind: 'code.repository', key: { name: 'madarch' } };
   const database = (name: string) => ({ kind: 'code.database', key: { name }, keyEdges: { 'code.database-repository': repository } });
   const large = database('z-large');
@@ -413,10 +413,10 @@ test('the published Databases list returns exact totals across two cursor pages 
     }, 1, { author: 'db-schema@1' });
   });
 
-  const expectedTotals = new Map<string, readonly [number, number]>([
-    ['empty', [0, 0]], ['madarch', [3, 1]], ['other', [1, 0]],
-    ...padding.map(({ key }) => [key.name, [0, 0] as const] as const),
-    ['z-large', [55, 3]],
+  const expectedTotals = new Map<string, readonly [number, number, number]>([
+    ['empty', [0, 0, 0]], ['madarch', [3, 5, 1]], ['other', [1, 1, 0]],
+    ...padding.map(({ key }) => [key.name, [0, 0, 0] as const] as const),
+    ['z-large', [55, 0, 3]],
   ]);
   const { rows } = await owner.run(tx => tx.query<{ id: string; name: string }>(`
     SELECT n.uid::text AS id, n.key->>'name' AS name
@@ -430,8 +430,8 @@ test('the published Databases list returns exact totals across two cursor pages 
   const composition = composePage(published, { kind: 'catalogue', id: catalogue, view: 'records' });
   expect(composition.template).toBe(CATALOGUE_TEMPLATE);
   expect(composition.findings).toEqual([]);
-  expect(composition.sections.map((one) => one.id)).toEqual(['header', 'fillKind', 'records', 'createAuthored']);
-  expect(composition.variables['records_first']).toBe(20);
+  expect(composition.sections.map((one) => one.id)).toEqual(['header', 'stats', 'fillKind', 'records', 'createAuthored']);
+  expect(composition.variables['records_first']).toBe(10);
   const document = parse(composition.operation);
   expect(validate(schema, document).map(error => error.message)).toEqual([]);
   const order = [{ field: 'name', direction: 'ASC' }];
@@ -443,7 +443,7 @@ test('the published Databases list returns exact totals across two cursor pages 
 
   type Records = {
     instances: {
-      edges: { node: { id: string; label: string; tables: { totalCount: number }; indexes: number } }[];
+      edges: { node: { id: string; label: string; tables: { totalCount: number }; columns: number; indexes: number; dbms: string | null } }[];
       pageInfo: { hasNextPage: boolean; endCursor: string };
       totalCount: number;
     };
@@ -467,39 +467,45 @@ test('the published Databases list returns exact totals across two cursor pages 
     return { ...instances, aggregates, reads: statements.length };
   };
   // Open the first page with the operation's own default and warm the cache for both measured reads.
-  const defaultQuery = composition.operation.replace('$records_first: Int', '$records_first: Int = 20');
+  const defaultQuery = composition.operation.replace('$records_first: Int', '$records_first: Int = 10');
   expect(defaultQuery).not.toBe(composition.operation);
   const defaultVariables: Record<string, unknown> = { ...variables };
   delete defaultVariables['records_first'];
   const defaultPage = await executeGraphql(owner, { folder, manifests }, { query: defaultQuery, variables: defaultVariables });
   expect(defaultPage.body.errors).toBeUndefined();
   const defaultRecords = splitResponse(composition, defaultPage.body.data as Record<string, unknown>)['records'] as Records;
-  expect(defaultRecords.instances.edges).toHaveLength(20);
+  expect(defaultRecords.instances.edges).toHaveLength(10);
+  expect(defaultRecords.instances.edges.find(({ node }) => node.label === 'madarch')?.node.dbms).toBe('PostgreSQL');
   const first = await read();
   expect(first.totalCount).toBe(21);
-  expect(first.edges).toHaveLength(20);
+  expect(first.edges).toHaveLength(10);
   expect(first.pageInfo).toEqual({ hasNextPage: true, endCursor: expect.any(String) });
   const second = await read(first.pageInfo.endCursor);
   expect(second.totalCount).toBe(21);
-  expect(second.edges).toHaveLength(1);
-  expect(second.pageInfo).toEqual({ hasNextPage: false, endCursor: expect.any(String) });
-  const actual = [...first.edges, ...second.edges].map(({ node }) => [node.id, node.label, node.tables.totalCount, node.indexes]);
+  expect(second.edges).toHaveLength(10);
+  expect(second.pageInfo).toEqual({ hasNextPage: true, endCursor: expect.any(String) });
+  const third = await read(second.pageInfo.endCursor);
+  expect(third.edges).toHaveLength(1);
+  expect(third.pageInfo).toEqual({ hasNextPage: false, endCursor: expect.any(String) });
+  const actual = [...first.edges, ...second.edges, ...third.edges].map(({ node }) => [node.id, node.label, node.tables.totalCount, node.columns, node.indexes]);
   expect(actual).toEqual(expected);
   expect(new Set(actual.map(row => row[0])).size).toBe(21);
-  expect(first.aggregates).toBe(1);
-  expect(second.aggregates).toBe(1);
+  expect(first.aggregates).toBe(2);
+  expect(second.aggregates).toBe(2);
+  expect(third.aggregates).toBe(2);
   expect(first.reads).toBe(second.reads);
-  console.log(`Databases list depth/cost: ${depth}/${cost}; rows/aggregate/SQL: 20/${first.aggregates}/${first.reads}, 1/${second.aggregates}/${second.reads}`);
+  console.log(`Databases list depth/cost: ${depth}/${cost}; rows/aggregate/SQL: 10/${first.aggregates}/${first.reads}, 1/${third.aggregates}/${third.reads}`);
 });
 
 describe('the table page lists its columns with the foreign key each one carries', () => {
   test('a column names the column it references, and the page carries the statement that declares the table', async () => {
     const { composition, data } = await page('code.table', uid('items'));
-    const rows = data[sectionOf(composition, 'columns').id] as { edges: { node: { label: string; codeForeignKey: { totalCount: number } } }[]; totalCount: number };
+    const rows = data[sectionOf(composition, 'columns').id] as { edges: { node: { label: string; references: { totalCount: number; edges: { node: { node: { label: string } } }[] } } }[]; totalCount: number };
     expect(rows.totalCount).toBe(3);
-    const byName = new Map(rows.edges.map((edge) => [edge.node.label, edge.node.codeForeignKey]));
+    const byName = new Map(rows.edges.map((edge) => [edge.node.label, edge.node.references]));
     expect(byName.get('order_id')?.totalCount).toBe(4);
     expect(byName.get('qty')?.totalCount).toBe(1);
+    expect(byName.get('qty')?.edges[0]?.node.node.label).toBe('note');
     const diagram = sectionOf(composition, 'diagram');
     const projection = await readErdProjection(owner, { folder }, { entity: uid('items'), section: diagram.id });
     const model = erdOf(projection!.edges, { title: 'Items', lang: 'en', base: '', subject: uid('items') });
@@ -704,14 +710,15 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
     try {
       const base = `/products/${basename(folder)}`;
       const steps = [
-        { lang: 'en', width: 1440, height: 900, list: 'Indexes', details: 'Details', ddl: 'Open source' },
-        { lang: 'ru', width: 390, height: 844, list: 'Индексов', details: 'Сведения', ddl: 'Открыть исходный код' },
+        { lang: 'en', width: 1440, height: 900, list: 'Indexes', ddl: 'Open source' },
+        { lang: 'ru', width: 390, height: 844, list: 'Индексов', ddl: 'Открыть исходный код' },
       ];
-      for (const { lang, width, height, list, details, ddl } of steps) {
+      for (const { lang, width, height, list, ddl, theme } of steps.flatMap(step => ['light', 'dark'].map(theme => ({ ...step, theme })))) {
         const page = await browser.newPage();
         const errors: string[] = [];
         const replies: Promise<void>[] = [];
         let renders = 0;
+        const diagramMetrics: { width: number; height: number; nodes: number }[] = [];
         page.on('pageerror', error => errors.push(String(error)));
         page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
         page.on('response', response => {
@@ -727,6 +734,11 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
           const frame = await iframe?.contentFrame();
           if (frame == null) throw new Error(`${import.meta.path}: Archify iframe did not load`);
           await frame.waitForSelector('svg[data-erd-ui]');
+          diagramMetrics.push(await frame.$eval('.diagram-container', container => ({
+            width: Math.round(container.getBoundingClientRect().width),
+            height: Math.round(container.getBoundingClientRect().height),
+            nodes: container.querySelectorAll('svg[data-erd-ui] [data-node-label]').length,
+          })));
           const zoom = (direction: string) => `button[data-view="${direction}"]`;
           const percent = () => frame.$eval('[data-view-percent]', label => label.textContent);
           const checkControls = async () => {
@@ -790,6 +802,7 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
           expect(await journal!.evaluate(link => link.getAttribute('href'))).toBe(`${base}${suffix}?view=journal`);
         };
         await page.setViewport({ width, height });
+        await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }]);
         await page.evaluateOnNewDocument(language => {
           if (window === window.top) localStorage.setItem('madarch-wiki-language', language);
         }, lang);
@@ -797,15 +810,20 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         await page.waitForSelector('[data-section="records"] tbody, [data-testid="role-first-skip"]');
         if (await page.$('[data-testid="role-first-skip"]')) await page.click('[data-testid="role-first-skip"]');
         const row = await page.waitForSelector(`[data-section="records"] tr:has(a[href$="/e/code.database/${uid('app')}"])`);
-        expect(await row!.$$eval('td', cells => cells.slice(0, 3).map(cell => cell.textContent?.trim()))).toEqual(['madarch', '3', '1']);
+        const cells = await row!.$$eval('td', values => values.map(cell => cell.textContent?.trim()));
+        expect(cells.slice(0, 4)).toEqual(['madarch', '3', '5', '1']);
+        expect(cells.at(-1)).toBe('PostgreSQL');
+        const totals = await page.$$eval('[data-testid="stats-strip"] dd', counters => counters.map(counter => Number(counter.textContent)));
+        expect(totals).toHaveLength(4);
+        expect(totals.every(total => total > 0)).toBe(true);
         expect(await page.$$eval('[data-section="records"] th', cells => cells.map(cell => cell.textContent?.trim()))).toContain(list);
         const searched = page.waitForResponse(response => {
           if (!new URL(response.url()).pathname.endsWith('/graphql')) return false;
           const request = response.request().postData();
           return request !== undefined && JSON.parse(request).variables?.records_where !== undefined;
         });
-        await page.type('[data-section="records"] [data-testid="table-search"]', 'madarch');
-        await page.click('[data-section="records"] [data-testid="table-find"]');
+        await page.type('[data-section="records"] th [data-testid="table-search"]', 'madarch');
+        await page.keyboard.press('Enter');
         const searchReply = await searched;
         expect((await searchReply.json() as MessageBody).errors).toBeUndefined();
         expect(JSON.parse(searchReply.request().postData()!).variables.records_where).toEqual({ name: { _contains: 'madarch' } });
@@ -815,12 +833,13 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         });
         await follow('records', 'code.database', uid('app'));
         const schemaFrame = await openDiagram();
-        expect(await page.$eval('[data-section="facts"] h2', heading => heading.textContent)).toBe(details);
+        expect(await page.$('[data-section="facts"]')).toBeNull();
         // The header states where the page's data comes from as one compact chip of the parts the graph answered: the
         // place the statement was read at, with its line, never the content digest the store keeps for the text. The
         // origin reads as that place rather than as the blob's name since `madarch-47vw.38`; the chip itself and the
         // parts a readable source yields are proven on the header in `wiki/app/src/page.test.tsx` (madarch-47vw.39).
-        expect(await page.$$eval('[data-testid="header-metadata"] [data-testid="provenance-chip"]', nodes => nodes.map(node => node.textContent?.trim() ?? ''))).toEqual(['db/schema.sql:1']);
+        expect(await page.$$('[data-testid="header-metadata"] [data-testid="provenance-chip"]')).toHaveLength(1);
+        expect(await page.$eval('[data-testid="provenance-chip"] a[href*="/p/source-evidence"]', link => link.textContent)).toBe('db/schema.sql:1');
         expect(await page.$eval('[data-testid="page-header"]', header => header.textContent ?? '')).not.toContain(DIGEST);
         // Archify puts its index under the picture at this width. The page's override keeps every table's whole name on
         // one line with an ellipsis and the whole name on hover: Archify's own bottom rail wraps a long name mid-word and
@@ -860,6 +879,22 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         await page.keyboard.down('Control');
         try { await tableFrame.click(`${columnLink} text.t-primary`); } finally { await page.keyboard.up('Control'); }
         await (await (await opened).page())?.close();
+        expect(await page.$$('[data-section="columns"] th')).toHaveLength(4);
+        expect(await page.$eval('[data-section="columns"] tbody', body => body.textContent)).toContain('NOT NULL');
+        const fkTable = '[data-testid="diagram-constraints"] table';
+        await page.waitForSelector(fkTable);
+        expect(await page.$eval(fkTable, table => table.textContent)).toContain(lang === 'ru' ? 'Исходящий ↗' : 'Outgoing ↗');
+        const citation = await page.waitForSelector(`${fkTable} summary`);
+        expect(await citation!.evaluate(summary => summary.textContent)).toBe('db/migration.sql:1');
+        await citation!.click();
+        await page.waitForFunction(selector => document.querySelector(`${selector} [data-testid="source-excerpt"]`)
+          ?.textContent?.includes('ALTER TABLE items ADD CONSTRAINT pair'), {}, fkTable);
+        await follow('columns', 'code.column', columnPath!.split('/').at(-1)!);
+        expect(await page.$('[data-testid="projected-diagram"]')).toBeNull();
+        expect(await page.$eval('[data-testid="header-metadata"]', header => header.textContent)).toContain('NOT NULL');
+        await page.click('[data-section="definition"] summary');
+        await page.waitForSelector('[data-section="definition"] [data-testid="source-excerpt"]');
+        await page.goBack();
         await follow('indexes', 'code.index', uid('items_order'));
         const disclosure = await page.waitForSelector('[data-section="definition"] summary');
         expect(await disclosure!.evaluate(summary => summary.textContent?.trim())).toBe(ddl);
@@ -871,9 +906,9 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         await page.waitForFunction(() => location.pathname.endsWith('/p/source-evidence')
           && document.querySelector('[data-testid="source-page"] #L3')?.textContent?.includes('CREATE INDEX items_order'));
         await Promise.all(replies);
-        expect(renders).toBe(2);
+        expect(renders).toBeGreaterThanOrEqual(2);
         expect(errors).toEqual([]);
-        console.log(`Chromium ${lang} ${width}×${height}: madarch 3 tables/1 index → 2 ERDs → index DDL → pinned line 3; ${replies.length} GraphQL responses, ${errors.length} errors`);
+        console.log(`Chromium ${lang} ${theme} ${width}×${height}: catalogue, database, table, column and index; ${renders} ERD responses, ${replies.length} GraphQL responses, ${errors.length} errors, diagrams ${JSON.stringify(diagramMetrics)}`);
         await page.close();
       }
     } finally { await browser.close(); }
@@ -966,7 +1001,7 @@ test.skipIf(!browserEnabled)('the database route draws the reader\'s first scree
       expect(requests).toEqual([`${base}/render/diagram`]);
       // A reader reads one heading per thing: the page states its own grid once and names nothing the graph keeps for itself.
       const headingsOf = async (): Promise<string[]> => await page.$$eval('[data-testid="page"] h2', (nodes) => nodes.map((node) => node.textContent ?? ''));
-      expect((await headingsOf()).filter((word) => word === 'Details')).toHaveLength(1);
+      expect((await headingsOf()).filter((word) => word === 'Details')).toHaveLength(0);
       expect((await headingsOf()).filter((word) => word === 'Graph record')).toHaveLength(0);
       // The header states where the page's data comes from as one compact chip of readable parts, never as the content
       // digest the graph also records (madarch-47vw.39): the digest is no provenance a reader reads. The one part here is
@@ -974,7 +1009,7 @@ test.skipIf(!browserEnabled)('the database route draws the reader\'s first scree
       // origin say instead of the blob's name. The page's way into the journal stands below its content rather than
       // above its title (madarch-47vw.23).
       const provenance = async (): Promise<string[]> => await page.$$eval('[data-testid="header-metadata"] [data-testid="provenance-chip"]', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
-      expect(await provenance()).toEqual(['db/schema.sql:1']);
+      expect(await provenance()).toEqual([expect.stringContaining('db/schema.sql:1')]);
       expect(await page.$eval('[data-testid="page-header"]', (header) => header.textContent ?? '')).not.toContain(DIGEST);
       expect(await page.$$eval('[data-testid="page"] > *', (nodes) => nodes.at(-1)?.getAttribute('data-journal') ?? null)).toBe('navigation');
       const journal = await page.$eval('[data-journal="navigation"] a', (link) => link.getAttribute('href') ?? '');
@@ -983,9 +1018,9 @@ test.skipIf(!browserEnabled)('the database route draws the reader\'s first scree
       await page.evaluate(() => localStorage.setItem('madarch-wiki-language', 'ru'));
       await page.goto(`${server.url}${base}/e/code.database/${uid('app')}`, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('[data-testid="archify-pane"]:not([data-hidden]) iframe');
-      expect((await headingsOf()).filter((word) => word === 'Сведения')).toHaveLength(1);
+      expect((await headingsOf()).filter((word) => word === 'Сведения')).toHaveLength(0);
       expect((await headingsOf()).filter((word) => word === 'Запись графа')).toHaveLength(0);
-      expect(await provenance()).toEqual(['db/schema.sql:1']);
+      expect(await provenance()).toEqual([expect.stringContaining('db/schema.sql:1')]);
       await page.evaluate(() => localStorage.removeItem('madarch-wiki-language'));
       // Each page a reader opens under the product's own address draws the same first screen and asks Archify once.
       requests.length = 0;
@@ -1137,7 +1172,7 @@ describe('the database route reads as documentation, not as the graph own record
       for (const language of ['en', 'ru'] as const) {
         const seen = words(language);
         expect(new Set(seen).size).toBe(seen.length);
-        expect(seen.filter((word) => word === summary[language])).toHaveLength(1);
+        expect(seen.filter((word) => word === summary[language])).toHaveLength(kind === 'code.index' ? 1 : 0);
         expect(seen).not.toContain(language === 'en' ? 'Graph record' : 'Запись графа');
       }
       // The way into the journal is one press away, under the page's own content, and its address is unchanged.

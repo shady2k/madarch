@@ -9,7 +9,7 @@ interface LabelledValue {
 export function MetadataLine({ items, children }: { readonly items: readonly LabelledValue[]; readonly children?: ReactNode }) {
   if (items.length === 0 && children == null) return null;
   return <InlineGroup flush data-testid="header-metadata">
-    {items.map(({ label, value }, index) => <Metadata key={index}>{label} {value}</Metadata>)}
+    {items.map(({ label, value }, index) => <Metadata key={index}>{label === '' ? null : `${label} `}{value}</Metadata>)}
     {children}
   </InlineGroup>;
 }

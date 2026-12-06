@@ -269,7 +269,7 @@ export function composePage(bootstrap: Bootstrap, address: PageAddress, onlySect
   // Reuse the table and commands from the product's own template, including the templates of existing products.
   const kindRecords = records === undefined || kindId === undefined ? undefined : { id: kindId };
   const pageSections = records === undefined ? visible : [
-    ...visible.filter((section) => section.component === 'header' || section.component === 'fill-kind'),
+    ...visible.filter((section) => section.component === 'header' || section.component === 'stats-strip' || section.component === 'fill-kind'),
     records,
     ...visible.filter((section) => section.component === 'authored' && section.params['mode'] === 'create'),
   ];

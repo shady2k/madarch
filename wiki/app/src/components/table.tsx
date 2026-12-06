@@ -29,6 +29,7 @@ interface Column {
   readonly sortField?: unknown;
   readonly hideIfAllEmpty?: boolean;
   readonly entityPath?: unknown;
+  readonly distinctLinks?: boolean;
   readonly parts?: readonly { readonly path: string; readonly label: unknown; readonly values?: Readonly<Record<string, unknown>> }[];
   readonly badges?: readonly { readonly path: string; readonly label: unknown; readonly when?: 'true' | 'present' }[];
   /**
@@ -210,20 +211,29 @@ export function TableSection({ context }: { readonly context: SectionContext }):
         return <CommitLine commit={value as CommitNode} base={context.base} open={context.open} language={language} withDate={false} withAuthor={false} />;
       }
       if (format === 'links' || column.format === 'chips') {
-        const linked = edgesOf(value);
+        const edges = edgesOf(value);
+        const seen = new Set<string>();
+        const linked = edges.flatMap(edge => {
+          const node = (edge['node'] ?? edge) as Record<string, unknown>;
+          const target = (node['node'] ?? node) as Record<string, unknown>;
+          const address = entityHref(target);
+          if (column.distinctLinks === true && address !== undefined) {
+            if (seen.has(address)) return [];
+            seen.add(address);
+          }
+          return [target];
+        });
         const more = nextOf(value);
         return <>
-          {linked.map((edge, at2) => {
-            const linkedNode = (edge['node'] ?? edge) as Record<string, unknown>;
-            const target = (linkedNode['node'] ?? linkedNode) as Record<string, unknown>;
+          {linked.map((target, at2) => {
             const address = entityHref(target);
             const label = String(target['label'] ?? '');
             const link = <TextLink href={address === undefined ? undefined : context.base + address} {...(address === undefined ? {} : follow(context.open, context.base + address))}>{label}{column.format !== 'chips' && at2 + 1 < linked.length ? ', ' : ''}</TextLink>;
             // A chip is its own element; a plain list stays one run of links with its commas, so an index's columns
             // never break into separate lines (ALX-3037).
-            return column.format === 'chips' ? <Badge key={String(target['id'] ?? at2)}>{link}</Badge> : <Fragment key={String(target['id'] ?? at2)}>{link}</Fragment>;
+            return column.format === 'chips' ? <Badge key={at2}>{link}</Badge> : <Fragment key={at2}>{link}</Fragment>;
           })}
-          {more.hasNext ? <Paragraph>{t('knowledge.tableMoreRelations', { shown: linked.length, total: totalOf(value) })}</Paragraph> : null}
+          {more.hasNext ? <Paragraph>{t('knowledge.tableMoreRelations', { shown: edges.length, total: totalOf(value) })}</Paragraph> : null}
         </>;
       }
       if (format === 'repository') {
