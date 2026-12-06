@@ -638,16 +638,16 @@ describe('a page that leaves out inherited sections', () => {
     expect(refused.some((one) => one.path === 'journal-link')).toBe(true);
   });
 
-  test('the database route\'s own pages leave the graph record out and read one grid of whole-database facts', () => {
-    const files = ['entity', 'code-database', 'code-table', 'code-index'].map((name) => [name, body(name)] as const);
+  test('the database route\'s own pages leave the graph record out and state each screen from its dense header down', () => {
+    const files = ['entity', 'code-database', 'code-table', 'code-column', 'code-index'].map((name) => [name, body(name)] as const);
     const held = read(files);
-    for (const name of ['code-database', 'code-table', 'code-index']) {
+    for (const name of ['code-database', 'code-table', 'code-column', 'code-index']) {
       const resolved = resolveTemplate(name, held);
-      expect(resolved.findings).toEqual([]);
+      expect({ name, findings: resolved.findings }).toEqual({ name, findings: [] });
       const ids = resolved.resolved!.sections.map((one) => one.id);
-      expect(ids).not.toContain('details');
-      expect(ids).not.toContain('outgoing');
-      expect(ids).not.toContain('backlinks');
+      expect([name, ids.includes('details')]).toEqual([name, false]);
+      expect([name, ids.includes('outgoing')]).toEqual([name, false]);
+      expect([name, ids.includes('backlinks')]).toEqual([name, false]);
       expect(resolved.resolved!.journalLink).toBe('bottom');
     }
     // An index is a structure over columns: its page holds no picture, and the ER pages keep theirs.
@@ -657,37 +657,84 @@ describe('a page that leaves out inherited sections', () => {
     for (const name of ['code-database', 'code-table']) {
       expect(resolveTemplate(name, held).resolved!.sections.some((one) => one.component === 'diagram')).toBe(true);
     }
-    // One grid: the database's tables and its indexes are two rows of the same section, and no second facts section follows.
+    // The database states its repository and its whole-database counts in the header's one metadata line, and the
+    // duplicated «Сведения» grid is gone: the schema follows the header, and only the migrations keep a row of their own.
     const database = resolveTemplate('code-database', held).resolved!;
-    expect(database.sections.filter((one) => one.component === 'facts').map((one) => one.id)).toEqual(['facts']);
-    const facts = database.sections.find((one) => one.id === 'facts')!;
-    const rows = facts.params['rows'] as readonly { readonly label: Record<string, string>; readonly path: string }[];
-    expect(rows.map((row) => row.path)).toEqual([
-      'name',
-      'codeDatabaseRepository.edges.0.node.node.label',
+    expect(database.sections.map((one) => one.id)).toEqual(['header', 'diagram', 'editAuthored', 'tables', 'migrations']);
+    const header = database.sections[0]!;
+    expect(header.component).toBe('header');
+    const metadata = header.params['metadata-line'] as readonly { readonly path: string; readonly format?: string; readonly entityPath?: string }[];
+    expect(metadata.map((one) => one.path)).toEqual([
+      'repository.edges.0.node.node.label',
       'tables.totalCount',
+      'columns',
       'indexes',
-      'migrations',
     ]);
-    // A source that does not describe the migrations states no line at all.
-    const migrations = rows[4] as unknown as { readonly values: Record<string, Record<string, string>> };
-    expect(migrations.values['not-described']).toEqual({ en: '', ru: '' });
-    expect(facts.params['contestedPath']).toBe('contested');
+    // The counts are numbers, so a reader compares them down the line: the arrow is not drawn for a repository's name.
+    expect(metadata.map((one) => one.format ?? 'text')).toEqual(['text', 'number', 'number', 'number']);
+    expect(metadata[0]?.entityPath).toBe('repository.edges.0.node.node');
+    expect(header.params['provenancePath']).toBe('origin');
+    // One row, in the source's own words: a source that describes no migrations says so instead of a raw token or an
+    // empty heading (madarch-47vw.40).
+    const facts = database.sections.filter((one) => one.component === 'facts');
+    expect(facts.map((one) => one.id)).toEqual(['migrations']);
+    const rows = facts[0]!.params['rows'] as readonly { readonly path: string; readonly values: Record<string, Record<string, string>> }[];
+    expect(rows.map((row) => row.path)).toEqual(['migrations']);
+    expect(rows[0]?.values['not-described']).toEqual({
+      en: 'The source does not describe this database\'s migrations.',
+      ru: 'Источник не описывает миграции этой базы.',
+    });
+    // A table is its columns: they open the page, and each row says what one column is without a column of dashes. A
+    // reachable page is a link, so a foreign key reads as the column it points at rather than as the number one.
+    const table = resolveTemplate('code-table', held).resolved!;
+    expect(table.sections.map((one) => one.id)).toEqual(['header', 'editAuthored', 'columns', 'indexes', 'diagram', 'definition']);
+    const columns = table.sections.find((one) => one.id === 'columns')!;
+    const declared = columns.params['columns'] as readonly {
+      readonly path: string; readonly format?: string; readonly badges?: readonly { readonly path: string }[];
+    }[];
+    expect(declared.map((one) => one.path)).toEqual([
+      'node.label', 'node.type', 'node.nullable', 'node.default', 'node.check', 'node.references', 'node.indexes',
+    ]);
+    expect(declared[0]?.badges?.map((badge) => badge.path)).toEqual(['node.primaryKey', 'node.unique']);
+    expect(declared.find((one) => one.path === 'node.references')?.format).toBe('links');
+    expect(declared.find((one) => one.path === 'node.indexes')?.format).toBe('links');
+    const indexTable = table.sections.find((one) => one.id === 'indexes')!;
+    const indexColumns = indexTable.params['columns'] as readonly { readonly path: string; readonly format?: string }[];
+    expect(indexColumns.find((one) => one.path === 'node.unique')?.format).toBe('badges');
+    expect(table.sections.find((one) => one.id === 'diagram')!.params['hideWhenIsolated']).toBe(true);
+    // The column page states its type, its table and the column it points at under the title, its properties without
+    // empty rows, its links as chips, and the statement it was read from at the bottom.
+    const column = resolveTemplate('code-column', held).resolved!;
+    expect(column.sections.map((one) => one.id)).toEqual(['header', 'editAuthored', 'properties', 'references', 'indexes', 'referencedBy', 'definition']);
+    const columnHeader = column.sections[0]!;
+    const columnMetadata = columnHeader.params['metadata-line'] as readonly { readonly path: string; readonly entityPath?: string }[];
+    expect(columnMetadata.map((one) => [one.path, one.entityPath === undefined])).toEqual([
+      ['type', true],
+      ['table.edges.0.node.node.label', false],
+      ['references.edges.0.node.node.label', false],
+    ]);
+    expect(column.sections.find((one) => one.id === 'properties')!.params['omitEmpty']).toBe(true);
+    for (const id of ['references', 'indexes', 'referencedBy']) {
+      const section = column.sections.find((one) => one.id === id)!;
+      expect([id, section.component, section.params['layout']]).toEqual([id, 'relations', 'chips']);
+    }
+    expect(column.sections.find((one) => one.id === 'definition')!.component).toBe('source');
   });
 
   test('the database route\'s pages compose and validate against the starter schema', () => {
-    const files = ['entity', 'code-database', 'code-table', 'code-index'].map((name) => [name, body(name)] as const);
+    const files = ['entity', 'code-database', 'code-table', 'code-column', 'code-index'].map((name) => [name, body(name)] as const);
     const routeBootstrap: Bootstrap = {
       ...bootstrap,
       templates: [...files.map(([name, text]) => ({ name, body: text })), { name: 'catalogue-entity', body: body('catalogue-entity') }],
       recordTemplates: [
         { kind: 'code.database', template: 'code-database' },
         { kind: 'code.table', template: 'code-table' },
+        { kind: 'code.column', template: 'code-column' },
         { kind: 'code.index', template: 'code-index' },
       ],
     };
     const id = '00000000-0000-0000-0000-00000000beef';
-    for (const kind of ['code.database', 'code.table', 'code.index']) {
+    for (const kind of ['code.database', 'code.table', 'code.column', 'code.index']) {
       const composition = composePage(routeBootstrap, { kind, id });
       expect(composition.findings).toEqual([]);
       expect(validate(schema, parse(composition.operation)).map((error) => error.message)).toEqual([]);
@@ -841,8 +888,18 @@ describe('a page that leaves out inherited sections', () => {
     expect(validate(schema, parse(composition.operation)).map((error) => error.message)).toEqual([]);
     expect(composition.sections.map((one) => one.id)).toEqual(['header', 'fillKind', 'records', 'createAuthored']);
     const records = composition.sections.find((one) => one.id === 'records')!;
-    const columns = records.params['columns'] as readonly { readonly path: string; readonly unspecified?: Record<string, string> }[];
-    expect(columns.map((column) => column.path)).toEqual(['node.label', 'node.tables.totalCount', 'node.indexes', 'node.dbms']);
+    const columns = records.params['columns'] as readonly {
+      readonly path: string; readonly format?: string; readonly unspecified?: Record<string, string>; readonly hideIfAllEmpty?: boolean;
+    }[];
+    expect(columns.map((column) => column.path)).toEqual([
+      'node.label', 'node.tables.totalCount', 'node.indexes', 'node.dbms',
+    ]);
+    // Every count a reader compares down the column is a number, and the page's own heading is the only heading: the
+    // section states no second title (madarch-47vw.40).
+    expect(columns.filter((column) => column.format === 'number').map((column) => column.path)).toEqual(['node.tables.totalCount', 'node.indexes']);
+    expect(records.title).toBeUndefined();
+    // The management system stands only while some database states one, and a row that states none says so.
+    expect(columns[3]?.hideIfAllEmpty).toBe(true);
     expect(columns[3]?.unspecified).toEqual({ en: 'Not stated', ru: 'Не указана' });
     // The tables amount is the whole database's, counted in one question for the page (`totalCount` of the batched
     // relation), never a nested list the page had to cut.

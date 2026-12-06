@@ -1,6 +1,8 @@
-# The database page (madarch-47vw.19, the architect's contract ALX-2610): what the database is, the picture of its
-# schema with every table's columns inside it, and the list of its tables with how much each holds. Each list keeps its
-# total and cursor, so a page says what it cut; the migrations line states only what a source that lists them said.
+# The database page (madarch-47vw.19, the architect's contract ALX-2610; compacted by madarch-47vw.40): what the database
+# is stated in one dense line under its title, then the picture of its schema with every table's columns inside it, then
+# the list of its tables with how much each holds. The duplicated «Сведения» grid is gone: its repository and counts are
+# the header's metadata line, so the schema sits on the reader's first screen. Migrations stay a separate statement
+# because the graph states a word about them, not a list.
 template: code-database
 extends: entity
 # The graph's own record of this database and its raw relation lists are not a reader's documentation: the sections
@@ -10,62 +12,53 @@ journal-link: bottom
 records:
 - code.database
 sections:
-# One grid of the database's own facts: the name the graph states, the repository it was read from, the whole
-# database's tables and indexes (not the page's portion of them), and the migrations a source that lists them states.
-# A source that does not describe them is no sentence at all: the row is not drawn.
-- id: facts
-  after: header
-  component: facts
-  'on': root
+# One dense line under the title: the repository the database was read from, and the whole database's tables, columns and
+# indexes (not the page's portion of them). Where the data comes from is one compact chip, never the raw record.
+- id: header
+  replace: true
+  component: header
   title:
-    en: Details
-    ru: Сведения
+    en: Database
+    ru: База данных
   query: |
-    entity(id: $id, lang: $lang) {
-      ... on KindCodeDatabase {
-        name
-        migrations
-        contested
-        codeDatabaseRepository(first: 1) { edges { node { node { id kind label } } } }
-        tables: related(edge: "code.table-database", inverse: true, kinds: ["code.table"], first: 0) { totalCount }
-        indexes: relationCountAggregate(members: {edge: "code.table-database", direction: OUT}, fieldOwner: {edge: "code.index-table", direction: OUT})
-      }
-    }
+    id
+    kind
+    label
+    template
+    origin
+    trail { id kind label }
+    repository: codeDatabaseRepository(first: 1) { edges { node { node { id kind label } } } }
+    tables: related(edge: "code.table-database", inverse: true, kinds: ["code.table"], first: 0) { totalCount }
+    columns: relationCountAggregate(members: {edge: "code.table-database", direction: OUT}, fieldOwner: {edge: "code.column-table", direction: OUT})
+    indexes: relationCountAggregate(members: {edge: "code.table-database", direction: OUT}, fieldOwner: {edge: "code.index-table", direction: OUT})
   params:
-    contestedPath: contested
-    rows:
-    - label:
-        en: Name
-        ru: Название
-      path: name
+    titlePath: label
+    kindPath: kind
+    chainPath: trail
+    provenancePath: origin
+    metadata-line:
     - label:
         en: Repository
         ru: Репозиторий
-      path: codeDatabaseRepository.edges.0.node.node.label
-      entityPath: codeDatabaseRepository.edges.0.node.node
+      path: repository.edges.0.node.node.label
+      entityPath: repository.edges.0.node.node
     - label:
         en: Tables
         ru: Таблиц
       path: tables.totalCount
       format: number
     - label:
+        en: Columns
+        ru: Столбцов
+      path: columns
+      format: number
+    - label:
         en: Indexes
         ru: Индексов
       path: indexes
       format: number
-    - label:
-        en: Migrations
-        ru: Миграции
-      path: migrations
-      values:
-        none:
-          en: The source lists this database's migrations and holds none.
-          ru: Источник перечисляет миграции этой базы, и их нет.
-        not-described:
-          en: ''
-          ru: ''
 - id: diagram
-  after: facts
+  after: header
   component: diagram
   'on': root
   title: { en: Database schema, ru: Схема базы данных }
@@ -143,3 +136,25 @@ sections:
         ru: Индексов
       path: node.indexes.totalCount
       format: number
+# What a source that lists the database's migrations states, in one row of its own below the tables. A source that does
+# not describe them says so in words: the row is never the raw token, and the section never stands empty.
+- id: migrations
+  component: facts
+  title:
+    en: Migrations
+    ru: Миграции
+  query: |
+    migrations
+  params:
+    rows:
+    - label:
+        en: Migrations
+        ru: Миграции
+      path: migrations
+      values:
+        none:
+          en: The source lists this database's migrations and holds none.
+          ru: Источник перечисляет миграции этой базы, и их нет.
+        not-described:
+          en: The source does not describe this database's migrations.
+          ru: Источник не описывает миграции этой базы.

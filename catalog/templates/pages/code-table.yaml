@@ -1,5 +1,7 @@
-# The table's diagram and complete list of foreign keys share a projection. Columns and indexes keep their own
-# cursors, and the definition opens the statement at the version the extractor recorded (madarch-47vw.19).
+# The table page (madarch-47vw.19; compacted by madarch-47vw.40): the columns first, because a table is its columns, then
+# the indexes over it, then the picture of the tables it is related to with the foreign keys it carries, then the
+# statement the extractor read. The parser's errors and warnings are not stated here yet: no field of the graph names
+# them (madarch-47vw.40 report).
 template: code-table
 extends: entity
 # The graph's raw record of the table and its relation lists are no part of a reader's documentation of it: the
@@ -9,66 +11,9 @@ journal-link: bottom
 records:
 - code.table
 sections:
-- id: facts
-  after: header
-  component: facts
-  title:
-    en: Details
-    ru: Сведения
-  query: |
-    codeTableDatabase(first: 1) { edges { node { node { id kind label } } } }
-    schema
-    unsupported
-    constraint
-    contested
-  params:
-    rows:
-    - label:
-        en: Database
-        ru: База данных
-      path: codeTableDatabase.edges.0.node.node.label
-      entityPath: codeTableDatabase.edges.0.node.node
-    - label:
-        en: Schema
-        ru: Схема
-      path: schema
-    - label:
-        en: Unsupported
-        ru: Не поддерживается
-      path: unsupported
-    - label:
-        en: Constraints
-        ru: Ограничения
-      path: constraint
-- id: diagram
-  after: facts
-  component: diagram
-  'on': root
-  title: { en: Related tables, ru: Связанные таблицы }
-  query: |
-    relationProjection(id: $id, mode: NEIGHBORS,
-      fieldOwner: {edge: "code.column-table", direction: OUT},
-      link: "code.foreign-key", linkFields: ["constraint", "position"],
-      first: $diagram_first, after: $diagram_after, lang: $lang) {
-      edges { node {
-        rowType ownerId edgeId discriminator fromId toId
-        label: property(name: "constraint")
-        position: property(name: "position")
-        linkEvidence { targetUid locator }
-        entity {
-          id kind label
-          ... on KindCodeTable { uniqueTuples: constraint }
-          ... on KindCodeColumn { name type primaryKey nullable unique }
-        }
-      } }
-      pageInfo { hasNextPage endCursor }
-    }
-  params:
-    renderer: archify
-    variant: erd
-    pageSize: 65
-    linkListTitle: { en: Foreign keys, ru: Внешние ключи }
-    linkEvidenceRepositoryKind: code.repository
+# A table is what its columns say: they open the page, and each row states what one column holds without a column of
+# dashes standing for it. A reachable page is a link, so a foreign key reads as the column it points at rather than as
+# the number one.
 - id: columns
   component: table
   'on': root
@@ -77,7 +22,11 @@ sections:
     ru: Столбцы
   query: |
     related(id: $id, edge: "code.has-column", inverse: false, kinds: ["code.column"], orderBy: [{field: "name"}], first: $columns_first, after: $columns_after) {
-      edges { node { id kind label ... on KindCodeColumn { name type nullable default primaryKey unique check codeForeignKey(first: 0) { totalCount } } } }
+      edges { node { id kind label ... on KindCodeColumn {
+        name type nullable default primaryKey unique check
+        references: codeForeignKey(first: 1) { edges { node { constraint node { id kind label } } } totalCount }
+        indexes: codeIndexColumnsOf(first: 10) { edges { node { node { id kind label } } } totalCount }
+      } } }
       pageInfo { hasNextPage endCursor }
       totalCount
     }
@@ -90,16 +39,22 @@ sections:
       en: No records
       ru: Нет записей
     columns:
+    # The keys the column holds are badges beside its name: one cell says what the column is, not three columns of dashes.
     - label:
-        en: Name
-        ru: Название
+        en: Column
+        ru: Столбец
       path: node.label
+      badges:
+      - label: { en: PK, ru: ПК }
+        path: node.primaryKey
+      - label: { en: UK, ru: УК }
+        path: node.unique
     - label:
         en: Type
         ru: Тип
       path: node.type
     - label:
-        en: Nullable
+        en: Can be empty
         ru: Может быть пустым
       path: node.nullable
       format: boolean
@@ -108,24 +63,21 @@ sections:
         ru: По умолчанию
       path: node.default
     - label:
-        en: Primary key
-        ru: Первичный ключ
-      path: node.primaryKey
-      format: boolean
-    - label:
-        en: Unique
-        ru: Уникальное значение
-      path: node.unique
-      format: boolean
-    - label:
         en: Check
         ru: Проверка
       path: node.check
+    # The column a foreign key points at, as the page it opens: a foreign key is a link between columns, not a count.
     - label:
-        en: Outgoing foreign keys
-        ru: Исходящие внешние ключи
-      path: node.codeForeignKey.totalCount
-      format: number
+        en: References
+        ru: Ссылается на
+      path: node.references
+      format: links
+    # The indexes the column is part of: an index is a page of its own, so the cell is the way into it.
+    - label:
+        en: Indexes
+        ru: Индексы
+      path: node.indexes
+      format: links
 - id: indexes
   component: table
   'on': root
@@ -157,17 +109,53 @@ sections:
         ru: Столбцы
       path: node.columns
       format: links
+    # A unique index says so as a badge: a row of «yes» and «no» words is a column the reader has to decode.
     - label:
         en: Unique
         ru: Уникальный
       path: node.unique
-      format: boolean
+      format: badges
+      badges:
+      - label: { en: UNIQUE, ru: УНИКАЛЬНЫЙ }
+        path: node.unique
     - label:
         en: Condition
         ru: Условие
       path: node.where
-- id: definition
+# The picture of the tables this one is related to, with the foreign keys it carries: one entity with no relationship is
+# no picture, and the section says so instead of drawing an empty frame.
+- id: diagram
   after: indexes
+  component: diagram
+  'on': root
+  title: { en: Related tables, ru: Связанные таблицы }
+  query: |
+    relationProjection(id: $id, mode: NEIGHBORS,
+      fieldOwner: {edge: "code.column-table", direction: OUT},
+      link: "code.foreign-key", linkFields: ["constraint", "position"],
+      first: $diagram_first, after: $diagram_after, lang: $lang) {
+      edges { node {
+        rowType ownerId edgeId discriminator fromId toId
+        label: property(name: "constraint")
+        position: property(name: "position")
+        linkEvidence { targetUid locator }
+        entity {
+          id kind label
+          ... on KindCodeTable { uniqueTuples: constraint }
+          ... on KindCodeColumn { name type primaryKey nullable unique }
+        }
+      } }
+      pageInfo { hasNextPage endCursor }
+    }
+  params:
+    renderer: archify
+    variant: erd
+    pageSize: 65
+    hideWhenIsolated: true
+    linkListTitle: { en: Foreign keys, ru: Внешние ключи }
+    linkEvidenceRepositoryKind: code.repository
+- id: definition
+  after: diagram
   component: source
   title:
     en: Definition

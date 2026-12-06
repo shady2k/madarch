@@ -1,14 +1,16 @@
-# The «Databases» list (madarch-47vw.23): a reader who opens the kind from the sidebar meets a row that says what the
-# database is before opening it. The page reads whole-database table and index counts in one operation. The graph
-# batches each count across the page, and the index count follows ownership from each database through its tables.
+# The «Databases» list (madarch-47vw.23; compacted by madarch-47vw.40): a reader who opens the kind from the sidebar meets a
+# row that says what the database is before opening it. The page reads whole-database table and index counts in one
+# operation, and the counts are aligned so a reader compares them down the column. The graph batches each count across
+# the page, and a count follows ownership from each database through its tables.
 template: catalogue-code-database
 extends: catalogue-entity
 catalogue: [code.database]
 sections:
+  # The page's own title already names the list (the kind's word), so the section states no second heading: one thing,
+  # one heading. The search stays the table's own, in the block above its header.
   - id: records
     replace: true
     component: table
-    title: { en: Databases, ru: Базы данных }
     query: |
       instances(where: $records_where, orderBy: $records_orderBy, first: $records_first, after: $records_after) {
         edges {
@@ -46,8 +48,9 @@ sections:
         - label: { en: Indexes, ru: Индексов }
           path: node.indexes
           format: number
-        # No producer states the database management system of a database yet, so the row says it stated none instead of
-        # leaving an empty column or guessing from the SQL dialect (madarch-47vw.23, report).
+        # A database whose management system no source states is no row to compare: the column stands only while some
+        # database states one, and a row that states none says so instead of leaving an empty cell (madarch-47vw.40).
         - label: { en: DBMS, ru: СУБД }
           path: node.dbms
+          hideIfAllEmpty: true
           unspecified: { en: Not stated, ru: Не указана }

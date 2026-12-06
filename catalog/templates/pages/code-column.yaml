@@ -1,0 +1,170 @@
+# The column page (madarch-47vw.40): one field of one table, stated as a reader of a data dictionary reads it. Its type
+# and the table it belongs to stand under the title as one dense line, the properties the source states follow, then the
+# links a column holds — the columns it points at, the indexes it is part of, the columns that point at it — laid out as
+# chips rather than as full-width bars, and last the statement the extractor read. A column has no neighbourhood picture
+# and no graph record of its own worth a page: both stay out.
+template: code-column
+extends: entity
+excludeSections: [diagram, details, outgoing, backlinks]
+journal-link: bottom
+records:
+- code.column
+sections:
+- id: header
+  replace: true
+  component: header
+  title:
+    en: Column
+    ru: Столбец
+  query: |
+    id
+    kind
+    label
+    template
+    origin
+    trail { id kind label }
+    ... on KindCodeColumn {
+      type
+      table: codeColumnTable(first: 1) { edges { node { node { id kind label } } } }
+      references: codeForeignKey(first: 1) { edges { node { constraint node { id kind label } } } }
+    }
+  params:
+    titlePath: label
+    kindPath: kind
+    chainPath: trail
+    provenancePath: origin
+    metadata-line:
+    - label:
+        en: Type
+        ru: Тип
+      path: type
+    - label:
+        en: Table
+        ru: Таблица
+      path: table.edges.0.node.node.label
+      entityPath: table.edges.0.node.node
+    - label:
+        en: References
+        ru: Ссылается на
+      path: references.edges.0.node.node.label
+      entityPath: references.edges.0.node.node
+# The properties the source states of this column, each omitted when it states none: a column needs no row saying
+# nothing about it.
+- id: properties
+  component: facts
+  title:
+    en: Properties
+    ru: Свойства
+  query: |
+    type
+    nullable
+    default
+    check
+    primaryKey
+    unique
+  params:
+    omitEmpty: true
+    rows:
+    - label:
+        en: Type
+        ru: Тип
+      path: type
+    - label:
+        en: Can be empty
+        ru: Может быть пустым
+      path: nullable
+      format: boolean
+    - label:
+        en: Default
+        ru: По умолчанию
+      path: default
+    - label:
+        en: Check
+        ru: Проверка
+      path: check
+    - label:
+        en: Primary key
+        ru: Первичный ключ
+      path: primaryKey
+      format: boolean
+    - label:
+        en: Unique
+        ru: Уникальное
+      path: unique
+      format: boolean
+# The links a column holds, as chips: a short list of short names reads as a line, not as a stack of full-width bars.
+- id: references
+  component: relations
+  'on': root
+  title:
+    en: References
+    ru: Ссылается на
+  query: |
+    related(id: $id, edge: "code.foreign-key", inverse: false, kinds: ["code.column"], first: 12) {
+      relationLabel
+      edges { node { id kind label } }
+      totalCount
+    }
+  params:
+    path: .
+    edge: code.foreign-key
+    inverse: false
+    layout: chips
+    emptyText:
+      en: It refers to no column.
+      ru: Он не ссылается на другой столбец.
+- id: indexes
+  component: relations
+  'on': root
+  title:
+    en: In indexes
+    ru: Входит в индексы
+  query: |
+    related(id: $id, edge: "code.index-columns", inverse: true, kinds: ["code.index"], first: 12) {
+      relationLabel
+      edges { node { id kind label } }
+      totalCount
+    }
+  params:
+    path: .
+    edge: code.index-columns
+    inverse: true
+    layout: chips
+    emptyText:
+      en: No index covers it.
+      ru: Ни один индекс его не покрывает.
+- id: referencedBy
+  component: relations
+  'on': root
+  title:
+    en: Referenced by
+    ru: На этот столбец ссылаются
+  query: |
+    related(id: $id, edge: "code.foreign-key", inverse: true, kinds: ["code.column"], first: 12) {
+      relationLabel
+      edges { node { id kind label } }
+      totalCount
+    }
+  params:
+    path: .
+    edge: code.foreign-key
+    inverse: true
+    layout: chips
+    emptyText:
+      en: No column refers to it.
+      ru: На него не ссылается другой столбец.
+# The statement the extractor read, in the version it read it: the declaration's own lines, opened at the line the
+# column's name was taken from.
+- id: definition
+  after: referencedBy
+  component: source
+  title:
+    en: Definition
+    ru: Определение
+  query: |
+    trail { kind label }
+    nameAssertions { selected evidence { targetUid locator } }
+  params:
+    assertionsPath: nameAssertions
+    repositoryPath: trail
+    repositoryKind: code.repository
