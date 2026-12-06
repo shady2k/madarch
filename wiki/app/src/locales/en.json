@@ -839,6 +839,7 @@
     "tabs": "Open pages",
     "closeTab": "Close the tab {{title}}",
     "closeTabShort": "Close",
+    "close": "Close",
     "statement": "Statement",
     "showGrounds": "Show grounds",
     "statementOpen": "Open the statement with its grounds",

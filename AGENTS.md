@@ -9,6 +9,14 @@ Artifacts (documents, tasks, commit messages, code comments) are written in Engl
 
 ## Lessons
 
+- A stand started from a Multica run inherits that run's `TMPDIR`
+  (`/tmp/multica-task-*`), and the platform deletes the folder when the run ends:
+  every render that makes a temporary folder then answers `HTTP 500` with
+  `ENOENT: mkdtemp`, while the pages still load. Start a background stand with an
+  explicit `TMPDIR=/tmp`, and after the run that started a stand ends, read
+  `GET /render/diagram?format=archify` once to prove the frame still draws
+  (ALX-2962).
+
 - Plugin sandbox: leave `MADARCH_PLUGIN_SANDBOX` unset for confinement;
   `MADARCH_PLUGIN_SANDBOX=off` deliberately runs plugins with the host account's
   filesystem and network access, warns once per process, and still requires
