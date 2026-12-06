@@ -233,8 +233,10 @@ export function readTemplate(text: string, options: { readonly name: string; rea
       if (paramsNode !== undefined && schemaOf(component) !== undefined) {
         findings.push(...validateNode(text, paramsNode, parametersSchema(component as ComponentName), file, `sections.${id === '' ? String(at) : id}.params`));
       }
-      // A section that states no params at all cannot answer a component that takes a required one, and the shape a
-      // component insists on (`oneOf`) is nothing an empty parameter list satisfies (ALX-3037).
+      // A component that insists on a shape (`oneOf`) is not answered by a section that states no parameters at all: the
+      // empty parameter list satisfies none of the shapes, and the section would draw nothing while its template passes
+      // (ALX-3037). A component whose parameters are merely required keeps its old reading here, so every template that
+      // stands a bare section today validates as it did.
       const componentSchema = schemaOf(component);
       if (paramsNode === undefined && componentSchema !== undefined) {
         const asked = [...componentSchema.required];
@@ -242,7 +244,7 @@ export function readTemplate(text: string, options: { readonly name: string; rea
         const named = Array.isArray(shapes)
           ? (shapes as Record<string, unknown>[]).map((shape) => (Array.isArray(shape['required']) ? (shape['required'] as string[]).join(' and ') : '')).filter((one) => one !== '')
           : [];
-        if (asked.length > 0 || named.length > 0) {
+        if (named.length > 0) {
           const takes = [...asked, ...named].join(', or ');
           findings.push({
             file,

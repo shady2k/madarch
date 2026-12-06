@@ -295,13 +295,15 @@ describe('the template schema', () => {
     const emptyFindings = readTemplate(empty, { name: 'probe' }).findings;
     expect(emptyFindings).toHaveLength(1);
     expect(emptyFindings[0]?.path).toBe('sections.backlinks.params');
-    expect(emptyFindings[0]?.message).toContain('sections.backlinks.params is none of the shapes the schema allows');
+    expect(emptyFindings[0]?.message).toContain('names no "path"');
     const silent = 'template: probe\nsections:\n  - id: backlinks\n    component: relations\n    query: backlinks { edges { node { relation } } }\n';
     const silentFindings = readTemplate(silent, { name: 'probe' }).findings;
     expect(silentFindings).toHaveLength(1);
     expect(silentFindings[0]?.message).toContain('the section states no params, and relations answers only with path, or sources and columns');
     const sourceless = 'template: probe\nsections:\n  - id: keys\n    component: relations\n    query: outgoing { edges { node { label } } }\n    params:\n      sources:\n        - path: outgoing\n          direction: outgoing\n';
-    expect(readTemplate(sourceless, { name: 'probe' }).findings).toHaveLength(1);
+    const noColumns = readTemplate(sourceless, { name: 'probe' }).findings;
+    expect(noColumns).toHaveLength(1);
+    expect(noColumns[0]?.path).toBe('sections.keys.params');
     const drawn = 'template: probe\nsections:\n  - id: keys\n    component: relations\n    query: outgoing { edges { node { label } } }\n    params:\n      sources:\n        - path: outgoing\n          direction: outgoing\n      columns:\n        - label: { en: Constraint }\n          path: node.relation\n';
     expect(readTemplate(drawn, { name: 'probe' }).findings).toEqual([]);
     const one = 'template: probe\nsections:\n  - id: backlinks\n    component: relations\n    query: backlinks { edges { node { relation } } }\n    params:\n      path: backlinks\n';
