@@ -173,6 +173,36 @@ test('an origin that names only the place a value was read shows that place, nev
   } finally { await stored.close(); }
 });
 
+test('an origin object shows the place and the commit its locator carries, never the whole revision', async () => {
+  // An entity's origin is an assertion: its evidence locator holds the file, the line and the commit the value was
+  // read at, and the assertion itself states no commit of its own (ALX-3034).
+  const revision = 'b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1';
+  const page = await renderPage(
+    [section('header', 'header', { titlePath: 'label', provenancePath: 'origin' })],
+    {
+      header: {
+        label: 'schema',
+        origin: {
+          evidence: [{
+            targetUid: ID,
+            target: { id: ID, kind: 'a.blob', label: 'schema.sql' },
+            locator: { repository: 'app', path: 'db/schema.sql', lineStart: 12, lineEnd: 12, commit: revision },
+          }],
+          source: { id: 'src', kind: 'a.source', label: 'db-schema' },
+        },
+      },
+    },
+  );
+  try {
+    const proof = page.container.querySelector('[data-testid="provenance-chip"]');
+    expect(proof?.textContent).toContain('db/schema.sql:12');
+    expect(proof?.textContent).toContain('b2c3d4e');
+    expect(proof?.textContent).not.toContain(revision);
+  } finally {
+    await page.close();
+  }
+});
+
 test('a trail whose folder repeats the repository\'s name says it once (ALX-2610)', async () => {
   const page = await renderPage(
     [section('header', 'header', { titlePath: 'label', kindPath: 'kind', trail: { repository: 'repository', path: 'path' } })],

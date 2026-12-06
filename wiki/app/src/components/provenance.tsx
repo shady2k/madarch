@@ -42,11 +42,16 @@ export function provenanceParts(value: unknown, base: string, translate: (key: s
     const href = address === undefined ? undefined : base + address + (repository === undefined && line !== undefined ? `#L${line}` : '');
     parts.push({ label: line === undefined ? path : `${path}:${line}`, href });
   }
+  // The revision a value was read at: the commit the assertion's own locator carries (ALX-3034), else the commit a
+  // page-scope provenance names at its top (a code file's page does).
+  const located = evidence.map(entry => text(record(entry['locator'])['commit'])).find(one => one !== undefined);
   const commit = record(provenance['commit']);
-  const revision = text(commit['hash']) ?? text(commit['label']) ?? text(provenance['commit']);
-  if (revision !== undefined && revision.length <= 40) {
+  const revision = located ?? text(commit['hash']) ?? text(commit['label']) ?? text(provenance['commit']);
+  if (revision !== undefined && (located !== undefined || revision.length <= 40)) {
     const hash = shortHash(revision);
-    const address = entityHref(commit);
+    // A locator's `commit` is the revision itself and states no entity of its own; a page-scope `commit` is an entity
+    // the template bound, and it keeps its page.
+    const address = located === undefined ? entityHref(commit) : undefined;
     if (hash !== undefined) parts.push({ label: hash, href: address === undefined ? undefined : base + address });
   }
   const source = record(provenance['source']);

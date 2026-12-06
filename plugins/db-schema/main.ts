@@ -119,6 +119,19 @@ interface Index {
   readonly place: Place;
 }
 
+/**
+ * What one declaration states of a table: its columns as their signatures, its primary key, its table constraints and its
+ * foreign keys. A repeated declaration is compared with the shape the first one stated, never with the table as later
+ * statements left it (ALX-3034).
+ */
+interface DeclaredShape {
+  readonly columns: ReadonlyMap<string, string>;
+  readonly primaryKey: readonly string[];
+  readonly primaryKeyAmbiguous: boolean;
+  readonly constraints: readonly string[];
+  readonly foreignKeys: readonly string[];
+}
+
 /** One table as the SQL creates and alters it, with the place that declares it. */
 interface Table {
   readonly database: string;
@@ -140,6 +153,11 @@ interface Table {
    */
   readonly declarations: Place[];
   declaration?: Place;
+  /**
+   * The shape the first declaration itself stated, captured before any later ALTER TABLE touches the table: a repeat is
+   * compared with this state, so a column another statement added is no conflict of the repeat (ALX-3034).
+   */
+  stated?: DeclaredShape;
   readonly place: Place;
   /** Whether the first declaration the SQL states is `IF NOT EXISTS`, the form a repeated declaration may fold into. */
   ifNotExists: boolean;
@@ -777,14 +795,25 @@ function columnSignature(column: Column): string {
   return JSON.stringify([column.type, column.nullable, column.defaultText, column.primary_key, column.unique, column.checks]);
 }
 
+/** The shape a table states now: its columns as signatures, its primary key, its constraints and its foreign keys. */
+function shapeOf(table: Table): DeclaredShape {
+  return {
+    columns: new Map([...table.columns].map(([name, column]) => [name, columnSignature(column)])),
+    primaryKey: [...table.primaryKey],
+    primaryKeyAmbiguous: table.primaryKeyAmbiguous === true,
+    constraints: [...table.constraints],
+    foreignKeys: table.foreignKeys.map((key) => JSON.stringify([key.name, key.targetTable, key.pairs.map((pair) => [pair.source, pair.target])])),
+  };
+}
+
 /** How a repeated declaration differs from the one the read holds, or undefined when the two state the same table. */
-function declarationDifference(first: Table, second: Table): string | undefined {
+function declarationDifference(first: DeclaredShape, second: DeclaredShape): string | undefined {
   const firstName = [...first.columns.keys()].sort(compare);
   const secondName = [...second.columns.keys()].sort(compare);
   // A column both declarations state differently is the substantive conflict: it is named first.
   for (const name of firstName) {
     const other = second.columns.get(name);
-    if (other !== undefined && columnSignature(first.columns.get(name)!) !== columnSignature(other)) return `the column ${name} differs`;
+    if (other !== undefined && first.columns.get(name) !== other) return `the column ${name} differs`;
   }
   if (firstName.join('\u0000') !== secondName.join('\u0000')) {
     const added = secondName.filter((name) => !firstName.includes(name));
@@ -794,10 +823,9 @@ function declarationDifference(first: Table, second: Table): string | undefined 
       missing.length === 0 ? '' : `it states no column ${missing.join(', ')}`,
     ].filter((one) => one !== '').join(' and ');
   }
-  if (first.primaryKey.join('\u0000') !== second.primaryKey.join('\u0000') || (first.primaryKeyAmbiguous === true) !== (second.primaryKeyAmbiguous === true)) return 'its primary key differs';
+  if (first.primaryKey.join('\u0000') !== second.primaryKey.join('\u0000') || first.primaryKeyAmbiguous !== second.primaryKeyAmbiguous) return 'its primary key differs';
   if (JSON.stringify(first.constraints) !== JSON.stringify(second.constraints)) return 'its table constraints differ';
-  const foreignKeys = (table: Table): string => JSON.stringify(table.foreignKeys.map((key) => [key.name, key.targetTable, key.pairs.map((pair) => [pair.source, pair.target])]));
-  if (foreignKeys(first) !== foreignKeys(second)) return 'its foreign keys differ';
+  if (JSON.stringify(first.foreignKeys) !== JSON.stringify(second.foreignKeys)) return 'its foreign keys differ';
   return undefined;
 }
 
@@ -814,7 +842,9 @@ function foldDeclaration(database: Database, table: Table, create: PgNode, place
   const unread: Problem[] = [];
   readTableBody(database, candidate, create, place, placeAt, checkAt, unread, (offset) => ({ ...placeAt(offset), line: placeAt(offset).lineStart, message: '' }));
   if (unread.length > 0) return 'its second declaration could not be read whole';
-  const difference = declarationDifference(table, candidate);
+  // The state the first declaration stated, not the table with the columns its later ALTER TABLEs added: `CREATE TABLE
+  // IF NOT EXISTS t(a)` after `ALTER TABLE t ADD b` states the same table as the first declaration of `t(a)` (ALX-3034).
+  const difference = declarationDifference(table.stated ?? shapeOf(table), shapeOf(candidate));
   if (difference !== undefined) return difference;
   table.declarations.push(place);
   return undefined;
@@ -828,6 +858,15 @@ function tableOf(database: Database, name: string, place: Place): Table {
   const made: Table = { database: database.name, name, schema: dot < 0 ? null : name.slice(0, dot), columns: new Map(), indexes: new Map(), foreignKeys: [], constraints: [], primaryKey: [], notes: [], declarations: [], place, ifNotExists: false };
   database.tables.set(name, made);
   return made;
+}
+
+/**
+ * Whether a statement that names this table speaks of the read's session-local `TEMP` table. It does only while the SQL
+ * created that name `TEMP` and the read states no table of the product's schema under the same name: a permanent table
+ * and a session-local measurement may share a name, and the permanent table keeps its ALTERs and indexes (ALX-3034).
+ */
+function sessionLocal(database: Database, name: string): boolean {
+  return database.sessionTables.has(name) && database.tables.get(name)?.declaration === undefined;
 }
 
 /** The database a repository's SQL belongs to, made on first sight. */
@@ -878,12 +917,13 @@ function readStatement(database: Database, statement: PgNode, place: Place, line
     table.ifNotExists = create['if_not_exists'] === true;
     table.declarations.push(place);
     readTableBody(database, table, create, place, placeAt, checkAt, problems, where);
+    table.stated = shapeOf(table);
     return;
   }
   if (index !== undefined) {
     // An index on a session-local table is session-local too: no table of it stands, so the index names none.
     const indexed = tableNameOf(only(index, 'relation'));
-    if (indexed !== undefined && database.sessionTables.has(indexed)) return;
+    if (indexed !== undefined && sessionLocal(database, indexed)) return;
     readIndex(database, index, place, problems, where);
     return;
   }
@@ -893,7 +933,7 @@ function readStatement(database: Database, statement: PgNode, place: Place, line
       if (name === undefined) problems.push(where(0));
       return;
     }
-    if (database.sessionTables.has(name)) return;
+    if (sessionLocal(database, name)) return;
     const table = tableOf(database, name, place);
     for (const element of Array.isArray(alter['cmds']) ? (alter['cmds'] as unknown[]) : []) {
       const command = only(element, 'AlterTableCmd');
@@ -1150,9 +1190,12 @@ function answerOf(model: Model, vertices: VertexResult[], edges: EdgeResult[], u
       vertices.push({ ...ref, values: tableValuesOf(database, table), evidence: evidenceOf(declared) });
       // Every place that declares the table is an edge of its own: a folded repeat keeps both its sources (ALX-3016).
       const places = table.declarations.length === 0 ? [declared] : table.declarations;
+      // One `code.declared-in` edge per file: the host's edge identity is [kind, from, to, discriminator], and two
+      // identical declarations in one file would state the same edge twice and lose the whole answer to
+      // `duplicate-edge`. Every place stays in `declarations`, so no locator is lost (ALX-3034).
       const seen = new Set<string>();
       for (const place of places) {
-        const key = JSON.stringify([place.repository, place.path, place.lineStart]);
+        const key = JSON.stringify([place.repository, place.path]);
         if (seen.has(key)) continue;
         seen.add(key);
         edges.push({ kind: DECLARED_IN, from: ref, to: { kind: 'code.file', key: { path: place.path }, keyEdges: { 'code.file-repository': repositoryRef(place.repository) } }, evidence: evidenceOf(place) });
