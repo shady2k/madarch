@@ -420,6 +420,31 @@ test('an empty relation section is not drawn at all, and its empty sentence is g
   }
 });
 
+test('a table preserves projected row order and uses its source relation for links and older rows', async () => {
+  const declaration = section('keys', 'table', {
+    path: 'parts',
+    rowSource: {
+      path: 'related', key: 'position', fields: { position: 'node.position', key: 'node.node.label' },
+    },
+    columns: [{ label: { en: 'Key' }, path: 'key' }, { label: { en: 'Position' }, path: 'position', format: 'number' }],
+  });
+  const related = { edges: [{ node: { position: 1, node: entity('tenant', 'tenant') } }], totalCount: 1 };
+  const orders = [
+    [{ position: 0, key: 'lower(name)' }, { position: 1, key: 'tenant' }, { position: 2, key: 'length(name)' }],
+    [{ position: 0, key: 'lower(name)' }],
+    null,
+  ];
+  for (const parts of orders) {
+    const page = await renderPage([declaration], { keys: { parts, related: parts?.length === 1 ? { edges: [] } : related } });
+    try {
+      const rows = [...page.container.querySelectorAll('tbody tr')];
+      expect(rows.map(row => row.querySelector('td')?.textContent)).toEqual(parts?.map(part => part.key) ?? ['tenant']);
+      expect([...page.container.querySelectorAll('tbody a')].map(link => link.textContent))
+        .toEqual(parts?.length === 1 ? [] : ['tenant']);
+    } finally { await page.close(); }
+  }
+});
+
 test('a table draws its columns, links a row that is an entity, and asks for the next page', async () => {
   const page = await renderPage(
     [section('records', 'table', { path: 'instances', pageSize: 2, columns: [{ label: { en: 'Label' }, path: 'node.label' }, { label: { en: 'Kind' }, path: 'node.kind' }] }, { query: 'instances(first: $records_first, after: $records_after)' })],

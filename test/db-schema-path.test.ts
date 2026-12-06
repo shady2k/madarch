@@ -67,7 +67,7 @@ const SOURCE = [
   '  parent_id bigint NOT NULL REFERENCES parent (id) ON DELETE CASCADE,',
   "  note text NOT NULL DEFAULT ''",
   ');',
-  'CREATE UNIQUE INDEX child_parent ON child (parent_id);',
+  'CREATE UNIQUE INDEX child_parent ON child (lower(note), parent_id, length(note));',
   'CREATE INDEX child_expression ON child ((lower(note))) WHERE note IS NOT NULL;',
   '`;',
   "export const ALTER = 'ALTER TABLE child ADD COLUMN amount integer DEFAULT 0';",
@@ -169,7 +169,7 @@ describe.skipIf(sandboxProblem !== undefined)('the db-schema plugin on a source 
 
       const key = operations.flatMap(operation=>operation.edges??[]).filter((edge) => edge.kind === 'code.foreign-key');
       expect(key.map((edge) => [edge.from.key, edge.from.keyEdges?.['code.column-table']?.key, edge.to.key, edge.to.keyEdges?.['code.column-table']?.key])).toEqual([[{ name: 'parent_id' }, {name:'child'}, { name: 'id' }, {name:'parent'}]]);
-      expect(operations.flatMap(operation=>operation.edges??[]).filter(edge=>edge.kind==='code.index-columns').map(edge=>[edge.from.key,edge.to.key,edge.values?.['position']])).toEqual([[{name:'child_parent'},{name:'parent_id'},0]]);
+      expect(operations.flatMap(operation=>operation.edges??[]).filter(edge=>edge.kind==='code.index-columns').map(edge=>[edge.from.key,edge.to.key,edge.values?.['position']])).toEqual([[{name:'child_parent'},{name:'parent_id'},1]]);
       // A table is declared in the file that holds its SQL: the edge names the file vertex the host answered for.
       const declared = operations.flatMap(operation=>operation.edges??[]).filter((edge) => edge.kind === 'code.declared-in');
       expect(declared.map((edge) => edge.to.key)).toEqual([{ path: 'src/schema.ts' }, { path: 'src/schema.ts' }]);
@@ -367,7 +367,6 @@ describe.skipIf(sandboxProblem !== undefined)('a product database, filled from i
       const indexes = await reader.list('code.index', { limit: 100 });
       expect(indexes.rows.map((row) => row.properties['name']).sort()).toEqual(['child_expression', 'child_parent']);
       expect(child.properties['unsupported'] ?? null).toBeNull();
-      const expressionIndex = indexes.rows.find((row) => row.properties['name'] === 'child_expression')!;
       const bootstrap: Bootstrap = {
         structureRevision: 'fixture', home: null, catalogueTemplate: 'entity',
         templates: ['entity', 'code-index'].map(name => ({
@@ -375,13 +374,20 @@ describe.skipIf(sandboxProblem !== undefined)('a product database, filled from i
         })),
         recordTemplates: [{ kind: 'code.index', template: 'code-index' }], ownTemplates: [], roles: [], roleLeads: [],
       };
-      const page = composePage(bootstrap, { kind: 'code.index', id: expressionIndex.uid });
-      expect(page.findings).toEqual([]);
-      const answer = await executeGraphql(owner, { manifest: read.manifest, folder }, { query: page.operation, variables: page.variables });
-      const body = answer.body as MessageBody;
-      expect(body.errors).toBeUndefined();
-      expect(splitResponse(page, body.data as Record<string, unknown> | undefined)['facts'])
-        .toMatchObject({ method: 'btree', expressions: ['lower(note)'], where: 'note IS NOT NULL' });
+      for (const index of indexes.rows) {
+        const expressionOnly = index.properties['name'] === 'child_expression';
+        const page = composePage(bootstrap, { kind: 'code.index', id: index.uid });
+        expect(page.findings).toEqual([]);
+        const answer = await executeGraphql(owner, { manifest: read.manifest, folder }, { query: page.operation, variables: page.variables });
+        const body = answer.body as MessageBody;
+        expect(body.errors).toBeUndefined();
+        const data = splitResponse(page, body.data as Record<string, unknown> | undefined);
+        expect(data['facts']).toMatchObject({ method: 'btree', where: expressionOnly ? 'note IS NOT NULL' : null });
+        expect(page.sections.find(section => section.id === 'columns')?.params['path']).toBe('keyParts');
+        expect(data['columns']).toMatchObject({ keyParts: expressionOnly
+          ? [{ position: 0, key: 'lower(note)' }]
+          : [{ position: 0, key: 'lower(note)' }, { position: 1, key: 'parent_id', type: 'bigint' }, { position: 2, key: 'length(note)' }] });
+      }
       // The foreign key is an edge between the two columns (code.foreign-key), naming the constraint and its target.
       const keyColumn = childColumns.find((row) => row.properties['name'] === 'parent_id')!;
       const keys = await reader.edgesOf(keyColumn, 'code.foreign-key', 'out', 20);

@@ -213,6 +213,18 @@
             "required": false
           },
           {
+            "name": "key_parts",
+            "type": "json",
+            "meaning": "The index keys in DDL order, with zero-based positions and named column types when known.",
+            "example": [
+              {
+                "position": 0,
+                "key": "lower(name)"
+              }
+            ],
+            "required": false
+          },
+          {
             "name": "where",
             "type": "text",
             "meaning": "The predicate of a partial index, as the SQL writes it; null when it covers every row.",

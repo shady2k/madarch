@@ -4207,6 +4207,8 @@ type KindCodeIndex implements Entity {
   expressionsAssertions: [Assertion!]!
   where: String
   whereAssertions: [Assertion!]!
+  keyParts: JSON
+  keyPartsAssertions: [Assertion!]!
   codeHasIndexOf(first: Int, after: String): CodeHasIndexConnection!
   codeIndexColumns(where: CodeIndexColumnsEdgeWhere, orderBy: [CodeIndexColumnsEdgeOrder!], first: Int, after: String): CodeIndexColumnsConnection!
   codeIndexTable(first: Int, after: String): CodeIndexTableConnection!
@@ -15788,6 +15790,12 @@ input KindCodeIndexExpressionsFilter {
   _is_null: Boolean
 }
 
+input KindCodeIndexKeyPartsFilter {
+  _eq: JSON
+  _neq: JSON
+  _is_null: Boolean
+}
+
 input KindCodeIndexMethodFilter {
   _eq: String
   _neq: String
@@ -15834,6 +15842,7 @@ input KindCodeIndexWhere {
   method: KindCodeIndexMethodFilter
   expressions: KindCodeIndexExpressionsFilter
   where: KindCodeIndexWhereFilter
+  keyParts: KindCodeIndexKeyPartsFilter
 }
 
 input KindCodeIndexWhereFilter {
@@ -25459,6 +25468,7 @@ enum KindCodeIndexOrderField {
   method
   expressions
   where
+  keyParts
 }
 
 enum KindCodeInputOrderField {

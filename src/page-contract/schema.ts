@@ -157,6 +157,16 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
   table: {
     parameters: {
       path: { type: 'string' },
+      rowSource: {
+        type: 'object',
+        required: ['path', 'key', 'fields'],
+        additionalProperties: false,
+        properties: {
+          path: { type: 'string' },
+          key: { type: 'string' },
+          fields: { type: 'object', additionalProperties: { type: 'string' } },
+        },
+      },
       rowAnchorPath: { type: 'string' },
       rowAnchorPrefix: { type: 'string' },
       columns: {

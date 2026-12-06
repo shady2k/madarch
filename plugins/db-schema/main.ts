@@ -383,8 +383,8 @@ interface Literal {
   readonly line: number;
   /** Lines at offsets in the parser input, before converting its UTF-8 byte offsets. */
   readonly sourceLines: readonly SourceLine[];
-  /** Whether a substitution stood in the literal: what the SQL parser reads may then not be the statement. */
-  readonly substituted: boolean;
+  /** Offsets where an unresolved TypeScript substitution inserted a placeholder into the parser input. */
+  readonly substitutions: readonly number[];
 }
 
 interface SourceLine { readonly offset: number; readonly line: number }
@@ -507,7 +507,7 @@ function literalsOf(text: string, path: string, problems: Problem[], place: (lin
       const end = held['end'];
       if (typeof value === 'string' && typeof start === 'number' && typeof end === 'number') {
         const line = lineAt(starts, start);
-        found.push({ text: value, line, sourceLines: stringSourceLines(text.slice(start + 1, end - 1), line), substituted: false });
+        found.push({ text: value, line, sourceLines: stringSourceLines(text.slice(start + 1, end - 1), line), substitutions: [] });
       }
       return;
     }
@@ -520,10 +520,13 @@ function literalsOf(text: string, path: string, problems: Problem[], place: (lin
         let allRead = true;
         const line = lineAt(starts, start);
         const sourceLines = [{ offset: 0, line }];
+        const substitutions: number[] = [];
         for (const [at, element] of (quasis as unknown[]).entries()) {
           if (at > 0) {
             const expression = Array.isArray(expressions) ? expressions[at - 1] as Record<string, unknown> : undefined;
-            written += expression?.['type'] === 'Identifier' && typeof expression['name'] === 'string' ? constants.get(expression['name']) ?? PLACEHOLDER : PLACEHOLDER;
+            const known = expression?.['type'] === 'Identifier' && typeof expression['name'] === 'string' ? constants.get(expression['name']) : undefined;
+            if (known === undefined) substitutions.push(written.length);
+            written += known ?? PLACEHOLDER;
           }
           const quasi = element !== null && typeof element === 'object' ? (element as Record<string, unknown>) : undefined;
           const value = quasi?.['value'];
@@ -540,7 +543,7 @@ function literalsOf(text: string, path: string, problems: Problem[], place: (lin
           written += raw;
         }
         if (!allRead) problems.push(place(line));
-        else found.push({ text: written, line, sourceLines, substituted: Array.isArray(expressions) && expressions.length > 0 });
+        else found.push({ text: written, line, sourceLines, substitutions });
       }
       return;
     }
@@ -716,13 +719,13 @@ function readTableConstraint(table: Table, constraint: PgNode, statementPlace: P
 }
 
 interface IndexSource {
-  readonly expressions: readonly (string | undefined)[];
+  readonly keys: readonly { readonly expression: string | undefined; readonly substituted: boolean }[];
   readonly predicate: string | undefined;
 }
 
 /** Read source text from the lexer so index keys and predicates retain quoting and operator precedence. */
-function indexSourceOf(tokens: readonly ScanToken[], bytes: Buffer): IndexSource {
-  const expressions: (string | undefined)[] = [];
+function indexSourceOf(tokens: readonly ScanToken[], bytes: Buffer, hasSubstitution: (start: number, end: number) => boolean): IndexSource {
+  const keys: IndexSource['keys'][number][] = [];
   const open = tokens.findIndex((token) => token.text === '(');
   let depth = 1;
   let keyStart = open + 1;
@@ -740,22 +743,22 @@ function indexSourceOf(tokens: readonly ScanToken[], bytes: Buffer): IndexSource
           : bytes.subarray(first.start, token.end).toString('utf8').trim();
       }
     }
-    if (depth === 1 && token.text === ',') {
-      expressions.push(expression);
+    if (depth === 0 || (depth === 1 && token.text === ',')) {
+      keys.push({ expression, substituted: hasSubstitution(tokens[keyStart]!.start, token.start) });
       expression = undefined;
       keyStart = at + 1;
     }
     if (depth === 0) {
-      expressions.push(expression);
       const where = tokens.slice(at + 1).find((next) => next.text.toUpperCase() === 'WHERE');
       const end = tokens.at(-1);
-      const predicate = where === undefined || end === undefined
+      const stop = end?.text === ';' ? end.start : end?.end;
+      const predicate = where === undefined || stop === undefined || hasSubstitution(where.end, stop)
         ? undefined
-        : bytes.subarray(where.end, end.text === ';' ? end.start : end.end).toString('utf8').trim();
-      return { expressions, predicate };
+        : bytes.subarray(where.end, stop).toString('utf8').trim();
+      return { keys, predicate };
     }
   }
-  return { expressions, predicate: undefined };
+  return { keys, predicate: undefined };
 }
 
 /** One `IndexStmt` added to its table. */
@@ -784,18 +787,23 @@ function readIndex(database: Database, statement: PgNode, place: Place, source: 
       return;
     }
     const column = parameter?.['name'];
-    if (typeof column === 'string' && column !== '' && !column.includes(PLACEHOLDER)) {
+    const sourceKey = source.keys[position];
+    if (sourceKey === undefined || sourceKey.substituted) {
+      note(`could not read key ${position + 1}`);
+      return;
+    }
+    if (typeof column === 'string' && column !== '') {
       keys.push({ column });
       continue;
     }
-    const expression = source.expressions[position];
-    if (parameter?.['expr'] === undefined || expression === undefined || expression === '' || expression.includes(PLACEHOLDER)) {
+    const expression = sourceKey.expression;
+    if (parameter?.['expr'] === undefined || expression === undefined || expression === '') {
       note(`could not read key ${position + 1}`);
       return;
     }
     keys.push({ expression });
   }
-  if (statement['whereClause'] !== undefined && (source.predicate === undefined || source.predicate === '' || source.predicate.includes(PLACEHOLDER))) {
+  if (statement['whereClause'] !== undefined && (source.predicate === undefined || source.predicate === '')) {
     note('could not read the WHERE predicate');
     return;
   }
@@ -1027,6 +1035,8 @@ function readLiteral(database: Database, literal: Literal, place: Place, problem
   const statements = answer !== null && typeof answer === 'object' ? (answer as Record<string, unknown>)['stmts'] : undefined;
   if (!Array.isArray(statements) || statements.length === 0) return;
   const bytes = Buffer.from(literal.text, 'utf8');
+  const substitutionBytes = literal.substitutions.map(offset => Buffer.byteLength(literal.text.slice(0, offset), 'utf8'));
+  const hasSubstitution = (start: number, end: number) => substitutionBytes.some(offset => start <= offset && offset < end);
   const lineAtByte = sourceLinesOf(literal);
   const tokenStarts = tokens.map(token => token.start);
   const checkAt = (offset: number) => checkExpressionAt(tokens, tokenStarts, bytes, offset);
@@ -1040,10 +1050,10 @@ function readLiteral(database: Database, literal: Literal, place: Place, problem
     const end = length > 0 ? lineAt(tokenStarts, at + length) : tokens.length;
     const last = tokens[end - 1];
     const statementPlace: Place = { ...place, lineStart: lineAtByte(tokens[start]?.start ?? at), lineEnd: lineAtByte(Math.max(at, (last?.end ?? at) - 1)) };
-    if (literal.substituted && composedName(statement as PgNode)) {
+    if (hasSubstitution(tokens[start]?.start ?? at, last?.end ?? at) && composedName(statement as PgNode)) {
       problems.push({ repository: place.repository, path: place.path, line: statementPlace.lineStart, message: 'the table or index is named by a substitution, so the SQL does not state which one it creates: the literal is read as far as the names it holds' });
     }
-    readStatement(database, statement as PgNode, statementPlace, lineAtByte, checkAt, problems, () => indexSourceOf(tokens.slice(start, end), bytes));
+    readStatement(database, statement as PgNode, statementPlace, lineAtByte, checkAt, problems, () => indexSourceOf(tokens.slice(start, end), bytes, hasSubstitution));
   }
 }
 
@@ -1265,7 +1275,7 @@ function answerOf(model: Model, vertices: VertexResult[], edges: EdgeResult[], u
       }
       for (const index of [...table.indexes.values()].sort((left, right) => compare(left.name, right.name))) {
         const child = { kind: INDEX_KIND, key: { name: index.name }, keyEdges: { 'code.index-table': ref } };
-        vertices.push({ ...child, values: indexValuesOf('', index), evidence: evidenceOf(index.place) });
+        vertices.push({ ...child, values: indexValuesOf(table, index), evidence: evidenceOf(index.place) });
         edges.push({ kind: HAS_INDEX, from: ref, to: child, evidence: evidenceOf(index.place) });
         for (const [position, key] of index.keys.entries()) {
           if (!('column' in key)) continue;
@@ -1438,9 +1448,14 @@ function columnValuesOf(_tableKey: string, column: Column): Values {
 }
 
 /** An index's values. Its table is part of its key, and named columns are edges. */
-function indexValuesOf(_tableKey: string, index: Index): Values {
+function indexValuesOf(table: Table, index: Index): Values {
   const expressions = index.keys.flatMap((key) => 'expression' in key ? [key.expression] : []);
-  return { unique: index.unique, method: index.method, expressions, where: index.where };
+  const keyParts = index.keys.map((key, position) => {
+    if ('expression' in key) return { position, key: key.expression };
+    const type = table.columns.get(key.column)?.type;
+    return { position, key: key.column, ...(type === undefined ? {} : { type }) };
+  });
+  return { unique: index.unique, method: index.method, expressions, key_parts: keyParts, where: index.where };
 }
 
 /** Code point order, as the host orders keys. */
@@ -1505,6 +1520,7 @@ const CONTRACT = {
         field('unique', 'boolean', 'Whether the index is unique.', true, true),
         field('method', 'text', 'The PostgreSQL index access method, with btree as the default.', 'btree', false),
         field('expressions', 'json', 'The index key expressions in their declared order, as written in SQL.', ['lower(name)'], false),
+        field('key_parts', 'json', 'The index keys in DDL order, with zero-based positions and named column types when known.', [{ position: 0, key: 'lower(name)' }], false),
         field('where', 'text', 'The predicate of a partial index, as the SQL writes it; null when it covers every row.', 'parent IS NULL', false),
       ],
     },

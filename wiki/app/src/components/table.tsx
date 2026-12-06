@@ -125,15 +125,38 @@ function reads(section: SectionContext['section'], name: string): boolean {
   return (section.query ?? '').includes(`$${name}`);
 }
 
+interface RowSource {
+  readonly path: string;
+  readonly key: string;
+  readonly fields: Readonly<Record<string, string>>;
+}
+
+/** Map a relation's rows to the table's fields and retain its entity links, including when the primary list is absent. */
+function rowsFromSource(data: unknown, source: RowSource | undefined) {
+  const connection = source === undefined ? undefined : at(data, source.path);
+  const rows: Record<string, unknown>[] = [];
+  const links = new Map<unknown, string>();
+  if (source !== undefined) for (const entry of edgesOf(connection)) {
+    const row = Object.fromEntries(Object.entries(source.fields).map(([field, path]) => [field, at(entry, path)]));
+    rows.push(row);
+    const key = row[source.key];
+    const href = hrefOf(entry);
+    if (key != null && href !== undefined) links.set(key, href);
+  }
+  return { connection, rows, links };
+}
+
 export function TableSection({ context }: { readonly context: SectionContext }): ReactElement {
   const { t } = useTranslation();
   const { section, data, language } = context;
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const [page, setPage] = useState(0);
   const connection = at(data, section.params['path']);
-  const total = totalOf(connection);
-  const rows = edgesOf(connection);
-  const next = nextOf(connection);
+  const rowSource = section.params['rowSource'] as RowSource | undefined;
+  const source = rowsFromSource(data, rowSource);
+  const total = totalOf(connection ?? source.connection);
+  const rows = connection == null ? source.rows : edgesOf(connection);
+  const next = nextOf(connection ?? source.connection);
   const declared = (Array.isArray(section.params['columns']) ? section.params['columns'] : []) as Column[];
   const [qualified, setQualified] = useState<Record<string, string>>({});
   const targetIds = [...new Set(declared.filter(column => column.qualifyByTrail === true).flatMap(column => rows.flatMap(row => edgesOf(columnValue(column, row)).flatMap(edge => {
@@ -225,7 +248,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   };
 
   const body: ReactNode[][] = rows.map((row) => {
-    const href = hrefOf(row);
+    const href = hrefOf(row) ?? (rowSource === undefined ? undefined : source.links.get(row[rowSource.key]));
     return columns.map((column, index) => {
       const value = columnValue(column, row);
       if (column.format === 'badges') {

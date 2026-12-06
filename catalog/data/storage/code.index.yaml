@@ -40,6 +40,21 @@ fields:
   type: text
   nullable: true
   binding: db-schema@1.where
+- name: key_parts
+  type: json
+  nullable: true
+  binding: db-schema@1.key_parts
+  schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: array
+    items:
+      type: object
+      required: [position, key]
+      additionalProperties: false
+      properties:
+        position: { type: integer, minimum: 0 }
+        key: { type: string }
+        type: { type: string }
 key:
 - name
 details:
