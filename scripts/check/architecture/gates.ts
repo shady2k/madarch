@@ -2597,6 +2597,9 @@ export function uiKitViolations(root: string, modules: Map<string, GateModule> =
         ? properties(name['object'] as Node).some((prop) => named(prop['key'], String((name['property'] as Node)['value'])) && stringValue((prop['value'] as Node | undefined) ?? {}) !== undefined) : false;
       if (tag !== undefined && (literalTag || name['type'] === 'JSXNamespacedName' || (name['type'] === 'Identifier' && /^[a-z]/u.test(tag)))) report(node, `element <${tag}>`);
       for (const attribute of node['attributes'] as Node[]) {
+        // A spread names its keys only when the object is a literal or a local `const`; an object assembled
+        // at run time is beyond a static gate, so a primitive's own prop types (`ui/card.tsx`) and this
+        // check are two walls of one boundary, never a replacement for each other.
         if (attribute['type'] === 'SpreadElement') {
           for (const prop of properties(attribute['arguments'] as Node)) {
             const key = prop['key'] as Node | undefined;
