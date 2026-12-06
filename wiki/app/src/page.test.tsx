@@ -943,6 +943,47 @@ test('directed relations merge sources in direction order without invented evide
   } finally { await page.close(); }
 });
 
+test('directed relations say when a source page the graph cut holds more rows', async () => {
+  const page = await renderPage([section('relations', 'relations', { sources: [{ path: 'outgoing', direction: 'outgoing' }], showDirection: true, columns: [{ label: { en: 'Constraint' }, path: 'node.name' }] })], {
+    relations: { outgoing: { totalCount: 9, pageInfo: { hasNextPage: true, endCursor: 'c' }, edges: [{ node: { name: 'A' } }, { node: { name: 'B' } }] } },
+  });
+  try {
+    expect(page.container.querySelectorAll('[data-testid="directed-relations"] tbody tr')).toHaveLength(2);
+    expect(page.container.querySelector('[data-testid="relations-cut"]')?.textContent).toBe('Showing 2 of 9. Additional relations are not available in this table.');
+  } finally { await page.close(); }
+});
+
+test('a directed relation source cell draws the address the graph states and nothing else', async () => {
+  const page = await renderPage([section('relations', 'relations', { sources: [{ path: 'outgoing', direction: 'outgoing' }], showDirection: true, columns: [{ label: { en: 'Constraint' }, path: 'node.name' }], sourcePath: 'node.assertions.0', unspecified: { en: 'Not stated' } })], {
+    relations: { outgoing: { edges: [
+      { node: { name: 'A', assertions: [{ evidence: [{ locator: { repository: 'acme/shop', path: 'db/schema.sql', lineStart: 12, lineEnd: 12 }, targetUid: 'u1' }], source: { id: 's1', kind: 'system.unit', label: 'db-schema' } }] } },
+      { node: { name: 'B', assertions: [] } },
+    ] } },
+  });
+  try {
+    const cells = page.container.querySelectorAll('[data-testid="directed-relations"] tbody tr');
+    expect(cells[0]?.textContent).toContain('db/schema.sql:12');
+    expect(cells[0]?.querySelector('a')).not.toBeNull();
+    expect(cells[1]?.textContent).toContain('Not stated');
+    expect(cells[1]?.textContent).not.toContain('db/schema.sql');
+  } finally { await page.close(); }
+});
+
+test('the search input of a table stands in its own header row', async () => {
+  const page = await renderPage(
+    [section('records', 'table', { path: 'instances', searchField: 'label', searchInHeader: true, filterFields: [{ field: 'label', label: { en: 'Label' } }], columns: [{ label: { en: 'Label' }, path: 'node.label' }] }, { query: 'instances(where: $records_where, first: $records_first, after: $records_after)' })],
+    { records: { instances: { totalCount: 1, pageInfo: { hasNextPage: false, endCursor: null }, edges: [{ node: entity('1', 'one') }] } } },
+  );
+  try {
+    const search = page.container.querySelector('[data-testid="table-search"]');
+    expect(search).not.toBeNull();
+    expect(search?.closest('thead')).not.toBeNull();
+    expect(page.container.querySelector('[data-testid="table-find"]')).toBeNull();
+  } finally {
+    await page.close();
+  }
+});
+
 test('table cells render entity links, constraints, condition badges, and chips', async () => {
   const page = await renderPage([section('records', 'table', { path: '.', columns: [
     { label: { en: 'Type' }, path: 'node.type', parts: [{ label: { en: '' }, path: 'node.nullable', values: { false: { en: 'NOT NULL' }, true: { en: 'NULL' } } }] },

@@ -112,12 +112,18 @@ function DirectedRelations({ context, sources }: { readonly context: SectionCont
   const params = context.section.params;
   const columns = (Array.isArray(params['columns']) ? params['columns'] : []) as { label: unknown; path: string }[];
   const directions = ['outgoing', 'incoming', 'self'];
+  // A source page the graph cut is said, not hidden: a reader sees fewer rows than the graph holds.
+  const cut = sources.flatMap(source => {
+    const connection = at(context.data, source.path);
+    const next = nextOf(connection);
+    return next.hasNext ? [{ shown: edgesOf(connection).length, total: totalOf(connection) }] : [];
+  });
   const rows = directions.flatMap(direction => sources.filter(source => source.direction === direction).flatMap(source => edgesOf(at(context.data, source.path)).map(row => ({ direction, row }))));
   if (rows.length === 0) return <Paragraph data-testid="relations-empty">{localized(params['emptyText'], context.language) ?? t('knowledge.linksHere')}</Paragraph>;
   const ru = context.language.startsWith('ru');
   const labels: Record<string, string> = ru ? { outgoing: 'Исходящий ↗', incoming: 'Входящий ↙', self: 'На себя ↺' } : { outgoing: 'Outgoing ↗', incoming: 'Incoming ↙', self: 'Self ↺' };
   const unspecified = localized(params['unspecified'], context.language) ?? '—';
-  return <Table data-testid="directed-relations"><TableHeader><TableRow>
+  return <><Table data-testid="directed-relations"><TableHeader><TableRow>
     {params['showDirection'] === true ? <TableHead>{ru ? 'Направление' : 'Direction'}</TableHead> : null}
     {columns.map((column, index) => <TableHead key={index}>{localized(column.label, context.language) ?? ''}</TableHead>)}
     {typeof params['sourcePath'] === 'string' ? <TableHead>{ru ? 'Источник' : 'Source'}</TableHead> : null}
@@ -125,13 +131,14 @@ function DirectedRelations({ context, sources }: { readonly context: SectionCont
     {params['showDirection'] === true ? <TableCell>{labels[direction]}</TableCell> : null}
     {columns.map((column, columnIndex) => <TableCell key={columnIndex}>{formatValue(at(row, column.path), 'text', context.language) || unspecified}</TableCell>)}
     {typeof params['sourcePath'] === 'string' ? <TableCell>{(() => {
-      const value = at(row, params['sourcePath']);
-      const source = typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
-      const evidence = typeof source['path'] === 'string' ? { evidence: [{ locator: { path: source['path'], lineStart: source['line'], repository: source['repository'] }, target: source['target'], targetUid: source['targetUid'] }], commit: source['commit'] } : value;
-      const parts = provenanceParts(evidence, context.base, (key, options) => t(key, options));
+      // The same contract as a section's `provenancePath` (madarch-47vw.39): the value the template names is read as
+      // readable provenance, so an address is drawn only when the graph states one, and never invented here.
+      const parts = provenanceParts(at(row, params['sourcePath']), context.base, (key, options) => t(key, options));
       return parts.length > 0 ? <Provenance parts={parts} context={context} /> : unspecified;
     })()}</TableCell> : null}
-  </TableRow>)}</TableBody></Table>;
+  </TableRow>)}</TableBody></Table>
+  {cut.length === 0 ? null : <Paragraph data-testid="relations-cut">{cut.map(part => t('knowledge.tableMoreRelations', { shown: part.shown, total: part.total })).join(' · ')}</Paragraph>}
+  </>;
 }
 
 /** One row per entity: a relation may repeat between the same ends (two imports on two lines), and a reader sees the file once. */
