@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'bun:test';
+import { canonicalEntity } from '../src/plugin/results.js';
 import type { ExtractContext, KeyValues, Unit, UnitResult } from '../src/plugin-sdk.js';
 
 /** One file of the fixture repository: the path and its TypeScript source. */
@@ -72,6 +73,42 @@ const PLAIN_REPEAT: Fixture = {
   path: 'src/plainrepeat.ts',
   lines: [
     'export const REPEAT = `CREATE TABLE IF NOT EXISTS plain (id bigint PRIMARY KEY, name text);`;',
+    '',
+  ],
+};
+
+const STAMP_TWICE: Fixture = {
+  // Two identical idempotent declarations of one table stand in one file: they state one table and, to the host, one
+  // `code.declared-in` edge, whose identity is [kind, from, to, discriminator] (ALX-3034).
+  path: 'src/twice.ts',
+  lines: [
+    "export const ONE = 'CREATE TABLE IF NOT EXISTS madarch_meta.schema_stamp(name text PRIMARY KEY,stamp text NOT NULL,created_at timestamptz NOT NULL DEFAULT now())';",
+    "export const TWO = 'CREATE TABLE IF NOT EXISTS madarch_meta.schema_stamp(name text PRIMARY KEY,stamp text NOT NULL,created_at timestamptz NOT NULL DEFAULT now())';",
+    '',
+  ],
+};
+
+const ALTERED: Fixture = {
+  // The repeat states the same table the first declaration stated; `note` came from the ALTER between them and is no
+  // column the repeat states away (ALX-3034).
+  path: 'src/altered.ts',
+  lines: [
+    "export const CREATE = 'CREATE TABLE IF NOT EXISTS altered (id bigint PRIMARY KEY)';",
+    "export const ADD = 'ALTER TABLE altered ADD COLUMN note text';",
+    "export const AGAIN = 'CREATE TABLE IF NOT EXISTS altered (id bigint PRIMARY KEY)';",
+    '',
+  ],
+};
+
+const SESSION_CLASH: Fixture = {
+  // A permanent table and a session-local `TEMP` table share the name `clash`: the ALTER and the index name the table
+  // of the product's schema, and the temporary one stays a measurement of the read (ALX-3034).
+  path: 'src/clash.ts',
+  lines: [
+    "export const REAL = 'CREATE TABLE clash (id bigint PRIMARY KEY)';",
+    "export const TEMP = 'CREATE TEMP TABLE clash (id bigint)';",
+    "export const ADD = 'ALTER TABLE clash ADD COLUMN note text';",
+    "export const INDEX = 'CREATE INDEX clash_note ON clash (note)';",
     '',
   ],
 };
@@ -180,6 +217,41 @@ test('an identical CREATE TABLE IF NOT EXISTS folds into one table that keeps bo
   // The columns agree because the two declarations agree: one set stands, not a merged guess.
   const columns = vertices.filter((one) => one.kind === 'code.column' && one.keyEdges?.['code.column-table']?.key['name'] === 'madarch_meta.schema_stamp');
   expect(columns.map((one) => one.key['name']).sort()).toEqual(['created_at', 'name', 'stamp']);
+});
+
+test('two identical declarations in one file state one table and one declared-in edge', async () => {
+  const twice = await run([STAMP_ONE, STAMP_TWICE]);
+  const answered = twice.answer.edges ?? [];
+  // The host's edge identity, computed as `src/plugin/results.ts` does: an answer that states one identity twice is
+  // refused whole as a `duplicate-edge`, and the database's facts are lost (ALX-3034).
+  const identities = answered.map((edge) => JSON.stringify([edge.kind, canonicalEntity(edge.from), canonicalEntity(edge.to), edge.discriminator ?? '']));
+  expect(new Set(identities).size).toBe(identities.length);
+  const tables = (twice.answer.vertices ?? []).filter((one) => one.kind === 'code.table');
+  expect(tables.map((one) => one.key['name'])).toEqual(['madarch_meta.schema_stamp']);
+  // One edge per file, however many declarations of the table the file holds.
+  const declaredIn = answered.filter((edge) => edge.kind === 'code.declared-in' && edge.from.key['name'] === 'madarch_meta.schema_stamp');
+  expect(declaredIn.map((edge) => edge.to.key['path']).sort()).toEqual([STAMP_ONE.path, STAMP_TWICE.path].sort());
+  expect((twice.answer.problems ?? []).some((problem) => problem.message.includes('duplicate table declaration'))).toBe(false);
+});
+
+test('a repeat after an ALTER TABLE states the table the first declaration stated', async () => {
+  const altered = await run([ALTERED]);
+  const held = (altered.answer.problems ?? []).map((problem) => problem.message);
+  // The repeat states `altered (id bigint PRIMARY KEY)`; the column `note` came from the ALTER between the two
+  // declarations, and the repeat never stated it away (ALX-3034).
+  expect(held.some((message) => message.includes('duplicate table declaration'))).toBe(false);
+  const columns = (altered.answer.vertices ?? []).filter((one) => one.kind === 'code.column' && one.keyEdges?.['code.column-table']?.key['name'] === 'altered');
+  expect(columns.map((one) => one.key['name']).sort()).toEqual(['id', 'note']);
+});
+
+test('a session-local table of the same name never takes the permanent table\'s ALTERs and indexes', async () => {
+  const clash = await run([SESSION_CLASH]);
+  // The read states the permanent `clash` and its measurement beside it: the ALTER and the index name the table of the
+  // product's schema, never the session-local one (ALX-3034).
+  const columns = (clash.answer.vertices ?? []).filter((one) => one.kind === 'code.column' && one.keyEdges?.['code.column-table']?.key['name'] === 'clash');
+  expect(columns.map((one) => one.key['name']).sort()).toEqual(['id', 'note']);
+  const indexes = (clash.answer.vertices ?? []).filter((one) => one.kind === 'code.index');
+  expect(indexes.map((one) => one.key['name'])).toEqual(['clash_note']);
 });
 
 test('a repeated declaration that really differs is a conflict naming the difference', async () => {
