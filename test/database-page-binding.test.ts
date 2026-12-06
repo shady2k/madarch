@@ -712,6 +712,7 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
       const steps = [
         { lang: 'en', width: 1440, height: 900, list: 'Indexes', ddl: 'Open source' },
         { lang: 'ru', width: 1320, height: 750, list: 'Индексов', ddl: 'Открыть исходный код' },
+        { lang: 'ru', width: 390, height: 844, list: 'Индексов', ddl: 'Открыть исходный код' },
       ];
       for (const { lang, width, height, list, ddl, theme } of steps.flatMap(step => ['light', 'dark'].map(theme => ({ ...step, theme })))) {
         const page = await browser.newPage();
@@ -826,7 +827,7 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
           expect(overflow).toEqual([]);
           expect(overlap).toEqual([]);
         };
-        await measureHeaders('records');
+        if (width > 767) await measureHeaders('records');
         const row = await page.waitForSelector(`[data-section="records"] tr:has(a[href$="/e/code.database/${uid('app')}"])`);
         const cells = await row!.$$eval('td', values => values.map(cell => cell.textContent?.trim()));
         expect(cells.slice(0, 4)).toEqual(['madarch', '3', '5', '1']);
@@ -880,7 +881,7 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         }
         const header = '[data-section="tables"] th';
         await page.waitForSelector(header);
-        await measureHeaders('tables');
+        if (width > 767) await measureHeaders('tables');
         expect(await page.$eval(header, th => ({
           position: getComputedStyle(th).position,
           top: getComputedStyle(th).top,

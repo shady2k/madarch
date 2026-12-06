@@ -43,7 +43,6 @@ sections:
     unsupportedAssertions { selected source { id kind label } evidence { target { id kind label } locator } }
   params:
     omitEmpty: true
-    provenancePath: unsupportedAssertions
     rows:
     - label:
         en: Incomplete schema

@@ -146,12 +146,16 @@ export function TableSection({ context }: { readonly context: SectionContext }):
     const ids = JSON.parse(qualificationKey) as string[];
     if (ids.length === 0) { setQualified({}); return; }
     const controller = new AbortController();
-    const definitions = ids.map((_, i) => `$id${i}: ID!`).join(', ');
-    const fields = ids.map((_, i) => `e${i}: entity(id: $id${i}) { id label trail { label } }`).join(' ');
-    const variables = Object.fromEntries(ids.map((id, i) => [`id${i}`, id]));
-    void postQuery<Record<string, Record<string, unknown> | null>>(context.base, `query Qualified(${definitions}) { ${fields} }`, variables, controller.signal).then(answer => {
-      if (controller.signal.aborted || answer.errors.length > 0) return;
-      setQualified(Object.fromEntries(Object.values(answer.data ?? {}).flatMap(entity => entity && typeof entity['id'] === 'string' ? [[entity['id'], qualifiedLabel(entity)]] : [])));
+    setQualified({});
+    const chunks = Array.from({ length: Math.ceil(ids.length / 50) }, (_, i) => ids.slice(i * 50, (i + 1) * 50));
+    void Promise.all(chunks.map(chunk => {
+      const definitions = chunk.map((_, i) => `$id${i}: ID!`).join(', ');
+      const fields = chunk.map((_, i) => `e${i}: entity(id: $id${i}) { id label trail { label } }`).join(' ');
+      const variables = Object.fromEntries(chunk.map((id, i) => [`id${i}`, id]));
+      return postQuery<Record<string, Record<string, unknown> | null>>(context.base, `query Qualified(${definitions}) { ${fields} }`, variables, controller.signal);
+    })).then(answers => {
+      if (controller.signal.aborted || answers.some(answer => answer.errors.length > 0)) return;
+      setQualified(Object.fromEntries(answers.flatMap(answer => Object.values(answer.data ?? {}).flatMap(entity => entity && typeof entity['id'] === 'string' ? [[entity['id'], qualifiedLabel(entity)]] : []))));
     });
     return () => { controller.abort(); };
   }, [context.base, qualificationKey]);
@@ -163,7 +167,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
     // whose CHECK stands while its type is empty stays (ALX-3037).
     return rows.some(row => column.format === 'badges'
       ? badgeLabels(column, row, language).length > 0
-      : hasValue(columnValue(column, row))
+      : (column.format === 'links' || column.format === 'chips' ? edgesOf(columnValue(column, row)).length > 0 || nextOf(columnValue(column, row)).hasNext || totalOf(columnValue(column, row)) > 0 : hasValue(columnValue(column, row)))
         || (column.parts ?? []).some(part => hasValue(at(row, part.path)))
         || (column.entityPath !== undefined && hasValue(at(row, column.entityPath))));
   });
