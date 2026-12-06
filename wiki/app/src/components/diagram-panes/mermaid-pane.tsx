@@ -67,10 +67,12 @@ function tokenOf(held: string): string {
  */
 export function linkErdEntities(svg: string, links: Readonly<Record<string, string>>): string {
   if (Object.keys(links).length === 0) return svg;
-  const holder = document.createElement('div');
-  holder.innerHTML = svg;
+  // The picture is Mermaid's own SVG text, and an XML parser reads it as the markup it is: an HTML container would
+  // read the same text by HTML's rules. The boxes and the anchor are built in the parsed document, whose element
+  // factory is the SVG namespace's (the interface's own elements come from the kit, ALX-2962).
+  const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml');
   const namespace = 'http://www.w3.org/2000/svg';
-  for (const box of Array.from(holder.querySelectorAll('g[id*="-entity-"]'))) {
+  for (const box of Array.from(parsed.documentElement.querySelectorAll('g[id*="-entity-"]'))) {
     const name = box.getAttribute('id') ?? '';
     const at = name.indexOf('-entity-');
     if (at < 0) continue;
@@ -79,7 +81,7 @@ export function linkErdEntities(svg: string, links: Readonly<Record<string, stri
     if (href === undefined) continue;
     const label = box.querySelector('text');
     if (label === null || label.closest('a') !== null) continue;
-    const anchor = document.createElementNS(namespace, 'a');
+    const anchor = parsed.createElementNS(namespace, 'a');
     anchor.setAttribute('href', href);
     anchor.setAttribute('target', '_top');
     anchor.setAttribute('data-madarch-link', '');
@@ -87,7 +89,7 @@ export function linkErdEntities(svg: string, links: Readonly<Record<string, stri
     label.parentNode?.insertBefore(anchor, label);
     anchor.append(label);
   }
-  return holder.querySelector('svg')?.outerHTML ?? svg;
+  return parsed.documentElement.outerHTML === '' ? svg : parsed.documentElement.outerHTML;
 }
 
 /** The scheme on screen, so a picture drawn in one scheme is drawn again in the other. */
