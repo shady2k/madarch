@@ -899,9 +899,15 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     for (const field of wiring.manifest.kinds.get(read)?.fields ?? []) {
       const producer = declarationPlan.lastProducer(read, field.name);
       // A unit that reads its own kind reads what stands before its turn: its own generation is not a snapshot yet.
-      if (producer !== undefined && !(producer === unit.plugin.id && read === unit.kind.name)) snapshots.set(`${read}.${field.name}`, await captureSnapshot(producer, read));
+      if (producer === undefined || (producer === unit.plugin.id && read === unit.kind.name)) continue;
+      // Reconciliation publishes changes. Ordinary reads need all facts standing at the producer's boundary.
+      const snapshot = { ...await captureSnapshot(producer, read), standing: true as const };
+      snapshots.set(`${read}.${field.name}`, snapshot);
     }
   }
+  // File enumeration uses the boundary of the ordinary blob read unless an earlier read named its own snapshot.
+  const blobSnapshot = snapshots.get('code.file.blob');
+  if (blobSnapshot !== undefined && !snapshots.has('code.file')) snapshots.set('code.file', blobSnapshot);
   const companion = edgeOnlyOutput(unit)?.withKind;
   const patterns = companion === undefined ? unit.patterns : [...new Set(wiring.manifest.kinds.get(companion)?.terms ?? [])];
   const companionSelection = companion === undefined ? undefined : selectedVertex(wiring, companion);
@@ -924,12 +930,17 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const baseGraph = graph ?? pluginGraphAnswerer(wiring);
   // A file publication records a delta. The standing snapshot supplies unchanged files too, while the pinned tree
   // excludes historical identities that Git still holds and files whose disk retirements are waiting at the barrier.
-  const pinnedFiles = fileInventory && snapshots.get('code.file')?.standing === true
+  const pinnedFiles = snapshots.get('code.file')?.standing === true
     ? await pinnedTreeFiles(wiring.snapshots, codePins)
     : undefined;
   const pinnedFile = (key: import('../plugin/protocol.js').PluginKeyValues, keyEdges?: Readonly<Record<string, import('../plugin/protocol.js').PluginEntityRef>>) => {
     const repository = recordedRepositoryOf(wiring.manifest, keyEdges ?? {});
     return typeof key['path'] === 'string' && repository !== undefined ? pinnedFiles?.get(repository)?.get(key['path']) : undefined;
+  };
+  const isPinnedFileValue = ([kind, key, field, keyEdges]: Parameters<GraphAnswerer['value']>, value: unknown): boolean => {
+    if (pinnedFiles === undefined || kind !== 'code.file') return true;
+    const blob = pinnedFile(key, keyEdges);
+    return blob !== undefined && (field !== 'blob' || blob === value);
   };
   let priorFactCount = 0;
   const reconciliationGraph: GraphAnswerer = {
@@ -938,10 +949,8 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       files: async (...args: Parameters<GraphAnswerer['files']>) =>
         (await baseGraph.files(...args)).filter(file => pinnedFile(file.key, file.keyEdges) !== undefined),
       value: async (...args: Parameters<GraphAnswerer['value']>) => {
-        const [kind, key, field, keyEdges] = args;
         const value = await baseGraph.value(...args);
-        if (kind !== 'code.file' || field !== 'blob') return value;
-        return pinnedFile(key, keyEdges) === value ? value : null;
+        return isPinnedFileValue(args, value) ? value : null;
       },
     }),
     ownFacts: async (query) => {
@@ -1195,10 +1204,8 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const journalFileAccess = journal === undefined || baseGraph.valueWithAssertion === undefined ? undefined : pluginInvocationAccess({
     ...reconciliationGraph,
     value: async (...args) => {
-      const [kind, key, field, keyEdges] = args;
       const fact = await baseGraph.valueWithAssertion!(...args);
-      if (pinnedFiles !== undefined && kind === 'code.file' && field === 'blob' && pinnedFile(key, keyEdges) !== fact.value) return { value: null };
-      return fact;
+      return isPinnedFileValue(args, fact.value) ? fact : { value: null };
     },
   }, invocationScope);
   const fileKind = fileTextKind(wiring.manifest);
@@ -1636,7 +1643,8 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
     // 14: Git commit leaves preserve their planned history positions and read only addressed objects.
     // 15: applicability describes the whole kind and agent turns can wait for its deterministic producers.
     // 16: the root keeps enumeration coverage after a split, and path selections are separate reuse inputs.
-    version: 16,
+    // 17: ordinary dependency reads see standing facts across incremental publications.
+    version: 17,
     unitScheduling(id, scope) {
       // The run's finalizing barrier stands on the roots its own plan recorded in its scope, and is never carried
       // into a later run: the retractions it finishes belong to the run that recorded them.
