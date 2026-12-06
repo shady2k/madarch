@@ -6,6 +6,15 @@ template: catalogue-code-database
 extends: catalogue-entity
 catalogue: [code.database]
 sections:
+  - id: header
+    replace: true
+    component: header
+    title: { en: Databases, ru: Базы данных }
+    query: |
+      kind
+    params:
+      titlePath: missing
+      kindPath: kind
   # The product's database picture in one row of numbers: the kinds this product reads, counted by the graph's own
   # navigation, so the strip costs one query and no count per number (madarch-47vw.41).
   - id: stats
@@ -63,7 +72,7 @@ sections:
       # 5 000-node budget, so one page states ten databases and says how many it cut.
       pageSize: 10
       searchField: name
-      searchInHeader: true
+      searchInHeader: false
       filterFields:
         - { field: name, label: { en: Name, ru: Название } }
       columns:
@@ -78,7 +87,7 @@ sections:
         - label: { en: Indexes, ru: Индексов }
           path: node.indexes
           format: number
-        - label: { en: Outgoing links, ru: Исходящих связей }
+        - label: { en: Links, ru: Связей }
           path: node.relations.totalCount
           format: number
         # A database whose management system no source states is no row to compare: the column stands only while some

@@ -26,7 +26,7 @@ sections:
     ... on KindCodeColumn {
       type nullable
       table: codeColumnTable(first: 1) { edges { node { node { id kind label } } } }
-      references: codeForeignKey(first: 1) { edges { node { constraint node { id kind label } } } }
+      references: codeForeignKey(first: 1) { edges { node { constraint node { id kind label trail { label } } } } }
     }
   params:
     titlePath: label
@@ -53,6 +53,7 @@ sections:
         en: FK →
         ru: ВК →
       path: references.edges.0.node.node.label
+      qualifyByTrail: true
       entityPath: references.edges.0.node.node
 # The properties the source states of this column, each omitted when it states none: a column needs no row saying
 # nothing about it.
@@ -108,12 +109,13 @@ sections:
   query: |
     related(id: $id, edge: "code.foreign-key", inverse: false, kinds: ["code.column"], first: $references_first, after: $references_after) {
       relationLabel
-      edges { node { id kind label } }
+      edges { node { id kind label trail { label } } }
       totalCount
       pageInfo { hasNextPage endCursor }
     }
   params:
     path: .
+    qualifyByTrail: true
     edge: code.foreign-key
     inverse: false
     layout: chips
@@ -152,12 +154,13 @@ sections:
   query: |
     related(id: $id, edge: "code.foreign-key", inverse: true, kinds: ["code.column"], first: $referencedBy_first, after: $referencedBy_after) {
       relationLabel
-      edges { node { id kind label } }
+      edges { node { id kind label trail { label } } }
       totalCount
       pageInfo { hasNextPage endCursor }
     }
   params:
     path: .
+    qualifyByTrail: true
     edge: code.foreign-key
     inverse: true
     layout: chips

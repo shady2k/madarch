@@ -73,6 +73,7 @@ export function FactsSection({ context }: { readonly context: SectionContext }):
       disputed: row.keep !== true && contested.includes(prefix !== '' && path.startsWith(prefix) ? path.slice(prefix.length) : path),
     };
   }).filter((row) => !row.empty || row.keep);
+  if (params['omitEmpty'] === true && drawn.length === 0) return <></>;
   const firstAlert = drawn.findIndex(row => row.warning || row.disputed);
   return <>
     {proof.length === 0 || firstAlert >= 0 ? null : <InlineGroup><Provenance parts={proof} context={context} /></InlineGroup>}

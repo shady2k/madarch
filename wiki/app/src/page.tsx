@@ -101,6 +101,7 @@ export function PageView({ composition, data, runtime }: { readonly composition:
     return edgesOf(held).length === 0 && !cut(held);
   };
   const kindHelp = composition.kindRecords === undefined ? null : runtime.base + entityAddress(CATALOGUE_KIND, composition.kindRecords.id);
+  const hasFillKind = composition.sections.some(section => section.component === 'fill-kind' && !tabbed.has(section.id));
   const render = (section: ComposedSection): ReactElement | null => {
     if (drawsNothing(section)) return null;
     // A header draws the page's own title, so it carries no section title above it.
@@ -140,7 +141,10 @@ export function PageView({ composition, data, runtime }: { readonly composition:
     };
     return (
       <PageSection key={section.id} data-section={section.id}>
-        {kindHelp !== null && section.component === 'table' ? (
+        {kindHelp !== null && section.component === 'fill-kind' ? (
+          <InlineGroup><FillKindSection context={context} /><TextLink href={kindHelp} {...follow(runtime.open, kindHelp)}>{t('knowledge.aboutKind')}</TextLink></InlineGroup>
+        ) : null}
+        {kindHelp !== null && !hasFillKind && section.component === 'table' ? (
           <InlineGroup><TextLink href={kindHelp} {...follow(runtime.open, kindHelp)}>{t('knowledge.aboutKind')}</TextLink></InlineGroup>
         ) : null}
         {collapsed
@@ -153,7 +157,7 @@ export function PageView({ composition, data, runtime }: { readonly composition:
           : (
             <>
               {named && section.component !== 'diagram' ? <SectionTitle>{title}</SectionTitle> : null}
-              {componentOf(section, context, composition.sections, composition.journal)}
+              {kindHelp !== null && section.component === 'fill-kind' ? null : componentOf(section, context, composition.sections, composition.journal)}
             </>
           )}
       </PageSection>

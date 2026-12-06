@@ -13,7 +13,7 @@ import { follow } from './relations.js';
 import { entityAddress, kindRecordsAddress, PAGE_ADDRESSES } from '../address.js';
 import { MetadataLine } from './ui/metadata-line.js';
 import { Provenance, provenanceParts } from './provenance.js';
-import { entityHref } from './connection.js';
+import { entityHref, qualifiedLabel } from './connection.js';
 import { formatValue, localized } from './format.js';
 import type { SectionContext } from './types.js';
 
@@ -50,9 +50,10 @@ export function HeaderSection({ context }: { readonly context: SectionContext })
     const words = item['values'];
     const mapped = held != null && typeof words === 'object' && words !== null
       ? localized((words as Record<string, unknown>)[String(held)], context.language) : undefined;
-    const formatted = mapped ?? formatValue(held, item['format'] === 'number' ? 'number' : 'text', context.language);
-    if (label === undefined || formatted === '') return [];
     const target = typeof item['entityPath'] === 'string' ? valueAt(context.data, item['entityPath']) : undefined;
+    const formatted = item['qualifyByTrail'] === true && typeof target === 'object' && target !== null
+      ? qualifiedLabel(target as Record<string, unknown>) : mapped ?? formatValue(held, item['format'] === 'number' ? 'number' : 'text', context.language);
+    if (label === undefined || formatted === '') return [];
     const address = typeof target === 'object' && target !== null ? entityHref(target as Record<string, unknown>) : undefined;
     const href = address === undefined ? undefined : context.base + address;
     const value = href !== undefined ? <TextLink href={href} {...follow(context.open, href)}>{formatted}</TextLink>

@@ -1105,6 +1105,17 @@ test('compact sections render linked provenance, metadata, counters, and relatio
   } finally { await page.close(); }
 });
 
+test('empty optional facts do not repeat their provenance', async () => {
+  const page = await renderPage([
+    section('facts', 'facts', { omitEmpty: true, provenancePath: 'proof', rows: [
+      { label: { en: 'Warning' }, path: 'warning', format: 'warning' },
+    ] }),
+  ], { facts: { warning: [], proof: { selected: true, source: { label: 'extractor' }, evidence: [{ target: { id: 'blob', kind: 'demo.blob', label: 'source.ts' }, locator: { lineStart: 12 } }] } } });
+  try {
+    expect(page.container.querySelector('[data-testid="provenance-chip"]')).toBeNull();
+  } finally { await page.close(); }
+});
+
 test('details consolidate agreed provenance and facts localize warnings with file links', async () => {
   const evidence = [{ target: { id: 'file', kind: 'demo.file', label: 'src/model.ts' }, locator: { lineStart: 12 } }];
   const shared = { source: { label: 'file-index' }, evidence, selected: true };

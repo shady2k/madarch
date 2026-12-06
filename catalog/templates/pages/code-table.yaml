@@ -43,7 +43,6 @@ sections:
     unsupportedAssertions { selected source { id kind label } evidence { target { id kind label } locator } }
   params:
     omitEmpty: true
-    provenancePath: unsupportedAssertions
     rows:
     - label:
         en: Incomplete schema
@@ -112,12 +111,15 @@ sections:
       path: node.references
       format: links
       distinctLinks: true
+      qualifyByTrail: true
+      hideIfAllEmpty: true
     # The indexes the column is part of: an index is a page of its own, so each chip is the way into it.
     - label:
         en: Indexes
         ru: Индексы
       path: node.indexes
       format: chips
+      hideIfAllEmpty: true
 # The indexes over this table: the columns each covers as chips, and the flags it carries as badges — unique, and
 # partial when it holds a condition.
 - id: indexes
