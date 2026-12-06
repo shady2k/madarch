@@ -68,7 +68,7 @@ export function FactsSection({ context }: { readonly context: SectionContext }):
       then,
       keep: params['omitEmpty'] !== true && (row.keep === true || params['omitEmpty'] === false),
       warning: format === 'warning' && !empty,
-      warningText: stated,
+      warningText: typeof value === 'string' ? value : undefined,
       empty,
       disputed: row.keep !== true && contested.includes(prefix !== '' && path.startsWith(prefix) ? path.slice(prefix.length) : path),
     };

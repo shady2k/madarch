@@ -2,7 +2,7 @@ order: 4
 id: practice.database-index
 purpose: structure
 audience: [analyst, architect, developer]
-definition: An index is a structure a database keeps aside to find rows faster, with the columns it covers.
+definition: An index is a structure a database keeps to find rows faster, built on columns or expressions.
 sources:
 - https://www.postgresql.org/docs/
 acquisition:
@@ -25,6 +25,17 @@ fields:
 - name: unique
   type: boolean
   binding: db-schema@1.unique
+- name: method
+  type: text
+  nullable: true
+  binding: db-schema@1.method
+- name: expressions
+  type: json
+  schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    $ref: urn:madarch:value-type:text-list:v1
+  nullable: true
+  binding: db-schema@1.expressions
 - name: where
   type: text
   nullable: true
@@ -33,6 +44,7 @@ key:
 - name
 details:
 - unique
+- method
 - where
 labels:
   en:
@@ -42,8 +54,8 @@ labels:
     one: Индекс
     many: Индексы
 description:
-  en: An index is a separate structure a database keeps so it can find rows without reading a whole table, built over one or more columns. It makes reads faster and writes slower, and its definition should match how the table is queried.
-  ru: Индекс — отдельная структура, которую база данных держит, чтобы находить строки, не читая всю таблицу; он построен по одному или нескольким столбцам. Он ускоряет чтение и замедляет запись, и его состав должен соответствовать тому, как таблицу запрашивают.
+  en: An index is a separate structure built on one or more columns or expressions. It helps the database find rows without reading the whole table and adds work to writes.
+  ru: Индекс строится по одному или нескольким столбцам или выражениям. Он помогает базе данных находить строки без просмотра всей таблицы и увеличивает объём работы при записи.
 derives-from:
 - code.table
 - product-profile
