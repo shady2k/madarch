@@ -18,6 +18,7 @@ export interface DiagramRequest {
   readonly entity: string;
   /** The entity page's published section, for an Archify ERD. */
   readonly section?: string;
+  readonly hideIsolated?: boolean;
   readonly role?: string;
   readonly params?: Readonly<Record<string, string>>;
   readonly depth?: number;

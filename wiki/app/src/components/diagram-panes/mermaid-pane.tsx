@@ -31,6 +31,13 @@ export function mermaidThemeVariables(theme: DiagramTheme): Record<string, strin
     tertiaryTextColor: theme.nodeText,
     tertiaryBorderColor: stroke(2),
     mainBkg: fill(0),
+    // The current ER shape renderer reads rowOdd/rowEven. The attribute variables also cover older Mermaid renderers.
+    rowOdd: theme.canvas,
+    rowEven: fill(0),
+    attributeBackgroundColorOdd: theme.canvas,
+    attributeBackgroundColorEven: fill(0),
+    entityBorder: stroke(0),
+    entityBkg: fill(0),
     nodeBorder: stroke(0),
     nodeTextColor: theme.nodeText,
     lineColor: theme.edge,
@@ -116,7 +123,7 @@ export interface MermaidPicture {
   readonly truncated?: boolean;
 }
 
-export function MermaidPane({ answer, open, links }: { readonly answer: MermaidPicture | undefined; readonly open: (path: string) => void; readonly links?: Readonly<Record<string, string>> }): ReactElement {
+export function MermaidPane({ answer, open, links, erd = false }: { readonly answer: MermaidPicture | undefined; readonly open: (path: string) => void; readonly links?: Readonly<Record<string, string>>; readonly erd?: boolean }): ReactElement {
   const { t } = useTranslation();
   const holder = useRef<HTMLDivElement | null>(null);
   const [svg, setSvg] = useState<string | null>(null);
@@ -145,6 +152,7 @@ export function MermaidPane({ answer, open, links }: { readonly answer: MermaidP
           htmlLabels: false,
           themeVariables: mermaidThemeVariables(theme),
           themeCSS: mermaidKindStyles(theme),
+          er: { useMaxWidth: false },
           flowchart: { curve: 'linear', useMaxWidth: false, htmlLabels: false },
         });
         const drawn = await mermaid.render(`diagram-${String(Math.random()).slice(2)}`, source);
@@ -180,8 +188,9 @@ export function MermaidPane({ answer, open, links }: { readonly answer: MermaidP
     // Mermaid's own tooltip and hover handlers go on the frame the picture was drawn into (madarch-64o5.96).
     bind.current?.(frame);
     const drawn = frame.querySelector('svg');
-    const width = Number(drawn?.getAttribute('width') ?? 0);
-    const height = Number(drawn?.getAttribute('height') ?? 0);
+    const viewBox = drawn?.viewBox?.baseVal;
+    const width = Number(drawn?.getAttribute('width')) || viewBox?.width || 0;
+    const height = Number(drawn?.getAttribute('height')) || viewBox?.height || 0;
     if (width <= 0 || height <= 0) return;
     const picture = { width, height };
     setSize(picture);
@@ -205,7 +214,8 @@ export function MermaidPane({ answer, open, links }: { readonly answer: MermaidP
     watcher?.observe(frame);
     return () => watcher?.disconnect();
   }, [svg]);
-  const scale = zoom ?? fit;
+  const [fitRequested, setFitRequested] = useState(false);
+  const scale = zoom ?? (erd && !fitRequested ? Math.max(0.75, fit) : fit);
   const canPan = size !== null && pans(size, scale, box);
   const step = useCallback((factor: number): void => setZoom(zoomStep(scale, factor)), [scale]);
   // Drag inside the box pans it, as a reader expects of a picture larger than its frame.
@@ -217,8 +227,8 @@ export function MermaidPane({ answer, open, links }: { readonly answer: MermaidP
       <DiagramZoomBar>
         <Button size="icon-sm" variant="default" aria-label={t('knowledge.diagramZoomOut')} onClick={() => step(1 / 1.25)} data-testid="diagram-zoom-out">{t('common.zoomOutSymbol')}</Button>
         <Button size="icon-sm" variant="default" aria-label={t('knowledge.diagramZoomIn')} onClick={() => step(1.25)} data-testid="diagram-zoom-in">{t('common.zoomInSymbol')}</Button>
-        <Button size="sm" variant="default" onClick={() => setZoom(null)} data-testid="diagram-zoom-fit">{t('knowledge.diagramFit')}</Button>
-        {zoom === null ? null : <Metadata data-testid="diagram-zoom-level">{`${String(Math.round(scale * 100))}%`}</Metadata>}
+        <Button size="sm" variant="default" onClick={() => { setFitRequested(true); setZoom(null); }} data-testid="diagram-zoom-fit">{t('knowledge.diagramFit')}</Button>
+        {zoom === null && !erd ? null : <Metadata data-testid="diagram-zoom-level">{`${String(Math.round(scale * 100))}%`}</Metadata>}
       </DiagramZoomBar>
       <DiagramZoomBox
         ref={holder}

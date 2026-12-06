@@ -17,6 +17,6 @@ test('the journal names the source and the person it represents when their ident
     };
     return renderToStaticMarkup(<DetailsSection context={context} />);
   };
-  expect(journal(person)).toContain('>Stated by Acceptance Person<');
-  expect(journal(agent)).toContain('>Stated by Local MCP agent for Acceptance Person<');
+  expect(journal(person)).toContain('>Acceptance Person<');
+  expect(journal(agent)).toContain('>Local MCP agent on behalf of Acceptance Person<');
 });

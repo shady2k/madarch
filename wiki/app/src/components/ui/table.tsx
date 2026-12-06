@@ -59,12 +59,12 @@ export const TableRow = forwardRef<HTMLTableRowElement, HTMLAttributes<HTMLTable
   return <tr ref={ref} className={cn('border-b border-line transition-colors hover:bg-[var(--surface-hover)] motion-reduce:transition-none', className)} {...props} />;
 });
 
-export const TableHead = forwardRef<HTMLTableCellElement, ThHTMLAttributes<HTMLTableCellElement>>(function TableHead({ className, align, ...props }, ref) {
-  return <th ref={ref} className={cn('h-9 whitespace-nowrap px-3 text-left align-middle text-small font-[550] text-secondary', align === 'right' && 'text-right', align === 'center' && 'text-center', className)} {...props} />;
+export const TableHead = forwardRef<HTMLTableCellElement, ThHTMLAttributes<HTMLTableCellElement> & { numeric?: boolean }>(function TableHead({ className, align, numeric = false, ...props }, ref) {
+  return <th ref={ref} className={cn('h-9 whitespace-nowrap px-3 text-left align-middle text-small font-[550] text-secondary', numeric && 'w-[100px] min-w-[88px] max-w-[110px] tabular-nums', (numeric || align === 'right') && 'text-right', align === 'center' && 'text-center', className)} {...props} />;
 });
 
-export const TableCell = forwardRef<HTMLTableCellElement, TdHTMLAttributes<HTMLTableCellElement>>(function TableCell({ className, align, ...props }, ref) {
-  return <td ref={ref} className={cn('px-3 py-2 align-middle text-small text-ink', align === 'right' && 'text-right', align === 'center' && 'text-center', className)} {...props} />;
+export const TableCell = forwardRef<HTMLTableCellElement, TdHTMLAttributes<HTMLTableCellElement> & { numeric?: boolean }>(function TableCell({ className, align, numeric = false, ...props }, ref) {
+  return <td ref={ref} className={cn('px-3 py-2 align-middle text-small text-ink', numeric && 'w-[100px] min-w-[88px] max-w-[110px] tabular-nums', (numeric || align === 'right') && 'text-right', align === 'center' && 'text-center', className)} {...props} />;
 });
 
 /** Named column sizes keep fixed tables readable while the table container handles overflow. */

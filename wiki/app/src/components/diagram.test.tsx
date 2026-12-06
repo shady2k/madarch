@@ -20,7 +20,7 @@ GlobalRegistrator.register({
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
-await import('../i18n.js');
+const { setWikiLanguage } = await import('../i18n.js');
 const { DiagramSection } = await import('./diagram.js');
 const { connectionGeneration, reportOffline, reportOnline, setConnectionProbe } = await import('../connection.js');
 afterAll(() => { GlobalRegistrator.unregister(); });
@@ -326,6 +326,7 @@ test('the ERD Mermaid engine asks the server for its text and retries a failed a
 });
 
 test('the projected ERD fills the window with the same engine, at the dialog\'s own height', async () => {
+  await setWikiLanguage('en');
   window.localStorage.setItem('madarch-wiki-diagram', 'archify');
   const container = document.createElement('div');
   document.body.append(container);
@@ -348,5 +349,55 @@ test('the projected ERD fills the window with the same engine, at the dialog\'s 
     await act(async () => { root.unmount(); });
     container.remove();
     window.localStorage.removeItem('madarch-wiki-diagram');
+  }
+});
+
+test('the ERD filter applies to both engines and an isolated result leaves no canvas', async () => {
+  await setWikiLanguage('en');
+  const previousFetch = globalThis.fetch;
+  const requests: URL[] = [];
+  globalThis.fetch = (async (input: string) => {
+    const address = new URL(input, 'http://localhost');
+    requests.push(address);
+    return Response.json({
+      format: 'mermaid',
+      state: address.searchParams.get('section') === 'single' ? 'isolated' : address.searchParams.has('hideIsolated') ? 'empty' : 'ready',
+      isolatedCount: 1, constraints: [], source: '', links: {},
+    });
+  }) as typeof fetch;
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const fixture = erdContext();
+  const ctx = { ...fixture, section: { ...fixture.section, params: { ...fixture.section.params, filterIsolated: true } } };
+  const press = async (testId: string) => {
+    const button = host.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`);
+    expect(button).not.toBeNull();
+    await act(async () => { button?.click(); });
+    await settle();
+  };
+  try {
+    window.localStorage.setItem('madarch-wiki-diagram', 'mermaid');
+    await act(async () => { root.render(createElement(DiagramSection, { context: ctx })); });
+    await settle();
+    expect(requests[0]?.searchParams.has('hideIsolated')).toBe(false);
+    await press('diagram-hide-isolated');
+    expect(requests.at(-1)?.searchParams.get('hideIsolated')).toBe('1');
+    expect(host.querySelector('[data-testid="diagram-hide-isolated"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(host.textContent).toContain('The graph states no links.');
+    expect(host.textContent).not.toContain('No tables yet.');
+    await press('diagram-renderer-archify');
+    expect(host.querySelector('iframe')?.getAttribute('src')).toContain('hideIsolated=1');
+
+    window.localStorage.setItem('madarch-wiki-diagram', 'mermaid');
+    const single = { ...fixture, section: { ...fixture.section, id: 'single', params: { hideWhenIsolated: true, variant: 'erd' } } };
+    await act(async () => { root.render(createElement(DiagramSection, { context: single })); });
+    await settle();
+    expect(host.querySelector('[data-testid="diagram-picture"]')).toBeNull();
+  } finally {
+    await act(async () => { root.unmount(); });
+    host.remove();
+    window.localStorage.removeItem('madarch-wiki-diagram');
+    globalThis.fetch = previousFetch;
   }
 });

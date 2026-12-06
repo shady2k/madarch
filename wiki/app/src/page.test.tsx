@@ -137,27 +137,20 @@ test('a header the graph answered nothing for falls back to the section title', 
   }
 });
 
-test('the page\'s provenance stands behind a press exactly as the graph states it (ALX-2610)', async () => {
-  // The proof is the third layer: no revision stands in the page's face, and the line is never cut to a hash — it names
-  // a file or a plugin as readily as a revision, so the text behind the press is the answer's own (ALX-2621, finding 7).
+test('legacy provenance shows useful text and a shortened commit without a content digest', async () => {
   const revision = 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0';
+  const digest = 'a'.repeat(64);
   const page = await renderPage(
     [section('header', 'header', { titlePath: 'label', provenancePath: 'origin' })],
-    { header: { label: 'orders', origin: `db-schema · migrations/202612031234.sql · ${revision}` } },
+    { header: { label: 'orders', origin: `file-index · src/model.ts · ${revision} · ${digest}` } },
   );
   try {
-    // The page's face — its title and the stop under it — names no revision; the proof opens on a press.
-    expect(page.container.querySelector('[data-testid="page-title"]')?.textContent).toBe('orders');
-    expect(page.container.querySelector('[data-testid="trail"]')?.textContent ?? '').not.toContain(revision);
-    const proof = page.container.querySelector('[data-testid="header-provenance"]');
-    expect(proof?.tagName).toBe('DETAILS');
-    expect(proof?.hasAttribute('open')).toBe(false);
-    expect(proof?.querySelector('summary')?.textContent).toBe('Where it comes from');
-    expect(page.container.querySelector('[data-testid="header-provenance-line"]')?.textContent)
-      .toBe(`db-schema · migrations/202612031234.sql · ${revision}`);
-  } finally {
-    await page.close();
-  }
+    const proof = page.container.querySelector('[data-testid="provenance-chip"]');
+    expect(proof?.textContent).toContain('src/model.ts');
+    expect(proof?.textContent).toContain('a1b2c3d');
+    expect(proof?.textContent).not.toContain(revision);
+    expect(proof?.textContent).not.toContain(digest);
+  } finally { await page.close(); }
 });
 
 test('a trail whose folder repeats the repository\'s name says it once (ALX-2610)', async () => {
@@ -669,6 +662,30 @@ test('the press a page draws is announced by the title of the section it holds, 
   }
 });
 
+test('a collapsed diagram states its title once and a nameless one no English label', async () => {
+  // The page names a collapsed section on its press, and the diagram's own bar does not state the same heading again
+  // (madarch-47vw.39): one word for one thing.
+  const named = section('diagram', 'diagram', { variant: 'erd' }, { title: { en: 'Database schema', ru: 'Схема базы данных' }, collapsed: true });
+  const page = await renderPage([named], {}, { language: 'ru' });
+  try {
+    const held = page.container.querySelector('[data-section="diagram"]')!;
+    expect(held.querySelector('summary')?.textContent).toBe('Схема базы данных');
+    expect([...held.querySelectorAll('h2')].map((one) => one.textContent)).toEqual(['Схема базы данных']);
+  } finally {
+    await page.close();
+  }
+  // A diagram section the template never titles states no English fallback on the page: the full-screen dialog names it in
+  // the reader's language, and the page states no heading it has no word for (madarch-47vw.39).
+  const untitled = section('diagram', 'diagram', { variant: 'erd' });
+  const second = await renderPage([untitled], {}, { language: 'ru' });
+  try {
+    expect([...second.container.querySelectorAll('[data-section="diagram"] summary, [data-section="diagram"] h2')]).toHaveLength(0);
+    expect(second.container.textContent).not.toContain('Archify ERD');
+  } finally {
+    await second.close();
+  }
+});
+
 test('the page\'s own fields and the graph\'s dump stand under words of their own, in every language', async () => {
   // A page that writes its own summary does not state the same heading twice: the dump behind the press is named for what
   // it is, in the reader's language (ALX-2703, finding 1).
@@ -688,7 +705,7 @@ test('the page\'s own fields and the graph\'s dump stand under words of their ow
       // The dump's own fields stand under its press, not on the first screen beside the page's summary.
       const dump = page.container.querySelector('[data-section="details"]');
       expect(dump?.querySelector('summary')?.textContent).toBe(words[1]);
-      expect(dump?.textContent).toContain('name');
+      expect(dump?.textContent).toContain('Name');
     } finally {
       await page.close();
     }
@@ -725,6 +742,38 @@ test('a section the template does not open for the reader\'s role stands on the 
   }
 });
 
+test('the details block hangs a source on the rows that have one, never over the rows without', async () => {
+  // A chip above the block states one source for every row under it, so a row the graph states nothing of wears none of
+  // another row's provenance: the source stands on the row that has it (madarch-47vw.39).
+  const evidence = [{ target: { id: 'file', kind: 'demo.file', label: 'src/model.ts' }, locator: { lineStart: 12 } }];
+  const withSource = { source: { id: 'file-index', label: 'file-index' }, selected: true, evidence };
+  const mixed = await renderPage([section('details', 'details', { path: 'details' })], {
+    details: { details: [
+      { name: 'first_value', type: 'integer', value: 2, assertions: [withSource] },
+      { name: 'second_value', type: 'text', value: 'b', assertions: [] },
+    ] },
+  });
+  try {
+    expect(mixed.container.querySelectorAll('[data-testid="provenance-chip"]')).toHaveLength(1);
+    expect(mixed.container.querySelector('[data-testid="details"] [data-testid="provenance-chip"]')).not.toBeNull();
+  } finally {
+    await mixed.close();
+  }
+  // Rows that agree on one source keep the one chip above them: a reader reads the source once, not row after row.
+  const agreed = await renderPage([section('details', 'details', { path: 'details' })], {
+    details: { details: [
+      { name: 'first_value', type: 'integer', value: 2, assertions: [withSource] },
+      { name: 'second_value', type: 'integer', value: 3, assertions: [withSource] },
+    ] },
+  });
+  try {
+    expect(agreed.container.querySelectorAll('[data-testid="provenance-chip"]')).toHaveLength(1);
+    expect(agreed.container.querySelector('[data-testid="details"] [data-testid="provenance-chip"]')).toBeNull();
+  } finally {
+    await agreed.close();
+  }
+});
+
 test('the details block states every field, marks a disputed one and names the place its value rests on', async () => {
   const page = await renderPage([section('details', 'details', { path: 'details' })], {
     details: { details: [
@@ -738,7 +787,7 @@ test('the details block states every field, marks a disputed one and names the p
     expect(page.container.textContent).toContain('12');
     expect(page.container.querySelector('[data-testid="detail-key"]')).not.toBeNull();
     expect(page.container.querySelector('[data-testid="contested"]')).not.toBeNull();
-    const source = page.container.querySelector('[data-testid="detail-source"]')?.textContent ?? '';
+    const source = page.container.querySelector('[data-testid="provenance-chip"]')?.textContent ?? '';
     expect(source).toContain('code-index');
     expect(source).toContain('r1/src/a.ts:4');
   } finally { await page.close(); }
@@ -830,4 +879,62 @@ test('a counting list keeps every row its own amount across two pages of results
     expect(second.container.querySelector('[data-testid="table"]')).not.toBeNull();
     expect([...second.container.querySelectorAll('button')].some((one) => one.textContent === '→')).toBe(false);
   } finally { await second.close(); }
+});
+
+test('compact sections render linked provenance, metadata, counters, and relation chips', async () => {
+  const page = await renderPage([
+    section('header', 'header', { titlePath: 'label', provenancePath: 'origin', 'metadata-line': [{ label: { en: 'Rows' }, path: 'count', format: 'number' }] }),
+    section('stats', 'stats-strip', { counters: [{ label: { en: 'Items' }, path: 'count' }] }),
+    section('relations', 'relations', { path: '.', edge: 'contains', layout: 'chips' }),
+  ], {
+    header: { label: 'Project', count: 0, origin: {
+      source: { label: 'file-index' },
+      evidence: [{ target: { id: 'file', kind: 'demo.file', label: 'src/model.ts' }, locator: { lineStart: 12 } }],
+      commit: { id: 'change', kind: 'vcs.commit', hash: '0123456789abcdef0123456789abcdef01234567' },
+    } },
+    stats: { count: 1234 },
+    relations: { relationLabel: 'Contains', edges: [{ node: { id: 'part', kind: 'demo.part', label: 'Part' } }] },
+  });
+  try {
+    const metadata = page.container.querySelector('[data-testid="header-metadata"]');
+    expect(metadata?.textContent).toContain('Rows');
+    expect(metadata?.textContent).toContain('0');
+    const proof = metadata?.querySelector('[data-testid="provenance-chip"]');
+    expect(proof?.querySelector('a[href="/e/demo.file/file#L12"]')?.textContent).toBe('src/model.ts:12');
+    expect(proof?.querySelector('a[href="/e/vcs.commit/change"]')?.textContent).toBe('0123456');
+    expect(proof?.textContent).toContain('file-index');
+    expect(page.container.querySelector('[data-testid="stats-strip"]')?.textContent).toContain('1,234');
+    expect(page.container.querySelector('[data-testid="relation-chips"] a')?.getAttribute('href')).toBe('/e/demo.part/part');
+  } finally { await page.close(); }
+});
+
+test('details consolidate agreed provenance and facts localize warnings with file links', async () => {
+  const evidence = [{ target: { id: 'file', kind: 'demo.file', label: 'src/model.ts' }, locator: { lineStart: 12 } }];
+  const shared = { source: { label: 'file-index' }, evidence, selected: true };
+  const page = await renderPage([
+    section('details', 'details', { omitEmpty: true }),
+    section('facts', 'facts', { omitEmpty: true, provenancePath: 'proof', rows: [
+      { label: { en: 'Status' }, path: 'warning', format: 'warning' },
+      { label: { en: 'Optional' }, path: 'unset' },
+    ] }),
+  ], {
+    details: { details: [
+      { name: 'first_value', value: 2, assertions: [shared] },
+      { name: 'second_value', value: 3, assertions: [shared] },
+      { name: 'empty_value', value: null, assertions: [] },
+      { name: 'disputed_value', value: 'a', contested: true, assertions: [
+        { ...shared, value: 'a' }, { source: { label: 'manual' }, value: 'b' },
+      ] },
+    ] },
+    facts: { warning: 'unsupported parser diagnostic', proof: shared },
+  });
+  try {
+    expect(page.container.querySelectorAll('[data-testid="detail-source"]')).toHaveLength(1);
+    expect(page.container.querySelector('[data-testid="detail-source"]')?.textContent).toContain('manual');
+    expect(page.container.textContent).toContain('First value');
+    expect(page.container.textContent).not.toContain('empty_value');
+    expect(page.container.textContent).not.toContain('Optional');
+    expect(page.container.textContent).not.toContain('unsupported parser diagnostic');
+    expect(page.container.querySelector('[data-testid="facts"] [role="alert"] a')?.getAttribute('href')).toBe('/e/demo.file/file#L12');
+  } finally { await page.close(); }
 });

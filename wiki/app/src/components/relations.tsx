@@ -8,10 +8,11 @@ import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { titleIn } from '../../../../src/page-contract/index.js';
 import { useRef, useState } from 'react';
+import { LinkChip } from './ui/metadata-line.js';
 import { Button } from './ui/button.js';
 import { PaginationBar, PaginationSummary } from './ui/filter-bar.js';
 import { Table, TableBody, TableCell, TableRow } from './ui/table.js';
-import { Metadata, PageSection, Paragraph, SectionTitle, TextLink } from './ui/typography.js';
+import { InlineGroup, Metadata, PageSection, Paragraph, SectionTitle, TextLink } from './ui/typography.js';
 import { at, localized } from './format.js';
 import { CommitLine, isCommit, type CommitNode } from './commit.js';
 import { entityHref, edgesOf, nextOf, totalOf } from './connection.js';
@@ -63,19 +64,23 @@ export function RelationsSection({ context }: { readonly context: SectionContext
   if (drawn.length === 0) {
     return <Paragraph data-testid="relations-empty">{localized(context.section.params['emptyText'], context.language) ?? titleIn(context.section.title, context.language) ?? t('knowledge.linksHere')}</Paragraph>;
   }
+  const compact = context.section.params['layout'] === 'chips' && !next.hasNext && page === 0
+    && drawn.reduce((count, group) => count + Math.max(group.total ?? 0, group.rows.length), 0) <= 12;
   return (
     <>
       {drawn.map((group) => (
         <PageSection unstyled key={group.key} data-testid="relation-group" data-relation={group.key}>
           <SectionTitle>{`${group.word} · ${String(group.total ?? group.rows.length)}`}</SectionTitle>
           {/* A list of one column needs no header row: an empty cell over every relation says nothing (ALX-2610, flow C). */}
-          <Table>
+          {compact ? <InlineGroup flush data-testid="relation-chips">
+            {group.rows.map((row, index) => <RelationLink key={index} row={row} labelPath={labelPath} context={context} chip />)}
+          </InlineGroup> : <Table>
             <TableBody>
               {group.rows.map((row, at2) => (
-                <TableRow key={`${group.key}-${String(at2)}`}><TableCell>{otherOf(row, labelPath, context)}</TableCell></TableRow>
+                <TableRow key={`${group.key}-${String(at2)}`}><TableCell>{<RelationLink row={row} labelPath={labelPath} context={context} />}</TableCell></TableRow>
               ))}
             </TableBody>
-          </Table>
+          </Table>}
         </PageSection>
       ))}
       {/* A pager is drawn only when a page stands before or after this one: a lone page needs no bar (ALX-2610, flow C). */}
@@ -149,19 +154,20 @@ function groupOf(rows: readonly Record<string, unknown>[], paged: boolean): Rela
 }
 
 /** The entity at the other end of one row, linked, or the commit's own line when the row is one. */
-function otherOf(row: RelationRow, labelPath: string, context: SectionContext): ReactElement {
-  const node = (row.node ?? {}) as Record<string, unknown>;
+function RelationLink({ row, labelPath, context, chip = false }: { row: RelationRow; labelPath: string; context: SectionContext; chip?: boolean }): ReactElement {
+  const node = (row.node ?? row) as Record<string, unknown>;
   // A `related` section's row is the entity itself; a backlinks row names its other end (`from`/`to`).
   const other = (node['from'] ?? node['to'] ?? node) as Record<string, unknown>;
-  if (isCommit(other)) {
+  if (!chip && isCommit(other)) {
     return <CommitLine commit={other as CommitNode} base={context.base} open={context.open} language={context.language} />;
   }
   const href = entityHref(other);
   const label = String(other['label'] ?? '') || (href ?? '');
   const relationWord = localized(node[labelPath], context.language);
+  const Link = chip ? LinkChip : TextLink;
   return href === undefined
     ? <Metadata>{relationWord ?? label}</Metadata>
-    : <TextLink href={context.base + href} {...follow(context.open, context.base + href)}>{label}</TextLink>;
+    : <Link href={context.base + href} title={label} {...follow(context.open, context.base + href)}>{label}</Link>;
 }
 
 /**

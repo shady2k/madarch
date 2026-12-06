@@ -7,6 +7,8 @@
  */
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Badge } from './ui/badge.js';
+import { InlineGroup } from './ui/typography.js';
 import { Button } from './ui/button.js';
 import { FilterBar, FilterField, PaginationBar, PaginationSummary } from './ui/filter-bar.js';
 import { Input } from './ui/input.js';
@@ -25,6 +27,8 @@ interface Column {
   readonly path?: unknown;
   readonly format?: unknown;
   readonly sortField?: unknown;
+  readonly hideIfAllEmpty?: boolean;
+  readonly badges?: readonly { readonly path: string; readonly label: unknown }[];
   /**
    * The cell is the amount of a nested list rather than one value: the field added up in each of its rows. The list's
    * declared whole count (`completePath`) is compared with the rows read, so a list the page cut draws no smaller total.
@@ -49,6 +53,23 @@ function columnTotal(column: Column, row: Readonly<Record<string, unknown>>): nu
     sum += value;
   }
   return Number.isFinite(sum) ? sum : undefined;
+}
+
+function columnValue(column: Column, row: Readonly<Record<string, unknown>>): unknown {
+  return column.total === undefined ? at(row, column.path) : columnTotal(column, row);
+}
+function isNumeric(column: Column): boolean {
+  return column.format === 'number' || column.format === 'percent' || column.format === 'bytes';
+}
+function badgeLabels(column: Column, row: Readonly<Record<string, unknown>>, language: string): string[] {
+  const candidates = column.badges ?? (typeof column.path === 'string' ? [{ path: column.path, label: column.label }] : []);
+  return candidates.flatMap(flag => {
+    const label = localized(flag.label, language);
+    return label !== undefined && at(row, flag.path) === true ? [label] : [];
+  });
+}
+function hasValue(value: unknown): boolean {
+  return value != null && value !== '' && (!Array.isArray(value) || value.length > 0);
 }
 
 interface FilterFieldDecl {
@@ -109,10 +130,11 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   const next = nextOf(connection);
   const declared = (Array.isArray(section.params['columns']) ? section.params['columns'] : []) as Column[];
   // A column every row leaves empty is not this list's shape: the template asks the fields its records may hold.
-  const columns = rows.length === 0 ? declared : declared.filter((column) => column.unspecified !== undefined || column.total !== undefined || rows.some((row) => {
-    const value = at(row, column.path);
-    return value !== null && value !== undefined && value !== '';
-  }));
+  const columns = rows.length === 0 ? declared : declared.filter(column => {
+    if (column.hideIfAllEmpty === false) return true;
+    if (column.hideIfAllEmpty !== true && (column.unspecified !== undefined || column.total !== undefined || column.format === 'badges')) return true;
+    return rows.some(row => column.format === 'badges' ? badgeLabels(column, row, language).length > 0 : hasValue(columnValue(column, row)));
+  });
   const filters = (Array.isArray(section.params['filterFields']) ? section.params['filterFields'] : []) as FilterFieldDecl[];
   const facets = (Array.isArray(section.params['facets']) ? section.params['facets'] : []) as FacetDecl[];
   const searchField = typeof section.params['searchField'] === 'string' ? section.params['searchField'] : (filters[0] === undefined ? '' : String(filters[0].field ?? ''));
@@ -167,7 +189,11 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   const body: ReactNode[][] = rows.map((row) => {
     const href = hrefOf(row);
     return columns.map((column, index) => {
-      const value = column.total === undefined ? at(row, column.path) : columnTotal(column, row);
+      const value = columnValue(column, row);
+      if (column.format === 'badges') {
+        const labels = badgeLabels(column, row, language);
+        return labels.length === 0 ? '—' : <InlineGroup flush>{labels.map((label, at) => <Badge key={at}>{label}</Badge>)}</InlineGroup>;
+      }
       const format = isFieldFormat(column.format) ? column.format : 'text';
       if (format === 'commit' && isCommit(value)) {
         return <CommitLine commit={value as CommitNode} base={context.base} open={context.open} language={language} withDate={false} withAuthor={false} />;
@@ -195,7 +221,11 @@ export function TableSection({ context }: { readonly context: SectionContext }):
         : Array.isArray(value) ? value.map((one) => formatValue(one, format, language)).join(', ') : formatValue(value, format, language);
       const written = held === '' ? (localized(column.unspecified, language) ?? '') : held;
       // The first column of a row that is an entity reads as the link to it: a list is where a reader goes next.
-      return index === 0 && href !== undefined ? <TextLink href={context.base + href} {...follow(context.open, context.base + href)}>{written}</TextLink> : written;
+      const label = index === 0 && href !== undefined
+        ? <TextLink href={context.base + href} {...follow(context.open, context.base + href)}>{written}</TextLink>
+        : written;
+      const flags = column.badges === undefined ? [] : badgeLabels(column, row, language);
+      return flags.length === 0 ? label : <InlineGroup flush>{label}{flags.map((flag, at) => <Badge key={at}>{flag}</Badge>)}</InlineGroup>;
     });
   });
   // The rows each visited page held: a template may ask `first: 20` while the component's own default is 50, so the
@@ -260,7 +290,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
               const field = typeof column.sortField === 'string' ? column.sortField : '';
               const label = localized(column.label, language) ?? '';
               return (
-                <TableHead key={String(index)} aria-sort={canSort && field !== '' && field === sortField ? (sortDirection === 'ASC' ? 'ascending' : 'descending') : undefined}>
+                <TableHead key={String(index)} numeric={isNumeric(column)} aria-sort={canSort && field !== '' && field === sortField ? (sortDirection === 'ASC' ? 'ascending' : 'descending') : undefined}>
                   {canSort && field !== '' ? <Button variant="ghost" size="sm" onClick={() => askSort(field)} data-testid={`table-sort-${field}`}>{label}</Button> : label}
                 </TableHead>
               );
@@ -270,7 +300,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
             {body.map((cells, index) => {
               const anchor = at(rows[index], section.params['rowAnchorPath']);
               const id = typeof anchor === 'string' ? `${String(section.params['rowAnchorPrefix'] ?? '')}${anchor}` : undefined;
-              return <TableRow key={String(index)} id={id}>{cells.map((cell, at2) => <TableCell key={String(at2)}>{cell}</TableCell>)}</TableRow>;
+              return <TableRow key={String(index)} id={id}>{cells.map((cell, at2) => <TableCell key={String(at2)} numeric={isNumeric(columns[at2]!)}>{cell}</TableCell>)}</TableRow>;
             })}
           </TableBody>
         </Table>

@@ -80,22 +80,24 @@ async function erd(asked: Extract<ReadWork, {kind: 'diagram'}>, owner: DatabaseO
   if (projection === undefined) {
     return { status: 404, code: 'FAILED', error: `${here()}: no published Archify ERD section "${section}" for entity ${request.entity}` };
   }
-  const picture = erdOf(projection.edges, { title: projection.entity.label || projection.entity.id, lang, base: request.base ?? '', subject: projection.entity.id });
+  const picture = erdOf(projection.edges, { title: projection.entity.label || projection.entity.id, lang, base: request.base ?? '', subject: projection.entity.id, hideIsolated: request.hideIsolated === true && projection.section.params['filterIsolated'] === true });
   const shell = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Archify ERD</title></head><body></body></html>';
   const constraints = projection.section.params['linkListTitle'] === undefined ? [] : picture.constraints;
-  const state = projection.section.params['showDiagram'] === false ? 'disabled' : picture.document.entities.length === 0 ? 'empty' : 'ready';
+  const state = projection.section.params['showDiagram'] === false ? 'disabled'
+    : projection.section.params['hideWhenIsolated'] === true && picture.singleIsolated ? 'isolated'
+      : picture.document.entities.length === 0 ? 'empty' : 'ready';
+  const data = { constraints, isolatedCount: picture.isolatedCount };
   // Mermaid's own ERD text (ALX-2962): the same projection the archify page draws, answered as data so the renderer runs
   // in the reader's browser and the frame never has to be measured.
   if (request.format === 'mermaid') {
     return { status: 200, body: {
-      format: 'mermaid', state, constraints, links: picture.links,
+      format: 'mermaid', state, ...data, links: picture.links,
       source: state === 'ready' ? erdMermaid({ entities: picture.document.entities, relationships: picture.document.relationships }) : '',
     } };
   }
-  const result = (html: string, state: 'ready' | 'empty' | 'disabled' | 'failed', code?: 'TIMEOUT' | 'TOO_LARGE') =>
-    appendToBody(html, `<script id="madarch-erd-data" type="application/json">${JSON.stringify({ state, constraints, code }).replaceAll('<', '\\u003c')}</script>`);
-  if (state === 'disabled') return boundedHtml(result(shell, 'disabled'));
-  if (state === 'empty') return boundedHtml(result(shell, 'empty'));
+  const result = (html: string, state: 'ready' | 'empty' | 'disabled' | 'isolated' | 'failed', code?: 'TIMEOUT' | 'TOO_LARGE') =>
+    appendToBody(html, `<script id="madarch-erd-data" type="application/json">${JSON.stringify({ state, ...data, code }).replaceAll('<', '\\u003c')}</script>`);
+  if (state !== 'ready') return boundedHtml(result(shell, state));
   if (constraints.length > 0) {
     // The API owns the whole-read deadline and can kill this worker during layout.
     // Give it the complete textual result before starting the renderer.
@@ -132,7 +134,7 @@ async function diagram(asked: Extract<ReadWork, {kind: 'diagram'}>, owner?: Data
   if (hood === undefined) return { status: 404, code: 'FAILED', error: `${import.meta.path}:1: the graph holds no entity "${asked.request.entity}"` };
   stage('folding the neighbourhood');
   const graph = diagramGraphOf(hood, asked.request.depth ?? DIAGRAM_DEPTH, asked.request.aggregateAbove ?? DIAGRAM_AGGREGATE_ABOVE, asked.request.base ?? '');
-  const key = JSON.stringify({ graph, format: asked.request.format });
+  const key = JSON.stringify({ graph, format: asked.request.format, lang: asked.request.lang });
   const cached = pictures.get(key);
   if (cached !== undefined) {
     if (warmKey !== undefined) rememberPicture(warmKey, cached);
@@ -146,7 +148,7 @@ async function diagram(asked: Extract<ReadWork, {kind: 'diagram'}>, owner?: Data
     const liked = await likec4PictureOf(graph);
     answer = { status: 200, body: { format: 'likec4', entity: graph.entity, depth: graph.depth, folded: graph.folded, truncated: graph.truncated, workspace: liked.workspace, view: liked.view, links: liked.links, titles: liked.titles, root: liked.root } };
   } else {
-    const document = await archifyDocument(graph);
+    const document = await archifyDocument(graph, asked.request.lang);
     answer = { status: 200, html: await renderArchify(document, graph, { timeoutMs: asked.deadlineMs ?? 30_000, ...rendererEvents }) };
   }
   const bytes = Buffer.byteLength('html' in answer ? answer.html : JSON.stringify('body' in answer ? answer.body : answer));

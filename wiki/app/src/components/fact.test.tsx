@@ -186,7 +186,8 @@ test('a facts grid read below an alias keeps its dispute marks and drops the wor
     expect(terms[0]?.textContent).toContain('Name');
     expect(terms[1]?.textContent).toBe('Tables');
     expect(page.host.querySelector('[data-testid="contested"]')).not.toBeNull();
-    expect([...page.host.querySelectorAll('dd')].map((cell) => cell.textContent)).toEqual(['src', '12']);
+    expect([...page.host.querySelectorAll('dd')].map(cell => cell.firstChild?.textContent)).toEqual(['src', '12']);
+    expect(page.host.querySelector('[role="alert"]')?.textContent).toBe('disputed');
   } finally { await page.close(); }
   const listed = await render({
     contestedPath: 'entity.contested',

@@ -19,7 +19,7 @@ export const LOCALIZED_TEXT_SCHEMA = {
 
 /** The components the app draws today. A template naming anything else is refused. */
 export const COMPONENT_NAMES = [
-  'header', 'details', 'facts', 'fact', 'text', 'file-text', 'relations', 'table', 'bars', 'treemap', 'diagram', 'source', 'source-page', 'tabs', 'search', 'kinds',
+  'header', 'details', 'facts', 'stats-strip', 'fact', 'text', 'file-text', 'relations', 'table', 'bars', 'treemap', 'diagram', 'source', 'source-page', 'tabs', 'search', 'kinds',
   // Command components (section 7): they call the command API and read what they show from the retained command reads.
   'catalogue', 'dependencies', 'prepare', 'runs', 'first-run', 'fill-kind', 'run', 'problem-actions', 'settings-form', 'sources',
   'product-overview', 'repositories', 'logs', 'authored', 'agent-journal',
@@ -34,6 +34,14 @@ export function isFieldFormat(value: unknown): value is FieldFormat {
   return typeof value === 'string' && FORMATS.some(format => format === value);
 }
 const OPERATORS = ['_eq', '_neq', '_in', '_nin', '_contains', '_like', '_lt', '_lte', '_gt', '_gte', '_is_null'] as const;
+
+const LABELLED_PATH = { label: LOCALIZED_TEXT_SCHEMA, path: { type: 'string' } } as const;
+
+const labelledPaths = (extra: Record<string, unknown> = {}) => ({
+  type: 'array',
+  minItems: 1,
+  items: { type: 'object', required: ['label', 'path'], additionalProperties: false, properties: { ...LABELLED_PATH, ...extra } },
+});
 
 /**
  * One section's parameters, by component (section 7). Every parameter is optional unless the list of required names
@@ -55,6 +63,7 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
       titlePath: { type: 'string' },
       kindPath: { type: 'string' },
       provenancePath: { type: 'string' },
+      'metadata-line': labelledPaths({ format: { type: 'string', enum: ['text', 'number', 'badge'] }, entityPath: { type: 'string' } }),
       /** The home page takes the product's own name from the frame, not the home entity's page title. */
       productTitle: { type: 'boolean' },
       /** The containers the graph answered, each a link: the list of `{id, kind, label}` the breadcrumb walks. */
@@ -69,7 +78,8 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
     required: ['titlePath'],
   },
   // Every field the graph states of the entity, with the opinions that hold it (madarch-64o5.134).
-  details: { parameters: { path: { type: 'string' } }, required: [] },
+  details: { parameters: { path: { type: 'string' }, omitEmpty: { type: 'boolean' } }, required: [] },
+  'stats-strip': { parameters: { counters: labelledPaths() }, required: ['counters'] },
   facts: {
     parameters: {
       rows: {
@@ -82,7 +92,7 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
           properties: {
             label: LOCALIZED_TEXT_SCHEMA,
             path: { type: 'string' },
-            format: { type: 'string', enum: FORMATS },
+            format: { type: 'string', enum: [...FORMATS, 'warning'] },
             /** A value drawn beside the first: a commit beside its date, an end date beside a start. */
             then: {
               type: 'object',
@@ -100,6 +110,8 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
       },
       /** Where the disputed field names arrive when the section reads them below the answer's root (see `details`). */
       contestedPath: { type: 'string' },
+      provenancePath: { type: 'string' },
+      omitEmpty: { type: 'boolean' },
     },
     required: ['rows'],
   },
@@ -125,6 +137,7 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
     parameters: {
       path: { type: 'string' },
       labelPath: { type: 'string' },
+      layout: { type: 'string', enum: ['table', 'chips'] },
       emptyText: LOCALIZED_TEXT_SCHEMA,
       /** A section that asks one relation of its own names the edge and the direction it was read in. */
       edge: { type: 'string' },
@@ -149,7 +162,9 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
           properties: {
             label: LOCALIZED_TEXT_SCHEMA,
             path: { type: 'string' },
-            format: { type: 'string', enum: FORMATS },
+            format: { type: 'string', enum: [...FORMATS, 'badges'] },
+            badges: labelledPaths(),
+            hideIfAllEmpty: { type: 'boolean' },
             sortField: { type: 'string' },
             /**
              * The column's cell is the amount of a nested list rather than one value: the field to add up in each row of
@@ -245,6 +260,8 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
       linkListTitle: LOCALIZED_TEXT_SCHEMA,
       linkEvidenceRepositoryKind: { type: 'string' },
       showDiagram: { type: 'boolean' },
+      hideWhenIsolated: { type: 'boolean' },
+      filterIsolated: { type: 'boolean' },
     },
     required: [],
   },

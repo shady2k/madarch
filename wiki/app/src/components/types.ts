@@ -44,4 +44,7 @@ export interface SectionContext {
   readonly machine?: MachineSettings;
   /** Kinds a unit publication just changed: a row that shows one wears a short highlight. */
   readonly changedKinds?: ReadonlySet<string>;
+  /** The page already states this section's title above it (a collapsed section's press), so the component is not to
+   *  state the same heading again (madarch-47vw.39). */
+  readonly titleStated?: boolean;
 }

@@ -7,11 +7,14 @@ import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CATALOGUE_KIND, titleIn, valueAt, type PageComposition } from '../../../../src/page-contract/index.js';
 import { Badge } from './ui/badge.js';
-import { Disclosure, DisclosureSummary } from './ui/disclosure.js';
 import { PageBreadcrumb, type TrailCrumb } from './ui/breadcrumb.js';
-import { InlineGroup, Metadata, PageHeader, PageHeading, PageTitle } from './ui/typography.js';
+import { InlineGroup, PageHeader, PageHeading, PageTitle, TextLink } from './ui/typography.js';
 import { follow } from './relations.js';
 import { entityAddress, kindRecordsAddress, PAGE_ADDRESSES } from '../address.js';
+import { MetadataLine } from './ui/metadata-line.js';
+import { Provenance, provenanceParts } from './provenance.js';
+import { entityHref } from './connection.js';
+import { formatValue, localized } from './format.js';
 import type { SectionContext } from './types.js';
 
 interface TrailParams {
@@ -33,7 +36,20 @@ export function HeaderSection({ context }: { readonly context: SectionContext })
   // The home page names the product itself: its files' name, which the top bar shows, not the home entity's page title.
   const productTitle = params['productTitle'] === true ? context.product ?? context.navigation?.product ?? undefined : undefined;
   const kind = kindPath === undefined ? undefined : textOf(valueAt(context.data, kindPath));
-  const provenance = provenancePath === undefined ? undefined : textOf(valueAt(context.data, provenancePath));
+  const provenance = provenancePath === undefined ? [] : provenanceParts(valueAt(context.data, provenancePath), context.base, t);
+  const declared = params['metadata-line'];
+  const metadata = (Array.isArray(declared) ? declared : []).flatMap((item: Record<string, unknown>) => {
+    const label = localized(item['label'], context.language);
+    const held = typeof item['path'] === 'string' ? valueAt(context.data, item['path']) : undefined;
+    const formatted = formatValue(held, item['format'] === 'number' ? 'number' : 'text', context.language);
+    if (label === undefined || formatted === '') return [];
+    const target = typeof item['entityPath'] === 'string' ? valueAt(context.data, item['entityPath']) : undefined;
+    const address = typeof target === 'object' && target !== null ? entityHref(target as Record<string, unknown>) : undefined;
+    const href = address === undefined ? undefined : context.base + address;
+    const value = href !== undefined ? <TextLink href={href} {...follow(context.open, href)}>{formatted}</TextLink>
+      : item['format'] === 'badge' ? <Badge>{formatted}</Badge> : formatted;
+    return [{ label, value }];
+  });
   const trail = trailOf(params['trail'], context.data);
   const chain = chainOf(params['chainPath'], context);
   // A code page is its file: the label is the whole path, so the title is the name and the path stands muted under it.
@@ -47,15 +63,9 @@ export function HeaderSection({ context }: { readonly context: SectionContext })
       {/* The trail already names the folders and the title the file: the path is not printed a second time (madarch-64o5.83). */}
       {path === '' || trail !== null ? heading : <PageHeading path={path}>{heading}</PageHeading>}
       {kind === undefined || kind === CATALOGUE_KIND ? null : <InlineGroup><Badge data-testid="page-kind">{kindWord(kind, context)}</Badge></InlineGroup>}
-      {/* Where the page's statement comes from is the third layer: no revision stands in the title's face, and the proof
-          opens on a press exactly as the graph states it — the line names a file or a plugin as readily as a revision, so
-          it is never cut to a hash it does not hold (ALX-2621, finding 7). */}
-      {provenance === undefined ? null : (
-        <Disclosure data-testid="header-provenance">
-          <DisclosureSummary><Metadata>{t('knowledge.details.evidence')}</Metadata></DisclosureSummary>
-          <Metadata data-testid="header-provenance-line">{provenance}</Metadata>
-        </Disclosure>
-      )}
+      <MetadataLine items={metadata}>
+        {provenance.length === 0 ? null : <Provenance parts={provenance} context={context} />}
+      </MetadataLine>
     </PageHeader>
   );
 }

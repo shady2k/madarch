@@ -89,3 +89,31 @@ test('a total column requires a known whole count and a number in every row', as
     expect(wrap?.className).toContain('[&_thead_th]:sticky');
   } finally { await act(async () => { root.unmount(); }); container.remove(); }
 });
+
+test('compact table columns hide only empty declarations and keep numeric zero and true badges', async () => {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const context = {
+    section: { id: 'records', component: 'table', params: { path: '.', columns: [
+      { label: { en: 'Name' }, path: 'node.label' },
+      { label: { en: 'Count' }, path: 'node.count', format: 'number', hideIfAllEmpty: true },
+      { label: { en: 'Optional' }, path: 'node.empty', hideIfAllEmpty: true, unspecified: { en: 'Unspecified' } },
+      { label: { en: 'Flags' }, path: 'node', format: 'badges', badges: [
+        { label: { en: 'Pinned' }, path: 'node.pinned' },
+        { label: { en: 'Archived' }, path: 'node.archived' },
+      ] },
+    ] } },
+    data: { edges: [{ node: { label: 'Note', count: 0, pinned: true, archived: false } }] },
+    language: 'en', base: '', open: () => undefined,
+  } as unknown as Parameters<typeof TableSection>[0]['context'];
+  try {
+    await act(async () => { root.render(createElement(TableSection, { context })); });
+    expect([...container.querySelectorAll('th')].map(cell => cell.textContent)).toEqual(['Name', 'Count', 'Flags']);
+    const number = container.querySelector('td:nth-child(2)');
+    expect(number?.textContent).toBe('0');
+    expect(number?.classList.contains('tabular-nums')).toBe(true);
+    expect(container.querySelector('.ui-badge')?.textContent).toBe('Pinned');
+    expect(container.textContent).not.toContain('Archived');
+  } finally { await act(async () => { root.unmount(); }); container.remove(); }
+});

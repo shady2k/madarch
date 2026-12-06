@@ -307,7 +307,7 @@ function fillRefusalCode(message: string): string | undefined {
       // it (madarch-64o5.98). A server that serves one product at its root names none.
       const namedBase = request.headers.get('x-madarch-base') ?? '';
       const base = /^\/products\/[^/]+$/u.test(namedBase) ? namedBase : '';
-      const answer = await renderDiagram(product, { entity: entity.trim(), format, section, base, depth, aggregateAbove, lang, role, params });
+      const answer = await renderDiagram(product, { entity: entity.trim(), format, section, base, depth, aggregateAbove, lang, role, params, hideIsolated: url.searchParams.get('hideIsolated') === '1' });
       if ('error' in answer) {
         // A picture that could not be drawn answers its own words and the depth a reader may try, not a server wait.
         const held = answer as { status: number; error: string; code?: string };
