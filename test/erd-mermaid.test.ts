@@ -79,3 +79,32 @@ test('the source is the same bytes for the same projection, whatever order the e
   expect(erdMermaid({ entities: two.document.entities, relationships: two.document.relationships }))
     .toBe(erdMermaid({ entities: one.document.entities, relationships: one.document.relationships }));
 });
+
+test('a foreign key with no name still states its relation, and every label is one the grammar reads', async () => {
+  // A real schema declares most foreign keys inline (`REFERENCES ...`) and never names them, so the projection carries no
+  // label for them; Mermaid's grammar has no label-less relation (ALX-2962, review finding 1).
+  const source = erdMermaid({
+    entities: [
+      { id: 'entity_node', label: 'node', attributes: [
+        { name: 'pk', type: 'bigint NOT NULL', key: ['PK'] },
+        { name: '2fa_enabled', type: 'boolean NOT NULL' },
+      ] },
+      { id: 'entity_edge', label: '100% done\\path', attributes: [] },
+      { id: 'entity_blank', label: '', attributes: [] },
+    ],
+    relationships: [{ from: 'entity_node', to: 'entity_edge' }],
+  });
+  // Neither end's lower bound is known, so both ends may be absent, and the relation still names its label.
+  expect(source).toContain('  entity_node |o--o| entity_edge : ""');
+  // A column named `pk` is a name, not the key the grammar reads a bare `pk` as, and a name may not begin with a digit;
+  // both stand one underscore further in, and the row's comment keeps the name itself.
+  expect(source).toContain('    bigint _pk PK "pk · bigint NOT NULL"');
+  expect(source).toContain('    boolean _2fa_enabled "2fa_enabled · boolean NOT NULL"');
+  // `%` and `\` end the grammar's quoted name, so they are written as the characters a reader still recognises.
+  expect(source).toContain('[ "100％ done/path" ]');
+  // A table whose label says nothing is known by its own token.
+  expect(source).toContain('entity_blank [ "entity_blank" ] {');
+  // And Mermaid's own parser reads what the server writes: the text is a diagram, not a near miss.
+  const mermaid = (await import('mermaid')).default;
+  await expect(mermaid.parse(source)).resolves.toBeDefined();
+});

@@ -227,6 +227,40 @@ test('both diagram kinds draw the one shared shell: the renderer choice and «Н
   }
 });
 
+test('a section that turns its picture off draws only its list of links, with no renderer control', async () => {
+  const requests: string[] = [];
+  const previousFetch = globalThis.fetch;
+  // The picture-less section still asks the server which links its tables hold, as data: no frame is drawn.
+  globalThis.fetch = (async (url: string) => {
+    requests.push(url);
+    return new Response(JSON.stringify({
+      format: 'mermaid', state: 'disabled', source: '', links: {},
+      constraints: [{ id: 'c1', pairs: [{ from: { kind: 'person', id: 'orders', label: 'orders' }, to: { kind: 'person', id: 'items', label: 'items' } }] }],
+    }), { headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const fixture = erdContext();
+  const off = { ...fixture, section: { ...fixture.section, params: { ...fixture.section.params, showDiagram: false } } };
+  try {
+    await act(async () => { root.render(createElement(DiagramSection, { context: off })); });
+    await settle();
+    expect(requests.some(url => url.includes('format=mermaid'))).toBe(true);
+    // No renderer choice and no «На весь экран» over a picture the page does not want.
+    expect(container.querySelector('[data-testid="diagram-renderer"]')).toBeNull();
+    expect(container.querySelector('[data-testid="diagram-fullscreen"]')).toBeNull();
+    expect(container.querySelector('iframe')).toBeNull();
+    // The list the section names stays.
+    expect(container.querySelector('[data-testid="diagram-constraints"]')?.textContent).toContain('References');
+    expect(container.querySelector('[data-testid="diagram-constraints"]')?.textContent).toContain('orders');
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+    globalThis.fetch = previousFetch;
+  }
+});
+
 test('an engine this view cannot draw falls back to its own default and is not forgotten', async () => {
   // The reader chose LikeC4 for the neighbourhood pictures; a projected ERD has no LikeC4 picture, so it draws its own
   // default without throwing the reader's choice away.

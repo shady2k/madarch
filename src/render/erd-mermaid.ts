@@ -36,14 +36,18 @@ export interface ErdMermaidDocument {
 }
 
 /**
- * Text Mermaid reads inside a quoted label: a quote ends the label, and a control character breaks the line, so both
- * are written as what a reader can still recognise. A table is named whatever its schema names it.
+ * Text Mermaid reads inside a quoted label: a quote ends the label, `%` and `\` end the token it stands in (the grammar's
+ * `ENTITY_NAME` holds none of them), and a control character breaks the line, so each is written as what a reader can still
+ * recognise. A table is named whatever its schema names it.
  */
 function labelText(text: string): string {
   let held = '';
   for (const char of text) {
     const code = char.codePointAt(0) ?? 0;
-    held += char === '"' ? "'" : code < 0x20 || code === 0x7f ? ' ' : char;
+    held += char === '"' ? "'"
+      : char === '\\' ? '/'
+        : char === '%' ? '％'
+          : code < 0x20 || code === 0x7f ? ' ' : char;
   }
   return held;
 }
@@ -51,14 +55,32 @@ function labelText(text: string): string {
 /**
  * One attribute or entity word of Mermaid's ER grammar: letters (any script), digits, and the punctuation the grammar
  * keeps (`_ ( ) [ ] , . -`). A declared type carries SQL's own spaces (`bigint NOT NULL`), which the word cannot hold, so
- * each becomes the separator the word may carry; the row still says the same type.
+ * each becomes the separator the word may carry; the row still says the same type. The grammar reads a word's first
+ * character from a narrower set (a letter, `_` or `*`), and reads a word that spells a key (`PK`, `FK`, `UK`) as the key
+ * rather than a name, so such a word stands one underscore further in and the row's comment keeps the name itself.
  */
 function word(text: string): string {
   let held = '';
   for (const char of text) {
     held += wordChar(char) ? char : '_';
   }
-  return held === '' ? '_' : held;
+  if (held === '') return '_';
+  if (!leadingChar(held[0] ?? '') || isKeyWord(held)) held = `_${held}`;
+  return held;
+}
+
+/** The characters Mermaid's ER grammar reads as the first of a word: `[\*A-Za-z_\u00C0-\uFFFF]`. */
+function leadingChar(char: string): boolean {
+  const code = char.codePointAt(0) ?? 0;
+  if (char === '*' || char === '_') return true;
+  if (code >= 0x80) return char.trim() !== '';
+  return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
+}
+
+/** Whether a word is one Mermaid's ER grammar reads as a key of a row (`PK`, `FK`, `UK`, case-insensitively). */
+function isKeyWord(word: string): boolean {
+  const held = word.toLowerCase();
+  return held === 'pk' || held === 'fk' || held === 'uk';
 }
 
 /**
@@ -127,13 +149,17 @@ function attributeRow(attribute: ErdMermaidAttribute): string {
 export function erdMermaid(document: ErdMermaidDocument): string {
   const lines: string[] = ['erDiagram'];
   for (const entity of document.entities) {
-    lines.push(`  ${word(entity.id)} [ "${labelText(entity.label)}" ] {`);
+    // A box's label is never empty: the grammar's quoted name holds at least one character, so a table whose label says
+    // nothing is known by its own token.
+    const label = labelText(entity.label);
+    lines.push(`  ${word(entity.id)} [ "${label === '' ? word(entity.id) : label}" ] {`);
     for (const attribute of entity.attributes) lines.push(attributeRow(attribute));
     lines.push('  }');
   }
+  // A relation always carries its label's colon and quotes: a foreign key without a name is still a relation, and the
+  // grammar offers no label-less form of one (ALX-2962, review finding 1).
   for (const relationship of document.relationships) {
-    const label = relationship.label === undefined ? '' : ` : "${labelText(relationship.label)}"`;
-    lines.push(`  ${word(relationship.from)} ${ends(relationship)} ${word(relationship.to)}${label}`);
+    lines.push(`  ${word(relationship.from)} ${ends(relationship)} ${word(relationship.to)} : "${labelText(relationship.label ?? '')}"`);
   }
   return `${lines.join('\n')}\n`;
 }

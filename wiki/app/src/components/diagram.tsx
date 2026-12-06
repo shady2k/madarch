@@ -180,6 +180,9 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
   const [pending, setPending] = useState(true);
   const [mermaid, setMermaid] = useState<ErdMermaidAnswer>();
   const [mermaidFailure, setMermaidFailure] = useState<string>();
+  // The server's own words about where a picture failed stay data beside the sentence the interface gives it
+  // (`diagram-failure-place`), never a replacement for the cause (ALX-2962, review minor).
+  const [mermaidPlace, setMermaidPlace] = useState<string>();
   const [mermaidStage, setMermaidStage] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle');
   // One attempt's own number: a press on «Повторить» starts the next one, and an answer from an older attempt is dropped.
   const [mermaidTry, setMermaidTry] = useState(0);
@@ -187,6 +190,9 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
   const { recovery } = useConnection();
   const lastRecovery = useRef(recovery);
   const header = titleIn(context.section.title, context.language) ?? 'Archify ERD';
+  // A section that turns its picture off (`showDiagram: false`, decision 0036) still names the links of its tables; it
+  // asks the server for them as data and draws no picture (ALX-2962, review finding 3).
+  const disabled = context.section.params['showDiagram'] === false;
   const listTitle = titleIn(context.section.params['linkListTitle'] as LocalizedText | undefined, context.language);
   const emptyText = titleIn(context.section.params['emptyText'] as LocalizedText | undefined, context.language) ?? t('knowledge.diagramEmpty');
   const query = new URLSearchParams({ entity: context.subject ?? '', format: 'archify', section: context.section.id, lang: context.language });
@@ -205,12 +211,13 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
     if (engine.id === 'mermaid' && (mermaid === undefined || mermaidStage === 'failed')) setMermaidTry(current => current + 1);
   }, [recovery, pending, engine.id, mermaid, mermaidStage]);
   useEffect(() => {
-    if (engine.id !== 'mermaid' || mermaid !== undefined) return;
+    if ((engine.id !== 'mermaid' && !disabled) || mermaid !== undefined) return;
     const run = mermaidRun.current + 1;
     mermaidRun.current = run;
     const current = (): boolean => mermaidRun.current === run;
     setMermaidStage('loading');
     setMermaidFailure(undefined);
+    setMermaidPlace(undefined);
     let timer: ReturnType<typeof setTimeout> | undefined;
     void (async () => {
       const stop = new AbortController();
@@ -228,8 +235,8 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
           setMermaidFailure(said.code === 'TIMEOUT' ? t('knowledge.diagramTooLong')
             : said.code === 'TOO_LARGE' ? t('knowledge.diagramTooLarge')
               : said.code === 'BAD_INPUT' ? t('knowledge.diagramBadRequest') : t('knowledge.diagramFailed'));
+          setMermaidPlace(place === '' ? undefined : place);
           setMermaidStage('failed');
-          if (place !== '') setMermaidFailure(`${t('knowledge.diagramFailed')}: ${place}`);
           return;
         }
         const body = (await response.json()) as ErdMermaidAnswer;
@@ -245,9 +252,9 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
       }
     })();
     return () => { if (mermaidRun.current === run) mermaidRun.current = run + 1; if (timer !== undefined) clearTimeout(timer); };
-  }, [engine.id, mermaid, mermaidTry, mermaidAddress, t]);
+  }, [engine.id, disabled, mermaid, mermaidTry, mermaidAddress, t]);
   // The constraints the active renderer answered with: archify reports them from inside its page, Mermaid from its data.
-  const shown = engine.id === 'archify' ? answer : mermaid;
+  const shown = engine.id === 'archify' && !disabled ? answer : mermaid;
   useEffect(() => {
     if (shown === undefined) return;
     const id = new URLSearchParams(window.location.search).get('diagramLink');
@@ -286,6 +293,7 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
     }
     setMermaid(undefined);
     setMermaidFailure(undefined);
+    setMermaidPlace(undefined);
     setMermaidStage('idle');
     setMermaidTry(mermaidTry + 1);
   };
@@ -316,6 +324,9 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
   const constraints = shown?.constraints ?? [];
   const list = shown !== undefined && listTitle !== undefined && (shown.state !== 'failed' || constraints.length > 0)
     ? <ConstraintList context={context} title={listTitle} constraints={constraints} /> : undefined;
+  // The picture-less section draws the list alone: a renderer choice and «На весь экран» over an empty surface are a
+  // control for a picture the page does not want (ALX-2962, review finding 3).
+  if (disabled) return <Stack data-testid="projected-diagram">{list}</Stack>;
   return <Stack data-testid="projected-diagram">
     <DiagramShell
       engines={ERD_ENGINES}
@@ -325,6 +336,7 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
       title={header}
       failure={failed ? <Stack>
         <Alert variant="problem"><AlertDescription>{failureText}</AlertDescription></Alert>
+        {mermaidPlace === undefined || engine.id === 'archify' ? null : <Metadata data-testid="diagram-failure-place">{mermaidPlace}</Metadata>}
         <InlineGroup><Button variant="default" size="sm" data-testid="diagram-retry" onClick={retry}>{t('knowledge.retry')}</Button></InlineGroup>
       </Stack> : undefined}
       emptyText={emptyText}

@@ -68,9 +68,11 @@ function tokenOf(held: string): string {
 export function linkErdEntities(svg: string, links: Readonly<Record<string, string>>): string {
   if (Object.keys(links).length === 0) return svg;
   // The picture is Mermaid's own SVG text, and an XML parser reads it as the markup it is: an HTML container would
-  // read the same text by HTML's rules. The boxes and the anchor are built in the parsed document, whose element
-  // factory is the SVG namespace's (the interface's own elements come from the kit, ALX-2962).
+  // read the same text by HTML's rules. A text the XML parser refuses (an HTML entity or an unclosed tag in a label)
+  // answers the parser's own error document, so the picture is handed back untouched rather than replaced by that error
+  // (ALX-2962, review finding 4).
   const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  if (parsed.querySelector('parsererror') !== null || parsed.documentElement.localName !== 'svg') return svg;
   const namespace = 'http://www.w3.org/2000/svg';
   for (const box of Array.from(parsed.documentElement.querySelectorAll('g[id*="-entity-"]'))) {
     const name = box.getAttribute('id') ?? '';
@@ -89,7 +91,7 @@ export function linkErdEntities(svg: string, links: Readonly<Record<string, stri
     label.parentNode?.insertBefore(anchor, label);
     anchor.append(label);
   }
-  return parsed.documentElement.outerHTML === '' ? svg : parsed.documentElement.outerHTML;
+  return new XMLSerializer().serializeToString(parsed.documentElement);
 }
 
 /** The scheme on screen, so a picture drawn in one scheme is drawn again in the other. */
