@@ -20,6 +20,7 @@ import { CommitLine, isCommit, type CommitNode } from './commit.js';
 import { edgesOf, entityHref, nextOf, qualifiedLabel, totalOf } from './connection.js';
 import { follow } from './relations.js';
 import { isFieldFormat } from '../../../../src/page-contract/schema.js';
+import { postQuery } from '../client.js';
 import type { SectionContext } from './types.js';
 
 interface Column {
@@ -134,6 +135,26 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   const rows = edgesOf(connection);
   const next = nextOf(connection);
   const declared = (Array.isArray(section.params['columns']) ? section.params['columns'] : []) as Column[];
+  const [qualified, setQualified] = useState<Record<string, string>>({});
+  const targetIds = [...new Set(declared.filter(column => column.qualifyByTrail === true).flatMap(column => rows.flatMap(row => edgesOf(columnValue(column, row)).flatMap(edge => {
+    const node = (edge['node'] ?? edge) as Record<string, unknown>;
+    const target = (node['node'] ?? node) as Record<string, unknown>;
+    return typeof target['id'] === 'string' ? [target['id']] : [];
+  }))))].sort();
+  const qualificationKey = JSON.stringify(targetIds);
+  useEffect(() => {
+    const ids = JSON.parse(qualificationKey) as string[];
+    if (ids.length === 0) { setQualified({}); return; }
+    const controller = new AbortController();
+    const definitions = ids.map((_, i) => `$id${i}: ID!`).join(', ');
+    const fields = ids.map((_, i) => `e${i}: entity(id: $id${i}) { id label trail { label } }`).join(' ');
+    const variables = Object.fromEntries(ids.map((id, i) => [`id${i}`, id]));
+    void postQuery<Record<string, Record<string, unknown> | null>>(context.base, `query Qualified(${definitions}) { ${fields} }`, variables, controller.signal).then(answer => {
+      if (controller.signal.aborted || answer.errors.length > 0) return;
+      setQualified(Object.fromEntries(Object.values(answer.data ?? {}).flatMap(entity => entity && typeof entity['id'] === 'string' ? [[entity['id'], qualifiedLabel(entity)]] : [])));
+    });
+    return () => { controller.abort(); };
+  }, [context.base, qualificationKey]);
   // A column every row leaves empty is not this list's shape: the template asks the fields its records may hold.
   const columns = rows.length === 0 ? declared : declared.filter(column => {
     if (column.hideIfAllEmpty === false) return true;
@@ -228,7 +249,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
         return <>
           {linked.map((target, at2) => {
             const address = entityHref(target);
-            const label = column.qualifyByTrail === true ? qualifiedLabel(target) : String(target['label'] ?? '');
+            const label = column.qualifyByTrail === true ? (typeof target['id'] === 'string' ? qualified[target['id']] : undefined) ?? qualifiedLabel(target) : String(target['label'] ?? '');
             const link = <TextLink href={address === undefined ? undefined : context.base + address} {...(address === undefined ? {} : follow(context.open, context.base + address))}>{label}{column.format !== 'chips' && at2 + 1 < linked.length ? ', ' : ''}</TextLink>;
             // A chip is its own element; a plain list stays one run of links with its commas, so an index's columns
             // never break into separate lines (ALX-3037).

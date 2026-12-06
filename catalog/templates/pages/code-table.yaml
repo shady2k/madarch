@@ -112,6 +112,7 @@ sections:
       path: node.references
       format: links
       distinctLinks: true
+      qualifyByTrail: true
       hideIfAllEmpty: true
     # The indexes the column is part of: an index is a page of its own, so each chip is the way into it.
     - label:

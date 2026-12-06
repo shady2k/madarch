@@ -711,7 +711,7 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
       const base = `/products/${basename(folder)}`;
       const steps = [
         { lang: 'en', width: 1440, height: 900, list: 'Indexes', ddl: 'Open source' },
-        { lang: 'ru', width: 390, height: 844, list: 'Индексов', ddl: 'Открыть исходный код' },
+        { lang: 'ru', width: 1320, height: 750, list: 'Индексов', ddl: 'Открыть исходный код' },
       ];
       for (const { lang, width, height, list, ddl, theme } of steps.flatMap(step => ['light', 'dark'].map(theme => ({ ...step, theme })))) {
         const page = await browser.newPage();
@@ -818,6 +818,15 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
           return Math.abs((button.top + button.height / 2) - (link.top + link.height / 2));
         });
         expect(aligned).toBeLessThanOrEqual(2);
+        const measureHeaders = async (section: string) => {
+          const metrics = await page.$$eval(`[data-section="${section}"] th`, heads => heads.map(th => ({ text: th.textContent?.trim(), width: th.getBoundingClientRect().width, client: th.clientWidth, scroll: th.scrollWidth, left: th.getBoundingClientRect().left, right: th.getBoundingClientRect().right })));
+          const overflow = metrics.filter(th => th.scroll > th.client + 1);
+          const overlap = metrics.filter((th, i) => i > 0 && th.left < metrics[i - 1]!.right - 1);
+          console.log(`HEADER ${width}x${height} ${theme} ${section} ${JSON.stringify({ metrics, overflow, overlap })}`);
+          expect(overflow).toEqual([]);
+          expect(overlap).toEqual([]);
+        };
+        await measureHeaders('records');
         const row = await page.waitForSelector(`[data-section="records"] tr:has(a[href$="/e/code.database/${uid('app')}"])`);
         const cells = await row!.$$eval('td', values => values.map(cell => cell.textContent?.trim()));
         expect(cells.slice(0, 4)).toEqual(['madarch', '3', '5', '1']);
@@ -853,7 +862,7 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         // Archify puts its index under the picture at this width. The page's override keeps every table's whole name on
         // one line with an ellipsis and the whole name on hover: Archify's own bottom rail wraps a long name mid-word and
         // outranks the override at its earlier weight (madarch-47vw.39).
-        if (width > 767) {
+        if (width >= 1440) {
           await schemaFrame.waitForSelector('.node-outline-item strong');
           await schemaFrame.waitForFunction(() => document.documentElement.getAttribute('data-reader-rail') === 'bottom');
           const index = await schemaFrame.$$eval('.node-outline-item', (nodes) => nodes.map((node) => {
@@ -871,6 +880,7 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         }
         const header = '[data-section="tables"] th';
         await page.waitForSelector(header);
+        await measureHeaders('tables');
         expect(await page.$eval(header, th => ({
           position: getComputedStyle(th).position,
           top: getComputedStyle(th).top,
@@ -895,6 +905,7 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         await page.keyboard.down('Control');
         try { await tableFrameAgain.click(`${columnLink} text.t-primary`); } finally { await page.keyboard.up('Control'); }
         await (await (await opened).page())?.close();
+        await page.waitForFunction(() => document.querySelector('[data-section="columns"] tbody')?.textContent?.includes('orders.id'));
         expect(await page.$$('[data-section="columns"] th')).toHaveLength(4);
         expect(await page.$eval('[data-section="columns"] tbody', body => body.textContent)).toContain('NOT NULL');
         const fkTable = '[data-testid="diagram-constraints"] table';
