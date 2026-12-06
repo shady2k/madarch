@@ -47,7 +47,11 @@ export function DetailsSection({ context }: { readonly context: SectionContext }
   });
   const sourced = values.filter(value => value.row.contested !== true && value.primary.length > 0);
   const first = sourced[0]?.primary ?? [];
-  const shared = first.length > 0 && sourced.every(value => value.proofKey === sourced[0]?.proofKey);
+  // One chip above the block states one source for every row under it, so it stands only when every row the graph states
+  // rests on that same source: a row it states nothing of wears none of another row's provenance (madarch-47vw.39). A
+  // disputed row keeps its own voices and claims no place under the block's chip.
+  const agreed = values.filter(value => value.row.contested !== true);
+  const shared = first.length > 0 && agreed.every(value => value.primary.length > 0 && value.proofKey === sourced[0]?.proofKey);
   return <>
     {shared ? <InlineGroup><Provenance parts={first} context={context} /></InlineGroup> : null}
     <DefinitionList columns data-testid="details">

@@ -704,10 +704,10 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
     try {
       const base = `/products/${basename(folder)}`;
       const steps = [
-        { lang: 'en', width: 1440, height: 900, list: 'Indexes', details: 'Details', evidence: 'Where it comes from', ddl: 'Open source' },
-        { lang: 'ru', width: 390, height: 844, list: 'Индексов', details: 'Сведения', evidence: 'Откуда это известно', ddl: 'Открыть исходный код' },
+        { lang: 'en', width: 1440, height: 900, list: 'Indexes', details: 'Details', ddl: 'Open source' },
+        { lang: 'ru', width: 390, height: 844, list: 'Индексов', details: 'Сведения', ddl: 'Открыть исходный код' },
       ];
-      for (const { lang, width, height, list, details, evidence, ddl } of steps) {
+      for (const { lang, width, height, list, details, ddl } of steps) {
         const page = await browser.newPage();
         const errors: string[] = [];
         const replies: Promise<void>[] = [];
@@ -816,7 +816,31 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         await follow('records', 'code.database', uid('app'));
         const schemaFrame = await openDiagram();
         expect(await page.$eval('[data-section="facts"] h2', heading => heading.textContent)).toBe(details);
-        expect(await page.$eval('[data-testid="header-provenance"] summary', summary => summary.textContent?.trim())).toBe(evidence);
+        // The header states where the page's data comes from as one compact chip of the parts the graph answered, never
+        // as the content digest it also records: db-schema's evidence names the blob, and a digest is no provenance the
+        // reader reads (madarch-47vw.39). The parts a readable source yields are proven on the header in
+        // `wiki/app/src/page.test.tsx`.
+        expect(await page.$$eval('[data-testid="header-metadata"] [data-testid="provenance-chip"]', nodes => nodes.length)).toBe(0);
+        expect(await page.$eval('[data-testid="page-header"]', header => header.textContent ?? '')).not.toContain(DIGEST);
+        // Archify puts its index under the picture at this width. The page's override keeps every table's whole name on
+        // one line with an ellipsis and the whole name on hover: Archify's own bottom rail wraps a long name mid-word and
+        // outranks the override at its earlier weight (madarch-47vw.39).
+        if (width > 767) {
+          await schemaFrame.waitForSelector('.node-outline-item strong');
+          await schemaFrame.waitForFunction(() => document.documentElement.getAttribute('data-reader-rail') === 'bottom');
+          const index = await schemaFrame.$$eval('.node-outline-item', (nodes) => nodes.map((node) => {
+            const label = node.querySelector('strong');
+            const style = label === null ? null : getComputedStyle(label);
+            return {
+              label: label?.textContent ?? '', title: node.getAttribute('title') ?? '',
+              whiteSpace: style?.whiteSpace ?? '', textOverflow: style?.textOverflow ?? '', overflowX: style?.overflowX ?? '',
+            };
+          }));
+          expect(index.map(one => one.label).sort()).toEqual(['items', 'orders', 'unused']);
+          expect(index.map(one => [one.whiteSpace, one.textOverflow, one.overflowX])).toEqual(index.map(() => ['nowrap', 'ellipsis', 'hidden']));
+          // The whole name stands on hover: an ellipsis never hides the table a reader means to open.
+          expect(index.every(one => one.title.startsWith(one.label) && one.title.length >= one.label.length)).toBe(true);
+        }
         const header = '[data-section="tables"] th';
         await page.waitForSelector(header);
         expect(await page.$eval(header, th => ({
@@ -944,10 +968,12 @@ test.skipIf(!browserEnabled)('the database route draws the reader\'s first scree
       const headingsOf = async (): Promise<string[]> => await page.$$eval('[data-testid="page"] h2', (nodes) => nodes.map((node) => node.textContent ?? ''));
       expect((await headingsOf()).filter((word) => word === 'Details')).toHaveLength(1);
       expect((await headingsOf()).filter((word) => word === 'Graph record')).toHaveLength(0);
-      // The named evidence stands on the page — the header keeps «Where it is known from» behind a press that names it —
-      // and the page's way into the journal stands below its content rather than above its title (madarch-47vw.23).
-      expect(await page.$('[data-testid="header-provenance"] summary')).not.toBeNull();
-      expect(await page.$$eval('[data-testid="header-provenance"] summary', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''))).toEqual(['Where it comes from']);
+      // The header states where the page's data comes from as one compact chip of readable parts, never as the content
+      // digest the graph also records (madarch-47vw.39): the digest is no provenance a reader reads. The page's way into
+      // the journal stands below its content rather than above its title (madarch-47vw.23).
+      const provenance = async (): Promise<string[]> => await page.$$eval('[data-testid="header-metadata"] [data-testid="provenance-chip"]', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
+      expect(await provenance()).toEqual([]);
+      expect(await page.$eval('[data-testid="page-header"]', (header) => header.textContent ?? '')).not.toContain(DIGEST);
       expect(await page.$$eval('[data-testid="page"] > *', (nodes) => nodes.at(-1)?.getAttribute('data-journal') ?? null)).toBe('navigation');
       const journal = await page.$eval('[data-journal="navigation"] a', (link) => link.getAttribute('href') ?? '');
       expect(journal).toBe(`${base}/e/code.database/${uid('app')}?view=journal`);
@@ -957,7 +983,7 @@ test.skipIf(!browserEnabled)('the database route draws the reader\'s first scree
       await page.waitForSelector('[data-testid="archify-pane"]:not([data-hidden]) iframe');
       expect((await headingsOf()).filter((word) => word === 'Сведения')).toHaveLength(1);
       expect((await headingsOf()).filter((word) => word === 'Запись графа')).toHaveLength(0);
-      expect(await page.$$eval('[data-testid="header-provenance"] summary', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''))).toEqual(['Откуда это известно']);
+      expect(await provenance()).toEqual([]);
       await page.evaluate(() => localStorage.removeItem('madarch-wiki-language'));
       // Each page a reader opens under the product's own address draws the same first screen and asks Archify once.
       requests.length = 0;

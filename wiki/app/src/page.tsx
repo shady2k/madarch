@@ -92,6 +92,14 @@ export function PageView({ composition, data, runtime }: { readonly composition:
   const kindHelp = composition.kindRecords === undefined ? null : runtime.base + entityAddress(CATALOGUE_KIND, composition.kindRecords.id);
   const render = (section: ComposedSection): ReactElement | null => {
     if (drawsNothing(section)) return null;
+    // A header draws the page's own title, so it carries no section title above it.
+    const title = section.component === 'header' || (section.component === 'diagram' && section.params['showDiagram'] === false)
+      ? undefined : titleIn(section.title, runtime.language);
+    const named = title !== undefined && title !== '';
+    // The role's own page (decision 0036, section 6): a section the template does not open for the reader's role stays on
+    // the page, collapsed under its title. A section the template never titled stays open: it has no word to collapse under.
+    // A section the template itself puts behind a press (madarch-47vw.20) stands collapsed for every reader and every role.
+    const collapsed = named && (section.collapsed === true || !sectionOpenFor(section, runtime.role));
     const context: SectionContext = {
       section,
       subject: runtime.subject,
@@ -115,15 +123,10 @@ export function PageView({ composition, data, runtime }: { readonly composition:
       ...(runtime.machine === undefined ? {} : { machine: runtime.machine }),
       pageName: runtime.pageName,
       ...(runtime.changedKinds === undefined ? {} : { changedKinds: runtime.changedKinds }),
+      // The press of a collapsed section already states its title, so the component inside does not state it again
+      // (madarch-47vw.39).
+      ...(collapsed ? { titleStated: true } : {}),
     };
-    // A header draws the page's own title, so it carries no section title above it.
-    const title = section.component === 'header' || (section.component === 'diagram' && section.params['showDiagram'] === false)
-      ? undefined : titleIn(section.title, runtime.language);
-    const named = title !== undefined && title !== '';
-    // The role's own page (decision 0036, section 6): a section the template does not open for the reader's role stays on
-    // the page, collapsed under its title. A section the template never titled stays open: it has no word to collapse under.
-    // A section the template itself puts behind a press (madarch-47vw.20) stands collapsed for every reader and every role.
-    const collapsed = named && (section.collapsed === true || !sectionOpenFor(section, runtime.role));
     return (
       <PageSection key={section.id} data-section={section.id}>
         {kindHelp !== null && section.component === 'table' ? (

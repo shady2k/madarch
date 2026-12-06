@@ -662,6 +662,30 @@ test('the press a page draws is announced by the title of the section it holds, 
   }
 });
 
+test('a collapsed diagram states its title once and a nameless one no English label', async () => {
+  // The page names a collapsed section on its press, and the diagram's own bar does not state the same heading again
+  // (madarch-47vw.39): one word for one thing.
+  const named = section('diagram', 'diagram', { variant: 'erd' }, { title: { en: 'Database schema', ru: 'Схема базы данных' }, collapsed: true });
+  const page = await renderPage([named], {}, { language: 'ru' });
+  try {
+    const held = page.container.querySelector('[data-section="diagram"]')!;
+    expect(held.querySelector('summary')?.textContent).toBe('Схема базы данных');
+    expect([...held.querySelectorAll('h2')].map((one) => one.textContent)).toEqual(['Схема базы данных']);
+  } finally {
+    await page.close();
+  }
+  // A diagram section the template never titles states no English fallback on the page: the full-screen dialog names it in
+  // the reader's language, and the page states no heading it has no word for (madarch-47vw.39).
+  const untitled = section('diagram', 'diagram', { variant: 'erd' });
+  const second = await renderPage([untitled], {}, { language: 'ru' });
+  try {
+    expect([...second.container.querySelectorAll('[data-section="diagram"] summary, [data-section="diagram"] h2')]).toHaveLength(0);
+    expect(second.container.textContent).not.toContain('Archify ERD');
+  } finally {
+    await second.close();
+  }
+});
+
 test('the page\'s own fields and the graph\'s dump stand under words of their own, in every language', async () => {
   // A page that writes its own summary does not state the same heading twice: the dump behind the press is named for what
   // it is, in the reader's language (ALX-2703, finding 1).
@@ -715,6 +739,38 @@ test('a section the template does not open for the reader\'s role stands on the 
     expect(everything.container.querySelector('[data-testid="collapsed-section"]')).toBeNull();
   } finally {
     await everything.close();
+  }
+});
+
+test('the details block hangs a source on the rows that have one, never over the rows without', async () => {
+  // A chip above the block states one source for every row under it, so a row the graph states nothing of wears none of
+  // another row's provenance: the source stands on the row that has it (madarch-47vw.39).
+  const evidence = [{ target: { id: 'file', kind: 'demo.file', label: 'src/model.ts' }, locator: { lineStart: 12 } }];
+  const withSource = { source: { id: 'file-index', label: 'file-index' }, selected: true, evidence };
+  const mixed = await renderPage([section('details', 'details', { path: 'details' })], {
+    details: { details: [
+      { name: 'first_value', type: 'integer', value: 2, assertions: [withSource] },
+      { name: 'second_value', type: 'text', value: 'b', assertions: [] },
+    ] },
+  });
+  try {
+    expect(mixed.container.querySelectorAll('[data-testid="provenance-chip"]')).toHaveLength(1);
+    expect(mixed.container.querySelector('[data-testid="details"] [data-testid="provenance-chip"]')).not.toBeNull();
+  } finally {
+    await mixed.close();
+  }
+  // Rows that agree on one source keep the one chip above them: a reader reads the source once, not row after row.
+  const agreed = await renderPage([section('details', 'details', { path: 'details' })], {
+    details: { details: [
+      { name: 'first_value', type: 'integer', value: 2, assertions: [withSource] },
+      { name: 'second_value', type: 'integer', value: 3, assertions: [withSource] },
+    ] },
+  });
+  try {
+    expect(agreed.container.querySelectorAll('[data-testid="provenance-chip"]')).toHaveLength(1);
+    expect(agreed.container.querySelector('[data-testid="details"] [data-testid="provenance-chip"]')).toBeNull();
+  } finally {
+    await agreed.close();
   }
 });
 

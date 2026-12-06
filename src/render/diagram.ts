@@ -542,6 +542,9 @@ export function archifyFrame(html: string, options: {
   });
   window.addEventListener('message',function(event){var data=event.data||{};if(event.source!==parent||event.origin!==location.origin||data.madarch!=='theme'||!data.theme)return;var theme=data.theme;var paints={'--bg':theme.canvas,'--grid':theme.nodeBorder,'--canvas-dot':theme.nodeBorder,'--text':theme.nodeText,'--text-muted':theme.nodeMuted??theme.nodeText,'--text-dim':theme.edge,'--text-faint':theme.edge,'--panel':theme.canvas,'--panel-border':theme.nodeBorder,'--lane-fill':theme.canvas,'--lane-stroke':theme.nodeBorder,'--arrow':theme.edge,'--arrow-emphasis':theme.nodeText,'--mask':theme.canvas,'--accept-fill':theme.nodeFill,'--accept-stroke':theme.nodeBorder,'--frontend-fill':theme.nodeFill,'--frontend-stroke':theme.nodeBorder,'--backend-fill':theme.nodeFill,'--backend-stroke':theme.nodeBorder,'--database-fill':theme.nodeFill,'--database-stroke':theme.nodeBorder,'--cloud-fill':theme.nodeFill,'--cloud-stroke':theme.nodeBorder,'--security-fill':theme.nodeFill,'--security-stroke':theme.nodeBorder,'--messagebus-fill':theme.nodeFill,'--messagebus-stroke':theme.nodeBorder,'--external-fill':theme.nodeFill,'--external-stroke':theme.nodeBorder,'--toolbar-bg':theme.canvas,'--toolbar-border':theme.nodeBorder,'--toolbar-text':theme.nodeText,'--toolbar-menu-bg':theme.canvas};var root=document.documentElement;for(var name in paints){root.style.setProperty(name,paints[name]);}root.setAttribute('data-theme',theme.scheme==='dark'?'dark':'light');var focus=document.querySelector('[data-node-id="'+focusId+'"]');if(focus){focus.querySelectorAll('rect,path,polygon').forEach(function(shape){shape.style.fill=theme.focusFill;shape.style.stroke=theme.focusBorder;shape.style.strokeWidth='2';});}parent.postMessage({madarch:'themed'},location.origin);});})();</script>`;
   // Archify owns the outline and its interactions. Keep the controls readable when its responsive rail moves below.
+  // The outline's own rule for that rail (`html[data-reader-rail="bottom"] .node-outline-item strong`, madarch's vendored
+  // copy at assets/template.html:3291) weighs (0,2,2) and would win against the bare `.node-outline` classes, wrapping a
+  // long name mid-word in the panel where the index moves below the picture: the override states the rail too.
   const outline = `<style>
     html[data-reader-rail="bottom"] .node-outline-group > ul {
       grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
@@ -550,7 +553,8 @@ export function archifyFrame(html: string, options: {
       border: 1px solid var(--panel-border);
       border-radius: 999px;
     }
-    .node-outline .node-outline-item strong, .node-outline .node-outline-item small {
+    html[data-reader-rail] .node-outline .node-outline-item strong,
+    html[data-reader-rail] .node-outline .node-outline-item small {
       min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; word-break: normal;
     }
   </style><script>

@@ -1536,6 +1536,7 @@
     "diagramZoomIn": "Zoom in",
     "diagramZoomOut": "Zoom out",
     "diagramEmpty": "The graph has no entities for this diagram yet.",
+    "diagramFallbackTitle": "ER diagram",
     "diagramNoLinks": "The graph states no links.",
     "tableFind": "Find"
   },

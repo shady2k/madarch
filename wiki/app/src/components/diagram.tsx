@@ -150,7 +150,7 @@ function NeighbourhoodDiagram({ context }: { readonly context: SectionContext })
     engine={engine}
     onEngineChange={choose}
     status={status}
-    title={titleIn(context.section.title, context.language)}
+    title={context.titleStated === true ? undefined : titleIn(context.section.title, context.language)}
     failure={failed ? <Stack>
       <Alert variant="problem"><AlertDescription>{held.failed}</AlertDescription></Alert>
       {held.place === undefined ? null : <Metadata data-testid="diagram-failure-place">{held.place}</Metadata>}
@@ -193,7 +193,11 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
   const mermaidRun = useRef(0);
   const { recovery } = useConnection();
   const lastRecovery = useRef(recovery);
-  const header = titleIn(context.section.title, context.language) ?? 'Archify ERD';
+  const header = titleIn(context.section.title, context.language);
+  // The page states a section's heading once (madarch-47vw.39): the diagram's own bar keeps it, and a collapsed section's
+  // press states it instead. The frame and the dialog keep a word in the reader's language when the template names none.
+  const shellTitle = context.titleStated === true ? undefined : header;
+  const frameTitle = header ?? t('knowledge.diagramFallbackTitle');
   // A section that turns its picture off (`showDiagram: false`, decision 0036) still names the links of its tables; it
   // asks the server for them as data and draws no picture (ALX-2962, review finding 3).
   const disabled = context.section.params['showDiagram'] === false;
@@ -312,7 +316,7 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
   const render = (fullscreen: boolean): ReactElement | null => {
     if (engine.id === 'archify') {
       return <ArchifyPane key={attempt} src={`${context.base}/render/diagram?${query}${fullscreen ? '&present=1' : ''}`} root={null} base={context.base} open={open}
-        title={header} fitHeight={!fullscreen} hidden={pending || answer?.state !== 'ready'} onDocument={page => {
+        title={frameTitle} fitHeight={!fullscreen} hidden={pending || answer?.state !== 'ready'} onDocument={page => {
           const data = page?.getElementById('madarch-erd-data')?.textContent;
           try {
             if (!data) throw new Error();
@@ -352,7 +356,7 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
       engine={engine}
       onEngineChange={choose}
       status={status}
-      title={header}
+      title={shellTitle}
       controls={filter}
       failure={failed ? <Stack>
         <Alert variant="problem"><AlertDescription>{failureText}</AlertDescription></Alert>

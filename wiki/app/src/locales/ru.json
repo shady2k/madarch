@@ -1536,6 +1536,7 @@
     "diagramZoomIn": "Увеличить",
     "diagramZoomOut": "Уменьшить",
     "diagramEmpty": "Граф ещё не описывает сущности для этой диаграммы.",
+    "diagramFallbackTitle": "ER-диаграмма",
     "diagramNoLinks": "Граф не описывает связей.",
     "tableFind": "Найти"
   },
