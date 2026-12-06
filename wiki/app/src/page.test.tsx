@@ -963,7 +963,14 @@ test('a directed relation source cell draws the address the graph states and not
   try {
     const cells = page.container.querySelectorAll('[data-testid="directed-relations"] tbody tr');
     expect(cells[0]?.textContent).toContain('db/schema.sql:12');
-    expect(cells[0]?.querySelector('a')).not.toBeNull();
+    // The address is the link's own: a cell that draws some other link would pass a bare presence check
+    // (madarch-47vw.41, review finding 6).
+    const href = cells[0]?.querySelector('a')?.getAttribute('href') ?? '';
+    expect(href).toContain('/p/source-evidence?');
+    const query = new URLSearchParams(href.slice(href.indexOf('?') + 1).split('#')[0] ?? '');
+    expect(query.get('path')).toBe('db/schema.sql');
+    expect(query.get('line')).toBe('12');
+    expect(href).toContain('#L12');
     expect(cells[1]?.textContent).toContain('Not stated');
     expect(cells[1]?.textContent).not.toContain('db/schema.sql');
   } finally { await page.close(); }

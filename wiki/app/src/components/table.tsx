@@ -136,7 +136,13 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   const columns = rows.length === 0 ? declared : declared.filter(column => {
     if (column.hideIfAllEmpty === false) return true;
     if (column.hideIfAllEmpty !== true && (column.unspecified !== undefined || column.total !== undefined || column.format === 'badges')) return true;
-    return rows.some(row => column.format === 'badges' ? badgeLabels(column, row, language).length > 0 : hasValue(columnValue(column, row)));
+    return rows.some(row => {
+      if (column.format === 'badges') return badgeLabels(column, row, language).length > 0;
+      // A column that joins parts (a type with its constraints) holds something when any part does, even where the
+      // value at its own path is empty (madarch-47vw.41, review finding 4).
+      if (column.parts !== undefined && column.parts.some(part => hasValue(at(row, part.path)))) return true;
+      return hasValue(columnValue(column, row));
+    });
   });
   const filters = (Array.isArray(section.params['filterFields']) ? section.params['filterFields'] : []) as FilterFieldDecl[];
   const facets = (Array.isArray(section.params['facets']) ? section.params['facets'] : []) as FacetDecl[];
@@ -201,7 +207,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
       if (format === 'commit' && isCommit(value)) {
         return <CommitLine commit={value as CommitNode} base={context.base} open={context.open} language={language} withDate={false} withAuthor={false} />;
       }
-      if (format === 'links' || column.format === 'chips') {
+      if (format === 'links') {
         const linked = edgesOf(value);
         const more = nextOf(value);
         return <>
@@ -210,9 +216,22 @@ export function TableSection({ context }: { readonly context: SectionContext }):
             const target = (linkedNode['node'] ?? linkedNode) as Record<string, unknown>;
             const address = entityHref(target);
             const label = String(target['label'] ?? '');
-            const link = <TextLink href={address === undefined ? undefined : context.base + address} {...(address === undefined ? {} : follow(context.open, context.base + address))}>{label}{column.format !== 'chips' && at2 + 1 < linked.length ? ', ' : ''}</TextLink>;
-            return column.format === 'chips' ? <Badge key={String(target['id'] ?? at2)}>{link}</Badge> : <InlineGroup flush key={String(target['id'] ?? at2)}>{link}</InlineGroup>;
+            return <TextLink key={String(target['id'] ?? at2)} href={address === undefined ? undefined : context.base + address} {...(address === undefined ? {} : follow(context.open, context.base + address))}>{label}{at2 + 1 < linked.length ? ', ' : ''}</TextLink>;
           })}
+          {more.hasNext ? <Paragraph>{t('knowledge.tableMoreRelations', { shown: linked.length, total: totalOf(value) })}</Paragraph> : null}
+        </>;
+      }
+      if (column.format === 'chips') {
+        const linked = edgesOf(value);
+        const more = nextOf(value);
+        return <>
+          <InlineGroup flush>{linked.map((edge, at2) => {
+            const linkedNode = (edge['node'] ?? edge) as Record<string, unknown>;
+            const target = (linkedNode['node'] ?? linkedNode) as Record<string, unknown>;
+            const address = entityHref(target);
+            const label = String(target['label'] ?? '');
+            return <Badge key={String(target['id'] ?? at2)}><TextLink href={address === undefined ? undefined : context.base + address} {...(address === undefined ? {} : follow(context.open, context.base + address))}>{label}</TextLink></Badge>;
+          })}</InlineGroup>
           {more.hasNext ? <Paragraph>{t('knowledge.tableMoreRelations', { shown: linked.length, total: totalOf(value) })}</Paragraph> : null}
         </>;
       }
@@ -297,8 +316,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
           </FilterBar>
         );
       })}
-      {rows.length === 0 ? <Paragraph data-testid="table-empty">{localized(section.params['emptyText'], language) ?? t('knowledge.tableEmpty')}</Paragraph> : (
-        <Table data-testid="table" stickyHeader={section.params['stickyHeader'] === true}>
+      <Table data-testid="table" stickyHeader={section.params['stickyHeader'] === true}>
           <TableHeader>
             <TableRow>{columns.map((column, index) => {
               const field = typeof column.sortField === 'string' ? column.sortField : '';
@@ -317,9 +335,11 @@ export function TableSection({ context }: { readonly context: SectionContext }):
               const id = typeof anchor === 'string' ? `${String(section.params['rowAnchorPrefix'] ?? '')}${anchor}` : undefined;
               return <TableRow key={String(index)} id={id}>{cells.map((cell, at2) => <TableCell key={String(at2)} numeric={isNumeric(columns[at2]!)}>{cell}</TableCell>)}</TableRow>;
             })}
-          </TableBody>
-        </Table>
-      )}
+        </TableBody>
+      </Table>
+      {/* A search in the header stays where it is when nothing matches, so the reader changes the word instead of
+          losing the field with the rows (madarch-47vw.41, review finding 1). */}
+      {rows.length === 0 ? <Paragraph data-testid="table-empty">{localized(section.params['emptyText'], language) ?? t('knowledge.tableEmpty')}</Paragraph> : null}
       {rows.length === 0 || !paged ? null : (
         <PaginationBar>
           <PaginationSummary>{`${String(before + 1)}–${String(before + rows.length)} / ${new Intl.NumberFormat(language).format(total)}`}</PaginationSummary>

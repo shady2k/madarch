@@ -343,6 +343,16 @@ export function parametersSchema(component: ComponentName): Record<string, unkno
         { required: ['assertionsPath', 'repositoryPath', 'repositoryKind'] },
       ],
     } : {}),
+    // A relation states where it reads from: one connection's path, or the sources it joins — and the joined form draws
+    // a table, so it names the columns that table shows. A section that states neither draws no relation, and a joined
+    // section without columns would draw an empty table the reader cannot tell from a real one
+    // (madarch-47vw.41, review finding 2).
+    ...(component === 'relations' ? {
+      oneOf: [
+        { required: ['path'] },
+        { required: ['sources', 'columns'] },
+      ],
+    } : {}),
   };
 }
 

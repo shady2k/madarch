@@ -10,7 +10,7 @@ import { Alert, AlertDescription, AlertTitle } from './components/ui/alert.js';
 import { BulletList, InlineGroup, ListItem, PageArticle, PageSection, SectionTitle, TextLink } from './components/ui/typography.js';
 import { HeaderSection } from './components/header.js';
 import { at } from './components/format.js';
-import { edgesOf } from './components/connection.js';
+import { edgesOf, nextOf, totalOf } from './components/connection.js';
 import { FactsSection } from './components/facts.js';
 import { FactSection } from './components/fact.js';
 import { DetailsSection } from './components/details.js';
@@ -87,10 +87,14 @@ export function PageView({ composition, data, runtime }: { readonly composition:
   }
   // A section the data leaves empty is not drawn at all: an entity with no relations shows no empty relation box, and
   // no heading over nothing (madarch-64o5.83).
+  // A section is drawn as nothing only when its answer is empty and whole: a page the graph cut still draws the rows it
+  // holds and the warning beside them (madarch-47vw.41, review finding 3).
+  const wholeAndEmpty = (connection: unknown): boolean =>
+    edgesOf(connection).length === 0 && !nextOf(connection).hasNext && totalOf(connection) === 0;
   const drawsNothing = (section: ComposedSection): boolean =>
     section.component === 'relations' && (Array.isArray(section.params['sources'])
-      ? section.params['sources'].every((source: { path?: unknown }) => edgesOf(at(data[section.id], source.path)).length === 0)
-      : edgesOf(at(data[section.id], section.params['path'])).length === 0);
+      ? section.params['sources'].every((source: { path?: unknown }) => wholeAndEmpty(at(data[section.id], source.path)))
+      : wholeAndEmpty(at(data[section.id], section.params['path'])));
   const kindHelp = composition.kindRecords === undefined ? null : runtime.base + entityAddress(CATALOGUE_KIND, composition.kindRecords.id);
   const render = (section: ComposedSection): ReactElement | null => {
     if (drawsNothing(section)) return null;
