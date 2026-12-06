@@ -17,7 +17,7 @@ import { useConnection } from '../connection.js';
 import { Alert, AlertDescription } from './ui/alert.js';
 import { Button } from './ui/button.js';
 import { InlineGroup } from './ui/typography.js';
-import { DefinitionList, DefinitionTerm, DefinitionValue, Metadata, SectionTitle, Stack, TextLink } from './ui/typography.js';
+import { DefinitionList, DefinitionTerm, DefinitionValue, Metadata, Paragraph, SectionTitle, Stack, TextLink } from './ui/typography.js';
 import { LikeC4Pane } from './diagram-panes/likec4-pane.js';
 import { MermaidPane } from './diagram-panes/mermaid-pane.js';
 import { ArchifyPane } from './diagram-panes/archify-pane.js';
@@ -26,6 +26,7 @@ import { DiagramShell, useDiagramEngine, type DiagramEngine, type DiagramEngineI
 import type { DiagramConstraint, DiagramEndpoint } from '../../../../src/page-contract/diagram-links.js';
 import { entityAddress } from '../address.js';
 import { follow } from './relations.js';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.js';
 import { RelationSource } from './source.js';
 import type { SectionContext } from './types.js';
 
@@ -381,16 +382,37 @@ function ConstraintList({ context, title, constraints }: {
     const href = context.base + entityAddress(field.kind, field.id);
     return <TextLink href={href} {...follow(context.open, href)}>{field.label}</TextLink>;
   };
+  const sources = (constraint: DiagramConstraint, compact = false) => {
+    if (typeof repositoryKind !== 'string') return null;
+    const evidence = new Map(constraint.pairs.filter(pair => pair.evidence != null).map(pair => [JSON.stringify(pair.evidence), pair]));
+    return [...evidence].map(([key, pair]) => (
+      <RelationSource key={key} context={context} evidence={pair.evidence} entityId={pair.from.id} repositoryKind={repositoryKind} compact={compact} />
+    ));
+  };
+  const table = context.section.params['linkListLayout'] === 'table';
   return <Stack data-testid="diagram-constraints">
     <SectionTitle>{title}</SectionTitle>
-    {constraints.length === 0 ? <Metadata>{t('knowledge.diagramNoLinks')}</Metadata> : null}
-    {constraints.map(constraint => {
-      const evidence = new Map(constraint.pairs.filter(pair => pair.evidence != null).map(pair => [JSON.stringify(pair.evidence), pair]));
+    {constraints.length === 0 ? <Metadata>{t('knowledge.diagramNoLinks')}</Metadata> : table ? (
+      <Table><TableHeader><TableRow>
+        <TableHead>{t('knowledge.diagramLinks.direction')}</TableHead>
+        <TableHead>{t('knowledge.diagramLinks.from')}</TableHead>
+        <TableHead>{t('knowledge.diagramLinks.to')}</TableHead>
+        <TableHead>{t('knowledge.diagramLinks.source')}</TableHead>
+      </TableRow></TableHeader><TableBody>
+        {constraints.map(constraint => <TableRow key={constraint.id} id={constraint.id} tabIndex={-1}>
+          <TableCell>
+            {constraint.direction === undefined ? null : t(`knowledge.diagramLinks.${constraint.direction}`)}
+            {constraint.label === undefined ? null : <Metadata>{constraint.label}</Metadata>}
+          </TableCell>
+          <TableCell><Stack>{constraint.pairs.map((pair, index) => <Paragraph key={index}>{end(pair.from)}</Paragraph>)}</Stack></TableCell>
+          <TableCell><Stack>{constraint.pairs.map((pair, index) => <Paragraph key={index}>{end(pair.to)}</Paragraph>)}</Stack></TableCell>
+          <TableCell>{sources(constraint, true)}</TableCell>
+        </TableRow>)}
+      </TableBody></Table>
+    ) : constraints.map(constraint => {
       const pairs = <Stack>
         {constraint.pairs.map((pair, index) => <InlineGroup key={index}>{end(pair.from)}{' → '}{end(pair.to)}</InlineGroup>)}
-        {typeof repositoryKind === 'string' ? [...evidence].map(([key, pair]) => (
-          <RelationSource key={key} context={context} evidence={pair.evidence} entityId={pair.from.id} repositoryKind={repositoryKind} />
-        )) : null}
+        {sources(constraint)}
       </Stack>;
       return <Stack key={constraint.id} id={constraint.id} tabIndex={-1}>
         {constraint.label === undefined ? pairs : <DefinitionList columns>

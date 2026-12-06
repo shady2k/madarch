@@ -1,19 +1,58 @@
-# The table page (madarch-47vw.19; compacted by madarch-47vw.40): the columns first, because a table is its columns, then
-# the indexes over it, then the picture of the tables it is related to with the foreign keys it carries, then the
-# statement the extractor read. The parser's errors and warnings are not stated here yet: no field of the graph names
-# them (madarch-47vw.40 report).
+# The table page (madarch-47vw.19; rebuilt by madarch-47vw.40 on the compact modes): a table is its columns, so they open
+# the page in four dense columns — the name with its keys, the type with its constraints, the column a foreign key
+# reaches, and the indexes that cover it. The foreign keys follow as one table that says each row's direction and the
+# statement it was read from, then the indexes with their unique and partial badges, the picture of the related tables,
+# and the statement itself. What the extractor could not resolve stands under the title in the source's own words.
 template: code-table
 extends: entity
-# The graph's raw record of the table and its relation lists are no part of a reader's documentation of it: the
-# sections below state the table's own facts, and the foreign keys keep their exact records under the picture.
+# The graph's raw record of the table and its relation lists are no part of a reader's documentation of it: the sections
+# below state the table's own facts, and the foreign keys keep their exact records under the picture.
 excludeSections: [diagram, details, outgoing, backlinks]
 journal-link: bottom
 records:
 - code.table
 sections:
-# A table is what its columns say: they open the page, and each row states what one column holds without a column of
-# dashes standing for it. A reachable page is a link, so a foreign key reads as the column it points at rather than as
-# the number one.
+# The title, the trail and the one compact chip of where this table was read from: the producer that stated it, the
+# place, and the commit (madarch-47vw.40).
+- id: header
+  replace: true
+  component: header
+  title:
+    en: Table
+    ru: Таблица
+  query: |
+    id
+    kind
+    label
+    template
+    trail { id kind label }
+    nameAssertions { source { id kind label } author { id kind label } selected evidence { targetUid locator } }
+  params:
+    titlePath: label
+    kindPath: kind
+    chainPath: trail
+    provenancePath: nameAssertions
+    provenanceRepositoryKind: code.repository
+# What the extractor could not resolve about this table stands under the title in its own words: a statement it could
+# not read is the reader's warning, not a hidden field.
+- id: warnings
+  component: facts
+  after: header
+  query: |
+    unsupported
+    unsupportedAssertions { selected source { id kind label } evidence { target { id kind label } locator } }
+  params:
+    omitEmpty: true
+    provenancePath: unsupportedAssertions
+    rows:
+    - label:
+        en: Incomplete schema
+        ru: Неполная схема
+      path: unsupported
+      format: warning
+# A table is what its columns say: four dense columns instead of seven with dashes. The key a column holds is a badge
+# beside its name, the type stands with its constraints in one cell, a foreign key is the column it reaches as a link,
+# and the indexes that cover the column are chips (madarch-47vw.40).
 - id: columns
   component: table
   'on': root
@@ -24,22 +63,21 @@ sections:
     related(id: $id, edge: "code.has-column", inverse: false, kinds: ["code.column"], orderBy: [{field: "name"}], first: $columns_first, after: $columns_after) {
       edges { node { id kind label ... on KindCodeColumn {
         name type nullable default primaryKey unique check
-        references: codeForeignKey(first: 1) { edges { node { constraint node { id kind label } } } totalCount }
-        indexes: codeIndexColumnsOf(first: 10) { edges { node { node { id kind label } } } totalCount }
+        references: codeForeignKey(first: 10) { edges { node { node { id kind label } } } pageInfo { hasNextPage } totalCount }
+        indexes: codeIndexColumnsOf(first: 10) { edges { node { node { id kind label } } } pageInfo { hasNextPage } totalCount }
       } } }
       pageInfo { hasNextPage endCursor }
       totalCount
     }
   params:
     path: .
-    pageSize: 20
+    pageSize: 10
     # A wide table's columns are read down the page: the header stays in view while the reader scrolls them.
     stickyHeader: true
     emptyText:
       en: No records
       ru: Нет записей
     columns:
-    # The keys the column holds are badges beside its name: one cell says what the column is, not three columns of dashes.
     - label:
         en: Column
         ru: Столбец
@@ -49,35 +87,39 @@ sections:
         path: node.primaryKey
       - label: { en: UK, ru: УК }
         path: node.unique
+      # A foreign key is a relation, not a boolean: the badge stands while the relation answers an edge.
+      - label: { en: FK, ru: ВК }
+        path: node.references.edges.0.node
+        when: present
     - label:
-        en: Type
-        ru: Тип
+        en: Type and constraints
+        ru: Тип и ограничения
       path: node.type
-    - label:
-        en: Can be empty
-        ru: Может быть пустым
-      path: node.nullable
-      format: boolean
-    - label:
-        en: Default
-        ru: По умолчанию
-      path: node.default
-    - label:
-        en: Check
-        ru: Проверка
-      path: node.check
+      parts:
+      - label: { en: '', ru: '' }
+        path: node.nullable
+        values:
+          'true': { en: 'NULL', ru: 'NULL' }
+          'false': { en: NOT NULL, ru: NOT NULL }
+      - label: { en: default, ru: по умолчанию }
+        path: node.default
+      - label: { en: CHECK, ru: CHECK }
+        path: node.check
     # The column a foreign key points at, as the page it opens: a foreign key is a link between columns, not a count.
     - label:
         en: References
         ru: Ссылается на
       path: node.references
       format: links
-    # The indexes the column is part of: an index is a page of its own, so the cell is the way into it.
+      distinctLinks: true
+    # The indexes the column is part of: an index is a page of its own, so each chip is the way into it.
     - label:
         en: Indexes
         ru: Индексы
       path: node.indexes
-      format: links
+      format: chips
+# The indexes over this table: the columns each covers as chips, and the flags it carries as badges — unique, and
+# partial when it holds a condition.
 - id: indexes
   component: table
   'on': root
@@ -92,8 +134,8 @@ sections:
     }
   params:
     path: .
-    # Every field of a nested row costs the page's whole product (4 × 60 here), so
-    # the columns a page of four indexes shows are bounded rather than guessed.
+    # Every field of a nested row costs the page's whole product, so the columns a page of four indexes shows are
+    # bounded rather than guessed.
     pageSize: 4
     stickyHeader: true
     emptyText:
@@ -108,16 +150,19 @@ sections:
         en: Columns
         ru: Столбцы
       path: node.columns
-      format: links
-    # A unique index says so as a badge: a row of «yes» and «no» words is a column the reader has to decode.
+      format: chips
+    # The flags a reader compares down the column, as badges: a unique index says so, and a partial one says that too.
     - label:
-        en: Unique
-        ru: Уникальный
+        en: Flags
+        ru: Признаки
       path: node.unique
       format: badges
       badges:
       - label: { en: UNIQUE, ru: УНИКАЛЬНЫЙ }
         path: node.unique
+      - label: { en: PARTIAL, ru: ЧАСТИЧНЫЙ }
+        path: node.where
+        when: present
     - label:
         en: Condition
         ru: Условие
@@ -152,8 +197,11 @@ sections:
     variant: erd
     pageSize: 65
     hideWhenIsolated: true
+    linkListLayout: table
     linkListTitle: { en: Foreign keys, ru: Внешние ключи }
     linkEvidenceRepositoryKind: code.repository
+# One statement at the bottom: its own lines, opened from the version the evidence names, never from a newer file under
+# the old signature.
 - id: definition
   after: diagram
   component: source
@@ -164,8 +212,6 @@ sections:
     trail { kind label }
     nameAssertions { selected evidence { targetUid locator } }
   params:
-    # The statement the extractor read: its own lines, opened from the version the evidence names, never from a newer
-    # file under the old signature (the architect's boundary A → C).
     assertionsPath: nameAssertions
     repositoryPath: trail
     repositoryKind: code.repository

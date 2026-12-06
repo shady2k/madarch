@@ -133,13 +133,16 @@ export function SourceSection({ context }: { readonly context: SectionContext })
 }
 
 /** A projected link carries the pin. Resolve its source repository only when the reader opens the citation. */
-export function RelationSource({ context, evidence, entityId, repositoryKind }: {
-  readonly context: SectionContext; readonly evidence: unknown; readonly entityId: string; readonly repositoryKind: string;
+export function RelationSource({ context, evidence, entityId, repositoryKind, compact = false }: {
+  readonly context: SectionContext; readonly evidence: unknown; readonly entityId: string; readonly repositoryKind: string; readonly compact?: boolean;
 }): ReactElement {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const path = at(evidence, 'locator.path');
+  const line = at(evidence, 'locator.lineStart');
+  const label = compact && typeof path === 'string' && sourceLine(line) ? `${path}:${line}` : t('knowledge.source.open');
   return <Disclosure onToggle={event => { setOpen(event.currentTarget.open); }}>
-    <DisclosureSummary>{t('knowledge.source.open')}</DisclosureSummary>
+    <DisclosureSummary small={compact}>{label}</DisclosureSummary>
     {open ? <RelationSourceExcerpt context={context} evidence={evidence} entityId={entityId} repositoryKind={repositoryKind} /> : null}
   </Disclosure>;
 }

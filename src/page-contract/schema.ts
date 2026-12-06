@@ -63,7 +63,8 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
       titlePath: { type: 'string' },
       kindPath: { type: 'string' },
       provenancePath: { type: 'string' },
-      'metadata-line': labelledPaths({ format: { type: 'string', enum: ['text', 'number', 'badge'] }, entityPath: { type: 'string' } }),
+      'metadata-line': labelledPaths({ format: { type: 'string', enum: ['text', 'number', 'badge'] }, entityPath: { type: 'string' }, values: { type: 'object', additionalProperties: LOCALIZED_TEXT_SCHEMA } }),
+      provenanceRepositoryKind: { type: 'string' },
       /** The home page takes the product's own name from the frame, not the home entity's page title. */
       productTitle: { type: 'boolean' },
       /** The containers the graph answered, each a link: the list of `{id, kind, label}` the breadcrumb walks. */
@@ -169,6 +170,7 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
             path: { type: 'string' },
             format: { type: 'string', enum: [...FORMATS, 'badges', 'chips'] },
             entityPath: { type: 'string' },
+            distinctLinks: { type: 'boolean' },
             parts: labelledPaths({ values: { type: 'object', minProperties: 1, additionalProperties: LOCALIZED_TEXT_SCHEMA } }),
             badges: labelledPaths({ when: { type: 'string', enum: ['true', 'present'] } }),
             hideIfAllEmpty: { type: 'boolean' },
@@ -266,6 +268,7 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
       pageSize: { type: 'integer', minimum: 1, maximum: 200 },
       emptyText: LOCALIZED_TEXT_SCHEMA,
       linkListTitle: LOCALIZED_TEXT_SCHEMA,
+      linkListLayout: { type: 'string', enum: ['table'] },
       linkEvidenceRepositoryKind: { type: 'string' },
       showDiagram: { type: 'boolean' },
       hideWhenIsolated: { type: 'boolean' },

@@ -1,13 +1,35 @@
-# The «Databases» list (madarch-47vw.23; compacted by madarch-47vw.40): a reader who opens the kind from the sidebar meets a
-# row that says what the database is before opening it. The page reads whole-database table and index counts in one
-# operation, and the counts are aligned so a reader compares them down the column. The graph batches each count across
-# the page, and a count follows ownership from each database through its tables.
+# The «Databases» list (madarch-47vw.23; compacted by madarch-47vw.40): a reader who opens the kind from the sidebar meets
+# one heading, the product's whole database picture as a strip of counts, and a row per database that says what it is
+# before opening it. The counts are the graph's own batch: the strip reads the frame's navigation once, and each row's
+# table and index amounts are counted across the page. The search lives in the table's own header.
 template: catalogue-code-database
 extends: catalogue-entity
 catalogue: [code.database]
 sections:
+  # The product's database picture in one row of numbers: the kinds this product reads, counted by the graph's own
+  # navigation, so the strip costs one query and no count per number (madarch-47vw.41).
+  - id: stats
+    component: stats-strip
+    after: header
+    'on': root
+    query: |
+      navigation { kinds { kind count } }
+    params:
+      counters:
+        - label: { en: Databases, ru: Базы данных }
+          path: kinds
+          kind: code.database
+        - label: { en: Tables, ru: Таблицы }
+          path: kinds
+          kind: code.table
+        - label: { en: Columns, ru: Столбцы }
+          path: kinds
+          kind: code.column
+        - label: { en: Indexes, ru: Индексы }
+          path: kinds
+          kind: code.index
   # The page's own title already names the list (the kind's word), so the section states no second heading: one thing,
-  # one heading. The search stays the table's own, in the block above its header.
+  # one heading. The search is the table's own field in its header row (madarch-47vw.41).
   - id: records
     replace: true
     component: table
@@ -19,10 +41,12 @@ sections:
             kind
             label
             ... on KindCodeDatabase {
-              name
+              dbms
+              relations: outgoing(first: 0) { totalCount }
               tables: related(edge: "code.table-database", inverse: true, kinds: ["code.table"], first: 0) {
                 totalCount
               }
+              columns: relationCountAggregate(members: {edge: "code.table-database", direction: OUT}, fieldOwner: {edge: "code.column-table", direction: OUT})
               indexes: relationCountAggregate(members: {edge: "code.table-database", direction: OUT}, fieldOwner: {edge: "code.index-table", direction: OUT})
             }
           }
@@ -35,8 +59,11 @@ sections:
       }
     params:
       path: instances
-      pageSize: 20
+      # Two multi-hop counts on one row cost the page's whole product: at twenty rows the three counts together exceed the
+      # 5 000-node budget, so one page states ten databases and says how many it cut.
+      pageSize: 10
       searchField: name
+      searchInHeader: true
       filterFields:
         - { field: name, label: { en: Name, ru: Название } }
       columns:
@@ -45,8 +72,14 @@ sections:
         - label: { en: Tables, ru: Таблиц }
           path: node.tables.totalCount
           format: number
+        - label: { en: Columns, ru: Столбцов }
+          path: node.columns
+          format: number
         - label: { en: Indexes, ru: Индексов }
           path: node.indexes
+          format: number
+        - label: { en: Outgoing links, ru: Исходящих связей }
+          path: node.relations.totalCount
           format: number
         # A database whose management system no source states is no row to compare: the column stands only while some
         # database states one, and a row that states none says so instead of leaving an empty cell (madarch-47vw.40).

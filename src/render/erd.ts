@@ -247,7 +247,9 @@ export function erdOf(edges: readonly unknown[], options: { title: string; lang:
         id: field.id, kind: field.kind, name: field.name, label: `${boxes.get(field.owner)!.label}.${field.name}`,
       });
       shown.push({
-        id: constraint.id, ...(constraint.label === undefined ? {} : { label: constraint.label }),
+        id: constraint.id,
+        direction: from.owner === to.owner ? 'self' : from.owner === options.subject ? 'outgoing' : 'incoming',
+        ...(constraint.label === undefined ? {} : { label: constraint.label }),
         pairs: pairs.map(pair => ({ from: endpoint(pair.from), to: endpoint(pair.to), evidence: pair.evidence })),
       });
     }

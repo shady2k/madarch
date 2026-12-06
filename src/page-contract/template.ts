@@ -244,7 +244,12 @@ export function readTemplate(text: string, options: { readonly name: string; rea
           : [];
         if (asked.length > 0 || named.length > 0) {
           const takes = [...asked, ...named].join(', or ');
-          findings.push(finding(text, file, sectionNode, `sections.${id === '' ? String(at) : id}`, `the section states no params, and ${component} answers only with ${takes}`));
+          findings.push({
+            file,
+            line: lineOfText(text, sectionNode),
+            path: `sections.${id === '' ? String(at) : id}`,
+            message: `the section states no params, and ${component} answers only with ${takes}`,
+          });
         }
       }
       const queryNode = childOf(sectionNode, 'query');

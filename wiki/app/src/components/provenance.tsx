@@ -13,7 +13,13 @@ function text(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value : undefined;
 }
 
-export function provenanceParts(value: unknown, base: string, translate: (key: string, options: Record<string, unknown>) => string): ProvenancePart[] {
+/**
+ * The parts of one value's provenance, in the reader's order: who stated it, the places it was read at, and the
+ * revision it was read at. A template hands one provenance object (a details row) or the list of a field's assertions,
+ * where the selected assertion is the value the reader sees — an entity's name, a foreign key's constraint
+ * (madarch-47vw.40).
+ */
+export function provenanceParts(value: unknown, base: string, translate: (key: string, options: Record<string, unknown>) => string, repositoryFromTrail?: string): ProvenancePart[] {
   if (typeof value === 'string') {
     return value.split(' · ').flatMap(part => {
       const label = part.trim();
@@ -22,7 +28,7 @@ export function provenanceParts(value: unknown, base: string, translate: (key: s
       return [{ label: label.length === 40 ? shortHash(label) ?? label : label }];
     });
   }
-  const provenance = record(value);
+  const provenance = record(Array.isArray(value) ? value.find(item => record(item)['selected'] === true) : value);
   const evidence = Array.isArray(provenance['evidence']) ? provenance['evidence'].map(record) : [];
   const parts: ProvenancePart[] = [];
   for (const entry of evidence) {
@@ -32,7 +38,7 @@ export function provenanceParts(value: unknown, base: string, translate: (key: s
     if (path === undefined || (path.length >= 40 && shortHash(path) !== undefined)) continue;
     const line = typeof locator['lineStart'] === 'number' && Number.isInteger(locator['lineStart']) && locator['lineStart'] > 0
       ? locator['lineStart'] : undefined;
-    const repository = text(locator['repository']) ?? text(provenance['repository']);
+    const repository = text(locator['repository']) ?? text(provenance['repository']) ?? repositoryFromTrail;
     const snapshot = text(entry['targetUid']);
     const end = typeof locator['lineEnd'] === 'number' && Number.isInteger(locator['lineEnd']) ? locator['lineEnd'] : line;
     const address = repository === undefined ? entityHref(target)

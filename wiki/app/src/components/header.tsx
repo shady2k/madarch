@@ -36,12 +36,21 @@ export function HeaderSection({ context }: { readonly context: SectionContext })
   // The home page names the product itself: its files' name, which the top bar shows, not the home entity's page title.
   const productTitle = params['productTitle'] === true ? context.product ?? context.navigation?.product ?? undefined : undefined;
   const kind = kindPath === undefined ? undefined : textOf(valueAt(context.data, kindPath));
-  const provenance = provenancePath === undefined ? [] : provenanceParts(valueAt(context.data, provenancePath), context.base, t);
+  const chain = chainOf(params['chainPath'], context);
+  const repositoryKind = params['provenanceRepositoryKind'];
+  const trailItems = typeof params['chainPath'] === 'string' ? valueAt(context.data, params['chainPath']) : undefined;
+  const repositories = typeof repositoryKind === 'string' && Array.isArray(trailItems)
+    ? trailItems.filter(item => valueAt(item, 'kind') === repositoryKind) : [];
+  const repository = repositories.length === 1 ? textOf(valueAt(repositories[0], 'label')) : undefined;
+  const provenance = provenancePath === undefined ? [] : provenanceParts(valueAt(context.data, provenancePath), context.base, t, repository);
   const declared = params['metadata-line'];
   const metadata = (Array.isArray(declared) ? declared : []).flatMap((item: Record<string, unknown>) => {
     const label = localized(item['label'], context.language);
     const held = typeof item['path'] === 'string' ? valueAt(context.data, item['path']) : undefined;
-    const formatted = formatValue(held, item['format'] === 'number' ? 'number' : 'text', context.language);
+    const words = item['values'];
+    const mapped = held != null && typeof words === 'object' && words !== null
+      ? localized((words as Record<string, unknown>)[String(held)], context.language) : undefined;
+    const formatted = mapped ?? formatValue(held, item['format'] === 'number' ? 'number' : 'text', context.language);
     if (label === undefined || formatted === '') return [];
     const target = typeof item['entityPath'] === 'string' ? valueAt(context.data, item['entityPath']) : undefined;
     const address = typeof target === 'object' && target !== null ? entityHref(target as Record<string, unknown>) : undefined;
@@ -51,7 +60,6 @@ export function HeaderSection({ context }: { readonly context: SectionContext })
     return [{ label, value }];
   });
   const trail = trailOf(params['trail'], context.data);
-  const chain = chainOf(params['chainPath'], context);
   // A code page is its file: the label is the whole path, so the title is the name and the path stands muted under it.
   const path = trail === null ? '' : trail.path;
   const name = lastSegment(path);

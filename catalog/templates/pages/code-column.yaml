@@ -1,8 +1,8 @@
-# The column page (madarch-47vw.40): one field of one table, stated as a reader of a data dictionary reads it. Its type
-# and the table it belongs to stand under the title as one dense line, the properties the source states follow, then the
-# links a column holds — the columns it points at, the indexes it is part of, the columns that point at it — laid out as
-# chips rather than as full-width bars, and last the statement the extractor read. A column has no neighbourhood picture
-# and no graph record of its own worth a page: both stay out.
+# The column page (madarch-47vw.40): one field of one table, stated as a reader of a data dictionary reads it. Its type,
+# the table it belongs to and the column it references stand under the title as one dense line, with the one chip of
+# where the column was read from; the properties the source states follow, then the links a column holds — the columns
+# it points at, the indexes it is part of, the columns that point at it — as chips, and last the statement it was read
+# from. A column has no neighbourhood picture and no graph record of its own worth a page: both stay out.
 template: code-column
 extends: entity
 excludeSections: [diagram, details, outgoing, backlinks]
@@ -21,10 +21,10 @@ sections:
     kind
     label
     template
-    origin
     trail { id kind label }
+    nameAssertions { source { id kind label } author { id kind label } selected evidence { targetUid locator } }
     ... on KindCodeColumn {
-      type
+      type nullable
       table: codeColumnTable(first: 1) { edges { node { node { id kind label } } } }
       references: codeForeignKey(first: 1) { edges { node { constraint node { id kind label } } } }
     }
@@ -32,20 +32,26 @@ sections:
     titlePath: label
     kindPath: kind
     chainPath: trail
-    provenancePath: origin
+    provenancePath: nameAssertions
+    provenanceRepositoryKind: code.repository
     metadata-line:
     - label:
         en: Type
         ru: Тип
       path: type
+    - label: { en: "", ru: "" }
+      path: nullable
+      values:
+        "true": { en: "NULL", ru: "NULL" }
+        "false": { en: "NOT NULL", ru: "NOT NULL" }
     - label:
         en: Table
         ru: Таблица
       path: table.edges.0.node.node.label
       entityPath: table.edges.0.node.node
     - label:
-        en: References
-        ru: Ссылается на
+        en: FK →
+        ru: ВК →
       path: references.edges.0.node.node.label
       entityPath: references.edges.0.node.node
 # The properties the source states of this column, each omitted when it states none: a column needs no row saying
@@ -97,19 +103,21 @@ sections:
   component: relations
   'on': root
   title:
-    en: References
-    ru: Ссылается на
+    en: References (FK)
+    ru: Ссылается на (ВК)
   query: |
-    related(id: $id, edge: "code.foreign-key", inverse: false, kinds: ["code.column"], first: 12) {
+    related(id: $id, edge: "code.foreign-key", inverse: false, kinds: ["code.column"], first: $references_first, after: $references_after) {
       relationLabel
       edges { node { id kind label } }
       totalCount
+      pageInfo { hasNextPage endCursor }
     }
   params:
     path: .
     edge: code.foreign-key
     inverse: false
     layout: chips
+    pageSize: 12
     emptyText:
       en: It refers to no column.
       ru: Он не ссылается на другой столбец.
@@ -120,16 +128,18 @@ sections:
     en: In indexes
     ru: Входит в индексы
   query: |
-    related(id: $id, edge: "code.index-columns", inverse: true, kinds: ["code.index"], first: 12) {
+    related(id: $id, edge: "code.index-columns", inverse: true, kinds: ["code.index"], first: $indexes_first, after: $indexes_after) {
       relationLabel
       edges { node { id kind label } }
       totalCount
+      pageInfo { hasNextPage endCursor }
     }
   params:
     path: .
     edge: code.index-columns
     inverse: true
     layout: chips
+    pageSize: 12
     emptyText:
       en: No index covers it.
       ru: Ни один индекс его не покрывает.
@@ -140,16 +150,18 @@ sections:
     en: Referenced by
     ru: На этот столбец ссылаются
   query: |
-    related(id: $id, edge: "code.foreign-key", inverse: true, kinds: ["code.column"], first: 12) {
+    related(id: $id, edge: "code.foreign-key", inverse: true, kinds: ["code.column"], first: $referencedBy_first, after: $referencedBy_after) {
       relationLabel
       edges { node { id kind label } }
       totalCount
+      pageInfo { hasNextPage endCursor }
     }
   params:
     path: .
     edge: code.foreign-key
     inverse: true
     layout: chips
+    pageSize: 12
     emptyText:
       en: No column refers to it.
       ru: На него не ссылается другой столбец.
@@ -159,8 +171,8 @@ sections:
   after: referencedBy
   component: source
   title:
-    en: Definition
-    ru: Определение
+    en: Definition (DDL)
+    ru: Определение (DDL)
   query: |
     trail { kind label }
     nameAssertions { selected evidence { targetUid locator } }

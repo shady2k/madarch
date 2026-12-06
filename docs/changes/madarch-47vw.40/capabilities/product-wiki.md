@@ -1053,24 +1053,18 @@ to its row in the Logs page; the run's time per stage shall be named in the read
 
 ## Requirement: database-screens — The database route states each screen from its dense header down
 
-The database catalogue, a database, a table and a column are read as documentation of the data, not of the graph. Each
-page states its subject in one heading and one dense line beneath it: the catalogue lists databases with their table and
-index counts in aligned number columns, keeps the list's own search, and leaves the DBMS column out while no database
-states one. A database states its repository and its whole-database table, column and index counts in its header's
-metadata line, its schema follows, then its tables with their counts, and it names the migrations in the source's own
-words. A table opens with its columns, each naming its keys as badges, the type it holds, whether it can be empty, its
-default and its check, the column a foreign key reaches as a link and the indexes it belongs to; its indexes follow with
-a unique badge and the columns each covers; the tables it relates to and the foreign keys it carries follow, one entity
-with no relationship stating so instead of an empty frame; the statement it was read from closes the page. A column
-states its type, its table and the column it references under its title, its properties without empty rows, its links as
-chips, and its own definition.
+The database catalogue shows a summary strip, inline search and aligned table, column, index and outgoing-link counts. It shows a DBMS column when the source names one. A database shows its repository, counts and source, then its ER diagram, table list and migration information.
+
+A table opens with a four-column data dictionary: linked names and key badges, type and constraints, foreign-key target links, and index chips. Available parser warnings appear above the data dictionary. The index list shows unique and partial flags, ordered column chips and predicates. The local ER projection supplies a table of outgoing, incoming and self-referencing constraints with linked endpoints and pinned evidence. The table definition closes the page.
+
+A column shows its type, nullability and a foreign-key link when known. It lists stated properties, references and index use, and opens the pinned definition at the declaration.
 
 ### Scenario: database-screens-state-their-subject-once
-- Given: a filled graph holding a database, its tables, their columns and their indexes
-- When: the catalogue, the database, a table and a column are read
-- Then: each page states one heading and the counts and links above, no page states a second facts grid, and every reachable column, index and table is a link to its page
+- Given: a graph containing a database, its tables, their columns and their indexes
+- When: the catalogue, database, table and column are read
+- Then: the four pages expose their documented counts, links, constraints and source without a duplicate heading
 
 ### Scenario: migrations-and-dbms-say-what-the-source-said
-- Given: a database whose source states no migrations, beside a database that states none of its management system
-- When: its page and the catalogue are read
-- Then: the migrations row states in words that the source does not describe them, and the catalogue says of each row what that row states, or leaves the column out while no row states anything
+- Given: databases with and without stated DBMS and migration information
+- When: the catalogue and database page are read
+- Then: the catalogue displays the stated DBMS values and the database page states whether the source describes its migrations

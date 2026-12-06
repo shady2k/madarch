@@ -295,7 +295,7 @@ describe('the template schema', () => {
     const emptyFindings = readTemplate(empty, { name: 'probe' }).findings;
     expect(emptyFindings).toHaveLength(1);
     expect(emptyFindings[0]?.path).toBe('sections.backlinks.params');
-    expect(emptyFindings[0]?.message).toContain('sections.backlinks.params is none of the shapes the schema allows');
+    expect(emptyFindings[0]?.message).toContain('names no "path"');
     const silent = 'template: probe\nsections:\n  - id: backlinks\n    component: relations\n    query: backlinks { edges { node { relation } } }\n';
     const silentFindings = readTemplate(silent, { name: 'probe' }).findings;
     expect(silentFindings).toHaveLength(1);
@@ -558,7 +558,7 @@ describe('a template changes a section it inherits without restating it', () => 
 test('an explicit exclusion is applied to inherited sections before adding local sections', () => {
   const make = (name: string, text: string) => readTemplate(`template: ${name}\n${text}\n`, { name }).template!;
   const templates = new Map([
-    ['base', make('base', 'sections: [{ id: picture, component: header }]')],
+    ['base', make('base', 'sections: [{ id: picture, component: header, params: { titlePath: label } }]')],
     ['child', make('child', 'extends: base\nexcludeSections: [picture]\nsections: [{ id: picture, component: search }]')],
     ['invalid', make('invalid', 'extends: base\nexcludeSections: [missing]\nsections: []')],
   ]);
@@ -673,7 +673,7 @@ describe('a page that leaves out inherited sections', () => {
     // The counts are numbers, so a reader compares them down the line: the arrow is not drawn for a repository's name.
     expect(metadata.map((one) => one.format ?? 'text')).toEqual(['text', 'number', 'number', 'number']);
     expect(metadata[0]?.entityPath).toBe('repository.edges.0.node.node');
-    expect(header.params['provenancePath']).toBe('origin');
+    expect(header.params['provenancePath']).toBe('nameAssertions');
     // One row, in the source's own words: a source that describes no migrations says so instead of a raw token or an
     // empty heading (madarch-47vw.40).
     const facts = database.sections.filter((one) => one.component === 'facts');
@@ -687,17 +687,17 @@ describe('a page that leaves out inherited sections', () => {
     // A table is its columns: they open the page, and each row says what one column is without a column of dashes. A
     // reachable page is a link, so a foreign key reads as the column it points at rather than as the number one.
     const table = resolveTemplate('code-table', held).resolved!;
-    expect(table.sections.map((one) => one.id)).toEqual(['header', 'editAuthored', 'columns', 'indexes', 'diagram', 'definition']);
+    expect(table.sections.map((one) => one.id)).toEqual(['header', 'warnings', 'editAuthored', 'columns', 'indexes', 'diagram', 'definition']);
     const columns = table.sections.find((one) => one.id === 'columns')!;
     const declared = columns.params['columns'] as readonly {
       readonly path: string; readonly format?: string; readonly badges?: readonly { readonly path: string }[];
     }[];
     expect(declared.map((one) => one.path)).toEqual([
-      'node.label', 'node.type', 'node.nullable', 'node.default', 'node.check', 'node.references', 'node.indexes',
+      'node.label', 'node.type', 'node.references', 'node.indexes',
     ]);
-    expect(declared[0]?.badges?.map((badge) => badge.path)).toEqual(['node.primaryKey', 'node.unique']);
+    expect(declared[0]?.badges?.map((badge) => badge.path)).toEqual(['node.primaryKey', 'node.unique', 'node.references.edges.0.node']);
     expect(declared.find((one) => one.path === 'node.references')?.format).toBe('links');
-    expect(declared.find((one) => one.path === 'node.indexes')?.format).toBe('links');
+    expect(declared.find((one) => one.path === 'node.indexes')?.format).toBe('chips');
     const indexTable = table.sections.find((one) => one.id === 'indexes')!;
     const indexColumns = indexTable.params['columns'] as readonly { readonly path: string; readonly format?: string }[];
     expect(indexColumns.find((one) => one.path === 'node.unique')?.format).toBe('badges');
@@ -710,6 +710,7 @@ describe('a page that leaves out inherited sections', () => {
     const columnMetadata = columnHeader.params['metadata-line'] as readonly { readonly path: string; readonly entityPath?: string }[];
     expect(columnMetadata.map((one) => [one.path, one.entityPath === undefined])).toEqual([
       ['type', true],
+      ['nullable', true],
       ['table.edges.0.node.node.label', false],
       ['references.edges.0.node.node.label', false],
     ]);
@@ -886,21 +887,21 @@ describe('a page that leaves out inherited sections', () => {
     const composition = composePage(listBootstrap, { kind: 'catalogue', id: '00000000-0000-0000-0000-0000000000aa', view: 'records' });
     expect(composition.findings).toEqual([]);
     expect(validate(schema, parse(composition.operation)).map((error) => error.message)).toEqual([]);
-    expect(composition.sections.map((one) => one.id)).toEqual(['header', 'fillKind', 'records', 'createAuthored']);
+    expect(composition.sections.map((one) => one.id)).toEqual(['header', 'stats', 'fillKind', 'records', 'createAuthored']);
     const records = composition.sections.find((one) => one.id === 'records')!;
     const columns = records.params['columns'] as readonly {
       readonly path: string; readonly format?: string; readonly unspecified?: Record<string, string>; readonly hideIfAllEmpty?: boolean;
     }[];
     expect(columns.map((column) => column.path)).toEqual([
-      'node.label', 'node.tables.totalCount', 'node.indexes', 'node.dbms',
+      'node.label', 'node.tables.totalCount', 'node.columns', 'node.indexes', 'node.relations.totalCount', 'node.dbms',
     ]);
     // Every count a reader compares down the column is a number, and the page's own heading is the only heading: the
     // section states no second title (madarch-47vw.40).
-    expect(columns.filter((column) => column.format === 'number').map((column) => column.path)).toEqual(['node.tables.totalCount', 'node.indexes']);
+    expect(columns.filter((column) => column.format === 'number').map((column) => column.path)).toEqual(['node.tables.totalCount', 'node.columns', 'node.indexes', 'node.relations.totalCount']);
     expect(records.title).toBeUndefined();
     // The management system stands only while some database states one, and a row that states none says so.
-    expect(columns[3]?.hideIfAllEmpty).toBe(true);
-    expect(columns[3]?.unspecified).toEqual({ en: 'Not stated', ru: 'Не указана' });
+    expect(columns.at(-1)?.hideIfAllEmpty).toBe(true);
+    expect(columns.at(-1)?.unspecified).toEqual({ en: 'Not stated', ru: 'Не указана' });
     // The tables amount is the whole database's, counted in one question for the page (`totalCount` of the batched
     // relation), never a nested list the page had to cut.
     expect(records.query ?? (bootstrap.templates.find((one) => one.name === 'catalogue-code-database')?.body ?? '')).toContain('totalCount');

@@ -59,7 +59,7 @@ export function RelationsSection({ context }: { readonly context: SectionContext
         // The words come from the published catalogue through the answer's `relationLabel`; a section that names an
         // edge and receives no words shows none, never the edge's key (owner's decision, 2026-11-15).
         word: String((connection as Record<string, unknown> | undefined)?.['relationLabel'] ?? ''),
-        rows: rowsOf(edgesOf(connection), paged),
+        rows: rowsOf(edgesOf(connection), paged && (page > 0 || next.hasNext)),
         total: totalOf(connection) || edgesOf(connection).length,
       }];
   if (Array.isArray(sources)) return <DirectedRelations context={context} sources={sources as { path: string; direction: string }[]} />;
@@ -70,11 +70,12 @@ export function RelationsSection({ context }: { readonly context: SectionContext
   }
   const compact = context.section.params['layout'] === 'chips' && !next.hasNext && page === 0
     && drawn.reduce((count, group) => count + Math.max(group.total ?? 0, group.rows.length), 0) <= 12;
+  const hasNamedSection = named !== undefined && titleIn(context.section.title, context.language) !== undefined;
   return (
     <>
       {drawn.map((group) => (
         <PageSection unstyled key={group.key} data-testid="relation-group" data-relation={group.key}>
-          <SectionTitle>{`${group.word} · ${String(group.total ?? group.rows.length)}`}</SectionTitle>
+          {compact && hasNamedSection ? null : <SectionTitle>{`${group.word} · ${String(group.total ?? group.rows.length)}`}</SectionTitle>}
           {/* A list of one column needs no header row: an empty cell over every relation says nothing (ALX-2610, flow C). */}
           {compact ? <InlineGroup flush data-testid="relation-chips">
             {group.rows.map((row, index) => <RelationLink key={index} row={row} labelPath={labelPath} context={context} chip />)}

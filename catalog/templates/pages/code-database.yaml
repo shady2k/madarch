@@ -13,7 +13,8 @@ records:
 - code.database
 sections:
 # One dense line under the title: the repository the database was read from, and the whole database's tables, columns and
-# indexes (not the page's portion of them). Where the data comes from is one compact chip, never the raw record.
+# indexes (not the page's portion of them). Where the data comes from is one compact chip of the assertion the page
+# shows — the producer that stated it, the place it was read at, and the commit it was read at (madarch-47vw.40).
 - id: header
   replace: true
   component: header
@@ -25,8 +26,8 @@ sections:
     kind
     label
     template
-    origin
     trail { id kind label }
+    nameAssertions { source { id kind label } author { id kind label } selected evidence { targetUid locator } }
     repository: codeDatabaseRepository(first: 1) { edges { node { node { id kind label } } } }
     tables: related(edge: "code.table-database", inverse: true, kinds: ["code.table"], first: 0) { totalCount }
     columns: relationCountAggregate(members: {edge: "code.table-database", direction: OUT}, fieldOwner: {edge: "code.column-table", direction: OUT})
@@ -35,7 +36,8 @@ sections:
     titlePath: label
     kindPath: kind
     chainPath: trail
-    provenancePath: origin
+    provenancePath: nameAssertions
+    provenanceRepositoryKind: code.repository
     metadata-line:
     - label:
         en: Repository
@@ -83,6 +85,7 @@ sections:
   params:
     renderer: archify
     variant: erd
+    filterIsolated: true
     pageSize: 65
     emptyText:
       en: The graph states no table for this database yet.
@@ -101,8 +104,7 @@ sections:
           kind
           label
           ... on KindCodeTable {
-            name
-            schema
+            relations: outgoing(first: 0) { totalCount }
             columns: related(edge: "code.has-column", inverse: false, kinds: ["code.column"], first: 1) { totalCount }
             indexes: related(edge: "code.has-index", inverse: false, kinds: ["code.index"], first: 1) { totalCount }
           }
@@ -130,6 +132,9 @@ sections:
         en: Columns
         ru: Столбцов
       path: node.columns.totalCount
+      format: number
+    - label: { en: Outgoing links, ru: Исходящих связей }
+      path: node.relations.totalCount
       format: number
     - label:
         en: Indexes
