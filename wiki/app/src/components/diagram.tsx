@@ -29,21 +29,34 @@ import { follow } from './relations.js';
 import { RelationSource } from './source.js';
 import type { SectionContext } from './types.js';
 
-/** The engines a neighbourhood picture has: the server draws all three, so the reader chooses freely. */
-const NEIGHBOURHOOD_ENGINES: readonly DiagramEngine[] = [
+/**
+ * Every renderer the page's diagrams can draw with, stated once (ALX-2806, finding 6: the architecture check reads this
+ * array for the renderer choices, so a renderer joins here and nowhere else). A view states the subset it draws, in the
+ * order its control shows them, and the first of them is its default.
+ */
+const TABS: readonly DiagramEngine[] = [
   { id: 'likec4', label: 'LikeC4' },
   { id: 'mermaid', label: 'Mermaid' },
   { id: 'archify', label: 'archify' },
 ];
 
+/** The engines a view names, in its own order: a name the wiki cannot draw breaks the build, not a reader's page. */
+function enginesNamed(...ids: readonly DiagramEngineId[]): readonly DiagramEngine[] {
+  return ids.map((id) => {
+    const engine = TABS.find((one) => one.id === id);
+    if (engine === undefined) throw new Error(`${import.meta.path}:1: the page names the renderer ${id}, and the wiki draws ${TABS.map((one) => one.id).join(', ')}`);
+    return engine;
+  });
+}
+
+/** The engines a neighbourhood picture has: the server draws all three, so the reader chooses freely. */
+const NEIGHBOURHOOD_ENGINES = TABS;
+
 /**
  * The engines a projected ERD has: archify's own page is its default, Mermaid's text is the alternative. LikeC4 joins
  * this list when the server can project one section into its view, and the shell needs nothing else.
  */
-const ERD_ENGINES: readonly DiagramEngine[] = [
-  { id: 'archify', label: 'archify' },
-  { id: 'mermaid', label: 'Mermaid' },
-];
+const ERD_ENGINES = enginesNamed('archify', 'mermaid');
 
 export function DiagramSection({ context }: { readonly context: SectionContext }): ReactElement {
   if (context.section.params['variant'] === 'erd') {
