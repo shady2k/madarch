@@ -163,6 +163,7 @@
       "unknownValue": "value not known"
 },
     "tableMoreRelations": "Showing {{shown}} of {{total}}. Additional relations are not available in this table.",
+    "relationsMoreUnstated": "Showing {{shown}} relations. The graph names no whole count, so more may exist.",
     "fillRun": {
       "noUnits": "No work was planned",
       "pausedByBudget": "Paused by its spend bound: it pauses after {{tokens}} tokens. What it has already established stays in the graph.",

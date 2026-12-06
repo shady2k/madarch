@@ -288,6 +288,26 @@ describe('the template schema', () => {
     expect(read.template).toBeUndefined();
   });
 
+  test('a relation section names the connection it reads, or the sources and columns it draws', () => {
+    // A relation section without a path read `.` and vanished, and a `sources` table with no column drew rows of nothing
+    // (ALX-3037). Both are refused where the parameters stand, and so is a section that states no parameters at all.
+    const empty = 'template: probe\nsections:\n  - id: backlinks\n    component: relations\n    query: backlinks { edges { node { relation } } }\n    params: {}\n';
+    const emptyFindings = readTemplate(empty, { name: 'probe' }).findings;
+    expect(emptyFindings).toHaveLength(1);
+    expect(emptyFindings[0]?.path).toBe('sections.backlinks.params');
+    expect(emptyFindings[0]?.message).toContain('sections.backlinks.params is none of the shapes the schema allows');
+    const silent = 'template: probe\nsections:\n  - id: backlinks\n    component: relations\n    query: backlinks { edges { node { relation } } }\n';
+    const silentFindings = readTemplate(silent, { name: 'probe' }).findings;
+    expect(silentFindings).toHaveLength(1);
+    expect(silentFindings[0]?.message).toContain('the section states no params, and relations answers only with path, or sources and columns');
+    const sourceless = 'template: probe\nsections:\n  - id: keys\n    component: relations\n    query: outgoing { edges { node { label } } }\n    params:\n      sources:\n        - path: outgoing\n          direction: outgoing\n';
+    expect(readTemplate(sourceless, { name: 'probe' }).findings).toHaveLength(1);
+    const drawn = 'template: probe\nsections:\n  - id: keys\n    component: relations\n    query: outgoing { edges { node { label } } }\n    params:\n      sources:\n        - path: outgoing\n          direction: outgoing\n      columns:\n        - label: { en: Constraint }\n          path: node.relation\n';
+    expect(readTemplate(drawn, { name: 'probe' }).findings).toEqual([]);
+    const one = 'template: probe\nsections:\n  - id: backlinks\n    component: relations\n    query: backlinks { edges { node { relation } } }\n    params:\n      path: backlinks\n';
+    expect(readTemplate(one, { name: 'probe' }).findings).toEqual([]);
+  });
+
   test('the query-free form stands only where the component draws its empty sentence', () => {
     // A relation list of no rows is no relation: the page drops the section, so a section of that component that states
     // no query and leans on its `emptyText` would hold nothing at all (ALX-2621, finding 6).

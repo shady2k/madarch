@@ -931,6 +931,149 @@ test('a counting list keeps every row its own amount across two pages of results
   } finally { await second.close(); }
 });
 
+test('directed relations merge sources in direction order without invented evidence', async () => {
+  const page = await renderPage([section('relations', 'relations', { sources: [
+    { path: 'incoming', direction: 'incoming' }, { path: 'outgoing', direction: 'outgoing' }, { path: 'self', direction: 'self' },
+  ], showDirection: true, columns: [{ label: { en: 'Constraint' }, path: 'node.name' }], sourcePath: 'node.evidence', unspecified: { en: 'Not stated' } })], {
+    relations: { incoming: { edges: [{ node: { name: 'B' } }] }, outgoing: { edges: [{ node: { name: 'A' } }] }, self: { edges: [{ node: { name: 'C' } }] } },
+  });
+  try {
+    const rows = [...page.container.querySelectorAll('[data-testid="directed-relations"] tbody tr')];
+    expect(rows.map(row => row.textContent)).toEqual(['Outgoing ↗ANot stated', 'Incoming ↙BNot stated', 'Self ↺CNot stated']);
+  } finally { await page.close(); }
+});
+
+test('directed relations say when a source page the graph cut holds more rows', async () => {
+  const page = await renderPage([section('relations', 'relations', { sources: [{ path: 'outgoing', direction: 'outgoing' }], showDirection: true, columns: [{ label: { en: 'Constraint' }, path: 'node.name' }] })], {
+    relations: { outgoing: { totalCount: 9, pageInfo: { hasNextPage: true, endCursor: 'c' }, edges: [{ node: { name: 'A' } }, { node: { name: 'B' } }] } },
+  });
+  try {
+    expect(page.container.querySelectorAll('[data-testid="directed-relations"] tbody tr')).toHaveLength(2);
+    expect(page.container.querySelector('[data-testid="relations-cut"]')?.textContent).toBe('Showing 2 of 9. Additional relations are not available in this table.');
+  } finally { await page.close(); }
+});
+
+test('a relation page shorter than the whole count is said, and a count the graph did not state is not made up', async () => {
+  const counted = await renderPage([section('relations', 'relations', { sources: [{ path: 'outgoing', direction: 'outgoing' }], showDirection: true, columns: [{ label: { en: 'Constraint' }, path: 'node.name' }] })], {
+    relations: { outgoing: { totalCount: 9, edges: [{ node: { name: 'A' } }, { node: { name: 'B' } }] } },
+  });
+  try {
+    expect(counted.container.querySelectorAll('[data-testid="directed-relations"] tbody tr')).toHaveLength(2);
+    expect(counted.container.querySelector('[data-testid="relations-cut"]')?.textContent).toBe('Showing 2 of 9. Additional relations are not available in this table.');
+  } finally { await counted.close(); }
+
+  const uncounted = await renderPage([section('relations', 'relations', { sources: [{ path: 'outgoing', direction: 'outgoing' }], showDirection: true, columns: [{ label: { en: 'Constraint' }, path: 'node.name' }] })], {
+    relations: { outgoing: { pageInfo: { hasNextPage: true, endCursor: 'c' }, edges: [{ node: { name: 'A' } }, { node: { name: 'B' } }] } },
+  });
+  try {
+    const said = uncounted.container.querySelector('[data-testid="relations-cut"]')?.textContent ?? '';
+    expect(said).not.toContain('of 0');
+    expect(said).toBe('Showing 2 relations. The graph names no whole count, so more may exist.');
+  } finally { await uncounted.close(); }
+});
+
+test('a relation section whose page read nothing but was cut keeps its warning', async () => {
+  const page = await renderPage([section('relations', 'relations', { sources: [{ path: 'outgoing', direction: 'outgoing' }], showDirection: true, columns: [{ label: { en: 'Constraint' }, path: 'node.name' }] })], {
+    relations: { outgoing: { totalCount: 3, pageInfo: { hasNextPage: false, endCursor: null }, edges: [] } },
+  });
+  try {
+    expect(page.container.querySelector('[data-testid="relations-cut"]')?.textContent).toBe('Showing 0 of 3. Additional relations are not available in this table.');
+  } finally { await page.close(); }
+});
+
+test('a column whose own value is empty still stands for the words it joins', async () => {
+  const page = await renderPage([section('records', 'table', { path: 'instances', columns: [
+    { label: { en: 'Type' }, path: 'node.type', parts: [{ label: { en: '' }, path: 'node.check', values: { c1: { en: 'CHECK c1' } } }] },
+  ] })], { records: { instances: { totalCount: 1, pageInfo: { hasNextPage: false, endCursor: null }, edges: [{ node: { check: 'c1' } }] } } });
+  try {
+    expect(page.container.querySelectorAll('thead th')).toHaveLength(1);
+    expect(page.container.querySelector('tbody td')?.textContent).toBe('CHECK c1');
+  } finally { await page.close(); }
+});
+
+test('a search the reader emptied the table with keeps its field', async () => {
+  const page = await renderPage(
+    [section('records', 'table', { path: 'instances', searchField: 'label', searchInHeader: true, filterFields: [{ field: 'label', label: { en: 'Label' } }], columns: [{ label: { en: 'Label' }, path: 'node.label' }] }, { query: 'instances(where: $records_where, first: $records_first, after: $records_after)' })],
+    { records: { instances: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, edges: [] } } },
+  );
+  try {
+    expect(page.container.querySelector('[data-testid="table-search"]')?.closest('thead')).not.toBeNull();
+    expect(page.container.querySelector('[data-testid="table-empty"]')).not.toBeNull();
+  } finally { await page.close(); }
+});
+
+test('a plain list of links stays one run with its separators', async () => {
+  const page = await renderPage([section('records', 'table', { path: 'instances', columns: [
+    { label: { en: 'Columns' }, path: 'node.columns', format: 'links' },
+  ] })], { records: { instances: { totalCount: 1, pageInfo: { hasNextPage: false, endCursor: null }, edges: [{ node: { columns: { edges: [{ node: entity('a', 'alpha') }, { node: entity('b', 'beta') }] } } }] } } });
+  try {
+    const cell = page.container.querySelector('tbody td');
+    expect(cell?.textContent).toBe('alpha, beta');
+    expect([...(cell?.children ?? [])].every(child => child.tagName === 'A')).toBe(true);
+  } finally { await page.close(); }
+});
+
+test('a directed relation source cell draws the address the graph states and nothing else', async () => {
+  const page = await renderPage([section('relations', 'relations', { sources: [{ path: 'outgoing', direction: 'outgoing' }], showDirection: true, columns: [{ label: { en: 'Constraint' }, path: 'node.name' }], sourcePath: 'node.assertions.0', unspecified: { en: 'Not stated' } })], {
+    relations: { outgoing: { edges: [
+      { node: { name: 'A', assertions: [{ evidence: [{ locator: { repository: 'acme/shop', path: 'db/schema.sql', lineStart: 12, lineEnd: 12 }, targetUid: 'u1' }], source: { id: 's1', kind: 'system.unit', label: 'db-schema' } }] } },
+      { node: { name: 'B', assertions: [] } },
+    ] } },
+  });
+  try {
+    const cells = page.container.querySelectorAll('[data-testid="directed-relations"] tbody tr');
+    expect(cells[0]?.textContent).toContain('db/schema.sql:12');
+    // The address itself is the evidence: a link to the producer alone would not open the line (ALX-3037).
+    const address = [...(cells[0]?.querySelectorAll('a') ?? [])].map(link => link.getAttribute('href'));
+    expect(address).toContain('/p/source-evidence?repo=acme%2Fshop&path=db%2Fschema.sql&line=12&end=12&evidenceTarget=u1#L12');
+    expect(cells[1]?.textContent).toContain('Not stated');
+    expect(cells[1]?.textContent).not.toContain('db/schema.sql');
+    expect(cells[1]?.querySelector('a')).toBeNull();
+  } finally { await page.close(); }
+});
+
+test('the search input of a table stands in its own header row', async () => {
+  const page = await renderPage(
+    [section('records', 'table', { path: 'instances', searchField: 'label', searchInHeader: true, filterFields: [{ field: 'label', label: { en: 'Label' } }], columns: [{ label: { en: 'Label' }, path: 'node.label' }] }, { query: 'instances(where: $records_where, first: $records_first, after: $records_after)' })],
+    { records: { instances: { totalCount: 1, pageInfo: { hasNextPage: false, endCursor: null }, edges: [{ node: entity('1', 'one') }] } } },
+  );
+  try {
+    const search = page.container.querySelector('[data-testid="table-search"]');
+    expect(search).not.toBeNull();
+    expect(search?.closest('thead')).not.toBeNull();
+    expect(page.container.querySelector('[data-testid="table-find"]')).toBeNull();
+  } finally {
+    await page.close();
+  }
+});
+
+test('table cells render entity links, constraints, condition badges, and chips', async () => {
+  const page = await renderPage([section('records', 'table', { path: '.', columns: [
+    { label: { en: 'Type' }, path: 'node.type', parts: [{ label: { en: '' }, path: 'node.nullable', values: { false: { en: 'NOT NULL' }, true: { en: 'NULL' } } }] },
+    { label: { en: 'Reference' }, path: 'node.target.label', entityPath: 'node.target' },
+    { label: { en: 'Flags' }, path: 'node.condition', format: 'badges', badges: [{ label: { en: 'PARTIAL' }, path: 'node.condition', when: 'present' }] },
+    { label: { en: 'Fields' }, path: 'node.fields', format: 'chips' },
+  ] })], { records: { edges: [{ node: { type: 'bigint', nullable: false, target: { id: 't', kind: 'demo.table', label: 'Table' }, condition: 'x > 0', fields: { edges: [{ node: { id: 'f', kind: 'demo.field', label: 'Field' } }] } } }] } });
+  try {
+    const cells = page.container.querySelectorAll('tbody td');
+    expect(cells[0]?.textContent).toBe('bigint · NOT NULL');
+    expect(cells[1]?.querySelector('a')?.getAttribute('href')).toBe('/e/demo.table/t');
+    expect(cells[2]?.textContent).toContain('PARTIAL');
+    expect(cells[3]?.querySelector('a')?.getAttribute('href')).toBe('/e/demo.field/f');
+  } finally { await page.close(); }
+});
+
+test('stats strip selects a count from navigation by kind and preserves missing values', async () => {
+  const page = await renderPage([section('stats', 'stats-strip', { counters: [
+    { label: { en: 'Tables' }, path: 'navigation.kinds', kind: 'demo.table' },
+    { label: { en: 'Missing' }, path: 'navigation.kinds', kind: 'demo.missing' },
+  ] })], { stats: { navigation: { kinds: [{ kind: 'demo.table', count: 12 }] } } });
+  try {
+    expect(page.container.querySelector('[data-testid="stats-strip"]')?.textContent).toContain('Tables12');
+    expect(page.container.querySelector('[data-testid="stats-strip"]')?.textContent).toContain('Missing—');
+  } finally { await page.close(); }
+});
+
 test('compact sections render linked provenance, metadata, counters, and relation chips', async () => {
   const page = await renderPage([
     section('header', 'header', { titlePath: 'label', provenancePath: 'origin', 'metadata-line': [{ label: { en: 'Rows' }, path: 'count', format: 'number' }] }),

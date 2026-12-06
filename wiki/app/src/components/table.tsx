@@ -5,7 +5,7 @@
  * holds a value for is not drawn, so a template that asks fields some of its records lack reads as the records' own
  * shape.
  */
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from './ui/badge.js';
 import { InlineGroup } from './ui/typography.js';
@@ -28,7 +28,9 @@ interface Column {
   readonly format?: unknown;
   readonly sortField?: unknown;
   readonly hideIfAllEmpty?: boolean;
-  readonly badges?: readonly { readonly path: string; readonly label: unknown }[];
+  readonly entityPath?: unknown;
+  readonly parts?: readonly { readonly path: string; readonly label: unknown; readonly values?: Readonly<Record<string, unknown>> }[];
+  readonly badges?: readonly { readonly path: string; readonly label: unknown; readonly when?: 'true' | 'present' }[];
   /**
    * The cell is the amount of a nested list rather than one value: the field added up in each of its rows. The list's
    * declared whole count (`completePath`) is compared with the rows read, so a list the page cut draws no smaller total.
@@ -65,7 +67,8 @@ function badgeLabels(column: Column, row: Readonly<Record<string, unknown>>, lan
   const candidates = column.badges ?? (typeof column.path === 'string' ? [{ path: column.path, label: column.label }] : []);
   return candidates.flatMap(flag => {
     const label = localized(flag.label, language);
-    return label !== undefined && at(row, flag.path) === true ? [label] : [];
+    const value = at(row, flag.path);
+    return label !== undefined && (flag.when === 'present' ? hasValue(value) : value === true) ? [label] : [];
   });
 }
 function hasValue(value: unknown): boolean {
@@ -133,7 +136,13 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   const columns = rows.length === 0 ? declared : declared.filter(column => {
     if (column.hideIfAllEmpty === false) return true;
     if (column.hideIfAllEmpty !== true && (column.unspecified !== undefined || column.total !== undefined || column.format === 'badges')) return true;
-    return rows.some(row => column.format === 'badges' ? badgeLabels(column, row, language).length > 0 : hasValue(columnValue(column, row)));
+    // A cell may hold more than its own value: the words it joins and the entity it names are read too, so a column
+    // whose CHECK stands while its type is empty stays (ALX-3037).
+    return rows.some(row => column.format === 'badges'
+      ? badgeLabels(column, row, language).length > 0
+      : hasValue(columnValue(column, row))
+        || (column.parts ?? []).some(part => hasValue(at(row, part.path)))
+        || (column.entityPath !== undefined && hasValue(at(row, column.entityPath))));
   });
   const filters = (Array.isArray(section.params['filterFields']) ? section.params['filterFields'] : []) as FilterFieldDecl[];
   const facets = (Array.isArray(section.params['facets']) ? section.params['facets'] : []) as FacetDecl[];
@@ -156,6 +165,8 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   const canPage = reads(section, `${section.id}_after`);
   const canFilter = (filters.length > 0 || facets.length > 0) && reads(section, `${section.id}_where`);
   const canSort = sortableOf(columns).length > 0 && reads(section, `${section.id}_orderBy`);
+  /** The header carries the search field, so a table the search emptied keeps drawing it. */
+  const keepsHeader = canFilter && searchField !== '' && section.params['searchInHeader'] === true;
 
   const askPage = (cursor: string | undefined, at2: number): void => {
     const variables: Record<string, unknown> = {};
@@ -198,7 +209,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
       if (format === 'commit' && isCommit(value)) {
         return <CommitLine commit={value as CommitNode} base={context.base} open={context.open} language={language} withDate={false} withAuthor={false} />;
       }
-      if (format === 'links') {
+      if (format === 'links' || column.format === 'chips') {
         const linked = edgesOf(value);
         const more = nextOf(value);
         return <>
@@ -207,7 +218,10 @@ export function TableSection({ context }: { readonly context: SectionContext }):
             const target = (linkedNode['node'] ?? linkedNode) as Record<string, unknown>;
             const address = entityHref(target);
             const label = String(target['label'] ?? '');
-            return <TextLink key={String(target['id'] ?? at2)} href={address === undefined ? undefined : context.base + address} {...(address === undefined ? {} : follow(context.open, context.base + address))}>{label}{at2 + 1 < linked.length ? ', ' : ''}</TextLink>;
+            const link = <TextLink href={address === undefined ? undefined : context.base + address} {...(address === undefined ? {} : follow(context.open, context.base + address))}>{label}{column.format !== 'chips' && at2 + 1 < linked.length ? ', ' : ''}</TextLink>;
+            // A chip is its own element; a plain list stays one run of links with its commas, so an index's columns
+            // never break into separate lines (ALX-3037).
+            return column.format === 'chips' ? <Badge key={String(target['id'] ?? at2)}>{link}</Badge> : <Fragment key={String(target['id'] ?? at2)}>{link}</Fragment>;
           })}
           {more.hasNext ? <Paragraph>{t('knowledge.tableMoreRelations', { shown: linked.length, total: totalOf(value) })}</Paragraph> : null}
         </>;
@@ -219,10 +233,20 @@ export function TableSection({ context }: { readonly context: SectionContext }):
       const held = format === 'date'
         ? (dateOf(value, language) ?? '')
         : Array.isArray(value) ? value.map((one) => formatValue(one, format, language)).join(', ') : formatValue(value, format, language);
-      const written = held === '' ? (localized(column.unspecified, language) ?? '') : held;
+      const parts = (column.parts ?? []).flatMap(part => {
+        const partValue = at(row, part.path);
+        if (!hasValue(partValue)) return [];
+        const mapped = localized(part.values?.[String(partValue)], language);
+        const text = mapped ?? formatValue(partValue, 'text', language);
+        const prefix = localized(part.label, language) ?? '';
+        return text === '' ? [] : [prefix === '' ? text : `${prefix} ${text}`];
+      });
+      const written = [held === '' ? (localized(column.unspecified, language) ?? '') : held, ...parts].filter(Boolean).join(' · ');
       // The first column of a row that is an entity reads as the link to it: a list is where a reader goes next.
-      const label = index === 0 && href !== undefined
-        ? <TextLink href={context.base + href} {...follow(context.open, context.base + href)}>{written}</TextLink>
+      const entity = at(row, column.entityPath);
+      const target = column.entityPath === undefined ? (index === 0 ? href : undefined) : typeof entity === 'object' && entity !== null ? hrefOf({ node: entity }) : undefined;
+      const label = target !== undefined
+        ? <TextLink href={context.base + target} {...follow(context.open, context.base + target)}>{written}</TextLink>
         : written;
       const flags = column.badges === undefined ? [] : badgeLabels(column, row, language);
       return flags.length === 0 ? label : <InlineGroup flush>{label}{flags.map((flag, at) => <Badge key={at}>{flag}</Badge>)}</InlineGroup>;
@@ -245,7 +269,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
 
   return (
     <>
-      {canFilter ? (
+      {canFilter && section.params['searchInHeader'] !== true ? (
         <FilterBar>
           {searchField === '' ? null : (
             <FilterField>
@@ -283,7 +307,9 @@ export function TableSection({ context }: { readonly context: SectionContext }):
           </FilterBar>
         );
       })}
-      {rows.length === 0 ? <Paragraph data-testid="table-empty">{localized(section.params['emptyText'], language) ?? t('knowledge.tableEmpty')}</Paragraph> : (
+      {/* The search lives in the header, so the header outlives an empty answer: a reader who narrowed too far keeps the
+          field that says what they asked (ALX-3037). */}
+      {rows.length > 0 || keepsHeader ? (
         <Table data-testid="table" stickyHeader={section.params['stickyHeader'] === true}>
           <TableHeader>
             <TableRow>{columns.map((column, index) => {
@@ -292,6 +318,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
               return (
                 <TableHead key={String(index)} numeric={isNumeric(column)} aria-sort={canSort && field !== '' && field === sortField ? (sortDirection === 'ASC' ? 'ascending' : 'descending') : undefined}>
                   {canSort && field !== '' ? <Button variant="ghost" size="sm" onClick={() => askSort(field)} data-testid={`table-sort-${field}`}>{label}</Button> : label}
+                  {index === 0 && canFilter && searchField !== '' && section.params['searchInHeader'] === true ? <Input value={filterText} type="search" aria-label={t('knowledge.tableSearch')} placeholder={t('knowledge.tableSearch')} onChange={(event) => { setFilterText(event.target.value); }} onKeyDown={(event) => { if (event.key === 'Enter') askText(filterText); }} data-testid="table-search" /> : null}
                 </TableHead>
               );
             })}</TableRow>
@@ -304,7 +331,8 @@ export function TableSection({ context }: { readonly context: SectionContext }):
             })}
           </TableBody>
         </Table>
-      )}
+      ) : null}
+      {rows.length === 0 ? <Paragraph data-testid="table-empty">{localized(section.params['emptyText'], language) ?? t('knowledge.tableEmpty')}</Paragraph> : null}
       {rows.length === 0 || !paged ? null : (
         <PaginationBar>
           <PaginationSummary>{`${String(before + 1)}–${String(before + rows.length)} / ${new Intl.NumberFormat(language).format(total)}`}</PaginationSummary>

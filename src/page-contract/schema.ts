@@ -79,7 +79,7 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
   },
   // Every field the graph states of the entity, with the opinions that hold it (madarch-64o5.134).
   details: { parameters: { path: { type: 'string' }, omitEmpty: { type: 'boolean' } }, required: [] },
-  'stats-strip': { parameters: { counters: labelledPaths() }, required: ['counters'] },
+  'stats-strip': { parameters: { counters: labelledPaths({ kind: { type: 'string' } }) }, required: ['counters'] },
   facts: {
     parameters: {
       rows: {
@@ -136,6 +136,11 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
   relations: {
     parameters: {
       path: { type: 'string' },
+      sources: { type: 'array', minItems: 1, items: { type: 'object', required: ['path', 'direction'], additionalProperties: false, properties: { path: { type: 'string' }, direction: { type: 'string', enum: ['outgoing', 'incoming', 'self'] } } } },
+      columns: labelledPaths(),
+      showDirection: { type: 'boolean' },
+      sourcePath: { type: 'string' },
+      unspecified: LOCALIZED_TEXT_SCHEMA,
       labelPath: { type: 'string' },
       layout: { type: 'string', enum: ['table', 'chips'] },
       emptyText: LOCALIZED_TEXT_SCHEMA,
@@ -145,7 +150,7 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
       /** How many rows a relation shows on one page, when its query pages through `$<section>_first`. */
       pageSize: { type: 'integer' },
     },
-    required: ['path'],
+    required: [],
   },
   table: {
     parameters: {
@@ -162,8 +167,10 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
           properties: {
             label: LOCALIZED_TEXT_SCHEMA,
             path: { type: 'string' },
-            format: { type: 'string', enum: [...FORMATS, 'badges'] },
-            badges: labelledPaths(),
+            format: { type: 'string', enum: [...FORMATS, 'badges', 'chips'] },
+            entityPath: { type: 'string' },
+            parts: labelledPaths({ values: { type: 'object', minProperties: 1, additionalProperties: LOCALIZED_TEXT_SCHEMA } }),
+            badges: labelledPaths({ when: { type: 'string', enum: ['true', 'present'] } }),
             hideIfAllEmpty: { type: 'boolean' },
             sortField: { type: 'string' },
             /**
@@ -184,6 +191,7 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
       },
       /** The table's header stays at the top of the region that scrolls the page, so a long list keeps its columns named. */
       stickyHeader: { type: 'boolean' },
+      searchInHeader: { type: 'boolean' },
       filterFields: {
         type: 'array',
         items: {
@@ -328,6 +336,14 @@ export function parametersSchema(component: ComponentName): Record<string, unkno
     additionalProperties: false,
     required: [...held.required],
     properties: held.parameters,
+    // A relation reads one connection by `path`, or several by `sources`; a table with no column to draw says nothing
+    // about the rows it read, so the sources form names its columns (ALX-3037).
+    ...(component === 'relations' ? {
+      oneOf: [
+        { required: ['path'] },
+        { required: ['sources', 'columns'] },
+      ],
+    } : {}),
     ...(component === 'source' ? {
       oneOf: [
         { required: ['path'] },
