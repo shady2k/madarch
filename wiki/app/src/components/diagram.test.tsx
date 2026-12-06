@@ -353,13 +353,15 @@ test('the projected ERD fills the window with the same engine, at the dialog\'s 
 });
 
 test('the ERD filter applies to both engines and an isolated result leaves no canvas', async () => {
+  await setWikiLanguage('en');
   const previousFetch = globalThis.fetch;
   const requests: URL[] = [];
   globalThis.fetch = (async (input: string) => {
     const address = new URL(input, 'http://localhost');
     requests.push(address);
     return Response.json({
-      format: 'mermaid', state: address.searchParams.get('section') === 'single' ? 'isolated' : 'ready',
+      format: 'mermaid',
+      state: address.searchParams.get('section') === 'single' ? 'isolated' : address.searchParams.has('hideIsolated') ? 'empty' : 'ready',
       isolatedCount: 1, constraints: [], source: '', links: {},
     });
   }) as typeof fetch;
@@ -382,6 +384,8 @@ test('the ERD filter applies to both engines and an isolated result leaves no ca
     await press('diagram-hide-isolated');
     expect(requests.at(-1)?.searchParams.get('hideIsolated')).toBe('1');
     expect(host.querySelector('[data-testid="diagram-hide-isolated"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(host.textContent).toContain('The graph states no links.');
+    expect(host.textContent).not.toContain('No tables yet.');
     await press('diagram-renderer-archify');
     expect(host.querySelector('iframe')?.getAttribute('src')).toContain('hideIsolated=1');
 

@@ -359,7 +359,7 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
         {mermaidPlace === undefined || engine.id === 'archify' ? null : <Metadata data-testid="diagram-failure-place">{mermaidPlace}</Metadata>}
         <InlineGroup><Button variant="default" size="sm" data-testid="diagram-retry" onClick={retry}>{t('knowledge.retry')}</Button></InlineGroup>
       </Stack> : undefined}
-      emptyText={emptyText}
+      emptyText={hideIsolated ? t('knowledge.diagramNoLinks') : emptyText}
       render={render}
       below={list}
     />
