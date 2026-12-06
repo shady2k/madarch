@@ -139,8 +139,8 @@ export function App(): ReactElement {
   const pageRequest = useRef(0);
 
   const address = useMemo(() => {
-    const [pathname, search = ''] = path.split('?');
-    return parseAddress(pathname ?? '/', `?${search}`, '');
+    const url = new URL(path, window.location.origin);
+    return parseAddress(url.pathname, url.search, '');
   }, [path]);
 
   /** The tabs as the press left them: the handlers read the latest, and the bar is drawn from the state. */

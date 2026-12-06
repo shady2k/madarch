@@ -133,7 +133,7 @@ sections:
         ru: Столбцов
       path: node.columns.totalCount
       format: number
-    - label: { en: Outgoing links, ru: Исходящих связей }
+    - label: { en: Links, ru: Связей }
       path: node.relations.totalCount
       format: number
     - label:

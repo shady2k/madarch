@@ -63,7 +63,7 @@ sections:
       # 5 000-node budget, so one page states ten databases and says how many it cut.
       pageSize: 10
       searchField: name
-      searchInHeader: true
+      searchInHeader: false
       filterFields:
         - { field: name, label: { en: Name, ru: Название } }
       columns:
@@ -78,7 +78,7 @@ sections:
         - label: { en: Indexes, ru: Индексов }
           path: node.indexes
           format: number
-        - label: { en: Outgoing links, ru: Исходящих связей }
+        - label: { en: Links, ru: Связей }
           path: node.relations.totalCount
           format: number
         # A database whose management system no source states is no row to compare: the column stands only while some

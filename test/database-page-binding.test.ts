@@ -822,7 +822,7 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
           const request = response.request().postData();
           return request !== undefined && JSON.parse(request).variables?.records_where !== undefined;
         });
-        await page.type('[data-section="records"] th [data-testid="table-search"]', 'madarch');
+        await page.type('[data-section="records"] [data-testid="table-search"]', 'madarch');
         await page.keyboard.press('Enter');
         const searchReply = await searched;
         expect((await searchReply.json() as MessageBody).errors).toBeUndefined();
@@ -871,13 +871,20 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         const tablePath = `/e/code.table/${uid('items')}`;
         await schemaFrame.click(`svg a[data-madarch-link][href$="${tablePath}"]`);
         await page.waitForFunction(path => location.pathname.endsWith(path), {}, tablePath);
-        const tableFrame = await openDiagram();
+        await openDiagram();
+        expect(await page.$$('[data-testid="header-metadata"] [data-testid="provenance-chip"]')).toHaveLength(1);
+        await page.click('[data-testid="header-metadata"] [data-testid="provenance-chip"] a[href*="/p/source-evidence"]');
+        await page.waitForFunction(() => location.pathname.endsWith('/p/source-evidence')
+          && document.querySelector('[data-testid="source-page"] #L2')?.textContent?.includes('CREATE TABLE items'));
+        await page.goBack();
+        await page.waitForSelector('[data-section="columns"] tbody');
+        const tableFrameAgain = await openDiagram();
         const columnLink = 'svg a[data-madarch-link]:has([data-er-row])';
-        const columnPath = await tableFrame.$eval(columnLink, link => link.getAttribute('href'));
+        const columnPath = await tableFrameAgain.$eval(columnLink, link => link.getAttribute('href'));
         expect(columnPath).toMatch(new RegExp(`^${base}/e/code\\.column/`));
         const opened = browser.waitForTarget(target => target.type() === 'page' && new URL(target.url()).pathname === columnPath);
         await page.keyboard.down('Control');
-        try { await tableFrame.click(`${columnLink} text.t-primary`); } finally { await page.keyboard.up('Control'); }
+        try { await tableFrameAgain.click(`${columnLink} text.t-primary`); } finally { await page.keyboard.up('Control'); }
         await (await (await opened).page())?.close();
         expect(await page.$$('[data-section="columns"] th')).toHaveLength(4);
         expect(await page.$eval('[data-section="columns"] tbody', body => body.textContent)).toContain('NOT NULL');
