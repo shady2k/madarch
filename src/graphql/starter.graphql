@@ -4201,6 +4201,10 @@ type KindCodeIndex implements Entity {
   nameAssertions: [Assertion!]!
   unique: Boolean
   uniqueAssertions: [Assertion!]!
+  method: String
+  methodAssertions: [Assertion!]!
+  expressions: JSON
+  expressionsAssertions: [Assertion!]!
   where: String
   whereAssertions: [Assertion!]!
   codeHasIndexOf(first: Int, after: String): CodeHasIndexConnection!
@@ -15778,6 +15782,26 @@ input KindCodeImageWhere {
   digest: KindCodeImageDigestFilter
 }
 
+input KindCodeIndexExpressionsFilter {
+  _eq: JSON
+  _neq: JSON
+  _is_null: Boolean
+}
+
+input KindCodeIndexMethodFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
 input KindCodeIndexNameFilter {
   _eq: String
   _neq: String
@@ -15807,6 +15831,8 @@ input KindCodeIndexUniqueFilter {
 input KindCodeIndexWhere {
   name: KindCodeIndexNameFilter
   unique: KindCodeIndexUniqueFilter
+  method: KindCodeIndexMethodFilter
+  expressions: KindCodeIndexExpressionsFilter
   where: KindCodeIndexWhereFilter
 }
 
@@ -25430,6 +25456,8 @@ enum KindCodeImageOrderField {
 enum KindCodeIndexOrderField {
   name
   unique
+  method
+  expressions
   where
 }
 
