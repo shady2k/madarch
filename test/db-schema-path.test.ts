@@ -641,8 +641,10 @@ test('GraphQL serves a bounded retained file range after the source changes', as
     const snapshot = { kind: 'code.blob', key: { digest } };
     const about = { kind: 'code.blob-about', from: snapshot, to: oldFile };
     const database = { kind: 'code.database', key: { name: 'app' }, keyEdges: { 'code.database-repository': repository } };
+    // The read that produced the fact was pinned at a commit, and the locator keeps it beside the place (ALX-3016).
+    const commit = 'd1527d2c0f4f6e5e3e5d4c3b2a1908070605040302010f0e0d0c0b0a09080706';
     const table = { kind: 'code.table', key: { name: 'old' }, keyEdges: { 'code.table-database': database },
-      values: { schema: 'public' }, evidence: [{ target: snapshot, locator: { path: 'src/schema.ts', lineStart: 2, lineEnd: 2, digest } }] };
+      values: { schema: 'public' }, evidence: [{ target: snapshot, locator: { path: 'src/schema.ts', lineStart: 2, lineEnd: 2, digest, commit } }] };
     const producer = { producer: 'fixture', producerVersion: '1' };
     await owner.transaction('write', async tx => {
       await bindTestWriteCapability(tx, contract);
@@ -666,13 +668,14 @@ test('GraphQL serves a bounded retained file range after the source changes', as
       } } } }
     }` });
     expect(evidence.body.errors).toBeUndefined();
-    type Evidence = { targetUid: string; locator: { path: string; lineStart: number; lineEnd: number }; target: { details: { name: string }[] } };
+    type Evidence = { targetUid: string; locator: { path: string; lineStart: number; lineEnd: number; commit: string }; target: { details: { name: string }[] } };
     const held = (evidence.body.data as { allCodeTable: { edges: { node: { origin: string | null; schemaAssertions: { evidence: Evidence[] }[] } }[] } }).allCodeTable.edges[0]!.node;
     const blob = held.schemaAssertions[0]!.evidence[0]!;
     expect(blob.locator).toMatchObject({ path: 'src/schema.ts', lineStart: 2, lineEnd: 2 });
     // The page's origin is the place a reader opens, never the 64-character digest the store keeps for the text
-    // (ALX-3016): the locator names the file and the line, and the digest stays for the fragment read alone.
-    expect(held.origin).toBe('src/schema.ts:2');
+    // (ALX-3016): the locator names the file and the line, the seven characters of the commit it was read at, and the
+    // digest stays for the fragment read alone.
+    expect(held.origin).toBe('src/schema.ts:2 · d1527d2');
 
     // The current source has moved on and the old snapshot's support edge is historical.
     await owner.transaction('write', async tx => {
