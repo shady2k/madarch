@@ -2,7 +2,8 @@
 import { Fragment, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { titleIn, valueAt } from '../../../../src/page-contract/index.js';
-import { Badge } from './ui/badge.js';
+import { Alert, AlertDescription } from './ui/alert.js';
+import { Provenance, provenanceParts } from './provenance.js';
 import { InlineGroup } from './ui/typography.js';
 import { DefinitionList, DefinitionTerm, DefinitionValue, TextLink } from './ui/typography.js';
 import { formatValue, hostOf, localized, shortHash } from './format.js';
@@ -33,6 +34,8 @@ interface FactRow {
  */
 export function FactsSection({ context }: { readonly context: SectionContext }): ReactElement {
   const { t } = useTranslation();
+  const params = context.section.params;
+  const proof = typeof params['provenancePath'] === 'string' ? provenanceParts(valueAt(context.data, params['provenancePath']), context.base, t) : [];
   const rows = Array.isArray(context.section.params['rows']) ? (context.section.params['rows'] as FactRow[]) : [];
   // The disputed field names arrive at the answer's root, or below it when the section reads the entity under an alias
   // (`details.contested` beside `details.name`): the row's own field is then the path without that prefix.
@@ -56,32 +59,41 @@ export function FactsSection({ context }: { readonly context: SectionContext }):
       format: typeof row.then.format === 'string' ? row.then.format : 'text',
     };
     const empty = (value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0))
-      && (then === undefined || then.value === null || then.value === undefined || then.value === '');
+      && (then === undefined || then.value == null || then.value === '' || (Array.isArray(then.value) && then.value.length === 0));
     return {
       label: (typeof row.label === 'object' && row.label !== null ? titleIn(row.label as Record<string, string>, context.language) : undefined) ?? '',
       value,
       href: href === undefined ? undefined : context.base + href,
       format,
       then,
-      keep: row.keep === true,
+      keep: params['omitEmpty'] !== true && (row.keep === true || params['omitEmpty'] === false),
+      warning: format === 'warning' && !empty,
+      warningText: stated,
       empty,
       disputed: row.keep !== true && contested.includes(prefix !== '' && path.startsWith(prefix) ? path.slice(prefix.length) : path),
     };
   }).filter((row) => !row.empty || row.keep);
+  const firstWarning = drawn.findIndex(row => row.warning);
   return (
+    <>
+    {proof.length === 0 || firstWarning >= 0 ? null : <InlineGroup><Provenance parts={proof} context={context} /></InlineGroup>}
     <DefinitionList columns data-testid="facts">
       {drawn.map((row, at) => (
         <Fragment key={`${row.label}-${String(at)}`}>
           <DefinitionTerm>
             {row.label}
-            {row.disputed ? <InlineGroup><Badge variant="solid" data-testid="contested">{t('knowledge.contested')}</Badge></InlineGroup> : null}
           </DefinitionTerm>
-          <DefinitionValue data-testid="fact-value">{row.empty ? '—' : row.href === undefined
+          <DefinitionValue data-testid="fact-value">{row.warning
+            ? <Alert variant="warning"><AlertDescription>{row.warningText ?? t('knowledge.details.incomplete')}</AlertDescription>{at === firstWarning ? <Provenance parts={proof} context={context} /> : null}</Alert>
+            : row.empty ? '—' : row.href === undefined
             ? factOf(row.value, row.format, row.then, context, t)
-            : <TextLink href={row.href} {...follow(context.open, row.href)}>{formatValue(row.value, row.format, context.language)}</TextLink>}</DefinitionValue>
+            : <TextLink href={row.href} {...follow(context.open, row.href)}>{formatValue(row.value, row.format, context.language)}</TextLink>}
+            {row.disputed ? <Alert variant="warning" data-testid="contested"><AlertDescription>{t('knowledge.contested')}</AlertDescription></Alert> : null}
+          </DefinitionValue>
         </Fragment>
       ))}
     </DefinitionList>
+    </>
   );
 }
 

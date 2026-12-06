@@ -83,3 +83,46 @@ test('the starter templates read with no finding, and the catalogue template ext
   expect(templates.get('catalogue-entity')?.extends).toBe('entity');
   expect(templates.get('text')?.extends).toBe('entity');
 });
+
+test('the template contract admits all compact section options', () => {
+  const read = readTemplate(`
+template: compact-fixture
+sections:
+- id: header
+  component: header
+  query: label
+  params:
+    titlePath: label
+    metadata-line:
+    - { label: {en: Status}, path: label, format: badge }
+- id: counts
+  component: stats-strip
+  query: label
+  params:
+    counters:
+    - { label: {en: Items}, path: totalCount }
+- id: related
+  component: relations
+  query: label
+  params: { path: relations, layout: chips }
+- id: items
+  component: table
+  query: label
+  params:
+    path: items
+    columns:
+    - label: {en: Flags}
+      path: node
+      format: badges
+      hideIfAllEmpty: true
+      badges:
+      - { label: {en: Pinned}, path: node.pinned }
+- id: picture
+  component: diagram
+  on: root
+  query: id
+  params: { renderer: archify, variant: erd, hideWhenIsolated: true, filterIsolated: true }
+`, { name: 'compact-fixture' });
+  expect(read.findings).toEqual([]);
+  expect(read.template?.sections).toHaveLength(5);
+});

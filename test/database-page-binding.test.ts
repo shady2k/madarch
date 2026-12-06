@@ -1392,6 +1392,7 @@ test.skipIf(!browserEnabled)('Chromium holds the ERD steady and switches it to M
           window.removeEventListener('message', listen);
           return { styleMutations, heights, before, after: frame.style.height, bottom: container.getBoundingClientRect().bottom };
         }, frameSelector);
+        console.log(`Archify ${width}×${height}: ${counted.styleMutations} style mutations, ${counted.heights} height messages in 4 s`);
         expect(counted.styleMutations, `${width}×${height}: the container's style never moves once settled`).toBe(0);
         expect(counted.heights, `${width}×${height}: the frame reports no further height once settled`).toBe(0);
         expect(counted.after, `${width}×${height}: the applied height is the one it reported`).toBe(counted.before);
@@ -1415,6 +1416,37 @@ test.skipIf(!browserEnabled)('Chromium holds the ERD steady and switches it to M
         });
         throw new Error(`${page.url()}: the ERD Mermaid picture did not draw with ${JSON.stringify({ ...state, errors })}`, { cause });
       });
+      const mermaidSvg = '[data-testid="projected-diagram"] [data-testid="mermaid-pane"] svg';
+      for (const scheme of ['light', 'dark']) {
+        await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
+        await page.waitForFunction((selector, dark) => {
+          const shape = document.querySelector(`${selector} .row-rect-odd path`);
+          if (shape === null) return false;
+          const color = getComputedStyle(shape).fill.match(/\d+/gu);
+          return color?.length === 3 && (Number(color[0]) < 128) === dark;
+        }, { timeout: 12_000 }, mermaidSvg, scheme === 'dark');
+        const rows = await page.$eval(mermaidSvg, svg => {
+          const tint = (css: string): number => {
+            const channels = css.match(/\d+/gu)?.slice(0, 3).map(value => {
+              const srgb = Number(value) / 255;
+              return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+            });
+            if (channels?.length !== 3) throw new Error(`expected an RGB colour, got ${css}`);
+            return 0.2126 * channels[0]! + 0.7152 * channels[1]! + 0.0722 * channels[2]!;
+          };
+          const foreground = tint(getComputedStyle(svg.querySelector('.attribute-name')!).fill);
+          const shades = ['odd', 'even'].map(parity => getComputedStyle(svg.querySelector(`.row-rect-${parity} path`)!).fill);
+          const contrast = shades.map(shade => {
+            const background = tint(shade);
+            return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+          });
+          return { shades, contrast, scale: Number(getComputedStyle(svg.parentElement!).zoom) };
+        });
+        console.log(`Mermaid ${scheme}: ${rows.shades.join(' and ')}, contrast ${rows.contrast.map(value => value.toFixed(2)).join(' / ')}, scale ${rows.scale}`);
+        expect(new Set(rows.shades).size).toBe(2);
+        expect(Math.min(...rows.contrast)).toBeGreaterThanOrEqual(4.5);
+        expect(rows.scale).toBeGreaterThanOrEqual(0.75);
+      }
       const entityLinks = await page.$$eval('[data-testid="projected-diagram"] [data-testid="mermaid-pane"] svg a[data-madarch-link]',
         links => links.map(link => [link.getAttribute('href'), link.textContent]));
       expect(entityLinks.map(([href]) => href)).toEqual(expect.arrayContaining([

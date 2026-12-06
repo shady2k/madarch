@@ -16,6 +16,7 @@ import { FactSection } from './components/fact.js';
 import { DetailsSection } from './components/details.js';
 import { TextSection } from './components/text.js';
 import { follow, RelationsSection } from './components/relations.js';
+import { StatsStripSection } from './components/stats-strip.js';
 import { TableSection } from './components/table.js';
 import { BarsSection } from './components/bars.js';
 import { TreemapSection } from './components/treemap.js';
@@ -137,7 +138,7 @@ export function PageView({ composition, data, runtime }: { readonly composition:
           )
           : (
             <>
-              {named ? <SectionTitle>{title}</SectionTitle> : null}
+              {named && section.component !== 'diagram' ? <SectionTitle>{title}</SectionTitle> : null}
               {componentOf(section, context, composition.sections, composition.journal)}
             </>
           )}
@@ -178,6 +179,7 @@ export function PageView({ composition, data, runtime }: { readonly composition:
 function componentOf(section: ComposedSection, context: SectionContext, sections: readonly ComposedSection[], journal: PageComposition['journal']): ReactElement {
   switch (section.component) {
     case 'header': return <HeaderSection context={context} />;
+    case 'stats-strip': return <StatsStripSection context={context} />;
     case 'facts': return <FactsSection context={context} />;
     case 'fact': return <FactSection context={context} />;
     case 'details': return <DetailsSection context={context} />;

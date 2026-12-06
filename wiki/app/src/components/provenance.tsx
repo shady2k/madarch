@@ -1,0 +1,65 @@
+import { sourceAddress } from '../address.js';
+import { entityHref } from './connection.js';
+import { shortHash } from './format.js';
+import { follow } from './relations.js';
+import type { SectionContext } from './types.js';
+import { ProvenanceChip, type ProvenancePart } from './ui/provenance-chip.js';
+
+function record(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+}
+
+export function provenanceParts(value: unknown, base: string, translate: (key: string, options: Record<string, unknown>) => string): ProvenancePart[] {
+  if (typeof value === 'string') {
+    return value.split(' · ').flatMap(part => {
+      const label = part.trim();
+      const digest = label.split(':', 1)[0] ?? '';
+      if (label === '' || (digest.length === 64 && shortHash(digest) !== undefined)) return [];
+      return [{ label: label.length === 40 ? shortHash(label) ?? label : label }];
+    });
+  }
+  const provenance = record(value);
+  const evidence = Array.isArray(provenance['evidence']) ? provenance['evidence'].map(record) : [];
+  const parts: ProvenancePart[] = [];
+  for (const entry of evidence) {
+    const target = record(entry['target']);
+    const locator = record(entry['locator']);
+    const path = text(locator['path']) ?? text(target['label']);
+    if (path === undefined || (path.length >= 40 && shortHash(path) !== undefined)) continue;
+    const line = typeof locator['lineStart'] === 'number' && Number.isInteger(locator['lineStart']) && locator['lineStart'] > 0
+      ? locator['lineStart'] : undefined;
+    const repository = text(locator['repository']);
+    const address = repository !== undefined ? sourceAddress(repository, path, line) : entityHref(target);
+    const href = address === undefined ? undefined : base + address + (repository === undefined && line !== undefined ? `#L${line}` : '');
+    parts.push({ label: line === undefined ? path : `${path}:${line}`, href });
+  }
+  const commit = record(provenance['commit']);
+  const revision = text(commit['hash']) ?? text(commit['label']) ?? text(provenance['commit']);
+  if (revision !== undefined && revision.length <= 40) {
+    const hash = shortHash(revision);
+    const address = entityHref(commit);
+    if (hash !== undefined) parts.push({ label: hash, href: address === undefined ? undefined : base + address });
+  }
+  const source = record(provenance['source']);
+  const author = record(provenance['author']);
+  const label = text(source['label']) ?? text(provenance['source']);
+  if (label !== undefined) {
+    const delegated = text(author['label']);
+    const represents = delegated !== undefined && typeof author['id'] === 'string' && typeof source['id'] === 'string'
+      && author['id'] !== source['id'];
+    const address = entityHref(source);
+    parts.push({
+      label: represents ? translate('knowledge.details.representing', { producer: label, author: delegated }) : label,
+      href: address === undefined ? undefined : base + address,
+    });
+  }
+  return [...new Map(parts.map(part => [JSON.stringify(part), part])).values()];
+}
+
+export function Provenance({ parts, context }: { readonly parts: readonly ProvenancePart[]; readonly context: SectionContext }) {
+  return <ProvenanceChip parts={parts} linkProps={href => follow(context.open, href)} />;
+}

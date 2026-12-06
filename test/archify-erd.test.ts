@@ -41,7 +41,7 @@ test('the upstream ERD model keeps typed attributes and whole constraints by gra
   const html = await renderArchify(document, undefined);
   expect(html).toContain('data-erd-ui="cards"');
   expect(html).toContain('uuid NOT NULL');
-  expect(html).toContain('part_a → part_b.with.dot');
+  expect(html).toContain('same.part_a → same.part_b.with.dot');
 });
 
 test('a model larger than the Archify grid retains every entity in one input', () => {
@@ -80,4 +80,17 @@ test('ERD frame geometry stays put when the viewer chrome toggles its stage rail
   expect(html).toContain('html[data-madarch-erd-frame][data-nav-stage-rail="true"] .cards { margin-top: 0.75rem; }');
   // «На весь экран» draws the page at the dialog's height, not the compact in-page frame height.
   expect(html).toContain('html[data-madarch-erd-frame][data-present="true"] .container .diagram-container { height: auto; min-height: 0; }');
+});
+
+test('filtering isolated entities keeps self-references, their citations and their qualified names', () => {
+  const picture = erdOf([
+    box('single', 'context'), box('other', 'isolated'),
+    field('root', 'id', 'single', {}), field('parent', 'parent', 'single', {}),
+    link('self', 'ancestor', 'parent', 'root', 0),
+  ], { title: 'Relationship diagram', lang: 'ru', base: '', subject: 'single', hideIsolated: true });
+  expect(picture.isolatedCount).toBe(1);
+  expect(picture.document.entities.map(entity => entity.label)).toEqual(['context']);
+  expect(picture.document.cards[0]?.items).toEqual(['context.parent → context.id']);
+  expect(picture.constraints).toHaveLength(1);
+  expect(picture.document.meta.locale).toBe('ru');
 });

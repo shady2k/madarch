@@ -328,7 +328,7 @@ function archifyNeighbourhoodLayout(graph: DiagramGraph): ReturnType<typeof layo
 }
 
 /** The archify document preserves the neighbourhood's nodes and connections in the renderer's own format. */
-export async function archifyDocument(graph: DiagramGraph): Promise<Record<string, unknown>> {
+export async function archifyDocument(graph: DiagramGraph, language = 'en'): Promise<Record<string, unknown>> {
   const occurrences = likec4Occurrences(graph);
   const layout = archifyNeighbourhoodLayout(occurrences) ?? layoutOf(await likec4PictureOf(graph));
   if (layout === undefined) throw new Error(`${import.meta.filename}:1: the LikeC4 layout holds no "index" view, so archify has no picture to draw`);
@@ -366,10 +366,16 @@ export async function archifyDocument(graph: DiagramGraph): Promise<Record<strin
     };
   }).filter((one) => 'from' in one);
   const title = graph.entity.label || graph.entity.id;
+  const locale = language.startsWith('ru') ? 'ru' : 'en';
+  const number = new Intl.NumberFormat(locale);
+  const nodeCount = number.format(graph.nodes.length);
+  const edges = number.format(graph.edges.length);
+  const subtitle = locale === 'ru' ? `Узлы: ${nodeCount} · Связи: ${edges}`
+    : `${nodeCount} ${graph.nodes.length === 1 ? 'node' : 'nodes'} · ${edges} ${graph.edges.length === 1 ? 'relation' : 'relations'}`;
   return {
     schema_version: 1,
     diagram_type: 'architecture',
-    meta: { title, subtitle: `${String(graph.nodes.length)} nodes · ${String(graph.edges.length)} relations`, output: 'diagram.html' },
+    meta: { title, subtitle, locale, output: 'diagram.html' },
     components,
     connections,
   };
@@ -535,7 +541,26 @@ export function archifyFrame(html: string, options: {
     parent.postMessage({madarch:'open',href:link.getAttribute('href')},location.origin);
   });
   window.addEventListener('message',function(event){var data=event.data||{};if(event.source!==parent||event.origin!==location.origin||data.madarch!=='theme'||!data.theme)return;var theme=data.theme;var paints={'--bg':theme.canvas,'--grid':theme.nodeBorder,'--canvas-dot':theme.nodeBorder,'--text':theme.nodeText,'--text-muted':theme.nodeMuted??theme.nodeText,'--text-dim':theme.edge,'--text-faint':theme.edge,'--panel':theme.canvas,'--panel-border':theme.nodeBorder,'--lane-fill':theme.canvas,'--lane-stroke':theme.nodeBorder,'--arrow':theme.edge,'--arrow-emphasis':theme.nodeText,'--mask':theme.canvas,'--accept-fill':theme.nodeFill,'--accept-stroke':theme.nodeBorder,'--frontend-fill':theme.nodeFill,'--frontend-stroke':theme.nodeBorder,'--backend-fill':theme.nodeFill,'--backend-stroke':theme.nodeBorder,'--database-fill':theme.nodeFill,'--database-stroke':theme.nodeBorder,'--cloud-fill':theme.nodeFill,'--cloud-stroke':theme.nodeBorder,'--security-fill':theme.nodeFill,'--security-stroke':theme.nodeBorder,'--messagebus-fill':theme.nodeFill,'--messagebus-stroke':theme.nodeBorder,'--external-fill':theme.nodeFill,'--external-stroke':theme.nodeBorder,'--toolbar-bg':theme.canvas,'--toolbar-border':theme.nodeBorder,'--toolbar-text':theme.nodeText,'--toolbar-menu-bg':theme.canvas};var root=document.documentElement;for(var name in paints){root.style.setProperty(name,paints[name]);}root.setAttribute('data-theme',theme.scheme==='dark'?'dark':'light');var focus=document.querySelector('[data-node-id="'+focusId+'"]');if(focus){focus.querySelectorAll('rect,path,polygon').forEach(function(shape){shape.style.fill=theme.focusFill;shape.style.stroke=theme.focusBorder;shape.style.strokeWidth='2';});}parent.postMessage({madarch:'themed'},location.origin);});})();</script>`;
-  if (!erd) return appendToBody(html, script + archifyFrameFit);
+  // Archify owns the outline and its interactions. Keep the controls readable when its responsive rail moves below.
+  const outline = `<style>
+    html[data-reader-rail="bottom"] .node-outline-group > ul {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    }
+    .node-outline .node-outline-item {
+      border: 1px solid var(--panel-border);
+      border-radius: 999px;
+    }
+    .node-outline .node-outline-item strong, .node-outline .node-outline-item small {
+      min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; word-break: normal;
+    }
+  </style><script>
+    document.querySelectorAll('.node-outline-item').forEach(function (button) {
+      var label = button.querySelector('strong');
+      var detail = button.querySelector('small');
+      button.title = [label?.textContent, detail?.textContent].filter(Boolean).join(' · ');
+    });
+  </script>`;
+  if (!erd) return appendToBody(html, script + outline + archifyFrameFit);
   // Browser wiring only: Archify owns the SVG, its layout, card markup and the camera.
   const frame = `<script>(function () {
     var cardLinks = ${JSON.stringify(cardLinks ?? []).replaceAll('<', '\\u003c')};
@@ -590,5 +615,5 @@ export function archifyFrame(html: string, options: {
     html[data-madarch-erd-frame] a[data-madarch-link]:focus-visible { outline: 2px solid currentColor; }
     html[data-madarch-erd-frame] .cards a { color: var(--text); text-decoration: underline; }
   </style>`;
-  return appendToBody(html, script + frame);
+  return appendToBody(html, script + outline + frame);
 }

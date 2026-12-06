@@ -8,10 +8,10 @@
 import { useCallback, useState, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from './ui/button.js';
-import { InlineGroup, Paragraph, Stack } from './ui/typography.js';
+import { InlineGroup, Paragraph, SectionTitle, Stack } from './ui/typography.js';
 import { SegmentedChoice } from './ui/segmented-choice.js';
 import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from './ui/dialog.js';
-import { DrawingSurface } from './ui/drawing.js';
+import { DiagramToolbar, DrawingSurface } from './ui/drawing.js';
 
 /** The renderers the wiki can draw with, in the order a diagram names them. */
 export type DiagramEngineId = 'likec4' | 'mermaid' | 'archify';
@@ -70,7 +70,7 @@ export function useDiagramEngine(engines: readonly DiagramEngine[]): [DiagramEng
  * place that says a picture is loading, empty or failed. The full-screen dialog draws the same picture, at the height
  * its own frame fills, and Escape closes it.
  */
-export function DiagramShell({ engines, engine, onEngineChange, status, failure, emptyText, title, render, below }: {
+export function DiagramShell({ engines, engine, onEngineChange, status, failure, emptyText, title, controls, render, below }: {
   readonly engines: readonly DiagramEngine[];
   readonly engine: DiagramEngine;
   readonly onEngineChange: (id: string) => void;
@@ -80,6 +80,7 @@ export function DiagramShell({ engines, engine, onEngineChange, status, failure,
   readonly emptyText?: string;
   /** The dialog's title; the full-screen label stands when the view names none. */
   readonly title?: string;
+  readonly controls?: ReactNode;
   /** The picture of the current engine; `fullscreen` is true inside the dialog, so a frame may fill it. */
   readonly render: (fullscreen: boolean) => ReactNode;
   /** A view's own rows under the picture (a constraint list): the shell keeps them beside the frame, not inside it. */
@@ -92,7 +93,10 @@ export function DiagramShell({ engines, engine, onEngineChange, status, failure,
   );
   return (
     <Stack>
-      <InlineGroup>
+      <DiagramToolbar>
+        {title === undefined ? null : <SectionTitle>{title}</SectionTitle>}
+        <InlineGroup flush>
+        {controls}
         <SegmentedChoice
           label={t('knowledge.diagramRenderer')}
           testId={RENDERER_CONTROL.testId}
@@ -101,7 +105,8 @@ export function DiagramShell({ engines, engine, onEngineChange, status, failure,
           onChange={onEngineChange}
         />
         <Button size="sm" data-testid="diagram-fullscreen" onClick={() => { setFull(true); }}>{t('knowledge.fullScreen')}</Button>
-      </InlineGroup>
+        </InlineGroup>
+      </DiagramToolbar>
       {status === 'loading' ? <Paragraph role="status">{t('knowledge.loadingPicture')}</Paragraph> : null}
       {status === 'failed' ? failure : null}
       {status === 'empty' && emptyText !== undefined ? <Paragraph role="status">{emptyText}</Paragraph> : null}

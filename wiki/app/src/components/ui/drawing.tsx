@@ -63,3 +63,7 @@ export const DiagramZoomBox = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivE
 export function DiagramScaled({ zoom, width, html }: { readonly zoom: number; readonly width?: number; readonly html: string }) {
   return <div style={{ zoom, width }} dangerouslySetInnerHTML={{ __html: html }} />;
 }
+
+export function DiagramToolbar({ children }: { readonly children: React.ReactNode }) {
+  return <div className="flex flex-wrap items-center justify-between gap-2 [&>h2]:m-0 [&>div:last-child]:ml-auto">{children}</div>;
+}

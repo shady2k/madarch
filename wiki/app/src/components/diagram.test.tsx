@@ -20,7 +20,7 @@ GlobalRegistrator.register({
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
-await import('../i18n.js');
+const { setWikiLanguage } = await import('../i18n.js');
 const { DiagramSection } = await import('./diagram.js');
 const { connectionGeneration, reportOffline, reportOnline, setConnectionProbe } = await import('../connection.js');
 afterAll(() => { GlobalRegistrator.unregister(); });
@@ -326,6 +326,7 @@ test('the ERD Mermaid engine asks the server for its text and retries a failed a
 });
 
 test('the projected ERD fills the window with the same engine, at the dialog\'s own height', async () => {
+  await setWikiLanguage('en');
   window.localStorage.setItem('madarch-wiki-diagram', 'archify');
   const container = document.createElement('div');
   document.body.append(container);

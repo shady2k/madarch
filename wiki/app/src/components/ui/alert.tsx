@@ -7,10 +7,11 @@ import { forwardRef, type HTMLAttributes } from 'react';
 import { cn } from '@/lib/utils.js';
 import { spaceClasses, type SpaceAround } from './spacing.js';
 
-export type AlertVariant = 'default' | 'problem';
+export type AlertVariant = 'default' | 'problem' | 'warning';
 
 const variants: Record<AlertVariant, string> = {
   default: 'border border-line bg-[var(--surface-soft)]',
+  warning: 'border border-line border-l-4 border-l-ink bg-[var(--surface-soft)]',
   problem: 'border border-ink bg-[var(--surface-soft)]',
 };
 

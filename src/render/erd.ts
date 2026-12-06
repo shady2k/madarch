@@ -192,10 +192,12 @@ function uniqueTuple(box: Box, pairs: readonly Pair[]): boolean {
 }
 
 /** Derive the Archify input and the exact link list from the same complete projection. */
-export function erdOf(edges: readonly unknown[], options: { title: string; lang: string; base: string; subject: string }) {
+export function erdOf(edges: readonly unknown[], options: { title: string; lang: string; base: string; subject: string; hideIsolated?: boolean }) {
   const { boxes, constraints, targets } = assemble(edges);
   const link = (item: DiagramEndpoint): string => options.base + entityAddress(item.kind, item.id);
-  const rows = [...boxes.values()].sort((a, b) => byCodePoint(a.label, b.label) || byCodePoint(a.id, b.id));
+  const connected = new Set(constraints.flatMap(({ pairs }) => pairs.flatMap(({ from, to }) => [from.owner, to.owner])));
+  const isolatedCount = boxes.size - connected.size;
+  const rows = [...boxes.values()].filter(box => !options.hideIsolated || connected.has(box.id)).sort((a, b) => byCodePoint(a.label, b.label) || byCodePoint(a.id, b.id));
   const columns = Math.min(13, Math.max(1, Math.ceil(Math.sqrt(rows.length))));
   const overflow = rows.length > columns * 13;
   const links: Record<string, string> = {};
@@ -251,7 +253,7 @@ export function erdOf(edges: readonly unknown[], options: { title: string; lang:
     if (from.owner === to.owner) {
       const table = boxes.get(from.owner)!;
       const title = constraint.label ?? (options.lang.startsWith('ru') ? 'Внешний ключ на эту же таблицу' : 'Self-referencing foreign key');
-      cards.push({ title, dot: 'emerald', items: [pairs.map(pair => `${pair.from.name} → ${pair.to.name}`).join(', ')] });
+      cards.push({ title, dot: 'emerald', items: [pairs.map(pair => `${table.label}.${pair.from.name} → ${table.label}.${pair.to.name}`).join(', ')] });
       cardLinks.push(`${link(table)}?diagramLink=${constraint.id}`);
       continue;
     }
@@ -280,5 +282,5 @@ export function erdOf(edges: readonly unknown[], options: { title: string; lang:
     meta: { title: options.title, locale: options.lang.startsWith('ru') ? 'ru' : 'en', feedback_links: false },
     entities, relationships, cards,
   };
-  return { document, constraints: shown, links, fields, cardLinks, unknownTo };
+  return { document, constraints: shown, links, fields, cardLinks, unknownTo, isolatedCount };
 }

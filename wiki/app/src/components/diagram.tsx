@@ -58,7 +58,7 @@ const NEIGHBOURHOOD_ENGINES = TABS;
  */
 const ERD_ENGINES = enginesNamed('archify', 'mermaid');
 
-export function DiagramSection({ context }: { readonly context: SectionContext }): ReactElement {
+export function DiagramSection({ context }: { readonly context: SectionContext }): ReactElement | null {
   if (context.section.params['variant'] === 'erd') {
     return <ProjectedDiagram key={JSON.stringify([context.base, context.subject, context.section.id, context.language, context.diagramRevision, context.role, context.routeParams])} context={context} />;
   }
@@ -150,6 +150,7 @@ function NeighbourhoodDiagram({ context }: { readonly context: SectionContext })
     engine={engine}
     onEngineChange={choose}
     status={status}
+    title={titleIn(context.section.title, context.language)}
     failure={failed ? <Stack>
       <Alert variant="problem"><AlertDescription>{held.failed}</AlertDescription></Alert>
       {held.place === undefined ? null : <Metadata data-testid="diagram-failure-place">{held.place}</Metadata>}
@@ -160,7 +161,8 @@ function NeighbourhoodDiagram({ context }: { readonly context: SectionContext })
 }
 
 interface ProjectedDiagramAnswer {
-  readonly state: 'ready' | 'empty' | 'disabled' | 'failed';
+  readonly state: 'ready' | 'empty' | 'disabled' | 'isolated' | 'failed';
+  readonly isolatedCount?: number;
   readonly constraints: readonly DiagramConstraint[];
   readonly code?: 'TIMEOUT' | 'TOO_LARGE';
 }
@@ -172,10 +174,12 @@ interface ErdMermaidAnswer extends ProjectedDiagramAnswer {
   readonly links: Readonly<Record<string, string>>;
 }
 
-function ProjectedDiagram({ context }: { readonly context: SectionContext }): ReactElement {
+function ProjectedDiagram({ context }: { readonly context: SectionContext }): ReactElement | null {
   const { t } = useTranslation();
   const [engine, choose] = useDiagramEngine(ERD_ENGINES);
   const [answer, setAnswer] = useState<ProjectedDiagramAnswer>();
+  const [hideIsolated, setHideIsolated] = useState(false);
+  const [isolatedCount, setIsolatedCount] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState(true);
   const [mermaid, setMermaid] = useState<ErdMermaidAnswer>();
@@ -196,6 +200,7 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
   const listTitle = titleIn(context.section.params['linkListTitle'] as LocalizedText | undefined, context.language);
   const emptyText = titleIn(context.section.params['emptyText'] as LocalizedText | undefined, context.language) ?? t('knowledge.diagramEmpty');
   const query = new URLSearchParams({ entity: context.subject ?? '', format: 'archify', section: context.section.id, lang: context.language });
+  if (hideIsolated) query.set('hideIsolated', '1');
   if (context.role !== undefined) query.set('role', context.role);
   if (context.routeParams !== undefined) query.set('params', JSON.stringify(context.routeParams));
   const mermaidQuery = new URLSearchParams(query);
@@ -242,6 +247,7 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
         const body = (await response.json()) as ErdMermaidAnswer;
         if (!current()) return;
         setMermaid(body);
+        if (body.isolatedCount !== undefined) setIsolatedCount(body.isolatedCount);
         setMermaidStage('ready');
       } catch (error) {
         if (!current()) return;
@@ -312,6 +318,7 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
             if (!data) throw new Error();
             const received = JSON.parse(data) as ProjectedDiagramAnswer;
             setAnswer(received);
+            if (received.isolatedCount !== undefined) setIsolatedCount(received.isolatedCount);
           } catch {
             setAnswer(previous => ({ state: 'failed', constraints: previous?.constraints ?? [] }));
           }
@@ -319,7 +326,7 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
         }} />;
     }
     if (mermaid === undefined || mermaid.source === '') return null;
-    return <MermaidPane answer={{ format: 'mermaid', source: mermaid.source }} links={mermaid.links} open={open} />;
+    return <MermaidPane erd answer={{ format: 'mermaid', source: mermaid.source }} links={mermaid.links} open={open} />;
   };
   const constraints = shown?.constraints ?? [];
   const list = shown !== undefined && listTitle !== undefined && (shown.state !== 'failed' || constraints.length > 0)
@@ -327,6 +334,18 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
   // The picture-less section draws the list alone: a renderer choice and «На весь экран» over an empty surface are a
   // control for a picture the page does not want (ALX-2962, review finding 3).
   if (disabled) return <Stack data-testid="projected-diagram">{list}</Stack>;
+  if (shown?.state === 'isolated') return list ?? null;
+  const filter = context.section.params['filterIsolated'] === true && isolatedCount > 0
+    ? <Button size="sm" aria-pressed={hideIsolated} data-testid="diagram-hide-isolated" onClick={() => {
+      mermaidRun.current += 1;
+      setHideIsolated(!hideIsolated);
+      setAttempt(current => current + 1);
+      setPending(true);
+      setAnswer(undefined);
+      setMermaid(undefined);
+      setMermaidStage('idle');
+    }}>{t('knowledge.diagramHideIsolated', { count: isolatedCount })}</Button>
+    : undefined;
   return <Stack data-testid="projected-diagram">
     <DiagramShell
       engines={ERD_ENGINES}
@@ -334,6 +353,7 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
       onEngineChange={choose}
       status={status}
       title={header}
+      controls={filter}
       failure={failed ? <Stack>
         <Alert variant="problem"><AlertDescription>{failureText}</AlertDescription></Alert>
         {mermaidPlace === undefined || engine.id === 'archify' ? null : <Metadata data-testid="diagram-failure-place">{mermaidPlace}</Metadata>}

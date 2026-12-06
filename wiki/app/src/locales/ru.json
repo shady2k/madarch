@@ -1493,12 +1493,10 @@
     "no": "нет",
     "contested": "спорно",
     "details": {
+      "representing": "{{producer}} от имени {{author}}",
+      "incomplete": "Часть сведений не удалось прочитать из источника.",
       "empty": "Граф пока не называет ни одного поля",
-      "unstated": "Ни одно мнение его не называет",
       "key": "ключ",
-      "stated": "Сказано {{producer}}",
-      "statedFor": "Сказано {{producer}} от имени {{author}}",
-      "place": "в {{place}}",
       "opinions": "мнений: {{count}}",
       "evidence": "Откуда это известно"
     },
@@ -1532,6 +1530,7 @@
     "diagramBadRequest": "Сервер отклонил запрос диаграммы.",
     "diagramRenderer": "Отрисовка",
     "templateFindings": "Замечания шаблона",
+    "diagramHideIsolated": "Скрыть изолированные ({{count}})",
     "fullScreen": "Во весь экран",
     "diagramFit": "По размеру",
     "diagramZoomIn": "Увеличить",
