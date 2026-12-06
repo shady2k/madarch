@@ -336,6 +336,14 @@ export function parametersSchema(component: ComponentName): Record<string, unkno
     additionalProperties: false,
     required: [...held.required],
     properties: held.parameters,
+    // A relation reads one connection by `path`, or several by `sources`; a table with no column to draw says nothing
+    // about the rows it read, so the sources form names its columns (ALX-3037).
+    ...(component === 'relations' ? {
+      oneOf: [
+        { required: ['path'] },
+        { required: ['sources', 'columns'] },
+      ],
+    } : {}),
     ...(component === 'source' ? {
       oneOf: [
         { required: ['path'] },

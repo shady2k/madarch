@@ -87,14 +87,19 @@ export function PageView({ composition, data, runtime }: { readonly composition:
   }
   // A section the data leaves empty is not drawn at all: an entity with no relations shows no empty relation box, and
   // no heading over nothing (madarch-64o5.83).
-  // A section is drawn as nothing only when its answer is empty and whole: a page the graph cut still draws the rows it
-  // holds and the warning beside them (madarch-47vw.41, review finding 3).
-  const wholeAndEmpty = (connection: unknown): boolean =>
-    edgesOf(connection).length === 0 && !nextOf(connection).hasNext && totalOf(connection) === 0;
-  const drawsNothing = (section: ComposedSection): boolean =>
-    section.component === 'relations' && (Array.isArray(section.params['sources'])
-      ? section.params['sources'].every((source: { path?: unknown }) => wholeAndEmpty(at(data[section.id], source.path)))
-      : wholeAndEmpty(at(data[section.id], section.params['path'])));
+  const drawsNothing = (section: ComposedSection): boolean => {
+    if (section.component !== 'relations') return false;
+    // A page that read nothing but was cut still holds rows: hiding it would hide the cut with it (ALX-3037).
+    const cut = (value: unknown): boolean => totalOf(value) > edgesOf(value).length || nextOf(value).hasNext;
+    if (Array.isArray(section.params['sources'])) {
+      return section.params['sources'].every((source: { path?: unknown }) => {
+        const held = at(data[section.id], source.path);
+        return edgesOf(held).length === 0 && !cut(held);
+      });
+    }
+    const held = at(data[section.id], section.params['path']);
+    return edgesOf(held).length === 0 && !cut(held);
+  };
   const kindHelp = composition.kindRecords === undefined ? null : runtime.base + entityAddress(CATALOGUE_KIND, composition.kindRecords.id);
   const render = (section: ComposedSection): ReactElement | null => {
     if (drawsNothing(section)) return null;

@@ -233,6 +233,20 @@ export function readTemplate(text: string, options: { readonly name: string; rea
       if (paramsNode !== undefined && schemaOf(component) !== undefined) {
         findings.push(...validateNode(text, paramsNode, parametersSchema(component as ComponentName), file, `sections.${id === '' ? String(at) : id}.params`));
       }
+      // A section that states no params at all cannot answer a component that takes a required one, and the shape a
+      // component insists on (`oneOf`) is nothing an empty parameter list satisfies (ALX-3037).
+      const componentSchema = schemaOf(component);
+      if (paramsNode === undefined && componentSchema !== undefined) {
+        const asked = [...componentSchema.required];
+        const shapes = parametersSchema(component as ComponentName)['oneOf'];
+        const named = Array.isArray(shapes)
+          ? (shapes as Record<string, unknown>[]).map((shape) => (Array.isArray(shape['required']) ? (shape['required'] as string[]).join(' and ') : '')).filter((one) => one !== '')
+          : [];
+        if (asked.length > 0 || named.length > 0) {
+          const takes = [...asked, ...named].join(', or ');
+          findings.push(finding(text, file, sectionNode, `sections.${id === '' ? String(at) : id}`, `the section states no params, and ${component} answers only with ${takes}`));
+        }
+      }
       const queryNode = childOf(sectionNode, 'query');
       // The command components (`fill`, `run`) and the page's own chrome (`tabs`, `search`, and a header whose title the
       // template states) read no graph data: their sections answer the page without a query.

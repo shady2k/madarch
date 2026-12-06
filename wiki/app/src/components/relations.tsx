@@ -112,22 +112,23 @@ function DirectedRelations({ context, sources }: { readonly context: SectionCont
   const params = context.section.params;
   const columns = (Array.isArray(params['columns']) ? params['columns'] : []) as { label: unknown; path: string }[];
   const directions = ['outgoing', 'incoming', 'self'];
-  // A source page the graph cut is said, not hidden: a reader sees fewer rows than the graph holds.
-  // The count is the answer's own: a section says how many rows it holds only when the graph stated a whole larger
-  // than the page it returned, and says nothing rather than a number it did not read (madarch-47vw.41, finding 3).
+  // A source page the graph cut is said, not hidden: a page marked `hasNextPage` or a whole count larger than the rows
+  // read is both a cut, and the number is named only when the graph stated it (ALX-3037).
   const cut = sources.flatMap(source => {
     const connection = at(context.data, source.path);
-    const next = nextOf(connection);
     const shown = edgesOf(connection).length;
-    const stated = totalOf(connection);
-    if (!next.hasNext && stated <= shown) return [];
-    return [{ shown, total: stated > shown ? stated : shown }];
-  }).filter(part => part.total > part.shown);
+    const total = totalOf(connection);
+    if (!nextOf(connection).hasNext && total <= shown) return [];
+    return [{ shown, ...(total > shown ? { total } : {}) }];
+  });
+  const cutSentence = cut.map(part => part.total === undefined
+    ? t('knowledge.relationsMoreUnstated', { shown: part.shown })
+    : t('knowledge.tableMoreRelations', { shown: part.shown, total: part.total })).join(' · ');
   const rows = directions.flatMap(direction => sources.filter(source => source.direction === direction).flatMap(source => edgesOf(at(context.data, source.path)).map(row => ({ direction, row }))));
+  // A page that read nothing but was cut still says so: hiding it would hide the cut with it.
   if (rows.length === 0) return <>
     <Paragraph data-testid="relations-empty">{localized(params['emptyText'], context.language) ?? t('knowledge.linksHere')}</Paragraph>
-    {/* A page the graph cut keeps its warning even where this page holds no row: the reader is told why. */}
-    {cut.length === 0 ? null : <Paragraph data-testid="relations-cut">{cut.map(part => t('knowledge.tableMoreRelations', { shown: part.shown, total: part.total })).join(' · ')}</Paragraph>}
+    {cut.length === 0 ? null : <Paragraph data-testid="relations-cut">{cutSentence}</Paragraph>}
   </>;
   const ru = context.language.startsWith('ru');
   const labels: Record<string, string> = ru ? { outgoing: 'Исходящий ↗', incoming: 'Входящий ↙', self: 'На себя ↺' } : { outgoing: 'Outgoing ↗', incoming: 'Incoming ↙', self: 'Self ↺' };
@@ -146,7 +147,7 @@ function DirectedRelations({ context, sources }: { readonly context: SectionCont
       return parts.length > 0 ? <Provenance parts={parts} context={context} /> : unspecified;
     })()}</TableCell> : null}
   </TableRow>)}</TableBody></Table>
-  {cut.length === 0 ? null : <Paragraph data-testid="relations-cut">{cut.map(part => t('knowledge.tableMoreRelations', { shown: part.shown, total: part.total })).join(' · ')}</Paragraph>}
+  {cut.length === 0 ? null : <Paragraph data-testid="relations-cut">{cutSentence}</Paragraph>}
   </>;
 }
 

@@ -5,7 +5,7 @@
  * holds a value for is not drawn, so a template that asks fields some of its records lack reads as the records' own
  * shape.
  */
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from './ui/badge.js';
 import { InlineGroup } from './ui/typography.js';
@@ -136,13 +136,13 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   const columns = rows.length === 0 ? declared : declared.filter(column => {
     if (column.hideIfAllEmpty === false) return true;
     if (column.hideIfAllEmpty !== true && (column.unspecified !== undefined || column.total !== undefined || column.format === 'badges')) return true;
-    return rows.some(row => {
-      if (column.format === 'badges') return badgeLabels(column, row, language).length > 0;
-      // A column that joins parts (a type with its constraints) holds something when any part does, even where the
-      // value at its own path is empty (madarch-47vw.41, review finding 4).
-      if (column.parts !== undefined && column.parts.some(part => hasValue(at(row, part.path)))) return true;
-      return hasValue(columnValue(column, row));
-    });
+    // A cell may hold more than its own value: the words it joins and the entity it names are read too, so a column
+    // whose CHECK stands while its type is empty stays (ALX-3037).
+    return rows.some(row => column.format === 'badges'
+      ? badgeLabels(column, row, language).length > 0
+      : hasValue(columnValue(column, row))
+        || (column.parts ?? []).some(part => hasValue(at(row, part.path)))
+        || (column.entityPath !== undefined && hasValue(at(row, column.entityPath))));
   });
   const filters = (Array.isArray(section.params['filterFields']) ? section.params['filterFields'] : []) as FilterFieldDecl[];
   const facets = (Array.isArray(section.params['facets']) ? section.params['facets'] : []) as FacetDecl[];
@@ -165,6 +165,8 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   const canPage = reads(section, `${section.id}_after`);
   const canFilter = (filters.length > 0 || facets.length > 0) && reads(section, `${section.id}_where`);
   const canSort = sortableOf(columns).length > 0 && reads(section, `${section.id}_orderBy`);
+  /** The header carries the search field, so a table the search emptied keeps drawing it. */
+  const keepsHeader = canFilter && searchField !== '' && section.params['searchInHeader'] === true;
 
   const askPage = (cursor: string | undefined, at2: number): void => {
     const variables: Record<string, unknown> = {};
@@ -207,7 +209,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
       if (format === 'commit' && isCommit(value)) {
         return <CommitLine commit={value as CommitNode} base={context.base} open={context.open} language={language} withDate={false} withAuthor={false} />;
       }
-      if (format === 'links') {
+      if (format === 'links' || column.format === 'chips') {
         const linked = edgesOf(value);
         const more = nextOf(value);
         return <>
@@ -216,22 +218,11 @@ export function TableSection({ context }: { readonly context: SectionContext }):
             const target = (linkedNode['node'] ?? linkedNode) as Record<string, unknown>;
             const address = entityHref(target);
             const label = String(target['label'] ?? '');
-            return <TextLink key={String(target['id'] ?? at2)} href={address === undefined ? undefined : context.base + address} {...(address === undefined ? {} : follow(context.open, context.base + address))}>{label}{at2 + 1 < linked.length ? ', ' : ''}</TextLink>;
+            const link = <TextLink href={address === undefined ? undefined : context.base + address} {...(address === undefined ? {} : follow(context.open, context.base + address))}>{label}{column.format !== 'chips' && at2 + 1 < linked.length ? ', ' : ''}</TextLink>;
+            // A chip is its own element; a plain list stays one run of links with its commas, so an index's columns
+            // never break into separate lines (ALX-3037).
+            return column.format === 'chips' ? <Badge key={String(target['id'] ?? at2)}>{link}</Badge> : <Fragment key={String(target['id'] ?? at2)}>{link}</Fragment>;
           })}
-          {more.hasNext ? <Paragraph>{t('knowledge.tableMoreRelations', { shown: linked.length, total: totalOf(value) })}</Paragraph> : null}
-        </>;
-      }
-      if (column.format === 'chips') {
-        const linked = edgesOf(value);
-        const more = nextOf(value);
-        return <>
-          <InlineGroup flush>{linked.map((edge, at2) => {
-            const linkedNode = (edge['node'] ?? edge) as Record<string, unknown>;
-            const target = (linkedNode['node'] ?? linkedNode) as Record<string, unknown>;
-            const address = entityHref(target);
-            const label = String(target['label'] ?? '');
-            return <Badge key={String(target['id'] ?? at2)}><TextLink href={address === undefined ? undefined : context.base + address} {...(address === undefined ? {} : follow(context.open, context.base + address))}>{label}</TextLink></Badge>;
-          })}</InlineGroup>
           {more.hasNext ? <Paragraph>{t('knowledge.tableMoreRelations', { shown: linked.length, total: totalOf(value) })}</Paragraph> : null}
         </>;
       }
@@ -316,7 +307,10 @@ export function TableSection({ context }: { readonly context: SectionContext }):
           </FilterBar>
         );
       })}
-      <Table data-testid="table" stickyHeader={section.params['stickyHeader'] === true}>
+      {/* The search lives in the header, so the header outlives an empty answer: a reader who narrowed too far keeps the
+          field that says what they asked (ALX-3037). */}
+      {rows.length > 0 || keepsHeader ? (
+        <Table data-testid="table" stickyHeader={section.params['stickyHeader'] === true}>
           <TableHeader>
             <TableRow>{columns.map((column, index) => {
               const field = typeof column.sortField === 'string' ? column.sortField : '';
@@ -335,10 +329,9 @@ export function TableSection({ context }: { readonly context: SectionContext }):
               const id = typeof anchor === 'string' ? `${String(section.params['rowAnchorPrefix'] ?? '')}${anchor}` : undefined;
               return <TableRow key={String(index)} id={id}>{cells.map((cell, at2) => <TableCell key={String(at2)} numeric={isNumeric(columns[at2]!)}>{cell}</TableCell>)}</TableRow>;
             })}
-        </TableBody>
-      </Table>
-      {/* A search in the header stays where it is when nothing matches, so the reader changes the word instead of
-          losing the field with the rows (madarch-47vw.41, review finding 1). */}
+          </TableBody>
+        </Table>
+      ) : null}
       {rows.length === 0 ? <Paragraph data-testid="table-empty">{localized(section.params['emptyText'], language) ?? t('knowledge.tableEmpty')}</Paragraph> : null}
       {rows.length === 0 || !paged ? null : (
         <PaginationBar>
