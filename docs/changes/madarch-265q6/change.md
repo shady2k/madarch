@@ -95,6 +95,12 @@ the kinds the fill was asked for and their prerequisite closure. A kind's agent 
 required role, so the agent knows the parent before it writes. The graph writer's refusal of a fact is read by its own
 code word (`REQUIRED_PARENT`, `MISSING_ENDPOINT`, `UID_IDENTITY_CONFLICT`, …) and answered as the tool's refusal.
 
+A parent is required because the dependant's vertex cannot be written without it, so only a kind this run states facts
+of carries its roles into the fill: the walk follows the required parents of the kinds asked for and of the parents they
+bring, never the conceptual `derives-from` chain. A kind that joins the fill only as an ancestor the run writes nothing
+of keeps its roles for the fill that writes it, so asking for a code module does not spend an agent turn on the container
+its component derives from (the graph MCP fixture's red `partition-bootstrap`, ALX-3124).
+
 ## Acceptance evidence
 
 A real product, no mocks, walked on 7 December 2026.

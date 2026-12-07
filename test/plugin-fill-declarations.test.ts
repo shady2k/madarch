@@ -609,6 +609,40 @@ test('ALX-3124: a key-edge parent that is no derives-from prerequisite still fil
   expect(still.skipped.find((entry) => entry.kind === 'note')?.reason).toBe('its prerequisite "team" has no producer in the manifest');
 });
 
+test('ALX-3124: a conceptual ancestor the fill writes nothing of brings no required parent', () => {
+  // The graph MCP fixture's shape (its red CI): a module derives from a component, and a component cannot be written
+  // without its container. Asking for the module writes no component, so the container is not a prerequisite of this
+  // fill — pulling it in spends an agent turn on a kind nothing in the run states a fact of.
+  const catalogue = [
+    kind('service', ['name']),
+    kind('component', ['name'], ['service']),
+    { ...kind('module', ['name'], ['component']), keyEdges: undefined },
+  ];
+  const agent = plugin('agent', [output('*', '*', { coverage: 'gaps' })], true);
+  const manifest = {
+    ...manifestOf(catalogue, [agent]),
+    kinds: new Map([
+      ['service', { ...kind('service', ['name']), fields: [{ name: 'name', type: 'text' }] }],
+      ['component', { ...kind('component', ['name'], ['service']), fields: [{ name: 'name', type: 'text' }], keyEdges: [{ role: 'container', edge: 'container.contains-component', direction: 'to' as const, onDelete: 'restrict' as const }] }],
+      ['module', { ...kind('module', ['name'], ['component']), fields: [{ name: 'name', type: 'text' }] }],
+    ]),
+    edges: new Map([
+      ['container.contains-component', { name: 'container.contains-component', from: ['service'], to: ['component'] }],
+    ]) as unknown as KindsManifest['edges'],
+  } as unknown as KindsManifest;
+  const plan = planManifestFill(manifest, '/product', ['module'], true, ['module']);
+  expect(plan.errors).toEqual([]);
+  // The component stays in the closure, as the conceptual ancestor it is, and runs no turn; the container is neither.
+  expect(plan.outputs.get('agent')?.has('service')).toBe(false);
+  expect(plan.outputs.get('agent')?.has('component')).toBe(false);
+  expect(plan.outputs.get('agent')?.has('module')).toBe(true);
+  // A kind the same fill does write still brings its own required parent, and that parent's role follows it in turn.
+  const written = planManifestFill(manifest, '/product', ['component'], true, ['component']);
+  expect(written.errors).toEqual([]);
+  expect(written.outputs.get('agent')?.has('service')).toBe(true);
+  expect(written.unitPredecessors('agent', 'component')).toEqual([{ plugin: 'agent', kind: 'service' }]);
+});
+
 test('ALX-3124: the agent task names every required key-edge role of the kind it fills', () => {
   const term = {
     ...kind('doc.term', ['identifier', 'name'], ['domain']),

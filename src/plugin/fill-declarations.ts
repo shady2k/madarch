@@ -596,13 +596,19 @@ export function planManifestFill(manifest: KindsManifest, folder: string, select
   // A required `key-edges` parent is never deferred to a later fill (ALX-3124): the graph writer refuses every vertex of
   // the dependent kind without its parent, so a fill that asks for the dependent kind fills the parent too. The agent's
   // wildcard covers it here, and a parent nothing can produce fails the plan before the run, named.
+  //
+  // Only a kind this run states facts of carries its roles into the fill (ALX-3124, the graph MCP fixture): a parent is
+  // required because the dependant's vertex cannot be written without it, so a conceptual `derives-from` ancestor that
+  // this run fills nothing of brings no parent — its own roles wait for the fill that writes it. The walk therefore
+  // follows the required parents of the kinds asked for and of the parents they bring, never the `derives-from` chain.
   const requiredKeyParents = new Set<string>();
   const collectKeyParents = (name: string, walked = new Set<string>()): void => {
     if (walked.has(name)) return;
     walked.add(name);
-    const entry = declare(name);
-    for (const parent of entry?.keyParents ?? []) requiredKeyParents.add(parent);
-    for (const parent of prerequisitesOf(entry)) collectKeyParents(parent, walked);
+    for (const parent of declare(name)?.keyParents ?? []) {
+      requiredKeyParents.add(parent);
+      collectKeyParents(parent, walked);
+    }
   };
   for (const name of asked) collectKeyParents(name);
   // A field the manifest binds to the agent is the agent's: no deterministic plugin's `fields: "*"` claims it, whatever
