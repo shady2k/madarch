@@ -1945,6 +1945,8 @@
     "agentOnly": "Filled by the agent",
     "noFields": "No fields to fill",
     "taken": "In the product",
+    "available": "Available to connect",
+    "fillUnavailable": "The fill methods are not available right now; the other filters still work.",
     "errorPlugin": "The plugin {{plugin}} is missing"
   },
   "firstRun": {

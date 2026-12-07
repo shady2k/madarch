@@ -39,6 +39,17 @@ const NAVIGATION = {
   purposes: [],
 };
 
+/** The catalogue's own index (ALX-3059) as the section's query answers it, built from the fixture's navigation. */
+function indexOf(navigation: typeof NAVIGATION) {
+  return {
+    kinds: navigation.kinds.map((one) => ({
+      key: one.kind, one: one.one, many: one.many, definition: one.definition, group: one.group,
+      count: one.count, inProduct: one.taken, templatePolicy: one.taken ? 'page' : 'none', entryId: one.taken ? one.entryId : null,
+    })),
+    groups: navigation.groups,
+  };
+}
+
 const applicabilityFor = (kind: string) => ({ kind, state: 'not-searched' as const, reason: '', evidence: [], contested: false });
 
 const ALPHA = { kind: 'demo.alpha', applicability: applicabilityFor('demo.alpha'), fields: [{ field: 'path', producers: ['disk'] }], agentFields: [] };
@@ -114,6 +125,8 @@ const requests: { path: string; method: string; body: unknown }[] = [];
 let fillSelectionFailure: { status: number; body: unknown } | null = null;
 let runAnswer: unknown = RUN;
 let planAnswer: unknown = null;
+/** The fill plan's route answers 500, so a test reads the catalogue while the plan is unavailable. */
+let planFailure = false;
 /** The agents `/api/agents` offers and the one this product saved; both installed and signed in unless a test says otherwise. */
 let agentOffers: { id: string; label: string; installed: boolean; auth: string; authSource: string; authDetail: string; where: string | null; version: string | null; install: null }[] = [
   { id: 'claude-code', label: 'Claude Code', installed: true, auth: 'configured', authSource: '/home/person/.claude/.credentials.json', authDetail: '', where: '/opt/claude', version: '1.0', install: null },
@@ -541,6 +554,7 @@ test('the run summary says when no turn reported tokens', async () => {
 beforeEach(async () => {
   requests.length = 0;
   fillSelectionFailure = null;
+  planFailure = false;
   runAnswer = RUN;
   planAnswer = null;
   savedAgent = null;
@@ -577,7 +591,10 @@ beforeEach(async () => {
       if (operation.includes('products')) return answer(url.pathname, { data: { products: { current: 'portal', products: [] } } });
       return answer(url.pathname, { data: {} });
     }
-    if (url.pathname.endsWith('/api/fill-plan')) return answer(url.pathname, planAnswer ?? planFor(((body as { selected?: string[]; pluginsOnly?: boolean } | undefined)?.selected ?? []), (body as { pluginsOnly?: boolean } | undefined)?.pluginsOnly === true));
+    if (url.pathname.endsWith('/api/fill-plan')) {
+      if (planFailure) return new Response(JSON.stringify({ error: 'the fill plan is unavailable' }), { status: 500, headers: { 'content-type': 'application/json' } });
+      return answer(url.pathname, planAnswer ?? planFor(((body as { selected?: string[]; pluginsOnly?: boolean } | undefined)?.selected ?? []), (body as { pluginsOnly?: boolean } | undefined)?.pluginsOnly === true));
+    }
     if (url.pathname.endsWith('/api/agents')) return answer(url.pathname, { agents: agentOffers, chosen: savedAgent });
     if (url.pathname.endsWith('/api/agent-choices')) {
       const asked = url.searchParams.get('agent') ?? 'claude-code';
@@ -619,10 +636,13 @@ async function render(sections: Section[], variables: Record<string, unknown> = 
   document.body.append(container);
   const root = createRoot(container);
   const opened: string[] = [];
+  // A catalogue section reads its own index, as the page's request answers it (ALX-3059).
+  const data: Record<string, unknown> = {};
+  for (const one of sections) if (one.component === 'catalogue') data[one.id] = indexOf(navigation);
   await act(async () => {
     root.render(createElement(TooltipProvider, null, createElement(PageView, {
       composition: { template: 'fill', operation: '', variables, sections, findings: [] },
-      data: {},
+      data,
       runtime: {
         base: '', language: 'ru', busy: false, variables, product: 'Portal', navigation, pageName: null,
         open: (path: string) => { opened.push(path); }, reload: () => undefined, role: 'everything',
@@ -745,6 +765,75 @@ test('the catalogue reads by default, in the catalogue\'s words, with counts, «
   }
 });
 
+test('the catalogue lists every declared kind, searches all of them and keeps «в продукте» apart from the fill selection', async () => {
+  const navigation = { ...NAVIGATION, kinds: [
+    { ...NAVIGATION.kinds[0]!, kind: 'demo.alpha', taken: true, count: 2, entryId: 'e1' },
+    { ...NAVIGATION.kinds[1]!, kind: 'demo.beta', taken: false, count: 0, entryId: 'e2' },
+    { ...NAVIGATION.kinds[2]!, kind: 'demo.gamma', taken: true, count: 3, entryId: 'e3' },
+    { ...NAVIGATION.kinds[1]!, kind: 'demo.delta', one: 'Схема', many: 'Схемы', definition: 'Описание схемы', group: 'demo.code', taken: false, count: 0, entryId: 'e4' },
+  ] };
+  window.history.replaceState({}, '', '/p/catalogue');
+  const page = await render([section('catalogue', 'catalogue', {})], {}, navigation);
+  try {
+    // Every declared kind stands, with the numbers the index gives: four kinds, five records.
+    expect(page.container.querySelectorAll('[data-kind]')).toHaveLength(4);
+    expect(page.container.querySelector('[data-testid="catalogue-total"]')?.textContent).toBe('4 вида, 5 записей');
+    // A kind available to connect says so, opens no page and describes no fill.
+    const delta = page.container.querySelector('[data-kind="demo.delta"]')!;
+    expect(delta.querySelector('[data-testid="catalogue-available"]')?.textContent).toBe('Доступен к подключению');
+    expect(delta.querySelector('a')).toBeNull();
+    expect(delta.querySelector('[data-testid="catalogue-no-fields"]')).toBeNull();
+    // Search reads every kind, the available ones included, by their words and their definition.
+    const search = page.container.querySelector('[data-testid="catalogue-search"]') as HTMLInputElement;
+    await act(async () => { type(search, 'Схемы'); });
+    expect(page.container.querySelectorAll('[data-kind]')).toHaveLength(1);
+    expect(page.container.querySelector('[data-kind="demo.delta"]')).not.toBeNull();
+    await act(async () => { type(search, 'Описание схемы'); });
+    expect(page.container.querySelector('[data-kind="demo.delta"]')).not.toBeNull();
+    await act(async () => { type(search, ''); });
+    // «В продукте» is the connected kinds alone, at either answer.
+    await choose(page.container, 'catalogue-taken-filter', 'in');
+    expect(page.container.querySelectorAll('[data-kind]')).toHaveLength(2);
+    await choose(page.container, 'catalogue-taken-filter', 'out');
+    expect(page.container.querySelectorAll('[data-kind]')).toHaveLength(2);
+    // In selection mode a kind available to connect carries no checkbox, and «Выбрать всё» under the «не в продукте»
+    // filter chooses nothing: the filter and the selection are separate.
+    await act(async () => { (page.container.querySelector('[data-testid="catalogue-select"]') as HTMLButtonElement).click(); });
+    await settle();
+    expect(page.container.querySelector('[data-testid="catalogue-kind-check-demo.delta"]')).toBeNull();
+    await act(async () => { (page.container.querySelector('[data-testid="catalogue-select-all"]') as HTMLButtonElement).click(); });
+    expect(new URLSearchParams(window.location.search).has('kinds')).toBe(false);
+    expect(page.container.querySelector('[data-testid="catalogue-selected-count"]')?.textContent).toContain('Не выбрано ни одного вида');
+    // The same page with «в продукте: любое» offers a checkbox on the connected kinds only.
+    await choose(page.container, 'catalogue-taken-filter', 'any');
+    expect(page.container.querySelector('[data-testid="catalogue-kind-check-demo.delta"]')).toBeNull();
+    expect(page.container.querySelector('[data-testid="catalogue-kind-check-demo.alpha"]')).not.toBeNull();
+  } finally {
+    await page.close();
+    window.history.replaceState({}, '', '/');
+  }
+});
+
+test('a fill plan that fails leaves the catalogue and its ordinary filters working', async () => {
+  planFailure = true;
+  const page = await render([section('catalogue', 'catalogue', {})]);
+  try {
+    // The kinds stand without the plan, and the ordinary filters keep filtering.
+    expect(page.container.querySelectorAll('[data-kind]')).toHaveLength(3);
+    const search = page.container.querySelector('[data-testid="catalogue-search"]') as HTMLInputElement;
+    await act(async () => { type(search, 'Файл'); });
+    expect(page.container.querySelectorAll('[data-kind]')).toHaveLength(1);
+    await act(async () => { type(search, ''); });
+    // The fill filter says its data is unavailable rather than emptying the catalogue.
+    await choose(page.container, 'catalogue-fill-filter', 'plugins');
+    expect(page.container.querySelectorAll('[data-kind]')).toHaveLength(3);
+    expect(page.container.querySelector('[data-testid="catalogue-fill-unavailable"]')?.textContent).toContain('недоступны');
+  } finally {
+    await page.close();
+    window.history.replaceState({}, '', '/');
+  }
+});
+
 test('the catalogue states the kinds and records it shows, the share of each area, and the fill state of every kind', async () => {
   const page = await render([section('catalogue', 'catalogue', {})]);
   try {
@@ -847,7 +936,8 @@ test('bulk catalogue selection stays in sync with the address when search and sh
       expect(clear(where)?.textContent).toBe('Снять выбор со всего');
       expect(selectAll(where)?.textContent).toBe('Выбрать всё');
     }
-    expect(count.textContent).toContain('Выбрано 3 вида');
+    // A kind available to connect is no goal of a fill: the old address's three kinds keep the two the product holds.
+    expect(count.textContent).toContain('Выбрано 2 вида');
     await act(async () => { type(search, 'Файл'); });
     await act(async () => { showSelected.click(); });
     expect(page.container.querySelectorAll('[data-kind]')).toHaveLength(1);
@@ -879,8 +969,9 @@ test('bulk catalogue selection stays in sync with the address when search and sh
     await act(async () => { type(search, ''); });
     expect(page.container.querySelectorAll('[data-testid^="catalogue-kind-check-"][data-state="checked"]')).toHaveLength(0);
     await act(async () => { selectAll(bottom).click(); });
-    expect(count.textContent).toContain('Выбрано 3 вида');
-    expect(query().get('kinds')).toBe(kinds);
+    expect(count.textContent).toContain('Выбрано 2 вида');
+    // The address names the two kinds the product holds, in code-point order.
+    expect(query().get('kinds')).toBe('demo.alpha,demo.gamma');
   } finally {
     await page.close();
     window.history.replaceState({}, '', '/');
@@ -888,8 +979,9 @@ test('bulk catalogue selection stays in sync with the address when search and sh
 });
 
 test.each([
-  ['catalogue-area', 'demo.docs', 'demo.beta,demo.gamma', 'Выбрано 2 вида'],
-  ['catalogue-taken-filter', 'out', 'demo.beta', 'Выбран 1 вид'],
+  // Selecting everything a filter shows chooses the kinds the product holds, never the kinds available to connect.
+  ['catalogue-area', 'demo.docs', 'demo.gamma', 'Выбран 1 вид'],
+  ['catalogue-taken-filter', 'out', null, 'Не выбрано ни одного вида'],
   ['catalogue-fill-filter', 'plugins', 'demo.alpha,demo.gamma', 'Выбрано 2 вида'],
 ])('select all uses the %s filter', async (menu, value, kinds, count) => {
   const page = await render([section('catalogue', 'catalogue', {})], { select: '1' });
@@ -910,7 +1002,7 @@ test('the catalogue lets a dependency cycle selection reach preparation without 
   const module = { ...BETA, kind: 'demo.module', applicability: applicabilityFor('demo.module') };
   const cycle = { ...BETA, kind: 'demo.cycle', applicability: applicabilityFor('demo.cycle') };
   const navigation = { ...NAVIGATION, kinds: [
-    { ...NAVIGATION.kinds[1]!, kind: 'demo.module', many: 'Модули' },
+    { ...NAVIGATION.kinds[1]!, kind: 'demo.module', many: 'Модули', taken: true },
     { ...NAVIGATION.kinds[2]!, kind: 'demo.cycle', many: 'Циклы зависимостей' },
   ] };
   planAnswer = { plan: { ...ALL_PLAN, kinds: [module, cycle], added: [{ kind: 'demo.module', neededBy: 'demo.cycle' }],

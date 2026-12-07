@@ -230,6 +230,23 @@ type CatalogueField {
   producers: [String!]!
 }
 
+type CatalogueIndex {
+  kinds: [CatalogueIndexKind!]!
+  groups: [NavigationGroup!]!
+}
+
+type CatalogueIndexKind {
+  key: String!
+  one: String!
+  many: String!
+  definition: String
+  group: String
+  count: Int!
+  inProduct: Boolean!
+  templatePolicy: String!
+  entryId: ID
+}
+
 type ClassDiagramDomainConnection {
   edges: [ClassDiagramDomainConnectionEdge!]!
   pageInfo: PageInfo!
@@ -13080,6 +13097,7 @@ type Query {
   search(text: String!, kinds: [String!], first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): EntityConnection!
   bootstrap(lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Bootstrap!
   navigation(lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Navigation!
+  catalogueIndex(lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): CatalogueIndex!
   source(repository: String!, path: String!, from: Int, to: Int, fromColumn: Int, blob: String, evidenceTarget: ID, context: Int, validAt: DateTime, recordedAt: DateTime): SourceText
   templateFindings(context: Int, validAt: DateTime, recordedAt: DateTime): [TemplateFinding!]!
   cochange(id: ID!, edge: String!, first: Int, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): [Cochange!]!

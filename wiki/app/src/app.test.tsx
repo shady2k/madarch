@@ -98,6 +98,15 @@ const largeCatalogue = Array.from({ length: 505 }, (_, index) => ({
   derivesFrom: index === 0 ? [] : [all[index - 1]],
 }));
 
+/** The catalogue's own index (ALX-3059) as its section's query answers it. */
+const catalogueIndex = {
+  kinds: navigation.kinds.map((one) => ({
+    key: one.kind, one: one.one, many: one.many, definition: one.definition, group: one.group,
+    count: one.count, inProduct: one.taken, templatePolicy: one.taken ? 'page' : 'none', entryId: one.taken ? one.entryId : null,
+  })),
+  groups: navigation.groups,
+};
+
 function answerFor(query: string, variables: Record<string, unknown>): unknown {
   if (query.includes('bootstrap')) return { data: {
     bootstrap: cataloguePage === undefined ? bootstrap : {
@@ -128,7 +137,7 @@ function answerFor(query: string, variables: Record<string, unknown>): unknown {
         s_facts: { definition: 'Storage for structured data' },
         s_dependencies: { name: 'a.b', label: 'Database' },
       } : {}),
-      ...(cataloguePage === 'graph' ? { s_dependencies: { kinds: largeCatalogue } } : {}),
+      ...(cataloguePage === 'graph' ? { s_catalogue: catalogueIndex, s_dependencies: { kinds: largeCatalogue } } : {}),
       s_records: {
         instances: {
           totalCount: 3,

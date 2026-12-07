@@ -66,6 +66,44 @@ test('a starter product publishes its catalogue and distinguishes starter eviden
       after = held.pageInfo.endCursor;
     }
     expect([...listedNames].sort(byCodePoint)).toEqual(expectedNames);
+    // The catalogue's own index (ALX-3059): every declared kind once, the engine's service vertices left out, and the
+    // split between the kinds the product holds and the kinds available to connect. The sets are read by key, not only
+    // counted, so a kind that replaced another would not pass.
+    const index = await executeGraphql(owner, { manifest, folder }, {
+      query: '{ catalogueIndex(lang: "ru") { groups { name parent labels } kinds { key one many definition group count inProduct templatePolicy entryId } } }',
+    });
+    const indexBody = index.body as MessageBody;
+    if (indexBody.errors !== undefined) throw new Error(`${folder}:1: GraphQL HTTP ${String(index.status)}: ${JSON.stringify(indexBody.errors)}`);
+    type IndexKind = { key: string; one: string; many: string; definition: string | null; group: string | null; count: number; inProduct: boolean; templatePolicy: string; entryId: string | null };
+    const catalogue = (indexBody.data as { catalogueIndex: { groups: { name: string; parent: string | null; labels: Record<string, string> }[]; kinds: IndexKind[] } }).catalogueIndex;
+    expect(catalogue.kinds.map((one) => one.key)).toEqual([...declared].sort(byCodePoint));
+    const byKey = new Map(catalogue.kinds.map((one) => [one.key, one]));
+    for (const service of ['system.product', 'system.problem']) expect([service, byKey.has(service)]).toEqual([service, false]);
+    // A connected kind is in the product before its first record, and its page is reachable.
+    const connected = byKey.get('person');
+    expect(connected).toMatchObject({ key: 'person', inProduct: true, templatePolicy: 'page', count: 0, entryId: expect.any(String) });
+    // Its words are the product's, in the reader's language, not the kind's name.
+    expect(connected?.one).toBe(manifest.catalog?.kinds.get('person')?.labels['ru']?.['one'] as string);
+    expect(connected?.many).toBe(manifest.catalog?.kinds.get('person')?.labels['ru']?.['many'] as string);
+    // A `none` kind without a graph contract is listed, available to connect, and opens no page.
+    expect(manifest.kinds.has('deployment-environment')).toBe(false);
+    expect(byKey.get('deployment-environment')).toMatchObject({ key: 'deployment-environment', inProduct: false, templatePolicy: 'none', entryId: null });
+    expect(byKey.get('deployment-environment')?.definition).not.toBeNull();
+    // A `none` kind the product takes with a graph contract holds records but still opens no page: `taken` alone would
+    // have called it «в продукте» (ALX-3059).
+    expect(manifest.kinds.has('screen')).toBe(true);
+    expect(byKey.get('screen')).toMatchObject({ key: 'screen', inProduct: false, templatePolicy: 'none', entryId: null });
+    // The numbers come from the declarations: 120 kinds in the product and 383 available to connect.
+    expect(catalogue.kinds.filter((one) => one.inProduct)).toHaveLength(120);
+    expect(catalogue.kinds.filter((one) => one.templatePolicy === 'none')).toHaveLength(383);
+    // The groups are the same snapshot's, with their labels and parents.
+    expect(catalogue.groups.map((one) => one.name)).toEqual([...manifest.groups.keys()]);
+    for (const group of manifest.groups.values()) {
+      expect(catalogue.groups.find((one) => one.name === group.name)).toMatchObject({ parent: group.parent ?? null, labels: group.labels });
+    }
+    // A `none` kind's entry stays reachable as a catalogue entity even though its page is not.
+    const noneEntry = await executeGraphql(owner, { manifest, folder }, { query: '{ catalogueEntity(name: "deployment-environment") { name taken } }' });
+    expect((noneEntry.body as MessageBody).data).toMatchObject({ catalogueEntity: { name: 'deployment-environment', taken: false } });
     // Every kind the owner agreed is a catalogue entity a reader reaches, with its name in both languages.
     for (const kind of ['person', 'role', 'permission', 'iam-role', 'activity', 'activity-node', 'class-diagram', 'logical-data-model', 'use-case-step', 'scenario-step', 'process-event', 'state-machine', 'state-event', 'proposed-kind', 'doc.decision', 'business-process', 'runtime-scenario', 'work-span', 'container-health-check']) {
       const page = await executeGraphql(owner, { manifest, folder }, { query: `{ catalogueEntity(name: "${kind}", lang: "ru") { name label } }` });
