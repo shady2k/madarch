@@ -60,6 +60,11 @@ Kind: internal
 Place: the served product's wiki — the entity catalogue's search and filters, the preparation panel, a run's page and the settings page
 Reason: the change renders the same pages through the app's own components; no new screen or command is reached, and no appearance outside the UI kit is drawn.
 
+1. A reader types a word into the catalogue's search: the rows answer letter by letter, the focus stays in the box, and no page load stands between the letters.
+2. A reader presses a filter, the menu's catalogue address or Back: the page keeps the answer it holds and follows the slice its address now names.
+3. A reader opens «Подготовка запуска» in a Russian wiki: every kind and every skipped kind stands in Russian words, and «Кто заполнит» holds no English explanation of an adapter.
+4. A reader opens a run that is still planning: the agent card says the run is waiting for the agent, not that the run held no agent work.
+
 ## Blocking questions
 None.
 
