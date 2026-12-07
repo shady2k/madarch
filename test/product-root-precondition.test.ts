@@ -91,7 +91,7 @@ test('(a) a fresh default product without an agent plans its plugins and skips t
     expect(plan.errors).toEqual([]);
     // The product kind's fields are the agent's alone; without an agent the plan leaves them, and says why.
     expect(plan.skipped.find((skipped) => skipped.kind === 'product')).toEqual({
-      kind: 'product', fields: ['name', 'purpose', 'status', 'vision'], reason: 'no producer in the manifest',
+      kind: 'product', fields: ['name', 'purpose', 'status', 'vision'], reason: 'no producer in the manifest', code: 'no-producer',
     });
     // The deterministic fill reads the tree and its history; the profile is the engine's own, never a plugin unit.
     expect(plan.order).toContain('disk');

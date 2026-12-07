@@ -448,10 +448,19 @@ export interface FillPlanError {
  * One kind or field no enabled producer fills, in a product that holds no agent plugin: skipped, never failed. A product
  * without an agent fills what its plugins fill and leaves the rest (decision 0035, item 22), and says so.
  */
+/**
+ * Why the plan leaves a kind or a field unfilled, as a code a page can say in the reader's language (ALX-3122): the
+ * `reason` beside it stays the command's English words, for `madarch fill` and a log.
+ */
+export type FillPlanSkipCode = 'no-producer' | 'prerequisite-unproduced' | 'input-unproduced' | 'agent-not-asked';
+
 export interface FillPlanSkip {
   readonly kind: string;
   readonly fields: readonly string[];
   readonly reason: string;
+  readonly code?: FillPlanSkipCode;
+  /** The prerequisite or input kind the code names, when it names one. */
+  readonly subject?: string;
 }
 
 /**
@@ -486,10 +495,10 @@ function fillPlanUnproducibleError(unavailable: ReadonlySet<string>, kind: strin
 function fillPlanSkip(unavailable: ReadonlySet<string>, kind: string, input: FillDeclarationInput): FillPlanSkip {
   const declaration = input.kinds.find((entry) => entry.name === kind);
   const blockedParent = [...(declaration?.derivesFrom ?? [])].find((parent) => unavailable.has(parent));
-  if (blockedParent !== undefined) return { kind, fields: [], reason: `its prerequisite "${blockedParent}" has no producer in the manifest` };
+  if (blockedParent !== undefined) return { kind, fields: [], reason: `its prerequisite "${blockedParent}" has no producer in the manifest`, code: 'prerequisite-unproduced', subject: blockedParent };
   const blockedInput = effectiveReadsOf(input, kind).map((read) => typeof read === 'string' ? read : read.kind).find((read) => read !== kind && unavailable.has(read));
-  if (blockedInput !== undefined) return { kind, fields: [], reason: `its input "${blockedInput}" has no producer in the manifest` };
-  return { kind, fields: [...(declaration?.fields ?? [])].sort(byCodePoint), reason: 'no producer in the manifest' };
+  if (blockedInput !== undefined) return { kind, fields: [], reason: `its input "${blockedInput}" has no producer in the manifest`, code: 'input-unproduced', subject: blockedInput };
+  return { kind, fields: [...(declaration?.fields ?? [])].sort(byCodePoint), reason: 'no producer in the manifest', code: 'no-producer' };
 }
 
 /**
@@ -682,7 +691,7 @@ export function planManifestFill(manifest: KindsManifest, folder: string, select
         if (error !== undefined) errors.push({ ...error, fields: missing });
       }
       const rest = empty.filter((field) => !missing.includes(field)).sort(byCodePoint);
-      if (rest.length > 0) skipped.push({ kind, fields: rest, reason: 'the agent fills it, and this fill does not ask for this kind' });
+      if (rest.length > 0) skipped.push({ kind, fields: rest, reason: 'the agent fills it, and this fill does not ask for this kind', code: 'agent-not-asked' });
       continue;
     }
     const named = empty.filter((field) => fieldOf(kind, field)?.binding?.kind === 'plugin' && manifest.plugins?.has((fieldOf(kind, field)!.binding as { plugin: string }).plugin) !== true);
@@ -694,7 +703,7 @@ export function planManifestFill(manifest: KindsManifest, folder: string, select
     // With an agent the plan can leave no field unproduced unannounced: it is the plan's error, named with the kind.
     if (rest.length > 0 && hasAgent) {
       errors.push({ kind, fields: rest, message: `kind "${kind}": the ${rest.length === 1 ? 'field' : 'fields'} ${rest.map((field) => `"${field}"`).join(', ')} ${rest.length === 1 ? 'has' : 'have'} no producer in the manifest` });
-    } else if (rest.length > 0) skipped.push({ kind, fields: rest, reason: 'no producer in the manifest' });
+    } else if (rest.length > 0) skipped.push({ kind, fields: rest, reason: 'no producer in the manifest', code: 'no-producer' });
   }
   errors.sort((left, right) => byCodePoint(left.kind, right.kind) || byCodePoint(left.fields.join('\u0000'), right.fields.join('\u0000')));
   skipped.sort((left, right) => byCodePoint(left.kind, right.kind) || byCodePoint(left.fields.join('\u0000'), right.fields.join('\u0000')));

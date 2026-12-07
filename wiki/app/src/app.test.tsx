@@ -271,6 +271,49 @@ test('the catalogue only sends a bounded area diagram to Mermaid', async () => {
   }
 });
 
+test('a filter typed into the catalogue keeps its table, its focus and asks the page no second time (ALX-3122)', async () => {
+  cataloguePage = 'graph';
+  window.history.pushState({}, '', '/p/catalogue');
+  const page = await render();
+  try {
+    const search = page.container.querySelector<HTMLInputElement>('[data-testid="catalogue-search"]');
+    expect(search).not.toBeNull();
+    const asked = pageReads().length;
+    // The areas stand collapsed until the reader opens one; the kinds of the chosen area are the page's rows.
+    const row = page.container.querySelector<HTMLButtonElement>('[data-testid="master-detail-row"][data-group="code"]');
+    await act(async () => { row?.click(); });
+    await settle();
+    const table = page.container.querySelector('[data-testid="catalogue-kinds"]');
+    expect(table).not.toBeNull();
+    await act(async () => { search!.focus(); });
+    // A word typed letter by letter: every press writes the address, and none of them reads the page again.
+    for (const word of ['A', 'As']) {
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+        setter?.call(search, word);
+        search!.dispatchEvent(new Event('input', { bubbles: true }));
+        search!.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await settle();
+    }
+    expect(page.container.querySelector('[data-testid="catalogue-kinds"]')).toBe(table);
+    expect(document.activeElement).toBe(search);
+    expect(pageReads()).toHaveLength(asked);
+    expect(window.location.search).toContain('q=As');
+    // A press on the menu's own catalogue address resets the slice the address carries, and the page follows it without
+    // a load of its own (ALX-3097 kept for ALX-3122: the press is still the way back to the whole catalogue).
+    await act(async () => { page.container.querySelector<HTMLAnchorElement>('[data-testid="nav-catalogue"]')?.click(); });
+    await settle();
+    expect(window.location.pathname).toBe('/p/catalogue');
+    expect(window.location.search).toBe('');
+    expect((page.container.querySelector('[data-testid="catalogue-search"]') as HTMLInputElement).value).toBe('');
+    expect(pageReads()).toHaveLength(asked);
+  } finally {
+    await page.close();
+    window.history.pushState({}, '', '/');
+  }
+});
+
 test('one page view is one operation, after one bootstrap', async () => {
   expect(window.location.pathname).toBe('/');
   window.history.pushState({}, '', `/e/catalogue/${ID}`);

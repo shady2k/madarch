@@ -101,6 +101,35 @@ export function catalogueAddress(slice: CatalogueSlice = {}): string {
   return text === '' ? PAGE_ADDRESSES.catalogue : `${PAGE_ADDRESSES.catalogue}?${text}`;
 }
 
+/**
+ * The catalogue's filter slice as the address carries it: the parameters the page keeps for a reload and a Back, and the
+ * ones a press of the page's own filters writes (ALX-3088).
+ */
+export const CATALOGUE_FILTER_PARAMS = ['q', 'area', 'taken', 'fill', 'records'] as const;
+
+/**
+ * The event the frame dispatches when a page's address moves without its route moving (a filter's press, a menu press that
+ * clears the slice): the answer stands, and a page that keeps its state in the address follows it (ALX-3122).
+ */
+export const ADDRESS_EVENT = 'madarch:address';
+
+/**
+ * The address a page is composed for (ALX-3122): the catalogue's filter slice is the page's own state, so a change to it
+ * alone never re-composes or re-asks the page a reader is filtering. Every other address is its own route: the query
+ * parameters a page's template declares, a run's id and a reader's `lang` and `role` stay part of it.
+ */
+export function routeOf(path: string): string {
+  const at = path.indexOf('?');
+  const pathname = at < 0 ? path : path.slice(0, at);
+  if (pathname !== PAGE_ADDRESSES.catalogue || at < 0) return path;
+  const query = new URLSearchParams(path.slice(at + 1));
+  for (const name of CATALOGUE_FILTER_PARAMS) query.delete(name);
+  // The keys are sorted, so two addresses that keep the same slice are one route whatever order their presses wrote.
+  const kept = [...query.entries()].sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+  const rest = new URLSearchParams(kept).toString();
+  return rest === '' ? pathname : `${pathname}?${rest}`;
+}
+
 /** The catalogue in selection mode with these kinds checked; the server adds their prerequisites. */
 export function catalogueSelectionAddress(kinds: readonly string[] = []): string {
   return catalogueAddress({ select: true, kinds });

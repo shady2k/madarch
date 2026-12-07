@@ -237,8 +237,8 @@ test('manifest planning reports kinds no output at all names, without scheduling
   expect(plan.requiresAgent).toBe(false);
   expect(plan.errors).toEqual([]);
   expect(plan.skipped).toEqual([
-    { kind: 'File', fields: ['description', 'title'], reason: 'no producer in the manifest' },
-    { kind: 'Summary', fields: [], reason: 'its prerequisite "File" has no producer in the manifest' },
+    { kind: 'File', fields: ['description', 'title'], reason: 'no producer in the manifest', code: 'no-producer' },
+    { kind: 'Summary', fields: [], reason: 'its prerequisite "File" has no producer in the manifest', code: 'prerequisite-unproduced', subject: 'File' },
   ]);
 });
 
@@ -349,7 +349,7 @@ test('review 1: a field no producer fills is an error, never a silent gap', asyn
   expect(plan.fieldProducers('File').get('body')).toEqual([]);
   // No agent plugin is held: the field is skipped, named, and the kind's own producer still runs.
   expect(plan.errors).toEqual([]);
-  expect(plan.skipped).toEqual([{ kind: 'File', fields: ['body'], reason: 'no producer in the manifest' }]);
+  expect(plan.skipped).toEqual([{ kind: 'File', fields: ['body'], reason: 'no producer in the manifest', code: 'no-producer' }]);
   const wiring = { manifest, productFolder: '/product', targets: { kinds: ['File'], requested: ['File'] }, locks: new Map([['index', { id: 'index', version: '1.0.0', closure: 'a'.repeat(64), path: 'plugins/index', line: 1 }]]) } as unknown as PluginTurnWiring;
   const planned = await createPluginTurnStage(wiring).plan(undefined as never);
   // The plan closes with the run's finalizing barrier whatever the roots are (ALX-2108).
@@ -433,7 +433,7 @@ test('an agent chosen fills a pulled-in dependency\'s agent-bound field too: Ð”Ð
   expect(plan.errors).toEqual([]);
   expect([...plan.selectedKinds]).toContain('Domain');
   // The dependency's agent-bound field is named among the unfilled, not refused and not silently planned.
-  expect(plan.skipped).toEqual([{ kind: 'File', fields: ['state_machines'], reason: 'the agent fills it, and this fill does not ask for this kind' }]);
+  expect(plan.skipped).toEqual([{ kind: 'File', fields: ['state_machines'], reason: 'the agent fills it, and this fill does not ask for this kind', code: 'agent-not-asked' }]);
 });
 
 test('a page that names its plan\'s kinds does not turn a pulled-in dependency into an asked one', () => {
@@ -441,7 +441,7 @@ test('a page that names its plan\'s kinds does not turn a pulled-in dependency i
   const manifest = manifestOf([kind('File', ['title', 'state_machines']), kind('Domain', ['title'], ['File'])], [plugin('index', [output('File', ['title']), output('Domain', ['title'])]), general(['File'])]);
   const plan = planManifestFill(manifest, '/product', ['Domain', 'File'], true, ['Domain']);
   expect(plan.errors).toEqual([]);
-  expect(plan.skipped).toEqual([{ kind: 'File', fields: ['state_machines'], reason: 'the agent fills it, and this fill does not ask for this kind' }]);
+  expect(plan.skipped).toEqual([{ kind: 'File', fields: ['state_machines'], reason: 'the agent fills it, and this fill does not ask for this kind', code: 'agent-not-asked' }]);
 });
 
 test('a pulled-in kind still names a field bound to a plugin the manifest lacks', () => {

@@ -27,6 +27,7 @@ import { logsAddress, RUNS_PAGE } from '../address.js';
 import { InlineCode } from './ui/inline-content.js';
 import { OfflineAction } from './ui/offline-action.js';
 import { useConnection } from '../connection.js';
+import { kindName } from './plan-words.js';
 import type { SectionContext } from './types.js';
 
 const LIVE = ['queued', 'running', 'paused'];
@@ -359,7 +360,9 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
     const labels = plan.data?.plan.plugins?.find((plugin) => plugin.name === name)?.labels;
     return labels?.[language] ?? labels?.['en'];
   };
-  const labelOf = (kind: string): string | undefined => catalogue.find((one) => one.kind === kind)?.many;
+  // A kind's name comes from the run's own plan first: a kind the sidebar leaves out still stands under its declared
+  // name, and its key is the last resort only (ALX-3122).
+  const labelOf = (kind: string): string | undefined => kindName(plan.data?.plan, context.navigation, kind, language);
   // The plan declares which plugins run an agent, so the page names the producer that found nothing as it is.
   const agentOf = (plugin: string): boolean => plan.data?.plan.plugins?.find((one) => one.name === plugin)?.agent === true;
   const groupLabelOf = (kind: string): string | undefined => {
@@ -552,7 +555,11 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
         <Card data-testid="fill-run-agents">
           <CardHeader><CardTitle>{t('knowledge.fillRun.agents.title')}</CardTitle></CardHeader>
           <CardContent>
-            {liveRun.agentExchanges.length === 0 ? <Paragraph small tone="muted">{t('knowledge.fillRun.agents.empty')}</Paragraph> : (
+            {liveRun.agentExchanges.length === 0
+              // A run that is still going has no agent work yet: the card says it is waiting for the agent, never that the
+              // run held no agent work at all (ALX-3122).
+              ? <Paragraph small tone="muted">{t(live ? 'knowledge.fillRun.agents.waiting' : 'knowledge.fillRun.agents.empty')}</Paragraph>
+              : (
               <PlainList flush>
                 {liveRun.agentExchanges.map((exchange) => {
                   const colon = exchange.unit.indexOf(':');

@@ -27,6 +27,11 @@ export interface SectionContext {
   readonly open: OpenPage;
   /** The same page, asked again with the variables the press named (a table's page, a filter, a sort). */
   readonly reload: (variables: Record<string, unknown>) => void;
+  /**
+   * Writes an address the page's own state holds — its filters, its mode — without asking the page again (ALX-3122): a
+   * filter of data already read never re-asks the graph, and the page keeps its answer and the focus the reader holds.
+   */
+  readonly quiet?: (address: string) => void;
   readonly subject?: string;
   readonly diagramRevision?: string;
   readonly role?: string;

@@ -1,5 +1,6 @@
 
 /** The words the catalogue and the preparation panel use for a kind's plan: its deterministic plugins and the agent's fields. */
+import type { Navigation } from '../client.js';
 import type { FillPlanKind, FillPlanView } from './command.js';
 
 export interface KindFilledBy {
@@ -33,4 +34,17 @@ export function fieldLabel(plan: FillPlanView | undefined, kind: string, field: 
 /** The plan kind by its id, or undefined when the plan does not hold it. */
 export function planKindOf(plan: FillPlanView | undefined, kind: string): FillPlanKind | undefined {
   return plan?.kinds.find((one) => one.kind === kind);
+}
+
+/**
+ * A kind's reader-facing name (ALX-3122): the words its own declaration gives in this language, then the frame's
+ * navigation — so a kind the sidebar leaves out still stands under its declared name on the preparation panel and a run's
+ * page. Undefined when the product names the kind nowhere: such a kind is the engine's own, and no reader's line names it.
+ */
+export function kindName(plan: FillPlanView | undefined, navigation: Navigation | null, kind: string, language: string): string | undefined {
+  const words: { readonly one: string; readonly many: string } | undefined = planKindOf(plan, kind)?.labels?.[language]
+    ?? planKindOf(plan, kind)?.labels?.['en'];
+  if (words !== undefined && words.many !== '') return words.many;
+  const held = navigation?.kinds.find((one) => one.kind === kind)?.many;
+  return held !== undefined && held !== '' ? held : undefined;
 }

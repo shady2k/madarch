@@ -26,16 +26,13 @@ import {
   chooseAgent, CommandError, isOffline, readAgentChoices, readAgents, readFillPlan, readFillStatus, readProduct, readProductSettings, saveReaderIsolation, saveProductSettings, startFillSelection, useCommandRead,
   type AgentChoicesAnswer, type AgentsAnswer, type FillPlanView, type FillStatusAnswer, type ProductSettingsAnswer,
 } from './command.js';
-import { fieldLabel, filledBy, planKindOf } from './plan-words.js';
+import { fieldLabel, filledBy, kindName, planKindOf } from './plan-words.js';
 import { fillEstimate } from './prepare-estimate.js';
 import { PluginNames } from './plugin-names.js';
-import type { Navigation } from '../client.js';
 import { catalogueSelectionAddress, PAGE_ADDRESSES, prepareAddress, runAddress } from '../address.js';
 import type { SectionContext } from './types.js';
 
 const PLUGINS_ONLY = 'plugins-only';
-const labelOf = (navigation: Navigation | null, kind: string): string => navigation?.kinds.find((one) => one.kind === kind)?.many ?? kind;
-
 export function PrepareSection({ context, inline = false }: { readonly context: SectionContext; readonly inline?: boolean }): ReactElement {
   const { t, i18n } = useTranslation();
   const descriptionId = useId();
@@ -186,6 +183,18 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
   const emptyFields = [...unfilled.values()].reduce((total, need) => total + need.fields.length, 0);
   const otherSkips = skipped.filter((entry) => !deferredKinds.includes(entry));
   const added = new Map(plan.added.map((entry) => [entry.kind, entry.neededBy]));
+  /**
+   * Why a kind stands skipped, in the reader's language (ALX-3122): the plan's code says it, the words it carries beside
+   * the code are the command's own English and are shown only for a reason this page does not know.
+   */
+  const skipReason = (entry: FillPlanView['skipped'][number]): string => {
+    const subject = entry.subject === undefined ? '' : kindName(plan, navigation, entry.subject, language) ?? entry.subject;
+    if (entry.code === 'no-producer') return t('prepare.noProducer');
+    if (entry.code === 'prerequisite-unproduced') return t('prepare.noPrerequisiteProducer', { kind: subject });
+    if (entry.code === 'input-unproduced') return t('prepare.noInputProducer', { kind: subject });
+    if (entry.code === 'agent-not-asked') return t('prepare.agentNotAsked');
+    return entry.reason;
+  };
   // The estimate beside the press: time, and the pause the product's setting takes when it names one.
   const minutes = fillEstimate(plan.units.length, requiresAgent && !pluginsOnly ? needsAgent.length : 0);
   const estimate = !pluginsOnly && requiresAgent && pauseAfter !== null
@@ -260,8 +269,8 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
               return (
                 <ListItem key={kind} variant="divided" density="normal" data-testid="prepare-kind">
                   <Stack row wrap align="baseline" gapX={2}>
-                    <Text emphasis>{at + 1}{t('common.numberSuffix')}{labelOf(navigation, kind)}</Text>
-                    {needed === undefined ? null : <Text small muted>{t('common.separator').trimStart()}{t('prepare.neededFor', { kind: labelOf(navigation, needed) })}</Text>}
+                    <Text emphasis>{at + 1}{t('common.numberSuffix')}{kindName(plan, navigation, kind, language) ?? kind}</Text>
+                    {needed === undefined ? null : <Text small muted>{t('common.separator').trimStart()}{t('prepare.neededFor', { kind: kindName(plan, navigation, needed, language) ?? needed })}</Text>}
                   </Stack>
                   {filled.plugins.length === 0 ? null : <Paragraph small tone="muted" data-testid="prepare-plugins">{t('prepare.pluginsLine')} <PluginNames names={filled.plugins} plan={plan} language={language} /></Paragraph>}
                   {filled.agent.length === 0 ? null : <Paragraph small tone="muted" data-testid="prepare-agent-fields">{t('prepare.agentLine', { fields: filled.agent.map((field) => fieldLabel(plan, kind, field, language)).join(', ') })}</Paragraph>}
@@ -276,12 +285,12 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
               <PlainList flush>
                 {otherSkips.map((entry) => (
                   <ListItem key={`${entry.kind}:${entry.fields.join(',')}`} small muted>
-                    <Text emphasis>{labelOf(navigation, entry.kind)}</Text>{t('common.separator')}
-                    {entry.applicability === undefined ? (entry.reason === 'no producer in the manifest' ? t('prepare.noProducer') : entry.reason) : (
+                    <Text emphasis>{kindName(plan, navigation, entry.kind, language) ?? entry.kind}</Text>{t('common.separator')}
+                    {entry.applicability === undefined ? skipReason(entry) : (
                       <>
                         <Text>{t(`applicability.state.${entry.applicability.state}`)}</Text>
                         <Paragraph>{t('applicability.reason', { reason: entry.applicability.reason })}</Paragraph>
-                        {entry.applicability.ancestor === undefined ? null : <Paragraph>{t('applicability.ancestor', { kind: labelOf(navigation, entry.applicability.ancestor) })}</Paragraph>}
+                        {entry.applicability.ancestor === undefined ? null : <Paragraph>{t('applicability.ancestor', { kind: kindName(plan, navigation, entry.applicability.ancestor, language) ?? entry.applicability.ancestor })}</Paragraph>}
                       </>
                     )}
                     {pluginsOnly && entry.applicability === undefined && entry.fields.length > 0 ? (
@@ -336,7 +345,7 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
               </DisclosureSummary>
               <PlainList flush space={{ top: 2 }}>
                 {[...unfilled.values()].map((need) => {
-                  const kind = labelOf(navigation, need.kind);
+                  const kind = kindName(plan, navigation, need.kind, language) ?? need.kind;
                   const fields = need.fields.map((field) => fieldLabel(plan, need.kind, field, language)).join(', ');
                   const wholeKind = planKindOf(plan, need.kind)?.agentOnly === true;
                   return (
@@ -374,7 +383,7 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
               {' '}<TextLink href={PAGE_ADDRESSES.settings} onClick={(event) => { event.preventDefault(); context.open(PAGE_ADDRESSES.settings); }} data-testid="prepare-pause-settings">{t('prepare.pauseSettings')}</TextLink>
             </Paragraph>
           ) : null}
-          {errors.map((error) => <Alert key={error.kind} variant="problem" space={{ top: 3 }} data-testid="prepare-plan-error"><AlertDescription>{t('prepare.planError', { kind: labelOf(navigation, error.kind), message: error.plugin === undefined ? error.message : t('prepare.missingPlugin', { plugin: error.plugin }) })}</AlertDescription></Alert>)}
+          {errors.map((error) => <Alert key={error.kind} variant="problem" space={{ top: 3 }} data-testid="prepare-plan-error"><AlertDescription>{t('prepare.planError', { kind: kindName(plan, navigation, error.kind, language) ?? error.kind, message: error.plugin === undefined ? error.message : t('prepare.missingPlugin', { plugin: error.plugin }) })}</AlertDescription></Alert>)}
           {failure === null ? null : <Alert variant="problem" space={{ top: 3 }}><AlertDescription>{failure}</AlertDescription></Alert>}
           <Stack row wrap align="center" gap={3} space={{ top: 4 }}>
             <Button variant="default" size="default" disabled={runDisabledReason !== null} disabledReason={runDisabledReason ?? ''} onClick={run} data-testid="prepare-run">

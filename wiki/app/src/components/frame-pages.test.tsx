@@ -344,10 +344,11 @@ test('the settings page names where the agent authorization was found, and says 
     expect(missing).not.toContain('apiKeyHelper');
     expect(page.container.querySelector('[data-testid="settings-agent-auth-signal-claude-code"]')?.textContent).toBe('/home/person/.claude');
     expect(page.container.querySelector('[data-testid="settings-agent-auth-signal-claude-code"]')?.getAttribute('data-auth-signal')).toBe('missing');
-    // Unknown: the safe sentence the check itself gives, never a silent empty line.
+    // Unknown: the page's own sentence of the state, and no signal — the adapter's English explanation is no reader's
+    // line in a Russian UI (ALX-3122).
     expect(page.container.querySelector('[data-testid="settings-agent-omp"]')?.textContent).toContain('авторизован ли omp');
-    expect(page.container.querySelector('[data-testid="settings-agent-auth-signal-omp"]')?.textContent).toBe('omp keeps no sign-in madarch knows.');
-    expect(page.container.querySelector('[data-testid="settings-agent-auth-signal-omp"]')?.getAttribute('data-auth-signal')).toBe('unknown');
+    expect(page.container.querySelector('[data-testid="settings-agent-auth-signal-omp"]')).toBeNull();
+    expect(page.container.textContent).not.toContain('omp keeps no sign-in madarch knows.');
   } finally {
     await page.close();
   }

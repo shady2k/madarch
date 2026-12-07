@@ -21,6 +21,11 @@ export interface FillPlanField {
 /** One selected kind's place in the plan. */
 export interface FillPlanKind {
   readonly kind: string;
+  /**
+   * The kind's reader-facing name per interface language, as its declaration writes it (ALX-3122): the preparation panel
+   * and a run's page name a kind by these words, never by the key of a kind the sidebar happens to leave out.
+   */
+  readonly labels?: Readonly<Record<string, { readonly one: string; readonly many: string }>>;
   readonly fields: readonly FillPlanField[];
   /** The fields an agent fills, alone or beside a producer it refines. */
   readonly agentFields: readonly string[];
@@ -90,7 +95,7 @@ export function fillPlanView(
   const agentKinds = new Set(plan.agentNeeds.map((need) => need.kind));
   // A prerequisite can have agent fields even when the plan leaves its extraction for a direct request.
   const deferredAgentKinds = new Set(plan.skipped
-    .filter((entry) => entry.reason === 'the agent fills it, and this fill does not ask for this kind')
+    .filter((entry) => entry.code === 'agent-not-asked')
     .map((entry) => entry.kind));
   const kinds = plan.selectedKinds.map((kind) => {
     const declared = manifest.kinds.get(kind)?.fields ?? [];
@@ -99,7 +104,8 @@ export function fillPlanView(
       return { field, producers, ...(labels === undefined ? {} : { labels: { ...labels } }) };
     });
     const agentOnly = (agentKinds.has(kind) || deferredAgentKinds.has(kind)) && !deterministicKinds.has(kind);
-    return { kind, fields, applicability: applicability.find(mark => mark.kind === kind) ?? {kind,state:'not-searched' as const,reason:'No applicability search recorded',evidence:[],contested:false}, agentFields: fields.filter((entry) => entry.producers.some(agent)).map((entry) => entry.field), ...(agentOnly ? { agentOnly: true as const } : {}) };
+    const words = manifest.kinds.get(kind)?.labels;
+    return { kind, ...(words === undefined ? {} : { labels: { ...words } }), fields, applicability: applicability.find(mark => mark.kind === kind) ?? {kind,state:'not-searched' as const,reason:'No applicability search recorded',evidence:[],contested:false}, agentFields: fields.filter((entry) => entry.producers.some(agent)).map((entry) => entry.field), ...(agentOnly ? { agentOnly: true as const } : {}) };
   });
   const units = run.order.flatMap((plugin) => run.selectedKinds
     .filter((kind) => run.outputs.get(plugin)?.has(kind) === true && !(agent(plugin) && skipsAgent(kind)))

@@ -28,6 +28,9 @@ duplicate-subject-edge: term.in-domain
 fields:
 - name: identifier
   type: text
+  labels:
+    en: Identifier
+    ru: Идентификатор
   binding:
     agent: A stable identifier for this concept within its subject field, independent of its labels.
 - name: name
@@ -39,6 +42,9 @@ fields:
     agent: The preferred label of the concept; show the subject in brackets when the word is ambiguous.
 - name: synonyms
   type: json
+  labels:
+    en: Synonyms
+    ru: Синонимы
   schema:
     $schema: https://json-schema.org/draft/2020-12/schema
     $ref: urn:madarch:value-type:text-list:v1
@@ -47,11 +53,17 @@ fields:
     agent: Alternative labels for the same concept in this subject field.
 - name: definition
   type: text
+  labels:
+    en: Definition
+    ru: Определение
   binding:
     agent: The meaning of this concept within its subject field.
 - name: ambiguous
   type: text
   nullable: true
+  labels:
+    en: Other meanings
+    ru: Другие значения
   binding:
     agent: Other meanings of this word in other subject fields; never merge them solely because their labels match.
 key:
