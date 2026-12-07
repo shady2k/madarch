@@ -11,8 +11,8 @@ import { createHash } from 'node:crypto';
  * literal that is SQL. No regular expression decides what SQL is, and no list of names stands in for the parse.
  *
  * A template literal with substitutions is read with each substitution standing as one harmless placeholder. A literal
- * the PostgreSQL parser refuses, and a statement whose table name is composed at run time, is never guessed: the unit
- * ends partial and names the file and the line of every such literal.
+ * the PostgreSQL parser refuses leaves the unit partial. Statements with runtime object keys fall outside the static
+ * inventory. Substitutions that obscure facts about a static object leave the unit partial.
  *
  * A selected file whose text the read did not reach is stated the same way, never dropped: the graph read returning no
  * blob for it, the host refusing the read in its own words, and a binary answer are told apart in the unit's `problems`,
@@ -386,6 +386,11 @@ function schemaTokensOf(text: string): { holds: boolean; opens: SchemaOpening; t
   try {
     scanned = scanPostgres(text) as typeof scanned;
   } catch {
+    // The lexer can reject a literal before returning its leading tokens, for example for an unterminated SQL string.
+    // Recover the opening words so an obvious schema declaration still reaches the parser and records its refusal.
+    const openingWords = text.match(/^\s*(?:(?:--[^\n]*\n|\/\*[\s\S]*?\*\/)\s*)*((?:[A-Za-z]+\b\s*){1,8})/u)?.[1];
+    const opens = opensSchemaStatement(openingWords?.trim().toUpperCase().split(/\s+/u) ?? []);
+    if (opens !== false) return { holds: true, opens, tokens: [] };
     SCAN_CACHE.set(text, { holds: false, opens: false });
     return { holds: false, opens: false };
   }
@@ -426,6 +431,7 @@ interface Literal {
   readonly sourceLines: readonly SourceLine[];
   /** Offsets where an unresolved TypeScript substitution inserted a placeholder into the parser input. */
   readonly substitutions: readonly number[];
+  readonly placeholder?: string;
 }
 
 interface SourceLine { readonly offset: number; readonly line: number }
@@ -522,6 +528,10 @@ function literalsOf(text: string, path: string, problems: Problem[], place: (lin
   };
   countBindings(ast);
   for (const name of constants.keys()) if (bindings.get(name) !== 1) constants.delete(name);
+  // Keep replacement text distinct from SQL identifiers and values the source actually writes.
+  const staticText = [text, ...constants.values()].join('\n').toLowerCase();
+  let placeholder = PLACEHOLDER;
+  for (let suffix = 1; staticText.includes(placeholder); suffix += 1) placeholder = `${PLACEHOLDER}${String(suffix)}_`;
   const found: Literal[] = [];
   const modules = new Set<string>();
   const starts = lineStartsOf(text);
@@ -567,7 +577,7 @@ function literalsOf(text: string, path: string, problems: Problem[], place: (lin
             const expression = Array.isArray(expressions) ? expressions[at - 1] as Record<string, unknown> : undefined;
             const known = expression?.['type'] === 'Identifier' && typeof expression['name'] === 'string' ? constants.get(expression['name']) : undefined;
             if (known === undefined) substitutions.push(written.length);
-            written += known ?? PLACEHOLDER;
+            written += known ?? placeholder;
           }
           const quasi = element !== null && typeof element === 'object' ? (element as Record<string, unknown>) : undefined;
           const value = quasi?.['value'];
@@ -584,7 +594,7 @@ function literalsOf(text: string, path: string, problems: Problem[], place: (lin
           written += raw;
         }
         if (!allRead) problems.push(place(line));
-        else found.push({ text: written, line, sourceLines, substitutions });
+        else found.push({ text: written, line, sourceLines, substitutions, ...(substitutions.length === 0 ? {} : { placeholder }) });
       }
       return;
     }
@@ -605,7 +615,6 @@ function tableNameOf(relation: PgNode | undefined): string | undefined {
   const name = relation['relname'];
   if (typeof name !== 'string' || name === '') return undefined;
   const schema = relation['schemaname'];
-  if (name.includes(PLACEHOLDER) || typeof schema === 'string' && schema.includes(PLACEHOLDER)) return undefined;
   // Preserve every statically known schema qualification.
   return typeof schema === 'string' && schema !== '' && schema !== 'public' ? `${schema}.${name}` : name;
 }
@@ -803,18 +812,17 @@ function indexSourceOf(tokens: readonly ScanToken[], bytes: Buffer, hasSubstitut
 }
 
 /** One `IndexStmt` added to its table. */
-function readIndex(database: Database, statement: PgNode, place: Place, source: IndexSource, problems: Problem[]): void {
+function readIndex(database: Database, statement: PgNode, place: Place, source: IndexSource, problems: Problem[], placeholder: string | undefined): void {
   const name = statement['idxname'];
   const tableName = tableNameOf(only(statement, 'relation'));
-  if (typeof name !== 'string' || name === '' || tableName === undefined || name.includes(PLACEHOLDER)) {
-    if (name !== undefined && typeof name === 'string' && name.includes(PLACEHOLDER)) return;
+  if (typeof name !== 'string' || name === '' || tableName === undefined) {
     problems.push({ ...place, line: place.lineStart, message: 'the index name or its table could not be read' });
     return;
   }
   const table = tableOf(database, tableName, place);
   const note = (reason: string) => table.notes.push(`${place.path}:${place.lineStart}: ${reason} on index ${name}`);
   const method = typeof statement['accessMethod'] === 'string' ? statement['accessMethod'] : 'btree';
-  if (method.includes(PLACEHOLDER)) {
+  if (placeholder !== undefined && method.includes(placeholder)) {
     note('the access method is composed at run time');
     return;
   }
@@ -848,6 +856,7 @@ function readIndex(database: Database, statement: PgNode, place: Place, source: 
     note('could not read the WHERE predicate');
     return;
   }
+  if (placeholder !== undefined) return;
   const where = statement['whereClause'] === undefined ? null : source.predicate ?? null;
   table.indexes.set(name, { name, unique: statement['unique'] === true, method, keys, where, place });
 }
@@ -895,8 +904,7 @@ function readTrigger(database: Database, node: PgNode, place: Place, problems: P
   const timing = TRIGGER_TIMING.get(typeof node['timing'] === 'number' ? node['timing'] : 0);
   const mask = typeof node['events'] === 'number' ? node['events'] : 0;
   const events = TRIGGER_EVENTS.filter(([bit]) => (mask & bit) !== 0).map(([, event]) => event);
-  if (typeof name !== 'string' || name === '' || table === undefined || functionName.length === 0 || timing === undefined || events.length === 0
-    || [name, ...functionName].some(part => part.includes(PLACEHOLDER))) {
+  if (typeof name !== 'string' || name === '' || table === undefined || functionName.length === 0 || timing === undefined || events.length === 0) {
     problems.push({ ...place, line: place.lineStart, onlyKind: TRIGGER_KIND, message: 'the SQL does not state a static trigger name, target, timing, events and function' });
     return;
   }
@@ -912,11 +920,11 @@ function readTrigger(database: Database, node: PgNode, place: Place, problems: P
   database.triggers.set(key, { name, table, timing, events, functionName, place });
 }
 
-function readTriggerBody(database: Database, node: PgNode, literal: number, place: Place, tokens: readonly ScanToken[], hasSubstitution: (start: number, end: number) => boolean): void {
+function readTriggerBody(database: Database, node: PgNode, literal: number, place: Place, tokens: readonly ScanToken[], hasSubstitution: (start: number, end: number) => boolean, placeholder: string | undefined): void {
   const name = stringsOf(node['funcname']);
   const returnType = stringsOf(only(node, 'returnType')?.['names']);
   // Trigger functions have a zero-argument signature. Arguments on EXECUTE FUNCTION are trigger data.
-  if (name.length === 0 || name.some(part => part.includes(PLACEHOLDER)) || Array.isArray(node['parameters']) && node['parameters'].length !== 0
+  if (name.length === 0 || name.some(part => placeholder !== undefined && part.includes(placeholder)) || Array.isArray(node['parameters']) && node['parameters'].length !== 0
     || (returnType.join('.') !== 'trigger' && returnType.join('.') !== 'pg_catalog.trigger')) return;
   const options = Array.isArray(node['options']) ? node['options'].map(element => only(element, 'DefElem')) : [];
   const language = stringOf(options.find(option => option?.['defname'] === 'language')?.['arg'])?.toLowerCase();
@@ -1077,7 +1085,7 @@ function databaseOf(model: Model, repository: string, place: Place): Database {
 }
 
 /** One statement of a literal, applied to the model. `lineOf` maps a byte offset of the literal to a file line. */
-function readStatement(database: Database, statement: PgNode, place: Place, lineOf: (offset: number) => number, checkAt: (offset: number) => string | undefined, problems: Problem[], indexSource: () => IndexSource): void {
+function readStatement(database: Database, statement: PgNode, place: Place, lineOf: (offset: number) => number, checkAt: (offset: number) => string | undefined, problems: Problem[], indexSource: () => IndexSource, placeholder: string | undefined): void {
   const create = only(statement, 'CreateStmt');
   const index = only(statement, 'IndexStmt');
   const alter = only(statement, 'AlterTableStmt');
@@ -1091,8 +1099,8 @@ function readStatement(database: Database, statement: PgNode, place: Place, line
   if (create !== undefined) {
     const relation = only(create, 'relation');
     const name = tableNameOf(relation);
-    if (name === undefined || name.includes(PLACEHOLDER)) {
-      if (name === undefined) problems.push(where(0));
+    if (name === undefined) {
+      problems.push(where(0));
       return;
     }
     // A session-local table is a measurement of this read, never a table of the product's schema (ALX-3016): the SQL
@@ -1122,13 +1130,13 @@ function readStatement(database: Database, statement: PgNode, place: Place, line
     // An index on a session-local table is session-local too: no table of it stands, so the index names none.
     const indexed = tableNameOf(only(index, 'relation'));
     if (indexed !== undefined && sessionLocal(database, indexed)) return;
-    readIndex(database, index, place, indexSource(), problems);
+    readIndex(database, index, place, indexSource(), problems, placeholder);
     return;
   }
   if (alter !== undefined) {
     const name = tableNameOf(only(alter, 'relation'));
-    if (name === undefined || name.includes(PLACEHOLDER)) {
-      if (name === undefined) problems.push(where(0));
+    if (name === undefined) {
+      problems.push(where(0));
       return;
     }
     if (sessionLocal(database, name)) return;
@@ -1158,7 +1166,7 @@ function readStatement(database: Database, statement: PgNode, place: Place, line
  * refuses is a problem naming its file and line; a literal that only mentions CREATE or ALTER inside other SQL is read
  * when it parses, and left alone when it does not.
  */
-function readLiteral(database: Database, literal: Literal, literalAt: number, place: Place, problems: Problem[], opening: SchemaOpening, tokens: readonly ScanToken[]): void {
+function readLiteral(database: Database, literal: Literal, literalAt: number, place: Place, problems: Problem[], opening: SchemaOpening, tokens: readonly ScanToken[], outsideStaticScope: (place: Place) => void): void {
   let answer: unknown;
   try {
     answer = parsePostgres(literal.text);
@@ -1187,14 +1195,31 @@ function readLiteral(database: Database, literal: Literal, literalAt: number, pl
     const end = length > 0 ? lineAt(tokenStarts, at + length) : tokens.length;
     const last = tokens[end - 1];
     const statementPlace: Place = { ...place, lineStart: lineAtByte(tokens[start]?.start ?? at), lineEnd: lineAtByte(Math.max(at, (last?.end ?? at) - 1)) };
-    const trigger = only(statement, 'CreateTrigStmt');
-    if (trigger === undefined && hasSubstitution(tokens[start]?.start ?? at, last?.end ?? at) && composedName(statement as PgNode)) {
-      problems.push({ repository: place.repository, path: place.path, line: statementPlace.lineStart, message: 'the table or index is named by a substitution, so the SQL does not state which one it creates: the literal is read as far as the names it holds' });
+    const node = statement as PgNode;
+    const statementTokens = tokens.slice(start, end);
+    const trigger = only(node, 'CreateTrigStmt');
+    const index = only(node, 'IndexStmt');
+    const declaration = trigger ?? index ?? only(node, 'CreateStmt') ?? only(node, 'AlterTableStmt');
+    const isSubstituted = (token: ScanToken) => hasSubstitution(token.start, token.end);
+    const substituted = declaration !== undefined && statementTokens.some(isSubstituted);
+    const placeholder = substituted ? literal.placeholder : undefined;
+    if (substituted) {
+      if (hasRuntimeObjectKey(declaration, trigger !== undefined ? 'TRIGGER' : index !== undefined ? 'INDEX' : undefined, statementTokens, isSubstituted)) {
+        outsideStaticScope(statementPlace);
+        continue;
+      }
+      problems.push({
+        repository: place.repository, path: place.path, line: statementPlace.lineStart,
+        ...(trigger === undefined ? {} : { onlyKind: TRIGGER_KIND }),
+        message: 'a substitution hides part of a static schema declaration',
+      });
+      if (trigger !== undefined) continue;
     }
-    const fn = only(statement, 'CreateFunctionStmt');
+    const fn = only(node, 'CreateFunctionStmt');
     if (trigger !== undefined) readTrigger(database, trigger, statementPlace, problems);
-    if (fn !== undefined) readTriggerBody(database, fn, literalAt, place, tokens.slice(start, end), hasSubstitution);
-    readStatement(database, statement as PgNode, statementPlace, lineAtByte, checkAt, problems, () => indexSourceOf(tokens.slice(start, end), bytes, hasSubstitution));
+    if (fn !== undefined) readTriggerBody(database, fn, literalAt, place, statementTokens, hasSubstitution, literal.placeholder);
+    const readable = placeholder === undefined ? node : withStaticTableMembers(node, placeholder);
+    readStatement(database, readable, statementPlace, lineAtByte, checkAt, problems, () => indexSourceOf(statementTokens, bytes, hasSubstitution), placeholder);
   }
 }
 
@@ -1235,15 +1260,62 @@ function checkExpressionAt(tokens: readonly ScanToken[], starts: readonly number
   return undefined;
 }
 
-/** Whether a statement's object name is composed at run time: the substitution's placeholder stands where a name goes. */
-function composedName(statement: PgNode): boolean {
-  const visit = (node: unknown): boolean => {
-    if (node === null || typeof node !== 'object') return false;
-    if (Array.isArray(node)) return node.some(visit);
-    return Object.entries(node).some(([key, value]) =>
-      (key === 'relname' || key === 'schemaname' || key === 'idxname') && typeof value === 'string' && value.includes(PLACEHOLDER) || visit(value));
+/** Keep readable members of a static table when a substitution obscures another member. */
+function withStaticTableMembers(statement: PgNode, placeholder: string): PgNode {
+  const containsSubstitution = (value: unknown) => JSON.stringify(value)?.includes(placeholder) === true;
+  const staticColumn = (column: PgNode): PgNode | undefined => {
+    if (!Array.isArray(column['constraints'])) return containsSubstitution(column) ? undefined : column;
+    // A foreign key contributes an edge. Its target can be unknown while the column's own values are known.
+    const constraints = column['constraints'].filter(constraint =>
+      only(constraint, 'Constraint')?.['contype'] !== 'CONSTR_FOREIGN' || !containsSubstitution(constraint));
+    const readable = { ...column, constraints };
+    return containsSubstitution(readable) ? undefined : readable;
   };
-  return visit(statement);
+  const create = only(statement, 'CreateStmt');
+  if (create !== undefined && Array.isArray(create['tableElts'])) {
+    const tableElts = create['tableElts'].flatMap(element => {
+      const column = only(element, 'ColumnDef');
+      if (column === undefined) return containsSubstitution(element) ? [] : [element];
+      const readable = staticColumn(column);
+      return readable === undefined ? [] : [{ ColumnDef: readable }];
+    });
+    return { CreateStmt: { ...create, tableElts } };
+  }
+  const alter = only(statement, 'AlterTableStmt');
+  if (alter !== undefined && Array.isArray(alter['cmds'])) {
+    const cmds = alter['cmds'].flatMap(element => {
+      const command = only(element, 'AlterTableCmd');
+      const column = only(command?.['def'], 'ColumnDef');
+      if (column === undefined) return containsSubstitution(element) ? [] : [element];
+      const readable = staticColumn(column);
+      return readable === undefined ? [] : [{ AlterTableCmd: { ...command, def: { ColumnDef: readable } } }];
+    });
+    return { AlterTableStmt: { ...alter, cmds } };
+  }
+  return statement;
+}
+
+/** Inspect the key of the declared object using its own relation and name tokens. */
+function hasRuntimeObjectKey(declaration: PgNode, nameAfter: 'INDEX' | 'TRIGGER' | undefined, tokens: readonly ScanToken[], substituted: (token: ScanToken) => boolean): boolean {
+  const relation = only(declaration, 'relation');
+  const relationStart = tokens.findIndex(token => token.start === relation?.['location']);
+  if (relationStart !== -1) {
+    for (let part = relationStart; part < tokens.length; part += 2) {
+      if (substituted(tokens[part]!)) return true;
+      if (tokens[part + 1]?.text !== '.') break;
+    }
+  }
+
+  // The parser does not attach a location to index and trigger names. Their grammar puts the name after the
+  // object keyword and, for indexes, optional CONCURRENTLY and IF NOT EXISTS.
+  if (nameAfter === undefined) return false;
+  const name = declaration[nameAfter === 'INDEX' ? 'idxname' : 'trigname'];
+  if (typeof name !== 'string') return false;
+  let at = tokens.findIndex(token => token.text.toUpperCase() === nameAfter) + 1;
+  if (tokens[at]?.text.toUpperCase() === 'CONCURRENTLY') at += 1;
+  if (tokens[at]?.text.toUpperCase() === 'IF') at += 3;
+  const token = tokens[at];
+  return token !== undefined && substituted(token);
 }
 
 // ---- the unit's answer -----------------------------------------------------------------------
@@ -1253,6 +1325,7 @@ const CONTENT_READ_CONCURRENCY = 8;
 async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult> {
   const inputs = (unit.inputs ?? {}) as {
     patterns?: unknown;
+    incompleteFiles?: unknown;
     contract?: { vertices: readonly { kind: string; fields: readonly { name: string }[] }[] };
     edgeOutputs?: readonly { kind: string; from: string; to: string }[];
     /** The repositories this run pinned, each with the commit the host read it at. */
@@ -1319,6 +1392,14 @@ async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult>
   if (uniqueFiles.length > 0) await loadPostgres();
   const snapshots = new Map<string, VertexResult>();
   const about: EdgeResult[] = [];
+  const logLimit = 8;
+  let outsideStaticScopeCount = 0;
+  const outsideStaticScope = (place: Place): void => {
+    outsideStaticScopeCount += 1;
+    if (outsideStaticScopeCount > logLimit) return;
+    const location = `${place.repository}/${place.path}`.slice(0, 512).replace(/[\r\n]/gu, ' ');
+    process.stderr.write(`db-schema: ${location}:${String(place.lineStart)}: skipped SQL with a runtime object key\n`);
+  };
   context.progress(0, uniqueFiles.length, 'read the file vertices');
   for (const [at, file] of uniqueFiles.entries()) {
     if (at > 0 && at % 32 === 0) await new Promise<void>(resolve => setImmediate(resolve));
@@ -1341,11 +1422,17 @@ async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult>
       const scanned = schemaTokensOf(literal.text);
       if (scanned.tokens === undefined) continue;
       const place: Place = { ...original, lineStart: literal.line, lineEnd: literal.line };
-      readLiteral(database, literal, literalAt, place, model.problems, scanned.opens, scanned.tokens);
+      readLiteral(database, literal, literalAt, place, model.problems, scanned.opens, scanned.tokens, outsideStaticScope);
     }
     if ((at + 1) % 32 === 0 || at + 1 === uniqueFiles.length) context.progress(at + 1, uniqueFiles.length, file.path);
   }
-  const result = answerOf(model, [...snapshots.values()], about, unit.unitId, inputs.contract === undefined ? undefined : unit.kind);
+  if (outsideStaticScopeCount > logLimit) {
+    process.stderr.write(`db-schema: skipped ${String(outsideStaticScopeCount - logLimit)} more declarations with runtime object keys\n`);
+  }
+  const answer = answerOf(model, [...snapshots.values()], about, unit.unitId, inputs.contract === undefined ? undefined : unit.kind);
+  const result: UnitResult = inputs.incompleteFiles === true && answer.end.state === 'complete'
+    ? { ...answer, end: { state: 'partial', cause: 'the pinned file inventory is incomplete' } }
+    : answer;
   if (inputs.contract === undefined) return result;
   const output = inputs.contract.vertices.find((vertex) => vertex.kind === unit.kind);
   if (output === undefined) throw new Error(`no selected output contract for ${unit.kind}`);

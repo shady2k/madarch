@@ -577,6 +577,17 @@ process.env.MADARCH_TEST_ERD_LIMIT = ${JSON.stringify(code)};`);
 }, 40_000);
 
 describe('the database page draws the schema and lists its tables', () => {
+  test('the database page explains the scope of the schema before its diagram', async () => {
+    const { composition } = await page('code.database', uid('app'));
+    const scope = sectionOf(composition, 'schema_scope');
+    expect(scope.component).toBe('text');
+    expect(scope.params['emptyText']).toEqual({
+      en: 'The schema covers static declarations in source code. Objects created at runtime are outside its scope.',
+      ru: 'Схема построена по статическим объявлениям из исходного кода. Объекты, создаваемые во время выполнения, остаются за её пределами.',
+    });
+    expect(composition.sections.indexOf(scope)).toBeLessThan(composition.sections.indexOf(sectionOf(composition, 'diagram')));
+  });
+
   test('the picture holds every table, field and directed constraint inside its database', async () => {
     const { composition } = await page('code.database', uid('app'));
     const section = sectionOf(composition, 'diagram');

@@ -94,7 +94,7 @@ function causeOf(result: UnitResult): string {
 }
 
 /** Runs one unit of the real plugin over the fixture, through the real host, at the patterns it is given. */
-async function run(sources: readonly Source[], patterns: readonly string[], options: { readonly reversed?: boolean } = {}): Promise<Answer> {
+async function run(sources: readonly Source[], patterns: readonly string[], options: { readonly reversed?: boolean; readonly incompleteFiles?: boolean } = {}): Promise<Answer> {
   const work = mkdtempSync(join(tmpdir(), 'madarch-db-unread-'));
   const pluginFolder = join(PLUGINS, 'plugins', 'db-schema');
   const closure = closureOf(pluginFolder);
@@ -135,7 +135,7 @@ async function run(sources: readonly Source[], patterns: readonly string[], opti
   try {
     const session = await host.open();
     try {
-      const outcome = await session.runUnit({ unitId: 'schema', kind: 'code.database', key: {}, inputs: { patterns: [...patterns] } });
+      const outcome = await session.runUnit({ unitId: 'schema', kind: 'code.database', key: {}, inputs: { patterns: [...patterns], incompleteFiles: options.incompleteFiles } });
       if (outcome.state !== 'extracted') throw new Error(`the unit was not extracted: ${outcome.cause.code}: ${outcome.cause.message}`);
       return { result: outcome.result, operations, frames };
     } finally {
@@ -165,10 +165,41 @@ describe.skipIf(sandboxProblem !== undefined)('the database reader states a sele
     expect(answer.result.problems ?? []).toEqual([]);
   }, 120_000);
 
+  const outsideStaticScope: Source = {
+    path: 'src/template.ts', blob: 'template',
+    text: 'export const ddl = `CREATE TABLE "${runtimeTable}" (id bigint);`;',
+  };
+
+  test('an incomplete inventory stays partial even when every listed source is readable', async () => {
+    const answer = await run([statesTable('src/first.ts', 'first'), outsideStaticScope], ['src/*.ts'], { incompleteFiles: true });
+    expect(tablesOf(answer)).toEqual(['first']);
+    expect(answer.result.end.state).toBe('partial');
+    expect(causeOf(answer.result)).toContain('file inventory is incomplete');
+    expect(answer.operations.flatMap(operation => operation.removals ?? [])).toEqual([]);
+  }, 120_000);
+
+  test('a runtime table template cannot hide a missing field or a SQL parse failure', async () => {
+    const field = { path: 'src/field.ts', blob: 'field', text: 'export const ddl = `ALTER TABLE first ADD COLUMN ${runtimeColumn} text;`;' };
+    const broken = { path: 'src/broken.ts', blob: 'broken', text: 'export const ddl = `CREATE TABLE broken (;`;' };
+    const foreignKey = { path: 'src/relation.ts', blob: 'relation', text: 'export const ddl = `ALTER TABLE first ADD FOREIGN KEY (id) REFERENCES ${runtimeTable} (id);`;' };
+    const unclosed = { path: 'src/unclosed.ts', blob: 'unclosed', text: "export const ddl = `CREATE TABLE unclosed (id text DEFAULT ');`;" };
+    const answer = await run([statesTable('src/first.ts', 'first'), outsideStaticScope, field, broken, foreignKey, unclosed], ['src/*.ts']);
+    expect(answer.result.end.state).toBe('partial');
+    expect(problemsOf(answer)).toEqual([
+      expect.stringContaining('app/src/broken.ts:1 the SQL parser refused'),
+      expect.stringContaining('app/src/field.ts:1'),
+      expect.stringContaining('app/src/relation.ts:1'),
+      expect.stringContaining('app/src/unclosed.ts:1 the SQL parser refused'),
+    ]);
+    expect(answer.operations.flatMap(operation => operation.vertices ?? []).map(vertex => vertex.key['name']))
+      .not.toContain('madarch_substitution');
+  }, 120_000);
+
   test('a file the graph read returned no blob for is stated with its repository, path, line and cause', async () => {
     const answer = await run([
       statesTable('src/first.ts', 'first'),
       { path: 'src/missing.ts', blob: null },
+      outsideStaticScope,
     ], ['src/*.ts']);
     // The readable source still states its table: one unread file never silences the others.
     expect(tablesOf(answer)).toEqual(['first']);

@@ -214,7 +214,22 @@ const CONSTRAINTS: Fixture = {
   ],
 };
 
-const FIXTURES: readonly Fixture[] = [SCHEMA, OWNER, EARLY, BODIES, DECLARED, REPLACED, BRANCHES, RESTATED, DECLARATIONS, CONSTRAINTS];
+const TEMPLATES: Fixture = {
+  path: 'src/templates.ts',
+  lines: [
+    'export const ddl = `',
+    'CREATE TABLE "${runtimeSchema}".outside_scope (id bigint);',
+    'CREATE TABLE madarch_substitution (id bigint);',
+    'CREATE INDEX CONCURRENTLY IF NOT EXISTS "${runtimeIndex}" ON madarch_substitution (id);',
+    'CREATE INDEX static_index ON "${runtimeSchema}".outside_scope (id);',
+    'CREATE TRIGGER "${runtimeTrigger}" BEFORE INSERT ON madarch_substitution EXECUTE FUNCTION guard();',
+    'CREATE TRIGGER runtime_target BEFORE INSERT ON "${runtimeSchema}".outside_scope EXECUTE FUNCTION guard();',
+    'CREATE TRIGGER static_trigger BEFORE INSERT ON madarch_substitution EXECUTE FUNCTION guard();',
+    '`;',
+  ],
+};
+
+const FIXTURES: readonly Fixture[] = [SCHEMA, OWNER, EARLY, BODIES, DECLARED, REPLACED, BRANCHES, RESTATED, DECLARATIONS, CONSTRAINTS, TEMPLATES];
 
 /** The source one fixture file holds. */
 const sourceOf = (fixture: Fixture): string => fixture.lines.join('\n');
@@ -306,8 +321,16 @@ test('trigger definitions keep timing, events, target, function, pinned source a
   expect(vertex('code.trigger', 'entry_stamp')?.values).toEqual({ timing: 'BEFORE', events: ['UPDATE'], function_name: 'audit.stamp', body_unavailable: 'ambiguous-definition' });
   expect(vertex('code.trigger', 'dynamic_target')).toBeUndefined();
   const dynamicLine = lineOfText(SCHEMA, 'CREATE TRIGGER dynamic_target BEFORE INSERT ON ${runtimeTable} FOR EACH ROW EXECUTE FUNCTION audit.guard();');
-  expect(verdict.answer.problems?.filter(problem => problem.path === SCHEMA.path && problem.line === dynamicLine).map(problem => problem.message))
-    .toEqual(['the SQL does not state a static trigger name, target, timing, events and function']);
+  expect(verdict.answer.problems?.filter(problem => problem.path === SCHEMA.path && problem.line === dynamicLine) ?? []).toEqual([]);
+});
+
+test('only actual substitutions in an object key put its declaration outside the static inventory', () => {
+  expect(vertices.filter(one => one.evidence?.path === TEMPLATES.path && ['code.table', 'code.index', 'code.trigger'].includes(one.kind))
+    .map(one => [one.kind, one.key['name']])).toEqual([
+    ['code.trigger', 'static_trigger'],
+    ['code.table', 'madarch_substitution'],
+  ]);
+  expect((verdict.answer.problems ?? []).filter(problem => problem.path === TEMPLATES.path)).toEqual([]);
 });
 
 test('a replaced body stands beside another file\'s body, and no textual order erases the disagreement', () => {
