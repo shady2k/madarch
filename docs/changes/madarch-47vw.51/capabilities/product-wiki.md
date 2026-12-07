@@ -734,14 +734,22 @@ as one JSON object.
 
 ## Requirement: entity-catalogue — The entity catalogue lists every declared kind, and tells the product from the kinds a person may connect
 When a product's wiki serves its catalogue page, the page shall list every
-kind the product's catalogue declares, one row each, in code point order of
-the kinds' names — the kinds with records and the kinds with none, the kinds
-the product takes and those declared with the template policy `none` alike;
-only the engine's service vertices are left out, a protected kind the manifest
-names as a prerequisite without declaring it. The page shall read that list
-from the product's published kind declarations in its own operation, with one
-batched count of the records the graph holds of each kind, and the module that
-draws it shall name no kind of its own.
+kind the product's catalogue declares, one row each — the kinds with records
+and the kinds with none, the kinds the product takes and those declared with
+the template policy `none` alike; only the engine's service vertices are left
+out, a protected kind the manifest names as a prerequisite without declaring
+it. The rows of each group shall stand in code point order of the kinds'
+names, and the groups and subgroups in the order the manifest declares them.
+The page shall read that list from the product's published kind declarations
+in its own operation, with one batched count of the records the graph holds of
+each kind, and the module that draws it shall name no kind of its own.
+
+A product made before the selection existed shall be served as if its stored
+catalogue template carried it: where the template's `catalogue` section is the
+stock body that bound no query, the engine shall add the section's own root
+selection while it reads the published template, never by rewriting the
+product's file or its pinned evidence, so an authored template keeps every
+edit its author made.
 
 Each row shall state the kind's name in the reader's language, else the
 product's fallback language, else the kind's own name; its description; the
@@ -773,6 +781,11 @@ unavailable.
 - Given: a kind the product takes whose template policy is `none`, and a kind it takes whose policy is `page` and which holds no records
 - When: the rows are read, and the product filter is set to «in the product»
 - Then: only the kind with the `page` policy stands under the filter, and the taken kind with the policy `none` says it is available to connect
+
+### Scenario: previous-catalogue-template
+- Given: a product made by a previous engine whose `templates/catalogue.yaml` is the stock body that bound the `catalogue` section without a query
+- When: its catalogue page is opened with the current engine
+- Then: the page lists every kind the product declares, its search and its filters act on them, and the product's template file keeps the bytes its author wrote
 
 ### Scenario: filters-and-selection-are-separate
 - Given: a catalogue page whose product filter shows the kinds not in the product
