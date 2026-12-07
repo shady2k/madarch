@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { parsePluginManifest } from '../src/plugin/closure.js';
 import { planFillDeclarations, planManifestFill } from '../src/plugin/fill-declarations.js';
-import { createPluginTurnStage, planPluginTurns, type PluginTurnWiring } from '../src/fill/plugin-turns.js';
+import { agentTaskOf, createPluginTurnStage, planPluginTurns, type PluginTurnWiring } from '../src/fill/plugin-turns.js';
 import type { KindsManifest } from '../src/product/manifest/kinds.js';
 import { fillTargets } from '../src/knowledge/fill-targets.js';
 
@@ -564,4 +565,68 @@ test('edge-only outputs follow their companion and never produce file fields or 
     expect(run.outputs.get('glossary')?.has('code.file') ?? false).toBe(selected === 'doc.term');
     expect(run.outputs.get('imports')?.has('code.file') ?? false).toBe(selected === 'code.package');
   }
+});
+
+test('ALX-3124: a required key-edge parent joins the fill the dependant kind was asked for', () => {
+  // The catalogue's glossary term needs a subject field as its key-edge parent, and the graph writer refuses every term
+  // without one (`REQUIRED_PARENT doc.term.doc.term-subject`). Asking for terms must fill the fields too, not defer them.
+  const catalogue = [
+    kind('domain', ['name']),
+    { ...kind('doc.term', ['identifier', 'name'], ['domain']), keyEdges: [{ role: 'doc.term-subject', edge: 'term.in-domain', direction: 'from' as const, onDelete: 'restrict' as const }] },
+  ];
+  const agent = plugin('agent', [output('*', '*', { coverage: 'gaps' })], true);
+  const manifest = { ...manifestOf(catalogue, [agent]), edges: new Map([
+    ['term.in-domain', { name: 'term.in-domain', from: ['doc.term'], to: ['domain'] }],
+  ]) as unknown as KindsManifest['edges'] };
+  const plan = planManifestFill(manifest, '/product', ['doc.term'], true, ['doc.term']);
+  expect(plan.errors).toEqual([]);
+  expect(plan.skipped).toEqual([]);
+  expect(plan.selectedKinds).toEqual(['domain', 'doc.term']);
+  // The subject field is filled by the same fill, and its turn stands before the terms' turn.
+  expect(plan.outputs.get('agent')?.get('domain')).toEqual(['name']);
+  expect(plan.unitPredecessors('agent', 'doc.term')).toEqual([{ plugin: 'agent', kind: 'domain' }]);
+  expect(plan.unitPredecessors('agent', 'domain')).toEqual([]);
+});
+
+test('ALX-3124: a key-edge parent that is no derives-from prerequisite still fills first', () => {
+  const catalogue = [
+    kind('team', ['name']),
+    { ...kind('note', ['text']), keyEdges: [{ role: 'note-team', edge: 'note.in-team', direction: 'from' as const, onDelete: 'restrict' as const }] },
+  ];
+  const agent = plugin('agent', [output('*', '*', { coverage: 'gaps' })], true);
+  const manifest = { ...manifestOf(catalogue, [agent]), edges: new Map([
+    ['note.in-team', { name: 'note.in-team', from: ['note'], to: ['team'] }],
+  ]) as unknown as KindsManifest['edges'] };
+  const plan = planManifestFill(manifest, '/product', ['note'], true, ['note']);
+  expect(plan.selectedKinds).toEqual(['team', 'note']);
+  expect(plan.outputs.get('agent')?.has('team')).toBe(true);
+  expect(plan.unitPredecessors('agent', 'note')).toEqual([{ plugin: 'agent', kind: 'team' }]);
+
+  // Without the agent the fill holds no producer for either kind, and names both instead of running a note no team holds.
+  const noAgent = { ...manifest, plugins: new Map() };
+  const still = planManifestFill(noAgent, '/product', ['note'], false, ['note']);
+  expect(still.skipped.map((entry) => entry.kind)).toEqual(['note', 'team']);
+  expect(still.skipped.find((entry) => entry.kind === 'note')?.reason).toBe('its prerequisite "team" has no producer in the manifest');
+});
+
+test('ALX-3124: the agent task names every required key-edge role of the kind it fills', () => {
+  const term = {
+    ...kind('doc.term', ['identifier', 'name'], ['domain']),
+    descriptions: { en: 'A glossary term.' },
+    keyEdges: [{ role: 'doc.term-subject', edge: 'term.in-domain', direction: 'from' as const, onDelete: 'restrict' as const }],
+  };
+  const outputs = {
+    vertices: [{ kind: 'doc.term', key: ['identifier'], keyEdges: [{ role: 'doc.term-subject', edge: 'term.in-domain', direction: 'from' as const, onDelete: 'restrict' as const }], fields: [{ name: 'identifier', type: 'text' }] }],
+    edges: [],
+  };
+  const task = agentTaskOf(term as never, outputs as never, [{ kind: 'term.in-domain', from: ['doc.term'], to: ['domain'] }]);
+  expect(task['keyEdges']).toEqual([{ role: 'doc.term-subject', edge: 'term.in-domain', side: 'from', parentKinds: ['domain'] }]);
+  expect(task['relations']).toEqual([]);
+});
+
+test('ALX-3124: the agent prompt states the required parent roles a vertex carries', () => {
+  const prompt = readFileSync(new URL('../plugins/agent-fill/prompt.md', import.meta.url), 'utf8');
+  expect(prompt).toContain('keyEdges');
+  expect(prompt).toContain('doc.term-subject');
+  expect(prompt).toContain('the graph refuses a vertex without it');
 });

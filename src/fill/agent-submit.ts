@@ -85,6 +85,28 @@ export interface AgentSubmissionView {
  */
 export class SubmissionRefused extends Error {}
 
+/**
+ * The graph writer's refusal of a fact, in the words a person can act on (`<file>:<line>: CODE ...`, `src/graph/write.ts`):
+ * an entry the writer will not take — a required parent the graph does not hold, a key the kind does not declare, an
+ * identity that conflicts — never a lost lease, a closed transaction or a database failure. Such a refusal answers as the
+ * tool's own failure, so the agent corrects the batch or ends the unit instead of the whole turn dying on one entry
+ * (ALX-3124).
+ */
+const WRITER_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  'REQUIRED_PARENT', 'MISSING_ENDPOINT', 'KEY_EDGE_CYCLE', 'UID_IDENTITY_CONFLICT', 'INVALID_KEY',
+  'INVALID_IDENTITY_SCOPE', 'UNKNOWN_KIND', 'UNKNOWN_KEY', 'UNKNOWN_KEY_EDGE_ROLE', 'SOURCE_FORBIDDEN', 'TYPE_MISMATCH',
+]);
+export function writerRefusalOf(error: unknown): SubmissionRefused | undefined {
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : undefined;
+  if (message === undefined) return undefined;
+  // The writer's place is `<file>:<line>: CODE …`, so the code is the first word after the place, read as text.
+  const at = message.indexOf(': ');
+  if (at < 0) return undefined;
+  const rest = message.slice(at + 2);
+  const stop = rest.indexOf(' ');
+  return WRITER_REFUSAL_CODES.has(stop < 0 ? rest : rest.slice(0, stop)) ? new SubmissionRefused(message) : undefined;
+}
+
 /** What the submission commits through: the unit's own validation and the graph's one writer, with the S2 seams. */
 export interface AgentSubmissionHost {
   readonly unitId: string;
@@ -113,7 +135,7 @@ export const SUBMIT_RESULT_TOOL: McpToolDefinition = {
     type: 'object',
     additionalProperties: false,
     properties: {
-      vertices: { type: 'array', items: { type: 'object' }, description: 'The vertices of this batch: kind, key, values and the immutable evidence each value stands on.' },
+      vertices: { type: 'array', items: { type: 'object' }, description: 'The vertices of this batch: kind, key, the required parent roles (keyEdges) the kind declares, values and the immutable evidence each value stands on.' },
       edges: { type: 'array', items: { type: 'object' }, description: 'The edges of this batch: kind, both ends, and their evidence.' },
       removals: { type: 'array', items: { type: 'object' }, description: 'The vertices this unit\'s input no longer holds, by kind and key.' },
       edgeRemovals: { type: 'array', items: { type: 'object' }, description: 'The edges this unit\'s input no longer holds, by kind and ends.' },
@@ -317,6 +339,8 @@ export function createAgentSubmission(host: AgentSubmissionHost): { submit(input
         result = await host.commit({ ...(keptVertices.length === 0 ? {} : { vertices: keptVertices }), ...(keptEdges.length === 0 ? {} : { edges: keptEdges }) });
       } catch (error) {
         if (error instanceof SubmissionRefused) return refused(error.message, 'not-committed');
+        const refusal = writerRefusalOf(error);
+        if (refusal !== undefined) return refused(refusal.message, 'not-committed');
         throw error;
       }
       receipt = result.receipt;
@@ -359,6 +383,8 @@ export function createAgentSubmission(host: AgentSubmissionHost): { submit(input
       retraction = await host.commit({ removals: [...heldRemovals], ...(heldEdgeRemovals.length === 0 ? {} : { edgeRemovals: [...heldEdgeRemovals] }) });
     } catch (error) {
       if (error instanceof SubmissionRefused) return refused(error.message, 'not-committed');
+      const refusal = writerRefusalOf(error);
+      if (refusal !== undefined) return refused(refusal.message, 'not-committed');
       throw error;
     }
     if (!retraction.duplicate) host.onFactBatchCommitted?.();

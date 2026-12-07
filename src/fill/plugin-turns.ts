@@ -730,13 +730,22 @@ function unitStopped(id: string, code: string, message: string): Error {
  * field of its answer means, in English. Nothing of the graph is preloaded: the agent's session carries madarch's graph
  * server, and it reads there what it decides it needs.
  */
-function agentTaskOf(kind: KindDecl, outputs: PluginContractDeclaration): Record<string, unknown> {
+type TaskEdge = { readonly kind: string; readonly from: string | readonly string[]; readonly to: string | readonly string[] };
+export function agentTaskOf(kind: KindDecl, outputs: PluginContractDeclaration, edges: readonly TaskEdge[] = outputs.edges): Record<string, unknown> {
   const vertex = outputs.vertices.find((held) => held.kind === kind.name);
   return {
     kind: kind.name,
     what: kind.descriptions?.['en'] ?? kind.name,
     key: [...(vertex?.key ?? kind.key ?? [])],
     fields: (vertex?.fields ?? []).map((field) => ({ name: field.name, meaning: field.meaning })),
+    // A required parent role is part of the answer, not an optional relation: a vertex without it is refused by the
+    // graph writer, so the agent reads the role, the edge, the side it stands on and the kinds the parent may be.
+    keyEdges: (vertex?.keyEdges ?? []).map((role) => {
+      const edge = edges.find((held) => held.kind === role.edge);
+      const parent = role.direction === 'from' ? edge?.to : edge?.from;
+      const parentKinds = parent === undefined ? undefined : typeof parent === 'string' ? [parent] : [...parent];
+      return { role: role.role, edge: role.edge, side: role.direction, ...(parentKinds === undefined ? {} : { parentKinds }) };
+    }),
     relations: outputs.edges.map((edge) => ({ kind: edge.kind, from: edge.from, to: edge.to })),
   };
 }
@@ -1381,7 +1390,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       // checkout and no locale map is handed to it. Another plugin's agent part keeps its own inputs.
       const catalogueAgent = unit.plugin.contract?.agent?.catalogue === true;
       const agentInputs = unit.plugin.contract?.agent === undefined ? undefined : catalogueAgent
-        ? agentTaskOf(unit.kind, outputs)
+        ? agentTaskOf(unit.kind, outputs, wiring.contract.edge.map((edge) => ({ kind: edge.name, from: edge.from, to: edge.to })))
         : { contract: outputs, kinds: [unit.kind], kind: unit.kind, files: [] };
       // The product's own vertex is the fact a producer needs to state a reference from the product to what it reads
       // (0039, item 1): the start wrote that vertex under the same identity, and a product with no home kind in the

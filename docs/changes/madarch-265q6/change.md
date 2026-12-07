@@ -1,0 +1,87 @@
+# A fill fills the required key-edge parent of the kind it was asked for
+
+Change: madarch-265q6
+Base: fc77f7195659f0ab1f15b9636ed847334b32292f
+Tasks: madarch-265q6
+Kind: no-behavior
+
+## Intent
+
+A live agent fill of glossary terms on the owner's stand ran for 239 s and died with `the run failed: no unit
+published`. The unit's own journal named why:
+
+    plugin-turns/agent-fill:doc.term raised: REQUIRED_PARENT doc.term.doc.term-subject
+
+`doc.term` declares `derives-from: [domain]` and the required `key-edges` role `doc.term-subject`
+(`term.in-domain` → `domain`), and the graph writer refuses every term without that parent (`src/graph/write.ts`). The
+plan, however, treated `domain` as an unasked conceptual prerequisite: its agent gaps "wait for a later fill"
+(madarch-64o5.63), so the plan ran the term's agent turn with no subject field in the graph and no way to name one.
+The agent was also told nothing about the role — neither its task nor `plugins/agent-fill/prompt.md` mentioned
+`keyEdges` at all — and when it submitted a term without one, the writer's refusal raised out of the turn instead of
+answering the `submit_result` call, so the whole unit died and the run published nothing.
+
+A required key-edge parent is now a prerequisite of the fill's own order: the fill that is asked for a dependant kind
+fills the parent too, keeps its turn before the dependant's, and — where nothing can produce the parent — names it
+before the run instead of starting a turn that cannot succeed. The agent reads each required parent role in its task,
+the prompt shows the `keyEdges` field of a vertex, and the writer's own refusal of a fact answers the tool, so an agent
+that states a term without its subject can correct the batch or end the fill with a partial marker.
+
+No requirement changes: the fill still fills exactly the kinds it was asked for and the kinds their facts rest on, and
+the plan still names what it leaves out.
+
+## Out of scope
+
+- The other three findings of the same live run (ALX-3113, ALX-3122, ALX-3123) and the stand itself, which is untouched
+  until the whole package of fixes is ready.
+- A live model run of the fill. The plan and the tool contract are proven here; the end-to-end press on `doc.term` with
+  `domain` on GigaChat belongs to the stage's live acceptance.
+- Conceptual `derives-from` prerequisites that are not key-edge parents: their agent gaps still wait for the fill that
+  asks for them (madarch-64o5.63).
+
+## Rationale
+
+Two rules meet here and only one of them can give way. An unasked conceptual prerequisite keeps its agent gaps for a
+later fill so that pressing a fill for one kind does not quietly spend the agent on the whole catalogue. A required
+key-edge parent cannot be left out at all: the writer refuses every fact of the dependant kind without it, so deferring
+it does not make the fill smaller, it makes it fail. The planner therefore joins the parent to the fill, which is the
+same rule it already applies to a read that needs a real source now. Deferring the parent stays for every kind the
+writer does not require.
+
+## Preserved contracts
+
+- fill-orchestrator/plan: a run still plans its units from the declared stages and the product's configuration; the plugin-turn stage plans one unit per kind it will fill, and a kind it cannot fill is named, never started.
+- fill-orchestrator/attempt: a unit still follows one attempt through a lease, a draft and a validation; a fact the graph's writer refuses is answered to the agent as the tool's own refusal, and the attempt's own failure is the writer's, not a hidden one.
+- product-repository/manifest: a product's manifest still declares its kinds, their keys and their required `key-edges` roles, and the reader refuses what the contract refuses; the fill reads those declarations as written.
+- product-wiki/acp-agent: madarch still drives the agent over the Agent Client Protocol, the agent's facts still come through `submit_result` alone, and the chat text is still no channel for them.
+
+## Coverage
+
+- fill-orchestrator/plan: test
+- fill-orchestrator/attempt: test
+- product-repository/manifest: test
+- product-wiki/acp-agent: test
+
+## Blocking questions
+
+None.
+
+## Design and decisions
+
+The planner treats a required key-edge parent as a prerequisite beside `derives-from`: `fillKindsOf` reports the parent
+kinds of a kind's `key-edges` roles, the plan's prerequisite walk follows them, and the agent's wildcard covers them for
+the kinds the fill was asked for and their prerequisite closure. A kind's agent task and the fill prompt state each
+required role, so the agent knows the parent before it writes. The graph writer's refusal of a fact is read by its own
+code word (`REQUIRED_PARENT`, `MISSING_ENDPOINT`, `UID_IDENTITY_CONFLICT`, …) and answered as the tool's refusal.
+
+## Where it is seen
+
+Kind: request
+Place: `POST /api/fill-plan`, and the fill page's run preparation that reads it
+
+1. A person opens a product's fill page, checks the glossary-term kind, chooses an agent and a token cap, and asks for the
+   plan: the preparation now names the term's subject field among the kinds this press fills and shows its turn before
+   the terms' turn, instead of planning terms alone.
+2. The person presses the fill: the subject fields are written first, and every term the agent states names one, so the
+   run publishes terms instead of failing with `no unit published`.
+3. A product whose plugins cannot fill the subject field at all names that kind in the preparation before the press,
+   rather than starting a run that cannot succeed.

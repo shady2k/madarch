@@ -141,6 +141,23 @@ describe('submit_result commits a batch before its ack', () => {
     expect(calls).toBe(2);
   });
 
+  test("ALX-3124: the graph writer's own refusal answers the tool, and the turn can still state its end", async () => {
+    // The stand's run died here: a term without its subject field raised `REQUIRED_PARENT doc.term.doc.term-subject`,
+    // which killed the whole turn and left the unit "no unit published". The writer's words are the agent's to read.
+    const { submission } = setup({
+      commit: async () => { throw new Error('src/graph/write.ts:61: REQUIRED_PARENT doc.term.doc.term-subject'); },
+    });
+    const refusedBatch = await submission.submit({ vertices: [vertex] });
+    expect(refusedBatch.isError).toBe(true);
+    expect(refusedBatch.answer).toMatchObject({ error: { code: 'not-committed' } });
+    expect(JSON.stringify(refusedBatch.answer)).toContain('REQUIRED_PARENT doc.term.doc.term-subject');
+    expect(submission.read().vertices).toEqual([]);
+    // The turn is alive: a partial end still states why the kind was left unfilled.
+    const ended = await submission.submit({ end: { state: 'partial', cause: 'no subject field holds the term' } });
+    expect(ended.isError).toBe(false);
+    expect(submission.read().end).toEqual({ state: 'partial', cause: 'no subject field holds the term' });
+  });
+
   test('a lost lease propagates instead of being answered', async () => {
     const stale = new Error('the attempt lost its fence');
     const { submission } = setup({ commit: async () => { throw stale; } });
