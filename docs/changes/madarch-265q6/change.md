@@ -152,8 +152,13 @@ With that launch the gateway model reaches the graph through the tools the promp
   the terms. Its own model quality, not the launch, is what is left there; the gateway on this machine offers no other
   free model (`omp models` lists seven, `Qwen4-35B-A3B` is no longer among them).
 - `glm-5.3-flash` — the same gateway, the same launch, the same product — filled the walk green: the area turn made 20
-  direct MCP calls and wrote the area, the term turn made 18 and published both terms with their `term.in-domain` edges
-  (2 vertices, 4 edges, 0 left out), and the run ended `succeeded`.
+  direct MCP calls and wrote the area, the term turn made 18 and published both terms with their required edges, and the
+  run ended `succeeded`. The journal says exactly what that turn cost: it offered 10 entries, the graph took 6 of them —
+  2 vertices and 4 edges (each term's `term.in-domain` and its `domain.uses-term` reverse) — and left 4 out, the same
+  edges sent a second time, which the host refuses because the graph already holds them (`fill-20261207T160322562Z`,
+  `leftOut: 4 of 10 entries`; the turn's own closing text says it re-sent its batch, and its end marker was recorded as
+  `partial` for that reason). The four refusals cost nothing the document holds: both terms stand with their evidence and
+  their required parents.
 
 ## Where it is seen
 
