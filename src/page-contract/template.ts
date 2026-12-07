@@ -467,6 +467,26 @@ export function resolveTemplate(name: string, templates: ReadonlyMap<string, Tem
   return { findings, resolved: { name, sections: ordered, variables, journalLink } };
 }
 
+/**
+ * Upgrade the previous stock catalogue binding before parsing the effective published template: a section that stands in
+ * the body by the given id and component, with neither a query nor an `on`, gains the root selection the stock body
+ * states. Every other byte of the body stays, and a section its product already bound to the graph — a query of its own,
+ * or a placement on the subject — is left exactly as its author wrote it.
+ */
+export function upgradeLegacyCatalogue(body: string, name: string, section: { readonly id: string; readonly component: string; readonly query: string }): string {
+  const doc = parseDocument(body);
+  if (doc.errors.length > 0 || !isMap(doc.contents) || doc.get('template') !== name) return body;
+  const sections = doc.get('sections');
+  if (!isSeq(sections)) return body;
+  const held = sections.items.find(item => isMap(item) && item.get('id') === section.id && item.get('component') === section.component);
+  if (!isMap(held)) return body;
+  if (typeof held.get('query') === 'string' && String(held.get('query')).trim() !== '') return body;
+  if (held.get('on') !== undefined) return body;
+  held.set('on', 'root');
+  held.set('query', section.query);
+  return doc.toString();
+}
+
 /** Upgrade the previous stock binding before parsing the effective published template. */
 export function upgradeLegacyDiagram(body: string, name: string, upgradeQuery: (query: string) => string): string {
   const doc = parseDocument(body);
