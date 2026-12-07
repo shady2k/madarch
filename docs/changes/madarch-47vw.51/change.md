@@ -86,12 +86,13 @@ file and its pinned evidence keep their bytes, and an authored query or an autho
   the connected kind with no records is in the product with an entry id, `deployment-environment` (policy `none`, no
   contract) and `screen` (policy `none`, taken with a graph contract) are available to connect with no entry id, and the
   split is 120 in the product and 383 with the policy `none`; the groups are the manifest's, with their labels and parents.
-- `test/catalogue-template-upgrade.test.ts` publishes the previous engine's stock `templates/catalogue.yaml` into a
-  starter product, reads the bootstrap the app composes with, and executes the page operation there: the body carries the
-  index, the answer holds every declared kind in code point order (the product's connected kinds and the kinds available to
-  connect), `person` has its entry, `deployment-environment` is available with no entry, the groups are the manifest's in
-  its order, and the product's file still holds the authored bytes. The unit cases keep an authored title, comment and
-  query, a subject placement, a removed section and another template untouched.
+- `test/catalogue-template-upgrade.test.ts` publishes the previous engine's stock `templates/catalogue.yaml` into a demo
+  product of four kinds — two the product holds, one declared with the policy `none` and no contract, one the product
+  takes with the policy `none` and a graph contract — reads the bootstrap the app composes with, and executes the page
+  operation there: the body carries the index, the answer holds every declared kind in code point order, the two kinds the
+  product holds carry their entries, the two `none` kinds are available with no entry, the groups are the manifest's in its
+  order, and the product's file still holds the authored bytes. The unit cases keep an authored title, comment and query, a
+  subject placement, a removed section and another template untouched.
 - `wiki/app/src/components/command-pages.test.tsx` reads every declared kind, searches all of them, keeps the product
   filter apart from the selection (no checkbox on a kind available to connect, «Выбрать всё» under «не в продукте»
   chooses nothing), and shows the list and its ordinary filters working while the plan answers 500.
