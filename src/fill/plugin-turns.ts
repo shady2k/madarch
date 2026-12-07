@@ -47,6 +47,7 @@ import type { SnapshotSource } from '../plugin/repository-snapshot.js';
 import { DEFAULT_STAGE_DEFAULTS, type FillStage, type StageContext, type StageExecutionResult } from './stage.js';
 import type { PluginAgentOptions, PluginAgentReport } from '../plugin/agent.js';
 import { startAgentGraphMcp } from './agent-graph.js';
+import type { AgentGraphReadSink } from './agent-exchange.js';
 import { SubmissionRefused, createAgentSubmission } from './agent-submit.js';
 import { agentSourceReads } from '../plugin/agent-source.js';
 import { UnitBoundStop } from './unit-bound.js';
@@ -730,13 +731,22 @@ function unitStopped(id: string, code: string, message: string): Error {
  * field of its answer means, in English. Nothing of the graph is preloaded: the agent's session carries madarch's graph
  * server, and it reads there what it decides it needs.
  */
-function agentTaskOf(kind: KindDecl, outputs: PluginContractDeclaration): Record<string, unknown> {
+type TaskEdge = { readonly kind: string; readonly from: string | readonly string[]; readonly to: string | readonly string[] };
+export function agentTaskOf(kind: KindDecl, outputs: PluginContractDeclaration, edges: readonly TaskEdge[] = outputs.edges): Record<string, unknown> {
   const vertex = outputs.vertices.find((held) => held.kind === kind.name);
   return {
     kind: kind.name,
     what: kind.descriptions?.['en'] ?? kind.name,
     key: [...(vertex?.key ?? kind.key ?? [])],
     fields: (vertex?.fields ?? []).map((field) => ({ name: field.name, meaning: field.meaning })),
+    // A required parent role is part of the answer, not an optional relation: a vertex without it is refused by the
+    // graph writer, so the agent reads the role, the edge, the side it stands on and the kinds the parent may be.
+    keyEdges: (vertex?.keyEdges ?? []).map((role) => {
+      const edge = edges.find((held) => held.kind === role.edge);
+      const parent = role.direction === 'from' ? edge?.to : edge?.from;
+      const parentKinds = parent === undefined ? undefined : typeof parent === 'string' ? [parent] : [...parent];
+      return { role: role.role, edge: role.edge, side: role.direction, ...(parentKinds === undefined ? {} : { parentKinds }) };
+    }),
     relations: outputs.edges.map((edge) => ({ kind: edge.kind, from: edge.from, to: edge.to })),
   };
 }
@@ -1240,6 +1250,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       // A retained reference must describe the same blob the graph source query served at the pinned commit.
       if (fact.value === ask.blob && fact.assertionUid !== undefined) journal.toolResult('read_file', 'completed', fact.assertionUid);
     };
+  // The graph reads this turn makes are told here; the bridge points the sink at its exchange recorder when it starts
+  // the turn, so a read is recorded as it happens and no read waits for the end (ALX-3124).
+  const graphReads: AgentGraphReadSink | undefined = exchange === undefined ? undefined : {};
   const agentGraph = submission === undefined || wiring.agent === undefined
     ? undefined
     : startAgentGraphMcp({
@@ -1253,6 +1266,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         ...(journal === undefined ? {} : { onToolCall: (tool: string, isError: boolean) => {
           journal.toolResult(tool, isError ? 'failed' : 'completed');
         } }),
+        // What the agent read of the graph is part of its exchange: without this a run whose reads all went through
+        // `graph_text` reported "no file opened" while its steps showed the documents it read (ALX-3124).
+        ...(graphReads === undefined ? {} : { onTextRead: (read) => graphReads.tell?.(read) }),
         ...(breaker === undefined ? {} : { breaker, onTrip }),
       });
   const host = new PluginHost({
@@ -1268,6 +1284,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       evidenceContracts: wiring.contract.vertex,
       ...(agentGraph === undefined ? {} : { mcpServers: [agentGraph.server] }),
       ...(submission === undefined ? {} : { readSubmission: () => submission.read() }),
+      ...(graphReads === undefined ? {} : { graphReads }),
       ...(meter === undefined ? {} : { meter }),
       ...(exchange === undefined ? {} : { exchange }),
       ...(breaker === undefined ? {} : { breaker }),
@@ -1398,7 +1415,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       // checkout and no locale map is handed to it. Another plugin's agent part keeps its own inputs.
       const catalogueAgent = unit.plugin.contract?.agent?.catalogue === true;
       const agentInputs = unit.plugin.contract?.agent === undefined ? undefined : catalogueAgent
-        ? agentTaskOf(unit.kind, outputs)
+        ? agentTaskOf(unit.kind, outputs, wiring.contract.edge.map((edge) => ({ kind: edge.name, from: edge.from, to: edge.to })))
         : { contract: outputs, kinds: [unit.kind], kind: unit.kind, files: [] };
       // The product's own vertex is the fact a producer needs to state a reference from the product to what it reads
       // (0039, item 1): the start wrote that vertex under the same identity, and a product with no home kind in the

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Value } from 'typebox/value';
 import { Type, type Static } from 'typebox';
-import { agentExchangeFolder, AgentExchangeRecorder } from '../fill/agent-exchange.js';
+import { agentExchangeFolder, AgentExchangeRecorder, type AgentGraphReadSink } from '../fill/agent-exchange.js';
 import { englishOnly } from './english-task.js';
 import { byCodePoint } from '../model/order.js';
 import { choicesOf, type AgentPreferences } from '../fill/acp-choices.js';
@@ -114,6 +114,8 @@ export interface PluginAgentOptions {
    * folder. Left out, the unit runs as before and madarch keeps no exchange of its own.
    */
   readonly exchange?: { readonly run: string; readonly traces: string; readonly generation?: number; readonly attempt?: number };
+  /** Where the turn's graph text reads are told, which the exchange records beside the files the agent opened (ALX-3124). */
+  readonly graphReads?: AgentGraphReadSink;
   /**
    * The turn's own normalized journal (madarch-47vw.1): the plan the agent states and the calls the host confirms. What it
    * keeps is the host's own vocabulary — a static plan category, a tool madarch answered — never the agent's words.
@@ -179,6 +181,14 @@ export class PluginAgentBridge {
       // The agent asks its MCP server for graph context, rather than receiving a second file inventory.
       const prompt = `${this.part.prompt}\nTask: ${JSON.stringify(englishOnly(task ?? null))}`;
       exchange?.setGiven({ prompt, task: englishOnly(task ?? null), files: [...byPath.keys()].sort(byCodePoint) });
+      // A read through the graph is a read of the unit's exchange: `graph_text` answers a document's or a file's text
+      // without the file callbacks, and a panel that counts reads must not call that "no file opened" (ALX-3124).
+      if (this.options.graphReads !== undefined) {
+        this.options.graphReads.tell = (read) => exchange?.fileOpen({
+          graph: { kind: read.kind, key: read.key, field: read.field },
+          line: read.lineStart, limit: Math.max(1, read.lineEnd - read.lineStart + 1), bytes: read.bytes,
+        });
+      }
       const scope = this.options.recovery;
       let recovery: AcpRecovery | undefined;
       const meterIdentity = {};

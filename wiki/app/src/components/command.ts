@@ -411,8 +411,11 @@ export interface AgentExchangeStepView {
 /** One file an agent unit opened through madarch's file callbacks. */
 export interface AgentExchangeOpenView {
   readonly at: string;
-  readonly repository: string;
-  readonly path: string;
+  /** The file a read named through madarch's file callbacks; absent for a read through the graph's `graph_text`. */
+  readonly repository?: string;
+  readonly path?: string;
+  /** The entity and field a `graph_text` read took; absent for a file callback read. */
+  readonly graph?: { readonly kind: string; readonly key: string; readonly field: string };
   readonly line?: number;
   readonly limit?: number;
   readonly bytes: number;

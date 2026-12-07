@@ -589,8 +589,12 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
                             {exchange.opened.length === 0 ? <Paragraph small tone="muted">{t('knowledge.fillRun.agents.openedEmpty')}</Paragraph> : (
                               <PlainList flush data-testid="agent-opened">
                                 {exchange.opened.map((open, at) => (
-                                  <ListItem key={`${String(at)}:${open.repository}/${open.path}`} small>
-                                    <TextLink href={`${context.base}/api/source?${new URLSearchParams({ repo: open.repository, path: open.path }).toString()}`}>{`${open.repository}: ${open.path}`}</TextLink>
+                                  <ListItem key={`${String(at)}:${open.repository ?? ''}/${open.path ?? ''}/${open.graph?.kind ?? ''}`} small>
+                                    {open.repository !== undefined && open.path !== undefined ? (
+                                      <TextLink href={`${context.base}/api/source?${new URLSearchParams({ repo: open.repository, path: open.path }).toString()}`}>{`${open.repository}: ${open.path}`}</TextLink>
+                                    ) : (
+                                      <TechnicalText data-testid="agent-read">{`${open.graph?.kind ?? ''} ${open.graph?.key ?? ''}.${open.graph?.field ?? ''}`}</TechnicalText>
+                                    )}
                                     <Metadata>{open.line === undefined ? '' : ` · ${t('knowledge.fillRun.agents.line', { line: open.line })}`} · {t('knowledge.fillRun.agents.bytes', { count: open.bytes })}</Metadata>
                                   </ListItem>
                                 ))}

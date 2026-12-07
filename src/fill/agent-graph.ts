@@ -87,6 +87,12 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
    * itself offers, never the agent's own title for the call, and `isError` is the refusal the host read from the answer.
    */
   readonly onToolCall?: (tool: string, isError: boolean) => void;
+  /**
+   * A `graph_text` read this server answered: the entity and field it took, the line range and the bytes of text. The
+   * turn's exchange records it as a read, so a panel that counts what the agent read does not say "no file opened" while
+   * the agent read documents through the graph (ALX-3124).
+   */
+  readonly onTextRead?: (read: { readonly kind: string; readonly key: string; readonly field: string; readonly lineStart: number; readonly lineEnd: number; readonly bytes: number }) => void;
 } = {}): { readonly server: Extract<AcpMcpServer, { url: string }>; close(): Promise<void> } {
   // The tool list is the reads, and `submit_result` when the unit's own writer stands behind it: a server given no
   // submission offers none, so an agent is never told of a tool this turn cannot answer.
@@ -145,6 +151,7 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
             throw error;
           }
           options.onToolCall?.(tool, held.isError);
+          if (!held.isError && options.onTextRead !== undefined) recordTextRead(options.onTextRead, tool, held.answer);
           const message = refusalWordsOf(held.answer);
           const answer = breaker?.afterToolCall(tool, args, { isError: held.isError, ...(message === undefined ? {} : { message }) });
           if (answer !== undefined && !answer.allowed) {
@@ -165,6 +172,21 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
     server: { name: 'madarch', url: `http://127.0.0.1:${String(running.port)}/mcp`, type: 'http', headers: { authorization: `Bearer ${token}` } },
     async close() { await running.stop(true); },
   };
+}
+
+/**
+ * Tells the turn what one `graph_text` call read: the entity, the field, the line range and the bytes of the text it
+ * answered. Any other tool, and an answer that carries no text, is not a read and is left alone.
+ */
+export function recordTextRead(tell: NonNullable<Parameters<typeof startAgentGraphMcp>[1]>['onTextRead'], tool: string, answer: unknown): void {
+  if (tell === undefined || tool !== 'graph_text' || answer === null || typeof answer !== 'object') return;
+  const held = answer as { kind?: unknown; key?: unknown; field?: unknown; lineStart?: unknown; lineEnd?: unknown; text?: unknown };
+  if (typeof held.kind !== 'string' || typeof held.field !== 'string' || typeof held.text !== 'string') return;
+  const { kind, field, text } = held;
+  const key = held.key === null || typeof held.key !== 'object' ? '{}' : JSON.stringify(held.key);
+  const lineStart = typeof held.lineStart === 'number' ? held.lineStart : 1;
+  const lineEnd = typeof held.lineEnd === 'number' ? held.lineEnd : lineStart;
+  tell({ kind, key, field, lineStart, lineEnd, bytes: Buffer.byteLength(text, 'utf8') });
 }
 
 /** The words of a tool's own refusal, as its answer carries them; undefined when the answer is no refusal. */

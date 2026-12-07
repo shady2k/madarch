@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { ACP_ADAPTERS, acpAdapterBinFolder, acpAgentFolder, acpAuthState, adapterInstallCommand, claudeConfigFolder, formatAcpProbe, formatBytes, madarchAgentsFolder, probeAcpAgents, type AcpAdapterCatalogueEntry } from '../src/fill/acp-probe.js';
+import { ACP_ADAPTERS, acpAdapterBinFolder, acpAgentFolder, acpAuthState, acpLaunchArgsOf, acpLaunchOf, adapterInstallCommand, claudeConfigFolder, formatAcpProbe, formatBytes, madarchAgentsFolder, probeAcpAgents, type AcpAdapterCatalogueEntry } from '../src/fill/acp-probe.js';
 
 const scratch: string[] = [];
 afterEach(() => { for (const folder of scratch.splice(0)) rmSync(folder, { recursive: true, force: true }); });
@@ -504,5 +504,83 @@ describe('the catalogue names the documented adapters', () => {
     expect(formatBytes(313_672_155)).toBe('299 MiB');
     expect(formatBytes(461_758_222)).toBe('440 MiB');
     expect(formatBytes(20 * 1024 * 1024)).toBe('20 MiB');
+  });
+});
+
+describe('ALX-3124: the machine names omp its free model and gateway extension', () => {
+  const omp = ACP_ADAPTERS.find((adapter) => adapter.id === 'omp')!;
+
+  test('MADARCH_FILL_MODEL and MADARCH_OMP_EXTENSION become --model and --extension, and the environment is untouched', () => {
+    const home = scratchFolder();
+    const env = { MADARCH_HOME: join(home, 'products'), MADARCH_FILL_MODEL: 'shady2k-gateway/GigaChat/GigaChat-4-708B-A41', MADARCH_OMP_EXTENSION: '/srv/omp/gateway.ts' };
+    const launch = acpLaunchOf(omp, env, '/work', { HOME: '/home/dev', PATH: '/usr/bin' });
+    expect(launch.args).toEqual([
+      'acp',
+      '--model', 'shady2k-gateway/GigaChat/GigaChat-4-708B-A41', '--extension', '/srv/omp/gateway.ts',
+      '--config', join(home, 'products', 'agents', 'omp', 'acp-config.yml'),
+      '--no-skills', '--no-rules', '--no-lsp',
+    ]);
+    // The child keeps the machine's environment, so omp still reads the provider keys under its own home.
+    expect(launch.env).toEqual({ HOME: '/home/dev', PATH: '/usr/bin' });
+  });
+
+  test('the overlay a turn is started with refuses the eval cells and the shell, and is written before the launch', () => {
+    const home = scratchFolder();
+    const file = join(home, 'agents', 'omp', 'acp-config.yml');
+    expect(existsSync(file)).toBe(false);
+    const launch = acpLaunchOf(omp, { MADARCH_HOME: home }, '/work', { HOME: '/home/dev' });
+    expect(existsSync(file)).toBe(true);
+    const overlay = readFileSync(file, 'utf8');
+    expect(overlay).toContain('eval:\n  js: false\n  py: false');
+    expect(overlay).toContain('bash:\n  enabled: false');
+    // The launch names the file it just wrote, so a session never reads a stale overlay from an older build.
+    expect(launch.args).toContain(file);
+  });
+
+  test('a second launch leaves the overlay it already wrote alone, so a running turn never has it truncated', () => {
+    // The same file is what every `omp` turn reads (ALX-3130): rewriting it in place while a turn already started could
+    // hand that turn an empty overlay, and with it the eval cells and the shell back.
+    const home = scratchFolder();
+    const file = join(home, 'agents', 'omp', 'acp-config.yml');
+    acpLaunchOf(omp, { MADARCH_HOME: home }, '/work', { HOME: '/home/dev' });
+    const first = statSync(file);
+    acpLaunchOf(omp, { MADARCH_HOME: home }, '/work', { HOME: '/home/dev' });
+    const second = statSync(file);
+    expect([second.ino, second.mtimeMs]).toEqual([first.ino, first.mtimeMs]);
+  });
+
+  test('an overlay that must change is written beside itself and renamed into place, leaving no temporary behind', () => {
+    const home = scratchFolder();
+    const file = join(home, 'agents', 'omp', 'acp-config.yml');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, '# an overlay an older build wrote\n');
+    const launch = acpLaunchOf(omp, { MADARCH_HOME: home }, '/work', { HOME: '/home/dev' });
+    expect(readFileSync(file, 'utf8')).toContain('bash:\n  enabled: false');
+    expect(launch.args).toContain(file);
+    // Nothing half-written is left in the folder a launch reads from.
+    expect(readdirSync(dirname(file)).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+  });
+
+  test('asking whether a launch works writes nothing, so a page or a probe leaves the disk as it found it', () => {
+    const home = scratchFolder();
+    const file = join(home, 'agents', 'omp', 'acp-config.yml');
+    const args = acpLaunchArgsOf(omp, { MADARCH_HOME: home }, '/work', { HOME: '/home/dev' });
+    expect(args.args).toContain(file);
+    expect(existsSync(file)).toBe(false);
+    expect(existsSync(dirname(file))).toBe(false);
+  });
+
+  test('an unset or blank setting adds no argument, and the launch is the plain one plus its own overlay', () => {
+    const home = scratchFolder();
+    const tail = ['--config', join(home, 'agents', 'omp', 'acp-config.yml'), '--no-skills', '--no-rules', '--no-lsp'];
+    expect(acpLaunchOf(omp, { MADARCH_HOME: home }, '/work', { HOME: '/home/dev' }).args).toEqual(['acp', ...tail]);
+    expect(acpLaunchOf(omp, { MADARCH_HOME: home, MADARCH_FILL_MODEL: '  ' }, '/work', { HOME: '/home/dev' }).args).toEqual(['acp', ...tail]);
+    expect(acpLaunchOf(omp, { MADARCH_HOME: home, MADARCH_OMP_EXTENSION: 'shady2k-gateway/Qwen4-35B-A3B-oQ4e-mtp' }, '/work', {}).args)
+      .toEqual(['acp', '--extension', 'shady2k-gateway/Qwen4-35B-A3B-oQ4e-mtp', ...tail]);
+  });
+
+  test('another adapter takes no such argument from the machine settings', () => {
+    const claude = ACP_ADAPTERS.find((adapter) => adapter.id === 'claude-code')!;
+    expect(acpLaunchOf(claude, { MADARCH_FILL_MODEL: 'x' }, '/work', {}).args).toEqual([]);
   });
 });

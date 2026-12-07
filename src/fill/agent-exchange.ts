@@ -52,11 +52,36 @@ const STEP_KINDS: Readonly<Record<string, AgentExchangeStep['kind']>> = {
   message: 'message', 'tool-call': 'tool-call', 'tool-call-update': 'tool-call-update', plan: 'plan', other: 'other',
 };
 
-/** One file read the agent made through madarch's file callbacks: which file, which lines, how many bytes. */
+/** One `graph_text` read the agent made: the entity, the field, the line range and the bytes of the text it took. */
+export interface AgentGraphTextRead {
+  readonly kind: string;
+  readonly key: string;
+  readonly field: string;
+  readonly lineStart: number;
+  readonly lineEnd: number;
+  readonly bytes: number;
+}
+
+/**
+ * Where a turn's graph reads are told. The bridge points `tell` at its exchange recorder when the turn starts, so a read
+ * is recorded as it happens; a turn that keeps no exchange leaves it unset and the read is not recorded (ALX-3124).
+ */
+export interface AgentGraphReadSink {
+  tell?: (read: AgentGraphTextRead) => void;
+}
+
+/**
+ * One read the agent made of file or entity text: a file through madarch's file callbacks names its repository and path,
+ * and a read through the graph's `graph_text` names the entity and the field it took (ALX-3124: the run's panel said
+ * "no file opened" while the agent read documents through the graph).
+ */
 export interface AgentExchangeOpen {
   readonly at: string;
-  readonly repository: string;
-  readonly path: string;
+  /** The repository and path of a file read through the file callbacks; absent for a graph text read. */
+  readonly repository?: string;
+  readonly path?: string;
+  /** The graph entity and field a `graph_text` read took; absent for a file callback read. */
+  readonly graph?: { readonly kind: string; readonly key: string; readonly field: string };
   readonly line?: number;
   readonly limit?: number;
   readonly bytes: number;
@@ -232,6 +257,14 @@ export class AgentExchangeRecorder {
     const raw = update.raw as Record<string, unknown> | null | undefined;
     const path = kind === 'tool-call' || kind === 'tool-call-update' ? locationPath(raw) : undefined;
     const text = kind === 'message' && update.text !== undefined ? cut(update.text, TEXT_CHARACTERS) : undefined;
+    // A message arrives one streaming chunk at a time. Consecutive chunks of one message are one step of the record, so a
+    // person reads the sentence the agent wrote instead of a card per token (ALX-3124).
+    const open = this.steps.at(-1);
+    if (text !== undefined && open !== undefined && open.kind === 'message' && open.sessionUpdate === update.sessionUpdate
+      && open.title === undefined && open.tool === undefined && open.path === undefined) {
+      this.appendToStep(open, text.text, text.cut, Buffer.byteLength(update.text ?? '', 'utf8'));
+      return;
+    }
     const held: AgentExchangeStep = {
       at: update.at, sessionUpdate: update.sessionUpdate, kind,
       ...(update.title === undefined ? {} : { title: cut(update.title, MAX_FILE_NAME_CHARACTERS).text }),
@@ -248,11 +281,33 @@ export class AgentExchangeRecorder {
     this.steps.push(held);
   }
 
-  /** One file the agent read through madarch's file callbacks. */
-  fileOpen(read: { readonly repository: string; readonly path: string; readonly line?: number; readonly limit?: number; readonly bytes: number }): void {
+  /**
+   * One message's next chunk, folded into the step it continues: the text is kept up to the step's own bound, a chunk past
+   * it marks the step cut, and the step's bytes are the bytes the agent sent.
+   */
+  private appendToStep(step: AgentExchangeStep, chunk: string, chunkCut: boolean, chunkBytes: number): void {
+    const held = step.text ?? '';
+    const room = Math.max(0, TEXT_CHARACTERS - held.length);
+    const merged: AgentExchangeStep = {
+      ...step,
+      text: held + chunk.slice(0, room),
+      cut: step.cut === true || chunkCut || chunk.length > room,
+      bytes: (step.bytes ?? 0) + chunkBytes,
+    };
+    const grown = Buffer.byteLength(JSON.stringify(merged), 'utf8') - Buffer.byteLength(JSON.stringify(step), 'utf8');
+    if (this.stepsBytes + grown > MAX_STEPS_BYTES) { this.stepsDropped += 1; return; }
+    this.stepsBytes += grown;
+    this.steps[this.steps.length - 1] = merged;
+  }
+
+  /** One read of file or entity text: a file through the file callbacks, or an entity field through `graph_text`. */
+  fileOpen(read: { readonly repository?: string; readonly path?: string; readonly graph?: AgentExchangeOpen['graph']; readonly line?: number; readonly limit?: number; readonly bytes: number }): void {
     if (this.opened.length >= MAX_OPENED) { this.openedDropped += 1; return; }
     this.opened.push({
-      at: new Date().toISOString(), repository: read.repository, path: read.path,
+      at: new Date().toISOString(),
+      ...(read.repository === undefined ? {} : { repository: read.repository }),
+      ...(read.path === undefined ? {} : { path: read.path }),
+      ...(read.graph === undefined ? {} : { graph: read.graph }),
       ...(read.line === undefined ? {} : { line: read.line }),
       ...(read.limit === undefined ? {} : { limit: read.limit }),
       bytes: read.bytes,
