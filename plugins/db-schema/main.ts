@@ -69,6 +69,7 @@ interface Problem {
   readonly path: string;
   readonly line: number;
   readonly message: string;
+  readonly onlyKind?: typeof TRIGGER_KIND;
   /**
    * The place is a file the read did not reach, not a fault in a text the read took: one file is one such place, however
    * many patterns selected it, while a fault keeps its own line, its own words and its own place.
@@ -351,9 +352,11 @@ function expressionTextOf(expression: unknown): string | undefined {
  * reads, and whether the literal opens with such a statement. The words are the lexer's tokens, so whether a literal is
  * SQL is never a pattern over the source text.
  */
-const SCAN_CACHE = new Map<string, { holds: boolean; opens: boolean }>();
+type SchemaOpening = 'schema' | 'trigger' | false;
 
-function schemaTokensOf(text: string): { holds: boolean; opens: boolean; tokens?: readonly ScanToken[] } {
+const SCAN_CACHE = new Map<string, { holds: boolean; opens: SchemaOpening }>();
+
+function schemaTokensOf(text: string): { holds: boolean; opens: SchemaOpening; tokens?: readonly ScanToken[] } {
   const cached = SCAN_CACHE.get(text);
   if (cached !== undefined && !cached.holds) return cached;
   let scanned: ReturnType<typeof scanPostgres>;
@@ -378,12 +381,13 @@ function schemaTokensOf(text: string): { holds: boolean; opens: boolean; tokens?
  * lexer gave: the modifiers PostgreSQL admits between CREATE and the object are skipped, and a literal that only
  * mentions a keyword inside a sentence opens no statement.
  */
-function opensSchemaStatement(words: readonly string[]): boolean {
-  if (words[0] === 'ALTER') return words[1] === 'TABLE';
+function opensSchemaStatement(words: readonly string[]): SchemaOpening {
+  if (words[0] === 'ALTER') return words[1] === 'TABLE' ? 'schema' : false;
   if (words[0] !== 'CREATE') return false;
   let at = 1;
   while (CREATE_MODIFIERS.includes(words[at] ?? '')) at += 1;
-  return words[at] === 'TABLE' || words[at] === 'INDEX' || words[at] === 'TRIGGER';
+  if (words[at] === 'TRIGGER') return 'trigger';
+  return words[at] === 'TABLE' || words[at] === 'INDEX' ? 'schema' : false;
 }
 
 /** The words PostgreSQL admits between CREATE and the table or index it creates. */
@@ -870,7 +874,7 @@ function readTrigger(database: Database, node: PgNode, place: Place, problems: P
   const events = TRIGGER_EVENTS.filter(([bit]) => (mask & bit) !== 0).map(([, event]) => event);
   if (typeof name !== 'string' || name === '' || table === undefined || functionName.length === 0 || timing === undefined || events.length === 0
     || [name, ...functionName].some(part => part.includes(PLACEHOLDER))) {
-    problems.push({ ...place, line: place.lineStart, message: 'the SQL does not state a static trigger name, target, timing, events and function' });
+    problems.push({ ...place, line: place.lineStart, onlyKind: TRIGGER_KIND, message: 'the SQL does not state a static trigger name, target, timing, events and function' });
     return;
   }
   const key = JSON.stringify([table, name]);
@@ -878,7 +882,7 @@ function readTrigger(database: Database, node: PgNode, place: Place, problems: P
   if (earlier !== undefined && (node['replace'] !== true || earlier.place.path !== place.path)) {
     if (earlier.timing !== timing || JSON.stringify(earlier.events) !== JSON.stringify(events)
       || JSON.stringify(earlier.functionName) !== JSON.stringify(functionName)) {
-      problems.push({ ...place, line: place.lineStart, message: `conflicting trigger ${name} on ${table}, also declared at ${earlier.place.repository}/${earlier.place.path}:${earlier.place.lineStart}` });
+      problems.push({ ...place, line: place.lineStart, onlyKind: TRIGGER_KIND, message: `conflicting trigger ${name} on ${table}, also declared at ${earlier.place.repository}/${earlier.place.path}:${earlier.place.lineStart}` });
     }
     return;
   }
@@ -1091,13 +1095,15 @@ function readStatement(database: Database, statement: PgNode, place: Place, line
  * refuses is a problem naming its file and line; a literal that only mentions CREATE or ALTER inside other SQL is read
  * when it parses, and left alone when it does not.
  */
-function readLiteral(database: Database, literal: Literal, place: Place, problems: Problem[], startsAsStatement: boolean, tokens: readonly ScanToken[]): void {
+function readLiteral(database: Database, literal: Literal, place: Place, problems: Problem[], opening: SchemaOpening, tokens: readonly ScanToken[]): void {
   let answer: unknown;
   try {
     answer = parsePostgres(literal.text);
   } catch (error) {
-    if (!startsAsStatement) return;
-    problems.push({ repository: place.repository, path: place.path, line: place.lineStart, message: `the SQL parser refused the literal: ${(error as Error).message.split('\n')[0] ?? 'no cause stated'}` });
+    if (opening === false) return;
+    problems.push({ repository: place.repository, path: place.path, line: place.lineStart,
+      ...(opening === 'trigger' ? { onlyKind: TRIGGER_KIND } : {}),
+      message: `the SQL parser refused the literal: ${(error as Error).message.split('\n')[0] ?? 'no cause stated'}` });
     return;
   }
   const statements = answer !== null && typeof answer === 'object' ? (answer as Record<string, unknown>)['stmts'] : undefined;
@@ -1276,7 +1282,7 @@ async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult>
     }
     if ((at + 1) % 32 === 0 || at + 1 === uniqueFiles.length) context.progress(at + 1, uniqueFiles.length, file.path);
   }
-  const result = answerOf(model, [...snapshots.values()], about, unit.unitId);
+  const result = answerOf(model, [...snapshots.values()], about, unit.unitId, inputs.contract === undefined ? undefined : unit.kind);
   if (inputs.contract === undefined) return result;
   const output = inputs.contract.vertices.find((vertex) => vertex.kind === unit.kind);
   if (output === undefined) throw new Error(`no selected output contract for ${unit.kind}`);
@@ -1315,7 +1321,7 @@ function pairsOf(foreignKey: ForeignKey, target: Table, named: string): { pairs:
 }
 
 /** The vertices and edges of the model, and how the unit ended. */
-function answerOf(model: Model, vertices: VertexResult[], edges: EdgeResult[], unitId: string): UnitResult {
+function answerOf(model: Model, vertices: VertexResult[], edges: EdgeResult[], unitId: string, kind: string | undefined): UnitResult {
   const databases = [...model.databases.values()].sort((left, right) => compare(left.name, right.name));
   const databaseRef = (database: Database) => ({ kind: DATABASE_KIND, key: { name: database.name }, keyEdges: { 'code.database-repository': repositoryRef(database.repository) } });
   const tableRef = (database: Database, name: string) => ({ kind: TABLE_KIND, key: { name }, keyEdges: { 'code.table-database': databaseRef(database) } });
@@ -1323,8 +1329,12 @@ function answerOf(model: Model, vertices: VertexResult[], edges: EdgeResult[], u
   for (const database of databases) {
     for (const trigger of database.triggers.values()) {
       if (sessionLocal(database, trigger.table) || trigger.table.startsWith('pg_temp.')) continue;
-      tableOf(database, trigger.table, trigger.place);
       const { name, timing, events, functionName, place } = trigger;
+      if (timing === 'INSTEAD OF' || database.tables.get(trigger.table)?.declaration === undefined) {
+        const reason = timing === 'INSTEAD OF' ? 'its target is a view' : 'the read found no table declaration for its target';
+        model.problems.push({ ...place, line: place.lineStart, onlyKind: TRIGGER_KIND, message: `trigger ${name} cannot be attached to a table page for ${trigger.table}: ${reason}` });
+        continue;
+      }
       const availability = database.triggerBodies.get(JSON.stringify(functionName));
       vertices.push({ kind: TRIGGER_KIND, key: { name }, keyEdges: { 'code.trigger-table': tableRef(database, trigger.table) },
         values: { timing, events, function_name: functionName.map(sqlIdentifier).join('.'), body_unavailable: availability === undefined ? 'definition-not-found' : availability }, evidence: evidenceOf(place) });
@@ -1414,7 +1424,8 @@ function answerOf(model: Model, vertices: VertexResult[], edges: EdgeResult[], u
       }
     }
   }
-  return { vertices, edges, ...answeredProblems(model.problems, unitId) };
+  const problems = kind === undefined ? model.problems : model.problems.filter(problem => problem.onlyKind === undefined || problem.onlyKind === kind);
+  return { vertices, edges, ...answeredProblems(problems, unitId) };
 }
 
 /**

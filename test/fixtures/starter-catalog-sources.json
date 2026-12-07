@@ -408,6 +408,9 @@
     "https://docs.gitlab.com/development/testing_guide/quarantining_tests/",
     "https://testing.googleblog.com/2016/05/flaky-tests-at-google-and-how-we.html"
   ],
+  "code.trigger": [
+    "https://www.postgresql.org/docs/current/sql-createtrigger.html"
+  ],
   "code.webhook": [
     "https://spec.openapis.org/oas/v3.1.1.html"
   ],

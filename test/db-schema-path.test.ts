@@ -430,7 +430,13 @@ test.skipIf(sandboxProblem !== undefined)('an incremental plugins-only fill read
   try {
     mkdirSync(join(code, 'src'), { recursive: true });
     git(code, 'init', '--quiet', '--initial-branch=main');
-    writeFileSync(join(code, 'src', 'kept.ts'), 'export const ddl = `CREATE TABLE kept (id bigint PRIMARY KEY);`;');
+    writeFileSync(join(code, 'src', 'kept.ts'), [
+      'export const ddl = `CREATE TABLE kept (id bigint PRIMARY KEY);',
+      'CREATE VIEW kept_view AS SELECT id FROM kept;',
+      'CREATE TRIGGER view_guard INSTEAD OF INSERT ON kept_view FOR EACH ROW EXECUTE FUNCTION guard();',
+      'CREATE TRIGGER dynamic_guard BEFORE INSERT ON ${runtimeTable} EXECUTE FUNCTION guard();',
+      'CREATE TRIGGER kept_guard BEFORE INSERT OR UPDATE ON kept EXECUTE FUNCTION guard();`;',
+    ].join('\n'));
     writeFileSync(join(code, 'src', 'changed.ts'), 'export const ddl = `CREATE TABLE retired (id bigint PRIMARY KEY); CREATE TEMP TABLE scratch (id bigint);`;');
     git(code, 'add', '-A');
     git(code, 'commit', '--quiet', '-m', 'Two schema sources');
@@ -441,7 +447,7 @@ test.skipIf(sandboxProblem !== undefined)('an incremental plugins-only fill read
     commitProduct(product, 'Use repository and database schema plugins');
     const contract = await readPinnedGraphContract(product);
     await prepareStore(owner, { contract });
-    const kinds = ['code.file', 'code.database', 'code.table'];
+    const kinds = ['code.file', 'code.database', 'code.table', 'code.column', 'code.index', 'code.trigger'];
 
     const fill = async (runId: string) => {
       const result = await runFill({
@@ -452,16 +458,26 @@ test.skipIf(sandboxProblem !== undefined)('an incremental plugins-only fill read
       if (!result.ok) throw new Error(`${product}:1: fill ${runId} refused (${result.code}): ${result.reason}`);
       const tables = await owner.transaction('snapshot', tx =>
         readKindAssertions(tx, 'vertex', 'code.table', [], { contract, currentValues: true }));
+      const triggers = await owner.transaction('snapshot', tx =>
+        readKindAssertions(tx, 'vertex', 'code.trigger', [], { contract, currentValues: true }));
       return {
         state: result.state,
         outcomes: await readProducerOutcomes(owner, { runId }),
         tables: tables.map(table => String(table.key['name'])).sort(),
+        triggers: triggers.map(trigger => String(trigger.key['name'])).sort(),
       };
     };
 
     const first = await fill('initial');
     expect(first.state, JSON.stringify(first.outcomes)).toBe('succeeded');
     expect(first.tables).toEqual(['kept', 'retired']);
+    expect(first.triggers).toEqual(['kept_guard']);
+    for (const kind of ['code.database', 'code.table', 'code.column', 'code.index']) {
+      expect(first.outcomes.find(outcome => outcome.plugin === 'db-schema' && outcome.kind === kind))
+        .toMatchObject({ end: 'complete', problems: 0 });
+    }
+    expect(first.outcomes.find(outcome => outcome.plugin === 'db-schema' && outcome.kind === 'code.trigger'))
+      .toMatchObject({ end: 'partial', problems: 2, reason: expect.stringContaining('view_guard') });
 
     // The unchanged source needs its previous publication. The other table becomes session-local.
     writeFileSync(join(code, 'src', 'changed.ts'), 'export const ddl = `CREATE TEMP TABLE retired (id bigint PRIMARY KEY);`;');
@@ -477,6 +493,7 @@ test.skipIf(sandboxProblem !== undefined)('an incremental plugins-only fill read
     expect(second.outcomes.find(outcome => outcome.kind === 'finalize-retirements'), JSON.stringify(second.outcomes))
       .toMatchObject({ end: 'complete', problems: 0 });
     expect(second.tables).toEqual(['kept']);
+    expect(second.triggers).toEqual(['kept_guard']);
   } finally {
     await owner.close();
     rmSync(work, { recursive: true, force: true });

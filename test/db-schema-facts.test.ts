@@ -74,7 +74,7 @@ const SCHEMA: Fixture = {
     '  FOR EACH ROW EXECUTE FUNCTION audit.guard();',
     'CREATE TRIGGER entry_history AFTER DELETE ON entry EXECUTE PROCEDURE audit.history();',
     'CREATE FUNCTION audit.history() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN OLD; END $$;',
-    'CREATE TRIGGER entry_refresh INSTEAD OF UPDATE ON entry_view FOR EACH ROW EXECUTE FUNCTION audit.refresh();',
+    'CREATE TRIGGER entry_refresh AFTER UPDATE ON entry FOR EACH ROW EXECUTE FUNCTION audit.refresh();',
     'CREATE FUNCTION audit.refresh() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${runtimeBody} END $$;',
     'CREATE TRIGGER dynamic_target BEFORE INSERT ON ${runtimeTable} FOR EACH ROW EXECUTE FUNCTION audit.guard();',
     '`;',
@@ -226,7 +226,7 @@ test('trigger definitions keep timing, events, target, function, pinned source a
   expect(trigger?.evidence).toMatchObject({ path: SCHEMA.path, lineStart: first, lineEnd: first + 1 });
   expect(trigger?.values).toEqual({ timing: 'BEFORE', events: ['INSERT', 'UPDATE'], function_name: 'audit.guard', body_unavailable: 'definition-not-found' });
   expect(vertex('code.trigger', 'entry_history')?.values).toEqual({ timing: 'AFTER', events: ['DELETE'], function_name: 'audit.history', body_unavailable: null });
-  expect(vertex('code.trigger', 'entry_refresh')?.values).toEqual({ timing: 'INSTEAD OF', events: ['UPDATE'], function_name: 'audit.refresh', body_unavailable: 'body-composed-at-runtime' });
+  expect(vertex('code.trigger', 'entry_refresh')?.values).toEqual({ timing: 'AFTER', events: ['UPDATE'], function_name: 'audit.refresh', body_unavailable: 'body-composed-at-runtime' });
   expect(vertex('code.trigger', 'dynamic_target')).toBeUndefined();
   const dynamicLine = lineOfText(SCHEMA, 'CREATE TRIGGER dynamic_target BEFORE INSERT ON ${runtimeTable} FOR EACH ROW EXECUTE FUNCTION audit.guard();');
   expect(verdict.answer.problems?.filter(problem => problem.path === SCHEMA.path && problem.line === dynamicLine).map(problem => problem.message))

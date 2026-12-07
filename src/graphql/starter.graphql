@@ -5672,6 +5672,7 @@ type KindCodeTrigger implements Entity {
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
+  ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   backlinks(first: Int, after: String): BacklinkConnection!
   outgoing(first: Int, after: String): OutgoingConnection!

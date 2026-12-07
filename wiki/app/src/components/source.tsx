@@ -112,12 +112,6 @@ function pinnedCitation(evidence: unknown, trail: unknown, kind: unknown): { rep
   return { repository, path, lineStart, lineEnd, snapshot };
 }
 
-function selectedEvidence(assertions: unknown): unknown {
-  const claims = Array.isArray(assertions) ? assertions.filter(assertion => at(assertion, 'selected') === true) : [];
-  const sources = at(claims[0], 'evidence');
-  return claims.length === 1 && Array.isArray(sources) && sources.length === 1 ? sources[0] : undefined;
-}
-
 function PinnedSourceLink({ context, evidence, trail, repositoryKind }: {
   readonly context: SectionContext;
   readonly evidence: unknown;
