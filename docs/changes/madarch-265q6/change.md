@@ -138,6 +138,13 @@ and was cut at 24 calls before it stated a fact, having read the graph through c
 laptop read the same overlay. Nothing the loop breaker counts changed: the same 24 calls still cut a turn that commits no
 batch.
 
+The overlay outlives the launch that wrote it, and more than one turn can read it at once (review ALX-3130): the
+preparation therefore leaves a file whose bytes already stand untouched and replaces one that must change through a
+temporary file renamed into place, so a turn already running never opens an empty overlay and never falls back to the
+defaults this change exists to remove. Asking whether a launch works prepares nothing (`acpLaunchArgsOf`), so the page of
+offers and the probe's own check leave the disk as they found it, and the probe prepares an adapter's files once, after
+the adapter was found, reporting an agent whose launch cannot be prepared without silencing the agents beside it.
+
 With that launch the gateway model reaches the graph through the tools the prompt names:
 
 - `GigaChat 4` made 24 direct `mcp__madarch_graph_*` calls — schema cards, entity and document queries, four text reads —

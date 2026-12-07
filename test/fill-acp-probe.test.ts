@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { ACP_ADAPTERS, acpAdapterBinFolder, acpAgentFolder, acpAuthState, acpLaunchOf, adapterInstallCommand, claudeConfigFolder, formatAcpProbe, formatBytes, madarchAgentsFolder, probeAcpAgents, type AcpAdapterCatalogueEntry } from '../src/fill/acp-probe.js';
+import { ACP_ADAPTERS, acpAdapterBinFolder, acpAgentFolder, acpAuthState, acpLaunchArgsOf, acpLaunchOf, adapterInstallCommand, claudeConfigFolder, formatAcpProbe, formatBytes, madarchAgentsFolder, probeAcpAgents, type AcpAdapterCatalogueEntry } from '../src/fill/acp-probe.js';
 
 const scratch: string[] = [];
 afterEach(() => { for (const folder of scratch.splice(0)) rmSync(folder, { recursive: true, force: true }); });
@@ -535,6 +535,39 @@ describe('ALX-3124: the machine names omp its free model and gateway extension',
     expect(overlay).toContain('bash:\n  enabled: false');
     // The launch names the file it just wrote, so a session never reads a stale overlay from an older build.
     expect(launch.args).toContain(file);
+  });
+
+  test('a second launch leaves the overlay it already wrote alone, so a running turn never has it truncated', () => {
+    // The same file is what every `omp` turn reads (ALX-3130): rewriting it in place while a turn already started could
+    // hand that turn an empty overlay, and with it the eval cells and the shell back.
+    const home = scratchFolder();
+    const file = join(home, 'agents', 'omp', 'acp-config.yml');
+    acpLaunchOf(omp, { MADARCH_HOME: home }, '/work', { HOME: '/home/dev' });
+    const first = statSync(file);
+    acpLaunchOf(omp, { MADARCH_HOME: home }, '/work', { HOME: '/home/dev' });
+    const second = statSync(file);
+    expect([second.ino, second.mtimeMs]).toEqual([first.ino, first.mtimeMs]);
+  });
+
+  test('an overlay that must change is written beside itself and renamed into place, leaving no temporary behind', () => {
+    const home = scratchFolder();
+    const file = join(home, 'agents', 'omp', 'acp-config.yml');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, '# an overlay an older build wrote\n');
+    const launch = acpLaunchOf(omp, { MADARCH_HOME: home }, '/work', { HOME: '/home/dev' });
+    expect(readFileSync(file, 'utf8')).toContain('bash:\n  enabled: false');
+    expect(launch.args).toContain(file);
+    // Nothing half-written is left in the folder a launch reads from.
+    expect(readdirSync(dirname(file)).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+  });
+
+  test('asking whether a launch works writes nothing, so a page or a probe leaves the disk as it found it', () => {
+    const home = scratchFolder();
+    const file = join(home, 'agents', 'omp', 'acp-config.yml');
+    const args = acpLaunchArgsOf(omp, { MADARCH_HOME: home }, '/work', { HOME: '/home/dev' });
+    expect(args.args).toContain(file);
+    expect(existsSync(file)).toBe(false);
+    expect(existsSync(dirname(file))).toBe(false);
   });
 
   test('an unset or blank setting adds no argument, and the launch is the plain one plus its own overlay', () => {

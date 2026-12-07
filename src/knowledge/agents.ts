@@ -14,7 +14,7 @@
 import { withSpanSync, withSpan } from '../obs/trace.js';
 import path from 'node:path';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { ACP_ADAPTERS, acpAdapterBinFolder, acpAgentFolder, acpAuthState, acpInstallOffer, acpLaunchOf, type AcpAdapterCatalogueEntry } from '../fill/acp-probe.js';
+import { ACP_ADAPTERS, acpAdapterBinFolder, acpAgentFolder, acpAuthState, acpInstallOffer, acpLaunchArgsOf, acpLaunchOf, type AcpAdapterCatalogueEntry } from '../fill/acp-probe.js';
 import { installAcpAdapter } from '../fill/acp-install.js';
 import { resolveExecutable } from '../fill/acp.js';
 import { DEFAULT_STAGE_LIMITS } from '../fill/stage.js';
@@ -81,7 +81,7 @@ export function offers(env: DraftEnv): AgentOffer[] {
     const launch = launchOf(entry, env);
     let installed = launch !== undefined;
     if (installed && entry.machineLaunch !== undefined) {
-      try { acpLaunchOf(entry, env, process.cwd(), { PATH: searchPathOf(entry, env) }); } catch { installed = false; }
+      try { acpLaunchArgsOf(entry, env, process.cwd(), { PATH: searchPathOf(entry, env) }); } catch { installed = false; }
     }
     // The same check the probe asks, of the same host home and the same environment the adapter is started with: an
     // adapter that is here but whose authorization is missing is shown, with what is missing beside it.
