@@ -182,8 +182,8 @@ type CatalogueEntity implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String!
   title: String
   definition: String
@@ -2199,8 +2199,8 @@ interface Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -2497,8 +2497,8 @@ type KindAccounting implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   description: String
@@ -2540,8 +2540,8 @@ type KindActivity implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   description: String
@@ -2585,8 +2585,8 @@ type KindActivityNode implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   type: String
@@ -2635,8 +2635,8 @@ type KindAgent implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   installation: String
   installationAssertions: [Assertion!]!
   labelField: String
@@ -2682,8 +2682,8 @@ type KindAgentSession implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   installation: String
   installationAssertions: [Assertion!]!
   labelField: String
@@ -2729,8 +2729,8 @@ type KindAgentUsage implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   labelField: String
   labelFieldAssertions: [Assertion!]!
   runName: String
@@ -2824,8 +2824,8 @@ type KindBusinessProcess implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   goal: String
@@ -2873,8 +2873,8 @@ type KindC4Component implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   responsibility: String
@@ -2920,8 +2920,8 @@ type KindChaosExperiment implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   steadyState: String
@@ -2967,8 +2967,8 @@ type KindClassDiagram implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   level: String
@@ -3012,8 +3012,8 @@ type KindCodeAuthor implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   email: String
@@ -3056,8 +3056,8 @@ type KindCodeBlob implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   digest: String
   digestAssertions: [Assertion!]!
   codeBlobAbout(first: Int, after: String): CodeBlobAboutConnection!
@@ -3098,8 +3098,8 @@ type KindCodeBroker implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   technology: String
@@ -3144,8 +3144,8 @@ type KindCodeChannel implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   address: String
   addressAssertions: [Assertion!]!
   protocol: String
@@ -3191,8 +3191,8 @@ type KindCodeCiJob implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   workingDirectory: String
@@ -3239,8 +3239,8 @@ type KindCodeCiWorkflow implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
   pathAssertions: [Assertion!]!
   name: String
@@ -3286,8 +3286,8 @@ type KindCodeColumn implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   type: String
@@ -3344,8 +3344,8 @@ type KindCodeCommit implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   hash: String
   hashAssertions: [Assertion!]!
   algorithm: String
@@ -3409,8 +3409,8 @@ type KindCodeComposeService implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   image: String
@@ -3461,8 +3461,8 @@ type KindCodeContract implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
   pathAssertions: [Assertion!]!
   format: String
@@ -3513,8 +3513,8 @@ type KindCodeConvention implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   rule: String
@@ -3562,8 +3562,8 @@ type KindCodeCycle implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   level: String
   levelAssertions: [Assertion!]!
   size: Int
@@ -3606,8 +3606,8 @@ type KindCodeDatabase implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   migrations: String
@@ -3656,8 +3656,8 @@ type KindCodeDebt implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
   pathAssertions: [Assertion!]!
   line: Int
@@ -3704,8 +3704,8 @@ type KindCodeDirectory implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
   pathAssertions: [Assertion!]!
   codeContains(first: Int, after: String): CodeContainsConnection!
@@ -3753,8 +3753,8 @@ type KindCodeDockerfile implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   baseImage: String
   baseImageAssertions: [Assertion!]!
   stages: JSON
@@ -3799,8 +3799,8 @@ type KindCodeDocumentSection implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   anchor: String
   anchorAssertions: [Assertion!]!
   heading: String
@@ -3851,8 +3851,8 @@ type KindCodeEntryPoint implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   language: String
   languageAssertions: [Assertion!]!
   starts: String
@@ -3896,8 +3896,8 @@ type KindCodeEnvDefinition implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   place: String
   placeAssertions: [Assertion!]!
   scope: String
@@ -3942,8 +3942,8 @@ type KindCodeEnvVar implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   required: Boolean
@@ -3989,8 +3989,8 @@ type KindCodeField implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   symbolKind: String
@@ -4041,8 +4041,8 @@ type KindCodeFile implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
   pathAssertions: [Assertion!]!
   mode: String
@@ -4128,8 +4128,8 @@ type KindCodeGitlink implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
   pathAssertions: [Assertion!]!
   commitHash: String
@@ -4174,8 +4174,8 @@ type KindCodeHealthEndpoint implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
   pathAssertions: [Assertion!]!
   method: String
@@ -4222,8 +4222,8 @@ type KindCodeImage implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   registry: String
   registryAssertions: [Assertion!]!
   repository: String
@@ -4269,8 +4269,8 @@ type KindCodeIndex implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   unique: Boolean
@@ -4323,8 +4323,8 @@ type KindCodeInput implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   source: String
@@ -4367,8 +4367,8 @@ type KindCodeK8sDeployment implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   namespace: String
   namespaceAssertions: [Assertion!]!
   name: String
@@ -4420,8 +4420,8 @@ type KindCodeK8sService implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   namespace: String
   namespaceAssertions: [Assertion!]!
   name: String
@@ -4467,8 +4467,8 @@ type KindCodeLockfile implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
   pathAssertions: [Assertion!]!
   format: String
@@ -4516,8 +4516,8 @@ type KindCodeLogger implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   library: String
   libraryAssertions: [Assertion!]!
   format: String
@@ -4563,8 +4563,8 @@ type KindCodeMakeTarget implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   phony: Boolean
@@ -4609,8 +4609,8 @@ type KindCodeManifest implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
   pathAssertions: [Assertion!]!
   ecosystem: String
@@ -4660,8 +4660,8 @@ type KindCodeMessage implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   eventTypes: JSON
@@ -4705,8 +4705,8 @@ type KindCodeMetric implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   metricType: String
@@ -4755,8 +4755,8 @@ type KindCodeMetricsEndpoint implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
   pathAssertions: [Assertion!]!
   method: String
@@ -4805,8 +4805,8 @@ type KindCodeMigration implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
   pathAssertions: [Assertion!]!
   ordinal: Int
@@ -4849,8 +4849,8 @@ type KindCodeModule implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   responsibility: String
@@ -4901,8 +4901,8 @@ type KindCodeNewcomerCommand implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   command: String
   commandAssertions: [Assertion!]!
   purpose: String
@@ -4947,8 +4947,8 @@ type KindCodeOperation implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   method: String
@@ -5000,8 +5000,8 @@ type KindCodePackage implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   ecosystem: String
   ecosystemAssertions: [Assertion!]!
   name: String
@@ -5047,8 +5047,8 @@ type KindCodePort implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   port: Int
   portAssertions: [Assertion!]!
   protocol: String
@@ -5091,8 +5091,8 @@ type KindCodeProcess implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   binary: String
@@ -5139,8 +5139,8 @@ type KindCodeRepository implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   url: String
@@ -5212,8 +5212,8 @@ type KindCodeRoute implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   method: String
   methodAssertions: [Assertion!]!
   path: String
@@ -5262,8 +5262,8 @@ type KindCodeService implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   path: String
@@ -5330,8 +5330,8 @@ type KindCodeSnapshot implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   codeSnapshotCommit(first: Int, after: String): CodeSnapshotCommitConnection!
   codeSnapshotRepository(first: Int, after: String): CodeSnapshotRepositoryConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -5371,8 +5371,8 @@ type KindCodeSqlBuild implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
   pathAssertions: [Assertion!]!
   name: String
@@ -5415,8 +5415,8 @@ type KindCodeSqlSink implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
   pathAssertions: [Assertion!]!
   line: Int
@@ -5459,8 +5459,8 @@ type KindCodeSymbol implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   symbolKind: String
@@ -5526,8 +5526,8 @@ type KindCodeTable implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   schema: String
@@ -5580,8 +5580,8 @@ type KindCodeTestCase implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   testKind: String
@@ -5639,8 +5639,8 @@ type KindCodeTestQuarantine implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
   pathAssertions: [Assertion!]!
   name: String
@@ -5691,8 +5691,8 @@ type KindCodeTrigger implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   timing: String
@@ -5741,8 +5741,8 @@ type KindComment implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   body: String
   bodyAssertions: [Assertion!]!
   createdAt: DateTime
@@ -5787,8 +5787,8 @@ type KindConstitution implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   body: String
   bodyAssertions: [Assertion!]!
   precedence: JSON
@@ -5833,8 +5833,8 @@ type KindContainerHealthCheck implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   platform: String
   platformAssertions: [Assertion!]!
   name: String
@@ -5890,8 +5890,8 @@ type KindCorrection implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   statement: String
   statementAssertions: [Assertion!]!
   correctionReason: String
@@ -5948,8 +5948,8 @@ type KindDataJob implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   namespace: String
   namespaceAssertions: [Assertion!]!
   name: String
@@ -5994,8 +5994,8 @@ type KindDataJobRun implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   startedAt: DateTime
   startedAtAssertions: [Assertion!]!
   finishedAt: DateTime
@@ -6040,8 +6040,8 @@ type KindDataset implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   namespace: String
   namespaceAssertions: [Assertion!]!
   name: String
@@ -6085,8 +6085,8 @@ type KindDefect implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   severity: String
@@ -6142,8 +6142,8 @@ type KindDocDecision implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   identifier: String
   identifierAssertions: [Assertion!]!
   title: String
@@ -6202,8 +6202,8 @@ type KindDocRequirement implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   identifier: String
   identifierAssertions: [Assertion!]!
   statement: String
@@ -6251,8 +6251,8 @@ type KindDocRule implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   statement: String
@@ -6296,8 +6296,8 @@ type KindDocTerm implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   identifier: String
   identifierAssertions: [Assertion!]!
   name: String
@@ -6349,8 +6349,8 @@ type KindDocUseCase implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   identifier: String
   identifierAssertions: [Assertion!]!
   name: String
@@ -6400,8 +6400,8 @@ type KindDocument implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   content: String
   contentAssertions: [Assertion!]!
   anchors: JSON
@@ -6453,8 +6453,8 @@ type KindDomain implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   description: String
@@ -6506,8 +6506,8 @@ type KindDomainEntity implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   description: String
@@ -6550,8 +6550,8 @@ type KindDrill implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   objectivesMet: JSON
@@ -6597,8 +6597,8 @@ type KindEpic implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   need: String
@@ -6652,8 +6652,8 @@ type KindEvent implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   labelField: String
   labelFieldAssertions: [Assertion!]!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -6693,8 +6693,8 @@ type KindEvidence implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   check: String
   checkAssertions: [Assertion!]!
   result: String
@@ -6740,8 +6740,8 @@ type KindFeature implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   description: String
@@ -6795,8 +6795,8 @@ type KindFieldSet implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   fields: JSON
@@ -6838,8 +6838,8 @@ type KindGuide implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   purpose: String
@@ -6883,8 +6883,8 @@ type KindHandoff implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   branch: String
   branchAssertions: [Assertion!]!
   at: DateTime
@@ -6932,8 +6932,8 @@ type KindIamRole implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   description: String
@@ -6977,8 +6977,8 @@ type KindIdea implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   identifier: String
   identifierAssertions: [Assertion!]!
   title: String
@@ -7026,8 +7026,8 @@ type KindIncident implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   startedAt: DateTime
@@ -7081,8 +7081,8 @@ type KindJobRun implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   startedAt: DateTime
   startedAtAssertions: [Assertion!]!
   finishedAt: DateTime
@@ -7131,8 +7131,8 @@ type KindK8sAutoscaler implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -7170,8 +7170,8 @@ type KindK8sConfigmap implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -7209,8 +7209,8 @@ type KindK8sCronjob implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -7248,8 +7248,8 @@ type KindK8sDaemonset implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -7287,8 +7287,8 @@ type KindK8sIngress implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -7326,8 +7326,8 @@ type KindK8sJob implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -7365,8 +7365,8 @@ type KindK8sNamespace implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -7404,8 +7404,8 @@ type KindK8sPod implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -7443,8 +7443,8 @@ type KindK8sSecret implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -7482,8 +7482,8 @@ type KindK8sStatefulset implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -7521,8 +7521,8 @@ type KindKind implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   concept: String
@@ -7571,8 +7571,8 @@ type KindKnownIssue implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   symptom: String
@@ -7618,8 +7618,8 @@ type KindKubernetesCluster implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -7657,8 +7657,8 @@ type KindKubernetesNode implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -7696,8 +7696,8 @@ type KindLinkBehaviour implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   cardinality: String
@@ -7743,8 +7743,8 @@ type KindLinkType implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   fromKinds: JSON
@@ -7792,8 +7792,8 @@ type KindLogicalDataModel implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   description: String
@@ -7836,8 +7836,8 @@ type KindManifestCatalogue implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   declaration: String
@@ -7881,8 +7881,8 @@ type KindManifestDependency implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   declaration: String
@@ -7924,8 +7924,8 @@ type KindManifestField implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   declaration: String
@@ -7967,8 +7967,8 @@ type KindManifestRelation implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   declaration: String
@@ -8010,8 +8010,8 @@ type KindManifestWorkflow implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   declaration: String
@@ -8053,8 +8053,8 @@ type KindManifestWorkflowStage implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   position: Int
@@ -8098,8 +8098,8 @@ type KindMerge implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   source: String
   sourceAssertions: [Assertion!]!
   target: String
@@ -8147,8 +8147,8 @@ type KindMilestone implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   targetDate: DateTime
@@ -8196,8 +8196,8 @@ type KindMlModel implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -8235,8 +8235,8 @@ type KindNodePool implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -8274,8 +8274,8 @@ type KindOperation implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   labelField: String
   labelFieldAssertions: [Assertion!]!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -8315,8 +8315,8 @@ type KindPageTemplate implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   body: String
@@ -8358,8 +8358,8 @@ type KindPermission implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   action: String
@@ -8403,8 +8403,8 @@ type KindPerson implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   email: String
@@ -8461,8 +8461,8 @@ type KindPlugin implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   installation: String
   installationAssertions: [Assertion!]!
   labelField: String
@@ -8508,8 +8508,8 @@ type KindPractice implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   rule: String
@@ -8557,8 +8557,8 @@ type KindPrinciple implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   statement: String
@@ -8606,8 +8606,8 @@ type KindProblem implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   labelField: String
   labelFieldAssertions: [Assertion!]!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -8647,8 +8647,8 @@ type KindProcessEvent implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   type: String
@@ -8695,8 +8695,8 @@ type KindProcessGateway implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   type: String
@@ -8743,8 +8743,8 @@ type KindProcessStep implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   order: Int
@@ -8791,8 +8791,8 @@ type KindProduct implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   purpose: String
@@ -8841,8 +8841,8 @@ type KindProductProfile implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   deployment: JSON
   deploymentAssertions: [Assertion!]!
   dataStores: JSON
@@ -8897,8 +8897,8 @@ type KindProposedKind implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   definition: String
@@ -8952,8 +8952,8 @@ type KindQuestion implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   question: String
   questionAssertions: [Assertion!]!
   why: String
@@ -9015,8 +9015,8 @@ type KindQuestionSide implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   position: Int
   positionAssertions: [Assertion!]!
   claim: String
@@ -9059,8 +9059,8 @@ type KindResponsibility implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   executorType: String
   executorTypeAssertions: [Assertion!]!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -9102,8 +9102,8 @@ type KindReviewFinding implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   severity: String
   severityAssertions: [Assertion!]!
   text: String
@@ -9150,8 +9150,8 @@ type KindRole implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   purpose: String
@@ -9203,8 +9203,8 @@ type KindRun implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   labelField: String
   labelFieldAssertions: [Assertion!]!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -9244,8 +9244,8 @@ type KindRuntimeScenario implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   trigger: String
@@ -9290,8 +9290,8 @@ type KindScenarioStep implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   order: Int
   orderAssertions: [Assertion!]!
   message: String
@@ -9340,8 +9340,8 @@ type KindScheduledJob implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   cron: String
@@ -9388,8 +9388,8 @@ type KindScreen implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -9427,8 +9427,8 @@ type KindSetting implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   labelField: String
   labelFieldAssertions: [Assertion!]!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -9468,8 +9468,8 @@ type KindSkill implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   when: String
@@ -9517,8 +9517,8 @@ type KindSource implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   installation: String
   installationAssertions: [Assertion!]!
   labelField: String
@@ -9564,8 +9564,8 @@ type KindStage implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   acceptanceCriterion: String
@@ -9613,8 +9613,8 @@ type KindState implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   labelField: String
@@ -9663,8 +9663,8 @@ type KindStateEvent implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   description: String
@@ -9707,8 +9707,8 @@ type KindStateMachine implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   lifecycleOfField: String
@@ -9756,8 +9756,8 @@ type KindSuppression implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   rule: String
   ruleAssertions: [Assertion!]!
   finding: String
@@ -9806,8 +9806,8 @@ type KindSystemAgentJournalAttempt implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   unitName: String
   unitNameAssertions: [Assertion!]!
   runName: String
@@ -9857,8 +9857,8 @@ type KindSystemAgentJournalEntry implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   position: Int
   positionAssertions: [Assertion!]!
   kindField: String
@@ -9906,8 +9906,8 @@ type KindSystemAssertion implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -9945,8 +9945,8 @@ type KindSystemAuthoredImport implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   sourcePath: String
   sourcePathAssertions: [Assertion!]!
   contentDigest: String
@@ -9988,8 +9988,8 @@ type KindSystemChain implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   productName: String
   productNameAssertions: [Assertion!]!
   state: String
@@ -10033,8 +10033,8 @@ type KindSystemContentSnapshot implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   digest: String
   digestAssertions: [Assertion!]!
   content: String
@@ -10076,8 +10076,8 @@ type KindSystemDisputePin implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   canonicalValue: String
   canonicalValueAssertions: [Assertion!]!
   digest: String
@@ -10123,8 +10123,8 @@ type KindSystemDisputeQuestion implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   property: String
   propertyAssertions: [Assertion!]!
   language: String
@@ -10172,8 +10172,8 @@ type KindSystemDisputeResolution implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   rationale: String
   rationaleAssertions: [Assertion!]!
   segmentFrom: DateTime
@@ -10217,8 +10217,8 @@ type KindSystemFillTransition implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   step: String
   stepAssertions: [Assertion!]!
   fromState: String
@@ -10274,8 +10274,8 @@ type KindSystemKindApplicability implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   state: String
   stateAssertions: [Assertion!]!
   reason: String
@@ -10317,8 +10317,8 @@ type KindSystemMerge implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   state: String
   stateAssertions: [Assertion!]!
   reason: String
@@ -10348,8 +10348,8 @@ type KindSystemMergeAllocation implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   direction: String
   directionAssertions: [Assertion!]!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -10401,8 +10401,8 @@ type KindSystemMergeQuestion implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   state: String
   stateAssertions: [Assertion!]!
   reason: String
@@ -10444,8 +10444,8 @@ type KindSystemOperation implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   words: String
   wordsAssertions: [Assertion!]!
   key: String
@@ -10493,8 +10493,8 @@ type KindSystemProblem implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   rule: String
   ruleAssertions: [Assertion!]!
   fingerprint: String
@@ -10541,8 +10541,8 @@ type KindSystemProduct implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -10581,8 +10581,8 @@ type KindSystemProgress implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   seq: Int
   seqAssertions: [Assertion!]!
   at: BigInt
@@ -10634,8 +10634,8 @@ type KindSystemRun implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   pauseAfterTokens: BigInt
   pauseAfterTokensAssertions: [Assertion!]!
   pauseReason: String
@@ -10723,8 +10723,8 @@ type KindSystemRunSelection implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   role: String
   roleAssertions: [Assertion!]!
   position: Int
@@ -10774,8 +10774,8 @@ type KindSystemRunStage implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   stageName: String
   stageNameAssertions: [Assertion!]!
   plannedAt: BigInt
@@ -10821,8 +10821,8 @@ type KindSystemRunTarget implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   role: String
   roleAssertions: [Assertion!]!
   name: String
@@ -10866,8 +10866,8 @@ type KindSystemTrackedRead implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   queryDigest: String
   queryDigestAssertions: [Assertion!]!
   query: String
@@ -10917,8 +10917,8 @@ type KindSystemUnit implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   planStageName: String
   planStageNameAssertions: [Assertion!]!
   planStageUnitName: String
@@ -11012,8 +11012,8 @@ type KindSystemUnitCacheVersion implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   version: String
@@ -11067,8 +11067,8 @@ type KindSystemUnread implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   repository: String
   repositoryAssertions: [Assertion!]!
   path: String
@@ -11112,8 +11112,8 @@ type KindTask implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   tracker: String
   trackerAssertions: [Assertion!]!
   key: String
@@ -11178,8 +11178,8 @@ type KindTechnicalDebt implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   priority: String
   priorityAssertions: [Assertion!]!
   queuePosition: Int
@@ -11221,8 +11221,8 @@ type KindTechnology implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   version: String
@@ -11266,8 +11266,8 @@ type KindTestResult implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   outcome: String
   outcomeAssertions: [Assertion!]!
   at: DateTime
@@ -11313,8 +11313,8 @@ type KindTransition implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   guard: String
   guardAssertions: [Assertion!]!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -11358,8 +11358,8 @@ type KindUnit implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   labelField: String
   labelFieldAssertions: [Assertion!]!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -11399,8 +11399,8 @@ type KindUseCaseStep implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   order: Int
   orderAssertions: [Assertion!]!
   action: String
@@ -11447,8 +11447,8 @@ type KindValueSet implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   labelEn: String
@@ -11499,8 +11499,8 @@ type KindValueSetEntry implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   value: String
   valueAssertions: [Assertion!]!
   labelEn: String
@@ -11549,8 +11549,8 @@ type KindWorkSpan implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   step: String
   stepAssertions: [Assertion!]!
   executorType: String
@@ -11605,8 +11605,8 @@ type KindWorkflow implements Entity {
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
   ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
-  backlinks(first: Int, after: String): BacklinkConnection!
-  outgoing(first: Int, after: String): OutgoingConnection!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
   nameAssertions: [Assertion!]!
   status: String
