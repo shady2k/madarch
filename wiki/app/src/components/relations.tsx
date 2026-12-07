@@ -108,8 +108,10 @@ export function RelationsSection({ context }: { readonly context: SectionContext
   );
 }
 
-function DirectedRelations({ context, sources }: { readonly context: SectionContext; readonly sources: readonly { path: string; direction: string }[] }): ReactElement {
+function DirectedRelations({ context, sources }: { readonly context: SectionContext; readonly sources: readonly { path: string; direction: string; after?: string }[] }): ReactElement {
   const { t } = useTranslation();
+  const [pages, setPages] = useState<Record<string, number>>({});
+  const cursors = useRef<Record<string, (string | null)[]>>({});
   const params = context.section.params;
   const columns = (Array.isArray(params['columns']) ? params['columns'] : []) as { label: unknown; path: string }[];
   const directions = ['outgoing', 'incoming', 'self'];
@@ -127,13 +129,41 @@ function DirectedRelations({ context, sources }: { readonly context: SectionCont
     : t('knowledge.tableMoreRelations', { shown: part.shown, total: part.total })).join(' · ');
   const rows = directions.flatMap(direction => sources.filter(source => source.direction === direction).flatMap(source => edgesOf(at(context.data, source.path)).map(row => ({ direction, row }))));
   // A page that read nothing but was cut still says so: hiding it would hide the cut with it.
-  if (rows.length === 0) return <>
+  const canReturn = sources.some(source => (pages[source.path] ?? 0) > 0);
+  if (rows.length === 0 && cut.length === 0 && !canReturn && params['omitEmpty'] === true) return <></>;
+  if (rows.length === 0 && !canReturn) return <>
     <Paragraph data-testid="relations-empty">{localized(params['emptyText'], context.language) ?? t('knowledge.linksHere')}</Paragraph>
     {cut.length === 0 ? null : <Paragraph data-testid="relations-cut">{cutSentence}</Paragraph>}
   </>;
   const ru = context.language.startsWith('ru');
   const labels: Record<string, string> = ru ? { outgoing: 'Исходящий ↗', incoming: 'Входящий ↙', self: 'На себя ↺' } : { outgoing: 'Outgoing ↗', incoming: 'Incoming ↙', self: 'Self ↺' };
   const unspecified = localized(params['unspecified'], context.language) ?? '—';
+  if (params['layout'] === 'list') return <>
+    {rows.map(({ direction, row }, index) => <Paragraph key={index}>
+      <Metadata>{labels[direction]} · </Metadata><RelationLink row={row} labelPath="label" context={context} />
+    </Paragraph>)}
+    {sources.map(source => {
+      if (source.after === undefined) return null;
+      const connection = at(context.data, source.path);
+      const next = nextOf(connection);
+      const page = pages[source.path] ?? 0;
+      if (!next.hasNext && page === 0) return null;
+      const variable = source.after;
+      return <PaginationBar key={source.path}>
+        <PaginationSummary>{`${labels[source.direction]} · ${String(page + 1)} · ${new Intl.NumberFormat(context.language).format(totalOf(connection))}`}</PaginationSummary>
+        <Button size="icon-sm" aria-label={`${labels[source.direction]} ${t('knowledge.previousPage')}`} disabled={page === 0 || context.busy} disabledReason={context.busy ? t('common.loading') : t('common.firstPage')} onClick={() => {
+          context.reload({ [variable]: cursors.current[source.path]?.[page - 1] ?? null });
+          setPages(current => ({ ...current, [source.path]: page - 1 }));
+        }}>{t('common.previousSymbol')}</Button>
+        <Button size="icon-sm" aria-label={`${labels[source.direction]} ${t('knowledge.nextPage')}`} disabled={!next.hasNext || context.busy} disabledReason={context.busy ? t('common.loading') : t('common.lastPage')} onClick={() => {
+          cursors.current[source.path] = [...(cursors.current[source.path] ?? [null]).slice(0, page + 1), next.cursor ?? null];
+          context.reload({ [variable]: next.cursor ?? null });
+          setPages(current => ({ ...current, [source.path]: page + 1 }));
+        }}>{t('common.nextSymbol')}</Button>
+      </PaginationBar>;
+    })}
+    {sources.some(source => source.after === undefined) && cut.length > 0 ? <Paragraph data-testid="relations-cut">{cutSentence}</Paragraph> : null}
+  </>;
   return <><Table data-testid="directed-relations"><TableHeader><TableRow>
     {params['showDirection'] === true ? <TableHead>{ru ? 'Направление' : 'Direction'}</TableHead> : null}
     {columns.map((column, index) => <TableHead key={index}>{localized(column.label, context.language) ?? ''}</TableHead>)}

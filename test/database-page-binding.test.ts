@@ -199,9 +199,14 @@ beforeAll(async () => {
   ids['app'] = uidOf('madarch');
   ids['items'] = uidOf('items');
   ids['orders'] = uidOf('orders');
+  ids['unused'] = uidOf('unused');
   ids['empty'] = uidOf('empty');
   ids['other'] = uidOf('other');
   ids['items_order'] = uidOf('items_order');
+  await owner.transaction('write', async tx => {
+    await bindTestWriteCapability(tx, contract);
+    await publishGraphDrafts(tx, contract, { vertices: [{ kind: 'doc.decision', key: { identifier: 'ADR-mentions' }, values: { title: 'Database decision', context: `See [[uid:${uidOf('items')}]].` }, producer: 'fixture', producerVersion: '1' }], removals: [] });
+  });
 }, 120_000);
 
 afterAll(async () => {
@@ -762,6 +767,30 @@ test.skipIf(!browserEnabled)('Chromium shows trigger facts, opens their pinned s
       await tab.goto(`${base}/e/code.table/${uid('orders')}`, { waitUntil: 'domcontentloaded' });
       await tab.waitForFunction(selector => document.querySelector(selector)?.textContent?.includes('У таблицы нет триггеров'), {}, triggers);
       expect(await tab.$(`${triggers} table`)).toBeNull();
+    } finally { await browser.close(); }
+  } finally { await server.stop(); }
+}, 60_000);
+
+test.skipIf(!browserEnabled)('Chromium follows a document mention and omits empty relation sections', async () => {
+  const [{ default: puppeteer }, { resolveBrowserExecutable }, { startPreparedServer }] = await Promise.all([
+    import('puppeteer'), import('../scripts/chromium.js'), import('./prepared-server.js'),
+  ]);
+  const server = await startPreparedServer({ productHome: root, appFolder: join(import.meta.dir, '../wiki/app/dist'), port: 0, log() {} });
+  try {
+    const browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    try {
+      const tab = await browser.newPage();
+      const base = `${server.url}/products/${basename(folder)}`;
+      await tab.goto(`${base}/e/code.table/${uid('items')}`, { waitUntil: 'domcontentloaded' });
+      await tab.waitForSelector('[data-section="mentions"] a, [data-testid="role-first-skip"]');
+      if (await tab.$('[data-testid="role-first-skip"]')) await tab.click('[data-testid="role-first-skip"]');
+      const documentLink = await tab.waitForSelector('[data-section="mentions"] a[href*="doc.decision"]');
+      expect(await documentLink!.evaluate(link => link.textContent)).toContain('Database decision');
+      await documentLink!.click();
+      await tab.waitForFunction(() => location.pathname.includes('/e/doc.decision/'));
+      await tab.goto(`${base}/e/code.table/${uid('unused')}`, { waitUntil: 'domcontentloaded' });
+      await tab.waitForSelector('[data-section="header"]');
+      expect(await tab.$('[data-section="mentions"]')).toBeNull();
     } finally { await browser.close(); }
   } finally { await server.stop(); }
 }, 60_000);

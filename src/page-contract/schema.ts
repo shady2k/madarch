@@ -141,15 +141,16 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
   relations: {
     parameters: {
       path: { type: 'string' },
-      sources: { type: 'array', minItems: 1, items: { type: 'object', required: ['path', 'direction'], additionalProperties: false, properties: { path: { type: 'string' }, direction: { type: 'string', enum: ['outgoing', 'incoming', 'self'] } } } },
+      sources: { type: 'array', minItems: 1, items: { type: 'object', required: ['path', 'direction'], additionalProperties: false, properties: { path: { type: 'string' }, direction: { type: 'string', enum: ['outgoing', 'incoming', 'self'] }, after: { type: 'string' } } } },
       columns: labelledPaths(),
       showDirection: { type: 'boolean' },
       sourcePath: { type: 'string' },
       unspecified: LOCALIZED_TEXT_SCHEMA,
       labelPath: { type: 'string' },
       qualifyByTrail: { type: 'boolean' },
-      layout: { type: 'string', enum: ['table', 'chips'] },
+      layout: { type: 'string', enum: ['table', 'chips', 'list'] },
       emptyText: LOCALIZED_TEXT_SCHEMA,
+      omitEmpty: { type: 'boolean' },
       /** A section that asks one relation of its own names the edge and the direction it was read in. */
       edge: { type: 'string' },
       inverse: { type: 'boolean' },
@@ -369,6 +370,7 @@ export function parametersSchema(component: ComponentName): Record<string, unkno
       oneOf: [
         { required: ['path'] },
         { required: ['sources', 'columns'] },
+        { required: ['sources', 'layout'], properties: { layout: { enum: ['list', 'chips'] } } },
       ],
     } : {}),
     ...(component === 'source' ? {

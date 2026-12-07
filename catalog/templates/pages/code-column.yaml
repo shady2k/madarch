@@ -6,6 +6,9 @@
 template: code-column
 extends: entity
 excludeSections: [diagram, details, outgoing, backlinks]
+variables:
+  mentions_out_after: { type: String }
+  mentions_in_after: { type: String }
 journal-link: bottom
 records:
 - code.column
@@ -183,3 +186,23 @@ sections:
     assertionsPath: nameAssertions
     repositoryPath: trail
     repositoryKind: code.repository
+
+- id: mentions
+  component: relations
+  title: { en: Relations and mentions, ru: Связи и упоминания }
+  query: |
+    outgoing(first: $mentions_first, after: $mentions_out_after, excludeEdges: ["code.has-column", "code.column-table", "code.has-index", "code.index-table", "code.index-columns", "code.foreign-key", "code.table-database", "code.trigger-table"]) {
+      edges { node { edge label to { id kind label } } }
+      totalCount pageInfo { hasNextPage endCursor }
+    }
+    backlinks(first: $mentions_first, after: $mentions_in_after, excludeEdges: ["code.has-column", "code.column-table", "code.has-index", "code.index-table", "code.index-columns", "code.foreign-key", "code.table-database", "code.trigger-table"]) {
+      edges { node { edge label from { id kind label } } }
+      totalCount pageInfo { hasNextPage endCursor }
+    }
+  params:
+    layout: list
+    omitEmpty: true
+    pageSize: 5
+    sources:
+    - { path: outgoing, direction: outgoing, after: mentions_out_after }
+    - { path: backlinks, direction: incoming, after: mentions_in_after }

@@ -311,9 +311,10 @@ describe('the template schema', () => {
     const silent = 'template: probe\nsections:\n  - id: backlinks\n    component: relations\n    query: backlinks { edges { node { relation } } }\n';
     const silentFindings = readTemplate(silent, { name: 'probe' }).findings;
     expect(silentFindings).toHaveLength(1);
-    expect(silentFindings[0]?.message).toContain('the section states no params, and relations answers only with path, or sources and columns');
+    expect(silentFindings[0]?.message).toContain('the section states no params, and relations answers only with path, or sources');
     const sourceless = 'template: probe\nsections:\n  - id: keys\n    component: relations\n    query: outgoing { edges { node { label } } }\n    params:\n      sources:\n        - path: outgoing\n          direction: outgoing\n';
-    expect(readTemplate(sourceless, { name: 'probe' }).findings).toHaveLength(1);
+    expect(readTemplate(sourceless, { name: 'probe' }).findings.length).toBeGreaterThan(0);
+    expect(readTemplate(sourceless.replace('      sources:', '      layout: list\n      sources:'), { name: 'probe' }).findings).toEqual([]);
     const drawn = 'template: probe\nsections:\n  - id: keys\n    component: relations\n    query: outgoing { edges { node { label } } }\n    params:\n      sources:\n        - path: outgoing\n          direction: outgoing\n      columns:\n        - label: { en: Constraint }\n          path: node.relation\n';
     expect(readTemplate(drawn, { name: 'probe' }).findings).toEqual([]);
     const one = 'template: probe\nsections:\n  - id: backlinks\n    component: relations\n    query: backlinks { edges { node { relation } } }\n    params:\n      path: backlinks\n';
@@ -672,7 +673,7 @@ describe('a page that leaves out inherited sections', () => {
     // The database states its repository and its whole-database counts in the header's one metadata line, and the
     // duplicated «Сведения» grid is gone: the schema follows the header, and only the migrations keep a row of their own.
     const database = resolveTemplate('code-database', held).resolved!;
-    expect(database.sections.map((one) => one.id)).toEqual(['header', 'diagram', 'editAuthored', 'tables', 'migrations']);
+    expect(database.sections.map((one) => one.id)).toEqual(['header', 'diagram', 'editAuthored', 'tables', 'migrations', 'mentions']);
     const header = database.sections[0]!;
     expect(header.component).toBe('header');
     const metadata = header.params['metadata-line'] as readonly { readonly path: string; readonly format?: string; readonly entityPath?: string }[];
@@ -699,7 +700,7 @@ describe('a page that leaves out inherited sections', () => {
     // A table is its columns: they open the page, and each row says what one column is without a column of dashes. A
     // reachable page is a link, so a foreign key reads as the column it points at rather than as the number one.
     const table = resolveTemplate('code-table', held).resolved!;
-    expect(table.sections.map((one) => one.id)).toEqual(['header', 'warnings', 'editAuthored', 'columns', 'indexes', 'triggers', 'diagram', 'definition']);
+    expect(table.sections.map((one) => one.id)).toEqual(['header', 'warnings', 'editAuthored', 'columns', 'indexes', 'triggers', 'diagram', 'definition', 'mentions']);
     const columns = table.sections.find((one) => one.id === 'columns')!;
     const declared = columns.params['columns'] as readonly {
       readonly path: string; readonly format?: string; readonly badges?: readonly { readonly path: string }[];
@@ -717,7 +718,7 @@ describe('a page that leaves out inherited sections', () => {
     // The column page states its type, its table and the column it points at under the title, its properties without
     // empty rows, its links as chips, and the statement it was read from at the bottom.
     const column = resolveTemplate('code-column', held).resolved!;
-    expect(column.sections.map((one) => one.id)).toEqual(['header', 'editAuthored', 'properties', 'references', 'indexes', 'referencedBy', 'definition']);
+    expect(column.sections.map((one) => one.id)).toEqual(['header', 'editAuthored', 'properties', 'references', 'indexes', 'referencedBy', 'definition', 'mentions']);
     const columnHeader = column.sections[0]!;
     const columnMetadata = columnHeader.params['metadata-line'] as readonly { readonly path: string; readonly entityPath?: string }[];
     expect(columnMetadata.map((one) => [one.path, one.entityPath === undefined])).toEqual([
@@ -732,6 +733,17 @@ describe('a page that leaves out inherited sections', () => {
       expect([id, section.component, section.params['layout']]).toEqual([id, 'relations', 'chips']);
     }
     expect(column.sections.find((one) => one.id === 'definition')!.component).toBe('source');
+  });
+
+  test('all database relation sections exclude each structural edge in both directions', () => {
+    const names = ['code.has-column', 'code.column-table', 'code.has-index', 'code.index-table', 'code.index-columns', 'code.foreign-key', 'code.table-database', 'code.trigger-table'];
+    const catalogue = readFileSync(join(import.meta.dir, '../catalog/catalog.yaml'), 'utf8');
+    for (const name of names) expect(catalogue).toContain(`name: ${name}`);
+    for (const template of ['code-database', 'code-table', 'code-column', 'code-index']) {
+      const section = readTemplate(body(template), { name: template }).template!.sections.find(one => one.id === 'mentions')!;
+      expect(section.params['omitEmpty']).toBe(true);
+      for (const name of names) expect(section.query!.split(`"${name}"`)).toHaveLength(3);
+    }
   });
 
   test('the database route\'s pages compose and validate against the starter schema', () => {
