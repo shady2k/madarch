@@ -515,10 +515,31 @@ function literalsOf(text: string, path: string, problems: Problem[], place: (lin
     const add = (binding: unknown): void => {
       if (binding === null || typeof binding !== 'object') return;
       const value = binding as Record<string, unknown>;
-      if (value['type'] === 'Identifier' && typeof value['name'] === 'string') bindings.set(value['name'], (bindings.get(value['name']) ?? 0) + 1);
-      else for (const child of Object.values(value)) {
-        if (Array.isArray(child)) child.forEach(add);
-        else if (child !== null && typeof child === 'object') add(child);
+      // Walk binding positions only. A property key or default expression can reference a name without binding it.
+      switch (value['type']) {
+        case 'Identifier': {
+          const name = value['name'];
+          if (typeof name === 'string') bindings.set(name, (bindings.get(name) ?? 0) + 1);
+          break;
+        }
+        case 'ObjectPattern':
+          (value['properties'] as unknown[]).forEach(add);
+          break;
+        case 'ArrayPattern':
+          (value['elements'] as unknown[]).forEach(add);
+          break;
+        case 'ObjectProperty':
+          add(value['value']);
+          break;
+        case 'AssignmentPattern':
+          add(value['left']);
+          break;
+        case 'RestElement':
+          add(value['argument']);
+          break;
+        case 'TSParameterProperty':
+          add(value['parameter']);
+          break;
       }
     };
     if (held['type'] === 'VariableDeclarator' || held['type'] === 'FunctionDeclaration' || held['type'] === 'FunctionExpression' || held['type'] === 'ClassDeclaration' || held['type'] === 'ClassExpression') add(held['id']);
@@ -1264,12 +1285,12 @@ function checkExpressionAt(tokens: readonly ScanToken[], starts: readonly number
 function withStaticTableMembers(statement: PgNode, placeholder: string): PgNode {
   const containsSubstitution = (value: unknown) => JSON.stringify(value)?.includes(placeholder) === true;
   const staticColumn = (column: PgNode): PgNode | undefined => {
-    if (!Array.isArray(column['constraints'])) return containsSubstitution(column) ? undefined : column;
-    // A foreign key contributes an edge. Its target can be unknown while the column's own values are known.
-    const constraints = column['constraints'].filter(constraint =>
-      only(constraint, 'Constraint')?.['contype'] !== 'CONSTR_FOREIGN' || !containsSubstitution(constraint));
-    const readable = { ...column, constraints };
-    return containsSubstitution(readable) ? undefined : readable;
+    const { constraints, ...definition } = column;
+    if (containsSubstitution(definition)) return undefined;
+    // Each inline constraint stands on its own. A runtime DEFAULT, CHECK or reference can leave the column readable.
+    return Array.isArray(constraints)
+      ? { ...definition, constraints: constraints.filter(constraint => !containsSubstitution(constraint)) }
+      : column;
   };
   const create = only(statement, 'CreateStmt');
   if (create !== undefined && Array.isArray(create['tableElts'])) {

@@ -424,13 +424,17 @@ test.skipIf(sandboxProblem !== undefined)('incremental static schema coverage re
   try {
     mkdirSync(join(code, 'src'), { recursive: true });
     git(code, 'init', '--quiet', '--initial-branch=main');
-    writeFileSync(join(code, 'src', 'kept.ts'), [
-      'export const ddl = `CREATE TABLE kept (id bigint PRIMARY KEY);',
+    const keptPath = join(code, 'src', 'kept.ts');
+    const keptSource = [
+      "const tableName = 'orders';",
+      'export const ddl = `CREATE TABLE ${tableName} (id bigint PRIMARY KEY);',
+      'CREATE TABLE kept (id bigint PRIMARY KEY);',
       'CREATE TRIGGER kept_guard BEFORE INSERT OR UPDATE ON kept EXECUTE FUNCTION guard();',
       'CREATE TABLE "${runtimeTable}" (id bigint);',
       'CREATE INDEX "${runtimeIndex}" ON kept (id);',
       'CREATE TRIGGER dynamic_guard BEFORE INSERT ON ${runtimeTable} EXECUTE FUNCTION guard();`;',
-    ].join('\n'));
+    ].join('\n');
+    writeFileSync(keptPath, keptSource);
     const removedPath = 'src/removed.ts';
     writeFileSync(join(code, removedPath), 'export const ddl = `CREATE TABLE retired (id bigint PRIMARY KEY);`;');
     git(code, 'add', '-A');
@@ -472,16 +476,19 @@ test.skipIf(sandboxProblem !== undefined)('incremental static schema coverage re
 
     const first = await fill('initial');
     expect(first.state, JSON.stringify(first.outcomes)).toBe('succeeded');
-    expect(first.tables).toEqual(['kept', 'retired']);
+    expect(first.tables).toEqual(['kept', 'orders', 'retired']);
     expect(first.triggers).toEqual(['kept_guard']);
     expect(first.files).toEqual(['src/kept.ts', removedPath]);
 
     // The file is still held by the schema's declaration edge when disk sees its absence.
     rmSync(join(code, removedPath));
+    // The destructuring key spells the same name as the SQL constant but binds only alias.
+    writeFileSync(keptPath, `${keptSource}\nexport function describe({ tableName: alias }: { tableName: string }) { return alias; }\n`);
     git(code, 'add', '-A');
     git(code, 'commit', '--quiet', '-m', 'Delete one static declaration and its source');
     const second = await fill('incremental');
 
+    expect(second.tables).toEqual(['kept', 'orders']);
     expect(second.blocked, JSON.stringify(second.outcomes)).toEqual([]);
     expect(second.state, JSON.stringify(second.outcomes)).toBe('succeeded');
     expect(second.progress.join('\n')).toMatch(/the finalizing barrier replayed [1-9][0-9]* deferred groups?: [1-9][0-9]* statements?/u);
@@ -489,7 +496,6 @@ test.skipIf(sandboxProblem !== undefined)('incremental static schema coverage re
       expect(second.outcomes.find(outcome => outcome.plugin === 'db-schema' && outcome.kind === kind))
         .toMatchObject({ end: 'complete', problems: 0 });
     }
-    expect(second.tables).toEqual(['kept']);
     expect(second.triggers).toEqual(['kept_guard']);
     expect(second.files).toEqual(['src/kept.ts']);
 
