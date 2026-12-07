@@ -586,6 +586,7 @@
     "test/disk-large-file.test.ts": 27203,
     "test/erd-mermaid.test.ts": 3488,
     "test/db-schema-schema.test.ts": 3564,
-    "test/catalogue-template-upgrade.test.ts": 7312
+    "test/catalogue-template-upgrade.test.ts": 7312,
+    "test/fill-plan-words.test.ts": 3650
   }
 }

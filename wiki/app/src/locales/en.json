@@ -249,6 +249,7 @@
       "agents": {
         "title": "What the agent was given and returned",
         "empty": "This run had no agent work, or its exchange was not kept.",
+        "waiting": "The run is under way; the saved exchange with the agent appears here once its call finishes.",
         "details": "Details",
         "state": {
           "turned": "Answered",
@@ -2004,7 +2005,10 @@
     "agentLine": "The agent fills: {{fields}}",
     "noFields": "No fields to fill",
     "skippedTitle": "Skipped kinds",
-    "noProducer": "no producer in the manifest",
+    "noProducer": "nothing in the manifest produces it",
+    "noPrerequisiteProducer": "its prerequisite {{kind}} has no producer in the manifest",
+    "noInputProducer": "its input {{kind}} has no producer in the manifest",
+    "agentNotAsked": "the agent fills it, and this fill does not ask for this kind",
     "nothingToRun": "Nothing would run: the selected kinds have no producer. Add a plugin or choose an agent.",
     "who": "Who fills",
     "agentAuthorized": "Authorization configured.",

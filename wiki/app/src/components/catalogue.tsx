@@ -37,7 +37,7 @@ import { fetchFillRuns } from '../client.js';
 import { fieldLabel, filledBy, planKindOf } from './plan-words.js';
 import { PluginNames } from './plugin-names.js';
 import { CATALOGUE_KIND } from '../../../../src/page-contract/index.js';
-import { catalogueAddress, catalogueFiltersOf, entityAddress, prepareAddress } from '../address.js';
+import { ADDRESS_EVENT, catalogueFiltersOf, entityAddress, prepareAddress, withCatalogueSlice } from '../address.js';
 import { catalogueAreas, OTHER_AREA, type Area, type CatalogueIndex, type IndexKind } from './catalogue-areas.js';
 import type { SectionContext } from './types.js';
 
@@ -148,20 +148,44 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
     setOnlyRecords((held) => (held === here.records ? held : here.records));
   }, [context.variables]);
 
+  // The address moved under the page without its route moving — a Back, a menu press that clears the slice, a filter's own
+  // press — and the slice it now holds is the page's (ALX-3122). The answer stands: the filters never ask the graph again.
+  useEffect(() => {
+    const follow = (): void => {
+      const here = catalogueFiltersOf(searchOf());
+      setSearch((held) => (held === here.q ? held : here.q));
+      setArea((held) => (held === here.area ? held : here.area));
+      setTaken((held) => (held === here.taken ? held : here.taken));
+      setFill((held) => (held === here.fill ? held : here.fill));
+      setOnlyRecords((held) => (held === here.records ? held : here.records));
+    };
+    window.addEventListener(ADDRESS_EVENT, follow);
+    window.addEventListener('popstate', follow);
+    return () => { window.removeEventListener(ADDRESS_EVENT, follow); window.removeEventListener('popstate', follow); };
+  }, []);
+
   const added = new Map<string, string>();
   for (const entry of selectionPlan?.added ?? []) added.set(entry.kind, entry.neededBy);
   const active = new Set([...selection, ...added.keys()]);
   const errors = new Map((allPlan?.errors ?? []).map((error) => [error.kind, error]));
   /** The slice the address carries: every filter and the selection land in one address, so a press never drops the other. */
   const slice = { q: search, area, taken, fill, records: onlyRecords };
+  /** The address in front, as the app spells it: the path it stands at, with the folder this wiki is served under taken away. */
+  const hereAddress = (): string => {
+    const pathname = typeof window === 'undefined' ? '' : window.location.pathname;
+    const path = base !== '' && pathname.startsWith(base) ? pathname.slice(base.length) : pathname;
+    return `${path}${searchOf()}`;
+  };
   const sync = (next: ReadonlySet<string>, mode = selecting, held = slice): void => {
-    const address = catalogueAddress({ select: mode, kinds: mode ? [...next] : [], ...held });
-    try {
-      window.history.replaceState({}, '', `${base}${address}`);
-      // The app's own path and the tab in front follow the address a filter writes: a press on the page's menu then resets
-      // the slice instead of finding the stale address it already holds (ALX-3097).
-      window.dispatchEvent(new PopStateEvent('popstate'));
-    } catch { /* a browser that refuses history keeps the page */ }
+    // The slice is written over the address in front (ALX-3122): the page keeps the path it stands at — the old `/p/fill`
+    // entry point as readily as `/p/catalogue` — and every parameter the slice does not own, a reader's `lang` and `role`
+    // among them, so a press of a filter never moves the route a reader stands on.
+    const address = withCatalogueSlice(hereAddress(), { select: mode, kinds: mode ? [...next] : [], ...held });
+    // The address is the page's own state: the frame writes it and keeps the tab in front in step, and the page goes on
+    // drawing the kinds it has just filtered — no reload, no re-ask, no lost focus. A page rendered outside the frame (a
+    // section on its own) writes the address itself.
+    if (context.quiet !== undefined) { context.quiet(`${base}${address}`); return; }
+    try { window.history.replaceState({}, '', `${base}${address}`); } catch { /* a browser that refuses history keeps the page */ }
   };
   /** A filter's press: the page's state, then the address that states it. */
   const filter = (next: { readonly q?: string; readonly area?: string; readonly taken?: string; readonly fill?: string; readonly records?: boolean }): void => {

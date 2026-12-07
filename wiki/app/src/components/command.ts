@@ -33,6 +33,8 @@ export interface KindApplicability {
 /** One selected kind's place in the plan. */
 export interface FillPlanKind {
   readonly kind: string;
+  /** The kind's reader-facing name per interface language, as its declaration writes it (ALX-3122). */
+  readonly labels?: Readonly<Record<string, { readonly one: string; readonly many: string }>>;
   readonly applicability: KindApplicability;
   readonly fields: readonly FillPlanField[];
   /** The fields an agent fills, alone or beside a producer it refines. */
@@ -75,7 +77,17 @@ export interface FillPlanView {
   readonly kinds: readonly FillPlanKind[];
   readonly needsAgent: readonly FillPlanNeed[];
   readonly errors: readonly FillPlanError[];
-  readonly skipped: readonly { readonly kind: string; readonly fields: readonly string[]; readonly reason: string; readonly applicability?: KindApplicability; readonly conditional?: true }[];
+  readonly skipped: readonly {
+    readonly kind: string;
+    readonly fields: readonly string[];
+    /** The command's own English words; a page reads `code` first and shows this only for a reason it does not know. */
+    readonly reason: string;
+    readonly code?: 'no-producer' | 'prerequisite-unproduced' | 'input-unproduced' | 'agent-not-asked';
+    /** The prerequisite or input kind the code names. */
+    readonly subject?: string;
+    readonly applicability?: KindApplicability;
+    readonly conditional?: true;
+  }[];
   readonly pluginsOnly: boolean;
   readonly emptyKinds: readonly { readonly kind: string; readonly state: 'no-producer-declared' }[];
 }

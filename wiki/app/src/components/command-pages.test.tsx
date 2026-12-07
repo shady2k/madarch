@@ -16,6 +16,7 @@ const { PageView } = await import('../page.js');
 const { TooltipProvider } = await import('./ui/tooltip.js');
 const { setWikiLanguage } = await import('../i18n.js');
 const { reportOffline, reportOnline } = await import('../connection.js');
+const { ADDRESS_EVENT } = await import('../address.js');
 
 afterAll(() => { GlobalRegistrator.unregister(); });
 
@@ -1066,7 +1067,7 @@ test('an arrow from a details press walks to the next row, and Enter opens the f
   }
 });
 
-test('a search that matches nothing in the chosen area says so, and a filter press keeps the app in step', async () => {
+test('a search that matches nothing in the chosen area says so, and a filter press writes the address without asking the page again', async () => {
   window.history.replaceState({}, '', '/p/catalogue');
   let followed = 0;
   const follow = (): void => { followed += 1; };
@@ -1075,15 +1076,53 @@ test('a search that matches nothing in the chosen area says so, and a filter pre
   try {
     await pickArea(page.container, 'demo.code');
     const search = page.container.querySelector('[data-testid="catalogue-search"]') as HTMLInputElement;
-    await act(async () => { type(search, 'Термин'); });
+    await act(async () => { search.focus(); });
+    // Typing is the page's own state (ALX-3122): a word typed letter by letter never re-asks the page, so the table the
+    // reader looks at is the same table node, and the focus stays in the box the reader is typing into.
+    await act(async () => { type(search, 'Ф'); });
+    const table = page.container.querySelector('[data-testid="catalogue-kinds"]');
+    await act(async () => { type(search, 'Фай'); });
+    await act(async () => { type(search, 'Файл'); });
+    expect(page.container.querySelector('[data-testid="catalogue-kinds"]')).toBe(table);
+    expect(document.activeElement).toBe(search);
+    expect(followed).toBe(0);
+    expect(new URLSearchParams(window.location.search).get('q')).toBe('Файл');
     // The chosen area holds no match while another one does: the page says so instead of standing empty (ALX-3097).
+    await act(async () => { type(search, 'Термин'); });
     expect(page.container.querySelector('[data-testid="catalogue-nomatch"]')).not.toBeNull();
     expect(page.container.querySelector('[data-testid="catalogue-total"]')?.textContent).toContain('Показано 0 из 3 видов');
-    // The address a press writes is the one the app's own path and tabs follow, not a bar nobody reads.
-    expect(followed).toBeGreaterThan(0);
-    expect(new URLSearchParams(window.location.search).get('q')).toBe('Термин');
+    expect(document.activeElement).toBe(search);
+    expect(followed).toBe(0);
   } finally {
     window.removeEventListener('popstate', follow);
+    await page.close();
+    window.history.replaceState({}, '', '/');
+  }
+});
+
+/** A frame that writes a page's quiet address, as the app does: the test sees the address, never a page load. */
+test('a filter press hands the address to the frame, and the page follows an address written outside it', async () => {
+  window.history.replaceState({}, '', '/p/catalogue');
+  const written: string[] = [];
+  const page = await render([section('catalogue', 'catalogue', {})], {}, NAVIGATION, {
+    quiet: (address: string) => {
+      written.push(address);
+      window.history.replaceState({}, '', address === '' ? '/' : address);
+      window.dispatchEvent(new CustomEvent(ADDRESS_EVENT, { detail: address }));
+    },
+  });
+  try {
+    const search = page.container.querySelector('[data-testid="catalogue-search"]') as HTMLInputElement;
+    await act(async () => { type(search, 'Тер'); });
+    expect(written.at(-1)).toBe('/p/catalogue?q=%D0%A2%D0%B5%D1%80');
+    expect(window.location.search).toContain('q=');
+    // A press that clears the slice elsewhere (the menu's own catalogue link, a Back) names the address the page adopts.
+    await act(async () => {
+      window.history.replaceState({}, '', '/p/catalogue');
+      window.dispatchEvent(new CustomEvent(ADDRESS_EVENT, { detail: '/p/catalogue' }));
+    });
+    expect((page.container.querySelector('[data-testid="catalogue-search"]') as HTMLInputElement).value).toBe('');
+  } finally {
     await page.close();
     window.history.replaceState({}, '', '/');
   }
@@ -1399,10 +1438,10 @@ test('the prepare page names where the authorization was found, and says plainly
     // Missing: where madarch looked, not a generic advice.
     expect(page.container.querySelector('[data-testid="prepare-agent-state-codex"]')?.textContent).toContain('Нет авторизации — войдите в Codex');
     expect(page.container.querySelector('[data-testid="prepare-agent-auth-signal-codex"]')?.textContent).toBe('/home/person/.codex');
-    // Unknown: the safe sentence of the check itself, never a silent empty line.
+    // Unknown: the page's own sentence of the state, and no signal — the probe explains in English, and an adapter's
+    // explanation is no reader's line in a Russian UI (ALX-3122).
     expect(page.container.querySelector('[data-testid="prepare-agent-state-omp"]')?.textContent).toBe('Авторизация не определена.');
-    expect(page.container.querySelector('[data-testid="prepare-agent-auth-signal-omp"]')?.textContent).toContain('cannot be read as a JSON object');
-    expect(page.container.querySelector('[data-testid="prepare-agent-auth-signal-omp"]')?.getAttribute('data-auth-signal')).toBe('unknown');
+    expect(page.container.querySelector('[data-testid="prepare-agent-auth-signal-omp"]')).toBeNull();
     // An undetermined state is not a missing one: the agent stays selectable, and no key or file content appears.
     expect((page.container.querySelector('[data-testid="prepare-agent-omp"] [role="radio"]') as HTMLButtonElement).disabled).toBe(false);
     expect(page.container.textContent).not.toContain('sk-ant');
@@ -1441,6 +1480,63 @@ test('a skipped kind is named and nothing is pressed when no unit would run', as
     expect((page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).disabled).toBe(true);
   } finally {
     await page.close();
+  }
+});
+
+test('a skipped kind states its reason in the reader\'s language, and a kind the sidebar leaves out keeps its declared name (ALX-3122)', async () => {
+  // The plan names its kinds with the words their declarations give: a kind the left menu leaves out still stands under its
+  // name, and a skip is said by the code the plan carries, never by the command's English sentence.
+  planAnswer = { plan: { ...ALL_PLAN, selectedKinds: ['demo.blob'], kinds: [{ ...ALPHA, kind: 'demo.blob', labels: { en: { one: 'Content blob', many: 'Content blobs' }, ru: { one: 'Снимок', many: 'Снимки' } } }], order: [], units: [], needsAgent: [],
+    skipped: [{ kind: 'demo.blob', fields: [], reason: 'no producer in the manifest', code: 'no-producer' }] } };
+  const page = await render([section('prepare', 'prepare', {})], { kinds: 'demo.blob' });
+  try {
+    const text = page.container.textContent ?? '';
+    expect(text).toContain('Снимки');
+    expect(text).not.toContain('demo.blob');
+    expect(text).toContain('в манифесте его ничего не заполняет');
+    expect(text).not.toContain('no producer in the manifest');
+  } finally {
+    await page.close();
+  }
+});
+
+test('a kind pulled in only as a prerequisite says in the reader\'s language that this fill does not ask for it (ALX-3122)', async () => {
+  planAnswer = { plan: { ...ALL_PLAN, selectedKinds: ['demo.gamma'], kinds: [GAMMA], order: [], units: [], needsAgent: [], skipped: [
+    { kind: 'demo.alpha', fields: [], reason: 'its prerequisite \"demo.beta\" has no producer in the manifest', code: 'prerequisite-unproduced', subject: 'demo.beta' },
+    { kind: 'demo.beta', fields: ['definition'], reason: 'the agent fills it, and this fill does not ask for this kind', code: 'agent-not-asked' },
+  ] } };
+  const page = await render([section('prepare', 'prepare', {})], { kinds: 'demo.gamma' });
+  try {
+    const text = page.container.textContent ?? '';
+    expect(text).toContain('у его предпосылки Термины нет производителя в манифесте');
+    expect(text).toContain('его заполняет агент, а это заполнение такой вид не запрашивает');
+    expect(text).not.toContain('does not ask for this kind');
+    expect(text).not.toContain('has no producer in the manifest');
+  } finally {
+    await page.close();
+  }
+});
+
+test('the run page says a live run\'s exchange is still to come, never that the run held no agent work (ALX-3122)', async () => {
+  runAnswer = { ...RUN, agentExchanges: [] };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    // The exchange is written when the agent's call returns, so a live run says it is coming — after the first long call
+    // as much as before the agent starts.
+    expect(page.container.querySelector('[data-testid="fill-run-agents"]')?.textContent)
+      .toContain('Запуск идёт; сохранённый обмен с агентом появится здесь после завершения его вызова.');
+    expect(page.container.textContent).not.toContain('В этом запуске не было работы агента');
+  } finally {
+    await page.close();
+  }
+  // A run that finished without one does say it held none: the neutral sentence is a live run's alone.
+  runAnswer = { ...RUN, state: 'succeeded', phase: 'succeeded', final: true, finishedAt: new Date().toISOString(), remainingMs: 0, agentExchanges: [] };
+  const finished = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    expect(finished.container.querySelector('[data-testid="fill-run-agents"]')?.textContent)
+      .toContain('В этом запуске не было работы агента');
+  } finally {
+    await finished.close();
   }
 });
 

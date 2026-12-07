@@ -297,7 +297,8 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
     expect(declarations.manifest.findings).toEqual([]);
     const plan = fillPlanView(declarations.manifest, f.product, ['code.directory', 'doc.decision'], ['code.directory', 'doc.decision']);
     const skip = plan.skipped.find((one) => one.kind === 'doc.decision');
-    expect(skip).toEqual({ kind: 'doc.decision', fields: ['body', 'legacy_id', 'title'], reason: 'no producer in the manifest' });
+    // The reason is the command's own English beside the code a page says in the reader's language (ALX-3122).
+    expect(skip).toEqual({ kind: 'doc.decision', fields: ['body', 'legacy_id', 'title'], reason: 'no producer in the manifest', code: 'no-producer' });
     expect(plan.errors).toEqual([]);
     expect(plan.skipped.some((one) => one.kind === 'code.directory')).toBe(false);
 

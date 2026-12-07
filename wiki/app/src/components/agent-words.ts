@@ -24,12 +24,11 @@ export function agentUsable(agent: AgentOffer): boolean {
 
 /**
  * The signal behind an agent's authorization state, in the words the page shows beside it: the sign-in file, environment
- * variable or helper that answered for `configured` and `missing`, and the safe sentence the check itself gives for
- * `unknown` — the settings file it could not read, or the client whose store madarch does not know. It is a label and a
- * path at most, never the value of a key or the content of a file, and it is the same sentence the probe prints.
+ * variable or helper that answered. It is a reference a reader can check — a label and a path at most, never the value of
+ * a key or the content of a file. An agent whose store madarch does not know names no reference: its state sentence on the
+ * page says so, and the probe's English explanation of the adapter stays out of a reader's line (ALX-3122).
  */
 export function agentAuthSignal(agent: AgentOffer): string | null {
-  if (agent.auth === 'unknown') return agent.authDetail === '' ? null : agent.authDetail;
   if (agent.authSource === '' || agent.authSource === 'none' || agent.authSource === 'unknown') return null;
   return agent.authSource;
 }

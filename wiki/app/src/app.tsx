@@ -19,11 +19,11 @@ import { frameWord, FrameNavigation, FrameToolbar, PhoneNavigation, RebuildingPa
 import { pageTitleOf } from './components/header.js';
 import { PageTabs } from './components/page-tabs.js';
 import { pendingByKind, useLiveRun } from './components/run-indicator.js';
-import { activateTab, activeAddress, closeTab, followWindow, openPage, recallTabs, rememberTabs, sessionStorageOrNull, titleTab, type TabsState } from './tabs.js';
+import { activateTab, activeAddress, addressInTab, closeTab, followWindow, openPage, recallTabs, rememberTabs, sessionStorageOrNull, titleTab, type TabsState } from './tabs.js';
 import { KitPage } from './kit-page.js';
 import { ProblemsPage } from './problems.js';
 import { LogsPage } from './components/logs.js';
-import { parseAddress, type FramePage } from './address.js';
+import { ADDRESS_EVENT, parseAddress, routeOf, type FramePage } from './address.js';
 import { withSpan } from './trace.js';
 import { PageView, type PageRuntime } from './page.js';
 import { Alert, AlertDescription } from './components/ui/alert.js';
@@ -139,10 +139,13 @@ export function App(): ReactElement {
   const alive = useRef(true);
   const pageRequest = useRef(0);
 
+  // The address the page is composed for (ALX-3122): the catalogue's filter slice is the page's own state, written into the
+  // address bar for a reload and a Back, and a press of a filter never re-composes or re-asks the page it filters.
+  const route = useMemo(() => routeOf(path), [path]);
   const address = useMemo(() => {
-    const url = new URL(path, window.location.origin);
+    const url = new URL(route, window.location.origin);
     return parseAddress(url.pathname, url.search, '');
-  }, [path]);
+  }, [route]);
 
   /** The tabs as the press left them: the handlers read the latest, and the bar is drawn from the state. */
   const applyTabs = useCallback((next: TabsState): void => {
@@ -172,6 +175,21 @@ export function App(): ReactElement {
     applyTabs(state);
     show(activeAddress(state));
   }, [applyTabs, base, show]);
+
+  /**
+   * A page's own filter writes its address without asking the page again (ALX-3122): the address bar and the tab in front
+   * follow it, so a reload and a Back open the page at the filters it was left at, and the answer the page holds stands —
+   * filtering data already read is the page's state, never a read. A route that moves is a page load, and `show` holds it.
+   */
+  const quiet = useCallback((next: string): void => {
+    const address = base !== '' && next.startsWith(base) ? next.slice(base.length) : next;
+    if (address === path) return;
+    window.history.replaceState({}, '', base + address);
+    // The tab in front names the address the page's own state wrote (ALX-3097, ALX-3122): the page did not move, so its
+    // name stays, and no neighbouring tab comes forward — a filter is no reason to leave the page being read.
+    applyTabs(addressInTab(tabsNow.current, address));
+    setPath(address);
+  }, [applyTabs, base, path]);
 
   /** A press on a tab brings the page it holds in front. */
   const activate = useCallback((key: string): void => {
@@ -207,6 +225,12 @@ export function App(): ReactElement {
     alive.current = true;
     return () => { alive.current = false; };
   }, []);
+
+  // A page's address that moved without its route moving — a filter's press, a menu press that clears the slice, a Back
+  // within one page — is the page's own state: the answer stands, and the page that keeps that state follows it (ALX-3122).
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent(ADDRESS_EVENT, { detail: path }));
+  }, [path]);
 
   const loadBootstrap = useCallback(async (current: () => boolean = () => alive.current): Promise<Bootstrap | undefined> => {
     const read = await readBootstrap(base, language);
@@ -314,11 +338,11 @@ export function App(): ReactElement {
   }, [address, base, bootstrap, language, loadBootstrap, reader, role]);
 
   // One page view, one operation: the page is composed from the bootstrap and the address, then asked once.
-  const compositionKey = `${language}\u0000${role}\u0000${path}\u0000${bootstrap?.structureRevision ?? ''}\u0000${String(bootstrapVersion.current)}`;
+  const compositionKey = `${language}\u0000${role}\u0000${route}\u0000${bootstrap?.structureRevision ?? ''}\u0000${String(bootstrapVersion.current)}`;
   useEffect(() => {
     if (bootstrap === null) return;
     if (address.unknown) {
-      setFailure({ address: path, message: `no page stands at ${window.location.pathname}` });
+      setFailure({ address: route, message: `no page stands at ${window.location.pathname}` });
       setLoaded(null);
       return;
     }
@@ -340,7 +364,7 @@ export function App(): ReactElement {
     // findings are instead of being replaced by them (madarch-64o5.134).
     if (composition.findings.length > 0) {
       setFailure(null);
-      setLoaded({ composition, variables: composition.variables, data: {}, address: path, reader, findings: composition.findings });
+      setLoaded({ composition, variables: composition.variables, data: {}, address: route, reader, findings: composition.findings });
       return;
     }
     // A page whose sections ask the graph nothing (`fill`, `run`) is drawn from the command reads alone: it sends no
@@ -348,10 +372,10 @@ export function App(): ReactElement {
     if (composition.operation === '') {
       setFailure(null);
       setBusy(false);
-      setLoaded({ composition, variables: composition.variables, data: {}, address: path, reader });
+      setLoaded({ composition, variables: composition.variables, data: {}, address: route, reader });
       return;
     }
-    void ask(composition, composition.variables, path);
+    void ask(composition, composition.variables, route);
     return () => { pageRequest.current += 1; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compositionKey]);
@@ -361,7 +385,7 @@ export function App(): ReactElement {
     // A reload is the page's own, so it is bound to the address in front: while an answer for that address walks, its ask
     // is the page's answer, and a notice must not re-ask the page the reader left — that request would drop the answer in
     // front and its own address lies elsewhere, leaving the page on its shapes for good (ALX-2621, finding 1).
-    if (loaded.address !== path || loaded.reader !== reader) return;
+    if (loaded.address !== route || loaded.reader !== reader) return;
     // A page whose sections ask the graph nothing (`fill`, `run`) is drawn from its own components' command reads: a
     // reload would send an empty operation, which the server refuses and the frame would show over the page (the review
     // of ALX-2200, finding 4). The page's sections read again through their own stream listener.
@@ -370,7 +394,7 @@ export function App(): ReactElement {
     // A key set to null drops the variable, as the connection's own default asks.
     for (const [key, value] of Object.entries(variables)) if (value === null) delete merged[key];
     void ask(loaded.composition, merged, loaded.address);
-  }, [ask, loaded, path, reader]);
+  }, [ask, loaded, reader, route]);
 
   /**
    * A change notice (ALX-2181): the notice says which scopes moved, and the frame reads only what they cover. The
@@ -423,16 +447,16 @@ export function App(): ReactElement {
   const pageName = address.home ? t('knowledge.home') : section !== null ? frameWord(section, t) : templateTask(address.page.template, t);
   // The failure the page in front states: the whole frame's, or the one an answer for this very address named. An answer
   // for an address the reader has left says nothing here (ALX-2621, finding 1).
-  const shownFailure = failure !== null && (failure.address === undefined || failure.address === path) ? failure.message : null;
+  const shownFailure = failure !== null && (failure.address === undefined || failure.address === route) ? failure.message : null;
   // The tab's name: the product on its home, the page's own title once its answer stands, else the page's frame word.
   // The page's own name is read from the answer that stands for the address in front, never from the last page's.
-  const loadedTitle = loaded === null || loaded.address !== path ? null : pageTitleOf(loaded.composition, loaded.data, language, loaded.variables);
+  const loadedTitle = loaded === null || loaded.address !== route ? null : pageTitleOf(loaded.composition, loaded.data, language, loaded.variables);
   const knownTitle = address.home ? productName : loadedTitle ?? pageName;
   // A page names its tab when its name is known: an entity's tab says «Loading…» until the page stands, then its title.
   useEffect(() => {
     if (knownTitle === null) return;
     applyTabs(titleTab(tabsNow.current, tabsNow.current.active, knownTitle));
-  }, [applyTabs, knownTitle, path]);
+  }, [applyTabs, knownTitle, route]);
   // The document says the language the reader reads and names the page beside the product, as the browser's tab shows them.
   useEffect(() => {
     document.documentElement.lang = language;
@@ -450,7 +474,7 @@ export function App(): ReactElement {
   // This machine's plugin isolation is read here, once, beside the role: a page that offers the isolation choice reads
   // it from the runtime instead of asking the settings route for itself.
   const machine = savedRole.data === null ? undefined : { pluginIsolation: savedRole.data.pluginIsolation ?? null, pluginsUnconfined: savedRole.data.pluginsUnconfined, reload: savedRole.reload };
-  const runtime: PageRuntime = { base, language, busy, variables: loaded?.variables ?? {}, product: productName, navigation, pageName, role, open, reload, subject: address.home ? bootstrap?.home?.id : address.page.id, diagramRevision, onRole: applyRole, changedKinds, ...(loaded?.findings === undefined ? {} : { findings: loaded.findings }), ...(machine === undefined ? {} : { machine }) };
+  const runtime: PageRuntime = { base, language, busy, variables: loaded?.variables ?? {}, product: productName, navigation, pageName, role, open, reload, quiet, subject: address.home ? bootstrap?.home?.id : address.page.id, diagramRevision, onRole: applyRole, changedKinds, ...(loaded?.findings === undefined ? {} : { findings: loaded.findings }), ...(machine === undefined ? {} : { machine }) };
   const here = `/${path.split('?')[0] ?? ''}`;
   const tasks = { home: address.home, frame: section };
   // The groups the reader's role lists first (decision 0031), as the product's manifest declares them.
@@ -566,7 +590,7 @@ export function App(): ReactElement {
                     {/* The body is the answer of the address in front: a page that just moved shows its shapes while its
                         answer walks, never the page the reader left (ALX-2610, flow C). A server that cannot be reached is
                         the frame's own calm state, which keeps the last page the reader saw, dimmed and dated. */}
-                    {loaded === null || ((loaded.address !== path || loaded.reader !== reader) && !connection.offline)
+                    {loaded === null || ((loaded.address !== route || loaded.reader !== reader) && !connection.offline)
                       ? (page === null && shownFailure === null ? <PageLoading /> : null)
                       : <PageView composition={loaded.composition} data={loaded.data} runtime={runtime} />}
                   </Stack>
