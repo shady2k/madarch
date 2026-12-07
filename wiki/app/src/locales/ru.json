@@ -2387,6 +2387,8 @@
     },
     "event": {
       "fill-started": "Заполнение начато.",
+      "graphql-operation-failed": "Чтение графа не удалось.",
+      "graphql-field-read-failed": "Не удалось прочитать одно поле графа.",
       "fill-ended": "Заполнение завершено.",
       "fill-failed": "Заполнение не удалось.",
       "fill-refused": "Заполнение отклонено.",

@@ -2387,6 +2387,8 @@
     },
     "event": {
       "fill-started": "Fill started.",
+      "graphql-operation-failed": "The graph read failed.",
+      "graphql-field-read-failed": "One field of the graph read failed.",
       "fill-ended": "Fill ended.",
       "fill-failed": "The fill failed.",
       "fill-refused": "The fill was refused.",
