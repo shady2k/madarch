@@ -190,7 +190,7 @@ sections:
         linkEvidence { targetUid locator }
         entity {
           id kind label
-          ... on KindCodeTable { uniqueTuples: constraint }
+          ... on KindCodeTable { uniqueTuples: constraint trail { kind label } }
           ... on KindCodeColumn { name type primaryKey nullable unique }
         }
       } }

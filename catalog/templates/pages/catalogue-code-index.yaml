@@ -13,11 +13,8 @@ sections:
     component: table
     query: |
       instances(where: $records_where, orderBy: $records_orderBy, first: $records_first, after: $records_after) {
-        edges { node { id kind label ... on KindCodeIndex {
-          unique
-          table: codeIndexTable(first: 1) { edges { node { node { id kind label ... on KindCodeTable {
-            database: codeTableDatabase(first: 1) { edges { node { node { id kind label } } } }
-          } } } } }
+        edges { node { id kind label trail { id kind label } ... on KindCodeIndex {
+          unique method
         } } }
         pageInfo { hasNextPage endCursor }
         totalCount
@@ -26,10 +23,11 @@ sections:
       path: instances
       pageSize: 20
       searchField: name
+      filterFields: [{ field: name, label: { en: Index, ru: Индекс } }]
       searchInHeader: true
       columns:
         - { label: { en: Index, ru: Индекс }, path: node.label }
-        - { label: { en: Table, ru: Таблица }, path: node.table, format: links }
-        - { label: { en: Database, ru: База данных }, path: node.table.edges.0.node.node.database, format: links }
+        - { label: { en: Table, ru: Таблица }, path: node.trail, trailKind: code.table }
+        - { label: { en: Database, ru: База данных }, path: node.trail, trailKind: code.database }
         - { label: { en: Type, ru: Тип }, path: node.method }
         - { label: { en: Unique, ru: Уникальный }, path: node.unique, format: boolean }

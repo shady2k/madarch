@@ -27,7 +27,7 @@ import type { DiagramConstraint, DiagramEndpoint } from '../../../../src/page-co
 import { entityAddress } from '../address.js';
 import { follow } from './relations.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.js';
-import { RelationSource } from './source.js';
+import { RelationSource, RetainedSourceLink } from './source.js';
 import type { SectionContext } from './types.js';
 
 /**
@@ -385,9 +385,9 @@ function ConstraintList({ context, title, constraints }: {
   const sources = (constraint: DiagramConstraint, compact = false) => {
     if (typeof repositoryKind !== 'string') return null;
     const evidence = new Map(constraint.pairs.filter(pair => pair.evidence != null).map(pair => [JSON.stringify(pair.evidence), pair]));
-    return [...evidence].map(([key, pair]) => (
-      <RelationSource key={key} context={context} evidence={pair.evidence} entityId={pair.from.id} repositoryKind={repositoryKind} compact={compact} />
-    ));
+    return [...evidence].map(([key, pair]) => compact
+      ? <RetainedSourceLink key={key} context={context} evidence={pair.evidence} trail={pair.sourceTrail} repositoryKind={repositoryKind} />
+      : <RelationSource key={key} context={context} evidence={pair.evidence} entityId={pair.from.id} repositoryKind={repositoryKind} />);
   };
   const table = context.section.params['linkListLayout'] === 'table';
   return <Stack data-testid="diagram-constraints">

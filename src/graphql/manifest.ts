@@ -33,6 +33,7 @@ export interface PublishedEdge {
   readonly to: readonly string[];
   readonly repeats: boolean;
   readonly discriminator?: string;
+  readonly discriminatorOwner?: EdgeDecl['discriminatorOwner'];
   readonly fields: readonly PublishedField[];
   /** The words the edge reads as at each end, per interface language, as its declaration states them. */
   readonly labels: Readonly<Record<string, { readonly out: string; readonly in: string }>>;
@@ -99,6 +100,7 @@ export function publishedManifestOf(manifest: KindsManifest): PublishedManifest 
       to: edge.to,
       repeats: edge.repeats,
       ...(edge.discriminator === undefined ? {} : { discriminator: edge.discriminator }),
+      ...(edge.discriminatorOwner === undefined ? {} : { discriminatorOwner: edge.discriminatorOwner }),
       fields: edgeFieldsOf(edge, manifest),
       labels: { ...edge.labels },
     })),

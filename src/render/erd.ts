@@ -27,6 +27,7 @@ interface Field extends DiagramEndpoint {
 interface Box extends DiagramEndpoint {
   readonly fields: Field[];
   readonly constraints: readonly unknown[];
+  readonly trail?: unknown;
 }
 interface Pair {
   readonly id: string;
@@ -121,7 +122,7 @@ function assemble(edges: readonly unknown[]) {
     const item = identity(entity);
     if (rowType === 'BOX') {
       const constraints = valueAt(entity, 'uniqueTuples');
-      boxes.set(item.id, { ...item, fields: [], constraints: Array.isArray(constraints) ? constraints : [] });
+      boxes.set(item.id, { ...item, fields: [], constraints: Array.isArray(constraints) ? constraints : [], trail: valueAt(entity, 'trail') });
     } else if (rowType === 'FIELD') {
       const owner = text(row, 'ownerId');
       if (owner === undefined) throw new Error(`${import.meta.path}:94: projected field ${item.id} has no owner`);
@@ -254,7 +255,13 @@ export function erdOf(edges: readonly unknown[], options: { title: string; lang:
         ...(constraint.label === undefined ? {} : { label: constraint.label }),
         ...(constraint.onDelete === undefined ? {} : { onDelete: constraint.onDelete }),
         ...(constraint.onUpdate === undefined ? {} : { onUpdate: constraint.onUpdate }),
-        pairs: pairs.map(pair => ({ from: endpoint(pair.from), to: endpoint(pair.to), evidence: pair.evidence })),
+        pairs: pairs.map(pair => {
+          const sourceTrail = pair.evidence == null ? undefined : boxes.get(pair.from.owner)?.trail;
+          return {
+            from: endpoint(pair.from), to: endpoint(pair.to), evidence: pair.evidence,
+            ...(sourceTrail === undefined ? {} : { sourceTrail }),
+          };
+        }),
       });
     }
     if (from.owner === to.owner) {

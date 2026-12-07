@@ -32,7 +32,7 @@ import { repositoryPath } from '../fill/facts.js';
 import { withSpan } from '../obs/trace.js';
 import { byCodePoint } from '../model/order.js';
 import { fileTextKind, homeKind, isPersonAuthored, synonymFieldOf, type KindsManifest } from '../product/manifest/kinds.js';
-import { RELATION_COUNT_FIELD, entityTypeNameOf, fieldNameOf, kindTypeNameOf, typeNameOf } from '../graphql/names.js';
+import { OWNED_LINK_COUNT_FIELD, RELATION_COUNT_FIELD, entityTypeNameOf, fieldNameOf, kindTypeNameOf, typeNameOf } from '../graphql/names.js';
 import { COCHANGE_ROWS, MAX_TRAIL_ROWS, RANKED_ROWS, SEARCH_GROUP_ROWS } from '../graphql/read-limits.js';
 import { publishedRelationWords, type PublishedEdge, type PublishedField, type PublishedKind, type PublishedManifest } from '../graphql/manifest.js';
 import { templatesOf, type ProductTemplates } from './product-templates.js';
@@ -552,7 +552,7 @@ export class ReadContext {
       const edge = edgeOf(source);
       if (aggregate !== undefined) value = await this.aggregateField(aggregate, info.fieldName, args as Record<string, unknown>);
       else if (entity !== undefined && info.fieldName === RELATION_COUNT_FIELD) value = await this.relationCount(entity, args);
-      else if (entity !== undefined && info.fieldName === 'ownedLinkCount') value = await this.ownedLinkCount(entity, args);
+      else if (entity !== undefined && info.fieldName === OWNED_LINK_COUNT_FIELD) value = await this.ownedLinkCount(entity, args);
       else if (entity !== undefined) value = await this.entityField(entity, info.fieldName, args as ConnectionArgs, info.fieldNodes?.every(node =>
         node.selectionSet?.selections.every(field => field.kind === Kind.FIELD && field.name.value === 'totalCount')));
       else if (edge !== undefined) value = await this.edgeField(edge, info.fieldName);
@@ -1931,10 +1931,13 @@ export class ReadContext {
     }, Number(page.nodeId), kind, run, [...new Set([lang ?? this.lang, this.fallbackLang, null])]);
   }
 
-  private async listOfKind(kind: PublishedKind, args: ConnectionArgs, lang: string | undefined): Promise<unknown> {
+  private async listOfKind(kind: PublishedKind, args: ConnectionArgs, lang: string | undefined, ownerName?: string): Promise<unknown> {
     const sql = new Sql();
     const kindName = sql.param(kind.name, '::text');
-    const where = this.vertexWhere(kind, args.where, sql, 'n', lang);
+    const where = [
+      this.vertexWhere(kind, args.where, sql, 'n', lang),
+      ownerName === undefined ? '' : this.keyOwnerNameFilter(kind, sql, ownerName),
+    ].filter(Boolean).join(' AND ');
     const order = this.vertexOrder(kind, args.orderBy, sql, 'n', lang);
     const first = clampFirst(args.first);
     const selectOrder = order.keys.map((one) => `${one.expr} AS "order_${String(one.at)}"`).join(', ');
@@ -2609,9 +2612,13 @@ export class ReadContext {
     const fields = this.projectionStep(args['fieldOwner'], '/fieldOwner');
     const link = this.published.edges.find(edge => edge.name === args['link']);
     if (entity.kind !== fields.ownerKind) throw new GraphRefusal('/fieldOwner', `an ownership step owned by ${entity.kind}`, args['fieldOwner']);
-    if (link === undefined || !this.visibleRelations.includes(link.name)
-      || ![link.from, link.to].every(ends => ends.includes(fields.childKind) || ends.includes('any'))) {
-      throw new GraphRefusal('/link', `a declared link between ${fields.childKind} entities`, args['link']);
+    if (link?.discriminatorOwner === undefined || !this.visibleRelations.includes(link.name)) {
+      throw new GraphRefusal('/link', 'a declared link with an owner-scoped discriminator', args['link']);
+    }
+    if (link.discriminatorOwner.edge !== fields.edge || `${link.discriminatorOwner.side}_node` !== fields.childSide
+      || link.from.length !== 1 || link.from[0] !== fields.childKind
+      || link.to.length !== 1 || link.to[0] !== fields.childKind) {
+      throw new GraphRefusal('/fieldOwner', 'the declared owner of the link discriminator', args['fieldOwner']);
     }
     const key = JSON.stringify([fields, link.name]);
     let batch = this.ownedLinkCounts.get(key);
@@ -2627,7 +2634,9 @@ export class ReadContext {
           LEFT JOIN LATERAL (${owned(fields, 'parent.id', 'children')}) field ON TRUE
           LEFT JOIN LATERAL (
             SELECT original.discriminator FROM (${adjacent('field.id', 'from_node', link.name)}) e
-            JOIN edge original ON original.id=e.id WHERE ${activeEdge('e', link.name)}
+            JOIN edge original ON original.id=e.id
+            WHERE ${activeEdge('e', link.name)}
+              AND EXISTS (SELECT 1 FROM node endpoint WHERE endpoint.id=e.to_node AND ${kindActive('endpoint', fields.childKind)})
           ) e ON TRUE
           WHERE parent.id=ANY(${sql.param([...ids], '::bigint[]')}) AND ${kindActive('parent', fields.ownerKind)}
           GROUP BY parent.id`, sql.params));
@@ -3288,7 +3297,26 @@ export class ReadContext {
   private async catalogueInstances(value: CatalogueValue, args: ConnectionArgs, lang: string | undefined): Promise<unknown> {
     const kind = this.published.kinds.find((one) => one.name === value.name);
     if (kind === undefined) return { edges: [], pageInfo: { endCursor: null, hasNextPage: false }, totalCount: 0 };
-    return await this.listOfKind(kind, args, lang);
+    const { _ownerName: filter, ...where } = args.where ?? {};
+    if (filter === undefined) return await this.listOfKind(kind, args, lang);
+    const text = filter !== null && typeof filter === 'object' && !Array.isArray(filter) && Object.keys(filter).length === 1
+      ? (filter as Record<string, unknown>)['_contains'] : undefined;
+    if (typeof text !== 'string') throw new GraphRefusal('/where/_ownerName', 'a contains filter for the key owner name', filter);
+    return await this.listOfKind(kind, { ...args, where }, lang, text);
+  }
+
+  /** Filter catalogue records by the visible, immediate owner in their natural key. */
+  private keyOwnerNameFilter(kind: PublishedKind, sql: Sql, text: string): string {
+    const parent = this.manifest.kinds.get(kind.name)?.keyEdges?.[0];
+    if (parent === undefined) throw new GraphRefusal('/where/_ownerName', 'a kind with an owner in its key', kind.name);
+    const step = this.projectionStep({ edge: parent.edge, direction: parent.direction === 'from' ? 'OUT' : 'IN' }, '/where/_ownerName');
+    const owner = this.published.kinds.find(one => one.name === step.ownerKind);
+    if (owner === undefined || !owner.key.includes('name') || !owner.fields.some(field => field.name === 'name' && field.type === 'text')) {
+      throw new GraphRefusal('/where/_ownerName', 'an owner with a text name in its key', step.ownerKind);
+    }
+    const { owned } = this.projectionSql(sql);
+    return `EXISTS (SELECT 1 FROM (${owned(step, 'n.id', 'owners')}) parent
+      JOIN node owner ON owner.id=parent.id WHERE strpos(lower(owner.key->>'name'), lower(${sql.param(text, '::text')})) > 0)`;
   }
 
   private async catalogueLinks(names: readonly string[], args: ConnectionArgs, lang: string | undefined): Promise<unknown> {

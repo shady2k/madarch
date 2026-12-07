@@ -14,11 +14,8 @@ sections:
     query: |
       instances(where: $records_where, orderBy: $records_orderBy, first: $records_first, after: $records_after) {
         edges { node { id kind label trail { id kind label } ... on KindCodeColumn {
-          type nullable default primaryKey unique check
-          table: codeColumnTable(first: 1) { edges { node { node { id kind label ... on KindCodeTable {
-            database: codeTableDatabase(first: 1) { edges { node { node { id kind label } } } }
-          } } } } }
-          references: codeForeignKey(first: 20) { edges { node { node { id kind label trail { id kind label } } } } pageInfo { hasNextPage } totalCount }
+          type nullable default primaryKey check
+          references: related(edge: "code.foreign-key", inverse: false, kinds: ["code.column"], first: 20) { edges { node { id kind label } } pageInfo { hasNextPage } totalCount }
         } } }
         pageInfo { hasNextPage endCursor }
         totalCount
@@ -26,16 +23,21 @@ sections:
     params:
       path: instances
       pageSize: 10
-      searchField: name
       searchInHeader: true
+      filterFields: [{ field: _ownerName, label: { en: Filter by table, ru: Фильтр по таблице } }]
       columns:
-        - { label: { en: Column, ru: Столбец }, path: node.label, qualifyByTrail: true }
-        - { label: { en: Database, ru: База данных }, path: node.table.edges.0.node.node.database, format: links }
-        - { label: { en: Table, ru: Таблица }, path: node.table, format: links }
+        - label: { en: Column, ru: Столбец }
+          path: node.label
+          qualifyByTrail: true
+          badges:
+            - { label: { en: PK, ru: ПК }, path: node.primaryKey }
+            - { label: { en: FK, ru: ВК }, path: node.references.edges.0.node, when: present }
+        - { label: { en: Table, ru: Таблица }, path: node.trail, trailKind: code.table }
+        - { label: { en: Database, ru: База данных }, path: node.trail, trailKind: code.database }
         - label: { en: Type and constraints, ru: Тип и ограничения }
           path: node.type
           parts:
             - { label: { en: '', ru: '' }, path: node.nullable, values: { 'true': { en: 'NULL', ru: 'NULL' }, 'false': { en: NOT NULL, ru: NOT NULL } } }
             - { label: { en: default, ru: по умолчанию }, path: node.default }
             - { label: { en: CHECK, ru: CHECK }, path: node.check }
-        - { label: { en: References, ru: Ссылается на }, path: node.references, format: links, qualifyByTrail: true }
+        - { label: { en: References, ru: Ссылается на }, path: node.references, format: links, qualifyByTrail: true, distinctLinks: true }

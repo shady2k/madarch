@@ -19,6 +19,7 @@ import { at, dateOf, formatValue, hostOf, localized } from './format.js';
 import { CommitLine, isCommit, type CommitNode } from './commit.js';
 import { edgesOf, entityHref, nextOf, qualifiedLabel, totalOf } from './connection.js';
 import { follow } from './relations.js';
+import { RetainedSourceLink, selectedEvidence } from './source.js';
 import { isFieldFormat } from '../../../../src/page-contract/schema.js';
 import { postQuery } from '../client.js';
 import type { SectionContext } from './types.js';
@@ -32,6 +33,8 @@ interface Column {
   readonly entityPath?: unknown;
   readonly distinctLinks?: boolean;
   readonly qualifyByTrail?: boolean;
+  readonly trailKind?: string;
+  readonly sourceRepositoryKind?: string;
   readonly parts?: readonly { readonly path: string; readonly label: unknown; readonly values?: Readonly<Record<string, unknown>> }[];
   readonly badges?: readonly { readonly path: string; readonly label: unknown; readonly when?: 'true' | 'present' }[];
   /**
@@ -196,6 +199,8 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   });
   const filters = (Array.isArray(section.params['filterFields']) ? section.params['filterFields'] : []) as FilterFieldDecl[];
   const facets = (Array.isArray(section.params['facets']) ? section.params['facets'] : []) as FacetDecl[];
+  const searchLabel = typeof section.params['searchField'] === 'string' ? t('knowledge.tableSearch')
+    : localized(filters[0]?.label, language) ?? t('knowledge.tableSearch');
   const searchField = typeof section.params['searchField'] === 'string' ? section.params['searchField'] : (filters[0] === undefined ? '' : String(filters[0].field ?? ''));
   // The where the page holds: one entry per filter (the search text and each facet's chosen value), merged so a search
   // and a facet narrow each other (madarch-64o5.128).
@@ -254,6 +259,15 @@ export function TableSection({ context }: { readonly context: SectionContext }):
       if (column.format === 'badges') {
         const labels = badgeLabels(column, row, language);
         return labels.length === 0 ? '—' : <InlineGroup flush>{labels.map((label, at) => <Badge key={at}>{label}</Badge>)}</InlineGroup>;
+      }
+      if (column.trailKind !== undefined) {
+        const entity = Array.isArray(value) ? value.find(one => at(one, 'kind') === column.trailKind) : undefined;
+        const address = typeof entity === 'object' && entity !== null ? entityHref(entity) : undefined;
+        const href = address === undefined ? undefined : context.base + address;
+        return href === undefined ? '—' : <TextLink href={href} {...follow(context.open, href)}>{String(at(entity, 'label') ?? '')}</TextLink>;
+      }
+      if (column.format === 'source' && column.sourceRepositoryKind !== undefined) {
+        return <RetainedSourceLink context={context} evidence={selectedEvidence(value)} trail={at(row['node'] ?? row, 'trail')} repositoryKind={column.sourceRepositoryKind} />;
       }
       const format = isFieldFormat(column.format) ? column.format : 'text';
       if (format === 'commit' && isCommit(value)) {
@@ -340,7 +354,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
           {searchField === '' ? null : (
             <FilterField>
               {localized(filters[0]?.label, language) ?? t('knowledge.tableSearch')}
-              <Input value={filterText} type="search" aria-label={t('knowledge.tableSearch')} placeholder={t('knowledge.tableSearch')} onChange={(event) => { setFilterText(event.target.value); }} onKeyDown={(event) => { if (event.key === 'Enter') askText(filterText); }} data-testid="table-search" />
+              <Input value={filterText} type="search" aria-label={searchLabel} placeholder={searchLabel} onChange={(event) => { setFilterText(event.target.value); }} onKeyDown={(event) => { if (event.key === 'Enter') askText(filterText); }} data-testid="table-search" />
             </FilterField>
           )}
           {searchField === '' ? null : (
@@ -384,7 +398,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
               return (
                 <TableHead key={String(index)} numeric={isNumeric(column)} aria-sort={canSort && field !== '' && field === sortField ? (sortDirection === 'ASC' ? 'ascending' : 'descending') : undefined}>
                   {canSort && field !== '' ? <Button variant="ghost" size="sm" onClick={() => askSort(field)} data-testid={`table-sort-${field}`}>{label}</Button> : label}
-                  {index === 0 && canFilter && searchField !== '' && section.params['searchInHeader'] === true ? <Input value={filterText} type="search" aria-label={t('knowledge.tableSearch')} placeholder={t('knowledge.tableSearch')} onChange={(event) => { setFilterText(event.target.value); }} onKeyDown={(event) => { if (event.key === 'Enter') askText(filterText); }} data-testid="table-search" /> : null}
+                  {index === 0 && canFilter && searchField !== '' && section.params['searchInHeader'] === true ? <Input value={filterText} type="search" aria-label={searchLabel} placeholder={searchLabel} onChange={(event) => { setFilterText(event.target.value); }} onKeyDown={(event) => { if (event.key === 'Enter') askText(filterText); }} data-testid="table-search" /> : null}
                 </TableHead>
               );
             })}</TableRow>

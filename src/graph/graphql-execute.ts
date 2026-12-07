@@ -16,7 +16,7 @@ import { sha256Hex } from './digest.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 import { readPublishedManifestWithRevision } from './manifest-publication.js';
 import { publishedManifestOf } from '../graphql/manifest.js';
-import { RELATION_COUNT_FIELD, SchemaRefusal } from '../graphql/names.js';
+import { OWNED_LINK_COUNT_FIELD, RELATION_COUNT_FIELD, SchemaRefusal } from '../graphql/names.js';
 import { COCHANGE_ROWS, MAX_TRAIL_ROWS, RANKED_ROWS, SEARCH_GROUP_ROWS } from '../graphql/read-limits.js';
 import { ReadContext, entityOf } from './graphql-read.js';
 import { graphqlSchemaOf, SCHEMA_GENERATOR_VERSION } from '../graphql/schema.js';
@@ -277,7 +277,7 @@ export function queryCost(document: DocumentNode, schema: GraphQLSchema, variabl
         const projection = type?.name === 'RelationProjectionConnection';
         const projectionCount = parent?.name === 'RelationProjectionConnection'
           && (selection.name.value === 'fieldCount' || selection.name.value === 'totalCount');
-        const relationCount = selection.name.value === RELATION_COUNT_FIELD;
+        const relationCount = selection.name.value === RELATION_COUNT_FIELD || selection.name.value === OWNED_LINK_COUNT_FIELD;
         total += projectionCount ? connectionParent * RELATION_COUNT_COST
           : multiplier * (relationCount ? listMultiplier * RELATION_COUNT_COST : projection ? Math.max(1, first) : first);
         if (selection.selectionSet !== undefined) {

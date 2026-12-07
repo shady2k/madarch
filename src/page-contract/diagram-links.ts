@@ -20,5 +20,6 @@ export interface DiagramConstraint {
     readonly from: DiagramEndpoint;
     readonly to: DiagramEndpoint;
     readonly evidence?: unknown;
+    readonly sourceTrail?: unknown;
   }[];
 }

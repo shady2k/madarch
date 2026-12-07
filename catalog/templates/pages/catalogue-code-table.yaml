@@ -13,8 +13,8 @@ sections:
     component: table
     query: |
       instances(where: $records_where, orderBy: $records_orderBy, first: $records_first, after: $records_after) {
-        edges { node { id kind label ... on KindCodeTable {
-          database: codeTableDatabase(first: 1) { edges { node { node { id kind label } } } }
+        edges { node { id kind label trail { id kind label } ... on KindCodeTable {
+          nameAssertions { selected evidence { targetUid locator } }
           columns: codeHasColumn(first: 0) { totalCount }
           indexes: codeHasIndex(first: 0) { totalCount }
           relations: ownedLinkCount(fieldOwner: {edge: "code.column-table", direction: OUT}, link: "code.foreign-key")
@@ -26,10 +26,12 @@ sections:
       path: instances
       pageSize: 20
       searchField: name
+      filterFields: [{ field: name, label: { en: Table, ru: Таблица } }]
       searchInHeader: true
       columns:
         - { label: { en: Table, ru: Таблица }, path: node.label }
-        - { label: { en: Database, ru: База данных }, path: node.database, format: links }
+        - { label: { en: Database, ru: База данных }, path: node.trail, trailKind: code.database }
         - { label: { en: Columns, ru: Столбцов }, path: node.columns.totalCount, format: number }
         - { label: { en: Indexes, ru: Индексов }, path: node.indexes.totalCount, format: number }
         - { label: { en: Links, ru: Связей }, path: node.relations, format: number }
+        - { label: { en: Source, ru: Источник }, path: node.nameAssertions, format: source, sourceRepositoryKind: code.repository }
