@@ -15,6 +15,7 @@ import { entityAddress, retainedSourceAddress, sourceAddress } from '../address.
 import { postQuery } from '../client.js';
 import { grammarOf, highlightLines, plainLines, type HighlightedLine } from './file-highlight.js';
 import { at } from './format.js';
+import { follow } from './relations.js';
 import type { SectionContext } from './types.js';
 
 interface SourceText {
@@ -97,7 +98,7 @@ function sourceLine(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 2_147_483_647;
 }
 
-function pinnedCitation(evidence: unknown, trail: unknown, kind: unknown): (Citation & { snapshot: string }) | undefined {
+function pinnedCitation(evidence: unknown, trail: unknown, kind: unknown): { repository: string; path: string; lineStart: number; lineEnd: number; snapshot: string } | undefined {
   const snapshot = at(evidence, 'targetUid');
   const path = at(evidence, 'locator.path');
   const lineStart = at(evidence, 'locator.lineStart');
@@ -109,6 +110,26 @@ function pinnedCitation(evidence: unknown, trail: unknown, kind: unknown): (Cita
   const repository = at(repositories[0], 'label');
   if (repositories.length !== 1 || typeof repository !== 'string' || repository === '') return undefined;
   return { repository, path, lineStart, lineEnd, snapshot };
+}
+
+function PinnedSourceLink({ context, evidence, trail, repositoryKind }: {
+  readonly context: SectionContext;
+  readonly evidence: unknown;
+  readonly trail: unknown;
+  readonly repositoryKind: unknown;
+}): ReactElement {
+  const { t } = useTranslation();
+  const path = at(evidence, 'locator.path');
+  const line = at(evidence, 'locator.lineStart');
+  const label = typeof path === 'string' && sourceLine(line) ? `${path}:${line}` : t('knowledge.source.missing');
+  const place = pinnedCitation(evidence, trail, repositoryKind);
+  if (place === undefined) return <Metadata>{label}</Metadata>;
+  const href = context.base + retainedSourceAddress(place.repository, place.path, place.lineStart, place.lineEnd, place.snapshot);
+  return <TextLink href={href} {...follow(context.open, href)}>{label}</TextLink>;
+}
+
+export function AssertionSourceLink({ assertions, ...props }: Omit<Parameters<typeof PinnedSourceLink>[0], 'evidence'> & { readonly assertions: unknown }): ReactElement {
+  return <PinnedSourceLink {...props} evidence={selectedEvidence(assertions)} />;
 }
 
 export function SourceSection({ context }: { readonly context: SectionContext }): ReactElement {

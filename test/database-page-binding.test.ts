@@ -44,9 +44,10 @@ const SQL = [
   'CREATE TABLE orders (id bigint primary key, note text);',
   'CREATE TABLE items (id bigint primary key, order_id bigint REFERENCES orders (id), qty integer, CHECK (qty > 0));',
   'CREATE INDEX items_order ON items (order_id, qty);',
+  'CREATE TRIGGER items_guard BEFORE INSERT OR UPDATE ON items FOR EACH ROW EXECUTE FUNCTION audit.guard();',
   '',
 ].join('\n');
-const LINES = { orders: [1, 1], items: [2, 2], index: [3, 3] } as const;
+const LINES = { orders: [1, 1], items: [2, 2], index: [3, 3], trigger: [4, 4] } as const;
 const DIGEST = createHash('sha256').update(SQL).digest('hex');
 const GIT_BLOB = createHash('sha1').update(`blob ${String(Buffer.byteLength(SQL))}\0`).update(SQL).digest('hex');
 const ALTER = 'ALTER TABLE items ADD CONSTRAINT pair FOREIGN KEY (order_id, qty) REFERENCES orders (id, note);\n';
@@ -151,6 +152,8 @@ beforeAll(async () => {
         { ...column('items', 'order_id', { type: 'bigint', nullable: false, primary_key: false, unique: false }), evidence: evidenceOf(LINES.items) },
         { ...column('items', 'qty', { type: 'integer', primary_key: false, unique: false }), evidence: evidenceOf(LINES.items) },
         { ...index, evidence: evidenceOf(LINES.index) },
+        { kind: 'code.trigger', key: { name: 'items_guard' }, keyEdges: { 'code.trigger-table': table('items') },
+          values: { timing: 'BEFORE', events: ['INSERT', 'UPDATE'], function_name: 'audit.guard', body_unavailable: 'definition-not-found' }, evidence: evidenceOf(LINES.trigger) },
       ].map((vertex) => ({ ...vertex, ...producer })),
       edges: [
         { kind: 'code.blob-about', from: blob, to: file },
@@ -578,6 +581,55 @@ test('the published Databases list returns exact totals across cursor pages with
   expect(first.reads).toBe(second.reads);
   console.log(`Databases list depth/cost: ${depth}/${cost}; rows/aggregate/SQL: 10/${first.aggregates}/${first.reads}, 1/${third.aggregates}/${third.reads}`);
 });
+
+test('the table page ties trigger declarations to their table and retained source', async () => {
+  const populated = await page('code.table', uid('items'));
+  const triggerSection = populated.composition.sections.map(section => section.id);
+  expect(triggerSection.indexOf('triggers')).toBe(triggerSection.indexOf('indexes') + 1);
+  expect(populated.data['triggers']).toMatchObject({ related: { totalCount: 1, edges: [{ node: {
+    name: 'items_guard', timing: 'BEFORE', events: ['INSERT', 'UPDATE'], functionName: 'audit.guard', bodyUnavailable: 'definition-not-found',
+    nameAssertions: [expect.objectContaining({ selected: true, evidence: [expect.objectContaining({
+      targetUid: expect.any(String), locator: expect.objectContaining({ path: 'db/schema.sql', lineStart: 4, lineEnd: 4 }),
+    })] })],
+  } }] } });
+  const empty = await page('code.table', uid('orders'));
+  expect(empty.data['triggers']).toMatchObject({ related: { totalCount: 0, edges: [] } });
+});
+
+test.skipIf(!browserEnabled)('Chromium shows trigger facts, opens their pinned source and describes an empty table', async () => {
+  const [{ default: puppeteer }, { resolveBrowserExecutable }, { startPreparedServer }] = await Promise.all([
+    import('puppeteer'), import('../scripts/chromium.js'), import('./prepared-server.js'),
+  ]);
+  const server = await startPreparedServer({ productHome: root, appFolder: join(import.meta.dir, '../wiki/app/dist'), port: 0, log() {} });
+  try {
+    const browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    try {
+      const tab = await browser.newPage();
+      await tab.setViewport({ width: 1320, height: 900 });
+      await tab.evaluateOnNewDocument(() => { if (window === window.top) localStorage.setItem('madarch-wiki-language', 'ru'); });
+      const base = `${server.url}/products/${basename(folder)}`;
+      const triggers = '[data-section="triggers"]';
+      await tab.goto(`${base}/e/code.table/${uid('items')}`, { waitUntil: 'domcontentloaded' });
+      await tab.waitForSelector(`${triggers} tbody tr, [data-testid="role-first-skip"]`);
+      if (await tab.$('[data-testid="role-first-skip"]')) await tab.click('[data-testid="role-first-skip"]');
+      const row = await tab.waitForSelector(`${triggers} tbody tr`);
+      expect(await row!.$$eval('td', cells => cells.map(cell => cell.textContent?.trim()))).toEqual([
+        'items_guard', 'BEFORE', 'INSERT, UPDATE', expect.stringContaining('audit.guard'), 'db/schema.sql:4',
+      ]);
+      expect(await row!.$eval('td:nth-child(4)', cell => cell.textContent)).toContain('Определение функции не найдено');
+      expect(await tab.$(`${triggers} [data-testid="source-excerpt"]`)).toBeNull();
+      const citation = await tab.waitForSelector(`${triggers} a[href*="/p/source-evidence"]`);
+      await citation!.evaluate(link => link.scrollIntoView({ block: 'center' }));
+      await citation!.click();
+      await tab.waitForFunction(() => location.pathname.endsWith('/p/source-evidence'));
+      const sourceLine = await tab.waitForSelector('[data-testid="source-page"] #L4');
+      expect(await sourceLine!.evaluate(line => line.textContent)).toContain('CREATE TRIGGER items_guard');
+      await tab.goto(`${base}/e/code.table/${uid('orders')}`, { waitUntil: 'domcontentloaded' });
+      await tab.waitForFunction(selector => document.querySelector(selector)?.textContent?.includes('У таблицы нет триггеров'), {}, triggers);
+      expect(await tab.$(`${triggers} table`)).toBeNull();
+    } finally { await browser.close(); }
+  } finally { await server.stop(); }
+}, 60_000);
 
 describe('the table page lists its columns with the foreign key each one carries', () => {
   test('a column names the column it references, and the page carries the statement that declares the table', async () => {

@@ -70,6 +70,13 @@ const SCHEMA: Fixture = {
     "CREATE INDEX dynamic_predicate ON dynamic_entry (key) WHERE key ->> 'state' = '${runtimeState}';",
     'CREATE TABLE search_terms (term text);',
     'CREATE INDEX term_prefix ON search_terms (term text_pattern_ops);',
+    'CREATE OR REPLACE TRIGGER entry_guard BEFORE INSERT OR UPDATE ON entry',
+    '  FOR EACH ROW EXECUTE FUNCTION audit.guard();',
+    'CREATE TRIGGER entry_history AFTER DELETE ON entry EXECUTE PROCEDURE audit.history();',
+    'CREATE FUNCTION audit.history() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN OLD; END $$;',
+    'CREATE TRIGGER entry_refresh AFTER UPDATE ON entry FOR EACH ROW EXECUTE FUNCTION audit.refresh();',
+    'CREATE FUNCTION audit.refresh() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${runtimeBody} END $$;',
+    'CREATE TRIGGER dynamic_target BEFORE INSERT ON ${runtimeTable} FOR EACH ROW EXECUTE FUNCTION audit.guard();',
     '`;',
     '',
   ],
@@ -211,6 +218,20 @@ const edges = verdict.answer.edges ?? [];
 
 /** One vertex of the answer by kind and name. */
 const vertex = (kind: string, name: string) => vertices.find((one) => one.kind === kind && one.key['name'] === name);
+
+test('trigger definitions keep timing, events, target, function, pinned source and unreadable-body reason', () => {
+  const trigger = vertex('code.trigger', 'entry_guard');
+  const first = lineOfText(SCHEMA, 'CREATE OR REPLACE TRIGGER entry_guard BEFORE INSERT OR UPDATE ON entry');
+  expect(trigger?.keyEdges?.['code.trigger-table']?.key).toEqual({ name: 'entry' });
+  expect(trigger?.evidence).toMatchObject({ path: SCHEMA.path, lineStart: first, lineEnd: first + 1 });
+  expect(trigger?.values).toEqual({ timing: 'BEFORE', events: ['INSERT', 'UPDATE'], function_name: 'audit.guard', body_unavailable: 'definition-not-found' });
+  expect(vertex('code.trigger', 'entry_history')?.values).toEqual({ timing: 'AFTER', events: ['DELETE'], function_name: 'audit.history', body_unavailable: null });
+  expect(vertex('code.trigger', 'entry_refresh')?.values).toEqual({ timing: 'AFTER', events: ['UPDATE'], function_name: 'audit.refresh', body_unavailable: 'body-composed-at-runtime' });
+  expect(vertex('code.trigger', 'dynamic_target')).toBeUndefined();
+  const dynamicLine = lineOfText(SCHEMA, 'CREATE TRIGGER dynamic_target BEFORE INSERT ON ${runtimeTable} FOR EACH ROW EXECUTE FUNCTION audit.guard();');
+  expect(verdict.answer.problems?.filter(problem => problem.path === SCHEMA.path && problem.line === dynamicLine).map(problem => problem.message))
+    .toEqual(['the SQL does not state a static trigger name, target, timing, events and function']);
+});
 
 /** What one end of an edge names: its table (from the column's key edge) and the column itself. */
 const endName = (end: { key: Record<string, unknown>; keyEdges?: Record<string, { key: Record<string, unknown> }> }): string => `${String(end.keyEdges?.['code.column-table']?.key['name'] ?? '')}.${String(end.key['name'])}`;

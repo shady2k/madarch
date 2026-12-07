@@ -19,7 +19,7 @@ import { at, dateOf, formatValue, hostOf, localized } from './format.js';
 import { CommitLine, isCommit, type CommitNode } from './commit.js';
 import { edgesOf, entityHref, nextOf, qualifiedLabel, totalOf } from './connection.js';
 import { follow } from './relations.js';
-import { RetainedSourceLink, selectedEvidence } from './source.js';
+import { AssertionSourceLink, RetainedSourceLink, selectedEvidence } from './source.js';
 import { isFieldFormat } from '../../../../src/page-contract/schema.js';
 import { postQuery } from '../client.js';
 import type { SectionContext } from './types.js';
@@ -31,6 +31,7 @@ interface Column {
   readonly sortField?: unknown;
   readonly hideIfAllEmpty?: boolean;
   readonly entityPath?: unknown;
+  readonly sourceRepository?: { readonly trailPath: string; readonly kind: string };
   readonly distinctLinks?: boolean;
   readonly qualifyByTrail?: boolean;
   readonly trailKind?: string;
@@ -256,6 +257,9 @@ export function TableSection({ context }: { readonly context: SectionContext }):
     const href = hrefOf(row) ?? (rowSource === undefined ? undefined : source.links.get(row[rowSource.key]));
     return columns.map((column, index) => {
       const value = columnValue(column, row);
+      if (column.format === 'source-link' && column.sourceRepository !== undefined) {
+        return <AssertionSourceLink context={context} assertions={value} trail={at(data, column.sourceRepository.trailPath)} repositoryKind={column.sourceRepository.kind} />;
+      }
       if (column.format === 'badges') {
         const labels = badgeLabels(column, row, language);
         return labels.length === 0 ? '—' : <InlineGroup flush>{labels.map((label, at) => <Badge key={at}>{label}</Badge>)}</InlineGroup>;

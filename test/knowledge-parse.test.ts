@@ -135,7 +135,7 @@ describe('the starter set madarch init seeds', () => {
     // reads, so a product made from the delivered catalogue plans its database units without a pattern a test or a
     // person writes (ALX-2681: an empty selector list is no database fact). A sample under a test or fixture folder
     // is no service's schema, and none is read by default.
-    for (const name of ['code.database', 'code.table', 'code.column', 'code.index']) {
+    for (const name of ['code.database', 'code.table', 'code.column', 'code.index', 'code.trigger']) {
       expect(read.manifest.kinds.get(name)?.terms).toEqual(['src/**/*.ts', 'src/**/*.tsx']);
     }
 

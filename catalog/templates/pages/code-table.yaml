@@ -169,10 +169,50 @@ sections:
         en: Condition
         ru: Условие
       path: node.where
+- id: triggers
+  after: indexes
+  component: table
+  'on': root
+  title: { en: Triggers, ru: Триггеры }
+  query: |
+    related(id: $id, edge: "code.trigger-table", inverse: true, kinds: ["code.trigger"], orderBy: [{field: "name"}], first: $triggers_first, after: $triggers_after) {
+      edges { node { ... on KindCodeTrigger {
+        name timing events functionName bodyUnavailable
+        nameAssertions { selected evidence { targetUid locator } }
+      } } }
+      pageInfo { hasNextPage endCursor }
+      totalCount
+    }
+    entity(id: $id) { trail { kind label } }
+  params:
+    path: related
+    pageSize: 10
+    emptyText: { en: This table has no triggers, ru: У таблицы нет триггеров }
+    columns:
+    - label: { en: Name, ru: Имя }
+      path: node.name
+    - label: { en: When, ru: Когда }
+      path: node.timing
+    - label: { en: Events, ru: События }
+      path: node.events
+    - label: { en: Function, ru: Функция }
+      path: node.functionName
+      parts:
+      - label: { en: '', ru: '' }
+        path: node.bodyUnavailable
+        values:
+          definition-not-found: { en: Function definition not found, ru: Определение функции не найдено }
+          body-not-in-source: { en: Function body unavailable in source, ru: Тело функции недоступно в исходниках }
+          body-composed-at-runtime: { en: Function body assembled at runtime, ru: Тело функции собирается во время выполнения }
+          ambiguous-definition: { en: Function body could not be determined, ru: Не удалось определить тело функции }
+    - label: { en: Source, ru: Источник }
+      path: node.nameAssertions
+      format: source-link
+      sourceRepository: { trailPath: entity.trail, kind: code.repository }
 # The picture of the tables this one is related to, with the foreign keys it carries: one entity with no relationship is
 # no picture, and the section says so instead of drawing an empty frame.
 - id: diagram
-  after: indexes
+  after: triggers
   component: diagram
   'on': root
   title: { en: Related tables, ru: Связанные таблицы }

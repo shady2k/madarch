@@ -260,6 +260,67 @@
           "contentField": "content",
           "digestAlgorithm": "sha256"
         }
+      },
+      {
+        "kind": "code.trigger",
+        "keyEdges": [
+          {
+            "role": "code.trigger-table",
+            "edge": "code.trigger-table",
+            "direction": "from",
+            "onDelete": "restrict"
+          }
+        ],
+        "key": [
+          "name"
+        ],
+        "fields": [
+          {
+            "name": "name",
+            "type": "text",
+            "meaning": "The name the SQL gives the trigger.",
+            "example": "entry_guard",
+            "required": true
+          },
+          {
+            "name": "timing",
+            "type": "text",
+            "meaning": "When the trigger runs: BEFORE, AFTER or INSTEAD OF.",
+            "example": "BEFORE",
+            "required": true
+          },
+          {
+            "name": "events",
+            "type": "json",
+            "meaning": "The database events that fire the trigger.",
+            "example": [
+              "INSERT",
+              "UPDATE"
+            ],
+            "required": true,
+            "schema": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "function_name",
+            "type": "text",
+            "meaning": "The name and any qualification stated by EXECUTE FUNCTION or EXECUTE PROCEDURE.",
+            "example": "audit.guard",
+            "required": true
+          },
+          {
+            "name": "body_unavailable",
+            "type": "text",
+            "meaning": "Why the read cannot establish a static source body for the named function; null when it can.",
+            "example": "definition-not-found",
+            "required": false
+          }
+        ]
       }
     ],
     "edges": [
@@ -336,6 +397,25 @@
           "ru": {
             "out": "принадлежит",
             "in": "содержит"
+          }
+        }
+      },
+      {
+        "kind": "code.trigger-table",
+        "from": "code.trigger",
+        "to": "code.table",
+        "cardinality": {
+          "from": "many",
+          "to": "one"
+        },
+        "labels": {
+          "en": {
+            "out": "of table",
+            "in": "has trigger"
+          },
+          "ru": {
+            "out": "таблицы",
+            "in": "имеет триггер"
           }
         }
       },
