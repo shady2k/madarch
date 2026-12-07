@@ -1885,6 +1885,7 @@ export class ReadContext {
       if (field === 'searchGroups') return this.searchGroups(args, lang);
       if (field === 'bootstrap') return this.bootstrap();
       if (field === 'navigation') return this.navigation(lang);
+      if (field === 'catalogueIndex') return this.catalogueIndex(lang);
       // The templates a page draws are the graph's entities (the owner's decision of 2026-11-15): their findings are read from
       // the same revision the page is read at, and no folder is opened here.
       if (field === 'templateFindings') return checkProductTemplates(this.templateFiles, this.templateBodies, this.templateFindings, this.manifest).map((finding) => ({ ...finding, file: join(this.folder, finding.file) }));
@@ -2249,6 +2250,50 @@ export class ReadContext {
       .sort((left, right) => left.order - right.order || byCodePoint(left.id, right.id))
       .map((purpose) => ({ id: purpose.id, labels: { ...purpose.labels } }));
     return { product: home === undefined ? null : await this.labelOf(home), groups, kinds, purposes };
+  }
+
+  /**
+   * The entity catalogue's own index (ALX-3059, slice 1): every kind the product declares, read from the published
+   * declarations of the same snapshot — the menu keeps only the connected kinds, so this read is not the navigation's.
+   * The engine's service vertices (a protected kind the manifest names as a prerequisite without declaring it) are left
+   * out; a kind declared with `template-policy: none` stays, without an entry id, because it is a kind a person may
+   * connect. The counts are one batched read, so a catalogue of five hundred kinds costs no query per row.
+   */
+  private async catalogueIndex(lang: string | undefined): Promise<unknown> {
+    const language = lang ?? this.lang;
+    const data = await this.catalogueData();
+    const kinds = [...data.byName.values()]
+      .filter((value) => this.manifest.kinds.has(value.name) || (this.manifest.catalog?.kinds.has(value.name) ?? false))
+      .sort((left, right) => byCodePoint(left.name, right.name));
+    const counts = await this.vertexCounts(kinds.map((value) => value.name));
+    return {
+      kinds: kinds.map((value) => {
+        const kind = this.manifest.kinds.get(value.name);
+        const policy = kind?.templatePolicy ?? (typeof value.entry['templatePolicy'] === 'string' ? value.entry['templatePolicy'] : 'none');
+        // In the product: the product takes the kind and its policy shows a page or a member. A `none` kind the product
+        // takes (it declares a graph contract) is still only available to connect, and `taken` alone does not say either.
+        const inProduct = kind !== undefined && policy !== 'none';
+        const subgroup = value.entry['subgroup'];
+        return {
+          key: value.name,
+          one: this.catalogueWord(value, language, 'one'),
+          many: this.catalogueWord(value, language, 'many'),
+          definition: this.catalogueDefinition(value, language),
+          group: typeof subgroup === 'string' ? subgroup : typeof value.entry['group'] === 'string' ? value.entry['group'] : null,
+          count: counts.get(value.name) ?? 0,
+          inProduct,
+          templatePolicy: policy,
+          entryId: inProduct ? value.uid : null,
+        };
+      }),
+      groups: [...this.manifest.groups.values()].map((group) => ({
+        name: group.name,
+        labels: { ...group.labels },
+        short: group.short === undefined ? null : { ...group.short },
+        open: group.open === true,
+        parent: group.parent ?? null,
+      })),
+    };
   }
 
   /**
@@ -3326,10 +3371,15 @@ export class ReadContext {
   }
 
   private catalogueTitle(value: CatalogueValue, lang: string | undefined): string {
-    const labels = value.entry['labels'] as Record<string, { one?: unknown }> | undefined;
-    const inLang = labels?.[lang ?? this.lang]?.one;
+    return this.catalogueWord(value, lang, 'one');
+  }
+
+  /** A kind's word in the reader's language, else the product's fallback language, else the kind's name. */
+  private catalogueWord(value: CatalogueValue, lang: string | undefined, which: 'one' | 'many'): string {
+    const labels = value.entry['labels'] as Record<string, { one?: unknown; many?: unknown }> | undefined;
+    const inLang = labels?.[lang ?? this.lang]?.[which];
     if (typeof inLang === 'string' && inLang !== '') return inLang;
-    const fallback = labels?.[this.fallbackLang]?.one;
+    const fallback = labels?.[this.fallbackLang]?.[which];
     if (typeof fallback === 'string' && fallback !== '') return fallback;
     return value.name;
   }

@@ -346,6 +346,26 @@ class Builder {
       { name: 'kinds', type: '[NavigationKind!]!' },
       { name: 'purposes', type: '[NavigationPurpose!]!' },
     ]);
+    // The entity catalogue's own index (ALX-3059, slice 1): every kind the product's catalogue declares, not only the
+    // connected kinds the navigation lists, with its words, its group, the records the graph holds of it and whether the
+    // product holds it. The menu stays compact; the catalogue reads this answer in the page's own request.
+    this.type('CatalogueIndexKind', [
+      { name: 'key', type: 'String!' },
+      { name: 'one', type: 'String!' },
+      { name: 'many', type: 'String!' },
+      { name: 'definition', type: 'String' },
+      { name: 'group', type: 'String' },
+      { name: 'count', type: 'Int!' },
+      // A connected kind with a policy other than `none` is in the product even at zero records; a `none` kind is
+      // available to connect and opens no page, so it carries no entry id.
+      { name: 'inProduct', type: 'Boolean!' },
+      { name: 'templatePolicy', type: 'String!' },
+      { name: 'entryId', type: 'ID' },
+    ]);
+    this.type('CatalogueIndex', [
+      { name: 'kinds', type: '[CatalogueIndexKind!]!' },
+      { name: 'groups', type: '[NavigationGroup!]!' },
+    ]);
     // The aggregates of decision 0036, section 4: counted, grouped, bucketed and ranked in SQL over the agreed values,
     // so a page asks what the graph holds and never counts it in the browser.
     this.type('Group', [{ name: 'key', type: 'JSON' }, { name: 'count', type: 'Int!' }]);
@@ -588,6 +608,7 @@ class Builder {
     this.registry.claimField('Query', 'allCatalogueEntity', 'the catalogue list root');
     this.registry.claimField('Query', 'home', 'the home root');
     this.registry.claimField('Query', 'navigation', 'the navigation root');
+    this.registry.claimField('Query', 'catalogueIndex', 'the entity catalogue root');
     this.registry.claimField('Query', 'templateFindings', 'the template findings root');
     this.registry.claimField('Query', 'cochange', 'the entities changed together through an edge');
     this.registry.claimField('Query', 'contributors', 'the entities one more relation beyond an entity');
@@ -613,6 +634,7 @@ class Builder {
       { name: 'search', type: 'EntityConnection!', args: [{ name: 'text', type: 'String!' }, { name: 'kinds', type: '[String!]' }, { name: 'first', type: 'Int' }, { name: 'after', type: 'String' }, { name: 'lang', type: 'String' }] },
       { name: 'bootstrap', type: 'Bootstrap!', args: [{ name: 'lang', type: 'String' }] },
       { name: 'navigation', type: 'Navigation!', args: [{ name: 'lang', type: 'String' }] },
+      { name: 'catalogueIndex', type: 'CatalogueIndex!', args: [{ name: 'lang', type: 'String' }] },
       { name: 'source', type: 'SourceText', args: [{ name: 'repository', type: 'String!' }, { name: 'path', type: 'String!' }, { name: 'from', type: 'Int' }, { name: 'to', type: 'Int' }, { name: 'fromColumn', type: 'Int' }, { name: 'blob', type: 'String' }, { name: 'evidenceTarget', type: 'ID' }] },
       { name: 'templateFindings', type: '[TemplateFinding!]!' },
       { name: 'cochange', type: '[Cochange!]!', args: [{ name: 'id', type: 'ID!' }, { name: 'edge', type: 'String!' }, { name: 'first', type: 'Int' }, { name: 'lang', type: 'String' }] },
@@ -701,7 +723,7 @@ function renderEnum(enumeration: EnumDef): string {
  * generator never answers with a schema the running code no longer derives. Raise it whenever the SDL this module
  * derives from one catalogue changes.
  */
-export const SCHEMA_GENERATOR_VERSION = 5;
+export const SCHEMA_GENERATOR_VERSION = 6;
 
 /** The SDL of one published manifest; a name it cannot derive throws `SchemaRefusal` naming both declarations. */
 export function graphqlSchemaOf(manifest: PublishedManifest): string {

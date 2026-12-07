@@ -1,6 +1,7 @@
 # The entity catalogue (the design change of madarch-64o5.71): the kinds the product declares, read by default, with a
-# visible way into the selection mode. The command component `catalogue` reads the navigation and the server's fill plan;
-# the page names no kind of its own.
+# visible way into the selection mode. The catalogue reads its own compact index of the product's published declarations
+# (ALX-3059), so every declared kind is listed, not only the connected kinds the left menu draws; the command component
+# `catalogue` adds the server's fill plan for the kinds the product holds. The page names no kind of its own.
 template: catalogue
 variables:
   select:
@@ -21,7 +22,13 @@ sections:
       titlePath: label
   - id: catalogue
     component: catalogue
+    on: root
     after: header
+    query: |
+      catalogueIndex(lang: $lang) {
+        groups { name labels short open parent }
+        kinds { key one many definition group count inProduct templatePolicy entryId }
+      }
   - id: dependencies
     component: dependencies
     on: root
