@@ -167,7 +167,7 @@ test('a malformed citation is refused instead of filling missing coordinates', a
  * the page knows the file it shows and not only the text it was quoted from.
  */
 for (const linked of [true, false]) test(`a retained source walks to ${linked ? 'the file entity' : 'the source template'} at the cited line`, async () => {
-  file = linked ? { id: 'graph-file', kind: 'code.file' } : null;
+  file = linked ? { id: 'graph-file', kind: 'fixture.file' } : null;
   const opened: string[] = [];
   response = { text: 'const a = 1;\n', blob: 'first', language: 'typescript', lines: 739, binary: false, from: 72, complete: false, next: null };
   const params = { repoVariable: 'repo', pathVariable: 'path', lineVariable: 'line', endVariable: 'end', evidenceVariable: 'evidenceTarget' };
@@ -192,7 +192,7 @@ for (const linked of [true, false]) test(`a retained source walks to ${linked ? 
     expect(box.textContent).toContain('graph-definition.ts');
     expect(box.textContent).toContain('Retained version');
     const href = linked
-      ? '/products/shop/e/code.file/graph-file#L72'
+      ? '/products/shop/e/fixture.file/graph-file#L72'
       : '/products/shop/p/source?repo=core&path=src%2Fadapters%2Fschemas%2Fgraph-definition.ts&line=72#L72';
     expect(box.querySelector('[data-testid="source-path"]')?.getAttribute('href')).toBe(href);
     const full = box.querySelector('[data-testid="source-open-full"]')!;

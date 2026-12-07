@@ -96,9 +96,11 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
   /** The file's whole text is being read for an action that needs all of it: copy or download. */
   const [wholly, setWholly] = useState<'copy' | 'download' | null>(null);
   const [copied, setCopied] = useState<'done' | 'failed' | null>(null);
-  const anchor = /^#L([1-9][0-9]*)$/u.exec(window.location.hash)?.[1];
+  const hash = window.location.hash;
+  const line = Number(hash.slice(2));
+  const anchor = Number.isSafeInteger(line) && line > 0 && hash === `#L${line}` ? line : undefined;
   const [view, setView] = useState<'rendered' | 'source'>(() => anchor === undefined ? storedView() : 'source');
-  const scrolledTo = useRef<string | undefined>(undefined);
+  const scrolledTo = useRef<number | undefined>(undefined);
   const [wrap, setWrap] = useState(true);
   const box = useRef<HTMLDivElement | null>(null);
   /** The text loaded so far, as the server answered it: ranges continue exactly where the last one stopped. */
@@ -173,7 +175,7 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
     if (anchor !== undefined) setView('source');
   }, [anchor]);
   useEffect(() => {
-    if (anchor === undefined || scrolledTo.current === anchor || answer === null || view !== 'source' || Number(anchor) > answer.lines) return;
+    if (anchor === undefined || scrolledTo.current === anchor || answer === null || view !== 'source' || anchor > answer.lines) return;
     const row = box.current?.querySelector(`#L${anchor}`);
     if (row !== null && row !== undefined) {
       scrolledTo.current = anchor;
