@@ -76,6 +76,11 @@ const SCHEMA: Fixture = {
     'CREATE FUNCTION audit.history() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN OLD; END $$;',
     'CREATE TRIGGER entry_refresh AFTER UPDATE ON entry FOR EACH ROW EXECUTE FUNCTION audit.refresh();',
     'CREATE FUNCTION audit.refresh() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${runtimeBody} END $$;',
+    'CREATE OR REPLACE TRIGGER entry_stamp BEFORE UPDATE ON entry FOR EACH ROW EXECUTE FUNCTION audit.stamp();',
+    'CREATE FUNCTION audit.stamp() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN OLD; END $$;',
+    'CREATE TRIGGER entry_replaced BEFORE INSERT ON entry FOR EACH ROW EXECUTE FUNCTION audit.replaced();',
+    'CREATE TRIGGER entry_branching BEFORE INSERT ON entry FOR EACH ROW EXECUTE FUNCTION audit.branching();',
+    'CREATE TRIGGER entry_restated BEFORE INSERT ON entry FOR EACH ROW EXECUTE FUNCTION audit.restated();',
     'CREATE TRIGGER dynamic_target BEFORE INSERT ON ${runtimeTable} FOR EACH ROW EXECUTE FUNCTION audit.guard();',
     '`;',
     '',
@@ -120,6 +125,75 @@ const DECLARATIONS: Fixture = {
   ],
 };
 
+/**
+ * A second file stating trigger functions: one body word for word as another file writes it, and one that differs, so the
+ * read tells one installed body from a definition two files disagree on (ALX-3074).
+ */
+const BODIES: Fixture = {
+  path: 'src/b-bodies.ts',
+  lines: [
+    'export const DDL = `',
+    'CREATE FUNCTION audit.history() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN OLD; END $$;',
+    'CREATE FUNCTION audit.stamp() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;',
+    '`;',
+    '',
+  ],
+};
+
+/**
+ * One file declaring a trigger function, and another that declares the same function and replaces it in place: a
+ * replacement is proved only inside the literal that writes it, so the first file's body still stands beside the second
+ * file's and the read must not erase the disagreement (ALX-3098).
+ */
+const DECLARED: Fixture = {
+  path: 'src/a-declared.ts',
+  lines: [
+    'export const DDL = `CREATE FUNCTION audit.replaced() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN OLD; END $$;`;',
+    '',
+  ],
+};
+
+const REPLACED: Fixture = {
+  path: 'src/b-replaced.ts',
+  lines: [
+    'export const DDL = `',
+    'CREATE FUNCTION audit.replaced() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;',
+    'CREATE OR REPLACE FUNCTION audit.replaced() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;',
+    '`;',
+    '',
+  ],
+};
+
+/**
+ * Two mutually exclusive branches of one TypeScript file declaring one function: the read cannot prove which branch runs, so
+ * the static body written lower in the file does not replace the body the other branch composes at run time (ALX-3098).
+ */
+const BRANCHES: Fixture = {
+  path: 'src/d-branches.ts',
+  lines: [
+    'export async function install(sql: Sql, composed: boolean) {',
+    '  if (composed) {',
+    '    await sql`CREATE FUNCTION audit.branching() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${runtimeBody} END $$;`;',
+    '  } else {',
+    '    await sql`CREATE FUNCTION audit.branching() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;`;',
+    '  }',
+    '}',
+    '',
+  ],
+};
+
+/** One literal that declares a body and then replaces it: a literal's statements run in order, so the later body stands. */
+const RESTATED: Fixture = {
+  path: 'src/e-restated.ts',
+  lines: [
+    'export const DDL = `',
+    'CREATE FUNCTION audit.restated() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN OLD; END $$;',
+    'CREATE OR REPLACE FUNCTION audit.restated() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;',
+    '`;',
+    '',
+  ],
+};
+
 const CONSTRAINTS: Fixture = {
   path: 'src/constraints.ts',
   lines: [
@@ -140,7 +214,7 @@ const CONSTRAINTS: Fixture = {
   ],
 };
 
-const FIXTURES: readonly Fixture[] = [SCHEMA, OWNER, EARLY, DECLARATIONS, CONSTRAINTS];
+const FIXTURES: readonly Fixture[] = [SCHEMA, OWNER, EARLY, BODIES, DECLARED, REPLACED, BRANCHES, RESTATED, DECLARATIONS, CONSTRAINTS];
 
 /** The source one fixture file holds. */
 const sourceOf = (fixture: Fixture): string => fixture.lines.join('\n');
@@ -227,10 +301,23 @@ test('trigger definitions keep timing, events, target, function, pinned source a
   expect(trigger?.values).toEqual({ timing: 'BEFORE', events: ['INSERT', 'UPDATE'], function_name: 'audit.guard', body_unavailable: 'definition-not-found' });
   expect(vertex('code.trigger', 'entry_history')?.values).toEqual({ timing: 'AFTER', events: ['DELETE'], function_name: 'audit.history', body_unavailable: null });
   expect(vertex('code.trigger', 'entry_refresh')?.values).toEqual({ timing: 'AFTER', events: ['UPDATE'], function_name: 'audit.refresh', body_unavailable: 'body-composed-at-runtime' });
+  // Two files stating different bodies of one function state no body the read can publish: the reason says so instead of
+  // claiming the one installed body a null availability would (ALX-3074). The same body written in two files is one body.
+  expect(vertex('code.trigger', 'entry_stamp')?.values).toEqual({ timing: 'BEFORE', events: ['UPDATE'], function_name: 'audit.stamp', body_unavailable: 'ambiguous-definition' });
   expect(vertex('code.trigger', 'dynamic_target')).toBeUndefined();
   const dynamicLine = lineOfText(SCHEMA, 'CREATE TRIGGER dynamic_target BEFORE INSERT ON ${runtimeTable} FOR EACH ROW EXECUTE FUNCTION audit.guard();');
   expect(verdict.answer.problems?.filter(problem => problem.path === SCHEMA.path && problem.line === dynamicLine).map(problem => problem.message))
     .toEqual(['the SQL does not state a static trigger name, target, timing, events and function']);
+});
+
+test('a replaced body stands beside another file\'s body, and no textual order erases the disagreement', () => {
+  // `src/b-replaced.ts` replaces its own body with `RETURN NULL`, while `src/a-declared.ts` states `RETURN OLD`: the
+  // replacement is proved inside the file that writes it, so the two files still state different bodies (ALX-3098).
+  expect(vertex('code.trigger', 'entry_replaced')?.values).toMatchObject({ function_name: 'audit.replaced', body_unavailable: 'ambiguous-definition' });
+  // Two branches of one file: the static body written lower does not replace the one composed at run time.
+  expect(vertex('code.trigger', 'entry_branching')?.values).toMatchObject({ function_name: 'audit.branching', body_unavailable: 'ambiguous-definition' });
+  // A `CREATE OR REPLACE` inside one literal is a proved replacement, so the last body that literal states is the one.
+  expect(vertex('code.trigger', 'entry_restated')?.values).toMatchObject({ function_name: 'audit.restated', body_unavailable: null });
 });
 
 /** What one end of an edge names: its table (from the column's key edge) and the column itself. */
@@ -368,7 +455,8 @@ test('the evidence names the exact source snapshot: the immutable blob, never an
 });
 
 test('snapshot hashing runs once per file even when several facts cite that file', () => {
-  expect(foreignKeys.length).toBeGreaterThan(FIXTURES.length);
+  // Several foreign keys cite one file: its digest is hashed once for every fact that names it.
+  expect(foreignKeys.length).toBeGreaterThan(new Set(foreignKeys.map((key) => String(key.evidence?.path ?? ''))).size);
   expect(verdict.hashes).toBe(FIXTURES.length);
 });
 

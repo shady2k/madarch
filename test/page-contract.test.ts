@@ -277,6 +277,18 @@ describe('the template schema', () => {
     expect(read.findings.some((one) => one.message.includes('names no "columns"'))).toBe(true);
   });
 
+  test('a source-link cell without the repository kind its source belongs to is refused at its format', () => {
+    // The cell draws the selected assertion's citation as a link into the retained source: without a repository kind the
+    // app holds the claims and no address, and would draw their JSON where a reader expects the source (ALX-3074).
+    const head = 'template: probe\nsections:\n  - id: triggers\n    component: table\n    query: id\n    params:\n      path: related\n      columns:\n        - label: { en: Source }\n          path: node.nameAssertions\n';
+    const refused = readTemplate(`${head}          format: source-link\n`, { name: 'probe' }).findings;
+    expect(refused.map((one) => `${one.file}:${String(one.line)}: ${one.path}: ${one.message}`)).toEqual([
+      'templates/probe.yaml:11: sections.triggers.params.columns.0.format: a column drawing format "source-link" states no sourceRepository: the cell links the source its assertions cite, and the repository kind is what finds that source in the entity\'s trail',
+    ]);
+    const stated = `${head}          format: source-link\n          sourceRepository: { trailPath: entity.trail, kind: code.repository }\n`;
+    expect(readTemplate(stated, { name: 'probe' }).findings).toEqual([]);
+  });
+
   test('an inherited object name is no component: the template says so and keeps its other findings', () => {
     // A component named `constructor` finds the object's own property where the schema lives, and reading a schema that
     // is not one threw before the findings a page states reached the reader (ALX-2621, finding 2). The name is refused

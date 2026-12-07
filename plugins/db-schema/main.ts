@@ -134,6 +134,29 @@ interface Trigger {
 type BodyAvailability = 'definition-not-found' | 'body-not-in-source' | 'body-composed-at-runtime' | 'ambiguous-definition' | null;
 
 /**
+ * What one SQL literal established of a trigger function's body: why it is unavailable, when it is, and the static body
+ * itself. The body is kept so that two declarations of different bodies are told apart from one body written twice
+ * (ALX-3074).
+ */
+interface TriggerBody {
+  readonly availability: BodyAvailability;
+  readonly body?: string;
+}
+
+/**
+ * The declarations of one trigger function and the one body the read publishes. Each literal is a SQL script whose
+ * statements run in order, so only a `CREATE OR REPLACE` inside a literal proves that one declaration replaces another.
+ * Text written lower in a file proves nothing about which branch of the file runs, and neither does a second literal:
+ * what a file does not prove stands beside the first declaration instead of erasing it (ALX-3098).
+ */
+interface TriggerBodies {
+  /** Each literal's own answer, keyed by file path and then by the literal's position in that file. */
+  readonly literals: Map<string, Map<number, TriggerBody>>;
+  /** What the read publishes: the one body every literal agrees on, or the reason no one body stands. */
+  published: TriggerBody;
+}
+
+/**
  * What one declaration states of a table: its columns as their signatures, its primary key, its table constraints and its
  * foreign keys. A repeated declaration is compared with the shape the first one stated, never with the table as later
  * statements left it (ALX-3034).
@@ -187,7 +210,7 @@ interface Database {
   readonly repository: string;
   readonly tables: Map<string, Table>;
   readonly triggers: Map<string, Trigger>;
-  readonly triggerBodies: Map<string, BodyAvailability>;
+  readonly triggerBodies: Map<string, TriggerBodies>;
   readonly place: Place;
   /** Why this database reads as PostgreSQL: the dialect's own markers, never a guess from a generic statement. */
   readonly dialect: Set<string>;
@@ -889,7 +912,7 @@ function readTrigger(database: Database, node: PgNode, place: Place, problems: P
   database.triggers.set(key, { name, table, timing, events, functionName, place });
 }
 
-function readTriggerBody(database: Database, node: PgNode, tokens: readonly ScanToken[], hasSubstitution: (start: number, end: number) => boolean): void {
+function readTriggerBody(database: Database, node: PgNode, literal: number, place: Place, tokens: readonly ScanToken[], hasSubstitution: (start: number, end: number) => boolean): void {
   const name = stringsOf(node['funcname']);
   const returnType = stringsOf(only(node, 'returnType')?.['names']);
   // Trigger functions have a zero-argument signature. Arguments on EXECUTE FUNCTION are trigger data.
@@ -902,13 +925,53 @@ function readTriggerBody(database: Database, node: PgNode, tokens: readonly Scan
   const token = offset === undefined ? undefined : tokens.find(token => token.start > offset);
   const items = only(as?.['arg'], 'List')?.['items'];
   const key = JSON.stringify(name);
+  const stated = Array.isArray(items) && items.length === 1 ? stringOf(items[0])?.trim() : undefined;
   let availability: BodyAvailability;
-  if (language !== 'internal' && language !== 'c' && token?.tokenName === 'SCONST'
-    && Array.isArray(items) && items.length === 1 && (stringOf(items[0])?.trim().length ?? 0) > 0) {
+  if (language !== 'internal' && language !== 'c' && token?.tokenName === 'SCONST' && (stated?.length ?? 0) > 0) {
     availability = hasSubstitution(token.start, token.end) ? 'body-composed-at-runtime' : null;
   } else availability = 'body-not-in-source';
-  const earlier = database.triggerBodies.get(key);
-  database.triggerBodies.set(key, earlier === undefined || earlier === availability ? availability : 'ambiguous-definition');
+  const held: TriggerBody = { availability, ...(availability === null && stated !== undefined ? { body: stated } : {}) };
+  let bodies = database.triggerBodies.get(key);
+  if (bodies === undefined) {
+    bodies = { literals: new Map(), published: held };
+    database.triggerBodies.set(key, bodies);
+  }
+  let file = bodies.literals.get(place.path);
+  if (file === undefined) {
+    file = new Map();
+    bodies.literals.set(place.path, file);
+  }
+  const earlier = file.get(literal);
+  // A `CREATE OR REPLACE` later in the same literal replaces what that literal declared: its statements run in order.
+  // Every other repeat leaves both declarations standing, because the read cannot prove which one the product runs: two
+  // branches of one file, or a second literal, state no one installed body (ALX-3098).
+  if (earlier === undefined) file.set(literal, held);
+  else if (node['replace'] === true) file.set(literal, held);
+  else if (!sameBody(earlier, held)) file.set(literal, { availability: 'ambiguous-definition' });
+  bodies.published = publishedBodyOf(bodies.literals);
+}
+
+/** Whether two declarations state the same thing of a body: the same reason, and the same text when a body stands. */
+function sameBody(left: TriggerBody, right: TriggerBody): boolean {
+  return left.availability === right.availability && (left.availability !== null || left.body === right.body);
+}
+
+/**
+ * The one body every literal of a function agrees on. A literal that already states no one body answers for the whole
+ * function, and so does any second answer that differs: the reason is `ambiguous-definition`, never the single answer a
+ * null availability would claim (ALX-3074). The comparison happens after each file's own declarations are resolved, so a
+ * replacement in one file cannot erase another file's differing body (ALX-3098).
+ */
+function publishedBodyOf(literals: ReadonlyMap<string, ReadonlyMap<number, TriggerBody>>): TriggerBody {
+  let published: TriggerBody | undefined;
+  for (const file of literals.values()) {
+    for (const held of file.values()) {
+      if (held.availability === 'ambiguous-definition') return held;
+      if (published === undefined) { published = held; continue; }
+      if (!sameBody(published, held)) return { availability: 'ambiguous-definition' };
+    }
+  }
+  return published ?? { availability: 'definition-not-found' };
 }
 
 function sqlIdentifier(name: string): string {
@@ -1095,7 +1158,7 @@ function readStatement(database: Database, statement: PgNode, place: Place, line
  * refuses is a problem naming its file and line; a literal that only mentions CREATE or ALTER inside other SQL is read
  * when it parses, and left alone when it does not.
  */
-function readLiteral(database: Database, literal: Literal, place: Place, problems: Problem[], opening: SchemaOpening, tokens: readonly ScanToken[]): void {
+function readLiteral(database: Database, literal: Literal, literalAt: number, place: Place, problems: Problem[], opening: SchemaOpening, tokens: readonly ScanToken[]): void {
   let answer: unknown;
   try {
     answer = parsePostgres(literal.text);
@@ -1130,7 +1193,7 @@ function readLiteral(database: Database, literal: Literal, place: Place, problem
     }
     const fn = only(statement, 'CreateFunctionStmt');
     if (trigger !== undefined) readTrigger(database, trigger, statementPlace, problems);
-    if (fn !== undefined) readTriggerBody(database, fn, tokens.slice(start, end), hasSubstitution);
+    if (fn !== undefined) readTriggerBody(database, fn, literalAt, place, tokens.slice(start, end), hasSubstitution);
     readStatement(database, statement as PgNode, statementPlace, lineAtByte, checkAt, problems, () => indexSourceOf(tokens.slice(start, end), bytes, hasSubstitution));
   }
 }
@@ -1274,11 +1337,11 @@ async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult>
     // The code's own driver states the dialect as plainly as its SQL does: a PostgreSQL driver in the repository is
     // PostgreSQL, whatever the statements a single file happens to write.
     if (read.modules.some((module) => POSTGRES_DRIVERS.has(module))) database.dialect.add('the PostgreSQL driver');
-    for (const literal of read.literals) {
+    for (const [literalAt, literal] of read.literals.entries()) {
       const scanned = schemaTokensOf(literal.text);
       if (scanned.tokens === undefined) continue;
       const place: Place = { ...original, lineStart: literal.line, lineEnd: literal.line };
-      readLiteral(database, literal, place, model.problems, scanned.opens, scanned.tokens);
+      readLiteral(database, literal, literalAt, place, model.problems, scanned.opens, scanned.tokens);
     }
     if ((at + 1) % 32 === 0 || at + 1 === uniqueFiles.length) context.progress(at + 1, uniqueFiles.length, file.path);
   }
@@ -1337,7 +1400,7 @@ function answerOf(model: Model, vertices: VertexResult[], edges: EdgeResult[], u
       }
       const availability = database.triggerBodies.get(JSON.stringify(functionName));
       vertices.push({ kind: TRIGGER_KIND, key: { name }, keyEdges: { 'code.trigger-table': tableRef(database, trigger.table) },
-        values: { timing, events, function_name: functionName.map(sqlIdentifier).join('.'), body_unavailable: availability === undefined ? 'definition-not-found' : availability }, evidence: evidenceOf(place) });
+        values: { timing, events, function_name: functionName.map(sqlIdentifier).join('.'), body_unavailable: availability === undefined ? 'definition-not-found' : availability.published.availability }, evidence: evidenceOf(place) });
     }
     if (database.tables.size === 0) continue;
     vertices.push({ ...databaseRef(database), values: databaseValuesOf(database), evidence: evidenceOf(database.place) });
