@@ -1,6 +1,5 @@
 # The index page (madarch-47vw.19, the architect's contract ALX-2610): the table it stands over, the columns it covers
-# in the order the SQL states them, whether it is unique, the predicate of a partial index, and the statement the
-# extractor read. An index is a structure over columns, so the page draws no diagram: its columns are its picture.
+# in the order the SQL states them, its method and expressions, uniqueness, the predicate, and the source statement.
 template: code-index
 extends: entity
 # An index is a structure over columns, so its page draws no diagram, and the graph's raw record of it and its relation
@@ -19,6 +18,7 @@ sections:
   query: |
     codeIndexTable(first: 1) { edges { node { node { id kind label } } } }
     unique
+    method
     where
     contested
   params:
@@ -34,41 +34,53 @@ sections:
       path: unique
       format: boolean
     - label:
+        en: Method
+        ru: Метод
+      path: method
+    - label:
         en: Condition
         ru: Условие
       path: where
 - id: columns
   component: table
   title:
-    en: Columns
-    ru: Столбцы
+    en: Index keys
+    ru: Ключи индекса
   query: |
+    keyParts
     codeIndexColumns(orderBy: [{field: position}], first: $columns_first, after: $columns_after) {
-      edges { node { position node { id kind label ... on KindCodeColumn { name type } } } }
+      edges { node { position node { id kind label ... on KindCodeColumn { type } } } }
       pageInfo { hasNextPage endCursor }
       totalCount
     }
   params:
-    path: codeIndexColumns
-    pageSize: 20
+    path: keyParts
+    pageSize: 100
+    rowSource:
+      path: codeIndexColumns
+      key: position
+      fields:
+        position: node.position
+        key: node.node.label
+        type: node.node.type
     stickyHeader: true
     emptyText:
       en: No records
       ru: Нет записей
     columns:
     - label:
-        en: Column
-        ru: Столбец
-      path: node.node.label
+        en: Column or expression
+        ru: Столбец или выражение
+      path: key
     - label:
         en: Position
         ru: Позиция
-      path: node.position
+      path: position
       format: number
     - label:
         en: Type
         ru: Тип
-      path: node.node.type
+      path: type
 - id: definition
   after: columns
   component: source

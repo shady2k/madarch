@@ -59,6 +59,17 @@ const SCHEMA: Fixture = {
     ');',
     'ALTER TABLE child ADD CONSTRAINT child_parent_fk FOREIGN KEY (parent_id) REFERENCES parent (id);',
     'CREATE UNIQUE INDEX slot_pair ON slot (left_id, right_id);',
+    'CREATE TABLE entry (tenant_id bigint, key jsonb, active boolean);',
+    'CREATE INDEX entry_key_hash ON entry (tenant_id,jsonb_hash_extended(key,0));',
+    'CREATE INDEX entry_key_gin ON entry USING gin (key);',
+    "CREATE INDEX entry_partition ON entry ((key ->> 'partition'), tenant_id, (lower(key ->> 'name'))) WHERE (active OR tenant_id > 0) AND key IS NOT NULL;",
+    "CREATE INDEX static_predicate ON entry (tenant_id) WHERE key ->> 'state' = 'madarch_substitution';",
+    "CREATE INDEX static_expression ON entry ((key ->> 'madarch_substitution'));",
+    'CREATE TABLE dynamic_entry (key jsonb);',
+    "CREATE INDEX dynamic_expression ON dynamic_entry ((key ->> '${runtimeKey}'));",
+    "CREATE INDEX dynamic_predicate ON dynamic_entry (key) WHERE key ->> 'state' = '${runtimeState}';",
+    'CREATE TABLE search_terms (term text);',
+    'CREATE INDEX term_prefix ON search_terms (term text_pattern_ops);',
     '`;',
     '',
   ],
@@ -260,6 +271,44 @@ test('a table CHECK and a composite UNIQUE are the table\'s constraints, not a c
     ['left_id', false, []],
     ['right_id', false, []],
   ]);
+});
+
+test('indexes preserve expressions, column positions, access methods and SQL predicates', () => {
+  expect(vertex('code.index', 'entry_key_hash')?.values).toMatchObject({
+    method: 'btree', expressions: ['jsonb_hash_extended(key,0)'], where: null,
+  });
+  expect(vertex('code.index', 'entry_key_gin')?.values).toMatchObject({ method: 'gin', expressions: [] });
+  expect(vertex('code.index', 'entry_partition')?.values).toMatchObject({
+    key_parts: [
+      { position: 0, key: "key ->> 'partition'" },
+      { position: 1, key: 'tenant_id', type: 'bigint' },
+      { position: 2, key: "lower(key ->> 'name')" },
+    ],
+    expressions: ["key ->> 'partition'", "lower(key ->> 'name')"],
+    where: '(active OR tenant_id > 0) AND key IS NOT NULL',
+  });
+  const positions = edges.filter((edge) => edge.kind === 'code.index-columns' && edge.from.key['name'] === 'entry_partition')
+    .map((edge) => [edge.to.key['name'], edge.values?.['position']]);
+  expect(positions).toEqual([['tenant_id', 1]]);
+  expect(vertex('code.table', 'entry')?.values?.['unsupported']).toBeNull();
+  const line = lineOfText(SCHEMA, 'CREATE INDEX term_prefix ON search_terms (term text_pattern_ops);');
+  expect(vertex('code.index', 'term_prefix')).toBeUndefined();
+  expect(vertex('code.table', 'search_terms')?.values?.['unsupported']).toBe(
+    `${SCHEMA.path}:${line}: unsupported operator class on index term_prefix: text_pattern_ops`,
+  );
+});
+
+test('literal SQL marker text is preserved and only real runtime substitutions are refused', () => {
+  expect(vertex('code.index', 'static_predicate')?.values?.['where']).toBe("key ->> 'state' = 'madarch_substitution'");
+  expect(vertex('code.index', 'static_expression')?.values?.['key_parts']).toEqual([
+    { position: 0, key: "key ->> 'madarch_substitution'" },
+  ]);
+  expect(vertex('code.table', 'entry')?.values?.['unsupported']).toBeNull();
+  expect(vertex('code.index', 'dynamic_expression')).toBeUndefined();
+  expect(vertex('code.index', 'dynamic_predicate')).toBeUndefined();
+  const warning = vertex('code.table', 'dynamic_entry')?.values?.['unsupported'];
+  expect(warning).toContain('could not read key 1 on index dynamic_expression');
+  expect(warning).toContain('could not read the WHERE predicate on index dynamic_predicate');
 });
 
 test('each fact\'s evidence is the statement that states it, and its lines come from the parser\'s UTF-8 offsets', () => {

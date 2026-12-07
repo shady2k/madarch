@@ -420,6 +420,31 @@ test('an empty relation section is not drawn at all, and its empty sentence is g
   }
 });
 
+test('a table preserves projected row order and uses its source relation for links and older rows', async () => {
+  const declaration = section('keys', 'table', {
+    path: 'parts',
+    rowSource: {
+      path: 'related', key: 'position', fields: { position: 'node.position', key: 'node.node.label' },
+    },
+    columns: [{ label: { en: 'Key' }, path: 'key' }, { label: { en: 'Position' }, path: 'position', format: 'number' }],
+  });
+  const related = { edges: [{ node: { position: 1, node: entity('tenant', 'tenant') } }], totalCount: 1 };
+  const orders = [
+    [{ position: 0, key: 'lower(name)' }, { position: 1, key: 'tenant' }, { position: 2, key: 'length(name)' }],
+    [{ position: 0, key: 'lower(name)' }],
+    null,
+  ];
+  for (const parts of orders) {
+    const page = await renderPage([declaration], { keys: { parts, related: parts?.length === 1 ? { edges: [] } : related } });
+    try {
+      const rows = [...page.container.querySelectorAll('tbody tr')];
+      expect(rows.map(row => row.querySelector('td')?.textContent)).toEqual(parts?.map(part => part.key) ?? ['tenant']);
+      expect([...page.container.querySelectorAll('tbody a')].map(link => link.textContent))
+        .toEqual(parts?.length === 1 ? [] : ['tenant']);
+    } finally { await page.close(); }
+  }
+});
+
 test('a table draws its columns, links a row that is an entity, and asks for the next page', async () => {
   const page = await renderPage(
     [section('records', 'table', { path: 'instances', pageSize: 2, columns: [{ label: { en: 'Label' }, path: 'node.label' }, { label: { en: 'Kind' }, path: 'node.kind' }] }, { query: 'instances(first: $records_first, after: $records_after)' })],
@@ -1116,7 +1141,7 @@ test('empty optional facts do not repeat their provenance', async () => {
   } finally { await page.close(); }
 });
 
-test('details consolidate agreed provenance and facts localize warnings with file links', async () => {
+test('details consolidate agreed provenance and facts show warning reasons with file links', async () => {
   const evidence = [{ target: { id: 'file', kind: 'demo.file', label: 'src/model.ts' }, locator: { lineStart: 12 } }];
   const shared = { source: { label: 'file-index' }, evidence, selected: true };
   const page = await renderPage([
@@ -1134,7 +1159,7 @@ test('details consolidate agreed provenance and facts localize warnings with fil
         { ...shared, value: 'a' }, { source: { label: 'manual' }, value: 'b' },
       ] },
     ] },
-    facts: { warning: 'unsupported parser diagnostic', proof: shared },
+    facts: { warning: 'src/model.ts:12: unsupported operator class on index term_prefix: text_pattern_ops', proof: shared },
   });
   try {
     expect(page.container.querySelectorAll('[data-testid="detail-source"]')).toHaveLength(1);
@@ -1142,7 +1167,8 @@ test('details consolidate agreed provenance and facts localize warnings with fil
     expect(page.container.textContent).toContain('First value');
     expect(page.container.textContent).not.toContain('empty_value');
     expect(page.container.textContent).not.toContain('Optional');
-    expect(page.container.textContent).not.toContain('unsupported parser diagnostic');
+    expect(page.container.querySelector('[data-testid="facts"] [role="alert"]')?.textContent)
+      .toContain('src/model.ts:12: unsupported operator class on index term_prefix: text_pattern_ops');
     expect(page.container.querySelector('[data-testid="facts"] [role="alert"] a')?.getAttribute('href')).toBe('/e/demo.file/file#L12');
   } finally { await page.close(); }
 });

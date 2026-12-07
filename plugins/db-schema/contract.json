@@ -72,7 +72,7 @@
             "name": "unsupported",
             "type": "text",
             "meaning": "Unsupported SQL and ambiguous declarations that prevent a complete table description.",
-            "example": "unsupported expression index",
+            "example": "src/schema.ts:12: unsupported operator class on index term_prefix: text_pattern_ops",
             "required": false
           },
           {
@@ -195,6 +195,34 @@
             "meaning": "Whether the index is unique.",
             "example": true,
             "required": true
+          },
+          {
+            "name": "method",
+            "type": "text",
+            "meaning": "The PostgreSQL index access method, with btree as the default.",
+            "example": "btree",
+            "required": false
+          },
+          {
+            "name": "expressions",
+            "type": "json",
+            "meaning": "The index key expressions in their declared order, as written in SQL.",
+            "example": [
+              "lower(name)"
+            ],
+            "required": false
+          },
+          {
+            "name": "key_parts",
+            "type": "json",
+            "meaning": "The index keys in DDL order, with zero-based positions and named column types when known.",
+            "example": [
+              {
+                "position": 0,
+                "key": "lower(name)"
+              }
+            ],
+            "required": false
           },
           {
             "name": "where",
