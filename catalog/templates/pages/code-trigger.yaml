@@ -1,0 +1,84 @@
+# The trigger page (madarch-47vw.53): the table it stands on, when and on which events it fires, the function it calls
+# with the reason a body cannot be stated, and the statement the extractor pinned in its source file.
+template: code-trigger
+extends: entity
+# A trigger is a statement over one table, so its own picture would be two boxes; the graph's raw record of it and its
+# relation lists are no reader's documentation either (madarch-47vw.23, madarch-47vw.53).
+excludeSections: [diagram, details, outgoing, backlinks]
+journal-link: bottom
+records:
+- code.trigger
+sections:
+- id: header
+  replace: true
+  component: header
+  title: { en: Trigger, ru: Триггер }
+  query: |
+    id
+    kind
+    label
+    template
+    trail { id kind label }
+    nameAssertions { source { id kind label } author { id kind label } selected evidence { targetUid locator } }
+  params:
+    titlePath: label
+    kindPath: kind
+    chainPath: trail
+    provenancePath: nameAssertions
+    provenanceRepositoryKind: code.repository
+- id: facts
+  after: header
+  component: facts
+  title:
+    en: Details
+    ru: Сведения
+  query: |
+    codeTriggerTable(first: 1) { edges { node { node { id kind label } } } }
+    timing
+    events
+    functionName
+    bodyUnavailable
+    contested
+  params:
+    rows:
+    - label:
+        en: Table
+        ru: Таблица
+      path: codeTriggerTable.edges.0.node.node.label
+      entityPath: codeTriggerTable.edges.0.node.node
+    - label:
+        en: When
+        ru: Когда
+      path: timing
+    - label:
+        en: Events
+        ru: События
+      path: events
+    - label:
+        en: Function
+        ru: Функция
+      path: functionName
+    # The reason a function body cannot be stated is the statement's own fact: a body the source does not prove is said
+    # in the reader's words instead of the extractor's token (madarch-47vw.53).
+    - label:
+        en: Function body
+        ru: Тело функции
+      path: bodyUnavailable
+      values:
+        definition-not-found: { en: Function definition not found, ru: Определение функции не найдено }
+        body-not-in-source: { en: Function body unavailable in source, ru: Тело функции недоступно в исходниках }
+        body-composed-at-runtime: { en: Function body assembled at runtime, ru: Тело функции собирается во время выполнения }
+        ambiguous-definition: { en: Function body could not be determined, ru: Не удалось определить тело функции }
+- id: definition
+  after: facts
+  component: source
+  title:
+    en: Definition (DDL)
+    ru: Определение (DDL)
+  query: |
+    trail { kind label }
+    nameAssertions { selected evidence { targetUid locator } }
+  params:
+    assertionsPath: nameAssertions
+    repositoryPath: trail
+    repositoryKind: code.repository
