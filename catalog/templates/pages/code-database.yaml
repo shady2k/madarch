@@ -104,7 +104,7 @@ sections:
           kind
           label
           ... on KindCodeTable {
-            relations: outgoing(first: 0) { totalCount }
+            relations: ownedLinkCount(fieldOwner: {edge: "code.column-table", direction: OUT}, link: "code.foreign-key")
             columns: related(edge: "code.has-column", inverse: false, kinds: ["code.column"], first: 1) { totalCount }
             indexes: related(edge: "code.has-index", inverse: false, kinds: ["code.index"], first: 1) { totalCount }
           }
@@ -134,7 +134,7 @@ sections:
       path: node.columns.totalCount
       format: number
     - label: { en: Links, ru: Связей }
-      path: node.relations.totalCount
+      path: node.relations
       format: number
     - label:
         en: Indexes

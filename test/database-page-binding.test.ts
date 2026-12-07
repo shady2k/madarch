@@ -370,13 +370,14 @@ describe('the database page draws the schema and lists its tables', () => {
 
   test('the list names every table with what it holds, and the migrations line states what the source said', async () => {
     const { composition, data } = await page('code.database', uid('app'));
-    const rows = data[sectionOf(composition, 'tables').id] as { edges: { node: { label: string; columns: { totalCount: number }; indexes: { totalCount: number } } }[]; totalCount: number };
+    const rows = data[sectionOf(composition, 'tables').id] as { edges: { node: { label: string; relations: number; columns: { totalCount: number }; indexes: { totalCount: number } } }[]; totalCount: number };
     expect(rows.totalCount).toBe(3);
     expect(rows.edges.map((edge) => [edge.node.label, edge.node.columns.totalCount, edge.node.indexes.totalCount])).toEqual([
       ['items', 3, 1],
       ['orders', 2, 0],
       ['unused', 0, 0],
     ]);
+    expect(rows.edges.map(edge => [edge.node.label, edge.node.relations])).toEqual([['items', 4], ['orders', 1], ['unused', 0]]);
     // One grid: the database's whole index amount stands beside its table amount, and the source's silence on the
     // migrations is no row at all — the template maps that state to no words (madarch-47vw.23).
     const factsSection = sectionOf(composition, 'migrations');
@@ -386,7 +387,7 @@ describe('the database page draws the schema and lists its tables', () => {
     const migrationRow = (factsSection.params['rows'] as { readonly path: string; readonly values?: Record<string, Record<string, string>> }[]).find((row) => row.path === 'migrations')!;
     expect(migrationRow.values?.['not-described']).toEqual({ en: 'The source does not describe this database\'s migrations.', ru: 'Источник не описывает миграции этой базы.' });
     // The tables list keeps the schema inside the name the graph states and draws no separate column for it.
-    expect((sectionOf(composition, 'tables').params['columns'] as { readonly path: string }[]).map((column) => column.path)).toEqual(['node.label', 'node.columns.totalCount', 'node.relations.totalCount', 'node.indexes.totalCount']);
+    expect((sectionOf(composition, 'tables').params['columns'] as { readonly path: string }[]).map((column) => column.path)).toEqual(['node.label', 'node.columns.totalCount', 'node.relations', 'node.indexes.totalCount']);
     expect(sectionOf(composition, 'tables').params['stickyHeader']).toBe(true);
     // The page's way into the graph's own record is gone, and its way into the journal stands below the sections.
     for (const id of ['details', 'outgoing', 'backlinks']) expect(composition.sections.map((one) => one.id)).not.toContain(id);

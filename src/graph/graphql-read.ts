@@ -415,6 +415,7 @@ export class ReadContext {
   private relatedFlush: Promise<void> | undefined;
 
   private readonly relationCounts = new Map<string, { ids: Set<string>; result: Promise<Map<string, number>> }>();
+  private readonly ownedLinkCounts = new Map<string, { ids: Set<string>; result: Promise<Map<string, number>> }>();
 
   private readonly linkCache = new Map<string, { relation: string; other: EntityValue; id: string }[]>();
   private readonly linkTotals = new Map<string, number>();
@@ -551,6 +552,7 @@ export class ReadContext {
       const edge = edgeOf(source);
       if (aggregate !== undefined) value = await this.aggregateField(aggregate, info.fieldName, args as Record<string, unknown>);
       else if (entity !== undefined && info.fieldName === RELATION_COUNT_FIELD) value = await this.relationCount(entity, args);
+      else if (entity !== undefined && info.fieldName === 'ownedLinkCount') value = await this.ownedLinkCount(entity, args);
       else if (entity !== undefined) value = await this.entityField(entity, info.fieldName, args as ConnectionArgs, info.fieldNodes?.every(node =>
         node.selectionSet?.selections.every(field => field.kind === Kind.FIELD && field.name.value === 'totalCount')));
       else if (edge !== undefined) value = await this.edgeField(edge, info.fieldName);
@@ -2601,6 +2603,43 @@ export class ReadContext {
       WHERE ${activeEdge('candidate', step.edge)}`;
     };
     return { kindActive, adjacent, activeEdge, owned };
+  }
+
+  private async ownedLinkCount(entity: EntityValue, args: Record<string, unknown>): Promise<number> {
+    const fields = this.projectionStep(args['fieldOwner'], '/fieldOwner');
+    const link = this.published.edges.find(edge => edge.name === args['link']);
+    if (entity.kind !== fields.ownerKind) throw new GraphRefusal('/fieldOwner', `an ownership step owned by ${entity.kind}`, args['fieldOwner']);
+    if (link === undefined || !this.visibleRelations.includes(link.name)
+      || ![link.from, link.to].every(ends => ends.includes(fields.childKind) || ends.includes('any'))) {
+      throw new GraphRefusal('/link', `a declared link between ${fields.childKind} entities`, args['link']);
+    }
+    const key = JSON.stringify([fields, link.name]);
+    let batch = this.ownedLinkCounts.get(key);
+    if (batch === undefined) {
+      const ids = new Set<string>();
+      const result = scheduled(async () => {
+        this.ownedLinkCounts.delete(key);
+        const sql = new Sql();
+        const { kindActive, owned, adjacent, activeEdge } = this.projectionSql(sql);
+        const { rows } = await withSpan('graph.owned-link-count.batch', {}, () => this.tx.query<{ parent: string; total: string }>(`
+          SELECT parent.id::text AS parent, count(DISTINCT e.discriminator)::text AS total
+          FROM node parent
+          LEFT JOIN LATERAL (${owned(fields, 'parent.id', 'children')}) field ON TRUE
+          LEFT JOIN LATERAL (
+            SELECT original.discriminator FROM (${adjacent('field.id', 'from_node', link.name)}) e
+            JOIN edge original ON original.id=e.id WHERE ${activeEdge('e', link.name)}
+          ) e ON TRUE
+          WHERE parent.id=ANY(${sql.param([...ids], '::bigint[]')}) AND ${kindActive('parent', fields.ownerKind)}
+          GROUP BY parent.id`, sql.params));
+        return new Map(rows.map(row => [row.parent, Number(row.total)]));
+      });
+      batch = { ids, result };
+      this.ownedLinkCounts.set(key, batch);
+    }
+    batch.ids.add(entity.nodeId);
+    const count = (await batch.result).get(entity.nodeId);
+    if (count === undefined) throw new GraphRefusal('/fieldOwner', 'a visible owner entity', entity.uid);
+    return count;
   }
 
   private async relationCount(entity: EntityValue, args: Record<string, unknown>): Promise<number> {
