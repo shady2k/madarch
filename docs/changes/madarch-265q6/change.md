@@ -32,6 +32,12 @@ sentence; consecutive chunks of one message are now one step of the record. And 
 read said "Открыто файлов: 0 · Ни один файл не открыт" while the agent read documents through `graph_text`: the count
 only knew the file callbacks, and a `graph_text` read is now recorded beside them, by the entity and the field it took.
 
+The plan's own listing is the third place the parent was missing (the Architect's reading of the rule): the kinds a fill
+adds were collected from `derives-from` and producers' reads alone, so a parent a kind cannot be written without —
+declared only through its required `key-edges` role — reached the plan's selected kinds but was neither named as what the
+request needs ("needed for …") nor ordered before its dependant. One list of prerequisites now feeds the plan, the
+target list and its order: `derives-from` kinds and required key-edge parents together.
+
 No requirement changes: the fill still fills exactly the kinds it was asked for and the kinds their facts rest on, and
 the plan still names what it leaves out; the exchange still keeps what the agent was given, streamed, read and returned,
 within the same bounds.
@@ -90,7 +96,9 @@ Place: `POST /api/fill-plan`, and the fill page's run preparation that reads it
 1. A person opens a product's fill page, checks the glossary-term kind, chooses an agent and a token cap, and asks for the
    plan: the preparation now names the term's subject field among the kinds this press fills and shows its turn before
    the terms' turn, instead of planning terms alone.
-3. The person opens the run's agent journal after the fill: `Task:` carries the term's required parent role, the agent's
+3. The preparation names the added kind beside the one they checked ("needed for …") and lists its turn among the units
+   the press will run, so the extra cost is on the page before the press, not hidden behind the chosen kind.
+4. The person opens the run's agent journal after the fill: `Task:` carries the term's required parent role, the agent's
    message is one block of text rather than a card per word, and the reads block lists the documents it read through the
    graph instead of saying that no file was opened.
 2. The person presses the fill: the subject fields are written first, and every term the agent states names one, so the

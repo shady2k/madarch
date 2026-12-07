@@ -45,6 +45,17 @@ function keyParentsOf(manifest: KindsManifest, kind: { readonly name: string; re
 }
 
 /** All declared prerequisites, including catalogue-only kinds that have no storage or producer. */
+/**
+ * A kind's prerequisites, as the fill orders and fills them: its declared `derives-from` kinds and the parents its
+ * required `key-edges` roles name. Both a page's "needed for …" and the plan's order read this one list, so a parent a
+ * kind cannot be written without is never left unnamed (ALX-3124).
+ */
+export function prerequisiteKinds(manifest: KindsManifest, kind: string): string[] {
+  const declared = manifest.kinds.get(kind) ?? manifest.catalog?.kinds.get(kind);
+  if (declared === undefined) return [];
+  return [...new Set([...(declared.derivesFrom ?? []), ...keyParentsOf(manifest, declared)])].sort(byCodePoint);
+}
+
 export function fillKindsOf(manifest: KindsManifest): FillKindDeclaration[] {
   const declared = new Set([...manifest.kinds.keys(), ...(manifest.catalog?.kinds.keys() ?? [])]);
   return [

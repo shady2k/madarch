@@ -8,7 +8,7 @@
  * because the reader asked for one value, not for the kind.
  */
 import { byCodePoint } from '../model/order.js';
-import { effectiveReadsOf, fillKindsOf, type FillDeclarationInput } from '../plugin/fill-declarations.js';
+import { effectiveReadsOf, fillKindsOf, prerequisiteKinds, type FillDeclarationInput } from '../plugin/fill-declarations.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 
 /** Why a kind is in the set: the person asked for it, it is a dependency of one asked for, or it depends on one asked for. */
@@ -48,11 +48,12 @@ function declared(manifest: KindsManifest): string[] {
 }
 
 /**
- * The kinds one kind's turn needs: the kinds its concept rests on (`derives-from`) and the kinds its producers read. A
- * plugin's reads is the source tie, so a selective fill names both and runs their producers first.
+ * The kinds one kind's turn needs: the kinds its concept rests on (`derives-from`), the parents its required key-edge
+ * roles name, and the kinds its producers read. A plugin's reads is the source tie, so a selective fill names all of
+ * them and runs their producers first.
  */
 function dependenciesOf(manifest: KindsManifest, reads: (kind: string) => readonly string[], kind: string): string[] {
-  return [...new Set([...(manifest.kinds.get(kind)?.derivesFrom ?? manifest.catalog?.kinds.get(kind)?.derivesFrom ?? []), ...reads(kind)])].sort(byCodePoint);
+  return [...new Set([...prerequisiteKinds(manifest, kind), ...reads(kind)])].sort(byCodePoint);
 }
 
 /** The declarations a manifest hands the planner, so this listing reads the same gap coverage and reads it plans by. */
@@ -102,7 +103,7 @@ export function fillTargets(manifest: KindsManifest, requested: readonly string[
     while (level.length > 0) {
       const next: string[] = [];
       for (const parent of level) {
-        for (const dependency of [...(manifest.kinds.get(parent)?.derivesFrom ?? manifest.catalog?.kinds.get(parent)?.derivesFrom ?? [])].sort(byCodePoint)) {
+        for (const dependency of prerequisiteKinds(manifest, parent)) {
           if (reasons.has(dependency)) continue;
           reasons.set(dependency, { kind: dependency, reason: 'dependency', namedBy: parent });
           added.push(dependency);
