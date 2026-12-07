@@ -40,7 +40,7 @@ import { pluginLogFolder, recordFileName } from './run-records.js';
 import { agentNeedMessage, planManifestFill } from '../plugin/fill-declarations.js';
 import { pluginInvocationAccess } from '../plugin/fill-access.js';
 import type { GraphAnswerer, PluginValueRead, RequestLog } from '../plugin/host.js';
-import { validateUnitResult, canonicalKey, canonicalEntity, compareEdgePositions, edgeInPartitionRange, edgePositionDiscriminator } from '../plugin/results.js';
+import { validateUnitResult, canonicalKey, canonicalEntity, compareEdgePositions, edgeInPartitionRange, edgePositionDiscriminator, ContractRefusal, isContractRefusal } from '../plugin/results.js';
 import { canonicalJson, canonicalJsonDigest } from '../model/canonical.js';
 import type { PluginLockEntry } from '../plugin/lock.js';
 import type { SnapshotSource } from '../plugin/repository-snapshot.js';
@@ -1057,7 +1057,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     if (unitId !== id) throw new Error(`${location}: operation names another unit`);
     if (contractVersion !== undefined && contractVersion !== graphContractVersion(wiring.contract)) throw new Error(`${location}: CONTRACT_VERSION_MISMATCH`);
     const checked = validateUnitResult(outputs, { unitId, ...operation, edges: [...(operation.edges ?? []), ...(operation.edgeRemovals ?? [])], end: { state: 'complete' } });
-    if (!checked.ok) throw new Error(`${location}: ${checked.refusal.where}: ${checked.refusal.message}`);
+    if (!checked.ok) throw new ContractRefusal(checked.refusal.code, `${location}: ${checked.refusal.message}`);
     access.assertWrites(checked.unit);
     for (const fact of [...checked.unit.vertices, ...checked.unit.edges, ...(operation.removals ?? []), ...(edgeOnly ? operation.edgeRemovals ?? [] : [])]) {
       const path = edgeOnly && 'from' in fact ? anchor(fact).key['path']
@@ -1436,6 +1436,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         // 2026-11-15).
         const spent = meter?.overBudget() ?? meter?.stop();
         if (spent !== undefined) throw new UnitBoundStop('tokens', spent.message);
+        // A refusal of the declaration is the same wall on every attempt: the unit ends with the refusal's own code and
+        // spends no retry (ALX-3123). The code crosses the plugin protocol as the plugin's error cause.
+        if (isContractRefusal(outcome.cause.code)) throw new ContractRefusal(outcome.cause.code, `${import.meta.path}:1: the unit ${id} is not extracted, and its declaration refuses the answer, so it is not retried (${outcome.cause.code}): ${outcome.cause.message}`);
         throw unitStopped(id, outcome.cause.code, outcome.cause.message);
       }
       if (outcome.result.end.state === 'inapplicable') {

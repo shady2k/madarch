@@ -65,6 +65,34 @@ export interface ResultRefusal {
   readonly where: string;
 }
 
+/**
+ * The refusal codes a declaration makes of a plugin's answer: a field, a kind, an edge end, a key or a removed entity the
+ * contract does not hold. The same answer meets the same refusal on every attempt, so a unit whose turn ended with one
+ * is failed at once instead of being retried (ALX-3123).
+ */
+export const CONTRACT_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  'undeclared-kind', 'undeclared-field', 'undeclared-key-edge', 'undeclared-key-field', 'missing-key-edge',
+  'undeclared-edge-kind', 'undeclared-edge-end', 'duplicate-vertex', 'duplicate-edge', 'duplicate-removal', 'malformed-result',
+]);
+
+/** Whether a refusal code is one a declaration makes of an answer, and no retry can lift. */
+export function isContractRefusal(code: string): boolean {
+  return CONTRACT_REFUSAL_CODES.has(code);
+}
+
+/**
+ * The error a unit ends with when its declaration refused the answer. Its `cause` is the refusal's own code, which the
+ * plugin protocol carries back as the plugin's error cause, so the fill can fail the unit at once and name the refusal.
+ */
+export class ContractRefusal extends Error {
+  readonly cause: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = 'ContractRefusal';
+    this.cause = code;
+  }
+}
+
 /** One unit's answer, held against the declaration and put in a stable order. */
 export interface ValidatedUnit {
   readonly unitId: string;

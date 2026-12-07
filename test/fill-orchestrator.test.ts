@@ -32,6 +32,7 @@ import { daemonFills } from '../src/product/daemon-fills.js';
 import { existsSync, readdirSync } from 'node:fs';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { UnitBoundStop } from '../src/fill/unit-bound.js';
+import { ContractRefusal } from '../src/plugin/results.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { advanceRun, advanceUnitIn, readChain, readRun, readRunUnits, readUnit, readUnitGraphUidIn, putFillVertexIn, replaceStaleGenerationIn } from '../src/graph/fill-state.js';
@@ -800,6 +801,30 @@ describe('the words of what a stage raised', () => {
       expect(summary).not.toContain('[object Object]');
     }
   }, 30_000);
+
+  test('a declaration refusal fails the unit at once, without spending a retry', async () => {
+    // The same answer meets the same refusal on every attempt: a unit whose declaration refuses it is failed, not
+    // retried (ALX-3123). The run allows two retries, and no attempt but the first runs.
+    const words = 'the unit glossary:doc.term is not extracted, and its declaration refuses the answer';
+    let attempts = 0;
+    const { world: opened, runId } = await plannedWorld({
+      registry: new StageRegistry().register(fakeStage('snapshot', {
+        plan: () => ({ units: [{ id: 'src', scope: 'src' }], coverage: 'planned' }),
+        execute: () => { attempts += 1; throw new ContractRefusal('undeclared-field', words); },
+      })),
+      limits: { retries: 2, retryDelayMs: 0 },
+    });
+    await admitUnits(opened.orchestrator, { runId });
+    expect((await workOnce(opened.orchestrator, { worker: 'worker-1' })).result).toBe('failed');
+    expect(attempts).toBe(1);
+    expect((await readUnit(opened.owner, 'snapshot/src'))?.state).toBe('failed');
+    const events = await readProgress(opened.owner, runId);
+    expect(events.filter((event) => event.kind === 'unit-retried')).toHaveLength(0);
+    const failed = events.filter((event) => event.kind === 'unit-failed');
+    expect(failed).toHaveLength(1);
+    expect(failed[0]?.summary).toContain('is not retried');
+    expect(failed[0]?.summary).toContain('undeclared-field');
+  }, 60_000);
 
   test('formatting failures preserve the original stage failure and journal unit-failed', async () => {
     const thrown = Object.defineProperty({}, 'message', { enumerable: true, get() { throw new Error('getter failed'); } });

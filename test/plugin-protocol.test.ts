@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Value } from 'typebox/value';
 import { graphReadsOf, PluginContractFile, PluginGraphOwnFactsResult, PluginProtocolMessage, PluginUnitResult, PluginEvidence, PluginContractDeclaration } from '../src/plugin/protocol.js';
-import { canonicalKey, validateUnitResult } from '../src/plugin/results.js';
+import { canonicalKey, validateUnitResult, CONTRACT_REFUSAL_CODES, ContractRefusal, isContractRefusal } from '../src/plugin/results.js';
 import { closureHashOf, closureOf, interpreterPinProblem, readPluginManifest, parsePluginManifest, sdkClosureFiles, ClosureRefusal } from '../src/plugin/closure.js';
 import { closureTrustProblem, isReleaseClosure, snapshotClosure } from '../src/plugin/snapshot.js';
 import { RELEASE_CLOSURE_HASHES, SUPERSEDED_CLOSURE_HASHES } from '../src/plugin/release-closures.js';
@@ -506,6 +506,24 @@ test('evidence declarations require explicit sha256 only when content is declare
   expect(Value.Check(PluginContractDeclaration, contract({ immutable: true, digestField: 'digest', contentField: 'content', digestAlgorithm: 'sha256' }))).toBe(true);
   expect(Value.Check(PluginContractDeclaration, contract({ immutable: true, digestField: 'digest', contentField: 'content' }))).toBe(false);
   expect(Value.Check(PluginContractDeclaration, contract({ immutable: true, digestAlgorithm: 'sha256' }))).toBe(false);
+});
+
+test('every refusal a declaration makes of an answer is one no retry lifts', () => {
+  // The codes the fill classifies as a declaration refusal (ALX-3123): each is a code validateUnitResult returns, so a
+  // plugin answer the host refuses as an undeclared field or kind fails its unit at once instead of being retried.
+  const answers: { readonly refusal: ReturnType<typeof validateUnitResult> }[] = [
+    { refusal: validateUnitResult(CONTRACT, answer({ vertices: [{ kind: 'stranger', key: { id: 'x' } }] })) },
+    { refusal: validateUnitResult(CONTRACT, answer({ vertices: [{ kind: 'probe', key: { id: 'x' }, values: { weight: 2 } }] })) },
+    { refusal: validateUnitResult(CONTRACT, answer({ edges: [{ kind: 'stranger-link', from: { kind: 'probe', key: { id: 'a' } }, to: { kind: 'probe', key: { id: 'b' } }, discriminator: '' }] })) },
+  ];
+  for (const { refusal } of answers) {
+    if (refusal.ok) throw new Error('the fixture answer was accepted');
+    expect(isContractRefusal(refusal.refusal.code)).toBe(true);
+  }
+  expect(CONTRACT_REFUSAL_CODES.has('plugin-exited')).toBe(false);
+  const refused = new ContractRefusal('undeclared-field', 'the kind declares no such field');
+  expect(refused.cause).toBe('undeclared-field');
+  expect(refused.message).toContain('no such field');
 });
 
 test('plugin selected outputs declare a closed ordinary support closure explicitly', () => {

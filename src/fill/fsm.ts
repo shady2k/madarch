@@ -52,7 +52,7 @@ export interface UnitContext {
 }
 
 /** What a unit failed on: its budget, its retries, a bound its run declares, or a child whose failure the policy propagates. */
-export type UnitFailCause = 'budget-exhausted' | 'retries-exhausted' | 'bound-exhausted' | 'child-failed';
+export type UnitFailCause = 'budget-exhausted' | 'retries-exhausted' | 'bound-exhausted' | 'contract-refused' | 'child-failed';
 
 /** What sent a unit back to a retry wait. */
 export type UnitRetryCause = 'lease-expired' | 'transient-failure';
@@ -134,7 +134,7 @@ const unitGuards: MachineSpec<UnitState, UnitEvent, UnitContext>['guards'] = {
   },
   'fail-cause': {
     describe: 'the step fails the unit for the run\'s spent budget, for a bound its run declares, or because the attempt ended with no retry left',
-    check: (context, event) => event.type === 'fail' && (event.cause === 'budget-exhausted' || event.cause === 'bound-exhausted' || context.retriesLeft === 0),
+    check: (context, event) => event.type === 'fail' && (event.cause === 'budget-exhausted' || event.cause === 'bound-exhausted' || event.cause === 'contract-refused' || context.retriesLeft === 0),
   },
   'cause-child-failed': {
     describe: 'a child the run resolves as propagated ended failed, so the waiting parent fails with it',

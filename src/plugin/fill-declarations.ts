@@ -53,6 +53,8 @@ interface ExpandedOutput {
   index: number;
   kind: string;
   fields: readonly string[];
+  /** The fields the declaration itself claims, before the natural key a claim states with them. */
+  claimed: readonly string[];
   /** The declaration's reads that this kind's turn can make: never a kind that rests on the kind it fills. */
   reads: readonly FillRead[];
   declaration: PluginManifest['produces'][number];
@@ -179,14 +181,25 @@ export function planFillDeclarations(input: FillDeclarationInput) {
         // A deterministic claim states the kind's natural key with the vertex it makes, so the key is that producer's
         // field too; an agent's scoped output states only the fields it was asked for.
         const fields = edgeOnly !== undefined || declaration.coverage === 'gaps' || plugin.manifest.agent !== undefined ? declared : [...new Set([...declared, ...(kind!.key ?? [])])];
-        expanded.push({ plugin, index, kind: name, fields, reads: forwardReads(kinds, name, declaration.reads ?? [], plugin.manifest.agent !== undefined, input.plugins), declaration });
+        expanded.push({ plugin, index, kind: name, fields, claimed: declared, reads: forwardReads(kinds, name, declaration.reads ?? [], plugin.manifest.agent !== undefined, input.plugins), declaration });
       }
     }
   }
+  // A deterministic plugin whose blanket claim resolves to no field has nothing to fill: every field of the kind belongs
+  // to another producer (the agent, through its binding), and a unit for it would ask the plugin to answer about a
+  // kind it may not write. It runs no turn, and the kind is the other producers' (ALX-3123). An edge-only output whose
+  // companion vertex turn is walled goes with it: an edge between entities no turn writes has no turn to belong to.
+  const claimKey = (plugin: string, kind: string): string => JSON.stringify([plugin, kind]);
+  const walled = new Set(expanded.filter((entry) => entry.declaration.edgeOnly === undefined
+    && entry.declaration.coverage !== 'gaps' && entry.plugin.manifest.agent === undefined
+    && entry.claimed.length === 0 && (kinds.get(entry.kind)?.fields.length ?? 0) > 0)
+    .map((entry) => claimKey(entry.plugin.manifest.name, entry.kind)));
+  const runnable = expanded.filter((entry) => !walled.has(claimKey(entry.plugin.manifest.name, entry.kind))
+    && !(entry.declaration.edgeOnly !== undefined && walled.has(claimKey(entry.plugin.manifest.name, entry.declaration.edgeOnly.withKind))));
   // Coverage is declaration-based; runtime omissions never activate another producer. An entry's fields already carry
   // the kind's natural key when the entry is a claim, so a key is never a gap while a producer of the kind runs.
-  const claims = expanded.filter((entry) => entry.declaration.coverage !== 'gaps' && entry.declaration.edgeOnly === undefined);
-  const entries = expanded.flatMap((entry) => {
+  const claims = runnable.filter((entry) => entry.declaration.coverage !== 'gaps' && entry.declaration.edgeOnly === undefined);
+  const entries = runnable.flatMap((entry) => {
     if (entry.declaration.coverage !== 'gaps') return [entry];
     const sameKind = claims.filter((claim) => claim.kind === entry.kind);
     const covered = new Set<string>(sameKind.flatMap((claim) => claim.fields));
