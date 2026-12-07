@@ -313,6 +313,38 @@ function isPlainServiceQuery(document: DocumentNode, name: string | null | undef
     && ['products', 'fillStatus', 'fillRuns', 'fillPlan'].includes(field.name.value);
 }
 
+/**
+ * The one critical section of a product's settings file, keyed by the file's place on this machine (madarch-guehn).
+ *
+ * `writer.json` is one whole JSON object and a save replaces it whole, so every save is a read, a change and a commit
+ * that must not interleave with another: two overlapping saves each wrote the record they had read before the other,
+ * one field was lost, and both answers still said `ok: true` (an audit's six runs out of six, ALX-3155 finding 1).
+ *
+ * The section is in this process, and that is what holds today: the settings page is served by the one api process a
+ * home runs (`src/product/daemon.ts` takes the home's lock), and no other entry point writes the record — `madarch
+ * entity`, the authored MCP and the fill role read the settings and write the graph. A writer in another process would
+ * need the store's own transaction boundary instead (an advisory lock around the same read, change and commit), and
+ * this queue would then be the wrong owner rather than a second guard beside it: madarch keeps no second lock.
+ */
+const settingsWrites = new Map<string, Promise<void>>();
+
+/** Runs one change of the settings file after the one before it, so two saves never read the record together. */
+async function withSettingsWrite<T>(file: string, change: () => Promise<T>): Promise<T> {
+  const previous = settingsWrites.get(file);
+  let release!: () => void;
+  const mine = new Promise<void>((resolve) => { release = resolve; });
+  const queue = (previous ?? Promise.resolve()).then(() => mine);
+  settingsWrites.set(file, queue);
+  try {
+    // The turn is the writer before this one; `queue` is what the next writer waits on, and it settles with this write.
+    if (previous !== undefined) await previous;
+    return await change();
+  } finally {
+    release();
+    if (settingsWrites.get(file) === queue) settingsWrites.delete(file);
+  }
+}
+
 export class KnowledgeProduct {
   private static readonly traceReader = new TraceSpanReader();
   /** The store the reads are made on: a snapshot of the primary store, or an empty one before any fill (see `fill-protocol.ts`). */
@@ -2016,10 +2048,10 @@ export class KnowledgeProduct {
     if (value !== null && (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)) {
       return { ok: false, status: 400, message: `${file}:1: pauseAfterTokens is the spend after which a fill pauses, a positive whole number, or null for no pause; got ${JSON.stringify(value)}` };
     }
-    const body = this.settingsRecord();
-    if (value === null) delete body['pauseAfterTokens'];
-    else body['pauseAfterTokens'] = value;
-    await this.writeSettings(body);
+    await this.updateSettings((body) => {
+      if (value === null) delete body['pauseAfterTokens'];
+      else body['pauseAfterTokens'] = value;
+    }, { notify: true });
     return { ok: true, value };
   }
 
@@ -2043,20 +2075,36 @@ export class KnowledgeProduct {
     if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > MAX_EDITORIAL_REQUESTS) {
       return { ok: false, status: 400, message: `${file}:1: editorialRequestsPerPage is the most revision requests one page may receive, an integer from 0 to ${MAX_EDITORIAL_REQUESTS}; got ${JSON.stringify(value)}` };
     }
-    const body = this.settingsRecord();
-    body.editorialRequestsPerPage = value;
-    await this.writeSettings(body);
+    await this.updateSettings((body) => { body.editorialRequestsPerPage = value; }, { notify: true });
     return { ok: true, value };
   }
 
-  /** Writes the product's settings file whole, the way every setting is stored: one file, one atomic rename. */
-  private async writeSettings(body: Record<string, unknown>): Promise<void> {
+  /**
+   * The one owner of the product's settings file: it reads the record, applies `change` to it and commits it inside one
+   * critical section, so a save of one field never writes the record another save has already moved on from. Every
+   * writer of `writer.json` — the writer's bounds and the roles — goes through here, and nothing writes it otherwise.
+   */
+  private async updateSettings<T>(change: (body: Record<string, unknown>) => T, options: { removeWhenEmpty?: boolean; notify?: boolean } = {}): Promise<T> {
     const file = this.choiceFile();
+    return await withSettingsWrite(file, async () => {
+      const body = this.settingsRecord();
+      const answer = change(body);
+      await this.commitSettings(file, body, options.removeWhenEmpty === true && Object.keys(body).length === 0);
+      if (options.notify) this.notify();
+      return answer;
+    });
+  }
+
+  /** Writes the product's settings file whole, the way every setting is stored: one file, one atomic rename. */
+  private async commitSettings(file: string, body: Record<string, unknown>, remove: boolean): Promise<void> {
+    if (remove) {
+      await withSpan('fs.remove', { 'file.path': file }, async () => await rm(file, { force: true }));
+      return;
+    }
     await withSpan('fs.mkdir', { 'file.path': dirname(file) }, async () => await mkdir(dirname(file), { recursive: true }));
     const temporary = `${file}.${process.pid}.${(this.choiceWrites += 1)}.tmp`;
     await withSpan('fs.write', { 'file.path': temporary, 'file.bytes': Buffer.byteLength(`${JSON.stringify(body)}\n`) }, async () => await writeFile(temporary, `${JSON.stringify(body)}\n`, 'utf8'));
     await withSpan('fs.rename', { 'file.from': temporary, 'file.to': file }, async () => await rename(temporary, file));
-    this.notify();
   }
 
   /**
@@ -2096,33 +2144,25 @@ export class KnowledgeProduct {
   }
 
   private async writeAssignments(assignments: ModelAssignments): Promise<void> {
-    const file = this.choiceFile();
-    const any = assignments.writing !== null || assignments.classification !== null || assignments.analysis !== null || assignments.editing !== null;
-    // The roles are one part of the product's writer settings: read the stored object and keep every setting this
-    // method does not own, so removing the last role never deletes the editorial bound beside it (madarch-ztyq.9).
-    const body = this.settingsRecord();
-    delete body.agent;
-    delete body.model;
-    delete body.reasoning;
-    delete body.roles;
-    if (assignments.writing !== null) {
-      body.agent = assignments.writing.agent;
-      if (assignments.writing.model !== undefined) body.model = assignments.writing.model;
-      if (assignments.writing.reasoning !== undefined) body.reasoning = assignments.writing.reasoning;
-    }
-    const roles: Record<string, ModelPair> = {};
-    if (assignments.classification !== null) roles.classification = assignments.classification;
-    if (assignments.analysis !== null) roles.analysis = assignments.analysis;
-    if (assignments.editing !== null) roles.editing = assignments.editing;
-    if (Object.keys(roles).length > 0) body.roles = roles;
-    if (!any && Object.keys(body).length === 0) {
-      await withSpan('fs.remove', { 'file.path': file }, async () => await rm(file, { force: true }));
-      return;
-    }
-    await withSpan('fs.mkdir', { 'file.path': dirname(file) }, async () => await mkdir(dirname(file), { recursive: true }));
-    const temporary = `${file}.${process.pid}.${(this.choiceWrites += 1)}.tmp`;
-    await withSpan('fs.write', { 'file.path': temporary, 'file.bytes': Buffer.byteLength(`${JSON.stringify(body)}\n`) }, async () => await writeFile(temporary, `${JSON.stringify(body)}\n`, 'utf8'));
-    await withSpan('fs.rename', { 'file.from': temporary, 'file.to': file }, async () => await rename(temporary, file));
+    // The roles are one part of the product's writer settings: the owner reads the stored object inside its critical
+    // section and keeps every setting this method does not own, so removing the last role never deletes the editorial
+    // bound beside it (madarch-ztyq.9) and a bound saved meanwhile is not written away.
+    await this.updateSettings((body) => {
+      delete body.agent;
+      delete body.model;
+      delete body.reasoning;
+      delete body.roles;
+      if (assignments.writing !== null) {
+        body.agent = assignments.writing.agent;
+        if (assignments.writing.model !== undefined) body.model = assignments.writing.model;
+        if (assignments.writing.reasoning !== undefined) body.reasoning = assignments.writing.reasoning;
+      }
+      const roles: Record<string, ModelPair> = {};
+      if (assignments.classification !== null) roles.classification = assignments.classification;
+      if (assignments.analysis !== null) roles.analysis = assignments.analysis;
+      if (assignments.editing !== null) roles.editing = assignments.editing;
+      if (Object.keys(roles).length > 0) body.roles = roles;
+    }, { removeWhenEmpty: true });
   }
 
   /** The agent the reader chose for this product, or null; a file that names an agent madarch does not offer is an error naming it. */
