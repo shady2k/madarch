@@ -10,8 +10,12 @@ GlobalRegistrator.register({
     fetch: {
       interceptor: {
         async beforeAsyncRequest({ request, window }) {
-          if (renderRecoveryDiagram === undefined || new URL(request.url).searchParams.get('entity') !== 'recovery-example') return;
-          return new window.Response(await renderRecoveryDiagram(), { headers: { 'content-type': 'text/html' } });
+          const url = new URL(request.url);
+          if (url.pathname !== '/render/diagram' || url.searchParams.get('format') !== 'archify') return;
+          const document = url.searchParams.get('entity') === 'recovery-example'
+            ? await renderRecoveryDiagram?.()
+            : '<!doctype html><script id="madarch-erd-data" type="application/json">{"state":"ready","constraints":[]}</script>';
+          return new window.Response(document, { headers: { 'content-type': 'text/html' } });
         },
       },
     },
@@ -64,6 +68,7 @@ for (const [source, revalidate] of [['stream', false], ['probe', true]] as const
       const replacement = iframe()!;
       expect(replacement.src).toBe(pending.src);
       expect(connectionGeneration()).toBe(generation + Number(revalidate));
+      await act(async () => reportFrameHeight(replacement, 540));
       expect(host.querySelector('[role="status"]')).toBeNull();
       expect(host.querySelector('[data-testid="archify-pane"]')?.hasAttribute('data-hidden')).toBe(false);
       expect(requests).toBe(2);
@@ -446,84 +451,51 @@ test('the ERD filter applies to both engines and an isolated result leaves no ca
   }
 });
 
-/**
- * The frame of a picture that is being redrawn (ALX-3114): the shell keeps the last picture it drew and lays one loader
- * inside the frame, so a change of renderer or of its parameters no longer collapses the frame and jumps the page. The
- * loading, empty and failed words stand in the frame too — one place, and the frame is the place.
- */
-test('a frame being redrawn keeps the picture it had, with one loader inside it and no word above it', async () => {
+function reportFrameHeight(frame: HTMLIFrameElement, height: number): void {
+  window.dispatchEvent(new MessageEvent('message', { origin: location.origin, source: frame.contentWindow, data: { madarch: 'height', height } }));
+}
+
+/** Empty and failed answers keep their messages inside the picture's frame. */
+test('the diagram frame contains its empty and failed states', async () => {
   const { DiagramShell } = await import('./diagram-shell.js');
-  const { createElement } = await import('react');
-  const engines = [{ id: 'archify' as const, label: 'archify' }];
+  const engine = { id: 'archify' as const, label: 'archify' };
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
-  let status: 'loading' | 'ready' | 'empty' | 'failed' = 'ready';
-  const shell = () => createElement(DiagramShell, {
-    engines, engine: engines[0]!, onEngineChange: () => undefined, status,
-    emptyText: 'The graph states no links.',
-    failure: createElement('div', { 'data-testid': 'failure' }, 'It could not be drawn.'),
-    render: () => (status === 'ready' ? createElement('div', { 'data-testid': 'drawn' }, 'a picture') : null),
+  const show = (status: 'empty' | 'failed') => act(async () => {
+    root.render(createElement(DiagramShell, {
+      engines: [engine], engine, onEngineChange: () => undefined, status, renderKey: engine.id,
+      emptyText: 'The graph states no links.',
+      failure: createElement('div', { 'data-testid': 'failure' }, 'It could not be drawn.'),
+      render: () => null,
+    }));
   });
   const frame = () => container.querySelector('.diagram-frame');
-  const picture = () => container.querySelector('[data-testid="diagram-picture"]');
   try {
-    await act(async () => { root.render(shell()); });
-    expect(frame()?.getAttribute('aria-busy')).toBeNull();
-    expect(frame()?.getAttribute('data-state')).toBe('ready');
-    expect(picture()?.querySelector('[data-testid="drawn"]')?.textContent).toBe('a picture');
-    expect(container.querySelector('[data-testid="diagram-loading"]')).toBeNull();
-
-    // The next picture is not back yet: the frame keeps the last one, dimmed, and one loader stands inside the frame.
-    status = 'loading';
-    await act(async () => { root.render(shell()); });
-    expect(frame()?.getAttribute('aria-busy')).toBe('true');
-    expect(frame()?.getAttribute('data-state')).toBe('loading');
-    expect(picture()?.querySelector('[data-testid="drawn"]')?.textContent).toBe('a picture');
-    expect(picture()?.getAttribute('data-stale')).toBe('true');
-    const loading = container.querySelector('[data-testid="diagram-loading"]');
-    expect(loading).not.toBeNull();
-    expect(loading?.closest('.diagram-frame')).not.toBeNull();
-    expect(loading?.getAttribute('role')).toBe('status');
-    // One place says the picture is loading, and it is the frame: no second sentence above the frame.
-    expect(container.querySelectorAll('[role="status"]')).toHaveLength(1);
-
-    // The answer arrives: the loader goes and the frame is the picture's surface again.
-    status = 'ready';
-    await act(async () => { root.render(shell()); });
-    expect(container.querySelector('[data-testid="diagram-loading"]')).toBeNull();
-    expect(picture()?.getAttribute('data-stale')).toBeNull();
-    expect(frame()?.getAttribute('aria-busy')).toBeNull();
-
-    // The empty and failed states stay readable inside the frame, which keeps its place.
-    status = 'empty';
-    await act(async () => { root.render(shell()); });
+    await show('empty');
     expect(frame()?.getAttribute('data-state')).toBe('empty');
-    expect(picture()?.querySelector('.diagram-state')?.textContent).toBe('The graph states no links.');
-    expect(container.querySelector('[data-testid="diagram-loading"]')).toBeNull();
-    status = 'failed';
-    await act(async () => { root.render(shell()); });
+    expect(frame()?.querySelector('.diagram-state')?.textContent).toBe('The graph states no links.');
+
+    await show('failed');
     expect(frame()?.getAttribute('data-state')).toBe('failed');
-    expect(picture()?.querySelector('[data-testid="failure"]')).not.toBeNull();
-    expect(picture()?.querySelector('[data-testid="diagram-loading"]')).toBeNull();
+    expect(frame()?.querySelector('[data-testid="failure"]')).not.toBeNull();
+    expect(frame()?.querySelector('[data-testid="diagram-loading"]')).toBeNull();
   } finally {
     await act(async () => { root.unmount(); });
     container.remove();
   }
 });
 
-/**
- * A projected ERD whose next engine is still drawing (ALX-3119): archify answers with a frame it keeps out of the flow
- * (`data-hidden`) until its document reports ready, so the picture the frame holds must stay beside it — otherwise a tall
- * ERD loses its height on every engine change or filter press and the page jumps.
- */
 test('a projected ERD being redrawn keeps the picture the frame holds beside the hidden next frame', async () => {
   await setWikiLanguage('en');
   window.localStorage.setItem('madarch-wiki-diagram', 'mermaid');
   const mermaid = (await import('mermaid')).default;
   // Mermaid's own theme variables come from the page's palette, which this environment has no computed style for.
   const initialize = spyOn(mermaid, 'initialize').mockImplementation(() => {});
-  const draw = spyOn(mermaid, 'render').mockResolvedValue({ svg: '<svg data-testid="drawn-erd"></svg>', diagramType: 'er' });
+  let finishDrawing: () => void = () => {};
+  const draw = spyOn(mermaid, 'render').mockImplementation(() => new Promise(resolve => {
+    finishDrawing = () => resolve({ svg: '<svg width="300" height="180" data-testid="drawn-erd"></svg>', diagramType: 'er' });
+  }));
   const previousFetch = globalThis.fetch;
   globalThis.fetch = (async () => Response.json({
     format: 'mermaid', state: 'ready', isolatedCount: 0, constraints: [],
@@ -534,28 +506,35 @@ test('a projected ERD being redrawn keeps the picture the frame holds beside the
   const root = createRoot(container);
   const picture = () => container.querySelector('[data-testid="diagram-picture"]');
   const frame = () => container.querySelector('.diagram-frame');
+  const layout = spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return new DOMRect(0, 0, 1150, this.dataset['pending'] === undefined ? 754 : 20);
+  });
   try {
     await act(async () => { root.render(createElement(DiagramSection, { context: erdContext() })); });
-    for (let at = 0; at < 40 && picture()?.querySelector('[data-testid="drawn-erd"]') == null; at += 1) {
+    for (let at = 0; at < 40 && draw.mock.calls.length === 0; at += 1) {
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
     }
+    expect(draw).toHaveBeenCalled();
+    expect(frame()?.getAttribute('data-state')).toBe('loading');
+    await act(async () => finishDrawing());
     expect(picture()?.querySelector('[data-testid="drawn-erd"]')).not.toBeNull();
     expect(frame()?.getAttribute('data-state')).toBe('ready');
-    // The reader asks for archify: its frame mounts hidden to load its document, and the drawn picture keeps the frame.
+    // Archify mounts hidden while the frame keeps the Mermaid drawing’s measured height.
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="diagram-renderer-archify"]')?.click();
       await Promise.resolve();
     });
     const next = picture()?.querySelector('[data-testid="archify-pane"]');
     expect(next?.getAttribute('data-hidden')).toBe('true');
-    expect(picture()?.querySelector('[data-testid="drawn-erd"]')).not.toBeNull();
-    expect(picture()?.getAttribute('data-stale')).toBe('true');
+    expect((frame() as HTMLElement).style.height).toBe('754px');
+    expect(picture()?.hasAttribute('data-pending')).toBe(true);
     expect(frame()?.getAttribute('data-state')).toBe('loading');
     expect(frame()?.getAttribute('aria-busy')).toBe('true');
     expect(container.querySelector('[data-testid="diagram-loading"]')?.closest('.diagram-frame')).not.toBeNull();
   } finally {
     await act(async () => { root.unmount(); });
     draw.mockRestore();
+    layout.mockRestore();
     initialize.mockRestore();
     container.remove();
     window.localStorage.removeItem('madarch-wiki-diagram');

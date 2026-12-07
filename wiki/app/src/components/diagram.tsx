@@ -170,14 +170,14 @@ function NeighbourhoodDiagram({ context }: { readonly context: SectionContext })
     setAnswers((current) => { const next = { ...current }; delete next[address(engine.id)]; return next; });
     void ask(engine.id);
   };
-  const render = (fullscreen: boolean): ReactElement | null => {
+  const render = (fullscreen: boolean, onDraw: () => void, onFailure: (message: string) => void): ReactElement | null => {
     if (engine.id === 'archify') {
-      return <ArchifyPane src={`${address('archify')}${fullscreen ? '&present=1' : ''}`} root={root} base={context.base} open={context.open} />;
+      return <ArchifyPane src={`${address('archify')}${fullscreen ? '&present=1' : ''}`} root={root} base={context.base} open={context.open} onDraw={onDraw} onFailure={onFailure} />;
     }
     if (!drawn) return null;
     return engine.id === 'likec4'
-      ? <LikeC4Pane answer={held as LikeC4Answer} open={(path) => { context.open(path); }} />
-      : <MermaidPane answer={held as MermaidAnswer} open={(path) => { context.open(path); }} />;
+      ? <LikeC4Pane onDraw={onDraw} onFailure={onFailure} answer={held as LikeC4Answer} open={(path) => { context.open(path); }} />
+      : <MermaidPane onDraw={onDraw} onFailure={onFailure} answer={held as MermaidAnswer} open={(path) => { context.open(path); }} />;
   };
   // One picture, one place: the renderers are a choice inside the figure, not three tabs beside each other — the page's
   // own tabs stay for the page's sections (madarch-64o5.83). The same figure fills the window on a press, and Escape
@@ -186,6 +186,7 @@ function NeighbourhoodDiagram({ context }: { readonly context: SectionContext })
     engines={NEIGHBOURHOOD_ENGINES}
     engine={engine}
     onEngineChange={choose}
+    renderKey={address(engine.id)}
     status={status}
     title={context.titleStated === true ? undefined : titleIn(context.section.title, context.language)}
     failure={failed ? <Stack>
@@ -352,10 +353,10 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
   const failureText = engine.id === 'archify'
     ? t(answer?.code === 'TIMEOUT' ? 'knowledge.diagramTooLong' : answer?.code === 'TOO_LARGE' ? 'knowledge.diagramTooLarge' : 'knowledge.diagramFailed')
     : mermaidFailure ?? t('knowledge.diagramFailed');
-  const render = (fullscreen: boolean): ReactElement | null => {
+  const render = (fullscreen: boolean, onDraw: () => void, onFailure: (message: string) => void): ReactElement | null => {
     if (engine.id === 'archify') {
       return <ArchifyPane key={attempt} src={`${context.base}/render/diagram?${query}${fullscreen ? '&present=1' : ''}`} root={null} base={context.base} open={open}
-        title={frameTitle} fitHeight={!fullscreen} hidden={pending || answer?.state !== 'ready'} onDocument={page => {
+        title={frameTitle} fitHeight={!fullscreen} hidden={pending || answer?.state !== 'ready'} onDraw={onDraw} onFailure={onFailure} onDocument={page => {
           const data = page?.getElementById('madarch-erd-data')?.textContent;
           try {
             if (!data) throw new Error();
@@ -369,7 +370,7 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
         }} />;
     }
     if (mermaid === undefined || mermaid.source === '') return null;
-    return <MermaidPane erd answer={{ format: 'mermaid', source: mermaid.source }} links={mermaid.links} open={open} />;
+    return <MermaidPane erd onDraw={onDraw} onFailure={onFailure} answer={{ format: 'mermaid', source: mermaid.source }} links={mermaid.links} open={open} />;
   };
   const constraints = shown?.constraints ?? [];
   const list = shown !== undefined && listTitle !== undefined && (shown.state !== 'failed' || constraints.length > 0)
@@ -393,7 +394,14 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
     <DiagramShell
       engines={ERD_ENGINES}
       engine={engine}
-      onEngineChange={choose}
+      onEngineChange={id => {
+        if (id === 'archify' && engine.id !== 'archify') {
+          setPending(true);
+          setAnswer(undefined);
+        }
+        choose(id);
+      }}
+      renderKey={engine.id === 'archify' ? `${query}:${attempt}` : `${mermaidAddress}:${mermaidTry}`}
       status={status}
       title={shellTitle}
       controls={filter}

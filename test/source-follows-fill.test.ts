@@ -23,6 +23,7 @@ import { activateTestProduct, startPreparedServer, retainTestStorePreparationOwn
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY, makeProduct } from './knowledge-fixture.js';
 import { useFixturePlugins } from './enabled-plugins-fixture.js';
+import { composePage } from '../src/page-contract/compose.js';
 import { startFileTextServer } from './file-text-server.js';
 
 /** The host hands the plugin the git tool it resolved; a test that serves reads does the same. */
@@ -202,6 +203,67 @@ test('a page query answers a source read through the read worker, not inside its
     expect(body.data?.source?.text).toBe('export const a = 1;\n');
   } finally { await api.close(); }
 }, 180_000);
+
+test('a full source address opens the file in its own repository and the source template stays within the query limit', async () => {
+  const appFolder = join(work, 'source-app');
+  mkdirSync(appFolder, { recursive: true });
+  writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Source fixture</title>');
+  await publishBlob('src/a.ts', blobOf('src/a.ts'));
+  const read = readKinds(folder);
+  if (!read.present) throw new Error('the fixture manifest is absent');
+  const contract = graphContractOf(read.manifest);
+  const repository = { kind: 'code.repository', key: { name: 'other-repository' } };
+  const other = { kind: 'code.file', key: { path: 'src/a.ts' }, keyEdges: { 'code.file-repository': repository } };
+  const provenance = { producer: 'fixture', producerVersion: '1' };
+  await readOwner!.transaction('write', async (tx) => {
+    await bindTestWriteCapability(tx, contract);
+    await publishGraphDrafts(tx, contract, {
+      vertices: [{ ...repository, ...provenance }, { ...other, ...provenance }],
+      edges: [{ kind: 'code.file-repository', from: other, to: repository, ...provenance }],
+      removals: [], edgeRemovals: [],
+    });
+  });
+  const server = await startPreparedServer({ productFolder: folder, knowledgeRoot: knowledgeRootOf(home), appFolder, port: 0 });
+  try {
+    const post = async (query: string, variables: Record<string, unknown> = {}) => {
+      const response = await fetch(`${server.url}/graphql`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }),
+      });
+      const result = await response.json() as any;
+      expect(result.errors).toBeUndefined();
+      expect(response.status).toBe(200);
+      return result.data;
+    };
+    const query = `query FileInRepository($repository: String!, $path: String!) {
+      repository: entityByKey(kind: "code.repository", key: { name: $repository }) {
+        files: related(edge: "code.file-repository", inverse: true, kinds: ["code.file"], where: { path: { _eq: $path } }, first: 1) {
+          edges { node { id kind } }
+        }
+      }
+    }`;
+    const linked = await post(query, { repository: 'code', path: 'src/a.ts' });
+    const own = await post(query, { repository: 'other-repository', path: 'src/a.ts' });
+    const file = linked.repository.files.edges[0]?.node;
+    const ownFile = own.repository.files.edges[0]?.node;
+    expect(file?.kind).toBe('code.file');
+    expect(ownFile?.kind).toBe('code.file');
+    expect(file.id).not.toBe(ownFile.id);
+    for (const href of [`/e/code.file/${file.id}#L1`, '/p/source?repo=code&path=src%2Fa.ts&line=1#L1']) {
+      const direct = await fetch(server.url + href);
+      expect(direct.status).toBe(200);
+      expect(await direct.text()).toContain('<title>Source fixture</title>');
+    }
+
+    const { bootstrap } = await post('{ bootstrap { structureRevision home { id kind template } catalogueTemplate templates { name body } recordTemplates { kind template } ownTemplates { id template } roles } }');
+    const page = composePage(bootstrap, { template: 'source', params: { repo: 'code', path: 'src/a.ts', line: '1' } });
+    expect(page.findings).toEqual([]);
+    const metadata = await post(page.operation, page.variables);
+    const section = page.sections.find(one => one.id === 'metadata')!;
+    expect(metadata[section.alias]).toMatchObject({ label: 'code', related: { edges: [{ node: { id: file.id, path: 'src/a.ts' } }] } });
+    expect(await post('{ source(repository: "code", path: "src/a.ts") { text } }'))
+      .toEqual({ source: { text: 'export const a = 1;\n' } });
+  } finally { await server.stop(); }
+}, 60_000);
 
 test('REST and GraphQL name the right checkout after both HEADs and the linked working copy move', async () => {
   const linkedCommit = headOf();

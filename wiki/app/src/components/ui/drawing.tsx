@@ -54,14 +54,9 @@ export const FileSource = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivEleme
 /** A diagram's zoom bar: the controls that scale the picture, above its frame. */
 export function DiagramZoomBar({ className, ...props }: HTMLAttributes<HTMLDivElement>) { return <div className={cn('dg-zoom-bar', className)} {...props} />; }
 
-/**
- * The frame a picture stands in and the corner its own control takes (ALX-3062): the frame is the positioning context, so
- * «Во весь экран» sits in the picture's top-right corner rather than in the row above it. It is the frame's own state
- * that says a picture is loading (ALX-3114): the frame stays where it was, keeps the last picture it drew, and while the
- * next one is drawn it is busy and no longer a surface the reader must watch for its own height.
- */
-export function DiagramFrame({ state, children }: { readonly state?: 'loading' | 'ready' | 'empty' | 'failed'; readonly children: React.ReactNode }) {
-  return <div className="diagram-frame" data-state={state} aria-busy={state === 'loading' ? true : undefined}>{children}</div>;
+/** The frame owns the full-screen control and reports when a picture is being drawn. */
+export function DiagramFrame({ state, heldHeight, children }: { readonly state?: 'loading' | 'ready' | 'empty' | 'failed'; readonly heldHeight?: number; readonly children: React.ReactNode }) {
+  return <div className="diagram-frame" data-state={state} style={heldHeight === undefined ? undefined : { height: heldHeight, minHeight: heldHeight }} aria-busy={state === 'loading' ? true : undefined}>{children}</div>;
 }
 
 /** The row of a diagram's own controls at the shell's end: one height for every control of the row (ALX-3062). */
@@ -75,7 +70,7 @@ export function DiagramState({ children, ...props }: HTMLAttributes<HTMLParagrap
 }
 
 /**
- * The loader a frame shows while its next picture is drawn (ALX-3114): one mark over the picture the frame still holds, and
+ * The loader a frame shows while its next picture is drawn: one mark inside the reserved frame, and
  * the words a reader who cannot see it hears instead. It takes no room of its own, so nothing moves while it stands.
  */
 export function DiagramLoader({ label }: { readonly label: string }) {
