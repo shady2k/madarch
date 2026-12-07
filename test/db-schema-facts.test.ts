@@ -76,6 +76,8 @@ const SCHEMA: Fixture = {
     'CREATE FUNCTION audit.history() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN OLD; END $$;',
     'CREATE TRIGGER entry_refresh AFTER UPDATE ON entry FOR EACH ROW EXECUTE FUNCTION audit.refresh();',
     'CREATE FUNCTION audit.refresh() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${runtimeBody} END $$;',
+    'CREATE OR REPLACE TRIGGER entry_stamp BEFORE UPDATE ON entry FOR EACH ROW EXECUTE FUNCTION audit.stamp();',
+    'CREATE FUNCTION audit.stamp() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN OLD; END $$;',
     'CREATE TRIGGER dynamic_target BEFORE INSERT ON ${runtimeTable} FOR EACH ROW EXECUTE FUNCTION audit.guard();',
     '`;',
     '',
@@ -120,6 +122,21 @@ const DECLARATIONS: Fixture = {
   ],
 };
 
+/**
+ * A second file stating trigger functions: one body word for word as another file writes it, and one that differs, so the
+ * read tells one installed body from a definition two files disagree on (ALX-3074).
+ */
+const BODIES: Fixture = {
+  path: 'src/b-bodies.ts',
+  lines: [
+    'export const DDL = `',
+    'CREATE FUNCTION audit.history() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN OLD; END $$;',
+    'CREATE FUNCTION audit.stamp() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;',
+    '`;',
+    '',
+  ],
+};
+
 const CONSTRAINTS: Fixture = {
   path: 'src/constraints.ts',
   lines: [
@@ -140,7 +157,7 @@ const CONSTRAINTS: Fixture = {
   ],
 };
 
-const FIXTURES: readonly Fixture[] = [SCHEMA, OWNER, EARLY, DECLARATIONS, CONSTRAINTS];
+const FIXTURES: readonly Fixture[] = [SCHEMA, OWNER, EARLY, BODIES, DECLARATIONS, CONSTRAINTS];
 
 /** The source one fixture file holds. */
 const sourceOf = (fixture: Fixture): string => fixture.lines.join('\n');
@@ -227,6 +244,9 @@ test('trigger definitions keep timing, events, target, function, pinned source a
   expect(trigger?.values).toEqual({ timing: 'BEFORE', events: ['INSERT', 'UPDATE'], function_name: 'audit.guard', body_unavailable: 'definition-not-found' });
   expect(vertex('code.trigger', 'entry_history')?.values).toEqual({ timing: 'AFTER', events: ['DELETE'], function_name: 'audit.history', body_unavailable: null });
   expect(vertex('code.trigger', 'entry_refresh')?.values).toEqual({ timing: 'AFTER', events: ['UPDATE'], function_name: 'audit.refresh', body_unavailable: 'body-composed-at-runtime' });
+  // Two files stating different bodies of one function state no body the read can publish: the reason says so instead of
+  // claiming the one installed body a null availability would (ALX-3074). The same body written in two files is one body.
+  expect(vertex('code.trigger', 'entry_stamp')?.values).toEqual({ timing: 'BEFORE', events: ['UPDATE'], function_name: 'audit.stamp', body_unavailable: 'ambiguous-definition' });
   expect(vertex('code.trigger', 'dynamic_target')).toBeUndefined();
   const dynamicLine = lineOfText(SCHEMA, 'CREATE TRIGGER dynamic_target BEFORE INSERT ON ${runtimeTable} FOR EACH ROW EXECUTE FUNCTION audit.guard();');
   expect(verdict.answer.problems?.filter(problem => problem.path === SCHEMA.path && problem.line === dynamicLine).map(problem => problem.message))

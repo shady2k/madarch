@@ -137,6 +137,29 @@ function componentParam(component: string, name: string): unknown {
   return schemaOf(component)?.parameters[name];
 }
 
+/**
+ * A table cell drawn as a link to the source it cites names the repository kind that source belongs to: without it the app
+ * holds the cell's assertions and no address, so it would draw a claim's JSON where a reader expects the source. The
+ * template is refused where the column states its format (ALX-3074).
+ */
+function sourceLinkFindings(paramsNode: Node | undefined, component: string, id: string, sectionAt: number, text: string, file: string): TemplateFinding[] {
+  if (component !== 'table') return [];
+  const columnsNode = childOf(paramsNode, 'columns');
+  if (!isSeq(columnsNode)) return [];
+  const findings: TemplateFinding[] = [];
+  columnsNode.items.forEach((column, columnAt) => {
+    const columnNode = column as Node;
+    if (!isMap(columnNode) || nodeValue(childOf(columnNode, 'format')) !== 'source-link' || childOf(columnNode, 'sourceRepository') !== undefined) return;
+    findings.push({
+      file,
+      line: lineOfText(text, childOf(columnNode, 'format') ?? columnNode),
+      path: `sections.${id === '' ? String(sectionAt) : id}.params.columns.${String(columnAt)}.format`,
+      message: 'a column drawing format "source-link" states no sourceRepository: the cell links the source its assertions cite, and the repository kind is what finds that source in the entity\'s trail',
+    });
+  });
+  return findings;
+}
+
 /** The 1-based line a node starts on. */
 function lineOfText(text: string, node: Node | null | undefined): number {
   let line = 1;
@@ -276,6 +299,7 @@ export function readTemplate(text: string, options: { readonly name: string; rea
       }
       const onNode = childOf(sectionNode, 'on');
       const on = isScalar(onNode) && onNode.value === 'root' ? 'root' : 'subject';
+      findings.push(...sourceLinkFindings(paramsNode, component, id, at, text, file));
       if (component === 'diagram' && nodeValue(childOf(paramsNode, 'variant')) === 'erd' &&
         (nodeValue(childOf(paramsNode, 'renderer')) !== 'archify' || on !== 'root')) {
         findings.push({
