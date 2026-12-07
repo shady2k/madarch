@@ -1065,8 +1065,8 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     const checked = validateUnitResult(outputs, { unitId, ...operation, edges: [...(operation.edges ?? []), ...(operation.edgeRemovals ?? [])], end: { state: 'complete' } });
     if (!checked.ok) {
       const refusal = isContractRefusal(checked.refusal.code)
-        ? new ContractRefusal(checked.refusal.code, `${location}: ${checked.refusal.message}`)
-        : new Error(`${location}: ${checked.refusal.message}`);
+        ? new ContractRefusal(checked.refusal.code, `${location}: ${checked.refusal.where}: ${checked.refusal.message}`)
+        : new Error(`${location}: ${checked.refusal.where}: ${checked.refusal.message}`);
       if (refusal instanceof ContractRefusal) contractRefusal ??= checked.refusal.code;
       throw refusal;
     }
