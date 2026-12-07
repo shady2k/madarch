@@ -11,14 +11,16 @@ import type { SectionContext } from './types.js';
 afterAll(() => GlobalRegistrator.unregister());
 const requests: { query: string; variables: Record<string, unknown> }[] = [];
 let response: unknown;
+let file: { readonly id: string; readonly kind: string } | null;
 beforeEach(async () => {
   await setWikiLanguage('en');
   requests.length = 0;
+  file = { id: 'file/core/src/a.ts', kind: 'fixture.file' };
   response = { text: 'const a = 1;\n', blob: 'first', language: 'typescript', lines: 40, binary: false, from: 12, complete: false, next: { line: 13, column: 1 } };
   globalThis.fetch = (async (input, init) => {
     expect(String(input)).toBe('/products/shop/graphql');
     requests.push(JSON.parse(String(init?.body)));
-    return new Response(JSON.stringify({ data: { source: response, file: { id: 'file/core/src/a.ts', kind: 'fixture.file' } } }));
+    return new Response(JSON.stringify({ data: { source: response, repository: { files: { edges: file === null ? [] : [{ node: file }] } } } }));
   }) as typeof fetch;
 });
 function context(data: unknown, params = { path: '.', urlPath: 'url', repoVariable: 'repo', pathVariable: 'path' } as Record<string, unknown>): SectionContext {
@@ -164,7 +166,8 @@ test('a malformed citation is refused instead of filling missing coordinates', a
  * «Open the full file» walks to the whole file at the first cited line. The pinned read asks for the file's own entity, so
  * the page knows the file it shows and not only the text it was quoted from.
  */
-test('a retained source page names its file and walks to the full file at the cited line', async () => {
+for (const linked of [true, false]) test(`a retained source walks to ${linked ? 'the file entity' : 'the source template'} at the cited line`, async () => {
+  file = linked ? { id: 'graph-file', kind: 'code.file' } : null;
   const opened: string[] = [];
   response = { text: 'const a = 1;\n', blob: 'first', language: 'typescript', lines: 739, binary: false, from: 72, complete: false, next: null };
   const params = { repoVariable: 'repo', pathVariable: 'path', lineVariable: 'line', endVariable: 'end', evidenceVariable: 'evidenceTarget' };
@@ -181,13 +184,16 @@ test('a retained source page names its file and walks to the full file at the ci
   try {
     await act(async () => { root.render(createElement(SourcePageSection, { context: base })); });
     // The pinned read names the file's entity, not only its retained text.
-    expect(requests[0]?.query).toContain('entityByKey(kind: "code.file"');
+    expect(requests[0]?.query).toContain('entityByKey(kind: "code.repository", key: { name: $repository })');
+    expect(requests[0]?.query).toContain('related(edge: "code.file-repository", inverse: true, kinds: ["code.file"], where: { path: { _eq: $path } }');
     expect(requests[0]?.variables).toEqual({ repository: 'core', path: 'src/adapters/schemas/graph-definition.ts', from: 72, to: 77, evidenceTarget });
     // The file that is open is named, and the page says this is the retained version of it.
     expect(box.querySelector('[data-testid="source-file-name"]')?.textContent).toBe('graph-definition.ts');
     expect(box.textContent).toContain('graph-definition.ts');
     expect(box.textContent).toContain('Retained version');
-    const href = '/products/shop/src?repo=core&path=src%2Fadapters%2Fschemas%2Fgraph-definition.ts&line=72#L72';
+    const href = linked
+      ? '/products/shop/e/code.file/graph-file#L72'
+      : '/products/shop/p/source?repo=core&path=src%2Fadapters%2Fschemas%2Fgraph-definition.ts&line=72#L72';
     expect(box.querySelector('[data-testid="source-path"]')?.getAttribute('href')).toBe(href);
     const full = box.querySelector('[data-testid="source-open-full"]')!;
     expect(full.textContent).toBe('Open the full file');

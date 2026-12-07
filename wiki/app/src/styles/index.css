@@ -2327,10 +2327,11 @@ a.graph-diagram-element-label:hover {
 .diagram-frame { position: relative; }
 /* A frame never collapses while it is redrawn: it keeps the picture it had, and a frame that has none yet holds the room
    a picture takes, so a change of renderer or of its parameters leaves the page where it was (ALX-3114). */
-.diagram-frame[data-state='loading'],
 .diagram-frame[data-state='empty'],
 .diagram-frame[data-state='failed'] { min-height: clamp(240px, 30vw, 420px); }
-.diagram-frame[data-state='loading'] [data-testid='diagram-picture'][data-stale='true'] { opacity: 0.45; }
+/* Only a first draw needs a minimum. A redraw can start from a shorter picture. */
+.diagram-frame[data-state='loading'] { min-height: clamp(240px, 30vw, 420px); }
+.diagram-frame [data-pending] { position: absolute; inset: 0; visibility: hidden; }
 .diagram-loader { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
 .diagram-loader-mark {
   width: 22px;
@@ -2639,7 +2640,6 @@ ul.ui-plain-list, ul.ui-plain-list > li { list-style: none; padding-left: 0; }
 [data-journal="changes"] { margin-top: 0.5rem; }
 
 .dg-erd-frame { overflow: hidden; }
-.dg-erd-frame[data-hidden] { position: absolute; width: 100%; height: 0; visibility: hidden; }
 .dg-erd-frame .dg-iframe { max-height: none; }
 
 /* ---- The entity catalogue's master-detail page (ALX-3088) -------------------------------------------- */

@@ -123,7 +123,7 @@ export interface MermaidPicture {
   readonly truncated?: boolean;
 }
 
-export function MermaidPane({ answer, open, links, erd = false }: { readonly answer: MermaidPicture | undefined; readonly open: (path: string) => void; readonly links?: Readonly<Record<string, string>>; readonly erd?: boolean }): ReactElement {
+export function MermaidPane({ answer, open, links, erd = false, onDraw, onFailure }: { readonly answer: MermaidPicture | undefined; readonly open: (path: string) => void; readonly links?: Readonly<Record<string, string>>; readonly erd?: boolean; readonly onDraw?: () => void; readonly onFailure?: (message: string) => void }): ReactElement | null {
   const { t } = useTranslation();
   const holder = useRef<HTMLDivElement | null>(null);
   const [svg, setSvg] = useState<string | null>(null);
@@ -133,7 +133,8 @@ export function MermaidPane({ answer, open, links, erd = false }: { readonly ans
   const [fit, setFit] = useState(1);
   // Mermaid hands back the handlers that attach its tooltips; without them a shortened label keeps no whole path.
   const bind = useRef<((element: Element) => void) | undefined>(undefined);
-  const [failed, setFailed] = useState<string | undefined>(undefined);
+
+  const [failure, setFailure] = useState<string>();
   const scheme = useScheme();
   const source = answer?.source ?? '';
   useEffect(() => {
@@ -159,13 +160,17 @@ export function MermaidPane({ answer, open, links, erd = false }: { readonly ans
         if (!alive) return;
         bind.current = drawn.bindFunctions === undefined ? undefined : (element: Element) => drawn.bindFunctions?.(element);
         setSvg(links === undefined ? drawn.svg : linkErdEntities(drawn.svg, links));
-        setFailed(undefined);
+        setFailure(undefined);
       } catch (error) {
-        if (alive) setFailed(error instanceof Error ? error.message : String(error));
+        if (alive) {
+          const message = error instanceof Error ? error.message : String(error);
+          if (onFailure === undefined) setFailure(message);
+          else onFailure(message);
+        }
       }
     })();
     return () => { alive = false; };
-  }, [source, scheme, links]);
+  }, [source, scheme, links, onFailure]);
   // A press on a node's anchor opens the entity's page through the app, never a full page load.
   useEffect(() => {
     const root = holder.current;
@@ -191,7 +196,10 @@ export function MermaidPane({ answer, open, links, erd = false }: { readonly ans
     const viewBox = drawn?.viewBox?.baseVal;
     const width = Number(drawn?.getAttribute('width')) || viewBox?.width || 0;
     const height = Number(drawn?.getAttribute('height')) || viewBox?.height || 0;
-    if (width <= 0 || height <= 0) return;
+    if (width <= 0 || height <= 0) {
+      onFailure?.(t('knowledge.diagramFailed'));
+      return;
+    }
     const picture = { width, height };
     setSize(picture);
     // The box's height is its cap (the frame scrolls past 72vh): a fit that reads only the width left a tall picture
@@ -210,19 +218,19 @@ export function MermaidPane({ answer, open, links, erd = false }: { readonly ans
       setFit((current) => current === next ? current : next);
     };
     measure();
+    onDraw?.();
     const watcher = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     watcher?.observe(frame);
     return () => watcher?.disconnect();
-  }, [svg]);
+  }, [svg, onDraw, onFailure, t]);
   const [fitRequested, setFitRequested] = useState(false);
   const scale = zoom ?? (erd && !fitRequested ? Math.max(0.75, fit) : fit);
   const canPan = size !== null && pans(size, scale, box);
   const step = useCallback((factor: number): void => setZoom(zoomStep(scale, factor)), [scale]);
   // Drag inside the box pans it, as a reader expects of a picture larger than its frame.
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
-  if (answer === undefined) return <Metadata>{t('knowledge.loadingPicture')}</Metadata>;
-  if (failed !== undefined) return <Metadata>{failed}</Metadata>;
-  return svg === null ? <Metadata>{t('knowledge.loadingPicture')}</Metadata> : (
+  if (failure !== undefined) return <Metadata>{failure}</Metadata>;
+  return svg === null ? onDraw === undefined ? <Metadata>{t('knowledge.loadingPicture')}</Metadata> : null : (
     <Stack unstyled data-testid="mermaid-pane-zoom">
       <DiagramZoomBar>
         <Button size="icon-sm" variant="default" aria-label={t('knowledge.diagramZoomOut')} onClick={() => step(1 / 1.25)} data-testid="diagram-zoom-out">{t('common.zoomOutSymbol')}</Button>

@@ -120,7 +120,7 @@ export function sourceAddress(repository: string | undefined, path: string, line
   if (repository !== undefined) query.set('repo', repository);
   query.set('path', path);
   if (line !== undefined) query.set('line', String(line));
-  return `/src?${query.toString()}${line === undefined ? '' : `#L${String(line)}`}`;
+  return `/p/source?${query.toString()}${line === undefined ? '' : `#L${String(line)}`}`;
 }
 
 /** A retained source location carries both its snapshot and the range the evidence names. */

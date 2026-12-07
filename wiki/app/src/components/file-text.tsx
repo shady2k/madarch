@@ -96,7 +96,9 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
   /** The file's whole text is being read for an action that needs all of it: copy or download. */
   const [wholly, setWholly] = useState<'copy' | 'download' | null>(null);
   const [copied, setCopied] = useState<'done' | 'failed' | null>(null);
-  const [view, setView] = useState<'rendered' | 'source'>(storedView);
+  const anchor = /^#L([1-9][0-9]*)$/u.exec(window.location.hash)?.[1];
+  const [view, setView] = useState<'rendered' | 'source'>(() => anchor === undefined ? storedView() : 'source');
+  const scrolledTo = useRef<string | undefined>(undefined);
   const [wrap, setWrap] = useState(true);
   const box = useRef<HTMLDivElement | null>(null);
   /** The text loaded so far, as the server answered it: ranges continue exactly where the last one stopped. */
@@ -162,8 +164,24 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
   // The view belongs to one file: another file of the same page starts at its first range, with nothing of the old one.
   useEffect(() => {
     reset();
+    scrolledTo.current = undefined;
     void load(1, 1, true);
   }, [load, reset]);
+
+  useEffect(() => {
+    scrolledTo.current = undefined;
+    if (anchor !== undefined) setView('source');
+  }, [anchor]);
+  useEffect(() => {
+    if (anchor === undefined || scrolledTo.current === anchor || answer === null || view !== 'source' || Number(anchor) > answer.lines) return;
+    const row = box.current?.querySelector(`#L${anchor}`);
+    if (row !== null && row !== undefined) {
+      scrolledTo.current = anchor;
+      row.scrollIntoView({ block: 'center' });
+    } else if (!busy && cursor.current !== null) {
+      void load(cursor.current.line, cursor.current.column, false);
+    }
+  }, [anchor, answer, busy, lines.length, load, view]);
 
   // A reader who scrolls near the end of what is loaded asks for the next range: the page never asks for a whole file.
   const more = (): void => {
