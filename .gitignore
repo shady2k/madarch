@@ -3,6 +3,7 @@ build/
 !catalog/delivery/build/*.yaml
 dist/
 node_modules/
+node_modules
 .repowise/
 /.stryker-tmp/
 # The demo product's declared checkouts: the product leaves repos/ untracked
