@@ -144,6 +144,7 @@ export interface ConnectionArgs {
   readonly orderBy?: readonly Readonly<Record<string, unknown>>[];
   readonly first?: number | null;
   readonly after?: string | null;
+  readonly excludeEdges?: readonly string[] | null;
 }
 
 /** One row of an edge connection, as the record answers it. */
@@ -1599,7 +1600,8 @@ export class ReadContext {
     this.linkQueue.set(key, { entity, direction });
     this.linkFlush ??= scheduled(() => this.flushLinks());
     await this.linkFlush;
-    const rows = this.linkCache.get(key) ?? [];
+    const excluded = new Set(args.excludeEdges ?? []);
+    const rows = (this.linkCache.get(key) ?? []).filter(row => !excluded.has(this.edgeNameOf(row.relation)));
     const first = clampFirst(args.first);
     const cursor = decodeCursor(args.after) as { relation?: string; id?: string } | undefined;
     const ordered = [...rows].sort((left, right) => byCodePoint(left.relation, right.relation) || Number(left.id) - Number(right.id));
@@ -1614,7 +1616,7 @@ export class ReadContext {
     return {
       edges: page.map((row) => ({ cursor: encodeCursor({ relation: row.relation, id: row.id }), node: nodeOf(row) })),
       pageInfo: { endCursor: page.length === 0 ? null : encodeCursor({ relation: page[page.length - 1]!.relation, id: page[page.length - 1]!.id }), hasNextPage: after.length > first },
-      totalCount: this.linkTotals.get(`${direction}\u0000${entity.nodeId}`) ?? ordered.length,
+      totalCount: excluded.size === 0 ? (this.linkTotals.get(`${direction}\u0000${entity.nodeId}`) ?? ordered.length) : ordered.length,
     };
   }
 

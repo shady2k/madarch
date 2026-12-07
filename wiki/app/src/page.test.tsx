@@ -968,6 +968,22 @@ test('directed relations merge sources in direction order without invented evide
   } finally { await page.close(); }
 });
 
+test('directed relation list links both ways and omits a truly empty section', async () => {
+  const params = { layout: 'list', sources: [{ path: 'outgoing', direction: 'outgoing' }, { path: 'incoming', direction: 'incoming' }] };
+  const page = await renderPage([section('relations', 'relations', params)], { relations: {
+    outgoing: { edges: [{ node: { to: { id: 'a', kind: 'doc', label: 'Service' } } }] },
+    incoming: { edges: [{ node: { from: { id: 'b', kind: 'doc', label: 'Document' } } }] },
+  } });
+  try {
+    expect(page.container.textContent).toContain('Outgoing ↗');
+    expect(page.container.textContent).toContain('Incoming ↙');
+    expect([...page.container.querySelectorAll('a')].map(a => a.textContent)).toEqual(['Service', 'Document']);
+    expect(page.container.querySelector('table')).toBeNull();
+  } finally { await page.close(); }
+  const empty = await renderPage([section('relations', 'relations', params)], { relations: { outgoing: { edges: [] }, incoming: { edges: [] } } });
+  try { expect(empty.container.querySelector('[data-section="relations"]')).toBeNull(); } finally { await empty.close(); }
+});
+
 test('directed relations say when a source page the graph cut holds more rows', async () => {
   const page = await renderPage([section('relations', 'relations', { sources: [{ path: 'outgoing', direction: 'outgoing' }], showDirection: true, columns: [{ label: { en: 'Constraint' }, path: 'node.name' }] })], {
     relations: { outgoing: { totalCount: 9, pageInfo: { hasNextPage: true, endCursor: 'c' }, edges: [{ node: { name: 'A' } }, { node: { name: 'B' } }] } },

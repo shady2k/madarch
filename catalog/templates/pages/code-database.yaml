@@ -163,3 +163,21 @@ sections:
         not-described:
           en: The source does not describe this database's migrations.
           ru: Источник не описывает миграции этой базы.
+
+- id: mentions
+  component: relations
+  title: { en: Relations and mentions, ru: Связи и упоминания }
+  query: |
+    outgoing(first: 5, excludeEdges: ["code.has-column", "code.column-table", "code.has-index", "code.index-table", "code.index-column", "code.foreign-key", "code.table-database"]) {
+      edges { node { edge label to { id kind label } } }
+      totalCount pageInfo { hasNextPage endCursor }
+    }
+    backlinks(first: 5, excludeEdges: ["code.has-column", "code.column-table", "code.has-index", "code.index-table", "code.index-column", "code.foreign-key", "code.table-database"]) {
+      edges { node { edge label from { id kind label } } }
+      totalCount pageInfo { hasNextPage endCursor }
+    }
+  params:
+    layout: list
+    sources:
+    - { path: outgoing, direction: outgoing }
+    - { path: backlinks, direction: incoming }

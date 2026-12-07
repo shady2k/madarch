@@ -591,6 +591,19 @@ describe('the GraphQL executor', () => {
     expect(outgoing.edges.map((edge: any) => edge.node.to.path)).toContain('a.ts');
   });
 
+  test('relation exclusion uses edge names before pagination in both directions', async () => {
+    const data = await graphql(`query ($repo: ID!, $file: ID!) {
+      repo: entity(id: $repo) { all: outgoing(first: 1) { totalCount pageInfo { hasNextPage } } filtered: outgoing(first: 1, excludeEdges: ["demo.contains"]) { totalCount edges { node { edge } } pageInfo { hasNextPage } } }
+      file: entity(id: $file) { backlinks(first: 20, excludeEdges: ["demo.contains"]) { edges { node { edge } } } }
+    }`, { repo: repositoryId, file: fileA });
+    const repo = data['repo'] as Record<string, any>;
+    expect(repo.all.pageInfo.hasNextPage).toBe(true);
+    expect(repo.filtered.totalCount).toBe(0);
+    expect(repo.filtered.edges).toHaveLength(0);
+    expect(repo.filtered.pageInfo.hasNextPage).toBe(false);
+    expect((data['file'] as Record<string, any>).backlinks.edges.every((row: any) => row.node.edge !== 'demo.contains')).toBe(true);
+  });
+
   test('a catalogue page with no order still pages by its id (#8)', async () => {
     const first = await graphql(`{ allCatalogueEntity(first: 1) { pageInfo { endCursor hasNextPage } edges { node { name } } } }`);
     const page = first['allCatalogueEntity'] as Record<string, any>;

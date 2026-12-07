@@ -148,7 +148,7 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
       unspecified: LOCALIZED_TEXT_SCHEMA,
       labelPath: { type: 'string' },
       qualifyByTrail: { type: 'boolean' },
-      layout: { type: 'string', enum: ['table', 'chips'] },
+      layout: { type: 'string', enum: ['table', 'chips', 'list'] },
       emptyText: LOCALIZED_TEXT_SCHEMA,
       /** A section that asks one relation of its own names the edge and the direction it was read in. */
       edge: { type: 'string' },
@@ -368,7 +368,7 @@ export function parametersSchema(component: ComponentName): Record<string, unkno
     ...(component === 'relations' ? {
       oneOf: [
         { required: ['path'] },
-        { required: ['sources', 'columns'] },
+        { required: ['sources'] },
       ],
     } : {}),
     ...(component === 'source' ? {

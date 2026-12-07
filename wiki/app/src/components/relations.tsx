@@ -134,6 +134,12 @@ function DirectedRelations({ context, sources }: { readonly context: SectionCont
   const ru = context.language.startsWith('ru');
   const labels: Record<string, string> = ru ? { outgoing: 'Исходящий ↗', incoming: 'Входящий ↙', self: 'На себя ↺' } : { outgoing: 'Outgoing ↗', incoming: 'Incoming ↙', self: 'Self ↺' };
   const unspecified = localized(params['unspecified'], context.language) ?? '—';
+  if (params['layout'] === 'list') return <>
+    {rows.map(({ direction, row }, index) => <Paragraph key={index}>
+      <Metadata>{labels[direction]} · </Metadata><RelationLink row={row} labelPath="label" context={context} />
+    </Paragraph>)}
+    {cut.length === 0 ? null : <Paragraph data-testid="relations-cut">{cutSentence}</Paragraph>}
+  </>;
   return <><Table data-testid="directed-relations"><TableHeader><TableRow>
     {params['showDirection'] === true ? <TableHead>{ru ? 'Направление' : 'Direction'}</TableHead> : null}
     {columns.map((column, index) => <TableHead key={index}>{localized(column.label, context.language) ?? ''}</TableHead>)}
