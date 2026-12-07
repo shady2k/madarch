@@ -41,6 +41,7 @@ import { createTestDatabaseOwner } from './test-database.js';
 import { readPinnedGraphContract } from '../src/product/fill-stages.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { productStoreFolder, storeDatabasePath } from '../src/product/store.js';
+import { readProgress } from '../src/graph/fill-orchestration.js';
 import { readRun, readRunUnits } from '../src/graph/fill-state.js';
 import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
 import { FILE_TEXT_MAX_BYTES } from '../src/knowledge/file-text-shape.js';
@@ -77,16 +78,10 @@ const SOURCE = [
   '',
 ].join('\n');
 
-/** The presentation phase keeps every static statement and its line, replacing only the dynamic table declaration. */
-const STATIC_SOURCE = SOURCE.replace(
-  'export const composed = (table: string): string => `CREATE TABLE IF NOT EXISTS ${table} (id bigint)`;',
-  '// The dynamic table declaration was removed after its abstention was recorded.',
-);
-
 /** The line the table's CREATE TABLE opens on in the source above: a reader of the page opens it there. */
 const CHILD_LINE = SOURCE.split('\n').findIndex((line) => line.startsWith('CREATE TABLE child')) + 1;
 
-/** The line the composed literal opens on: the table it names is made at run time, so the unit ends partial there. */
+/** The line the composed literal opens on: the table it names is made at run time. */
 const COMPOSED_LINE = SOURCE.split('\n').findIndex((line) => line.includes('const composed')) + 1;
 
 /** The reason this machine cannot run a plugin, when it cannot: the cases that need one are skipped with it. */
@@ -116,7 +111,7 @@ describe.skipIf(sandboxProblem !== undefined)('the db-schema plugin on a source 
   });
   afterAll(() => rmSync(work, { recursive: true, force: true }));
 
-  test('it answers the tables, their columns, the index and the foreign key, and names the composed table as partial', async () => {
+  test('it answers the tables, their columns, the index and the foreign key, and logs the composed table outside static coverage', async () => {
     const closure = closureOf(folder);
     const operations: FactsOperation[] = [];
     const host = new PluginHost({
@@ -148,13 +143,11 @@ describe.skipIf(sandboxProblem !== undefined)('the db-schema plugin on a source 
       const outcome = await session.runUnit({ unitId: 'db-schema', kind: 'code.database', key: { pattern: '**/*.ts' }, inputs: { patterns: ['**/*.ts'] } });
       if (outcome.state !== 'extracted') throw new Error(`the unit was not extracted: ${outcome.cause.code}: ${outcome.cause.message}`);
       const tables = operations.flatMap(operation=>operation.vertices??[]).filter((vertex) => vertex.kind === 'code.table').map((vertex) => String(vertex.key['name'])).sort();
-      // The composed CREATE TABLE names its table at run time: it is no table of the answer, and the unit says so.
       expect(tables).toEqual(['child', 'parent']);
-      expect(outcome.result.end.state).toBe('partial');
-      // Every place the read could not take is named with its file and its line: the composed CREATE TABLE stands where it
-      // is written, and the answer's places are what the fill records beside the cause.
-      const problems = (outcome.result.problems ?? []).map((problem) => `${problem.repository ?? ''}/${problem.path}:${String(problem.line)} ${problem.message}`);
-      expect(problems.some((problem) => problem.includes(`app/src/schema.ts:${String(COMPOSED_LINE)}`))).toBe(true);
+      expect(outcome.result.end.state).toBe('complete');
+      expect(outcome.result.problems ?? []).toEqual([]);
+      expect(readFileSync(outcome.stderr.file, 'utf8')).toContain(
+        `app/src/schema.ts:${String(COMPOSED_LINE)}: skipped SQL with a runtime object key`);
 
       const columns = operations.flatMap(operation=>operation.vertices??[]).filter((vertex) => vertex.kind === 'code.column' && vertex.keyEdges?.['code.column-table']?.key['name'] === 'child');
       expect(columns.map((column) => column.key['name']).sort()).toEqual(['amount', 'id', 'note', 'parent_id']);
@@ -256,8 +249,14 @@ describe.skipIf(sandboxProblem !== undefined)('declared SQL scope and explicit p
       if (result.result.end.state !== 'partial') throw new Error('expected source diagnostics');
       const problems = (result.result.problems ?? []).map((problem) => `${problem.path}:${String(problem.line)}`);
       expect(problems).toContain('src/foreign-schema.ts:1');
-      expect(problems).toContain('src/function-shadow.ts:1');
-      expect(problems).toContain('src/shadow.ts:1');
+      expect(problems).not.toContain('src/function-shadow.ts:1');
+      expect(problems).not.toContain('src/shadow.ts:1');
+      const log = readFileSync(result.stderr.file, 'utf8');
+      expect(log).toContain('app/src/function-shadow.ts:1: skipped SQL with a runtime object key');
+      expect(log).toContain('app/src/shadow.ts:1: skipped SQL with a runtime object key');
+      const knownColumn = operations.flatMap(operation => operation.vertices ?? []).find(vertex =>
+        vertex.kind === 'code.column' && vertex.keyEdges?.['code.column-table']?.key['name'] === 'known');
+      expect(knownColumn?.key['name']).toBe('id');
       expect(requested.every((pattern) => pattern === 'src/*.ts')).toBe(true);
       requested.length = 0;
       operations.length=0;
@@ -275,15 +274,6 @@ describe.skipIf(sandboxProblem !== undefined)('a product database, filled from i
   let product: KnowledgeProduct;
   let closeOwner: (() => Promise<void>) | undefined;
 
-  /** Runs one fill of the product and waits for it. */
-  async function refill(): Promise<void> {
-    const started = await product.startFill();
-    if (!('started' in started) || started.started !== true) throw new Error(`the fill did not start: ${JSON.stringify(started)}`);
-    await product.settled();
-    const state = product.fillState();
-    if (state.state !== 'done') throw new Error(`the fill did not finish: ${JSON.stringify(state)}`);
-  }
-
   beforeAll(async () => {
     work = mkdtempSync(join(tmpdir(), 'madarch-db-schema-path-'));
     const draft = createDraft({ home: join(work, 'home'), name: 'schema-shop', gitEnv: gitEnv(IDENTITY) });
@@ -294,7 +284,8 @@ describe.skipIf(sandboxProblem !== undefined)('a product database, filled from i
     writeFileSync(join(code, 'src', 'schema.ts'), SOURCE);
     mkdirSync(join(code, 'fixtures'), { recursive: true });
     writeFileSync(join(code, 'fixtures', 'schema.ts'), 'export const sql = `CREATE TABLE unwanted_fixture (id bigint); CREATE TABLE child (kind_id bigint)`;');
-    useFixturePlugins(folder, ['disk', 'git', 'db-schema']);
+    // The Problems route links findings through the catalogue's problem-task role.
+    useFixturePlugins(folder, ['disk', 'git', 'db-schema'], ['task']);
     const kinds = parseDocument(readFolderManifestText(folder));
     // The delivered catalogue says where db-schema reads: a graph kind's `terms` are its producer's input selectors,
     // so the starter product plans its database units with no selector written here, and a sample under `fixtures/`
@@ -315,35 +306,38 @@ describe.skipIf(sandboxProblem !== undefined)('a product database, filled from i
     git(folder, 'commit', '--quiet', '-m', 'Connect the code repository');
     closeOwner = await retainTestStorePreparationOwner();
     product = new KnowledgeProduct({ productFolder: folder, storeRoot: join(work, 'store') });
-    const partial = await product.startFill();
-    if (!('started' in partial) || partial.started !== true) throw new Error(`the partial fill did not start: ${JSON.stringify(partial)}`);
+    const started = await product.startFill();
+    if (!('started' in started) || started.started !== true) throw new Error(`the fill did not start: ${JSON.stringify(started)}`);
     await product.settled();
-    const partialOwner = await createTestDatabaseOwner({
+    const filledOwner = await createTestDatabaseOwner({
       store: storeDatabasePath(productStoreFolder(folder, join(work, 'store'))),
       graphContract: withManifestContract(await readPinnedGraphContract(folder)),
     });
     try {
-      const outcomes = await readProducerOutcomes(partialOwner, {});
+      const outcomes = await readProducerOutcomes(filledOwner, {});
       const database = outcomes.find((outcome) => outcome.plugin === 'db-schema' && outcome.kind === 'code.database');
       expect(database).toBeDefined();
-      // The owner's rule (2026-11-15): a partial answer keeps every entry it holds, and only an answer that holds
-      // nothing abstains. The database the readable SQL declares is published, and the composed literal is the reason.
-      expect(database?.outcome).toBe('completed');
+      expect(database).toMatchObject({ outcome: 'completed', end: 'complete', problems: 0 });
       expect(database?.produced).toBeGreaterThan(0);
-      expect(database?.reason).toContain(`src/schema.ts:${String(COMPOSED_LINE)}`);
-      const run = await readRun(partialOwner, database!.runId);
+      const run = await readRun(filledOwner, database!.runId);
       expect(run?.state).toBe('succeeded');
       // The owner rule: a final run leaves no blocked or waiting unit. The database published, so its dependants ran.
-      const units = await readRunUnits(partialOwner, database!.runId);
+      const units = await readRunUnits(filledOwner, database!.runId);
       for (const kind of ['code.table', 'code.column', 'code.index']) {
         expect(units.find((unit) => unit.unitId.includes(`:${kind}`))?.state).toBe('published');
       }
-    } finally { await partialOwner.close(); }
+    } finally { await filledOwner.close(); }
 
-    writeFileSync(join(code, 'src', 'schema.ts'), STATIC_SOURCE);
-    git(code, 'add', '-A');
-    git(code, 'commit', '--quiet', '-m', 'Keep the static schema after the dynamic declaration abstained');
-    await refill();
+    const errors: string[] = [];
+    const part = createKnowledgePart({
+      json: (status, body) => Response.json(body, { status }),
+      refused: (status, error) => ({ response: Response.json({ error }, { status }) }),
+      errorLog: line => errors.push(line),
+    }, product, () => []);
+    const problems = (await part.problems(new Request('http://wiki.test/api/problems'))).response;
+    const listing = await problems.text();
+    expect(problems.status, JSON.stringify({ errors, listing })).toBe(200);
+    expect(listing).not.toMatch(/substitution|runtime object key/u);
     const owner = await createTestDatabaseOwner({
       store: storeDatabasePath(productStoreFolder(folder, join(work, 'store'))),
       graphContract: withManifestContract(await readPinnedGraphContract(folder)),
@@ -423,23 +417,26 @@ describe.skipIf(sandboxProblem !== undefined)('a product database, filled from i
   }, 300_000);
 });
 
-test.skipIf(sandboxProblem !== undefined)('an incremental plugins-only fill reads unchanged schema sources and retires a removed table', async () => {
+test.skipIf(sandboxProblem !== undefined)('incremental static schema coverage retires a removed table and replays its deferred file retirement', async () => {
   const work = mkdtempSync(join(tmpdir(), 'madarch-schema-incremental-'));
   const code = join(work, 'app');
   const owner = await createTestDatabaseOwner({ btreeGist: true });
   try {
     mkdirSync(join(code, 'src'), { recursive: true });
     git(code, 'init', '--quiet', '--initial-branch=main');
-    writeFileSync(join(code, 'src', 'kept.ts'), [
-      'export const ddl = `CREATE TABLE kept (id bigint PRIMARY KEY);',
-      'CREATE TRIGGER kept_guard BEFORE INSERT OR UPDATE ON kept EXECUTE FUNCTION guard();`;',
-    ].join('\n'));
-    writeFileSync(join(code, 'src', 'changed.ts'), [
-      'export const ddl = `CREATE TABLE retired (id bigint PRIMARY KEY); CREATE TEMP TABLE scratch (id bigint);',
-      'CREATE VIEW kept_view AS SELECT id FROM kept;',
-      'CREATE TRIGGER view_guard INSTEAD OF INSERT ON kept_view FOR EACH ROW EXECUTE FUNCTION guard();',
+    const keptPath = join(code, 'src', 'kept.ts');
+    const keptSource = [
+      "const tableName = 'orders';",
+      'export const ddl = `CREATE TABLE ${tableName} (id bigint PRIMARY KEY);',
+      'CREATE TABLE kept (id bigint PRIMARY KEY);',
+      'CREATE TRIGGER kept_guard BEFORE INSERT OR UPDATE ON kept EXECUTE FUNCTION guard();',
+      'CREATE TABLE "${runtimeTable}" (id bigint);',
+      'CREATE INDEX "${runtimeIndex}" ON kept (id);',
       'CREATE TRIGGER dynamic_guard BEFORE INSERT ON ${runtimeTable} EXECUTE FUNCTION guard();`;',
-    ].join('\n'));
+    ].join('\n');
+    writeFileSync(keptPath, keptSource);
+    const removedPath = 'src/removed.ts';
+    writeFileSync(join(code, removedPath), 'export const ddl = `CREATE TABLE retired (id bigint PRIMARY KEY);`;');
     git(code, 'add', '-A');
     git(code, 'commit', '--quiet', '-m', 'Two schema sources');
 
@@ -462,8 +459,15 @@ test.skipIf(sandboxProblem !== undefined)('an incremental plugins-only fill read
         readKindAssertions(tx, 'vertex', 'code.table', [], { contract, currentValues: true }));
       const triggers = await owner.transaction('snapshot', tx =>
         readKindAssertions(tx, 'vertex', 'code.trigger', [], { contract, currentValues: true }));
+      const files = await owner.transaction('snapshot', tx =>
+        readKindAssertions(tx, 'vertex', 'code.file', ['blob'], { contract, currentValues: true }));
+      const barrier = (await readProgress(owner, runId)).filter(event => event.unitId === 'plugin-turns/finalize-retirements');
       return {
         state: result.state,
+        // Git can retain a file's history. The disk producer is the source of the current blob.
+        files: files.filter(file => typeof file.values['blob'] === 'string').map(file => String(file.key['path'])).sort(),
+        progress: barrier.filter(event => event.kind === 'unit-progress').map(event => event.summary),
+        blocked: barrier.filter(event => event.kind === 'unit-blocked').map(event => event.summary),
         outcomes: await readProducerOutcomes(owner, { runId }),
         tables: tables.map(table => String(table.key['name'])).sort(),
         triggers: triggers.map(trigger => String(trigger.key['name'])).sort(),
@@ -472,31 +476,34 @@ test.skipIf(sandboxProblem !== undefined)('an incremental plugins-only fill read
 
     const first = await fill('initial');
     expect(first.state, JSON.stringify(first.outcomes)).toBe('succeeded');
-    expect(first.tables).toEqual(['kept', 'retired']);
+    expect(first.tables).toEqual(['kept', 'orders', 'retired']);
     expect(first.triggers).toEqual(['kept_guard']);
-    for (const kind of ['code.database', 'code.table', 'code.column', 'code.index']) {
-      expect(first.outcomes.find(outcome => outcome.plugin === 'db-schema' && outcome.kind === kind))
-        .toMatchObject({ end: 'complete', problems: 0 });
-    }
-    expect(first.outcomes.find(outcome => outcome.plugin === 'db-schema' && outcome.kind === 'code.trigger'))
-      .toMatchObject({ end: 'partial', problems: 2, reason: expect.stringContaining('view_guard') });
+    expect(first.files).toEqual(['src/kept.ts', removedPath]);
 
-    // The unchanged source needs its previous publication. The changed source resolves its trigger problems and
-    // makes its table session-local, so the now-complete plan can retire that table.
-    writeFileSync(join(code, 'src', 'changed.ts'), 'export const ddl = `CREATE TEMP TABLE retired (id bigint PRIMARY KEY);`;');
+    // The file is still held by the schema's declaration edge when disk sees its absence.
+    rmSync(join(code, removedPath));
+    // The destructuring key spells the same name as the SQL constant but binds only alias.
+    writeFileSync(keptPath, `${keptSource}\nexport function describe({ tableName: alias }: { tableName: string }) { return alias; }\n`);
     git(code, 'add', '-A');
-    git(code, 'commit', '--quiet', '-m', 'Make one table session-local');
+    git(code, 'commit', '--quiet', '-m', 'Delete one static declaration and its source');
     const second = await fill('incremental');
 
-    for (const kind of ['code.database', 'code.table', 'code.trigger']) {
+    expect(second.tables).toEqual(['kept', 'orders']);
+    expect(second.blocked, JSON.stringify(second.outcomes)).toEqual([]);
+    expect(second.state, JSON.stringify(second.outcomes)).toBe('succeeded');
+    expect(second.progress.join('\n')).toMatch(/the finalizing barrier replayed [1-9][0-9]* deferred groups?: [1-9][0-9]* statements?/u);
+    for (const kind of kinds.filter(kind => kind !== 'code.file')) {
       expect(second.outcomes.find(outcome => outcome.plugin === 'db-schema' && outcome.kind === kind))
         .toMatchObject({ end: 'complete', problems: 0 });
     }
-    expect(second.state, JSON.stringify(second.outcomes)).toBe('succeeded');
-    expect(second.outcomes.find(outcome => outcome.kind === 'finalize-retirements'), JSON.stringify(second.outcomes))
-      .toMatchObject({ end: 'complete', problems: 0 });
-    expect(second.tables).toEqual(['kept']);
     expect(second.triggers).toEqual(['kept_guard']);
+    expect(second.files).toEqual(['src/kept.ts']);
+
+    const repeat = await fill('repeat');
+    expect(repeat.state).toBe('succeeded');
+    expect(repeat.tables).toEqual(second.tables);
+    expect(repeat.files).toEqual(second.files);
+    expect(repeat.progress.join('\n')).not.toContain('barrier replayed');
   } finally {
     await owner.close();
     rmSync(work, { recursive: true, force: true });
@@ -515,8 +522,9 @@ describe.skipIf(sandboxProblem !== undefined)('a product database whose sources 
   const ALPHA = 'export const ALPHA = `CREATE TABLE alpha (id bigint PRIMARY KEY);`;';
   const ALPHA_CHANGED = 'export const ALPHA = `CREATE TABLE alpha (id bigint PRIMARY KEY, extra text);`;';
   const ALPHA_LATER = 'export const ALPHA = `CREATE TABLE alpha (id bigint PRIMARY KEY, extra text, later integer);`;';
-  const BETA = 'export const BETA = `CREATE TABLE beta (id bigint PRIMARY KEY);`;';
-  const BETA_CHANGED = 'export const BETA = `CREATE TABLE beta (id bigint PRIMARY KEY, note text);`;';
+  const OUTSIDE_STATIC_SCOPE = 'CREATE TABLE "${runtimeTable}" (id bigint);';
+  const BETA = `export const BETA = \`CREATE TABLE beta (id bigint PRIMARY KEY); ${OUTSIDE_STATIC_SCOPE}\`;`;
+  const BETA_CHANGED = `export const BETA = \`CREATE TABLE beta (id bigint PRIMARY KEY, note text); ${OUTSIDE_STATIC_SCOPE}\`;`;
   const BETA_LATER = 'export const BETA = `CREATE TABLE beta (id bigint PRIMARY KEY, note text, later integer);`;';
   /** The answer that carries no text: a file the host reads as binary. */
   const BINARY_ANSWER = '\u0000binary';
@@ -833,7 +841,7 @@ describe.skipIf(sandboxProblem !== undefined)('db-schema output in the table pag
     const work = mkdtempSync(join(tmpdir(), 'madarch-index-page-'));
     const folder = join(work, 'product');
     const names = width === 1 ? ['parent_id'] : ['zeta', 'alpha', 'mid', 'beta', 'theta', 'delta', 'omega', 'eta', 'gamma', 'iota', 'epsilon'];
-    const source = width === 1 ? STATIC_SOURCE : `export const sql = \`CREATE TABLE child (${names.map(name => `${name} bigint`).join(', ')}); CREATE INDEX child_parent ON child USING btree (${names.join(', ')});\`;`;
+    const source = width === 1 ? SOURCE : `export const sql = \`CREATE TABLE child (${names.map(name => `${name} bigint`).join(', ')}); CREATE INDEX child_parent ON child USING btree (${names.join(', ')});\`;`;
     for (const file of STARTER_FILES) {
       const path = join(folder, file.path);
       mkdirSync(dirname(path), { recursive: true });

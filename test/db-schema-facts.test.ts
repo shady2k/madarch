@@ -214,7 +214,55 @@ const CONSTRAINTS: Fixture = {
   ],
 };
 
-const FIXTURES: readonly Fixture[] = [SCHEMA, OWNER, EARLY, BODIES, DECLARED, REPLACED, BRANCHES, RESTATED, DECLARATIONS, CONSTRAINTS];
+const TEMPLATES: Fixture = {
+  path: 'src/templates.ts',
+  lines: [
+    'export const ddl = `',
+    'CREATE TABLE "${runtimeSchema}".outside_scope (id bigint);',
+    'CREATE TABLE madarch_substitution (id bigint);',
+    'CREATE INDEX CONCURRENTLY IF NOT EXISTS "${runtimeIndex}" ON madarch_substitution (id);',
+    'CREATE INDEX static_index ON "${runtimeSchema}".outside_scope (id);',
+    'CREATE TRIGGER "${runtimeTrigger}" BEFORE INSERT ON madarch_substitution EXECUTE FUNCTION guard();',
+    'CREATE TRIGGER runtime_target BEFORE INSERT ON "${runtimeSchema}".outside_scope EXECUTE FUNCTION guard();',
+    'CREATE TRIGGER static_trigger BEFORE INSERT ON madarch_substitution EXECUTE FUNCTION guard();',
+    '`;',
+  ],
+};
+
+const BINDINGS: Fixture = {
+  path: 'src/bindings.ts',
+  lines: [
+    "const staticName = 'static_key';",
+    "const shadowed = 'do_not_publish';",
+    "const rest = 'do_not_publish_rest';",
+    "const parameter = 'do_not_publish_parameter';",
+    'export function alias({ [staticName]: [name = staticName], staticName: other }: Record<string, string[]>) { return [name, other]; }',
+    'export function shadow({ name: [shadowed = staticName], ...rest }: Record<string, string[]>) { return `CREATE TABLE ${shadowed} (id bigint); CREATE TABLE ${rest} (id bigint);`; }',
+    'export class Builder { constructor(private parameter: string) { use(`CREATE TABLE ${parameter} (id bigint);`); } }',
+    'export const ddl = `CREATE TABLE ${staticName} (id bigint);`;',
+  ],
+};
+
+const COLUMN_VALUES: Fixture = {
+  path: 'src/column-values.ts',
+  lines: [
+    'export const ddl = `',
+    'CREATE TABLE dynamic_fields (',
+    '  pk_id bigint DEFAULT ${runtimeDefault} UNIQUE CHECK (pk_id > 0),',
+    '  checked_id bigint DEFAULT 7 CHECK (checked_id > ${runtimeCheck}) NOT NULL,',
+    '  PRIMARY KEY (pk_id)',
+    ');',
+    'CREATE TABLE dynamic_fields_no_pk (',
+    '  default_id bigint DEFAULT ${runtimeDefault} CHECK (default_id > 0) NOT NULL,',
+    '  checked_id bigint CHECK (checked_id > ${runtimeCheck}) CHECK (checked_id < 100) UNIQUE,',
+    '  ${runtimeColumn} bigint',
+    ');',
+    'ALTER TABLE dynamic_fields_no_pk ADD COLUMN added_id bigint DEFAULT ${runtimeDefault} NOT NULL;',
+    '`;',
+  ],
+};
+
+const FIXTURES: readonly Fixture[] = [SCHEMA, OWNER, EARLY, BODIES, DECLARED, REPLACED, BRANCHES, RESTATED, DECLARATIONS, CONSTRAINTS, TEMPLATES, BINDINGS, COLUMN_VALUES];
 
 /** The source one fixture file holds. */
 const sourceOf = (fixture: Fixture): string => fixture.lines.join('\n');
@@ -306,8 +354,16 @@ test('trigger definitions keep timing, events, target, function, pinned source a
   expect(vertex('code.trigger', 'entry_stamp')?.values).toEqual({ timing: 'BEFORE', events: ['UPDATE'], function_name: 'audit.stamp', body_unavailable: 'ambiguous-definition' });
   expect(vertex('code.trigger', 'dynamic_target')).toBeUndefined();
   const dynamicLine = lineOfText(SCHEMA, 'CREATE TRIGGER dynamic_target BEFORE INSERT ON ${runtimeTable} FOR EACH ROW EXECUTE FUNCTION audit.guard();');
-  expect(verdict.answer.problems?.filter(problem => problem.path === SCHEMA.path && problem.line === dynamicLine).map(problem => problem.message))
-    .toEqual(['the SQL does not state a static trigger name, target, timing, events and function']);
+  expect(verdict.answer.problems?.filter(problem => problem.path === SCHEMA.path && problem.line === dynamicLine) ?? []).toEqual([]);
+});
+
+test('only actual substitutions in an object key put its declaration outside the static inventory', () => {
+  expect(vertices.filter(one => one.evidence?.path === TEMPLATES.path && ['code.table', 'code.index', 'code.trigger'].includes(one.kind))
+    .map(one => [one.kind, one.key['name']])).toEqual([
+    ['code.trigger', 'static_trigger'],
+    ['code.table', 'madarch_substitution'],
+  ]);
+  expect((verdict.answer.problems ?? []).filter(problem => problem.path === TEMPLATES.path)).toEqual([]);
 });
 
 test('a replaced body stands beside another file\'s body, and no textual order erases the disagreement', () => {
@@ -417,6 +473,33 @@ test('literal SQL marker text is preserved and only real runtime substitutions a
   const warning = vertex('code.table', 'dynamic_entry')?.values?.['unsupported'];
   expect(warning).toContain('could not read key 1 on index dynamic_expression');
   expect(warning).toContain('could not read the WHERE predicate on index dynamic_predicate');
+});
+
+test('destructuring counts bound names and leaves property keys and default expressions out', () => {
+  expect(vertices.filter(one => one.kind === 'code.table' && one.evidence?.path === BINDINGS.path)
+    .map(one => one.key['name'])).toEqual(['static_key']);
+});
+
+test('the first schema extraction keeps static column facts beside runtime defaults and checks', () => {
+  const values = (table: string, name: string) => vertices.find(one => one.kind === 'code.column'
+    && one.keyEdges?.['code.column-table']?.key['name'] === table && one.key['name'] === name)?.values;
+  expect(values('dynamic_fields', 'pk_id')).toMatchObject({
+    type: 'bigint', primary_key: true, unique: true, nullable: false, default: null, check: ['pk_id > 0'],
+  });
+  expect(values('dynamic_fields', 'checked_id')).toMatchObject({
+    type: 'bigint', nullable: false, default: '7', check: [],
+  });
+  expect(values('dynamic_fields_no_pk', 'default_id')).toMatchObject({
+    type: 'bigint', primary_key: false, nullable: false, default: null, check: ['default_id > 0'],
+  });
+  expect(values('dynamic_fields_no_pk', 'checked_id')).toMatchObject({
+    type: 'bigint', primary_key: false, unique: true, check: ['checked_id < 100'],
+  });
+  expect(values('dynamic_fields_no_pk', 'added_id')).toMatchObject({
+    type: 'bigint', nullable: false, default: null,
+  });
+  expect(vertices.filter(one => one.kind === 'code.column' && one.keyEdges?.['code.column-table']?.key['name'] === 'dynamic_fields_no_pk')
+    .map(one => one.key['name'])).toEqual(['added_id', 'checked_id', 'default_id']);
 });
 
 test('each fact\'s evidence is the statement that states it, and its lines come from the parser\'s UTF-8 offsets', () => {

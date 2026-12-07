@@ -671,9 +671,9 @@ describe('a page that leaves out inherited sections', () => {
       expect(resolveTemplate(name, held).resolved!.sections.some((one) => one.component === 'diagram')).toBe(true);
     }
     // The database states its repository and its whole-database counts in the header's one metadata line, and the
-    // duplicated «Сведения» grid is gone: the schema follows the header, and only the migrations keep a row of their own.
+    // scope note explains which declarations the reader will see before the schema diagram.
     const database = resolveTemplate('code-database', held).resolved!;
-    expect(database.sections.map((one) => one.id)).toEqual(['header', 'diagram', 'editAuthored', 'tables', 'migrations', 'mentions']);
+    expect(database.sections.map((one) => one.id)).toEqual(['header', 'schema_scope', 'diagram', 'editAuthored', 'tables', 'migrations', 'mentions']);
     const header = database.sections[0]!;
     expect(header.component).toBe('header');
     const metadata = header.params['metadata-line'] as readonly { readonly path: string; readonly format?: string; readonly entityPath?: string }[];

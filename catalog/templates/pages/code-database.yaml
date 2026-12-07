@@ -62,8 +62,17 @@ sections:
         ru: Индексов
       path: indexes
       format: number
-- id: diagram
+- id: schema_scope
   after: header
+  component: text
+  'on': root
+  params:
+    path: .
+    emptyText:
+      en: The schema covers static declarations in source code. Objects created at runtime are outside its scope.
+      ru: Схема построена по статическим объявлениям из исходного кода. Объекты, создаваемые во время выполнения, остаются за её пределами.
+- id: diagram
+  after: schema_scope
   component: diagram
   'on': root
   title: { en: Database schema, ru: Схема базы данных }
