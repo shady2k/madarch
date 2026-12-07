@@ -356,6 +356,8 @@ export interface AssertionInput {
  readonly sort:'vertex'|'edge'; readonly kind:string; readonly subjectId:string; readonly property:string;
  readonly operation:'assert'|'retract'; readonly value?:unknown; readonly language?:string|null;
  readonly validFrom?:string; readonly validTo?:string|null; readonly evidence?:readonly EvidenceDraft[];
+ /** Keep distinct observation lineage even when the state value repeats. */
+ readonly append?: true;
 }
 /** One assertion and all lineage enter in the caller's atomic operation. */
 /** Check the authenticated subject scope before internal metadata writes can broaden their storage scope. */
@@ -692,7 +694,7 @@ async function insertBatchAssertions(executor:SqlExecutor,prepared:PreparedContr
   const at=input.validFrom===undefined?instant:Date.parse(input.validFrom),end=input.validTo==null?null:Date.parse(input.validTo);
   const current=stream.filter(row=>Date.parse(row.valid_from)<=at&&(row.valid_to===null||Date.parse(row.valid_to)>at)).sort((a,b)=>BigInt(a.recorded_sequence)>BigInt(b.recorded_sequence)?-1:1)[0];
   const unchanged=current!==undefined&&(current.valid_to===null?end===null:Date.parse(current.valid_to)===end)&&!stream.some(row=>BigInt(row.recorded_sequence)>BigInt(current.recorded_sequence)&&(end===null||Date.parse(row.valid_from)<end)&&(row.valid_to===null||Date.parse(row.valid_to)>at));
-  if(input.operation==='assert'&&current?.operation==='assert'&&unchanged&&sameValue(comparable(input.field,current.value),comparable(input.field,input.value))){input.uid=current.uid;input.id=current.id;input.repeat=true;}
+  if(input.operation==='assert'&&input.append!==true&&current?.operation==='assert'&&unchanged&&sameValue(comparable(input.field,current.value),comparable(input.field,input.value))){input.uid=current.uid;input.id=current.id;input.repeat=true;}
   else {input.id=input.uid;stream.push({sort:input.sort,subject:input.subjectId,property:input.property,language:input.language??null,operation:input.operation,value:input.value,valid_from:new Date(at).toISOString(),valid_to:end===null?null:new Date(end).toISOString(),recorded_sequence:String(++sequence),uid:input.uid,id:input.uid});streams.set(key,stream);}
  }
  // Validate evidence only after all immutable support values in this batch are known.

@@ -16,6 +16,7 @@ import { createGitSnapshotSource } from '../src/plugin/repository-snapshot.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
 import { assertApplicability, assertOutcomeApplicability, cascadeApplicability, storedApplicability } from '../src/graph/applicability.js';
 import { readKindAssertions } from '../src/graph/records.js';
+import { writeAssertion } from '../src/graph/write.js';
 
 for (const kubernetes of [false,true]) test(`0039.35: pinned fixture ${kubernetes ? 'with':'without'} Kubernetes markers, explicit cascade only`,async () => {
  const folder=mkdtempSync(join(tmpdir(),'profile-fixture-'));
@@ -122,6 +123,14 @@ edges:
    const revisedMarks = await storedApplicability(owner,contract,revised);
    expect(revisedMarks.find(mark => mark.kind === 'cluster')).toEqual(replaced.find(mark => mark.kind === 'cluster'));
    expect(revisedMarks.find(mark => mark.kind === 'workload')).toBeUndefined();
+   const kindsWithoutDependency = new Map(agentManifest.kinds);
+   const workload = kindsWithoutDependency.get('workload')!;
+   const {applicability: _rule, ...independentWorkload} = workload;
+   kindsWithoutDependency.set('workload', independentWorkload);
+   const independent = await storedApplicability(owner,contract,{ ...withAgent, manifest:{...agentManifest,kinds:kindsWithoutDependency} });
+   expect(independent.find(mark => mark.kind === 'cluster')).toEqual(other);
+   expect(independent.find(mark => mark.kind === 'workload')).toBeUndefined();
+
    const kindsWithoutCluster = new Map(agentManifest.kinds);
    kindsWithoutCluster.delete('cluster');
    expect(await storedApplicability(owner,contract,{ ...withAgent, manifest:{...agentManifest,kinds:kindsWithoutCluster} })).toEqual([]);
@@ -132,6 +141,27 @@ edges:
     await assertOutcomeApplicability(tx,contract,{plugin:'mock-agent',kind:'cluster',outcome:'inapplicable',produced:0,reason:'No applicable document'},other.evidence[0]!,other.reason,withAgent);
    });
    expect(await storedApplicability(owner,contract,withAgent)).toEqual(marksWithAgent);
+
+   // Reconfirming the same answer after a relock must establish a different exact ancestor.
+   const newAssertion = await owner.transaction('write',async tx=>{
+    await startupBinding(tx,contract,'mock-agent');
+    return await assertApplicability(tx,contract,'cluster','inapplicable',other.reason,evidence,revised,'mock-agent');
+   });
+   const renewed = await storedApplicability(owner,contract,revised);
+   expect(renewed.find(mark => mark.kind === 'cluster')).toEqual(other);
+   const priorAssertion = marksWithAgent.find(mark => mark.kind === 'workload')!.evidence[0]!;
+   expect(newAssertion).not.toBe(priorAssertion);
+   expect(renewed.find(mark => mark.kind === 'workload')?.evidence).toEqual([newAssertion]);
+   expect(await storedApplicability(owner,contract,withAgent)).toEqual(replaced);
+
+   // A later legacy statement replaces the old statement in its stream before the freshness check.
+   await owner.transaction('write',async tx=>{
+    await startupBinding(tx,contract,'mock-agent');
+    const records = await readKindAssertions(tx,'vertex','system.kind-applicability',['state','reason'],{contract});
+    const mark = records.find(record => record.values.reason === other.reason)!;
+    await writeAssertion(tx,contract,{sort:'vertex',kind:'system.kind-applicability',subjectId:String(mark.id),property:'state',operation:'assert',value:'empty',evidence});
+   });
+   expect(await storedApplicability(owner,contract,revised)).toEqual(replaced);
   }
 
  }finally{await owner.close();rmSync(folder,{recursive:true,force:true});}

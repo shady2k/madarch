@@ -186,21 +186,40 @@ export async function assertApplicability(tx: SqlExecutor, contract: GraphContra
 /** Uses the authenticated source. A different producer adds a rival assertion, never overwrites it. */
 async function writeApplicability(tx: SqlExecutor, contract: GraphContract, kind: string, state: Exclude<ApplicabilityState,'not-searched'>, reason: string, evidence: readonly EvidenceDraft[]): Promise<string> {
   return await withSpan('graph.applicability.assert', {'graph.kind':kind}, async () => {
-    let now = (await tx.query<{now:string}>('SELECT clock_timestamp()::text AS now')).rows[0]!.now;
     if (reason.trim() === '' || evidence.length === 0) throw new Error(`${import.meta.path}:35: EVIDENCE_INVALID applicability requires what was searched and graph evidence`);
     const binding = requireWriteCapability(tx);
     const product: EntityRefDraft = { kind:'system.product',uid:binding.productUid,key:{} };
     const target: EntityRefDraft = { kind:'manifest.kind',key:{name:kind} };
     const draft: VertexDraft = { kind:KIND,key:{},keyEdges:{[product.kind]:product,kind:target},values:{reason},producer:binding.sourceUid,producerVersion:binding.contractVersion,evidence };
     await publishGraphDrafts(tx,contract,{vertices:[draft],edges:[],removals:[]});
-    now = (await tx.query<{now:string}>('SELECT clock_timestamp()::text AS now')).rows[0]!.now;
+    const now = (await tx.query<{now:string}>('SELECT clock_timestamp()::text AS now')).rows[0]!.now;
     const kinds = await readKindAssertions(tx,'vertex','manifest.kind',['name']);
     const targetId = kinds.find(row => row.values['name'] === kind)?.id;
     const links = await readKindAssertions(tx,'edge','system.applicability-kind',[],{validAt:now,recordedAt:now});
-    const marks = await readKindAssertions(tx,'vertex',KIND,[],{contract,validAt:now,recordedAt:now});
-    const mark = marks.find(row => links.some(link => link.from === row.id && link.to === targetId));
+    const markId = links.find(link => link.to === targetId)?.from;
+    const [mark] = markId === undefined ? [] : await readKindAssertions(
+      tx,'vertex',KIND,['state','reason'],{contract,validAt:now,recordedAt:now,subjectIds:[markId]},
+    );
     if (!mark) throw new Error(`${import.meta.path}:46: TARGET_MISSING applicability ${kind}`);
-    return await writeAssertion(tx,contract,{sort:'vertex',kind:KIND,subjectId:String(mark.id),property:'state',operation:'assert',value:state,evidence});
+    const selectors = {validAt:now,recordedAt:now,contexts:[1]};
+    const own = mark.assertions.filter(row => row.source === binding.sourceUid);
+    const latest = (property: string) => selectAssertions(own.filter(row => row.property === property),selectors).selected;
+    const previousId = latest('state')?.id;
+    const previous = own.find(row => row.id === previousId);
+    // Evidence is part of this observation's identity. The graph's ordinary same-value reuse
+    // would attach the new proof to the old assertion and revive paths that cite that exact UID.
+    const supplied = evidence.at(-1)!;
+    const proof = previous === undefined ? undefined : proofTarget(previous, String(supplied.locator?.path));
+    const changedProof = supplied.target.uid === undefined
+      ? proof?.key.digest !== supplied.target.key.digest
+      : proof?.targetUid !== supplied.target.uid;
+    const reasonAssertion = latest('reason');
+    const changedReason = previous !== undefined && reasonAssertion !== null && reasonAssertion.recordedSequence > previous.recordedSequence;
+    const append = previous?.value === state && (changedProof || changedReason);
+    return await writeAssertion(tx,contract,{
+      sort:'vertex',kind:KIND,subjectId:String(mark.id),property:'state',operation:'assert',value:state,evidence,
+      ...(append ? { append:true } : {}),
+    });
   });
 }
 
