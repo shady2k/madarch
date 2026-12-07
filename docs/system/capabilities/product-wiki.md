@@ -702,6 +702,10 @@ The probe shall send no prompt and install nothing. `madarch fill --probe-acp`
 shall print that report, one block per agent, and with `--json` the same facts
 as one JSON object.
 
+A page that offers an agent shall say whether its authorization is configured on this machine in the reader's language, and
+shall show the reference the answer rests on — the sign-in file, the environment variable or the helper's name — never the
+value of a key or the content of a file. An authorization madarch cannot determine shall be said in the page's own
+sentence, without the probe's English explanation of the adapter standing in the reader's line.
 ### Scenario: acp-session-and-updates
 - Given: a fake ACP agent on this machine that answers `initialize` and `session/new`, and a unit whose MCP server is given
 - When: madarch connects to it and sends one prompt
@@ -731,6 +735,12 @@ as one JSON object.
 - Given: a machine on which one agent's ACP adapter is installed and another's is not
 - When: the probe runs
 - Then: the installed adapter is reported connected with the protocol version and agent identity its `initialize` answer carried, the missing one is reported with the command that installs it and that command's unpacked size, and no prompt was sent to either
+
+### Scenario: authorization-in-the-reader-s-words
+- Given: an agent whose sign-in file is there, an agent whose sign-in is missing, and an agent whose store madarch does not know
+- When: the preparation panel and the settings page are read in a Russian wiki
+- Then: each states its state in Russian, the first two show the file or variable that answered, and the third shows no English sentence of the probe
+
 
 ## Requirement: catalog — The starter set holds the whole entity catalog, and a check validates it
 The starter set `madarch new` writes shall hold the product's whole entity
@@ -859,6 +869,40 @@ area and the roles that exist). The starter set passes it.
 - When: the reader opens the role card or asks the settings
 - Then: the role is offered and can be kept, and a role the product does not declare is refused
 
+## Requirement: entity-catalogue — The entity catalogue filters the kinds already read, and its filters are the page's state
+
+The entity catalogue at `/p/catalogue` shall read every kind the product declares through its own index and filter those
+kinds in the page, and a press of its search, of an area, of the product filter, of the fill filter or of «только с
+записями» shall not read the graph again nor rebuild the page: the rows the filters leave, the counters of the areas and
+the focus a reader holds in the search box shall answer letter by letter.
+
+The filter slice — the search, the chosen area, the two filters, the records switch, the selection mode and the kinds it
+names — shall be the page's own state and shall stand in the address beside the parameters the address already carries, so
+a reload and a Back return to the same filters. A press of the slice shall write that address over the one the page stands
+at, keeping its path — the old `/p/fill` entry point as readily as `/p/catalogue` — and every parameter the slice does not
+own, a reader's `lang` and `role` among them; and a change to the slice alone shall move neither the route the frame
+composes nor the tab the page stands in: the tab keeps the name its page gave it, and no other tab of the window comes
+forward.
+
+A press that moves the address without moving the route — the navigation's own catalogue link, a Back, a forward — shall
+be followed by the page's slice without a read of the graph, and the navigation's link shall still return the reader to the
+whole catalogue.
+
+### Scenario: filter-never-reads-the-page
+- Given: the catalogue page of a product, its areas collapsed and the GraphQL operations it read kept
+- When: the reader types a word into the search letter by letter and chooses an area
+- Then: every press writes the address, the rows and the counters answer the filters, the search box keeps the focus, the table stands as the same element, and no further GraphQL operation is sent
+
+### Scenario: slice-stands-beside-the-address
+- Given: the catalogue opened at `/p/catalogue?lang=ru` and again at the old `/p/fill`
+- When: the reader types a word into the search
+- Then: the address keeps `lang=ru` and keeps the `/p/fill` path, the slice joins it, and neither the tab's name nor the tab in front changes
+
+### Scenario: navigation-and-back-follow-the-address
+- Given: the catalogue with a word in its search
+- When: the navigation's catalogue link is pressed, then Back, then forward
+- Then: each step states the slice its address holds without a read of the page, the link returns the whole catalogue, Back returns the word and forward clears it again
+
 ## Requirement: presentation — A kind's declaration chooses its card and its history page
 
 When a page shows a ground on a graph entity, or a history block, madarch shall choose what it shows from the entity's kind as the product's `madarch/kinds.yaml` declares it, and shall name no kind of its own to make that choice: the engine holds no product data (decision 0033, items 7 and 8).
@@ -871,6 +915,11 @@ A `card` that is not a boolean, and a `history` that is not one of the shapes, s
 
 The starter set `madarch new` writes shall declare `card: true` on the eight kinds that showed a card before — `code.service`, `code.package`, `code.operation`, `code.contract`, `code.channel`, `code.message`, `code.database`, `code.table` — and `history` on the kinds that showed a history page before: `repositories` on `product`, `membership` on `code.service`, `code.package` and `code.module`, `path` on `code.file`, `commit` on `code.commit`, `author` on `code.author`, and `task` on `code.task`. The wiki shall show the pages it showed before.
 
+A page that names a kind a fill stands on — the preparation panel's final set and its skipped kinds, a run's page and the
+journal of its events — shall name it by the words its declaration gives in the reader's language, whether or not the
+navigation lists that kind, and shall name a field by the label its declaration gives. Only a kind the product names
+nowhere is the engine's own, and no reader's line names it. A kind the plan leaves unfilled shall state why in the reader's
+language, from the reason the plan gives it as a code; the plan's own English words stand for a command and a log.
 ### Scenario: card-follows-the-declaration
 - Given: a fixture product whose manifest declares `card: true` on a graph kind, and a page whose statement is grounded on an entity of that kind
 - When: the statement is read, the `card` line is removed from the kind, and the statement is read again
@@ -890,6 +939,17 @@ The starter set `madarch new` writes shall declare `card: true` on the eight kin
 - Given: the starter set `madarch new` writes
 - When: its manifest is read
 - Then: exactly the eight kinds that showed a card before declare `card: true`, exactly the kinds that showed a history page before declare a shape, and every other kind declares neither
+
+### Scenario: kinds-and-fields-named-by-their-declaration
+- Given: a product whose manifest declares a kind the navigation leaves out, with a Russian name, and one of its fields with a Russian label
+- When: the preparation panel of that kind is read in a Russian wiki, and a run's page of a fill of it
+- Then: both pages name the kind by that Russian name and the field by that label, and neither shows the kind's key nor an English field name in their place
+
+### Scenario: skipped-kind-says-why-in-the-reader-s-language
+- Given: a plan that skips a kind because the fill does not ask for it, one whose prerequisite has no producer, and one whose manifest declares no producer
+- When: the preparation panel is read in Russian
+- Then: each states its own reason in Russian by the code the plan carries, and the command's English sentence stands for none of them
+
 
 ## Requirement: views — The views, the listing and the places a kind gets follow its declaration
 
@@ -1030,6 +1090,9 @@ The run page shall keep a short journal of the run's key transitions, a repeated
 and every failure with the failure's own words and the file and line it stands at, the next action in words, and a link
 to its row in the Logs page; the run's time per stage shall be named in the reader's words, never by an engine id.
 
+The run page's card of what the agent was given and returned shall say a run that goes on and holds no exchange yet as one
+whose exchange is still to come — the record is written when the agent's call returns — and only a finished run shall say
+that it held no agent work.
 ### Scenario: exchange-kept
 - Given: a scripted agent unit that reads two graph files through the host's file reads and answers one JSON result
 - When: the run ends
@@ -1050,3 +1113,9 @@ to its row in the Logs page; the run's time per stage shall be named in the read
 - Given: a run whose unit fails after a retry, with the plugin's own error naming a file and a line
 - When: its page is read
 - Then: the journal says the transition once with its count, states the failure's own words with the file and the line, the next action, and a link to the row in the logs, and names the time per stage in the reader's words
+
+### Scenario: live-run-exchange-still-to-come
+- Given: a run that is running, whose agent has started its first call and holds no saved exchange, and a run that finished without one
+- When: each run's page is read in Russian
+- Then: the live run says its exchange appears once the call finishes, and only the finished run says it held no agent work
+
