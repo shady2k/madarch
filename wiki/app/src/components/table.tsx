@@ -289,9 +289,16 @@ export function TableSection({ context }: { readonly context: SectionContext }):
         const url = typeof value === 'string' ? value : '';
         return url === '' ? t('knowledge.productRepository') : hostOf(url);
       }
-      const held = format === 'date'
-        ? (dateOf(value, language) ?? '')
-        : Array.isArray(value) ? value.map((one) => formatValue(one, format, language)).join(', ') : formatValue(value, format, language);
+      // A text column that names the row itself reads as the entity's qualified name: a column listed by its own
+      // label alone is ambiguous once several tables hold a column of that name (ALX-3061).
+      const subject = (column.entityPath === undefined ? row['node'] ?? row : at(row, column.entityPath)) as unknown;
+      const named = column.qualifyByTrail === true && format === 'text' && typeof subject === 'object' && subject !== null
+        && value === (subject as Record<string, unknown>)['label'];
+      const held = named
+        ? qualifiedLabel(subject as Record<string, unknown>)
+        : format === 'date'
+          ? (dateOf(value, language) ?? '')
+          : Array.isArray(value) ? value.map((one) => formatValue(one, format, language)).join(', ') : formatValue(value, format, language);
       const parts = (column.parts ?? []).flatMap(part => {
         const partValue = at(row, part.path);
         if (!hasValue(partValue)) return [];
