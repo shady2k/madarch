@@ -10,9 +10,8 @@
  * manifest's data, and a product that declares no plugin-filled kind plans no unit and runs no
  * process.
  */
-import { declareProducerScope } from '../graph/applicability.js';
 import { fillProductProfile } from '../graph/product-profile.js';
-import { storedApplicability, assertApplicability, assertProducedApplicability, cascadeApplicability } from '../graph/applicability.js';
+import { declareProducerScope, storedApplicability, assertApplicability, assertProducedApplicability, cascadeApplicability } from '../graph/applicability.js';
 import { readAgentUsageRows } from '../adapters/agent-usage.js';
 import { AgentMeter, type AgentRunBudget, type AgentUsageStop } from './agent-meter.js';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
@@ -335,7 +334,7 @@ export function applicabilityRefreshes(wiring: Pick<PluginTurnWiring, 'manifest'
 
 /** One unit per selected output kind of every declared producer. Missing locks refuse the plan. */
 export async function planPluginTurns(wiring: PluginTurnWiring): Promise<PluginTurnUnit[]> {
-  const applicability = await fillProductProfile(wiring.owner, wiring.contract, wiring.manifest, wiring.snapshots, wiring.expectedCodeRepositories);
+  const applicability = await fillProductProfile(wiring.owner, wiring.contract, wiring, wiring.snapshots, wiring.expectedCodeRepositories);
   const plan = planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, true, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
   const refreshes = applicabilityRefreshes(wiring, plan);
   const units: PluginTurnUnit[] = [];
@@ -351,13 +350,13 @@ export async function planPluginTurns(wiring: PluginTurnWiring): Promise<PluginT
       const companion = plugin.declaration?.produces.find(output => output.kind === kind.name)?.edgeOnly?.withKind;
       const selection = selectedVertex(wiring, companion ?? kind.name);
       const id = pluginTurnUnitId(name, kind.name, selection);
-      if (plugin.contract?.agent !== undefined && !refreshes.has(id) &&
-        applicability.some(mark => mark.kind === kind.name && mark.state === 'inapplicable')) continue;
       units.push({ id, plugin, kind, lock, patterns: [...new Set(kind.terms ?? [])] });
     }
   }
   if (wiring.agent === undefined) {
-    const needs = plan.agentNeeds.filter(need => units.some(unit => unit.kind.name === need.kind && unit.plugin.declaration?.agent !== undefined));
+    const needs = plan.agentNeeds.filter(need => units.some(unit => unit.kind.name === need.kind &&
+      unit.plugin.declaration?.agent !== undefined && (edgeOnlyOutput(unit) !== undefined || refreshes.has(unit.id) ||
+        !applicability.some(mark => mark.kind === unit.kind.name && mark.state === 'inapplicable'))));
     if (needs.length > 0) throw new Error(`${wiring.manifest.file}:1: ${agentNeedMessage(needs)}`);
   }
   return units;
@@ -828,13 +827,13 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const { PluginHost, RequestLog: PluginRequestLog } = await import('../plugin/host.js');
   const { RELEASE_CLOSURE_HASHES } = await import('../plugin/release-closures.js');
   const unit = unitOf(wiring, id);
-  if (unit.plugin.contract?.agent !== undefined) {
-    const marks = await storedApplicability(wiring.owner,wiring.contract);
+  if (unit.plugin.contract?.agent !== undefined && edgeOnlyOutput(unit) === undefined && !id.includes('#')) {
+    const marks = await storedApplicability(wiring.owner,wiring.contract,wiring);
     const mark = marks.find(mark => mark.kind === unit.kind.name && mark.state === 'inapplicable');
     if (mark !== undefined) {
       // The turn finds the kind already marked inapplicable: it searches nothing and states no new mark, so its
       // completion is the absence the kind carries, never the absence of a search it did not make.
-      completeOutcome({plugin:unit.plugin.id,kind:unit.kind.name,outcome:'inapplicable',produced:0,end:'inapplicable',problems:0,reason:mark.reason});
+      completeOutcome({plugin:unit.plugin.id,kind:unit.kind.name,outcome:'inapplicable',produced:0,end:'inapplicable',problems:0,reason:`Skipped due to a current applicability mark: ${mark.reason}`});
       return;
     }
   }
@@ -1486,8 +1485,8 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         if (wholeProduct) await execute(id,'applicability',outcome.result.end,async tx => {
           const end = outcome.result.end;
           if (end.state !== 'inapplicable') throw new Error(`${location}: applicability result changed`);
-          await assertApplicability(tx,wiring.contract,unit.kind.name,'inapplicable',end.searched,end.evidence.flatMap(draftEvidence));
-          await cascadeApplicability(tx,wiring.contract,wiring.manifest);
+          await assertApplicability(tx,wiring.contract,unit.kind.name,'inapplicable',end.searched,end.evidence.flatMap(draftEvidence),wiring,unit.plugin.id);
+          await cascadeApplicability(tx,wiring.contract,wiring);
         });
         completeOutcome({plugin:unit.plugin.id,kind:unit.kind.name,outcome:'inapplicable',produced:0,end:'inapplicable',problems:0,reason:outcome.result.end.searched});
         return;
@@ -1509,8 +1508,8 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         const execute = wiring.executeOperation;
         if (execute === undefined || wiring.sourceUid === undefined) throw new Error(`${location}: applicability operation authority is unavailable`);
         await execute(id,'applicable',{kind:unit.kind.name},async tx => {
-          await assertProducedApplicability(tx,wiring.contract,unit.kind.name);
-          await cascadeApplicability(tx,wiring.contract,wiring.manifest);
+          await assertProducedApplicability(tx,wiring.contract,unit.kind.name,wiring,unit.plugin.id);
+          await cascadeApplicability(tx,wiring.contract,wiring);
         });
       }
       // A file inventory can retain an earlier publication while reporting its partial coverage. File-edge
@@ -1684,7 +1683,8 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
     // 15: applicability describes the whole kind and agent turns can wait for its deterministic producers.
     // 16: the root keeps enumeration coverage after a split, and path selections are separate reuse inputs.
     // 17: ordinary dependency reads see standing facts across incremental publications.
-    version: 17,
+    // 18: applicability is qualified by the pinned producer and its declaration.
+    version: 18,
     unitScheduling(id, scope) {
       // The run's finalizing barrier stands on the roots its own plan recorded in its scope, and is never carried
       // into a later run: the retractions it finishes belong to the run that recorded them.
@@ -1811,7 +1811,13 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
       let planned: readonly KeyPartition[] = [];
       let incomplete = false;
       let refine = false;
-      await runPluginTurn(scopedWiring, unit.id, context.completeOutcome ?? (() => { throw new Error(`${import.meta.path}:1: operation outcome authority unavailable`); }), context.progress, context.signal, trackedPluginAnswerer(context.graph), context.runId, { plan: (partitions, partial, refineLeaves) => { planned = partitions; incomplete = partial; refine = refineLeaves; } });
+      let inapplicable = false;
+      await runPluginTurn(scopedWiring, unit.id, outcome => {
+        inapplicable = outcome.outcome === 'inapplicable';
+        if (context.completeOutcome === undefined) throw new Error(`${import.meta.path}:1: operation outcome authority unavailable`);
+        context.completeOutcome(outcome);
+      }, context.progress, context.signal, trackedPluginAnswerer(context.graph), context.runId, { plan: (partitions, partial, refineLeaves) => { planned = partitions; incomplete = partial; refine = refineLeaves; } });
+      if (inapplicable) return { outcome: 'draft' };
       if (refine && edgeOnlyOutput(selected) === undefined) throw new Error('partition refinement requires edge-only output');
       const declaredKey = wiring.contract.vertex.find((vertex) => vertex.name === selected.kind.name)?.key ?? [];
       const seen = new Set<string>();

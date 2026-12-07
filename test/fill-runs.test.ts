@@ -27,6 +27,8 @@ import { AGENT_USAGE } from '../src/graph/system-contract.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import { writeUsageFixture } from './agent-usage-fixture.js';
 import { TraceSpanReader } from '../src/obs/trace-report.js';
+import { fixture as scenarioFixture, open as openScenario } from './plugin-fill-scenario-fixture.js';
+import type { PluginAgentOptions } from '../src/plugin/agent.js';
 let owner: Awaited<ReturnType<typeof createTestDatabaseOwner>>;
 beforeAll(async () => { owner = await createTestDatabaseOwner(); });
 afterAll(async () => { await owner?.close(); });
@@ -625,3 +627,40 @@ test('a saved run shows its journal failure and drops the file its engine was bu
   })]) });
   expect((await readProgress(owner, 'packaged-journal')).map((event) => event.summary)).toContain(summary);
 });
+
+test('the named run explains a skipped agent turn with zero facts and no agent session', async () => {
+  const f = scenarioFixture('applicability');
+  const {owner: graph, run: press, rows} = await openScenario(f);
+  let connections = 0;
+  const pluginAgent: PluginAgentOptions = {
+    adapter: {id:'local-fixture',command:process.execPath,args:[]},
+    connect: async () => { connections++; throw new Error('a skipped turn must not connect'); },
+  };
+  try {
+    const first = await press(['X', 'B'], 'before-skip', {pluginAgent});
+    expect(first).toMatchObject({ok:true,state:'succeeded'});
+    const original = await readRun(graph, 'before-skip');
+    const product = Object.create(KnowledgeProduct.prototype) as KnowledgeProduct;
+    Object.assign(product, {
+      options: { productFolder: f.product }, open: async () => graph,
+      product: () => ({ name: original!.product }), storeFolder: () => f.home, storeRunOf: async () => null,
+    });
+    const part = createKnowledgePart({
+      json: (status, body) => Response.json(body, { status }),
+      refused: (status, error) => ({ response: Response.json({ error }, { status }) }),
+      errorLog: () => undefined,
+    }, product, () => []);
+    for (const runId of ['before-skip', 'repeat-skip']) {
+      if (runId === 'repeat-skip') expect(await press(['X', 'B'], runId, {pluginAgent})).toMatchObject({ok:true,state:'succeeded'});
+      const response = (await part.fillRuns(new Request(`http://wiki.test/api/fill-runs?run=${runId}`))).response;
+      expect(response.status).toBe(200);
+      const {run} = await response.json();
+      expect(run.outcomes.find((outcome: {kind:string}) => outcome.kind === 'B')).toMatchObject({
+        outcome:'inapplicable',produced:0,reason:expect.stringMatching(/^Skipped due to a current applicability mark: Inapplicable because X is inapplicable:/),
+      });
+      expect(run.units).toEqual(expect.arrayContaining([expect.objectContaining({unitId:'plugin-turns/probe-agent:B',status:'published'})]));
+    }
+    expect(await rows('B')).toEqual([]);
+    expect(connections).toBe(0);
+  } finally { await graph.close(); }
+}, 60_000);

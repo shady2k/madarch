@@ -69,7 +69,7 @@ import { kindOfUnit } from './unit-kind.js';
 import { fillProgressOfUnits } from './fill-progress.js';
 import { readTraceRunSummary, TraceChangedError, TraceSpanReader, type TraceRunSummaryValue } from '../obs/trace-report.js';
 import { withSpan } from '../obs/trace.js';
-import { assertPluginTurnsEnabled, fillStageConfigurationFrom } from '../product/manifest/fill-config.js';
+import { assertPluginTurnsEnabled, committedApplicabilitySnapshot, fillStageConfigurationFrom } from '../product/manifest/fill-config.js';
 import { firstFillStagesOfFiles, engineFirstFillStages, WORKFLOWS_FILE } from '../product/manifest/workflows.js';
 import { workingTreeFiles } from '../plugin/product-files.js';
 import { agentNeedMessage, planManifestFill } from '../plugin/fill-declarations.js';
@@ -1527,7 +1527,9 @@ export class KnowledgeProduct {
     if (!targets.ok) throw new WikiReadError(targets.message);
     const publication = await waitForManifestPublication(this.folder, signal);
     if (publication?.status === 'failed') throw new WikiReadError(`The catalogue could not be published: ${publication.message}`);
-    return fillPlanView(read.manifest, product.folder, targets.targets.order, targets.targets.entries.filter((entry) => entry.reason === 'requested').map((entry) => entry.kind), targets.targets.entries, pluginsOnly, await storedApplicability(await this.open(), writeContractOf(read.manifest)));
+    const snapshot = await committedApplicabilitySnapshot(product.folder);
+    const marks = snapshot === undefined ? [] : await storedApplicability(await this.open(), writeContractOf(snapshot.manifest), snapshot);
+    return fillPlanView(read.manifest, product.folder, targets.targets.order, targets.targets.entries.filter((entry) => entry.reason === 'requested').map((entry) => entry.kind), targets.targets.entries, pluginsOnly, marks);
   }
 
   /** Starts the fill if none is running; the answer says whether it started and why not. */
@@ -1561,8 +1563,9 @@ export class KnowledgeProduct {
       pauseAfterTokens = selectedAgent === undefined ? null : this.pauseAfterTokens();
       const plan = planManifestFill(read.manifest, product.folder, options.targets?.kinds, true, options.targets?.requested, pluginsOnly);
       if (!pluginsOnly && selectedAgent === undefined && plan.agentNeeds.length > 0) {
-        const marks = publication?.status === 'pending' ? [] : await storedApplicability(await this.open(), writeContractOf(read.manifest));
-        const view = fillPlanView(read.manifest, product.folder, options.targets?.kinds, options.targets?.requested, [], false, marks);
+        const snapshot = publication?.status === 'pending' ? undefined : await committedApplicabilitySnapshot(product.folder);
+        const marks = snapshot === undefined ? [] : await storedApplicability(await this.open(), writeContractOf(snapshot.manifest), snapshot);
+        const view = fillPlanView(snapshot?.manifest ?? read.manifest, product.folder, options.targets?.kinds, options.targets?.requested, [], false, marks);
         if (view.needsAgent.length > 0) throw new Error(`${read.manifest.file}:1: ${agentNeedMessage(view.needsAgent)}`);
       }
       const files = workingTreeFiles(product.folder);

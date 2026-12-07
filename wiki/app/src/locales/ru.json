@@ -1,7 +1,7 @@
 {
   "applicability": {
     "state": {
-      "not-searched": "Не исследовано",
+      "not-searched": "Не проверялось",
       "applicable": "Применимо",
       "empty": "Ничего не найдено",
       "unknown": "Неизвестно",

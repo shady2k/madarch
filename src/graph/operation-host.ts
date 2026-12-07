@@ -2,7 +2,7 @@
 import { AGENT_USAGE, AGENT_USAGE_RUN, AGENT_USAGE_UNIT } from './system-contract.js';
 import { AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_ATTEMPT_OPERATION, publishAgentJournal, publishAgentJournalAttempt, publishAgentQuestion, installsAgentQuestions, AGENT_JOURNAL_PERMISSIONS, type AgentQuestionReason, type AgentQuestionScope, type AgentJournalEntry } from './agent-journal.js';
 import { publishAgentUsage, type AgentUsageRecord } from './agent-usage.js';
-import { assertOutcomeApplicability } from './applicability.js';
+import { assertOutcomeApplicability, type ApplicabilitySnapshot } from './applicability.js';
 import {withFillStateIn,readRunGraphUidIn,readUnitGraphUidIn,readUnitGenerationIn,edgeRowsIn,readNodeIdIn,readRecordsIn,fillStateSelection,type GraphWriteContext} from './fill-state.js';
 import {SQL_TRANSACTION_KINDS} from '../sql-driver.js';
 import {readConfirmedDeferredIn} from './fill-orchestration.js';
@@ -67,6 +67,7 @@ export interface OperationHostOptions {
   readonly owner:DatabaseOwner; readonly queue:QueueService; readonly job:ClaimedJob;
   readonly contract:GraphContract; readonly capability:WriteCapability;
   readonly runUid:string; readonly unitUid:string; readonly context?:number;
+  readonly applicability?: ApplicabilitySnapshot;
 }
 export interface OperationWriteContext extends GraphWriteContext { readonly binding:WriteCapability; readonly runUid:string;
   /**
@@ -478,7 +479,7 @@ export function createOperationHost(options:OperationHostOptions):OperationHost 
     const producer = fields.producer;
     if (typeof producedKind === 'string' && typeof producer === 'string') {
       const evidenceUid = await set(tx,options.contract,'system.unit',options.unitUid,'outcome','failed',context);
-      await assertOutcomeApplicability(tx,options.contract,{kind:producedKind,plugin:producer,outcome:'failed',produced:0,reason},evidenceUid,String(fields.plan_scope ?? fields.scope ?? options.unitUid));
+      await assertOutcomeApplicability(tx,options.contract,{kind:producedKind,plugin:producer,outcome:'failed',produced:0,reason},evidenceUid,String(fields.plan_scope ?? fields.scope ?? options.unitUid), options.applicability);
     }
     await set(tx,options.contract,'system.unit',options.unitUid,'last_progress',reason,context);
     await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
@@ -560,7 +561,7 @@ export function createOperationHost(options:OperationHostOptions):OperationHost 
             const values = {produced_kind:outcome.kind,producer:outcome.plugin,outcome:outcome.outcome,produced:outcome.produced,...(outcome.end===undefined?{}:{end_state:outcome.end}),...(outcome.problems===undefined?{}:{problems:outcome.problems}),...(outcome.reason===undefined?{}:{reason:outcome.reason}),...(outcome.producerVersion===undefined?{}:{producer_version:outcome.producerVersion}),...(outcome.deferred===undefined||outcome.deferred.length===0||outcome.end!=='complete'||(outcome.problems??0)!==0?{}:{confirmed_deferred:JSON.stringify([...outcome.deferred].sort((left,right)=>byCodePoint(left.operationKey,right.operationKey)||byCodePoint(left.groupKey,right.groupKey)))})};
             const inputs = Object.entries(values).map(([property,value]) => ({sort:'vertex' as const,kind:'system.unit',subjectId:preflight.unitId!,property,operation:'assert' as const,value}));
             const assertionUids = await writeAssertions(tx,options.contract,inputs,context);
-            await assertOutcomeApplicability(tx,options.contract,outcome,Object.fromEntries(inputs.map((input,index)=>[input.property,assertionUids[index]])).outcome!,String(measured.plan_scope ?? measured.scope ?? options.unitUid));
+            await assertOutcomeApplicability(tx,options.contract,outcome,Object.fromEntries(inputs.map((input,index)=>[input.property,assertionUids[index]])).outcome!,String(measured.plan_scope ?? measured.scope ?? options.unitUid), options.applicability);
           }
         }
         await tx.query('SET CONSTRAINTS ALL IMMEDIATE');

@@ -902,7 +902,9 @@ async function planStageUnitsSpanned(
               : standing.get(unitId)?.generation === answer.generation
                 ? standing.get(unitId)!.settlement
                 : await readDeferredSettlement(database, { unitId: answer.unitId, generation: answer.generation });
-            const verdict = scheduling?.reuseAcrossRuns === false
+            const verdict = stage.id === 'plugin-turns' && answer.outcome === 'inapplicable'
+              ? { fresh: false as const, cause: 'the unit must recheck its applicability in this run', digest }
+              : scheduling?.reuseAcrossRuns === false
               ? { fresh: false as const, cause: `the unit is not carried between runs: the work it finishes belongs to the run that recorded it`, digest }
               : settled !== undefined && (settled.open.length > 0 || !settled.finalized)
                 ? { fresh: false as const, cause: settled.open.length > 0
