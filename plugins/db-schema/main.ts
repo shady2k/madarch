@@ -1278,7 +1278,7 @@ async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult>
   }
   const result = answerOf(model, [...snapshots.values()], about, unit.unitId);
   if (inputs.contract === undefined) return result;
-  const output = inputs.contract.vertices.find((vertex) => vertex.kind === unit.kind || vertex.kind === 'code.blob');
+  const output = inputs.contract.vertices.find((vertex) => vertex.kind === unit.kind);
   if (output === undefined) throw new Error(`no selected output contract for ${unit.kind}`);
   const fields = new Set(output.fields.map((field) => field.name));
   const edgeOutputs = new Set((inputs.edgeOutputs ?? []).map((edge) => JSON.stringify([edge.kind, edge.from, edge.to])));

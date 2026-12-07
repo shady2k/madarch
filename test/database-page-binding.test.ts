@@ -605,10 +605,13 @@ test.skipIf(!browserEnabled)('Chromium shows trigger facts, opens their pinned s
     const browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
     try {
       const tab = await browser.newPage();
+      await tab.setViewport({ width: 1320, height: 900 });
       await tab.evaluateOnNewDocument(() => { if (window === window.top) localStorage.setItem('madarch-wiki-language', 'ru'); });
       const base = `${server.url}/products/${basename(folder)}`;
       const triggers = '[data-section="triggers"]';
       await tab.goto(`${base}/e/code.table/${uid('items')}`, { waitUntil: 'domcontentloaded' });
+      await tab.waitForSelector(`${triggers} tbody tr, [data-testid="role-first-skip"]`);
+      if (await tab.$('[data-testid="role-first-skip"]')) await tab.click('[data-testid="role-first-skip"]');
       const row = await tab.waitForSelector(`${triggers} tbody tr`);
       expect(await row!.$$eval('td', cells => cells.map(cell => cell.textContent?.trim()))).toEqual([
         'items_guard', 'BEFORE', 'INSERT, UPDATE', expect.stringContaining('audit.guard'), 'db/schema.sql:4',
