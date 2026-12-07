@@ -399,7 +399,7 @@ function requestsTemplates(document: DocumentNode): boolean {
   return needed;
 }
 
-async function withSerialReads<T>(tx: OuterTransaction, read: (serial: OuterTransaction) => Promise<T>): Promise<T> {
+async function withSerialReads<T>(tx: OuterTransaction, read: (serial: OuterTransaction) => Promise<T>, signal?: AbortSignal): Promise<T> {
   // One connection, one statement at a time: resolvers of one level run together, and a client asked for a second
   // query while the first is in flight answers neither (the weight of a page's aliases must not break its read).
   let queue: Promise<unknown> = Promise.resolve();
@@ -408,7 +408,9 @@ async function withSerialReads<T>(tx: OuterTransaction, read: (serial: OuterTran
     get(target, property, receiver) {
       if (property === 'query') {
         return async (text: string, params?: readonly unknown[]) => {
+          signal?.throwIfAborted();
           const run = queue.then(async () => await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
+            signal?.throwIfAborted();
             if (closed) throw new Error('The GraphQL snapshot has stopped accepting reads.');
             const sql = text;
             span.setAttribute('db.sql.bytes', Buffer.byteLength(sql));
@@ -512,6 +514,7 @@ export async function executeGraphql(owner: DatabaseOwner, product: GraphqlProdu
       throw error;
     }
   }
+  const refusal = new AbortController();
   const work = owner.transaction('snapshot', tx => withSerialReads(tx, async serial => {
     await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
       const sql = "SELECT set_config('statement_timeout', $1, true)";
@@ -551,19 +554,30 @@ export async function executeGraphql(owner: DatabaseOwner, product: GraphqlProdu
     const { manifest, published, sdl, schema } = see;
     const structure = structureRevisionOf(sdl, templates.templates.templates);
     const context = new ReadContext(serial, manifest, published, product.folder, operation.lang, structure, templates.templates, templates.files, new Map(templates.templates.templates.map((one) => [one.name, one.body])), templates.findings, product.readText, product.logs, {}, product.sourceProduct, product.readPinnedText, see.revision);
-    const result = await executeRead({
+    const result = await execute({
       schema,
       document,
       variableValues: operation.variables,
       operationName: operation.operationName ?? undefined,
       contextValue: context,
-      fieldResolver: context.resolve,
+      abortSignal: refusal.signal,
+      fieldResolver: async (...args) => {
+        refusal.signal.throwIfAborted();
+        try {
+          return await context.resolve(...args);
+        } catch (error) {
+          // An input refusal discards all data. Stop execution immediately, even under a nullable parent.
+          // The snapshot waits only for the SQL already on its connection.
+          if (error instanceof GraphRefusal) refusal.abort(error);
+          throw error;
+        }
+      },
     });
     // A statement timeout or a cancellation is the operation's, not a field's: the transaction rolls back and the
     // answer is one TIMEOUT error with no data.
     if (result.errors?.some((error) => isStatementTimeout(error)) === true) throw new GraphqlRefusal('TIMEOUT', `the query did not finish within ${String(deadlineMs)} ms`, 200);
     return result;
-  }));
+  }, refusal.signal));
   // A deadline of the executor's own, beside the statement timeout: when it passes, the backend's statement is
   // cancelled and the transaction is awaited to its rollback, so nothing of the operation keeps running.
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -574,9 +588,8 @@ export async function executeGraphql(owner: DatabaseOwner, product: GraphqlProdu
   work.catch(() => undefined);
   try {
     const result = await Promise.race([work, deadline]);
+    refusal.signal.throwIfAborted();
     if (result.errors !== undefined && result.errors.length > 0) {
-      const refusal = result.errors.find(error => error.originalError instanceof GraphRefusal)?.originalError;
-      if (refusal instanceof GraphRefusal) return inputRefusal(refusal);
       return {
         status: 200,
         body: boundResponse({
@@ -591,20 +604,20 @@ export async function executeGraphql(owner: DatabaseOwner, product: GraphqlProdu
     }
     return { status: 200, body: boundResponse({ data: result.data }) };
   } catch (error) {
-    if (error instanceof GraphRefusal) return inputRefusal(error);
-    if (error instanceof GraphqlRefusal) {
-      if (expired) {
-        if (backend !== undefined) await owner.run(async (tx) => { await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
-          const sql = 'SELECT pg_cancel_backend($1)';
-          span.setAttribute('db.sql.bytes', Buffer.byteLength(sql));
-          const result = await tx.query(sql, [backend]);
-          span.setAttribute('db.rows', result.rows.length);
-          return result;
-        }); }).catch(() => undefined);
-        await work.catch(() => undefined);
-      }
-      return { status: error.status, body: { errors: [{ message: error.message, extensions: { code: error.code } }] } };
+    const known = refusal.signal.reason as unknown;
+    if (expired) {
+      if (backend !== undefined) await owner.run(async (tx) => { await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
+        const sql = 'SELECT pg_cancel_backend($1)';
+        span.setAttribute('db.sql.bytes', Buffer.byteLength(sql));
+        const result = await tx.query(sql, [backend]);
+        span.setAttribute('db.rows', result.rows.length);
+        return result;
+      }); }).catch(() => undefined);
+      await work.catch(() => undefined);
     }
+    if (known instanceof GraphRefusal) return inputRefusal(known);
+    if (error instanceof GraphRefusal) return inputRefusal(error);
+    if (error instanceof GraphqlRefusal) return { status: error.status, body: { errors: [{ message: error.message, extensions: { code: error.code } }] } };
     if (error instanceof SchemaRefusal) return { status: 400, body: { errors: [{ message: error.message }] } };
     log.error('GraphQL operation failed', {}, error);
     return { status: 500, body: { errors: [{ message: 'The graph read failed.', extensions: { code: 'FAILED', path: '/query' } }] } };

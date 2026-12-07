@@ -313,7 +313,7 @@ test.each([
   }
 });
 
-test('owned link counts group visible foreign key parts and refuse unrelated link identities', async () => {
+test('owned link counts group visible foreign key parts', async () => {
   const count = 'ownedLinkCount(fieldOwner: {edge: "code.column-table", direction: OUT}, link: "code.foreign-key")';
   const answer = await executeGraphql(owner, { folder, manifests }, {
     query: `query ($orders: ID!, $items: ID!) {
@@ -343,36 +343,68 @@ test('owned link counts group visible foreign key parts and refuse unrelated lin
       await tx.query('RELEASE SAVEPOINT hidden_target');
     }
   });
+});
 
-
-  let siblingFinished = false;
+test('an owned link refusal closes the snapshot before an unrelated resolver finishes', async () => {
+  const count = 'ownedLinkCount(fieldOwner: {edge: "code.column-table", direction: OUT}, link: "code.foreign-key")';
+  const slowRead = Promise.withResolvers<null>();
+  let slowStarted = false;
+  let slowReleased = false;
+  let countFinished = false;
+  let columnBatchStarts = 0;
+  let snapshotClosed = false;
+  const releaseSlow = () => {
+    slowReleased = true;
+    slowRead.resolve(null);
+  };
   const observed = new Proxy(owner, { get: (object, key, receiver) => key === 'transaction'
     ? (mode: 'snapshot', read: (snapshot: OuterTransaction) => Promise<unknown>) => object.transaction(mode, async tx => {
       const snapshot = new Proxy(tx, { get: (target, field, to) => field === 'query'
         ? async (...args: Parameters<OuterTransaction['query']>) => {
-          const countsLinks = args[0].includes('count(DISTINCT e.discriminator)');
-          if (countsLinks) await Bun.sleep(30);
-          const rows = await target.query(...args);
-          if (countsLinks) siblingFinished = true;
-          return rows;
+          if (args[1]?.includes('code.has-column')) columnBatchStarts += 1;
+          if (args[0].includes('count(DISTINCT e.discriminator)')) {
+            const result = await target.query(...args);
+            // Keep the first batch in flight while the refusal closes the queue to the column batch.
+            await Bun.sleep(30);
+            countFinished = true;
+            return result;
+          }
+          return await target.query(...args);
         }
         : Reflect.get(target, field, to) });
       return await read(snapshot);
-    })
+    }).finally(() => { snapshotClosed = true; })
     : Reflect.get(object, key, receiver) });
-  const read = await executeGraphql(observed, { folder, manifests }, {
-    query: `query ($id: ID!) {
-      entity(id: $id) {
-        refused: ${count.replace('code.foreign-key', 'code.renamed-from')}
-        sibling: ${count}
-      }
-    }`, variables: { id: uid('items') },
-  });
-  expect(read.status).toBe(400);
-  expect(read.body).toMatchObject({ errors: [{ extensions: { code: 'SCHEMA_INVALID', path: '/link' } }] });
-  expect(read.body.data).toBeUndefined();
-  expect(siblingFinished).toBe(true);
-  expect(JSON.stringify(read.body)).not.toMatch(/validation\.(?:js|ts)|\/\$bunfs\/|transaction has ended/u);
+  const deadlineMs = 3000;
+  const watchdog = setTimeout(releaseSlow, deadlineMs * 2);
+  try {
+    const read = await executeGraphql(observed, { folder, manifests, deadlineMs, logs: () => {
+      slowStarted = true;
+      return slowRead.promise;
+    } }, {
+      query: `query ($id: ID!) {
+        logs
+        entity(id: $id) {
+          refused: ${count.replace('code.foreign-key', 'code.renamed-from')}
+          sibling: ${count}
+          ... on KindCodeTable { codeHasColumn(first: 0) { totalCount } }
+        }
+      }`, variables: { id: uid('items') },
+    });
+    expect(slowStarted).toBe(true);
+    expect({ status: read.status, body: read.body }).toMatchObject({
+      status: 400, body: { errors: [{ extensions: { code: 'SCHEMA_INVALID', path: '/link' } }] },
+    });
+    expect(read.body.data).toBeUndefined();
+    expect(slowReleased).toBe(false);
+    expect(snapshotClosed).toBe(true);
+    expect(countFinished).toBe(true);
+    expect(columnBatchStarts).toBe(0);
+    expect(JSON.stringify(read.body)).not.toMatch(/validation\.(?:js|ts)|\/\$bunfs\/|transaction has ended/u);
+  } finally {
+    clearTimeout(watchdog);
+    releaseSlow();
+  }
 });
 
 test.skipIf(!browserEnabled)('Chromium keeps database catalogue filters clear of column headings', async () => {
