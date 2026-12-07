@@ -6,6 +6,7 @@ import { canonicalJsonDigest } from '../model/canonical.js';
 import { errorText } from '../model/error-text.js';
 import { producerSucceeded, producerClean } from './producer-outcomes.js';
 import { ClosureRefusal } from '../plugin/closure-refusal.js';
+import { ContractRefusal } from '../plugin/results.js';
 import { readProducerOutcomes, readProducerOutcomesIn } from '../graph/producer-outcomes.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import { byCodePoint } from '../model/order.js';
@@ -1857,13 +1858,18 @@ async function attemptUnit(
 type StageThrow =
   | { readonly kind: 'blocked'; readonly reason: string }
   | { readonly kind: 'bound'; readonly bound: string; readonly message: string }
+  | { readonly kind: 'contract'; readonly code: string; readonly message: string }
   | { readonly kind: 'stale'; readonly message: string }
   | { readonly kind: 'raised'; readonly thrown: unknown; readonly text: string };
 
 /** Only this boundary reads a stage's thrown value; its callers use the classified strings. */
 function classifyStageThrow(thrown: unknown): StageThrow {
   try {
-    if (thrown instanceof ClosureRefusal) {
+    if (thrown instanceof ContractRefusal) {
+      const code: unknown = thrown.cause;
+      const message: unknown = thrown.message;
+      if (typeof code === 'string' && typeof message === 'string') return { kind: 'contract', code, message };
+    } else if (thrown instanceof ClosureRefusal) {
       const code: unknown = thrown.code;
       const message: unknown = thrown.message;
       if (code === 'plugin-tool' && typeof message === 'string') return { kind: 'blocked', reason: message };
@@ -2143,25 +2149,29 @@ async function attemptUnitPhases(
       if (cancelledEvent !== undefined) await orchestrator.sink?.(cancelledEvent);
       return { claimed: true, unitId: unit.unitId, generation: unit.generation, result: 'cancelled', summary: bound.message, job: 'completed' };
     }
-    if (failure?.kind === 'bound') {
-      const bound = failure;
+    if (failure?.kind === 'bound' || failure?.kind === 'contract') {
+      // A bound its run declares, and a declaration that refuses the answer, are the same wall on every attempt: the
+      // generation fails at once, and no retry is spent on it (owner's decision, 2026-11-15; ALX-3123).
+      const stopped = failure;
+      const cause = stopped.kind === 'bound' ? 'bound-exhausted' : 'contract-refused';
+      const summary = stopped.kind === 'bound' ? `${unit.unitId} was stopped by its ${stopped.bound} bound and is not retried: ${stopped.message}` : `${unit.unitId} is not retried: its declaration refuses the answer (${stopped.code}): ${stopped.message}`;
       const at=orchestrator.clock();
       const operation=await orchestrator.operations.open({unit,plan,job:request.job,queue:orchestrator.queue});
       let failedEvent: FillProgressEvent | undefined;
       let failed: boolean;
       try {
-        failed=await operation.host.fail(bound.message,async(tx,writeContext)=>{
-          const step=await advanceUnitIn(tx,{unitId:unit.unitId,event:{type:'fail',at,generation:unit.generation,fence,cause:'bound-exhausted'}},writeContext);
+        failed=await operation.host.fail(summary,async(tx,writeContext)=>{
+          const step=await advanceUnitIn(tx,{unitId:unit.unitId,event:{type:'fail',at,generation:unit.generation,fence,cause}},writeContext);
           if(!step.ok)throw new Error(`${new URL(import.meta.url).pathname}:1660: FAILURE_CONFLICT ${step.refusal.reason}`);
-          failedEvent=await appendProgressIn(tx,{runId:unit.runId,at,stage:unit.stageId,unitId:unit.unitId,generation:unit.generation,kind:'unit-failed',summary:`${unit.unitId} was stopped by its ${bound.bound} bound and is not retried: ${bound.message}`});
+          failedEvent=await appendProgressIn(tx,{runId:unit.runId,at,stage:unit.stageId,unitId:unit.unitId,generation:unit.generation,kind:'unit-failed',summary});
         });
       } catch (error) {
-        if (error instanceof AttemptStaleError) return await claimLapsed(orchestrator, unit, request.job, bound.message);
+        if (error instanceof AttemptStaleError) return await claimLapsed(orchestrator, unit, request.job, stopped.message);
         throw error;
       }
-      if (!failed) return await claimLapsed(orchestrator, unit, request.job, bound.message);
+      if (!failed) return await claimLapsed(orchestrator, unit, request.job, stopped.message);
       if(failedEvent!==undefined)await orchestrator.sink?.(failedEvent);
-      return {claimed:true,unitId:unit.unitId,generation:unit.generation,result:'failed',summary:bound.message,job:'failed'};
+      return {claimed:true,unitId:unit.unitId,generation:unit.generation,result:'failed',summary,job:'failed'};
     }
     if (failure?.kind === 'stale') return await claimLapsed(orchestrator, unit, request.job, failure.message);
     if (failure?.kind === 'raised' || result === undefined) {

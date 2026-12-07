@@ -53,6 +53,8 @@ interface ExpandedOutput {
   index: number;
   kind: string;
   fields: readonly string[];
+  /** The fields the declaration itself claims, before the natural key a claim states with them. */
+  claimed: readonly string[];
   /** The declaration's reads that this kind's turn can make: never a kind that rests on the kind it fills. */
   reads: readonly FillRead[];
   declaration: PluginManifest['produces'][number];
@@ -106,7 +108,11 @@ export function effectiveReadsOf(input: FillDeclarationInput, kind: string, aske
     for (const declaration of plugin.manifest.produces) {
       if (declaration.edgeOnly !== undefined) continue;
       if (declaration.kind !== '*' && declaration.kind !== kind) continue;
-      expanded.push({ declaration, fields: declaration.fields === '*' ? fieldsOf(kind) : declaration.fields, agent: plugin.manifest.agent !== undefined });
+      const fields = declaration.fields === '*' ? fieldsOf(kind) : declaration.fields;
+      // A deterministic claim that names no field of a kind which declares fields plans no turn, so it reads nothing of
+      // this fill: its inputs would otherwise pull kinds in and make another kind look unproduced (ALX-3123).
+      if (plugin.manifest.agent === undefined && fields.length === 0 && fieldsOf(kind).length > 0) continue;
+      expanded.push({ declaration, fields, agent: plugin.manifest.agent !== undefined });
     }
   }
   // A claim covers the kind's natural key too: the producer that makes a vertex states the key with it.
@@ -179,14 +185,25 @@ export function planFillDeclarations(input: FillDeclarationInput) {
         // A deterministic claim states the kind's natural key with the vertex it makes, so the key is that producer's
         // field too; an agent's scoped output states only the fields it was asked for.
         const fields = edgeOnly !== undefined || declaration.coverage === 'gaps' || plugin.manifest.agent !== undefined ? declared : [...new Set([...declared, ...(kind!.key ?? [])])];
-        expanded.push({ plugin, index, kind: name, fields, reads: forwardReads(kinds, name, declaration.reads ?? [], plugin.manifest.agent !== undefined, input.plugins), declaration });
+        expanded.push({ plugin, index, kind: name, fields, claimed: declared, reads: forwardReads(kinds, name, declaration.reads ?? [], plugin.manifest.agent !== undefined, input.plugins), declaration });
       }
     }
   }
+  // A deterministic plugin whose blanket claim resolves to no field has nothing to fill: every field of the kind belongs
+  // to another producer (the agent, through its binding), and a unit for it would ask the plugin to answer about a
+  // kind it may not write. It runs no turn, and the kind is the other producers' (ALX-3123). An edge-only output whose
+  // companion vertex turn is walled goes with it: an edge between entities no turn writes has no turn to belong to.
+  const claimKey = (plugin: string, kind: string): string => JSON.stringify([plugin, kind]);
+  const walled = new Set(expanded.filter((entry) => entry.declaration.edgeOnly === undefined
+    && entry.declaration.coverage !== 'gaps' && entry.plugin.manifest.agent === undefined
+    && entry.claimed.length === 0 && (kinds.get(entry.kind)?.fields.length ?? 0) > 0)
+    .map((entry) => claimKey(entry.plugin.manifest.name, entry.kind)));
+  const runnable = expanded.filter((entry) => !walled.has(claimKey(entry.plugin.manifest.name, entry.kind))
+    && !(entry.declaration.edgeOnly !== undefined && walled.has(claimKey(entry.plugin.manifest.name, entry.declaration.edgeOnly.withKind))));
   // Coverage is declaration-based; runtime omissions never activate another producer. An entry's fields already carry
   // the kind's natural key when the entry is a claim, so a key is never a gap while a producer of the kind runs.
-  const claims = expanded.filter((entry) => entry.declaration.coverage !== 'gaps' && entry.declaration.edgeOnly === undefined);
-  const entries = expanded.flatMap((entry) => {
+  const claims = runnable.filter((entry) => entry.declaration.coverage !== 'gaps' && entry.declaration.edgeOnly === undefined);
+  const entries = runnable.flatMap((entry) => {
     if (entry.declaration.coverage !== 'gaps') return [entry];
     const sameKind = claims.filter((claim) => claim.kind === entry.kind);
     const covered = new Set<string>(sameKind.flatMap((claim) => claim.fields));
@@ -581,7 +598,13 @@ export function planManifestFill(manifest: KindsManifest, folder: string, select
   // The declarations the plan hands the planner: one source of the reads a kind's turn takes.
   const input: FillDeclarationInput = { kinds: declared, plugins: executable };
   const askedKinds = new Set(requested);
-  const covered = new Set(executable.flatMap((plugin) => plugin.manifest.produces.filter(output => output.edgeOnly === undefined).flatMap((output) => [...(output.kind === '*' ? [...manifest.kinds.keys()].filter((name) => !supportKinds.has(name)) : [output.kind]), ...(output.support?.vertices ?? [])])));
+  // A deterministic claim that names no field of a kind which declares fields is no producer of it: the planner plans
+  // no turn for it (ALX-3123), so it covers nothing here either.
+  const claimsAField = (plugin: FillPluginDeclaration, output: { readonly kind: string; readonly fields: readonly string[] | '*' }): boolean =>
+    plugin.manifest.agent !== undefined || output.fields === '*' || output.fields.length > 0 || (manifest.kinds.get(output.kind)?.fields ?? []).length === 0;
+  const covered = new Set(executable.flatMap((plugin) => plugin.manifest.produces.filter(output => output.edgeOnly === undefined).flatMap((output) => claimsAField(plugin, output)
+    ? [...(output.kind === '*' ? [...manifest.kinds.keys()].filter((name) => !supportKinds.has(name)) : [output.kind]), ...(output.support?.vertices ?? [])]
+    : [])));
   const selected = new Set<string>();
   const collect = (name: string): void => {
     if (selected.has(name)) return;
@@ -649,7 +672,7 @@ export function planManifestFill(manifest: KindsManifest, folder: string, select
     // is not planned, so the plan needs no agent and refuses nothing. The full plan's `agentNeeds` is kept for the page,
     // which says which fields this press will not fill.
     const deterministicPlugins = executable.filter((plugin) => plugin.manifest.agent === undefined);
-    const deterministic = new Set(deterministicPlugins.flatMap((plugin) => plugin.manifest.produces.filter(output => output.edgeOnly === undefined).flatMap((output) => output.kind === '*' ? [...manifest.kinds.keys()] : [output.kind])));
+    const deterministic = new Set(deterministicPlugins.flatMap((plugin) => plugin.manifest.produces.filter(output => output.edgeOnly === undefined && claimsAField(plugin, output)).flatMap((output) => output.kind === '*' ? [...manifest.kinds.keys()] : [output.kind])));
     const optionalAgentKinds = plannedKinds.map(kind =>
       hasAgent && fielded(kind.name) && !deterministic.has(kind.name) && !supportKinds.has(kind.name)
         ? { ...kind, producerRequired: false }

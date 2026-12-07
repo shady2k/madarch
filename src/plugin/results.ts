@@ -65,6 +65,45 @@ export interface ResultRefusal {
   readonly where: string;
 }
 
+/**
+ * The refusal codes a declaration makes of a plugin's answer: a field, a kind, an edge end, a key or a removed entity the
+ * contract does not hold. The same answer meets the same refusal on every attempt, so a unit whose turn ended with one
+ * is failed at once instead of being retried (ALX-3123).
+ */
+export const CONTRACT_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  'undeclared-kind', 'undeclared-field', 'undeclared-key-edge', 'undeclared-key-field', 'missing-key-edge',
+  'undeclared-edge-kind', 'undeclared-edge-end', 'duplicate-vertex', 'duplicate-edge', 'duplicate-removal', 'malformed-result',
+]);
+
+/** Whether a refusal code is one a declaration makes of an answer, and no retry can lift. */
+export function isContractRefusal(code: string): boolean {
+  return CONTRACT_REFUSAL_CODES.has(code);
+}
+
+/**
+ * The refusal a failed turn ends with, or undefined when another attempt may survive it (ALX-3123). The host states a
+ * refusal it made itself (`malformed-result`) as the turn's own cause; a refusal the plugin met while applying an
+ * operation comes back flattened as `extract-failed`, and `remembered` is the code the turn kept from that operation. A
+ * turn that ended for another reason — a process that exited, a bound — keeps its own cause and its retry.
+ */
+export function contractRefusalOf(cause: string, remembered: string | undefined): string | undefined {
+  if (isContractRefusal(cause)) return cause;
+  return cause === 'extract-failed' ? remembered : undefined;
+}
+
+/**
+ * The error a unit ends with when its declaration refused the answer. Its `cause` is the refusal's own code, which the
+ * plugin protocol carries back as the plugin's error cause, so the fill can fail the unit at once and name the refusal.
+ */
+export class ContractRefusal extends Error {
+  readonly cause: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = 'ContractRefusal';
+    this.cause = code;
+  }
+}
+
 /** One unit's answer, held against the declaration and put in a stable order. */
 export interface ValidatedUnit {
   readonly unitId: string;
