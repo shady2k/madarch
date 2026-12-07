@@ -194,6 +194,34 @@ function uniqueTuple(box: Box, pairs: readonly Pair[]): boolean {
   });
 }
 
+function spreadParallelNeighbours(
+  boxes: Box[], columns: number, subject: string, neighbourCounts: ReadonlyMap<string, number>,
+): void {
+  const focus = boxes.findIndex(box => box.id === subject);
+  if (focus < 0 || columns < 2) return;
+  const column = focus % columns;
+  let bestGain = 0;
+  let swap: [number, number] | undefined;
+  for (let index = column; index < boxes.length; index += columns) {
+    const count = neighbourCounts.get(boxes[index]!.id) ?? 0;
+    if (count < 2) continue;
+    const rowStart = index - column;
+    for (const adjacent of [index - 1, index + 1]) {
+      if (adjacent < rowStart || adjacent >= rowStart + columns || adjacent >= boxes.length) continue;
+      const gain = count - (neighbourCounts.get(boxes[adjacent]!.id) ?? 0);
+      if (gain <= bestGain) continue;
+      bestGain = gain;
+      swap = [index, adjacent];
+    }
+  }
+  // Several straight vertical routes share a narrow strip for their labels.
+  // Give the busiest parallel group a column gap before Archify routes it.
+  if (swap !== undefined) {
+    const [from, to] = swap;
+    [boxes[from], boxes[to]] = [boxes[to]!, boxes[from]!];
+  }
+}
+
 /** Derive the Archify input and the exact link list from the same complete projection. */
 export function erdOf(edges: readonly unknown[], options: { title: string; lang: string; base: string; subject: string; hideIsolated?: boolean }) {
   const { boxes, constraints, targets } = assemble(edges);
@@ -208,11 +236,15 @@ export function erdOf(edges: readonly unknown[], options: { title: string; lang:
   const fields: Record<string, string[]> = {};
   const placements = new Map<string, Placement>();
   const ends = new Map<string, number>();
+  const neighbourCounts = new Map<string, number>();
   for (const { pairs } of constraints) {
     const { from, to } = pairs[0]!;
     if (from.owner === to.owner) continue;
     for (const owner of [from.owner, to.owner]) ends.set(owner, (ends.get(owner) ?? 0) + 1);
+    const neighbour = from.owner === options.subject ? to.owner : to.owner === options.subject ? from.owner : undefined;
+    if (neighbour !== undefined) neighbourCounts.set(neighbour, (neighbourCounts.get(neighbour) ?? 0) + 1);
   }
+  spreadParallelNeighbours(rows, columns, options.subject, neighbourCounts);
   let [x, y] = grid.origin;
   let height = 0;
   const entities = rows.map((box, at) => {

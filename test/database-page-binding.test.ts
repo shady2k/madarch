@@ -115,8 +115,8 @@ beforeAll(async () => {
   const store = browserEnabled ? storeDatabasePath(productStoreFolder(folder, knowledgeRootOf(root))) : undefined;
   owner = await createTestDatabaseOwner({ graphContract: contract, ...(store === undefined ? {} : { store }) });
   if (browserEnabled) {
-    // The graph identity breaks layout ties between equally named tables, so keep it fixed in this fixture.
-    const productUid = '019a0000-0000-7000-8000-000000000001';
+    // This namespace puts the parallel FK routes on the same vertical grid column.
+    const productUid = '019a0000-0000-7000-8000-000000000004';
     await owner.transaction('write', tx => bootstrapWriteIdentity(tx, 'system.product', productUid, productUid));
   }
   await publishValidatedManifests(owner, validation.value);
@@ -1815,6 +1815,32 @@ test.skipIf(!browserEnabled)('Chromium settles embedded ERDs across direct opens
         const table = kind === 'code.table';
         if (name === 'orders') {
           await loaded('en', true);
+          const frame = (await page.$(frameSelector))!;
+          const diagram = (await frame.contentFrame())!;
+          const layout = await diagram.evaluate(() => {
+            const labels = Array.from(document.querySelectorAll<SVGGElement>('svg g[data-edge-label]'))
+              .flatMap(group => {
+                const mask = group.querySelector<SVGRectElement>('rect.c-mask');
+                if (mask === null) return [];
+                const { x, y, width, height } = mask.getBBox();
+                return [{ label: group.getAttribute('data-edge-label'), x, y, width, height }];
+              });
+            const overlaps = labels.flatMap((a, index) => labels.slice(index + 1)
+              .filter(b => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height)
+              .map(b => [a.label, b.label]));
+            return {
+              labels: labels.map(({ label }) => label).sort(),
+              overlaps,
+              routes: new Set(Array.from(
+                document.querySelectorAll('svg path[data-er-ends][data-edge-id]'), path => path.getAttribute('data-edge-id'),
+              )).size,
+              links: Array.from(document.querySelectorAll('svg a[data-madarch-link]'), link => link.getAttribute('href')),
+            };
+          });
+          expect(layout.labels).toEqual(['items_order_id_fkey', 'outside', 'pair · minimum unknown', 'second', 'third']);
+          expect(layout.overlaps).toEqual([]);
+          expect(layout.routes).toBe(5);
+          expect(layout.links).toContain(`/e/code.table/${uid('items')}`);
           await measure(name);
           await reachEndOfTallFrame();
           continue;

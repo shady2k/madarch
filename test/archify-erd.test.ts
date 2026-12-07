@@ -71,6 +71,37 @@ test('Archify draws three parallel constraints on a one-column target with wide 
   expect(html.match(/<path [^>]+data-er-ends=/gu)).toHaveLength(3);
 });
 
+test('parallel foreign keys between tables produce readable labels and preserve their links', async () => {
+  const picture = erdOf([
+    box('items-local', 'items'), box('items-remote', 'items'), box('orders', 'orders'),
+    field('item-id', 'id', 'items-local', { type: 'bigint', primaryKey: true, nullable: false }),
+    field('order-id', 'order_id', 'items-local', { type: 'bigint', nullable: false }),
+    field('qty', 'qty', 'items-local', { type: 'integer' }),
+    field('remote-id', 'id', 'items-remote', { type: 'bigint' }),
+    field('id', 'id', 'orders', { type: 'bigint', primaryKey: true, nullable: false }),
+    field('note', 'note', 'orders', { type: 'text', nullable: true }),
+    link('one', 'items_order_id_fkey', 'order-id', 'id', 0),
+    link('two-a', 'pair', 'order-id', 'id', 0), link('two-b', 'pair', 'qty', 'note', 1),
+    link('three', 'second', 'order-id', 'id', 0), link('four', 'third', 'order-id', 'id', 0),
+    link('five', 'outside', 'note', 'remote-id', 0),
+  ], { title: 'orders', lang: 'en', base: '/products/example', subject: 'orders' });
+  const html = archifyFrame(await renderArchify(picture.document, undefined), picture);
+  expect(html.match(/<path [^>]+data-er-ends=/gu)).toHaveLength(5);
+  for (const { label } of picture.document.relationships) expect(html).toContain(`>${label}</text>`);
+  expect(picture.constraints.map(({ label, pairs }) => [label, pairs.map(({ from, to }) => [from.name, to.name])])).toEqual([
+    ['items_order_id_fkey', [['order_id', 'id']]],
+    ['outside', [['note', 'id']]],
+    ['pair', [['order_id', 'id'], ['qty', 'note']]],
+    ['second', [['order_id', 'id']]],
+    ['third', [['order_id', 'id']]],
+  ]);
+  expect(Object.values(picture.links).sort()).toEqual([
+    '/products/example/e/example.record/items-local',
+    '/products/example/e/example.record/items-remote',
+    '/products/example/e/example.record/orders',
+  ]);
+});
+
 test('ERD frame geometry stays put when the viewer chrome toggles its stage rail', () => {
   const html = archifyFrame('<html><body></body></html>', { links: {}, fields: {} });
   // The frame's height message is the page container's bottom. The rail's own compact spacing changes the page's cards,
