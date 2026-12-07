@@ -63,12 +63,13 @@ None.
 - `src/plugin/fill-declarations.ts`: an expanded output records the fields its declaration itself claims. A deterministic
   claim on a kind that declares fields, whose claim names none of them, is no turn: it is dropped before units, coverage
   and reads are derived. An edge-only output whose companion vertex turn is dropped goes with it, so no unit names a
-  dependency the plan does not hold.
+  dependency the plan does not hold. `planManifestFill` counts such a claim as covering no kind, so a plugins-only press
+  leaves the kind out instead of refusing it as unnamed.
 - `src/plugin/results.ts`: `CONTRACT_REFUSAL_CODES` names the refusal codes a declaration makes of an answer, and
   `ContractRefusal` carries one as its `cause`.
-- `src/fill/plugin-turns.ts`: an answer the host refuses with such a code ends the turn with a `ContractRefusal`; a
-  refused operation reaches the plugin with its code, and the plugin's answer carries that code back as the unit's cause
-  (`src/plugin/host.ts`, `src/plugin-sdk.ts`).
+- `src/fill/plugin-turns.ts`: the turn keeps the code of a refusal its own declaration made of an operation the plugin
+  applied; the plugin's answer comes back flattened as `extract-failed`, and the kept code ends the turn with a
+  `ContractRefusal`. The plugin SDK is not edited, so no closure hash and no release approval moves.
 - `src/fill/orchestrator.ts` and `src/fill/fsm.ts`: a `contract` throw fails the generation at once under the new
   `contract-refused` cause, written to the journal with the refusal's code, and no retry is spent.
 

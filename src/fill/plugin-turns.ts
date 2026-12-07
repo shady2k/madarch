@@ -1051,13 +1051,25 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
    * never made valid by a later attempt that published.
    */
   const deferredAnswers = new Set<string>();
+  /**
+   * The code of a refusal this turn's own declaration made of the plugin's answer: the plugin reports the refusal back
+   * flattened as `extract-failed`, and this is what the declaration refused, so the turn can fail the unit at once
+   * instead of spending a retry on the same wall (ALX-3123).
+   */
+  let contractRefusal: string | undefined;
   /** One operation's body, validated by the same checks the immediate and the final variant share. */
   type CheckedOperation = Extract<ReturnType<typeof validateUnitResult>, { ok: true }>['unit'];
   const checkOperation = (unitId: string, contractVersion: string | undefined, operation: import('../plugin/protocol.js').PluginFactsOperation): { unit: CheckedOperation } => {
     if (unitId !== id) throw new Error(`${location}: operation names another unit`);
     if (contractVersion !== undefined && contractVersion !== graphContractVersion(wiring.contract)) throw new Error(`${location}: CONTRACT_VERSION_MISMATCH`);
     const checked = validateUnitResult(outputs, { unitId, ...operation, edges: [...(operation.edges ?? []), ...(operation.edgeRemovals ?? [])], end: { state: 'complete' } });
-    if (!checked.ok) throw new ContractRefusal(checked.refusal.code, `${location}: ${checked.refusal.message}`);
+    if (!checked.ok) {
+      const refusal = isContractRefusal(checked.refusal.code)
+        ? new ContractRefusal(checked.refusal.code, `${location}: ${checked.refusal.message}`)
+        : new Error(`${location}: ${checked.refusal.message}`);
+      if (refusal instanceof ContractRefusal) contractRefusal ??= checked.refusal.code;
+      throw refusal;
+    }
     access.assertWrites(checked.unit);
     for (const fact of [...checked.unit.vertices, ...checked.unit.edges, ...(operation.removals ?? []), ...(edgeOnly ? operation.edgeRemovals ?? [] : [])]) {
       const path = edgeOnly && 'from' in fact ? anchor(fact).key['path']
@@ -1437,8 +1449,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         const spent = meter?.overBudget() ?? meter?.stop();
         if (spent !== undefined) throw new UnitBoundStop('tokens', spent.message);
         // A refusal of the declaration is the same wall on every attempt: the unit ends with the refusal's own code and
-        // spends no retry (ALX-3123). The code crosses the plugin protocol as the plugin's error cause.
-        if (isContractRefusal(outcome.cause.code)) throw new ContractRefusal(outcome.cause.code, `${import.meta.path}:1: the unit ${id} is not extracted, and its declaration refuses the answer, so it is not retried (${outcome.cause.code}): ${outcome.cause.message}`);
+        // spends no retry (ALX-3123). The plugin answers `extract-failed`; the code kept from the refused operation is
+        // what names the wall.
+        if (contractRefusal !== undefined) throw new ContractRefusal(contractRefusal, `${import.meta.path}:1: the unit ${id} is not extracted, and its declaration refuses the answer, so it is not retried (${contractRefusal}): ${outcome.cause.message}`);
         throw unitStopped(id, outcome.cause.code, outcome.cause.message);
       }
       if (outcome.result.end.state === 'inapplicable') {

@@ -594,7 +594,13 @@ export function planManifestFill(manifest: KindsManifest, folder: string, select
   // The declarations the plan hands the planner: one source of the reads a kind's turn takes.
   const input: FillDeclarationInput = { kinds: declared, plugins: executable };
   const askedKinds = new Set(requested);
-  const covered = new Set(executable.flatMap((plugin) => plugin.manifest.produces.filter(output => output.edgeOnly === undefined).flatMap((output) => [...(output.kind === '*' ? [...manifest.kinds.keys()].filter((name) => !supportKinds.has(name)) : [output.kind]), ...(output.support?.vertices ?? [])])));
+  // A deterministic claim that names no field of a kind which declares fields is no producer of it: the planner plans
+  // no turn for it (ALX-3123), so it covers nothing here either.
+  const claimsAField = (plugin: FillPluginDeclaration, output: { readonly kind: string; readonly fields: readonly string[] | '*' }): boolean =>
+    plugin.manifest.agent !== undefined || output.fields === '*' || output.fields.length > 0 || (manifest.kinds.get(output.kind)?.fields ?? []).length === 0;
+  const covered = new Set(executable.flatMap((plugin) => plugin.manifest.produces.filter(output => output.edgeOnly === undefined).flatMap((output) => claimsAField(plugin, output)
+    ? [...(output.kind === '*' ? [...manifest.kinds.keys()].filter((name) => !supportKinds.has(name)) : [output.kind]), ...(output.support?.vertices ?? [])]
+    : [])));
   const selected = new Set<string>();
   const collect = (name: string): void => {
     if (selected.has(name)) return;
@@ -662,7 +668,7 @@ export function planManifestFill(manifest: KindsManifest, folder: string, select
     // is not planned, so the plan needs no agent and refuses nothing. The full plan's `agentNeeds` is kept for the page,
     // which says which fields this press will not fill.
     const deterministicPlugins = executable.filter((plugin) => plugin.manifest.agent === undefined);
-    const deterministic = new Set(deterministicPlugins.flatMap((plugin) => plugin.manifest.produces.filter(output => output.edgeOnly === undefined).flatMap((output) => output.kind === '*' ? [...manifest.kinds.keys()] : [output.kind])));
+    const deterministic = new Set(deterministicPlugins.flatMap((plugin) => plugin.manifest.produces.filter(output => output.edgeOnly === undefined && claimsAField(plugin, output)).flatMap((output) => output.kind === '*' ? [...manifest.kinds.keys()] : [output.kind])));
     const optionalAgentKinds = plannedKinds.map(kind =>
       hasAgent && fielded(kind.name) && !deterministic.has(kind.name) && !supportKinds.has(kind.name)
         ? { ...kind, producerRequired: false }

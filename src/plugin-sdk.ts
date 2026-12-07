@@ -1271,11 +1271,8 @@ export async function definePlugin(definition: PluginDefinition): Promise<void> 
         }
       } catch (error) {
         if (!running.has(id)) return;
-        const failed = error as Error & { cause?: unknown; code?: unknown; file?: string; line?: number };
-        // A host refusal names its code on `code`; a plugin's own error names it on `cause`. Either way the code is what
-        // tells a deterministic refusal from a failure another attempt may survive (ALX-3123).
-        const code = typeof failed.cause === 'string' ? failed.cause : typeof failed.code === 'string' ? failed.code : 'extract-failed';
-        refuse(id, RPC_PLUGIN_ERROR, failed.message ?? String(error), code, unit.unitId);
+        const failed = error as Error & { cause?: string; file?: string; line?: number };
+        refuse(id, RPC_PLUGIN_ERROR, failed.message ?? String(error), failed.cause ?? 'extract-failed', unit.unitId);
       } finally {
         running.delete(id);
         if (stopping && running.size === 0) finish();

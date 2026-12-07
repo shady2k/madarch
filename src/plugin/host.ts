@@ -512,10 +512,8 @@ ${text === '' ? '(empty)' : text}` };
         span.setAttribute('madarch.operation.outcome', 'answered');
         return { outcome: 'answered', size };
       } catch (error) {
-        // A refusal carries its own code back to the plugin, so the SDK can tell a stale precondition it reads again from
-        // an answer the declaration refuses, which the fill never retries (ALX-3123).
-        const code = (error as { code?: unknown }).code;
-        const cause = typeof code === 'string' && code !== '' ? code : undefined;
+        // A stale precondition is no failure of the plugin: the cause names it, and the SDK rereads and replans (0039 item 24).
+        const cause = (error as { code?: unknown }).code === 'REVISION_CONFLICT' ? 'REVISION_CONFLICT' : undefined;
         this.write(failureText(id, RPC_INVALID_REQUEST, `${WHERE}:451: operation refused: ${error instanceof Error ? error.message : String(error)}`, cause === undefined ? undefined : { cause }));
         span.setAttribute('madarch.operation.outcome', 'failed');
         return { outcome: 'failed', size: 0, cause: 'operation-failed' };
