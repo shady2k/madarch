@@ -7,8 +7,8 @@
  * The parser is `@babel/parser` 7.29.13, the one the db-schema plugin already pins (madarch-mwhd.3: no regular expression
  * over source text). It gives every import declaration, re-export, `require()` call, `import()` call and `import()` type
  * with its line and column, and it recovers from a file that is not valid as a whole, so an illustrative source still
- * states the imports it holds. A specifier is then resolved by the repository's own rules (`./resolve.js`) over the file
- * list the graph holds and the tsconfig nearest the importing file.
+ * states the imports it holds. A specifier is then resolved by the TypeScript compiler's API (`./resolve.js`) over the
+ * file list the graph holds and the tsconfig nearest the importing file.
  */
 import { codePointOrder } from 'madarch-plugin-sdk';
 import { parse as parseTypeScript } from '@babel/parser';

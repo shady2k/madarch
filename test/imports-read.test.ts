@@ -209,6 +209,46 @@ async function read_with(files: Record<string, string>): Promise<Awaited<ReturnT
 }
 
 describe('the repository resolution', () => {
+  test('a config that extends an array inherits the alias the base config declares', async () => {
+    // TypeScript 5 reads `extends` as a string or as an array; the plugin read only the string, so the alias of a base
+    // named in an array stated no path and the import fell through to the package it named.
+    const read = await read_with({
+      'tsconfig.json': '{"extends":["./tsconfig.base.json"]}',
+      'tsconfig.base.json': '{"compilerOptions":{"baseUrl":".","paths":{"@lib/*":["lib/*"]}}}',
+      'lib/math.ts': 'export const add = 1;\n',
+      'app.ts': "import { add } from '@lib/math';\n",
+    });
+    expect(read.problems).toEqual([]);
+    expect(read.records.map((record) => [record.specifier, record.to])).toEqual([['@lib/math', { kind: 'file', path: 'lib/math.ts' }]]);
+  });
+
+  test('an extends array applies its configs in order, the later one replacing the earlier one\'s aliases', async () => {
+    const read = await read_with({
+      'tsconfig.json': '{"extends":["./first.json","./second.json"]}',
+      'first.json': '{"compilerOptions":{"baseUrl":".","paths":{"@x/*":["first/*"],"@base/*":["base/*"]}}}',
+      'second.json': '{"compilerOptions":{"baseUrl":".","paths":{"@x/*":["second/*"]}}}',
+      'first/x.ts': 'export const first = 1;\n',
+      'second/x.ts': 'export const second = 1;\n',
+      'base/b.ts': 'export const b = 1;\n',
+      'user.ts': "import '@x/x';\nimport '@base/b';\n",
+    });
+    expect(read.problems).toEqual([]);
+    expect(read.records.map((record) => [record.specifier, record.to])).toEqual([
+      ['@x/x', { kind: 'file', path: 'second/x.ts' }],
+      ['@base/b', { kind: 'package', name: '@base/b' }],
+    ]);
+  });
+
+  test('the baseUrl of the config nearest the importer answers a bare name', async () => {
+    const read = await read_with({
+      'tsconfig.json': '{"compilerOptions":{"baseUrl":"src"}}',
+      'src/lib/math.ts': 'export const add = 1;\n',
+      'src/user.ts': "import { add } from 'lib/math';\n",
+    });
+    expect(read.problems).toEqual([]);
+    expect(read.records.map((record) => [record.specifier, record.to])).toEqual([['lib/math', { kind: 'file', path: 'src/lib/math.ts' }]]);
+  });
+
   test('a folder\'s package entry precedes its index file', async () => {
     const read = await read_with({
       'src/dir/package.json': '{"main":"./entry.js"}',

@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
  * The files and their content are the graph's, which the host answers: the plugin reads no repository and walks no
  * folder (items 9 and 15). The parser is `@babel/parser` 7.29.13, the one the db-schema plugin already pins
  * (madarch-mwhd.3: no regular expression over source text, and it recovers from a file that is not valid as a whole), and
- * a specifier is resolved by the repository's own rules over the graph's file list and the tsconfig nearest the
+ * a specifier is resolved by the TypeScript compiler's API over the graph's file list and the tsconfig nearest the
  * importing file (`./resolve.js`), the package.json of a folder included. A relative specifier that names no file is
  * reported as a problem at the import's place. It never produces a dangling edge (0039 item 1). A file the parser refuses, or whose content the graph does
  * not hold, is a problem with its place in the unit's answer; the other files are still read, and the host records the
