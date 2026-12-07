@@ -103,7 +103,7 @@ export function App(): ReactElement {
   const language = normalizeLanguage(i18n.resolvedLanguage);
   const connection = useConnection();
   const [base] = useState(() => basePathOf(window.location.pathname));
-  const [path, setPath] = useState(() => window.location.pathname.slice(base.length) + window.location.search);
+  const [path, setPath] = useState(() => window.location.pathname.slice(base.length) + window.location.search + window.location.hash);
   // The window's open pages: the reader's own state, kept for this window alone (a reload keeps it).
   const storage = useMemo(() => sessionStorageOrNull(), []);
   const [tabs, setTabs] = useState<TabsState>(() => recallTabs(storage, base, path));
@@ -192,7 +192,7 @@ export function App(): ReactElement {
   // comes forward, else the tab in front names it.
   useEffect(() => {
     const follow = (): void => {
-      const address = window.location.pathname.slice(base.length) + window.location.search;
+      const address = window.location.pathname.slice(base.length) + window.location.search + window.location.hash;
       const state = followWindow(tabsNow.current, address);
       applyTabs(state);
       const shown = activeAddress(state);

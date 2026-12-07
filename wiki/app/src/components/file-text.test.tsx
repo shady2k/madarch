@@ -3,7 +3,7 @@
  * rendered by the Sources page's own component with a Rendered / Source switch, shows any other text as source with line
  * numbers, and says a binary file has no text. The server's read is mocked here; the plugin read is tested in the repo.
  */
-import { afterAll, beforeEach, expect, test } from 'bun:test';
+import { afterAll, beforeEach, expect, spyOn, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 
 GlobalRegistrator.register({ url: 'http://localhost/' });
@@ -163,6 +163,38 @@ test('a later range is appended once, in its place: scrolling a long file never 
     expect(sourceLines(page.container)).toEqual(all.slice(0, 1200));
   } finally {
     await page.close();
+  }
+});
+
+test('opening a file at a late cited line loads the ranges and scrolls to that line', async () => {
+  const ranges: number[] = [];
+  sourceStub((variables) => {
+    const from = Number(variables['from']);
+    ranges.push(from);
+    const to = Math.min(Number(variables['to']), 850);
+    return {
+      text: Array.from({ length: to - from + 1 }, (_, at) => `line ${from + at}\n`).join(''),
+      lines: 850, bytes: 7000, binary: false, blob: 'a'.repeat(40), from,
+      complete: to === 850, next: to === 850 ? null : { line: to + 1, column: 1 },
+    };
+  });
+  const targets: string[] = [];
+  const scroll = spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (this: HTMLElement) {
+    targets.push(this.id);
+  });
+  history.replaceState(null, '', '/e/code.file/file#L805');
+  try {
+    const page = await render(context('src/long.ts'));
+    try {
+      expect(ranges).toEqual([1, 401, 801]);
+      expect(page.container.querySelector('#L805 .file-source-code')?.textContent).toBe('line 805');
+      expect(targets).toEqual(['L805']);
+    } finally {
+      await page.close();
+    }
+  } finally {
+    history.replaceState(null, '', '/');
+    scroll.mockRestore();
   }
 });
 

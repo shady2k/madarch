@@ -5,7 +5,13 @@
 import { afterAll, expect, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 
-GlobalRegistrator.register({ url: 'http://localhost/' });
+GlobalRegistrator.register({
+  url: 'http://localhost/',
+  settings: { fetch: { interceptor: { async beforeAsyncRequest({ request, window }) {
+    if (new URL(request.url).pathname !== '/render/diagram') return;
+    return new window.Response('<!doctype html>', { headers: { 'content-type': 'text/html' } });
+  } } } },
+});
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');

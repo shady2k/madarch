@@ -3,9 +3,9 @@
  * highlight — with a press on a node walking to the entity's page the server named for it. No layout happens here: the
  * positions and the model are the server's answer.
  */
-import { useEffect, useId, useState, type ReactElement } from 'react';
+import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Metadata, Stack } from '../ui/typography.js';
+import { Stack } from '../ui/typography.js';
 import { DrawingSurface } from '../ui/drawing.js';
 import type { LikeC4Answer } from '../diagram-types.js';
 import { linkOfNode } from '../diagram-links.js';
@@ -137,12 +137,12 @@ function NodeClicks({ links, open }: { readonly links: Readonly<Record<string, s
   return ready ?? <></>;
 }
 
-export function LikeC4Pane({ answer, open }: { readonly answer: LikeC4Answer | undefined; readonly open: (path: string) => void }): ReactElement {
+export function LikeC4Pane({ answer, open, onDraw, onFailure }: { readonly answer: LikeC4Answer | undefined; readonly open: (path: string) => void; readonly onDraw: () => void; readonly onFailure: (message: string) => void }): ReactElement {
   const { t } = useTranslation();
   const [pane, setPane] = useState<ReactElement | null>(null);
-  const [failed, setFailed] = useState<string | undefined>(undefined);
   const themeId = useId();
-  const key = answer === undefined ? '' : JSON.stringify(answer.links ?? {}).length + String(answer.view === undefined);
+  const openNode = useRef(open);
+  openNode.current = open;
   useEffect(() => {
     if (answer === undefined) return;
     let alive = true;
@@ -154,18 +154,16 @@ export function LikeC4Pane({ answer, open }: { readonly answer: LikeC4Answer | u
         setPane(
           <LikeC4ModelProvider likec4model={model}>
             <DrawingSurface variant="likec4"><ReactLikeC4 viewId={MODEL_VIEW.viewId} pannable zoomable controls fitViewPadding={12}>
-              <NodeClicks links={answer.links ?? {}} open={open} />
+              <NodeClicks links={answer.links ?? {}} open={path => openNode.current(path)} />
             </ReactLikeC4></DrawingSurface>
           </LikeC4ModelProvider>,
         );
-        setFailed(undefined);
       } catch (error) {
-        if (alive) setFailed(error instanceof Error ? error.message : String(error));
+        if (alive) onFailure(error instanceof Error ? error.message : String(error));
       }
     })();
     return () => { alive = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [answer, onFailure]);
   useEffect(() => {
     const wrapper = document.getElementById(themeId);
     const host = wrapper?.querySelector('.dg-likec4-view') as HTMLElement | null;
@@ -193,7 +191,26 @@ export function LikeC4Pane({ answer, open }: { readonly answer: LikeC4Answer | u
     }
   }, [pane, themeId, answer]);
 
-  if (answer === undefined) return <Metadata>{t('knowledge.loadingPicture')}</Metadata>;
-  if (failed !== undefined) return <Metadata>{failed}</Metadata>;
-  return <Stack id={themeId} layout="contents">{pane ?? <Metadata>{t('knowledge.loadingPicture')}</Metadata>}</Stack>;
+  useEffect(() => {
+    if (pane === null) return;
+    const began = performance.now();
+    let request = 0;
+    const measure = (): void => {
+      const flow = document.getElementById(themeId)?.querySelector('.dg-likec4-view')?.shadowRoot;
+      // React Flow mounts its nodes before it measures them and fits the viewport.
+      const node = flow?.querySelector<HTMLElement>('.react-flow__node');
+      const size = node?.getBoundingClientRect();
+      if (node !== null && node !== undefined && size !== undefined && size.width > 0 && size.height > 0 && node.style.visibility !== 'hidden') {
+        onDraw();
+      } else if (performance.now() - began < 15000) {
+        request = requestAnimationFrame(measure);
+      } else {
+        onFailure(t('knowledge.diagramTooLong'));
+      }
+    };
+    request = requestAnimationFrame(measure);
+    return () => cancelAnimationFrame(request);
+  }, [onDraw, onFailure, pane, t, themeId]);
+
+  return <Stack id={themeId} layout="contents">{pane}</Stack>;
 }

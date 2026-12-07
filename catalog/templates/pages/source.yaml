@@ -16,10 +16,11 @@ sections:
     title: { en: File, ru: Файл }
     query: |
       entityByKey(kind: "code.repository", key: { name: $repo }) {
+        label
         related(edge: "code.file-repository", inverse: true, kinds: ["code.file"], where: { path: { _eq: $path } }, first: 1) {
           edges { node {
             id
-            ... on KindCodeFile { path language lines lastChange codeFileRepository(first: 1) { edges { node { node { label } } } } }
+            ... on KindCodeFile { path language lines lastChange }
             related(edge: "code.touched", inverse: true, orderBy: [{ field: "commitDate", direction: DESC }], first: 1) {
               edges { node { id kind label ... on KindCodeCommit { hash subject commitDate } } }
             }
@@ -28,7 +29,7 @@ sections:
       }
     params:
       rows:
-        - { label: { en: Repository, ru: Репозиторий }, path: related.edges.0.node.codeFileRepository.edges.0.node.node.label }
+        - { label: { en: Repository, ru: Репозиторий }, path: label }
         - { label: { en: Path, ru: Путь }, path: related.edges.0.node.path }
         - { label: { en: Language, ru: Язык }, path: related.edges.0.node.language }
         - { label: { en: Lines, ru: Строки }, path: related.edges.0.node.lines, format: number }

@@ -27,7 +27,7 @@ test('mounts the LikeC4 host, themes its shadow root, and opens a selected node'
   const root = createRoot(container);
   const opened: string[] = [];
   try {
-    await act(async () => { root.render(createElement(LikeC4Pane, { answer: { view: {}, links: { n0: '/node' } } as never, open: (path: string) => opened.push(path) })); });
+    await act(async () => { root.render(createElement(LikeC4Pane, { answer: { view: {}, links: { n0: '/node' } } as never, open: (path: string) => opened.push(path), onDraw: () => undefined, onFailure: () => undefined })); });
     for (let i = 0; i < 8; i++) await act(async () => { await Promise.resolve(); });
     const host = container.querySelector('.dg-likec4-view');
     expect(host).not.toBeNull();

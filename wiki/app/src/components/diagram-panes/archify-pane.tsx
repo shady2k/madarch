@@ -7,13 +7,11 @@
  * keeps its own categorical fill and border here — archify draws a root and its neighbours as different types, and one
  * grey for all of them lost that difference.
  */
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import { DrawingSurface, EmbeddedFrame } from '../ui/drawing.js';
 import { readDiagramTheme, type DiagramTheme } from '../diagram-theme.js';
 
-const FRAME_OPTIONS = {
-  loading: "lazy",
-} as const;
 const MAX_FITTED_FRAME_HEIGHT = 900;
 
 /** The component types archify's page paints: its own names, seven of them in the palette's own order. */
@@ -55,21 +53,25 @@ export function archifyDestination(href: string, base: string, origin: string): 
   }
 }
 
-export function ArchifyPane({ src, root, base = '', open, onDocument, hidden, fitHeight, title = 'archify' }: {
+export function ArchifyPane({ src, root, base = '', open, onDocument, onDraw, onFailure, hidden, fitHeight, title = 'archify' }: {
   readonly src: string;
   readonly root: HTMLElement | null;
   readonly base?: string;
   readonly open: (path: string) => void;
   readonly onDocument?: (page: Document | null) => void;
+  readonly onDraw: () => void;
+  readonly onFailure: (message: string) => void;
   readonly hidden?: boolean;
   readonly fitHeight?: boolean;
   readonly title?: string;
 }): ReactElement {
+  const { t } = useTranslation();
   const frame = useRef<HTMLIFrameElement | null>(null);
   const [height, setHeight] = useState<number>();
+  const [loaded, setLoaded] = useState(false);
   const paint = (): void => { frame.current?.contentWindow?.postMessage({ madarch: 'theme', theme: readDiagramTheme() }, location.origin); };
   // The frame answers themed once it has applied the palette shared by all of its shapes.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const listen = (event: MessageEvent): void => {
       if (event.source !== frame.current?.contentWindow || event.origin !== location.origin) return;
       const data = event.data as { madarch?: unknown; href?: unknown; height?: unknown } | null;
@@ -87,19 +89,33 @@ export function ArchifyPane({ src, root, base = '', open, onDocument, hidden, fi
     window.addEventListener('message', listen);
     return () => window.removeEventListener('message', listen);
   }, [base, fitHeight, open]);
+  useLayoutEffect(() => {
+    if (!loaded) return;
+    if (fitHeight) {
+      // The embedded ERD reports its fitted height after the document has laid out.
+      if (height !== undefined) onDraw();
+      return;
+    }
+    const picture = frame.current?.contentDocument?.querySelector('.diagram-container svg');
+    const size = picture?.getBoundingClientRect();
+    if (size !== undefined && size.width > 0 && size.height > 0) onDraw();
+    else if (onDocument === undefined) onFailure(t('knowledge.diagramFailed'));
+  }, [loaded, height, fitHeight, onDraw, onFailure, onDocument, t]);
   useEffect(() => {
     const scheme = window.matchMedia('(prefers-color-scheme: dark)');
     scheme.addEventListener('change', paint);
     return () => scheme.removeEventListener('change', paint);
   }, []);
+  const pending = hidden || (fitHeight && height === undefined);
   return (
-    <DrawingSurface variant={fitHeight ? 'erd-frame' : 'frame'} data-testid="archify-pane" data-hidden={hidden || undefined} aria-hidden={hidden || undefined}>
+    <DrawingSurface variant={fitHeight ? 'erd-frame' : 'frame'} data-testid="archify-pane" data-hidden={pending || undefined} aria-hidden={pending || undefined}>
       <EmbeddedFrame ref={frame} diagram src={`${root === null ? '' : location.origin}${src}`} title={title}
-        loading={fitHeight ? 'eager' : FRAME_OPTIONS.loading} blockSize={height}
+        loading="eager" blockSize={height}
         onLoad={() => {
           paint();
           const page = frame.current?.contentDocument ?? null;
-          if (fitHeight && page?.URL === 'about:blank') return;
+          if (page?.URL === 'about:blank') return;
+          setLoaded(true);
           onDocument?.(page);
         }} />
     </DrawingSurface>
