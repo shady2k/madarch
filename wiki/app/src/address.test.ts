@@ -2,7 +2,7 @@
 import { expect, test } from 'bun:test';
 import { entityHref } from './components/connection.js';
 import { basePathOf } from './client.js';
-import { entityAddress, entityJournalAddress, parseAddress, routeOf } from './address.js';
+import { entityAddress, entityJournalAddress, parseAddress, routeOf, withCatalogueSlice } from './address.js';
 
 test('a products home keeps the base out of the page address', () => {
   expect(basePathOf('/products/shop/e/k/1')).toBe('/products/shop');
@@ -85,4 +85,15 @@ test('a page is composed for its route, never for the catalogue\'s own filter sl
   expect(routeOf('/p/search?text=fill')).toBe('/p/search?text=fill');
   expect(routeOf('/p/logs?q=fill&level=error')).toBe('/p/logs?q=fill&level=error');
   expect(routeOf(`/e/a.b/1?view=journal&run=x`)).toBe('/e/a.b/1?view=journal&run=x');
+});
+
+test('a filter press writes over the address in front, keeping the path and every parameter the slice does not own (ALX-3122)', () => {
+  // The old fill entry point is the same page in selection mode: a press keeps its path, and its route does not move.
+  expect(withCatalogueSlice('/p/fill', { select: true, q: 'A' })).toBe('/p/fill?select=1&q=A');
+  expect(routeOf('/p/fill')).toBe(routeOf('/p/fill?select=1&q=A'));
+  // A reader's own parameters stay: a filter is no reason to drop the language of the page a reader stands on.
+  expect(withCatalogueSlice('/p/catalogue?lang=ru&role=analyst', { q: 'A' })).toBe('/p/catalogue?lang=ru&role=analyst&q=A');
+  // The slice's own parameters are replaced, never doubled.
+  expect(withCatalogueSlice('/p/catalogue?q=old&area=code&kinds=demo.alpha', { q: 'new' })).toBe('/p/catalogue?q=new');
+  expect(routeOf('/p/catalogue?lang=ru&q=A')).toBe('/p/catalogue?lang=ru');
 });

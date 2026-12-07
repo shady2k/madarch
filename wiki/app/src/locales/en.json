@@ -249,7 +249,7 @@
       "agents": {
         "title": "What the agent was given and returned",
         "empty": "This run had no agent work, or its exchange was not kept.",
-        "waiting": "The run is under way; the agent has not started its work yet.",
+        "waiting": "The run is under way; the saved exchange with the agent appears here once its call finishes.",
         "details": "Details",
         "state": {
           "turned": "Answered",

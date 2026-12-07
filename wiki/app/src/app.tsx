@@ -19,7 +19,7 @@ import { frameWord, FrameNavigation, FrameToolbar, PhoneNavigation, RebuildingPa
 import { pageTitleOf } from './components/header.js';
 import { PageTabs } from './components/page-tabs.js';
 import { pendingByKind, useLiveRun } from './components/run-indicator.js';
-import { activateTab, activeAddress, closeTab, followWindow, openPage, recallTabs, rememberTabs, sessionStorageOrNull, titleTab, type TabsState } from './tabs.js';
+import { activateTab, activeAddress, addressInTab, closeTab, followWindow, openPage, recallTabs, rememberTabs, sessionStorageOrNull, titleTab, type TabsState } from './tabs.js';
 import { KitPage } from './kit-page.js';
 import { ProblemsPage } from './problems.js';
 import { LogsPage } from './components/logs.js';
@@ -185,8 +185,9 @@ export function App(): ReactElement {
     const address = base !== '' && next.startsWith(base) ? next.slice(base.length) : next;
     if (address === path) return;
     window.history.replaceState({}, '', base + address);
-    // The tab in front names the address a filter wrote, so a press on the menu resets the slice it holds (ALX-3097).
-    applyTabs(followWindow(tabsNow.current, address));
+    // The tab in front names the address the page's own state wrote (ALX-3097, ALX-3122): the page did not move, so its
+    // name stays, and no neighbouring tab comes forward — a filter is no reason to leave the page being read.
+    applyTabs(addressInTab(tabsNow.current, address));
     setPath(address);
   }, [applyTabs, base, path]);
 

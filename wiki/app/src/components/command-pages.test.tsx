@@ -1517,14 +1517,26 @@ test('a kind pulled in only as a prerequisite says in the reader\'s language tha
   }
 });
 
-test('the run page says a live run is waiting for its agent, never that it held no agent work (ALX-3122)', async () => {
+test('the run page says a live run\'s exchange is still to come, never that the run held no agent work (ALX-3122)', async () => {
   runAnswer = { ...RUN, agentExchanges: [] };
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
   try {
-    expect(page.container.querySelector('[data-testid="fill-run-agents"]')?.textContent).toContain('Запуск идёт; агент ещё не начал работу.');
+    // The exchange is written when the agent's call returns, so a live run says it is coming — after the first long call
+    // as much as before the agent starts.
+    expect(page.container.querySelector('[data-testid="fill-run-agents"]')?.textContent)
+      .toContain('Запуск идёт; сохранённый обмен с агентом появится здесь после завершения его вызова.');
     expect(page.container.textContent).not.toContain('В этом запуске не было работы агента');
   } finally {
     await page.close();
+  }
+  // A run that finished without one does say it held none: the neutral sentence is a live run's alone.
+  runAnswer = { ...RUN, state: 'succeeded', phase: 'succeeded', final: true, finishedAt: new Date().toISOString(), remainingMs: 0, agentExchanges: [] };
+  const finished = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    expect(finished.container.querySelector('[data-testid="fill-run-agents"]')?.textContent)
+      .toContain('В этом запуске не было работы агента');
+  } finally {
+    await finished.close();
   }
 });
 

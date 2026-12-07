@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import {
-  activateTab, activeAddress, closeTab, firstTabs, followWindow, navigateInTab, openInTab, openPage, recallTabs,
+  activateTab, activeAddress, addressInTab, closeTab, firstTabs, followWindow, navigateInTab, openInTab, openPage, recallTabs,
   rememberTabs, tabsKey, titleTab,
 } from './tabs.js';
 
@@ -94,4 +94,12 @@ describe('the window\'s tabs', () => {
     expect(recallTabs(null, '/', '/p/catalogue').tabs).toHaveLength(1);
     expect(() => rememberTabs(null, '/', firstTabs('/'))).not.toThrow();
   });
+});
+
+test("an address the page's own state wrote keeps the tab's name and its place in front (ALX-3122)", () => {
+  const state = { tabs: [{ key: 't1', address: '/p/catalogue', title: 'Entity catalogue' }, { key: 't2', address: '/p/runs', title: 'Runs' }], active: 't1', counter: 2 };
+  const next = addressInTab(state, '/p/catalogue?q=A');
+  expect(next.active).toBe('t1');
+  expect(next.tabs.map((tab) => tab.title)).toEqual(['Entity catalogue', 'Runs']);
+  expect(next.tabs[0]?.address).toBe('/p/catalogue?q=A');
 });

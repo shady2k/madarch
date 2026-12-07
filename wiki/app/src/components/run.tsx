@@ -556,8 +556,8 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
           <CardHeader><CardTitle>{t('knowledge.fillRun.agents.title')}</CardTitle></CardHeader>
           <CardContent>
             {liveRun.agentExchanges.length === 0
-              // A run that is still going has no agent work yet: the card says it is waiting for the agent, never that the
-              // run held no agent work at all (ALX-3122).
+              // A run that is still going has saved no exchange yet — the exchange is written when the agent's call returns —
+              // so the card says the exchange is coming, never that the run held no agent work (ALX-3122).
               ? <Paragraph small tone="muted">{t(live ? 'knowledge.fillRun.agents.waiting' : 'knowledge.fillRun.agents.empty')}</Paragraph>
               : (
               <PlainList flush>

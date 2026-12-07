@@ -93,6 +93,14 @@ export function activeTab(state: TabsState): WikiTab {
   return state.tabs.find((tab) => tab.key === state.active) ?? state.tabs[0]!;
 }
 
+/**
+ * The tab in front names an address the page's own state wrote (ALX-3122): the page did not move, so its name stays, and no
+ * other tab comes forward because a filter was pressed.
+ */
+export function addressInTab(state: TabsState, address: string): TabsState {
+  return { ...state, tabs: state.tabs.map((tab) => (tab.key === state.active ? { ...tab, address } : tab)) };
+}
+
 /** The page the tab in front names: the address the window stands at. */
 export function activeAddress(state: TabsState): string {
   return activeTab(state).address;

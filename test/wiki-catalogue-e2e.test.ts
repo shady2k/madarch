@@ -120,6 +120,97 @@ runDescribe('the catalogue in the built app (real server and Chromium)', () => {
     }, phone);
   }
 
+  /**
+   * The owner's P0 of 07.12.2026 (ALX-3122) in a real browser: a word typed letter by letter keeps the focus, the table and
+   * the page's reads, and the slice the address carries answers the navigation's link, Back and forward.
+   */
+  test('a word typed into the catalogue answers letter by letter without a read, and the address answers Back and forward (ALX-3122)', async () => {
+    const page = await browser!.newPage();
+    await page.setViewport({ width: 1150, height: 900, deviceScaleFactor: 1 });
+    await page.evaluateOnNewDocument(() => localStorage.setItem('madarch-wiki-language', 'ru'));
+    await page.goto(`${server!.url}/p/catalogue`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('[data-testid="catalogue-page"]', { timeout: 30_000 });
+    try {
+      // Every operation the page sends while the reader types is one too many: the point of the change.
+      let reads = 0;
+      page.on('request', (request) => { if (request.url().includes('/graphql')) reads += 1; });
+      // The areas stand collapsed: a search that finds kinds mounts the areas that hold them.
+      const word = 'Файл';
+      await page.click('[data-testid="catalogue-search"]');
+      await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'catalogue-search', { timeout: 20_000 });
+      await page.keyboard.type(word[0]!);
+      // The address says the box took the letter: the page is the one being read, and the reader types into it.
+      await page.waitForFunction(() => new URLSearchParams(window.location.search).get('q') === 'Ф', { timeout: 20_000 });
+      await page.waitForSelector('[data-testid="catalogue-kinds"]', { timeout: 20_000 });
+      // The page and the box the reader types in are the elements a remount would replace: the areas' own blocks come and
+      // go with the kinds a word matches, and that is the page drawing, not a page load.
+      await page.evaluate(() => {
+        (document.querySelector('[data-testid="catalogue-page"]') as HTMLElement).dataset.e2eKeep = 'kept';
+        (document.querySelector('[data-testid="catalogue-search"]') as HTMLElement).dataset.e2eKeep = 'kept';
+      });
+      expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe('catalogue-search');
+      for (let at = 2; at <= word.length; at += 1) {
+        await page.keyboard.type(word[at - 1]!);
+        const expected = word.slice(0, at);
+        await page.waitForFunction((wanted) => (document.querySelector('[data-testid="catalogue-search"]') as HTMLInputElement).value === wanted, {}, expected);
+        const focused = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+        expect(focused).toBe('catalogue-search');
+      }
+      const typed = await page.evaluate(() => ({
+        page: (document.querySelector('[data-testid="catalogue-page"]') as HTMLElement | null)?.dataset.e2eKeep ?? null,
+        search: (document.querySelector('[data-testid="catalogue-search"]') as HTMLElement | null)?.dataset.e2eKeep ?? null,
+        rows: document.querySelectorAll('[data-testid="catalogue-kind"]').length,
+        value: (document.querySelector('[data-testid="catalogue-search"]') as HTMLInputElement).value,
+        query: new URLSearchParams(window.location.search).get('q'),
+      }));
+      // The same page and the same box stand, the word is there, and the address carries it: no page load between letters.
+      expect(typed.page).toBe('kept');
+      expect(typed.search).toBe('kept');
+      expect(typed.rows).toBeGreaterThan(0);
+      expect(typed.value).toBe('Файл');
+      expect(typed.query).toBe('Файл');
+      expect(reads).toBe(0);
+      // The navigation's own catalogue link returns the whole catalogue, and Back brings the word back; neither asks the
+      // page again.
+      await page.click('[data-testid="nav-catalogue"]');
+      await page.waitForFunction(() => (document.querySelector('[data-testid="catalogue-search"]') as HTMLInputElement).value === '', {}, null);
+      await page.goBack();
+      await page.waitForFunction(() => (document.querySelector('[data-testid="catalogue-search"]') as HTMLInputElement).value === 'Файл', {}, null);
+      await page.goForward();
+      await page.waitForFunction(() => (document.querySelector('[data-testid="catalogue-search"]') as HTMLInputElement).value === '', {}, null);
+      expect(reads).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 120_000);
+
+  test('the old fill address types a search without a page load, and keeps its own path (ALX-3122)', async () => {
+    const page = await browser!.newPage();
+    await page.setViewport({ width: 1150, height: 900, deviceScaleFactor: 1 });
+    await page.evaluateOnNewDocument(() => localStorage.setItem('madarch-wiki-language', 'ru'));
+    try {
+      await page.goto(`${server!.url}/p/fill`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('[data-testid="catalogue-page"]', { timeout: 30_000 });
+      let reads = 0;
+      page.on('request', (request) => { if (request.url().includes('/graphql')) reads += 1; });
+      await page.evaluate(() => { (document.body as HTMLElement).dataset.e2eKeep = 'kept'; });
+      await page.click('[data-testid="catalogue-search"]');
+      await page.keyboard.type('Файл');
+      await page.waitForFunction(() => new URLSearchParams(window.location.search).get('q') === 'Файл', {}, null);
+      const held = await page.evaluate(() => ({
+        keep: (document.body as HTMLElement).dataset.e2eKeep ?? null,
+        path: window.location.pathname,
+        value: (document.querySelector('[data-testid="catalogue-search"]') as HTMLInputElement).value,
+      }));
+      expect(held.keep).toBe('kept');
+      expect(held.path).toBe('/p/fill');
+      expect(held.value).toBe('Файл');
+      expect(reads).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 120_000);
+
   for (const [width, height, phone] of [[1150, 900, false], [390, 844, true]] as const) {
     for (const scheme of ['light', 'dark'] as const) {
       test(`the active sidebar row draws its outline whole inside the visible column at ${width} px, ${scheme}`, async () => {

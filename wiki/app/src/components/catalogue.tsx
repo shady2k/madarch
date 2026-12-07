@@ -37,7 +37,7 @@ import { fetchFillRuns } from '../client.js';
 import { fieldLabel, filledBy, planKindOf } from './plan-words.js';
 import { PluginNames } from './plugin-names.js';
 import { CATALOGUE_KIND } from '../../../../src/page-contract/index.js';
-import { ADDRESS_EVENT, catalogueAddress, catalogueFiltersOf, entityAddress, prepareAddress } from '../address.js';
+import { ADDRESS_EVENT, catalogueFiltersOf, entityAddress, prepareAddress, withCatalogueSlice } from '../address.js';
 import { catalogueAreas, OTHER_AREA, type Area, type CatalogueIndex, type IndexKind } from './catalogue-areas.js';
 import type { SectionContext } from './types.js';
 
@@ -170,11 +170,20 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
   const errors = new Map((allPlan?.errors ?? []).map((error) => [error.kind, error]));
   /** The slice the address carries: every filter and the selection land in one address, so a press never drops the other. */
   const slice = { q: search, area, taken, fill, records: onlyRecords };
+  /** The address in front, as the app spells it: the path it stands at, with the folder this wiki is served under taken away. */
+  const hereAddress = (): string => {
+    const pathname = typeof window === 'undefined' ? '' : window.location.pathname;
+    const path = base !== '' && pathname.startsWith(base) ? pathname.slice(base.length) : pathname;
+    return `${path}${searchOf()}`;
+  };
   const sync = (next: ReadonlySet<string>, mode = selecting, held = slice): void => {
-    const address = catalogueAddress({ select: mode, kinds: mode ? [...next] : [], ...held });
-    // The address is the page's own state (ALX-3122): the frame writes it and keeps the tab in front in step, and the
-    // page goes on drawing the kinds it has just filtered — no reload, no re-ask, no lost focus. A page rendered outside
-    // the frame (a section on its own) writes the address itself.
+    // The slice is written over the address in front (ALX-3122): the page keeps the path it stands at — the old `/p/fill`
+    // entry point as readily as `/p/catalogue` — and every parameter the slice does not own, a reader's `lang` and `role`
+    // among them, so a press of a filter never moves the route a reader stands on.
+    const address = withCatalogueSlice(hereAddress(), { select: mode, kinds: mode ? [...next] : [], ...held });
+    // The address is the page's own state: the frame writes it and keeps the tab in front in step, and the page goes on
+    // drawing the kinds it has just filtered — no reload, no re-ask, no lost focus. A page rendered outside the frame (a
+    // section on its own) writes the address itself.
     if (context.quiet !== undefined) { context.quiet(`${base}${address}`); return; }
     try { window.history.replaceState({}, '', `${base}${address}`); } catch { /* a browser that refuses history keeps the page */ }
   };

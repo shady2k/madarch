@@ -18,13 +18,13 @@ filter writes the address bar and the tab in front, and the page keeps the answe
 reader's focus. Everything else an address carries (a template's declared variables, a run's id, `lang` and `role`) still
 composes and asks the page. The fill plan now names every kind with the words its declaration gives and carries a code
 beside each unfilled kind's English reason; the preparation panel and a run's page say that code in the reader's language,
-and a live run whose agent has not started says it is waiting for the agent.
+and a live run that holds no saved exchange yet says the exchange is still to come.
 
 ## Out of scope
 - The catalogue's data, its index and the plan's planning: only the words a kind and a skip are named by.
 - A field's name where the product declares none: `fieldLabel` keeps its humanized fallback, and the starter catalogue's
   unlabelled fields are the product data's own debt, not this change's.
-- The stand at 192.168.0.25:7823: it was not restarted while the owner's run held it.
+- The working stand: this change only states it, and no rebuilt stand is part of the change.
 
 ## Rationale
 The catalogue's slice is a reader's filter over data the page already read, and ALX-3088 put it in the address so a reload
@@ -35,10 +35,10 @@ declaration; only a kind the product names nowhere is the engine's own (the run'
 reader's line.
 
 ## Changes to requirements
-- product-wiki/entity-catalogue: a search or filter press writes the page's address and the tab in front without re-asking the page, keeping the rows, the counters and the focus; a menu press that clears the slice and a Back within the page are followed by the page's state, still without a read.
-- product-wiki/presentation: a kind stands on the preparation panel and on a run's page under the name its declaration gives in the reader's language, whether or not the sidebar lists it, and a field under the label its declaration gives.
-- product-wiki/logs: a skipped kind states its reason in the reader's language by the plan's code, and a live run whose agent has not started says it is waiting for the agent rather than that the run held no agent work.
-- product-wiki/shell: an agent whose authorization madarch cannot determine shows the page's own sentence, never the probe's English explanation.
+- product-wiki/entity-catalogue: a search or filter press writes the page's address without re-asking it, keeping the rows, the counters and the focus, and keeps the path and every parameter the slice does not own; the tab in front keeps its name and no other tab comes forward.
+- product-wiki/presentation: a kind stands on the preparation panel and on a run's page under the name its declaration gives in the reader's language, whether or not the sidebar lists it, a field under the label its declaration gives, and a skipped kind states its reason in that language by the plan's code.
+- product-wiki/acp-agent: an agent whose authorization madarch cannot determine shows the page's own sentence, never the probe's English explanation.
+- product-wiki/logs: a run page says a live run's exchange is still to come, and only a finished run says it held no agent work.
 
 ## Preserved contracts
 - product-wiki/pages: a page is still composed and asked once per route, and a template's declared variables, an entity's id, a run's id and `lang`/`role` still move it.
@@ -48,22 +48,22 @@ reader's line.
 ## Coverage
 - product-wiki/entity-catalogue: test
 - product-wiki/presentation: test
+- product-wiki/acp-agent: test
 - product-wiki/logs: test
-- product-wiki/shell: test
 - product-wiki/pages: test
 - product-wiki/live: test
 - product-wiki/result: test
 
 ## Where it is seen
 
-Kind: internal
-Place: the served product's wiki — the entity catalogue's search and filters, the preparation panel, a run's page and the settings page
-Reason: the change renders the same pages through the app's own components; no new screen or command is reached, and no appearance outside the UI kit is drawn.
+Kind: screen
+Place: a served product's wiki — the entity catalogue at `/p/catalogue` (and the old `/p/fill` entry point), «Подготовка запуска», a run's page and the settings page's agents
+Mockup: docs/prototypes/catalogue-live-filters.md
 
-1. A reader types a word into the catalogue's search: the rows answer letter by letter, the focus stays in the box, and no page load stands between the letters.
-2. A reader presses a filter, the menu's catalogue address or Back: the page keeps the answer it holds and follows the slice its address now names.
-3. A reader opens «Подготовка запуска» in a Russian wiki: every kind and every skipped kind stands in Russian words, and «Кто заполнит» holds no English explanation of an adapter.
-4. A reader opens a run that is still planning: the agent card says the run is waiting for the agent, not that the run held no agent work.
+1. A reader types a word into the catalogue's search: the rows, the area counters and the counter line answer letter by letter, the focus stays in the box, the table stands as the same element, and no page load stands between the letters.
+2. A reader presses a filter, the navigation's catalogue address or Back: the page keeps the answer it holds and follows the slice its address now names, the tab in front keeps its name, and a `lang` the address carried stays.
+3. A reader opens «Подготовка запуска» in a Russian wiki: every kind — the ones the left menu leaves out too — and every skipped kind stand in Russian words, and «Кто заполнит» holds no English explanation of an adapter, only the page's own sentence and a sign-in reference.
+4. A reader opens a run that is still going: the agent card says the saved exchange appears when the call finishes; only a finished run says it held no agent work.
 
 ## Blocking questions
 None.
@@ -87,15 +87,25 @@ product names the kind nowhere, which is how the run's internal prerequisite sta
 file, an environment variable or a helper): an undetermined state has none, and the page's own sentence carries it.
 
 ## Acceptance evidence
-Read on this machine (linux, bun 1.4.4) at this change's commit: `bunx tsc --noEmit` at the repository root and in
+Read on this machine (linux, bun 1.4.4) at this change's commits: `bunx tsc --noEmit` at the repository root and in
 `wiki/app` (clean); `bun run check:architecture` (396 findings, all listed in `.architecture/violations.json`); the wiki
-app's UI-architecture check (0 violations) and its `bun test` (392 cases in 53 files, all pass) and `bun run build`;
+app's UI-architecture check (0 violations) and its `bun test` (395 cases in 53 files, all pass) and `bun run build`;
 `MADARCH_SKIP_PERF=1 bun test test/fill-plan-words.test.ts test/plugin-fill-declarations.test.ts
-test/catalogue-only-contracts.test.ts test/product-root-precondition.test.ts` (54 cases, all pass). Three failures outside
-this change's files are the machine's own: `test/plugin-fill-files.test.ts`, `test/applicability-rerun.test.ts`,
-`test/fill-selection.test.ts` fail at this change's base commit `1a7851a74` in a clean checkout of this machine too — the
-first needs a delegated cgroup for plugins (the sandbox refuses the unit) and the last two fail on the same run and error
-shapes at the base. The box run of the whole suite is the stage's acceptance, not this record's.
+test/catalogue-only-contracts.test.ts test/product-root-precondition.test.ts` (54 cases, all pass).
+
+The browser acceptance, in the built app and real Chromium (`MADARCH_WIKI_E2E=1 CHROME=<nixpkgs chromium>`), the two cases
+of `test/wiki-catalogue-e2e.test.ts` this change adds: a word typed letter by letter into `/p/catalogue` keeps the focus in
+the box for every letter, keeps the page and the box as the same elements, sends no GraphQL operation, carries the word in
+the address, and answers the navigation's catalogue link, Back and forward without a read; the old `/p/fill` address types
+the same way, keeps its path and sends no operation. Both passed twice in a row.
+
+Three failures outside this change's files are the machine's own: `test/plugin-fill-files.test.ts`,
+`test/applicability-rerun.test.ts` and `test/fill-selection.test.ts` fail at this change's base commit `05f0cde39` in a
+clean checkout of this machine too — the first needs a cgroup delegated to plugins (the sandbox refuses the unit) and the
+last two fail on the same run and error shapes at the base. The other four cases of `test/wiki-catalogue-e2e.test.ts` (the
+sidebar row's outline) predate this change and fail on their own stale address: they open `/catalogue`, which no longer
+names a page since the catalogue moved to `/p/catalogue`, and they name no part of this change's diff. The box run of the
+whole suite is the stage's acceptance, not this record's.
 
 ## DONE WHEN
 A reader typing into the catalogue's search sees the rows and the counters answer letter by letter with the focus in the
