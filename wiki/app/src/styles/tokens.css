@@ -16,25 +16,45 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas,
     "DejaVu Sans Mono", monospace;
 
-  /* 4.2 Type scale, relative to the 18px body size. */
-  --fs-body: 18px;
-  /* The page h1: 40px desktop, 36px under 1150px, 32px under 700px. */
-  --fs-title: 40px;
+  /* 4.2 Type scale (ALX-3062, the designer's one scale for data screens): one body size for tables, facts,
+     filters, lists and the sidebar, a prose size for running text and Markdown, and one code size — never an 18px cell
+     beside a 12px badge or two sizes inside one row. */
+  --fs-body: 14px;
+  --fs-body-line: 1.45;
+  /* The page h1: 26px at every width; a long identifier breaks inside the word instead of opening a 40px line. */
+  --fs-title: 26px;
   --fs-h1: var(--fs-title); /* the page h1 is the title; stage 5's markup uses it */
-  --fs-h2: 26px;
-  --fs-h3: 1.25em;
-  --fs-h4: 1.1em;
+  --fs-h1-line: 1.2;
+  --fs-h2: 17px;
+  --fs-h2-line: 1.3;
+  --fs-h3: 14px;
+  --fs-h3-line: 1.35;
+  --fs-h4: 14px;
   /* h5 and h6 ride the body size; weight carries the differentiation. */
-  --fs-h5: 1em;
-  --fs-h6: 1em;
-  /* a floor, not a ratio: nesting it must not compound (14px at the body size) */
-  --fs-small: max(14px, 0.78em);
+  --fs-h5: 14px;
+  --fs-h6: 13px;
+  /* Running prose and Markdown keep their own size and measure: 15px over a shorter line than the data surfaces. */
+  --fs-prose: 15px;
+  --fs-prose-line: 1.6;
+  /* Code, monospaced names and the source view: one size, tabular figures, a medium weight for the key names. */
+  --fs-code: 13px;
+  --fs-code-line: 1.45;
+  /* A table's head and a small control; a badge; the trail and a metadata line. */
+  --fs-small: 12.5px;
+  --fs-meta: 12px;
+  --fs-badge: 11px;
+
+  /* One control height per row (ALX-3062): a card's header and its buttons are the smallest, a section's controls
+     one step up, a page's controls the tallest. Every control of one row takes the same height. */
+  --control-compact: 26px;
+  --control-card: 30px;
+  --control-page: 32px;
 
   /* 4.4 Rhythm and measure. */
-  --leading: 1.58; /* unitless body line height */
+  --leading: 1.45; /* unitless body line height, the data surfaces' rhythm */
   --measure: 960px; /* the search field's and the reading measure's own cap */
   --work-max: 1920px; /* the work area's cap: pages take the screen's width up to this (madarch-64o5.99) */
-  --prose: 75ch; /* running prose keeps a reading measure inside the fluid work area */
+  --prose: 74ch; /* running prose keeps a reading measure inside the fluid work area */
   /* The page's first two gaps: the breadcrumb under the top bar, the title under the breadcrumb. */
   --page-top: 16px;
   --crumb-gap: 8px;
@@ -74,6 +94,8 @@
   --code-bg: var(--surface-code);
   --border: #e4e5e8;
   --border-subtle: #ececef;
+  --border-strong: #c9cbd1; /* the chosen segment's own outline (ALX-3062) */
+  --surface-subtle: var(--surface-soft); /* a banner's ground (ALX-3062) */
   --quote-border: #8f9199;
   --link: #2e3034; /* structure, no accent colour; the rule under it is muted */
   --link-underline: #a1a1a1;
@@ -135,6 +157,7 @@
     --code-bg: var(--surface-code);
     --border: #444444;
     --border-subtle: #393939;
+    --border-strong: #5c5c5c;
     --quote-border: #777777;
     --link: #e5e5e5;
     --link-underline: #888888;
@@ -160,17 +183,6 @@
   }
 }
 
-/* The title's width steps (4.2: 36px under 1150px, 32px under 700px) follow the
-   viewport, not the scheme, so they apply under either colour block. */
-@media (max-width: 1150px) {
-  :root {
-    --fs-title: 36px;
-  }
-}
-
-@media (max-width: 700px) {
-  :root {
-    --fs-title: 32px;
-  }
-}
+/* The title keeps one size at every width (ALX-3062: 26px): a narrower screen changes
+   the measure, not the type scale. */
 

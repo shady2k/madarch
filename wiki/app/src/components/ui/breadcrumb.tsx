@@ -8,7 +8,7 @@ export const Breadcrumb = forwardRef<HTMLElement, ComponentProps<'nav'>>(functio
 });
 
 export const BreadcrumbList = forwardRef<HTMLOListElement, ComponentProps<'ol'>>(function BreadcrumbList({ className, ...props }, ref) {
-  return <ol ref={ref} className={cn('m-0 flex list-none flex-wrap items-center gap-1.5 p-0 text-small text-secondary', className)} {...props} />;
+  return <ol ref={ref} className={cn('m-0 flex list-none flex-wrap items-center gap-1.5 p-0 text-meta text-secondary', className)} {...props} />;
 });
 
 export const BreadcrumbItem = forwardRef<HTMLLIElement, ComponentProps<'li'>>(function BreadcrumbItem({ className, ...props }, ref) {

@@ -40,7 +40,7 @@ export const Table = forwardRef<HTMLTableElement, TableProps>(function Table({ c
     <div ref={wrapper} className={cn('table-wrap ui-table-wrap relative w-full rounded-[var(--radius-card)] border border-line', stickyHeader
       ? 'table-wrap-sticky [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-[var(--surface-soft)]'
       : 'overflow-x-auto')}>
-      <table ref={ref} className={cn('ui-table m-0 w-full caption-bottom border-collapse text-small', layout === 'fixed' && 'table-fixed min-w-full', density === 'compact' && '[&_td]:px-2 [&_th]:px-2', className)} {...props}>
+      <table ref={ref} className={cn('ui-table m-0 w-full caption-bottom border-collapse text-body', layout === 'fixed' && 'table-fixed min-w-full', density === 'compact' && '[&_td]:px-2 [&_th]:px-2', className)} {...props}>
         {columns == null ? children : <><colgroup>{columns}</colgroup>{children}</>}
       </table>
     </div>
@@ -60,11 +60,11 @@ export const TableRow = forwardRef<HTMLTableRowElement, HTMLAttributes<HTMLTable
 });
 
 export const TableHead = forwardRef<HTMLTableCellElement, ThHTMLAttributes<HTMLTableCellElement> & { numeric?: boolean }>(function TableHead({ className, align, numeric = false, ...props }, ref) {
-  return <th ref={ref} className={cn('h-9 whitespace-nowrap px-3 text-left align-middle text-small font-[550] text-secondary', numeric && 'w-[100px] min-w-[88px] max-w-[110px] tabular-nums', (numeric || align === 'right') && 'text-right', align === 'center' && 'text-center', className)} {...props} />;
+  return <th ref={ref} className={cn('whitespace-nowrap px-2.5 py-1.5 text-left align-bottom text-small font-medium text-secondary', numeric && 'w-[100px] min-w-[88px] max-w-[110px] tabular-nums', (numeric || align === 'right') && 'text-right', align === 'center' && 'text-center', className)} {...props} />;
 });
 
 export const TableCell = forwardRef<HTMLTableCellElement, TdHTMLAttributes<HTMLTableCellElement> & { numeric?: boolean }>(function TableCell({ className, align, numeric = false, ...props }, ref) {
-  return <td ref={ref} className={cn('px-3 py-2 align-middle text-small text-ink', numeric && 'w-[100px] min-w-[88px] max-w-[110px] tabular-nums', (numeric || align === 'right') && 'text-right', align === 'center' && 'text-center', className)} {...props} />;
+  return <td ref={ref} className={cn('px-2.5 py-1.5 align-top text-body text-ink', numeric && 'w-[100px] min-w-[88px] max-w-[110px] tabular-nums', (numeric || align === 'right') && 'text-right', align === 'center' && 'text-center', className)} {...props} />;
 });
 
 /** Named column sizes keep fixed tables readable while the table container handles overflow. */

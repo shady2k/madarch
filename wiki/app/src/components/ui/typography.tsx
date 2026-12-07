@@ -9,6 +9,10 @@ export const PageSection = forwardRef<HTMLElement, HTMLAttributes<HTMLElement> &
 export function PageHeader({ className, ...props }: HTMLAttributes<HTMLElement>) {
   return <header className={cn('mb-6', className)} {...props} />;
 }
+/** The page's title line: the title and the kind's badge on one baseline, 10px apart (ALX-3062). */
+export function PageHeadline({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+  return <div className={cn('page-headline', className)} {...props} />;
+}
 export function PageTitle({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) {
   return <h1 className={cn('text-title', className)} {...props} />;
 }
@@ -69,7 +73,7 @@ export function ListItem({ variant, density, row = false, gap, small = false, mu
   return <li className={classes === '' ? undefined : classes} {...props} />;
 }
 export function Metadata({ className, ...props }: HTMLAttributes<HTMLSpanElement>) {
-  return <span className={cn('text-small text-muted', className)} {...props} />;
+  return <span className={cn('text-meta text-muted', className)} {...props} />;
 }
 /** One line of parts: badges, links and controls that stand side by side and wrap when the width runs out. */
 export function InlineGroup({ align = 'center', flush = false, gap, gapX, gapY, space, className, ...props }: HTMLAttributes<HTMLDivElement> & {
@@ -208,8 +212,9 @@ export function Text({ muted = false, emphasis = false, secondary = false, small
 }
 export function PageArticle(props: HTMLAttributes<HTMLElement>) { return <article {...props} />; }
 export function DefinitionList({ columns = false, className, ...props }: HTMLAttributes<HTMLDListElement> & { columns?: boolean }) {
-  // Two columns where the width is there, one below: a long term or a path never widens a phone's page.
-  return <dl className={cn(columns && 'm-0 grid grid-cols-1 gap-x-4 gap-y-1 text-small md:grid-cols-[max-content_minmax(0,1fr)]', className)} {...props} />;
+  // Two columns where the width is there, one below: a long term or a path never widens a phone's page. The term and its
+  // value share one baseline, and the facts take the body's own size (ALX-3062).
+  return <dl className={cn(columns && 'm-0 grid grid-cols-1 gap-x-4 gap-y-1 text-body md:grid-cols-[max-content_minmax(0,1fr)]', className)} {...props} />;
 }
 export function DefinitionTerm(props: HTMLAttributes<HTMLElement>) { return <dt {...props} />; }
 export function DefinitionValue(props: HTMLAttributes<HTMLElement>) { return <dd {...props} />; }

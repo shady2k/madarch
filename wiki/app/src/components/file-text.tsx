@@ -13,12 +13,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from './ui/button.js';
-import { InlineGroup, Metadata, Paragraph, Stack } from './ui/typography.js';
+import { Metadata, Paragraph, Stack } from './ui/typography.js';
 import { SegmentedChoice } from './ui/segmented-choice.js';
 import { FileSource } from './ui/drawing.js';
+import { FileCard, FileCardActions, FileCardBody, FileCardHeader } from './ui/file-card.js';
 import { postQuery } from '../client.js';
 import { grammarOf, highlightLines, plainLines, type HighlightedLine } from './file-highlight.js';
-import { at, localized } from './format.js';
+import { at, formatValue, localized } from './format.js';
 import { TextSection } from './text.js';
 import type { SectionContext } from './types.js';
 
@@ -204,8 +205,10 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
     URL.revokeObjectURL(url);
   };
   return (
-    <Stack layout="text" data-testid="file-text">
-      <InlineGroup>
+    <FileCard data-testid="file-text">
+      {/* The card's own 40px header: the view's switch on the left beside the file's kind and size, the file's actions on
+          the right, every control of the row one 26px height (ALX-3062). */}
+      <FileCardHeader>
         {markdown ? (
           <SegmentedChoice
             label={t('knowledge.fileText.view')}
@@ -215,30 +218,41 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
             onChange={(next) => { const held = next === 'source' ? 'source' : 'rendered'; setView(held); try { window.localStorage.setItem(VIEW_KEY, held); } catch { /* no storage */ } }}
           />
         ) : null}
-        <Button variant="default" size="sm" onClick={() => setWrap(!wrap)} data-testid="file-text-wrap">{t(wrap ? 'knowledge.fileText.noWrap' : 'knowledge.fileText.wrap')}</Button>
-        <Button variant="default" size="sm" onClick={() => void download()} data-testid="file-text-download">{t('knowledge.fileText.download')}</Button>
-        <Metadata data-testid="file-text-count">{t('knowledge.fileText.count', { shown: new Intl.NumberFormat(context.language).format(lines.length), total: new Intl.NumberFormat(context.language).format(answer.lines) })}</Metadata>
-      </InlineGroup>
-      {moved ? <Metadata data-testid="file-text-moved">{t('knowledge.fileText.moved')}</Metadata> : null}
-      {markdown && view === 'rendered' ? (
-        <Stack data-testid="file-text-rendered">
-          {/* The very component the Sources page draws a document with, fed the file's text (madarch-u3vw.16). */}
-          <TextSection context={{ ...context, data: { text: answer.text }, section: { ...context.section, params: { path: 'text' } } }} />
-        </Stack>
-      ) : (
-        <FileSource
-          ref={box}
-          lines={lines}
-          wrap={wrap}
-          data-testid="file-text-source"
-          onScroll={(event) => { const held = event.currentTarget; if (held.scrollHeight - held.scrollTop - held.clientHeight < 400) more(); }}
-        />
-      )}
-      {answer.complete === false && cursor.current !== null ? (
-        <Metadata data-testid="file-text-cut">{t('knowledge.fileText.cut', { line: new Intl.NumberFormat(context.language).format(cursor.current.line), column: new Intl.NumberFormat(context.language).format(cursor.current.column) })}</Metadata>
-      ) : null}
-      {busy && !(markdown && view === 'rendered') ? <Metadata>{t('knowledge.fileText.loading')}</Metadata> : null}
-      {answer.text.trim() === '' && lines.length === 0 ? <Paragraph data-testid="file-text-empty">{localized(context.section.params['emptyText'], context.language) ?? t('knowledge.fileText.empty')}</Paragraph> : null}
-    </Stack>
+        <Metadata data-testid="file-text-meta">
+          {t('knowledge.fileText.meta', {
+            kind: markdown ? t('knowledge.fileText.markdown') : (answer.language ?? t('knowledge.fileText.text')),
+            lines: new Intl.NumberFormat(context.language).format(answer.lines),
+            size: formatValue(answer.bytes, 'bytes', context.language),
+          })}
+        </Metadata>
+        <FileCardActions>
+          {/* «Без переноса» belongs to the source view: the rendered Markdown has no lines to wrap (ALX-3062). */}
+          {markdown && view === 'rendered' ? null : <Button variant="default" size="sm" onClick={() => setWrap(!wrap)} data-testid="file-text-wrap">{t(wrap ? 'knowledge.fileText.noWrap' : 'knowledge.fileText.wrap')}</Button>}
+          <Button variant="default" size="sm" onClick={() => void download()} data-testid="file-text-download">{t('knowledge.fileText.download')}</Button>
+        </FileCardActions>
+      </FileCardHeader>
+      <FileCardBody source={!(markdown && view === 'rendered')} data-testid="file-text-body">
+        {moved ? <Metadata data-testid="file-text-moved">{t('knowledge.fileText.moved')}</Metadata> : null}
+        {markdown && view === 'rendered' ? (
+          <Stack data-testid="file-text-rendered">
+            {/* The very component the Sources page draws a document with, fed the file's text (madarch-u3vw.16). */}
+            <TextSection context={{ ...context, data: { text: answer.text }, section: { ...context.section, params: { path: 'text' } } }} />
+          </Stack>
+        ) : (
+          <FileSource
+            ref={box}
+            lines={lines}
+            wrap={wrap}
+            data-testid="file-text-source"
+            onScroll={(event) => { const held = event.currentTarget; if (held.scrollHeight - held.scrollTop - held.clientHeight < 400) more(); }}
+          />
+        )}
+        {answer.complete === false && cursor.current !== null ? (
+          <Metadata data-testid="file-text-cut">{t('knowledge.fileText.cut', { line: new Intl.NumberFormat(context.language).format(cursor.current.line), column: new Intl.NumberFormat(context.language).format(cursor.current.column) })}</Metadata>
+        ) : null}
+        {busy && !(markdown && view === 'rendered') ? <Metadata>{t('knowledge.fileText.loading')}</Metadata> : null}
+        {answer.text.trim() === '' && lines.length === 0 ? <Paragraph data-testid="file-text-empty">{localized(context.section.params['emptyText'], context.language) ?? t('knowledge.fileText.empty')}</Paragraph> : null}
+      </FileCardBody>
+    </FileCard>
   );
 }

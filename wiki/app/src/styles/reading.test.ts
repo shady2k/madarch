@@ -44,8 +44,11 @@ describe('the entry stylesheet', () => {
   });
 
   test('the tokens hold the agreed names the reading rules ride', () => {
-    expect(tokensCss).toContain('--fs-body: 18px;');
-    expect(tokensCss).toContain('--leading: 1.58;');
+    // The designer's one scale for the data screens (ALX-3062): a 14px body, a 15px prose size, one 13px code size.
+    expect(tokensCss).toContain('--fs-body: 14px;');
+    expect(tokensCss).toContain('--fs-prose: 15px;');
+    expect(tokensCss).toContain('--fs-code: 13px;');
+    expect(tokensCss).toContain('--leading: 1.45;');
     expect(tokensCss).toContain('--measure: 960px;');
     expect(tokensCss).toContain('--page-top: 16px;');
     expect(tokensCss).toContain('--crumb-gap: 8px;');
@@ -75,7 +78,7 @@ describe('the entry stylesheet', () => {
 
   test('the work area takes the screen width; prose keeps a reading measure, tables and diagrams do not', () => {
     expect(tokensCss).toContain('--work-max: 1920px;');
-    expect(tokensCss).toContain('--prose: 75ch;');
+    expect(tokensCss).toContain('--prose: 74ch;');
     expect(indexCss).toContain('.reading :is(p, h1, h2, h3, h4, h5, h6, blockquote) {');
     expect(indexCss).toContain('max-inline-size: var(--prose);');
   });
