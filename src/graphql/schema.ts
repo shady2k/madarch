@@ -12,7 +12,7 @@
  */
 import { byCodePoint } from '../model/order.js';
 import { type FieldType } from '../graph/contract.js';
-import { RELATION_COUNT_FIELD, SCALAR_NAMES, SchemaRefusal, NameRegistry, fieldNameOf, kindTypeNameOf, typeNameOf } from './names.js';
+import { OWNED_LINK_COUNT_FIELD, RELATION_COUNT_FIELD, SCALAR_NAMES, SchemaRefusal, NameRegistry, fieldNameOf, kindTypeNameOf, typeNameOf } from './names.js';
 import { RANKED_ROWS, SEARCH_GROUP_ROWS } from './read-limits.js';
 import type { PublishedEdge, PublishedField, PublishedKind, PublishedManifest } from './manifest.js';
 
@@ -147,6 +147,10 @@ function entityFields(): FieldDef[] {
     // The place the newest opinion of any field rests on, as a reader reads it: the page's provenance line.
     { name: 'origin', type: 'String' },
     { name: 'related', type: 'EntityConnection!', args: relatedArgs() },
+    // Counts shared link discriminators for the owner declared by the edge.
+    { name: OWNED_LINK_COUNT_FIELD, type: 'Int!', args: [
+      { name: 'fieldOwner', type: 'RelationProjectionStep!' }, { name: 'link', type: 'String!' },
+    ] },
     { name: RELATION_COUNT_FIELD, type: 'Int!', args: [
       { name: 'members', type: 'RelationProjectionStep!' }, { name: 'fieldOwner', type: 'RelationProjectionStep!' },
     ] },

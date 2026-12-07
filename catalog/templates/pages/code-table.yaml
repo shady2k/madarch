@@ -179,16 +179,18 @@ sections:
   query: |
     relationProjection(id: $id, mode: NEIGHBORS,
       fieldOwner: {edge: "code.column-table", direction: OUT},
-      link: "code.foreign-key", linkFields: ["constraint", "position"],
+      link: "code.foreign-key", linkFields: ["constraint", "position", "on_delete", "on_update"],
       first: $diagram_first, after: $diagram_after, lang: $lang) {
       edges { node {
         rowType ownerId edgeId discriminator fromId toId
         label: property(name: "constraint")
         position: property(name: "position")
+        onDelete: property(name: "on_delete")
+        onUpdate: property(name: "on_update")
         linkEvidence { targetUid locator }
         entity {
           id kind label
-          ... on KindCodeTable { uniqueTuples: constraint }
+          ... on KindCodeTable { uniqueTuples: constraint trail { kind label } }
           ... on KindCodeColumn { name type primaryKey nullable unique }
         }
       } }

@@ -1,0 +1,43 @@
+template: catalogue-code-column
+extends: catalogue-entity
+catalogue: [code.column]
+sections:
+  - id: header
+    replace: true
+    component: header
+    title: { en: Database columns, ru: Столбцы БД }
+    query: kind
+    params: { titlePath: missing, kindPath: kind }
+  - id: records
+    replace: true
+    component: table
+    query: |
+      instances(where: $records_where, orderBy: $records_orderBy, first: $records_first, after: $records_after) {
+        edges { node { id kind label trail { id kind label } ... on KindCodeColumn {
+          type nullable default primaryKey check
+          references: related(edge: "code.foreign-key", inverse: false, kinds: ["code.column"], first: 20) { edges { node { id kind label } } pageInfo { hasNextPage } totalCount }
+        } } }
+        pageInfo { hasNextPage endCursor }
+        totalCount
+      }
+    params:
+      path: instances
+      pageSize: 10
+      searchInHeader: true
+      filterFields: [{ field: _ownerName, label: { en: Filter by table, ru: Фильтр по таблице } }]
+      columns:
+        - label: { en: Column, ru: Столбец }
+          path: node.label
+          qualifyByTrail: true
+          badges:
+            - { label: { en: PK, ru: ПК }, path: node.primaryKey }
+            - { label: { en: FK, ru: ВК }, path: node.references.edges.0.node, when: present }
+        - { label: { en: Table, ru: Таблица }, path: node.trail, trailKind: code.table }
+        - { label: { en: Database, ru: База данных }, path: node.trail, trailKind: code.database }
+        - label: { en: Type and constraints, ru: Тип и ограничения }
+          path: node.type
+          parts:
+            - { label: { en: '', ru: '' }, path: node.nullable, values: { 'true': { en: 'NULL', ru: 'NULL' }, 'false': { en: NOT NULL, ru: NOT NULL } } }
+            - { label: { en: default, ru: по умолчанию }, path: node.default }
+            - { label: { en: CHECK, ru: CHECK }, path: node.check }
+        - { label: { en: References, ru: Ссылается на }, path: node.references, format: links, qualifyByTrail: true, distinctLinks: true }

@@ -266,6 +266,7 @@ export interface EdgeDecl {
   readonly to: readonly string[];
   readonly repeats: boolean;
   readonly discriminator?: string;
+  readonly discriminatorOwner?: { readonly edge: string; readonly side: 'from' | 'to' };
   readonly fields: readonly FieldDecl[];
   readonly capability?: string;
   /**
@@ -2384,7 +2385,7 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
         };
         if (base === undefined) { problem(['extends'], 'a system extension names the same engine-owned edge as its declaration'); return; }
         const before = findings.length;
-        for (const property of ['from', 'to', 'cardinality', 'repeats', 'discriminator', 'capability', 'contract-uid', 'on-parent-delete']) {
+        for (const property of ['from', 'to', 'cardinality', 'repeats', 'discriminator', 'discriminator-owner', 'capability', 'contract-uid', 'on-parent-delete']) {
           if (body[property] !== undefined) problem([property], `a system extension cannot replace its inherited ${property}`);
         }
         const additions = body['fields'];
@@ -2408,8 +2409,8 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
       if (base === undefined && (protectedGraphKinds.has(body['name']) || protectedGraphEdges.has(body['name']))) {
         findings.push({ file, line, message: `edge "${body['name']}": a protected name requires extends: system:<same name> (0039 item 9)` }); return;
       }
-      const extra = Object.keys(body).filter((key) => !['name', 'from', 'to', 'repeats', 'discriminator', 'fields', 'capability', 'labels', 'cardinality', 'contract-uid', 'on-parent-delete'].includes(key));
-      if (extra.length > 0) { findings.push({ file, line: at(['edges', index, extra[0]!]), message: `"${extra[0]}" is not a field of an edge: the fields are name, from, to, repeats, discriminator, fields, capability, labels and cardinality` }); return; }
+      const extra = Object.keys(body).filter((key) => !['name', 'from', 'to', 'repeats', 'discriminator', 'discriminator-owner', 'fields', 'capability', 'labels', 'cardinality', 'contract-uid', 'on-parent-delete'].includes(key));
+      if (extra.length > 0) { findings.push({ file, line: at(['edges', index, extra[0]!]), message: `"${extra[0]}" is not a field of an edge: the fields are name, from, to, repeats, discriminator, discriminator-owner, fields, capability, labels and cardinality` }); return; }
       // Every edge kind declares the words it reads as at both ends in each interface language (owner's decision,
       // 2026-11-15): relation words are product data, and no renderer derives them from the key.
       const labels: Record<string, { out: string; in: string }> = {};
@@ -2480,8 +2481,19 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
       const discriminator = typeof body['discriminator'] === 'string' ? body['discriminator'] : undefined;
       if (repeats && discriminator === undefined) { findings.push({ file, line: at(['edges', index]), message: 'an edge kind that repeats names the field that tells its repeats apart (discriminator)' }); return; }
       if (!repeats && discriminator !== undefined) { findings.push({ file, line: at(['edges', index, 'discriminator']), message: 'an edge kind that does not repeat has no discriminator' }); return; }
+      const rawOwner = body['discriminator-owner'];
+      let discriminatorOwner: EdgeDecl['discriminatorOwner'];
+      if (rawOwner !== undefined) {
+        if (!repeats || !isRecord(rawOwner) || Object.keys(rawOwner).length !== 2
+          || typeof rawOwner['edge'] !== 'string' || rawOwner['edge'].trim() === ''
+          || (rawOwner['side'] !== 'from' && rawOwner['side'] !== 'to')) {
+          findings.push({ file, line: at(['edges', index, 'discriminator-owner']), message: '"discriminator-owner" of a repeating link is { edge: <ownership edge>, side: from|to } from the child to its owner' });
+          return;
+        }
+        discriminatorOwner = { edge: rawOwner['edge'], side: rawOwner['side'] };
+      }
       const capability = typeof body['capability'] === 'string' ? body['capability'] : undefined;
-      edges.set(body['name'], { ...(base === undefined ? {} : { systemBase: base }), ...(isUuid(contractUid) ? { contractUid } : {}), ...(onParentDelete === undefined ? {} : { onParentDelete }), cardinality: cardinality as unknown as EdgeCardinality, name: body['name'], from: body['from'] as string[], to: body['to'] as string[], repeats, ...(discriminator === undefined ? {} : { discriminator }), fields, labels: labels as unknown as EdgeWords, ...(capability === undefined ? {} : { capability }), line });
+      edges.set(body['name'], { ...(base === undefined ? {} : { systemBase: base }), ...(isUuid(contractUid) ? { contractUid } : {}), ...(onParentDelete === undefined ? {} : { onParentDelete }), cardinality: cardinality as unknown as EdgeCardinality, name: body['name'], from: body['from'] as string[], to: body['to'] as string[], repeats, ...(discriminator === undefined ? {} : { discriminator }), ...(discriminatorOwner === undefined ? {} : { discriminatorOwner }), fields, labels: labels as unknown as EdgeWords, ...(capability === undefined ? {} : { capability }), line });
     });
   }
   // 0039 item 28: parent identity declarations are required relations and form a DAG.

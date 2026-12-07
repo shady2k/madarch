@@ -1395,6 +1395,7 @@ edges:
   - code.column
   repeats: true
   discriminator: constraint
+  discriminator-owner: { edge: code.column-table, side: from }
   capability: db-schema
   labels:
     en:

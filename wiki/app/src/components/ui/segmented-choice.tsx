@@ -5,17 +5,18 @@ import * as ToggleGroup from '@radix-ui/react-toggle-group';
  * A labelled segmented choice. Radix owns single selection, roving focus and
  * the pressed state.
  */
-export function SegmentedChoice({ label, testId, value, options, onChange, disabled = false }: {
+export function SegmentedChoice({ label, testId, value, options, onChange, disabled = false, hideLabel = false }: {
   label: string;
   testId: string;
   value: string;
   options: readonly { value: string; label: string; testId: string }[];
   onChange: (value: string) => void;
   disabled?: boolean;
+  hideLabel?: boolean;
 }): ReactElement {
   return (
     <div className="dg-seg" data-testid={testId}>
-      <span className="dg-seg-label" aria-hidden="true">{label}</span>
+      {hideLabel ? null : <span className="dg-seg-label" aria-hidden="true">{label}</span>}
       <ToggleGroup.Root
         type="single"
         value={value}

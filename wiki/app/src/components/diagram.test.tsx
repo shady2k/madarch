@@ -261,6 +261,50 @@ test('a section that turns its picture off draws only its list of links, with no
   }
 });
 
+test('a table can draw forty pinned foreign-key source links without a GraphQL POST', async () => {
+  const previousFetch = globalThis.fetch;
+  const requests: string[] = [];
+  const snapshot = '11111111-1111-4111-8111-111111111111';
+  const from = { kind: 'example.field', id: 'items', label: 'items.order_id' };
+  const to = { kind: 'example.field', id: 'orders', label: 'orders.id' };
+  const sourceTrail = [{ kind: 'example.repository', label: 'shop' }];
+  const evidence = { targetUid: snapshot, locator: { path: 'db/schema.sql', lineStart: 7, lineEnd: 7 } };
+  const constraints = Array.from({ length: 40 }, (_, at) => ({ id: String(at), pairs: [{ from, to, evidence, sourceTrail }] }));
+  globalThis.fetch = (async (url: string) => {
+    requests.push(url);
+    return new Response(JSON.stringify({ format: 'mermaid', state: 'disabled', source: '', links: {}, constraints }),
+      { headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const fixture = erdContext();
+  const opened: string[] = [];
+  const table = {
+    ...fixture, open: (href: string) => { opened.push(href); },
+    section: { ...fixture.section, params: {
+      ...fixture.section.params, showDiagram: false, linkListLayout: 'table', linkEvidenceRepositoryKind: 'example.repository',
+    } },
+  };
+  try {
+    await act(async () => { root.render(createElement(DiagramSection, { context: table })); });
+    await settle();
+    expect(requests.filter(url => url.endsWith('/graphql'))).toHaveLength(0);
+    const chips = container.querySelectorAll<HTMLAnchorElement>('[data-testid="diagram-constraints"] a[href*="/p/source-evidence"]');
+    expect(chips).toHaveLength(40);
+    const chip = chips[0]!;
+    expect(chip.textContent).toBe('db/schema.sql:7');
+    const href = new URL(chip.href);
+    expect(Object.fromEntries(href.searchParams)).toEqual({ repo: 'shop', path: 'db/schema.sql', line: '7', end: '7', evidenceTarget: snapshot });
+    await act(async () => { chip.click(); });
+    expect(opened).toEqual([href.pathname + href.search + href.hash]);
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+    globalThis.fetch = previousFetch;
+  }
+});
+
 test('an engine this view cannot draw falls back to its own default and is not forgotten', async () => {
   // The reader chose LikeC4 for the neighbourhood pictures; a projected ERD has no LikeC4 picture, so it draws its own
   // default without throwing the reader's choice away.

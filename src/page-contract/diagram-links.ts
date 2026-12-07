@@ -14,9 +14,12 @@ export interface DiagramConstraint {
   readonly id: string;
   readonly label?: string;
   readonly direction?: 'outgoing' | 'incoming' | 'self';
+  readonly onDelete?: string;
+  readonly onUpdate?: string;
   readonly pairs: readonly {
     readonly from: DiagramEndpoint;
     readonly to: DiagramEndpoint;
     readonly evidence?: unknown;
+    readonly sourceTrail?: unknown;
   }[];
 }

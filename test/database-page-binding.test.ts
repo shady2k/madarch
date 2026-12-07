@@ -22,7 +22,7 @@ import type { KindsManifest } from '../src/product/manifest/kinds.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { validateProductManifests, publishValidatedManifests } from '../src/graph/manifest-publication.js';
-import { bootstrapWriteIdentity, publishGraphDrafts } from '../src/graph/write.js';
+import { bootstrapWriteIdentity, publishGraphDrafts, writeAssertion } from '../src/graph/write.js';
 import { executeGraphql, readErdProjection, MAX_NODES, MAX_DEPTH, queryCost, queryDepth, type MessageBody } from '../src/graph/graphql-execute.js';
 import { graphqlSchemaOf } from '../src/graphql/schema.js';
 import { publishedManifestOf } from '../src/graphql/manifest.js';
@@ -134,7 +134,7 @@ beforeAll(async () => {
   const column = (tableName: string, name: string, values: Record<string, unknown>) =>
     ({ kind: 'code.column', key: { name }, keyEdges: { 'code.column-table': table(tableName) }, values });
   const otherColumn = { ...column('items', 'id', { type: 'bigint' }), keyEdges: { 'code.column-table': table('items', otherDatabase) } };
-  const index = { kind: 'code.index', key: { name: 'items_order' }, keyEdges: { 'code.index-table': table('items') }, values: { unique: false, where: null } };
+  const index = { kind: 'code.index', key: { name: 'items_order' }, keyEdges: { 'code.index-table': table('items') }, values: { unique: false, where: null, method: 'btree' } };
   const evidenceOf = (lines: readonly [number, number]) => [{ target: blob, locator: { path: 'db/schema.sql', lineStart: lines[0], lineEnd: lines[1], digest: DIGEST } }];
   await owner.transaction('write', async (tx) => {
     await bindTestWriteCapability(tx, contract);
@@ -271,6 +271,87 @@ async function withLegacyTemplates(work: (generation: LegacyGeneration) => Promi
   }
 }
 
+test.each([
+  ['code.table', 'catalogue-code-table', 20],
+  ['code.column', 'catalogue-code-column', 10],
+  ['code.index', 'catalogue-code-index', 20],
+] as const)('the %s catalogue executes its published records operation within the server limits', async (kind, template, pageSize) => {
+  const catalogue = await owner.run(async tx => (await tx.query<{ uid: string }>(
+    "SELECT n.uid::text AS uid FROM node n JOIN entity en ON en.id=n.entity_id WHERE en.name='manifest.kind' AND n.key->>'name'=$1", [kind],
+  )).rows[0]!.uid);
+  const composition = composePage(bootstrap, { kind: 'catalogue', id: catalogue, view: 'records' });
+  expect(composition.template).toBe(template);
+  expect(composition.findings).toEqual([]);
+  expect(composition.variables['records_first']).toBe(pageSize);
+  const read = async (where?: Record<string, unknown>) => {
+    const answer = await executeGraphql(owner, { folder, manifests }, {
+      query: composition.operation, variables: { ...composition.variables, records_where: where },
+    });
+    expect(answer.body.errors).toBeUndefined();
+    expect(answer.status).toBe(200);
+    const data = splitResponse(composition, answer.body.data as Record<string, unknown>);
+    return (data['records'] as { instances: { edges: { node: Record<string, unknown> }[] } }).instances.edges.map(edge => edge.node);
+  };
+  const rows = await read();
+  if (kind === 'code.table') {
+    expect(rows).toContainEqual(expect.objectContaining({
+      id: uid('items'), relations: 4, trail: expect.arrayContaining([expect.objectContaining({ id: uid('app') })]),
+      nameAssertions: expect.arrayContaining([expect.objectContaining({
+        selected: true, evidence: expect.arrayContaining([expect.objectContaining({ locator: expect.objectContaining({ path: 'db/schema.sql', lineStart: 2 }) })]),
+      })]),
+    }));
+  } else if (kind === 'code.column') {
+    const filtered = await read({ _ownerName: { _contains: 'orders' } });
+    expect(filtered.map(row => row['label']).sort()).toEqual(['id', 'note']);
+    expect(filtered).toContainEqual(expect.objectContaining({ label: 'id', primaryKey: true }));
+    expect(rows).toContainEqual(expect.objectContaining({ label: 'order_id', references: expect.objectContaining({ totalCount: 4 }) }));
+  } else {
+    expect(rows).toContainEqual(expect.objectContaining({ label: 'items_order', method: 'btree' }));
+  }
+});
+
+test('owned link counts group visible foreign key parts and refuse unrelated link identities', async () => {
+  const count = 'ownedLinkCount(fieldOwner: {edge: "code.column-table", direction: OUT}, link: "code.foreign-key")';
+  const answer = await executeGraphql(owner, { folder, manifests }, {
+    query: `query ($orders: ID!, $items: ID!) {
+      orders: entity(id: $orders) { count: ${count} }
+      items: entity(id: $items) { count: ${count} }
+    }`, variables: { orders: uid('orders'), items: uid('items') },
+  });
+  expect(answer.body).toEqual({ data: { orders: { count: 1 }, items: { count: 4 } } });
+  await owner.transaction('write', async tx => {
+    await tx.query('SAVEPOINT hidden_target');
+    try {
+      await bindTestWriteCapability(tx, contract);
+      const { rows: [target] } = await tx.query<{ id: string }>(
+        "SELECT to_node::text AS id FROM edge e JOIN entity en ON en.id=e.entity_id WHERE en.name='code.foreign-key' AND e.discriminator='outside'",
+      );
+      await writeAssertion(tx, contract, { sort: 'vertex', kind: 'code.column', subjectId: target!.id, property: '$exists', operation: 'assert', value: false });
+      // Run the reader inside this transaction to exercise a hidden endpoint while the edge remains asserted.
+      const view = new Proxy(owner, { get: (object, key, receiver) => key === 'transaction'
+        ? (_mode: string, read: (snapshot: OuterTransaction) => unknown) => read(tx)
+        : Reflect.get(object, key, receiver) });
+      const hidden = await executeGraphql(view, { folder, manifests }, {
+        query: `query ($id: ID!) { entity(id: $id) { count: ${count} } }`, variables: { id: uid('orders') },
+      });
+      expect(hidden.body).toEqual({ data: { entity: { count: 0 } } });
+    } finally {
+      await tx.query('ROLLBACK TO SAVEPOINT hidden_target');
+      await tx.query('RELEASE SAVEPOINT hidden_target');
+    }
+  });
+
+
+  const read = await executeGraphql(owner, { folder, manifests }, {
+    query: `query ($id: ID!) {
+      entity(id: $id) { ownedLinkCount(fieldOwner: {edge: "code.file-repository", direction: OUT}, link: "code.renamed-from") }
+    }`, variables: { id: (await owner.run(tx => tx.query<{ uid: string }>(
+      "SELECT n.uid::text AS uid FROM node n JOIN entity en ON en.id=n.entity_id WHERE en.name='code.repository' AND n.key->>'name'='madarch'",
+    ))).rows[0]!.uid },
+  });
+  expect(read.body.errors?.[0]?.message).toContain('/link');
+});
+
 // Republishing complete stock catalogues is part of the end-to-end run, alongside the Chromium checks.
 // The stock fixtures come from 35911d404 (pre-A) and 408cec3cd (A).
 test.skipIf(!browserEnabled)('published pre-A and A database templates keep their bindings, ERD and custom YAML bytes', async () => {
@@ -370,13 +451,14 @@ describe('the database page draws the schema and lists its tables', () => {
 
   test('the list names every table with what it holds, and the migrations line states what the source said', async () => {
     const { composition, data } = await page('code.database', uid('app'));
-    const rows = data[sectionOf(composition, 'tables').id] as { edges: { node: { label: string; columns: { totalCount: number }; indexes: { totalCount: number } } }[]; totalCount: number };
+    const rows = data[sectionOf(composition, 'tables').id] as { edges: { node: { label: string; relations: number; columns: { totalCount: number }; indexes: { totalCount: number } } }[]; totalCount: number };
     expect(rows.totalCount).toBe(3);
     expect(rows.edges.map((edge) => [edge.node.label, edge.node.columns.totalCount, edge.node.indexes.totalCount])).toEqual([
       ['items', 3, 1],
       ['orders', 2, 0],
       ['unused', 0, 0],
     ]);
+    expect(rows.edges.map(edge => [edge.node.label, edge.node.relations])).toEqual([['items', 4], ['orders', 1], ['unused', 0]]);
     // One grid: the database's whole index amount stands beside its table amount, and the source's silence on the
     // migrations is no row at all — the template maps that state to no words (madarch-47vw.23).
     const factsSection = sectionOf(composition, 'migrations');
@@ -386,7 +468,7 @@ describe('the database page draws the schema and lists its tables', () => {
     const migrationRow = (factsSection.params['rows'] as { readonly path: string; readonly values?: Record<string, Record<string, string>> }[]).find((row) => row.path === 'migrations')!;
     expect(migrationRow.values?.['not-described']).toEqual({ en: 'The source does not describe this database\'s migrations.', ru: 'Источник не описывает миграции этой базы.' });
     // The tables list keeps the schema inside the name the graph states and draws no separate column for it.
-    expect((sectionOf(composition, 'tables').params['columns'] as { readonly path: string }[]).map((column) => column.path)).toEqual(['node.label', 'node.columns.totalCount', 'node.relations.totalCount', 'node.indexes.totalCount']);
+    expect((sectionOf(composition, 'tables').params['columns'] as { readonly path: string }[]).map((column) => column.path)).toEqual(['node.label', 'node.columns.totalCount', 'node.relations', 'node.indexes.totalCount']);
     expect(sectionOf(composition, 'tables').params['stickyHeader']).toBe(true);
     // The page's way into the graph's own record is gone, and its way into the journal stands below the sections.
     for (const id of ['details', 'outgoing', 'backlinks']) expect(composition.sections.map((one) => one.id)).not.toContain(id);
@@ -912,11 +994,16 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         const fkTable = '[data-testid="diagram-constraints"] table';
         await page.waitForSelector(fkTable);
         expect(await page.$eval(fkTable, table => table.textContent)).toContain(lang === 'ru' ? 'Исходящий ↗' : 'Outgoing ↗');
-        const citation = await page.waitForSelector(`${fkTable} summary`);
-        expect(await citation!.evaluate(summary => summary.textContent)).toBe('db/migration.sql:1');
+        const citation = await page.waitForSelector(`${fkTable} a[href*="/p/source-evidence"]`);
+        expect(await citation!.evaluate(link => link.textContent)).toBe('db/migration.sql:1');
         await citation!.click();
-        await page.waitForFunction(selector => document.querySelector(`${selector} [data-testid="source-excerpt"]`)
-          ?.textContent?.includes('ALTER TABLE items ADD CONSTRAINT pair'), {}, fkTable);
+        await page.waitForFunction(() => location.pathname.endsWith('/p/source-evidence'));
+        await page.waitForFunction(title => document.querySelector('[data-testid="tab-bar"] [role="tab"][aria-selected="true"]')?.textContent?.trim() === title, {}, ddl);
+        const retained = await page.waitForSelector('[data-testid="source-page"]');
+        expect(await retained!.$eval('#L1 .file-source-code', line => line.textContent)).toBe(ALTER.trim());
+        expect(await retained!.$('#L2')).toBeNull();
+        await page.goBack();
+        await page.waitForSelector('[data-section="columns"] tbody');
         const orderColumn = await page.$eval('[data-section="columns"] tbody tr:has(a[href*="/e/code.column/"])', row => {
           const matches = [...document.querySelectorAll('[data-section="columns"] tbody tr')];
           const held = matches.find(item => item.querySelector('td')?.textContent?.includes('order_id')) ?? row;

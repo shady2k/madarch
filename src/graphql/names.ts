@@ -23,6 +23,7 @@ export const RESERVED_FIELD_NAMES: readonly string[] = ['id', 'kind', 'label', '
 // Aggregate is already reserved for declarations; generated per-entity relation and assertion fields end in Of or
 // Assertions. The root's kind aggregates and CatalogueEntity.instancesAggregate use different names.
 export const RELATION_COUNT_FIELD = 'relationCountAggregate';
+export const OWNED_LINK_COUNT_FIELD = 'ownedLinkCount';
 
 export const RESERVED_FIELD_SUFFIXES: readonly string[] = ['Of', 'Aggregate', 'Assertions'];
 

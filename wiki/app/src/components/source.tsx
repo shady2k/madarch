@@ -116,11 +116,8 @@ export function SourceSection({ context }: { readonly context: SectionContext })
   const evidencePath = context.section.params['evidencePath'];
   const assertionsPath = context.section.params['assertionsPath'];
   if (typeof evidencePath === 'string' || typeof assertionsPath === 'string') {
-    const held = at(context.data, assertionsPath);
-    const claims = Array.isArray(held) ? held.filter(assertion => at(assertion, 'selected') === true) : [];
-    const sources = at(claims[0], 'evidence');
     const evidence = typeof assertionsPath === 'string'
-      ? claims.length === 1 && Array.isArray(sources) && sources.length === 1 ? sources[0] : undefined
+      ? selectedEvidence(at(context.data, assertionsPath))
       : at(context.data, evidencePath);
     const place = pinnedCitation(evidence, at(context.data, context.section.params['repositoryPath']), context.section.params['repositoryKind']);
     if (place === undefined) return <Metadata>{t('knowledge.source.missing')}</Metadata>;
@@ -132,17 +129,38 @@ export function SourceSection({ context }: { readonly context: SectionContext })
   return <CitationExcerpt context={context} evidence={evidence} place={place} />;
 }
 
-/** A projected link carries the pin. Resolve its source repository only when the reader opens the citation. */
-export function RelationSource({ context, evidence, entityId, repositoryKind, compact = false }: {
-  readonly context: SectionContext; readonly evidence: unknown; readonly entityId: string; readonly repositoryKind: string; readonly compact?: boolean;
+/** The single evidence item of the selected assertion, if the graph has an unambiguous citation. */
+export function selectedEvidence(assertions: unknown): unknown {
+  const claims = Array.isArray(assertions) ? assertions.filter(assertion => at(assertion, 'selected') === true) : [];
+  const sources = at(claims[0], 'evidence');
+  return claims.length === 1 && Array.isArray(sources) && sources.length === 1 ? sources[0] : undefined;
+}
+
+export function RetainedSourceLink({ context, evidence, trail, repositoryKind }: {
+  readonly context: SectionContext; readonly evidence: unknown; readonly trail: unknown; readonly repositoryKind: string;
+}): ReactElement | null {
+  const path = at(evidence, 'locator.path');
+  const line = at(evidence, 'locator.lineStart');
+  if (typeof path !== 'string' || path === '' || !sourceLine(line)) return null;
+  const label = `${path}:${line}`;
+  const place = pinnedCitation(evidence, trail, repositoryKind);
+  if (place === undefined || place.lineEnd === null || place.lineStart === null || place.repository === null || place.path === null) return <Metadata>{label}</Metadata>;
+  const href = context.base + retainedSourceAddress(place.repository, place.path, place.lineStart, place.lineEnd, place.snapshot);
+  return <TextLink href={href} onClick={event => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    context.open(href);
+  }}>{label}</TextLink>;
+}
+
+/** Resolve a projected link's source repository when its inline excerpt is opened. */
+export function RelationSource({ context, evidence, entityId, repositoryKind }: {
+  readonly context: SectionContext; readonly evidence: unknown; readonly entityId: string; readonly repositoryKind: string;
 }): ReactElement {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const path = at(evidence, 'locator.path');
-  const line = at(evidence, 'locator.lineStart');
-  const label = compact && typeof path === 'string' && sourceLine(line) ? `${path}:${line}` : t('knowledge.source.open');
   return <Disclosure onToggle={event => { setOpen(event.currentTarget.open); }}>
-    <DisclosureSummary small={compact}>{label}</DisclosureSummary>
+    <DisclosureSummary>{t('knowledge.source.open')}</DisclosureSummary>
     {open ? <RelationSourceExcerpt context={context} evidence={evidence} entityId={entityId} repositoryKind={repositoryKind} /> : null}
   </Disclosure>;
 }

@@ -27,6 +27,7 @@ interface Field extends DiagramEndpoint {
 interface Box extends DiagramEndpoint {
   readonly fields: Field[];
   readonly constraints: readonly unknown[];
+  readonly trail?: unknown;
 }
 interface Pair {
   readonly id: string;
@@ -38,6 +39,8 @@ interface Pair {
 interface Constraint {
   readonly id: string;
   readonly label?: string;
+  readonly onDelete?: string;
+  readonly onUpdate?: string;
   readonly pairs: Pair[];
 }
 type Key = 'pk' | 'uk' | 'fk';
@@ -119,7 +122,7 @@ function assemble(edges: readonly unknown[]) {
     const item = identity(entity);
     if (rowType === 'BOX') {
       const constraints = valueAt(entity, 'uniqueTuples');
-      boxes.set(item.id, { ...item, fields: [], constraints: Array.isArray(constraints) ? constraints : [] });
+      boxes.set(item.id, { ...item, fields: [], constraints: Array.isArray(constraints) ? constraints : [], trail: valueAt(entity, 'trail') });
     } else if (rowType === 'FIELD') {
       const owner = text(row, 'ownerId');
       if (owner === undefined) throw new Error(`${import.meta.path}:94: projected field ${item.id} has no owner`);
@@ -149,7 +152,7 @@ function assemble(edges: readonly unknown[]) {
     if (seen.has(id)) continue;
     seen.add(id);
     const key = stable('fk', from.owner, to.owner, text(row, 'discriminator') ?? id);
-    const group = constraints.get(key) ?? { id: key, label: text(row, 'label'), pairs: [] };
+    const group = constraints.get(key) ?? { id: key, label: text(row, 'label'), onDelete: text(row, 'onDelete'), onUpdate: text(row, 'onUpdate'), pairs: [] };
     group.pairs.push({ id, from, to, position: position(row, 'position'), evidence: valueAt(row, 'linkEvidence') });
     constraints.set(key, group);
     const referenced = targets.get(from.id) ?? new Set<Field>();
@@ -250,7 +253,15 @@ export function erdOf(edges: readonly unknown[], options: { title: string; lang:
         id: constraint.id,
         direction: from.owner === to.owner ? 'self' : from.owner === options.subject ? 'outgoing' : 'incoming',
         ...(constraint.label === undefined ? {} : { label: constraint.label }),
-        pairs: pairs.map(pair => ({ from: endpoint(pair.from), to: endpoint(pair.to), evidence: pair.evidence })),
+        ...(constraint.onDelete === undefined ? {} : { onDelete: constraint.onDelete }),
+        ...(constraint.onUpdate === undefined ? {} : { onUpdate: constraint.onUpdate }),
+        pairs: pairs.map(pair => {
+          const sourceTrail = pair.evidence == null ? undefined : boxes.get(pair.from.owner)?.trail;
+          return {
+            from: endpoint(pair.from), to: endpoint(pair.to), evidence: pair.evidence,
+            ...(sourceTrail === undefined ? {} : { sourceTrail }),
+          };
+        }),
       });
     }
     if (from.owner === to.owner) {

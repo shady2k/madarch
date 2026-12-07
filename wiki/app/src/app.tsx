@@ -50,6 +50,7 @@ function templateTask(template: string | undefined, t: TFunction): string | null
   if (template === 'run') return t('knowledge.fillRun.title');
   if (template === 'problems') return t('loop.problemsTitle');
   if (template === 'sources') return t('navigation.documents');
+  if (template === 'source-evidence') return t('knowledge.source.open');
   if (template === 'settings') return t('settings.title');
   return null;
 }

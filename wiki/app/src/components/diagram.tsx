@@ -27,7 +27,7 @@ import type { DiagramConstraint, DiagramEndpoint } from '../../../../src/page-co
 import { entityAddress } from '../address.js';
 import { follow } from './relations.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.js';
-import { RelationSource } from './source.js';
+import { RelationSource, RetainedSourceLink } from './source.js';
 import type { SectionContext } from './types.js';
 
 /**
@@ -385,9 +385,9 @@ function ConstraintList({ context, title, constraints }: {
   const sources = (constraint: DiagramConstraint, compact = false) => {
     if (typeof repositoryKind !== 'string') return null;
     const evidence = new Map(constraint.pairs.filter(pair => pair.evidence != null).map(pair => [JSON.stringify(pair.evidence), pair]));
-    return [...evidence].map(([key, pair]) => (
-      <RelationSource key={key} context={context} evidence={pair.evidence} entityId={pair.from.id} repositoryKind={repositoryKind} compact={compact} />
-    ));
+    return [...evidence].map(([key, pair]) => compact
+      ? <RetainedSourceLink key={key} context={context} evidence={pair.evidence} trail={pair.sourceTrail} repositoryKind={repositoryKind} />
+      : <RelationSource key={key} context={context} evidence={pair.evidence} entityId={pair.from.id} repositoryKind={repositoryKind} />);
   };
   const table = context.section.params['linkListLayout'] === 'table';
   return <Stack data-testid="diagram-constraints">
@@ -397,15 +397,16 @@ function ConstraintList({ context, title, constraints }: {
         <TableHead>{t('knowledge.diagramLinks.direction')}</TableHead>
         <TableHead>{t('knowledge.diagramLinks.from')}</TableHead>
         <TableHead>{t('knowledge.diagramLinks.to')}</TableHead>
+        <TableHead>{context.language.startsWith('ru') ? 'Ограничение' : 'Constraint'}</TableHead>
         <TableHead>{t('knowledge.diagramLinks.source')}</TableHead>
       </TableRow></TableHeader><TableBody>
         {constraints.map(constraint => <TableRow key={constraint.id} id={constraint.id} tabIndex={-1}>
           <TableCell>
             {constraint.direction === undefined ? null : t(`knowledge.diagramLinks.${constraint.direction}`)}
-            {constraint.label === undefined ? null : <Metadata>{constraint.label}</Metadata>}
           </TableCell>
           <TableCell><Stack>{constraint.pairs.map((pair, index) => <Paragraph key={index}>{end(pair.from)}</Paragraph>)}</Stack></TableCell>
           <TableCell><Stack>{constraint.pairs.map((pair, index) => <Paragraph key={index}>{end(pair.to)}</Paragraph>)}</Stack></TableCell>
+          <TableCell>{[constraint.label, constraint.onDelete === undefined ? undefined : `ON DELETE ${constraint.onDelete}`, constraint.onUpdate === undefined ? undefined : `ON UPDATE ${constraint.onUpdate}`].filter(Boolean).join(' · ') || '—'}</TableCell>
           <TableCell>{sources(constraint, true)}</TableCell>
         </TableRow>)}
       </TableBody></Table>

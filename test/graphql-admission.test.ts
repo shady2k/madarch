@@ -96,6 +96,19 @@ describe('the GraphQL admission and deadline', () => {
     expect(state.statements).toHaveLength(0);
   });
 
+  test('grouped owned links spend budget for connection rows and trail owners', async () => {
+    const count = 'ownedLinkCount(fieldOwner: {edge: "code.column-table", direction: OUT}, link: "code.foreign-key")';
+    for (const query of [
+      `{ allDemoFile(first: 26) { edges { node { ${count} } } } }`,
+      `{ entity(id: "00000000-0000-5000-8000-000000000001") { trail { trail { ${count} } } } }`,
+    ]) {
+      const { owner, state } = fakeOwner();
+      const answer = await executeGraphql(owner, { manifest, folder }, { query });
+      expect(answer.body.errors?.[0]?.extensions?.code).toBe('LIMIT_NODES');
+      expect(state.statements).toHaveLength(0);
+    }
+  });
+
   test('admission uses the default of an omitted connection variable', async () => {
     const { owner, state } = fakeOwner({ statementTimeout: true });
     const query = `query ($first: Int = 20) {
