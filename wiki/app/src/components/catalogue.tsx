@@ -16,7 +16,7 @@
  * kind — and the counters state the kinds the filters leave, never the rows the page happens to mount. The filter slice
  * lives in the address, so a Back or a reload returns to the same filters.
  */
-import { Fragment, useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactElement } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Alert, AlertDescription } from './ui/alert.js';
@@ -38,87 +38,10 @@ import { fieldLabel, filledBy, planKindOf } from './plan-words.js';
 import { PluginNames } from './plugin-names.js';
 import { CATALOGUE_KIND } from '../../../../src/page-contract/index.js';
 import { catalogueAddress, catalogueFiltersOf, entityAddress, prepareAddress } from '../address.js';
+import { catalogueAreas, OTHER_AREA, type Area, type CatalogueIndex, type IndexKind } from './catalogue-areas.js';
 import type { SectionContext } from './types.js';
 
 const lower = (text: string, language: string): string => text.toLocaleLowerCase(language);
-
-/** One kind as the catalogue index answers it: every declared kind, whether the product takes it or not. */
-interface IndexKind {
-  readonly key: string;
-  readonly one: string;
-  readonly many: string;
-  readonly definition: string | null;
-  readonly group: string | null;
-  readonly count: number;
-  /** The product takes the kind and its policy is not `none`: it is in the product even at zero records. */
-  readonly inProduct: boolean;
-  readonly templatePolicy: string;
-  /** The kind's catalogue entry, when its page is reachable; a kind available to connect has none. */
-  readonly entryId: string | null;
-}
-
-interface IndexGroup {
-  readonly name: string;
-  readonly labels: Readonly<Record<string, string | undefined>>;
-  readonly parent: string | null;
-}
-
-/** The catalogue's own answer: the declared kinds and the product's groups, read in the page's request (ALX-3059). */
-export interface CatalogueIndex {
-  readonly kinds: readonly IndexKind[];
-  readonly groups: readonly IndexGroup[];
-}
-
-interface Subgroup {
-  readonly id: string;
-  readonly label: string;
-  readonly kinds: readonly IndexKind[];
-}
-
-interface Area {
-  readonly id: string;
-  readonly label: string;
-  readonly direct: readonly IndexKind[];
-  readonly subgroups: readonly Subgroup[];
-}
-
-/** The catalogue's top areas, their direct kinds and their sub-areas, in the manifest's group order. */
-function areasOf(index: CatalogueIndex | null, language: string): Area[] {
-  const groups = index?.groups ?? [];
-  const known = new Set(groups.map((group) => group.name));
-  const kinds = index?.kinds ?? [];
-  const top = groups.filter((group) => group.parent === null || !known.has(group.parent));
-  const areas: Area[] = [];
-  for (const group of top) {
-    const subgroups = groups.filter((child) => child.parent === group.name).map((child) => ({
-      id: child.name,
-      label: child.labels[language] ?? child.labels.en ?? child.name,
-      kinds: kinds.filter((kind) => kind.group === child.name),
-    }));
-    areas.push({
-      id: group.name,
-      label: group.labels[language] ?? group.labels.en ?? group.name,
-      direct: kinds.filter((kind) => kind.group === group.name),
-      subgroups,
-    });
-  }
-  const loose = kinds.filter((kind) => kind.group === null || !known.has(kind.group));
-  if (loose.length > 0) areas.push({ id: OTHER_AREA, label: '', direct: loose, subgroups: [] });
-  return areas;
-}
-
-/** The top area a kind's group belongs to: a subgroup stands in its area, and a kind of no declared group in «Прочее». */
-function topAreaOf(groups: readonly IndexGroup[], group: string | null): string {
-  if (group === null) return OTHER_AREA;
-  const parents = new Map(groups.filter((one) => one.parent !== null).map((one) => [one.name, one.parent!]));
-  let held = group;
-  const seen = new Set<string>();
-  while (parents.has(held) && !seen.has(held)) {
-    seen.add(held);
-    held = parents.get(held)!;
-  }
-  return held;
-}
 
 function kindLabel(index: CatalogueIndex | null, kind: string): string | undefined {
   return index?.kinds.find((one) => one.key === kind)?.many;
@@ -158,9 +81,6 @@ const stateOf = (kind: IndexKind, failed: ReadonlySet<string>): KindState =>
 
 const sectionId = (key: string): string => `catalogue-section-${encodeURIComponent(key)}`;
 
-/** The area that holds the kinds no declared group names: an address value of its own, never «all areas». */
-const OTHER_AREA = '-';
-
 const searchOf = (): string => (typeof window === 'undefined' ? '' : window.location.search);
 
 export function CatalogueSection({ context }: { readonly context: SectionContext }): ReactElement {
@@ -169,14 +89,13 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
   const language = (context.language !== undefined && context.language !== '' ? context.language : (i18n.resolvedLanguage ?? 'en').startsWith('ru') ? 'ru' : 'en');
   const index = (context.data ?? null) as CatalogueIndex | null;
   const indexKinds = index?.kinds ?? [];
-  const indexGroups = index?.groups ?? [];
   const base = context.base;
   const initialKinds = typeof context.variables['kinds'] === 'string' ? context.variables['kinds'] : '';
   // The filter slice is the address's (ALX-3088): a reload and a Back open the page with the filters it was left at.
   const opened = catalogueFiltersOf(searchOf());
   // Only a kind the product holds is selectable, and only a connected kind reaches the plan: a kind available to connect
   // is listed and filtered like every other, but it is no goal of a fill (ALX-3059).
-  const connected = new Set(indexKinds.filter((kind) => kind.inProduct).map((kind) => kind.key));
+  const connected = useMemo(() => new Set((index?.kinds ?? []).filter((kind) => kind.inProduct).map((kind) => kind.key)), [index]);
   const onlyConnected = (ids: Iterable<string>): Set<string> => new Set([...ids].filter((id) => connected.has(id)));
   const [selecting, setSelecting] = useState(context.variables['select'] === '1');
   const [selected, setSelected] = useState<Set<string>>(() => new Set(initialKinds.split(',').filter((kind) => kind !== '')));
@@ -189,7 +108,12 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
   const [onlyRecords, setOnlyRecords] = useState(opened.records);
   const [onlySelected, setOnlySelected] = useState(false);
   const [openedAreas, setOpenedAreas] = useState<ReadonlySet<string>>(() => new Set());
-  const allKinds = [...connected].sort();
+  // The row the keyboard stands on: one tab stop per table, so a reader walks the rows with the arrows (ALX-3097).
+  const [activeRow, setActiveRow] = useState<string | null>(null);
+  // The tree of areas and the area of every kind, built once per index slice rather than inside the render (ALX-3096).
+  const structure = useMemo(() => catalogueAreas(index, language), [index, language]);
+  const areaOfKind = structure.areaOfKind;
+  const allKinds = useMemo(() => [...connected].sort(), [connected]);
   const allKey = allKinds.join(',');
   const allRead = useCommandRead<{ plan: FillPlanView }>(`catalogue-plan:${allKey}`, (signal) => readFillPlan(base, allKinds, signal), allKinds.length > 0);
   const selection = [...onlyConnected(selected)].sort();
@@ -232,7 +156,12 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
   const slice = { q: search, area, taken, fill, records: onlyRecords };
   const sync = (next: ReadonlySet<string>, mode = selecting, held = slice): void => {
     const address = catalogueAddress({ select: mode, kinds: mode ? [...next] : [], ...held });
-    try { window.history.replaceState({}, '', `${base}${address}`); } catch { /* a browser that refuses history keeps the page */ }
+    try {
+      window.history.replaceState({}, '', `${base}${address}`);
+      // The app's own path and the tab in front follow the address a filter writes: a press on the page's menu then resets
+      // the slice instead of finding the stale address it already holds (ALX-3097).
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    } catch { /* a browser that refuses history keeps the page */ }
   };
   /** A filter's press: the page's state, then the address that states it. */
   const filter = (next: { readonly q?: string; readonly area?: string; readonly taken?: string; readonly fill?: string; readonly records?: boolean }): void => {
@@ -302,14 +231,20 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
     return true;
   };
   // The counters read every declared kind the filters leave, never the rows the page mounted: the areas of «Все области»
-  // stand collapsed, and their numbers still state what a search or a filter would find in them (ALX-3088).
+  // stand collapsed, and their numbers still state what a search or a filter would find in them (ALX-3088). One walk of
+  // the matches puts every kind in the area the tree names for it, so no area is counted twice and none is lost (ALX-3097).
   const matched = indexKinds.filter(matches);
-  const structure = areasOf(index, language);
-  const kindsInArea = (id: string): IndexKind[] => matched.filter((kind) => topAreaOf(indexGroups, kind.group) === id);
+  const matchedByArea = new Map<string, IndexKind[]>();
+  for (const kind of matched) {
+    const id = areaOfKind.get(kind.key) ?? OTHER_AREA;
+    const held = matchedByArea.get(id);
+    if (held === undefined) matchedByArea.set(id, [kind]); else held.push(kind);
+  }
+  const kindsInArea = (id: string): IndexKind[] => matchedByArea.get(id) ?? [];
   const countsOf = (kinds: readonly IndexKind[]): string =>
     `${t('knowledge.catalogueKinds', { count: kinds.length })}, ${t('knowledge.catalogueEntities', { count: kinds.reduce((sum, kind) => sum + kind.count, 0) })}`;
-  const chosen = structure.find((one) => one.id === area);
-  const groups: MasterDetailGroup[] = structure.map((one) => ({ id: one.id, label: one.id === OTHER_AREA ? t('knowledge.groupOther') : one.label, count: kindsInArea(one.id).length }));
+  const chosen = structure.areas.find((one) => one.id === area);
+  const groups: MasterDetailGroup[] = structure.areas.map((one) => ({ id: one.id, label: one.id === OTHER_AREA ? t('knowledge.groupOther') : one.label, count: kindsInArea(one.id).length }));
   const shownKinds = chosen === undefined ? matched : kindsInArea(chosen.id);
   const shownRecords = shownKinds.reduce((sum, kind) => sum + kind.count, 0);
   const selectionActions = (
@@ -318,10 +253,10 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
       <Button variant="ghost" size="default" onClick={() => toggle(shownKinds.map((kind) => kind.key), true)} data-testid="catalogue-select-all">{t('catalogue.selectAll')}</Button>
     </>
   );
-  const linkOf = (kind: IndexKind): { href: string; onClick: (event: ReactMouseEvent<HTMLAnchorElement>) => void } | null => {
+  const linkOf = (kind: IndexKind): { href: string; page: string; onClick: (event: ReactMouseEvent<HTMLAnchorElement>) => void } | null => {
     if (kind.entryId === null) return null;
-    const href = entityAddress(CATALOGUE_KIND, kind.entryId);
-    return { href: base + href, onClick: (event) => { event.preventDefault(); context.open(href); } };
+    const page = entityAddress(CATALOGUE_KIND, kind.entryId);
+    return { href: base + page, page, onClick: (event) => { event.preventDefault(); context.open(page); } };
   };
 
   const groupBox = (kinds: readonly IndexKind[]): ReactElement | null => {
@@ -340,17 +275,15 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
     );
   };
 
-  /** One kind's fill: what the plan states of it, the reason the server added it, and the run's verdict on its fields. */
-  const detailsOf = (kind: IndexKind): ReactElement => {
+  /** One kind's fill: what the plan states of it and the run's verdict on its fields; nothing at all when it has neither. */
+  const detailsOf = (kind: IndexKind): ReactElement | null => {
     const planKind = planKindOf(allPlan, kind.key);
     const filled = filledBy(planKind);
     const applicability = planKind?.applicability;
-    // The server computes the dependencies; one it added without the product holding it keeps its reason here and never
-    // becomes a goal of the fill.
-    const needed = added.get(kind.key);
-    const neededLabel = needed === undefined ? undefined : kindLabel(index, needed) ?? needed;
-    const neededId = needed === undefined ? undefined : `${descriptionId}-${kind.key}`;
     const error: FillPlanError | undefined = errors.get(kind.key);
+    // A kind the plan says nothing about — one available to connect, or every kind while the plan has not answered — has
+    // no fill to describe: the page draws no press that opens an empty box under it (ALX-3097).
+    if (applicability === undefined && !(kind.inProduct && (planKnown || error !== undefined))) return null;
     return (
       <TableRow data-testid="catalogue-kind-details" data-details-for={kind.key}>
         <TableCell colSpan={selecting ? 5 : 4}>
@@ -380,7 +313,6 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
                   {planKnown && error === undefined && !planKind?.agentOnly && filled.plugins.length === 0 && filled.agent.length === 0 ? <Paragraph small tone="muted" data-testid="catalogue-no-fields">{t('catalogue.noFields')}</Paragraph> : null}
                 </>
               )}
-              {neededLabel === undefined ? null : <Paragraph small tone="muted" id={neededId} data-testid="catalogue-needed">{t('catalogue.neededFor', { kind: neededLabel })}</Paragraph>}
             </Stack>
           </Disclosure>
         </TableCell>
@@ -388,17 +320,26 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
     );
   };
 
-  /** One kind as a dense row: its name, one line of description, its records and the state a fill left it in. */
-  const row = (kind: IndexKind): ReactElement => {
+  /**
+   * One kind as a dense row: its name, one line of description, its records and the state a fill left it in. The row the
+   * keyboard stands on is the table's one tab stop, and the row itself answers Enter with the kind's page (ALX-3097).
+   */
+  const row = (kind: IndexKind, stripe: boolean, focusable: boolean): ReactElement => {
     const link = linkOf(kind);
     const state = stateOf(kind, failed);
+    // The server computes the dependencies; one it added without the product holding it is marked on the row itself, where
+    // a reader sees why the kind is out of reach without opening anything (ALX-3097).
+    const needed = added.get(kind.key);
+    const neededLabel = needed === undefined ? undefined : kindLabel(index, needed) ?? needed;
     return (
       <TableRow
         key={kind.key}
         data-testid="catalogue-kind"
         data-kind={kind.key}
         data-master-row
-        tabIndex={-1}
+        data-stripe={stripe ? '1' : undefined}
+        tabIndex={focusable ? 0 : -1}
+        onFocus={() => { setActiveRow(kind.key); }}
         data-changed={context.changedKinds?.has(kind.key) ? 'true' : undefined}
       >
         {selecting ? (
@@ -417,6 +358,9 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
         ) : null}
         <TableCell data-column="name">
           {link === null ? <Text emphasis>{kind.many}</Text> : <TextLink href={link.href} onClick={link.onClick} emphasis>{kind.many}</TextLink>}
+          {neededLabel === undefined ? null : (
+            <Text small muted block id={`${descriptionId}-${kind.key}`} data-testid="catalogue-needed">{t('catalogue.neededFor', { kind: neededLabel })}</Text>
+          )}
         </TableCell>
         <TableCell data-column="description">
           <Text small muted data-testid="catalogue-definition">{kind.definition}</Text>
@@ -434,23 +378,43 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
     );
   };
 
-  /** The kinds of one block: a header that names its columns, then the rows and the fill each stands behind a press. */
-  const kindTable = (kinds: readonly IndexKind[]): ReactElement => (
-    <Table density="compact" data-testid="catalogue-kinds" onKeyDown={(event) => { rovingFocus(event, '[data-master-row]'); }}>
-      <TableHeader>
-        <TableRow>
-          {selecting ? <TableHead data-column="select" aria-label={t('catalogue.select')} /> : null}
-          <TableHead data-column="name">{t('knowledge.catalogueColKind')}</TableHead>
-          <TableHead data-column="description">{t('knowledge.catalogueColAbout')}</TableHead>
-          <TableHead numeric>{t('knowledge.catalogueColCount')}</TableHead>
-          <TableHead data-column="state">{t('knowledge.catalogueColState')}</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {kinds.map((kind) => <Fragment key={kind.key}>{row(kind)}{detailsOf(kind)}</Fragment>)}
-      </TableBody>
-    </Table>
-  );
+  /**
+   * The kinds of one block: a header that names its columns, then the rows and the fill each stands behind a press. The
+   * block's rows are one keyboard list: one tab stop, the arrow keys walking it, Enter opening the focused kind.
+   */
+  const kindTable = (kinds: readonly IndexKind[]): ReactElement => {
+    const current = activeRow !== null && kinds.some((kind) => kind.key === activeRow) ? activeRow : kinds[0]?.key;
+    const press = (event: ReactKeyboardEvent<HTMLTableElement>): void => {
+      // A row answers Enter with its own page; a press inside it (a link, a checkbox, the details) keeps its Enter. The row
+      // the keyboard stands on is the one the browser focused, the same one the arrow keys moved (ALX-3097).
+      if (event.key === 'Enter') {
+        const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        const kind = kinds.find((one) => one.key === focused?.dataset['kind']);
+        const link = kind === undefined ? null : linkOf(kind);
+        if (link !== null) { event.preventDefault(); context.open(link.page); }
+        return;
+      }
+      rovingFocus(event, '[data-master-row]');
+    };
+    return (
+      <Table density="compact" data-testid="catalogue-kinds" onKeyDown={press}>
+        <TableHeader>
+          <TableRow>
+            {selecting ? <TableHead data-column="select" aria-label={t('catalogue.select')} /> : null}
+            <TableHead data-column="name">{t('knowledge.catalogueColKind')}</TableHead>
+            <TableHead data-column="description">{t('knowledge.catalogueColAbout')}</TableHead>
+            <TableHead numeric>{t('knowledge.catalogueColCount')}</TableHead>
+            <TableHead data-column="state">{t('knowledge.catalogueColState')}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {kinds.map((kind, at) => (
+            <Fragment key={kind.key}>{row(kind, at % 2 === 1, kind.key === current)}{detailsOf(kind)}</Fragment>
+          ))}
+        </TableBody>
+      </Table>
+    );
+  };
 
   /** One area of «Все области»: its title and counters, and its rows only once the reader opens it or a search finds one. */
   const areaBlock = (one: Area): ReactElement | null => {
@@ -486,18 +450,18 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
   };
 
   /** The chosen area: its own kinds, then each subgroup under its own small title, every row standing in full. */
-  const areaPage = (one: Area): ReactElement => (
-    <Stack gap={2} data-testid="catalogue-area-page" data-group={one.id}>
-      <Stack row wrap full align="baseline" justify="between" gap={3}>
-        <SectionTitle narrow>{one.id === OTHER_AREA ? t('knowledge.groupOther') : one.label}</SectionTitle>
-        <Text small muted data-testid="catalogue-group-total">{countsOf(kindsInArea(one.id))}</Text>
-        {groupBox(kindsInArea(one.id))}
-      </Stack>
-      {one.direct.filter(matches).length === 0 ? null : kindTable(one.direct.filter(matches))}
-      {one.subgroups.map((subgroup) => {
-        const kinds = subgroup.kinds.filter(matches);
-        if (kinds.length === 0) return null;
-        return (
+  const areaPage = (one: Area): ReactElement => {
+    const direct = one.direct.filter(matches);
+    const subgroups = one.subgroups.map((subgroup) => ({ subgroup, kinds: subgroup.kinds.filter(matches) })).filter((held) => held.kinds.length > 0);
+    return (
+      <Stack gap={2} data-testid="catalogue-area-page" data-group={one.id}>
+        <Stack row wrap full align="baseline" justify="between" gap={3}>
+          <SectionTitle narrow>{one.id === OTHER_AREA ? t('knowledge.groupOther') : one.label}</SectionTitle>
+          <Text small muted data-testid="catalogue-group-total">{countsOf(kindsInArea(one.id))}</Text>
+          {groupBox(kindsInArea(one.id))}
+        </Stack>
+        {direct.length === 0 ? null : kindTable(direct)}
+        {subgroups.map(({ subgroup, kinds }) => (
           <Stack key={subgroup.id} gap={1} id={sectionId(subgroup.id)} anchor data-testid="catalogue-subgroup" data-subgroup={subgroup.id}>
             <Stack row wrap full align="baseline" justify="between" gap={3}>
               <SmallTitle emphasis data-testid="catalogue-subgroup-title">{subgroup.label}</SmallTitle>
@@ -506,10 +470,10 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
             </Stack>
             {kindTable(kinds)}
           </Stack>
-        );
-      })}
-    </Stack>
-  );
+        ))}
+      </Stack>
+    );
+  };
 
   // The way into the choice stands on the title's line, not among the filters (ALX-3088): the header draws what the section
   // offers, and the button states the mode the reader is in.
@@ -518,7 +482,7 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
     : <Button variant="default" size="default" onClick={enterSelection} data-testid="catalogue-select">{t('catalogue.select')}</Button>;
   const actionTarget = usePageAction(true);
   const actionInPage = actionTarget === null;
-  const totalLine = `${t('catalogue.shown', { shown: t('knowledge.catalogueKinds', { count: shownKinds.length }), total: t('knowledge.catalogueKinds', { count: indexKinds.length }) })} · ${t('knowledge.catalogueEntities', { count: shownRecords })}`;
+  const totalLine = `${t('catalogue.shown', { shown: new Intl.NumberFormat(language).format(shownKinds.length), total: t('catalogue.shownOf', { count: indexKinds.length }) })} · ${t('knowledge.catalogueEntities', { count: shownRecords })}`;
 
   return (
     <>
@@ -582,10 +546,10 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
           label={t('catalogue.areas')}
         >
           {allRead.error === null ? null : <Alert variant="problem" data-testid="catalogue-error" space={{ bottom: 4 }}><AlertDescription>{allRead.error}</AlertDescription></Alert>}
-          {index === null ? <Skeleton shape="title" /> : matched.length === 0 ? (
+          {index === null ? <Skeleton shape="title" /> : shownKinds.length === 0 ? (
             <Paragraph small tone="muted" data-testid="catalogue-nomatch">{t('catalogue.noMatch')}</Paragraph>
           ) : chosen === undefined ? (
-            <Stack gap={1}>{structure.map(areaBlock)}</Stack>
+            <Stack gap={1}>{structure.areas.map(areaBlock)}</Stack>
           ) : (
             areaPage(chosen)
           )}

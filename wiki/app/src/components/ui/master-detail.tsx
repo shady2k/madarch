@@ -24,13 +24,18 @@ export interface MasterDetailGroup {
  * Move focus between the items of a list with the arrow keys, Home and End: one rule for the group list and the rows the
  * page draws, so a reader walks a long catalogue without reaching for the mouse. The items are the elements the selector
  * names inside the container the key was pressed in; focus lands on the item the reader came from, even when it stands on
- * a control inside it.
+ * a control inside it. A control the page draws in a row of its own — the catalogue's details, whose row carries
+ * `data-details-for` with the key its kind row states as `data-kind` — walks from that row, never from the list's end
+ * (ALX-3097).
  */
 export function rovingFocus(event: ReactKeyboardEvent<HTMLElement>, selector: string): void {
   const items = [...event.currentTarget.querySelectorAll<HTMLElement>(selector)];
   if (items.length === 0) return;
   const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const from = focused === null ? null : focused.closest<HTMLElement>(selector);
+  const described = focused?.closest<HTMLElement>('[data-details-for]')?.dataset['detailsFor'] ?? null;
+  const from = focused === null
+    ? null
+    : focused.closest<HTMLElement>(selector) ?? (described === null ? null : items.find((item) => item.dataset['kind'] === described) ?? null);
   const at = from === null ? -1 : items.indexOf(from);
   const last = items.length - 1;
   let next: number;

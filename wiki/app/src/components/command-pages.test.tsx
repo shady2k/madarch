@@ -799,22 +799,22 @@ test('the catalogue lists every declared kind, searches all of them and keeps «
     // Every declared kind is counted with the numbers the index gives — four kinds, five records — though «Все области»
     // mounts none of them until a search or an area opens them (ALX-3088).
     expect(kindRows(page.container)).toHaveLength(0);
-    expect(page.container.querySelector('[data-testid="catalogue-total"]')?.textContent).toBe('Показано 4 вида из 4 вида · 5 записей');
+    expect(page.container.querySelector('[data-testid="catalogue-total"]')?.textContent).toBe('Показано 4 из 4 видов · 5 записей');
     // Search reads every kind, the available ones included, by their words and their definition.
     const search = page.container.querySelector('[data-testid="catalogue-search"]') as HTMLInputElement;
     await act(async () => { type(search, 'Схемы'); });
     expect(kindRows(page.container)).toHaveLength(1);
-    // A kind available to connect says so, opens no page and describes no fill.
+    // A kind available to connect says so, opens no page and describes no fill: it stands as one row, with nothing to open.
     const delta = page.container.querySelector('[data-kind="demo.delta"]')!;
     expect(delta.querySelector('[data-testid="catalogue-available"]')?.textContent).toBe('Доступен к подключению');
     expect(delta.querySelector('a')).toBeNull();
-    expect(page.container.querySelector('[data-details-for="demo.delta"] [data-testid="catalogue-no-fields"]')).toBeNull();
+    expect(page.container.querySelector('[data-details-for="demo.delta"]')).toBeNull();
     await act(async () => { type(search, 'Описание схемы'); });
     expect(page.container.querySelector('[data-kind="demo.delta"]')).not.toBeNull();
     await act(async () => { type(search, ''); });
     // «В продукте» is the connected kinds alone, at either answer, and the counters state the matches.
     await choose(page.container, 'catalogue-taken-filter', 'in');
-    expect(page.container.querySelector('[data-testid="catalogue-total"]')?.textContent).toContain('Показано 2 вида из 4 вида');
+    expect(page.container.querySelector('[data-testid="catalogue-total"]')?.textContent).toContain('Показано 2 из 4 видов');
     await pickArea(page.container, 'demo.docs');
     expect(kindRows(page.container)).toHaveLength(1);
     await choose(page.container, 'catalogue-taken-filter', 'out');
@@ -844,14 +844,14 @@ test('a fill plan that fails leaves the catalogue and its ordinary filters worki
   const page = await render([section('catalogue', 'catalogue', {})]);
   try {
     // The kinds stand without the plan, and the ordinary filters keep filtering.
-    expect(page.container.querySelector('[data-testid="catalogue-total"]')?.textContent).toContain('Показано 3 вида из 3 вида');
+    expect(page.container.querySelector('[data-testid="catalogue-total"]')?.textContent).toContain('Показано 3 из 3 видов');
     const search = page.container.querySelector('[data-testid="catalogue-search"]') as HTMLInputElement;
     await act(async () => { type(search, 'Файл'); });
     expect(kindRows(page.container)).toHaveLength(1);
     await act(async () => { type(search, ''); });
     // The fill filter says its data is unavailable rather than emptying the catalogue.
     await choose(page.container, 'catalogue-fill-filter', 'plugins');
-    expect(page.container.querySelector('[data-testid="catalogue-total"]')?.textContent).toContain('Показано 3 вида из 3 вида');
+    expect(page.container.querySelector('[data-testid="catalogue-total"]')?.textContent).toContain('Показано 3 из 3 видов');
     await pickArea(page.container, 'demo.docs');
     expect(kindRows(page.container)).toHaveLength(2);
     expect(page.container.querySelector('[data-testid="catalogue-fill-unavailable"]')?.textContent).toContain('недоступны');
@@ -866,7 +866,7 @@ test('the catalogue states the kinds and records it shows, the share of each are
   try {
     // Three kinds and five records stand here (madarch-64o5.133), and the list at the left states each area's own share
     // of them: «Все области» first, then the areas, in the manifest's order (ALX-3088).
-    expect(page.container.querySelector('[data-testid="catalogue-total"]')?.textContent).toBe('Показано 3 вида из 3 вида · 5 записей');
+    expect(page.container.querySelector('[data-testid="catalogue-total"]')?.textContent).toBe('Показано 3 из 3 видов · 5 записей');
     const counts = [...page.container.querySelectorAll('[data-testid="master-detail-count"]')].map((one) => one.textContent);
     expect(counts).toEqual(['3', '1', '2']);
     // A kind's badge is the graph's own count and the run's own verdict: two records is filled, none is never filled.
@@ -1011,6 +1011,81 @@ test('the areas and the kind rows walk with the arrow keys', async () => {
     expect(document.activeElement).toBe(kinds[1]!);
   } finally {
     await page.close();
+  }
+});
+
+test('a kind with nothing to open draws one row, and what needs it stands on that row', async () => {
+  window.history.replaceState({}, '', '/p/catalogue?select=1&kinds=demo.gamma');
+  planAnswer = planFor(['demo.gamma']);
+  const page = await render([section('catalogue', 'catalogue', {})], { select: '1', kinds: 'demo.gamma' });
+  try {
+    await pickArea(page.container, 'demo.code');
+    // The prerequisite the server added says why on the row itself: a reader sees the reason without opening anything.
+    const alpha = page.container.querySelector('[data-kind="demo.alpha"]')!;
+    const needed = alpha.querySelector('[data-testid="catalogue-needed"]');
+    expect(needed?.textContent).toBe('Нужно для Сценарии');
+    expect(needed?.id).toBe(page.container.querySelector('[data-testid="catalogue-kind-check-demo.alpha"]')?.getAttribute('aria-describedby') ?? '');
+    // The details speak of the fill; the dependency is the row's own line, never a second copy under it (ALX-3097).
+    expect(page.container.querySelector('[data-details-for="demo.alpha"] [data-testid="catalogue-needed"]')).toBeNull();
+    // A kind available to connect has no applicability and no fill: no press opens an empty box under its row.
+    await pickArea(page.container, 'demo.docs');
+    expect(page.container.querySelector('[data-kind="demo.beta"]')).not.toBeNull();
+    expect(page.container.querySelector('[data-details-for="demo.beta"]')).toBeNull();
+    expect(page.container.querySelector('[data-details-for="demo.gamma"]')).not.toBeNull();
+  } finally {
+    await page.close();
+    window.history.replaceState({}, '', '/');
+  }
+});
+
+test('an arrow from a details press walks to the next row, and Enter opens the focused row', async () => {
+  window.history.replaceState({}, '', '/p/catalogue');
+  planAnswer = planFor(['demo.alpha', 'demo.beta', 'demo.gamma']);
+  const page = await render([section('catalogue', 'catalogue', {})]);
+  try {
+    await pickArea(page.container, 'demo.docs');
+    const rows = [...page.container.querySelectorAll<HTMLElement>('[data-testid="catalogue-kind"]')];
+    expect(rows).toHaveLength(2);
+    // The table keeps one tab stop, so a row without a link of its own is reachable all the same.
+    expect(rows.filter((row) => row.getAttribute('tabindex') === '0')).toHaveLength(1);
+    const press = page.container.querySelector('[data-details-for="demo.beta"] summary') as HTMLElement;
+    press.focus();
+    const table = page.container.querySelector('[data-testid="catalogue-kinds"]')!;
+    await act(async () => { table.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); });
+    // An arrow from the row's own details walks to the neighbouring row, never back to the table's first (ALX-3097).
+    expect(document.activeElement).toBe(rows[1]!);
+    // The focused row answers Enter, opening the kind whose page exists; a row without a page stays quiet.
+    rows[0]?.focus();
+    await act(async () => { table.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    expect(page.opened).toHaveLength(0);
+    rows[1]?.focus();
+    await act(async () => { table.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    expect(page.opened).toContain('/e/catalogue/e3');
+  } finally {
+    await page.close();
+  }
+});
+
+test('a search that matches nothing in the chosen area says so, and a filter press keeps the app in step', async () => {
+  window.history.replaceState({}, '', '/p/catalogue');
+  let followed = 0;
+  const follow = (): void => { followed += 1; };
+  window.addEventListener('popstate', follow);
+  const page = await render([section('catalogue', 'catalogue', {})]);
+  try {
+    await pickArea(page.container, 'demo.code');
+    const search = page.container.querySelector('[data-testid="catalogue-search"]') as HTMLInputElement;
+    await act(async () => { type(search, 'Термин'); });
+    // The chosen area holds no match while another one does: the page says so instead of standing empty (ALX-3097).
+    expect(page.container.querySelector('[data-testid="catalogue-nomatch"]')).not.toBeNull();
+    expect(page.container.querySelector('[data-testid="catalogue-total"]')?.textContent).toContain('Показано 0 из 3 видов');
+    // The address a press writes is the one the app's own path and tabs follow, not a bar nobody reads.
+    expect(followed).toBeGreaterThan(0);
+    expect(new URLSearchParams(window.location.search).get('q')).toBe('Термин');
+  } finally {
+    window.removeEventListener('popstate', follow);
+    await page.close();
+    window.history.replaceState({}, '', '/');
   }
 });
 

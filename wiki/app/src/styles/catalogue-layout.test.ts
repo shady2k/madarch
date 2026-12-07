@@ -36,6 +36,8 @@ describe('the master-detail layout', () => {
     expect(panel).toContain('align-items: center');
     expect(panel).toContain('gap: 8px');
     expect(rule('.master-detail-panel .ui-input')).toContain('height: 32px');
+    // The records-only switch is a control of the panel like the others, with its own ground and small type (ALX-3096).
+    expect(indexCss).toMatch(/\.master-detail-panel \.ui-toggle \{[^}]*padding-inline: 12px[^}]*font-size: var\(--fs-small\)/u);
   });
 
   test('the groups stand in 240 px beside a content column that may give way, 20 px apart', () => {
@@ -75,5 +77,26 @@ describe('the master-detail layout', () => {
     expect(phone).toContain('[data-testid="catalogue-kind"] > td[data-column="description"]');
     expect(phone).toContain('grid-template-columns: auto minmax(0, 1fr) auto');
     expect(phone).toContain('white-space: normal');
+  });
+
+  test('a phone gives the description the width of the screen, and the details stand in the stacked flow', () => {
+    // The desktop's `max-width: 0` trick keeps an ellipsis in an auto-laid table; a stacked row gives it up, or the words
+    // of a description fall one per line (ALX-3097).
+    const phone = indexCss.slice(indexCss.indexOf('\n@media (max-width: 639px) {\n  [data-testid="catalogue-kinds"] thead'));
+    expect(phone).toContain('[data-testid="catalogue-kinds"] [data-column="description"] { max-width: none; }');
+    expect(phone).toContain('[data-testid="catalogue-kinds"],\n  [data-testid="catalogue-kinds"] tbody { display: block; }');
+    expect(phone).toContain('[data-testid="catalogue-kind-details"] { display: block; }');
+  });
+
+  test('a kind\'s row centres its cells, and the state column fits its two badges', () => {
+    expect(rule('[data-testid="catalogue-kind"] > td')).toContain('vertical-align: middle');
+    const state = rule('[data-testid="catalogue-kinds"] [data-column="state"]');
+    expect(state).toContain('white-space: nowrap');
+    expect(state).not.toContain('width: 110px');
+  });
+
+  test('the stripe counts kinds, never the details rows that stand under them', () => {
+    expect(indexCss).toContain('main [data-testid="catalogue-kinds"] tbody tr { background: transparent; }');
+    expect(indexCss).toContain('main [data-testid="catalogue-kinds"] tbody tr[data-stripe="1"] { background: var(--surface-zebra); }');
   });
 });
