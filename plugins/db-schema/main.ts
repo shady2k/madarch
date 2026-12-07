@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 /// <reference path="./ambient.d.ts" />
 /**
  * The `db-schema` plugin (decision 0035, items 3 and 8; task madarch-47vw.3): it reads the SQL the code holds and answers
- * the catalogue's data entities — the database, its tables, their columns and indexes, and the edges that say which table
+ * the catalogue's data entities — the database, its tables, their columns, indexes and triggers, and the edges that say which table
  * holds which column or index, which column references which, and which file declares the table.
  *
  * The files are the graph's TypeScript file vertices and their content, which the host answers: the plugin reads no
@@ -17,7 +17,7 @@ import { createHash } from 'node:crypto';
  * A selected file whose text the read did not reach is stated the same way, never dropped: the graph read returning no
  * blob for it, the host refusing the read in its own words, and a binary answer are told apart in the unit's `problems`,
  * so an empty catalogue always says which boundary answered nothing (ALX-2915, ALX-2890). Only CREATE TABLE, CREATE INDEX, CREATE UNIQUE INDEX
- * and ALTER TABLE state anything here; other SQL is read and left alone.
+ * ALTER TABLE and CREATE TRIGGER state the structure. CREATE FUNCTION tells whether a trigger's function body is readable.
  *
  * A foreign key is read as the constraint the SQL states, not as a handful of column pairs: its pairs keep the order the
  * constraint gives them, and a reference that names no column is proven by the referenced table's own stated primary key
@@ -38,6 +38,7 @@ const DATABASE_KIND = 'code.database';
 const TABLE_KIND = 'code.table';
 const COLUMN_KIND = 'code.column';
 const INDEX_KIND = 'code.index';
+const TRIGGER_KIND = 'code.trigger';
 
 /** The edge kinds the plugin states. */
 const HAS_COLUMN = 'code.has-column';
@@ -120,6 +121,17 @@ interface Index {
   readonly place: Place;
 }
 
+interface Trigger {
+  readonly name: string;
+  readonly table: string;
+  readonly timing: string;
+  readonly events: readonly string[];
+  readonly functionName: readonly string[];
+  readonly place: Place;
+}
+
+type BodyAvailability = 'definition-not-found' | 'body-not-in-source' | 'body-composed-at-runtime' | 'ambiguous-definition' | null;
+
 /**
  * What one declaration states of a table: its columns as their signatures, its primary key, its table constraints and its
  * foreign keys. A repeated declaration is compared with the shape the first one stated, never with the table as later
@@ -173,6 +185,8 @@ interface Database {
   readonly name: string;
   readonly repository: string;
   readonly tables: Map<string, Table>;
+  readonly triggers: Map<string, Trigger>;
+  readonly triggerBodies: Map<string, BodyAvailability>;
   readonly place: Place;
   /** Why this database reads as PostgreSQL: the dialect's own markers, never a guess from a generic statement. */
   readonly dialect: Set<string>;
@@ -369,11 +383,11 @@ function opensSchemaStatement(words: readonly string[]): boolean {
   if (words[0] !== 'CREATE') return false;
   let at = 1;
   while (CREATE_MODIFIERS.includes(words[at] ?? '')) at += 1;
-  return words[at] === 'TABLE' || words[at] === 'INDEX';
+  return words[at] === 'TABLE' || words[at] === 'INDEX' || words[at] === 'TRIGGER';
 }
 
 /** The words PostgreSQL admits between CREATE and the table or index it creates. */
-const CREATE_MODIFIERS: readonly string[] = ['OR', 'REPLACE', 'TEMP', 'TEMPORARY', 'UNLOGGED', 'UNIQUE', 'GLOBAL', 'LOCAL'];
+const CREATE_MODIFIERS: readonly string[] = ['OR', 'REPLACE', 'TEMP', 'TEMPORARY', 'UNLOGGED', 'UNIQUE', 'GLOBAL', 'LOCAL', 'CONSTRAINT'];
 
 /** One string or template literal the TypeScript parser found, with its place in the file. */
 interface Literal {
@@ -843,6 +857,60 @@ function noteStatementDialect(database: Database, statement: PgNode): void {
   }
 }
 
+// These are the TRIGGER_TYPE_* masks in PostgreSQL's pg_trigger.h, also used by libpg_query's raw parse tree.
+const TRIGGER_TIMING = new Map([[0, 'AFTER'], [2, 'BEFORE'], [64, 'INSTEAD OF']]);
+const TRIGGER_EVENTS = [[4, 'INSERT'], [16, 'UPDATE'], [8, 'DELETE'], [32, 'TRUNCATE']] as const;
+
+function readTrigger(database: Database, node: PgNode, place: Place, problems: Problem[]): void {
+  const name = node['trigname'];
+  const table = tableNameOf(only(node, 'relation'));
+  const functionName = stringsOf(node['funcname']);
+  const timing = TRIGGER_TIMING.get(typeof node['timing'] === 'number' ? node['timing'] : 0);
+  const mask = typeof node['events'] === 'number' ? node['events'] : 0;
+  const events = TRIGGER_EVENTS.filter(([bit]) => (mask & bit) !== 0).map(([, event]) => event);
+  if (typeof name !== 'string' || name === '' || table === undefined || functionName.length === 0 || timing === undefined || events.length === 0
+    || [name, ...functionName].some(part => part.includes(PLACEHOLDER))) {
+    problems.push({ ...place, line: place.lineStart, message: 'the SQL does not state a static trigger name, target, timing, events and function' });
+    return;
+  }
+  const key = JSON.stringify([table, name]);
+  const earlier = database.triggers.get(key);
+  if (earlier !== undefined && (node['replace'] !== true || earlier.place.path !== place.path)) {
+    if (earlier.timing !== timing || JSON.stringify(earlier.events) !== JSON.stringify(events)
+      || JSON.stringify(earlier.functionName) !== JSON.stringify(functionName)) {
+      problems.push({ ...place, line: place.lineStart, message: `conflicting trigger ${name} on ${table}, also declared at ${earlier.place.repository}/${earlier.place.path}:${earlier.place.lineStart}` });
+    }
+    return;
+  }
+  database.triggers.set(key, { name, table, timing, events, functionName, place });
+}
+
+function readTriggerBody(database: Database, node: PgNode, tokens: readonly ScanToken[], hasSubstitution: (start: number, end: number) => boolean): void {
+  const name = stringsOf(node['funcname']);
+  const returnType = stringsOf(only(node, 'returnType')?.['names']);
+  // Trigger functions have a zero-argument signature. Arguments on EXECUTE FUNCTION are trigger data.
+  if (name.length === 0 || name.some(part => part.includes(PLACEHOLDER)) || Array.isArray(node['parameters']) && node['parameters'].length !== 0
+    || (returnType.join('.') !== 'trigger' && returnType.join('.') !== 'pg_catalog.trigger')) return;
+  const options = Array.isArray(node['options']) ? node['options'].map(element => only(element, 'DefElem')) : [];
+  const language = stringOf(options.find(option => option?.['defname'] === 'language')?.['arg'])?.toLowerCase();
+  const as = options.find(option => option?.['defname'] === 'as');
+  const offset = as === undefined ? undefined : offsetOf(as, 'location');
+  const token = offset === undefined ? undefined : tokens.find(token => token.start > offset);
+  const items = only(as?.['arg'], 'List')?.['items'];
+  const key = JSON.stringify(name);
+  let availability: BodyAvailability;
+  if (language !== 'internal' && language !== 'c' && token?.tokenName === 'SCONST'
+    && Array.isArray(items) && items.length === 1 && (stringOf(items[0])?.trim().length ?? 0) > 0) {
+    availability = hasSubstitution(token.start, token.end) ? 'body-composed-at-runtime' : null;
+  } else availability = 'body-not-in-source';
+  const earlier = database.triggerBodies.get(key);
+  database.triggerBodies.set(key, earlier === undefined || earlier === availability ? availability : 'ambiguous-definition');
+}
+
+function sqlIdentifier(name: string): string {
+  return /^[a-z_][a-z_0-9$]*$/.test(name) ? name : '"' + name.replaceAll('"', '""') + '"';
+}
+
 /** The columns and table-level constraints one CREATE TABLE states, added to the table the read holds. */
 function readTableBody(database: Database, table: Table, create: PgNode, place: Place, placeAt: (offset: number) => Place, checkAt: (offset: number) => string | undefined, problems: Problem[], where: (offset: number) => Problem): void {
   for (const element of Array.isArray(create['tableElts']) ? (create['tableElts'] as unknown[]) : []) {
@@ -936,7 +1004,7 @@ function sessionLocal(database: Database, name: string): boolean {
 function databaseOf(model: Model, repository: string, place: Place): Database {
   const held = model.databases.get(repository);
   if (held !== undefined) return held;
-  const made: Database = { name: repository, repository, tables: new Map(), place, dialect: new Set(), sessionTables: new Set() };
+  const made: Database = { name: repository, repository, tables: new Map(), triggers: new Map(), triggerBodies: new Map(), place, dialect: new Set(), sessionTables: new Set() };
   model.databases.set(repository, made);
   return made;
 }
@@ -1053,6 +1121,10 @@ function readLiteral(database: Database, literal: Literal, place: Place, problem
     if (hasSubstitution(tokens[start]?.start ?? at, last?.end ?? at) && composedName(statement as PgNode)) {
       problems.push({ repository: place.repository, path: place.path, line: statementPlace.lineStart, message: 'the table or index is named by a substitution, so the SQL does not state which one it creates: the literal is read as far as the names it holds' });
     }
+    const trigger = only(statement, 'CreateTrigStmt');
+    const fn = only(statement, 'CreateFunctionStmt');
+    if (trigger !== undefined) readTrigger(database, trigger, statementPlace, problems);
+    if (fn !== undefined) readTriggerBody(database, fn, tokens.slice(start, end), hasSubstitution);
     readStatement(database, statement as PgNode, statementPlace, lineAtByte, checkAt, problems, () => indexSourceOf(tokens.slice(start, end), bytes, hasSubstitution));
   }
 }
@@ -1244,11 +1316,20 @@ function pairsOf(foreignKey: ForeignKey, target: Table, named: string): { pairs:
 
 /** The vertices and edges of the model, and how the unit ended. */
 function answerOf(model: Model, vertices: VertexResult[], edges: EdgeResult[], unitId: string): UnitResult {
-  const databases = [...model.databases.values()].filter((database) => database.tables.size > 0).sort((left, right) => compare(left.name, right.name));
+  const databases = [...model.databases.values()].sort((left, right) => compare(left.name, right.name));
   const databaseRef = (database: Database) => ({ kind: DATABASE_KIND, key: { name: database.name }, keyEdges: { 'code.database-repository': repositoryRef(database.repository) } });
   const tableRef = (database: Database, name: string) => ({ kind: TABLE_KIND, key: { name }, keyEdges: { 'code.table-database': databaseRef(database) } });
   const columnRef = (database: Database, table: string, name: string) => ({ kind: COLUMN_KIND, key: { name }, keyEdges: { 'code.column-table': tableRef(database, table) } });
   for (const database of databases) {
+    for (const trigger of database.triggers.values()) {
+      if (sessionLocal(database, trigger.table) || trigger.table.startsWith('pg_temp.')) continue;
+      tableOf(database, trigger.table, trigger.place);
+      const { name, timing, events, functionName, place } = trigger;
+      const availability = database.triggerBodies.get(JSON.stringify(functionName));
+      vertices.push({ kind: TRIGGER_KIND, key: { name }, keyEdges: { 'code.trigger-table': tableRef(database, trigger.table) },
+        values: { timing, events, function_name: functionName.map(sqlIdentifier).join('.'), body_unavailable: availability === undefined ? 'definition-not-found' : availability }, evidence: evidenceOf(place) });
+    }
+    if (database.tables.size === 0) continue;
     vertices.push({ ...databaseRef(database), values: databaseValuesOf(database), evidence: evidenceOf(database.place) });
     const tables = [...database.tables.values()].sort((left, right) => compare(left.name, right.name));
     for (const table of tables) {
@@ -1524,10 +1605,23 @@ const CONTRACT = {
         field('where', 'text', 'The predicate of a partial index, as the SQL writes it; null when it covers every row.', 'parent IS NULL', false),
       ],
     },
+    {
+      kind: TRIGGER_KIND,
+      keyEdges: [{ role: 'code.trigger-table', edge: 'code.trigger-table', direction: 'from', onDelete: 'restrict' }],
+      key: ['name'],
+      fields: [
+        field('name', 'text', 'The name the SQL gives the trigger.', 'entry_guard', true),
+        field('timing', 'text', 'When the trigger runs: BEFORE, AFTER or INSTEAD OF.', 'BEFORE', true),
+        field('events', 'json', 'The database events that fire the trigger.', ['INSERT', 'UPDATE'], true),
+        field('function_name', 'text', 'The name and any qualification stated by EXECUTE FUNCTION or EXECUTE PROCEDURE.', 'audit.guard', true),
+        field('body_unavailable', 'text', 'Why the read cannot establish a static source body for the named function; null when it can.', 'definition-not-found', false),
+      ],
+    },
   ],
   edges: [
 {"kind": "code.blob-about", "from": "code.blob", "to": ["code.file", "code.repository"], "cardinality": {"from": "many", "to": "many"}, "labels": {"en": {"out": "captures", "in": "captured by"}, "ru": {"out": "снимок", "in": "снят в"}}, "fields": []},
     ...[['code.database-repository', DATABASE_KIND, 'code.repository'], ['code.table-database', TABLE_KIND, DATABASE_KIND], ['code.column-table', COLUMN_KIND, TABLE_KIND], ['code.index-table', INDEX_KIND, TABLE_KIND]].map(([kind, from, to]) => ({ kind: kind!, from: from!, to: to!, cardinality: { from: 'many' as const, to: 'one' as const }, labels: { en: { out: 'belongs to', in: 'contains' }, ru: { out: 'принадлежит', in: 'содержит' } } })),
+    { kind: 'code.trigger-table', from: TRIGGER_KIND, to: TABLE_KIND, cardinality: { from: 'many', to: 'one' }, labels: { en: { out: 'of table', in: 'has trigger' }, ru: { out: 'таблицы', in: 'имеет триггер' } } },
     { cardinality: {from:'many',to:'many'}, labels:{en:{out:'includes',in:'included in'},ru:{out:'содержит',in:'входит в'}}, kind: 'code.index-columns', from: INDEX_KIND, to: COLUMN_KIND, fields: [field('position', 'integer', 'The column position in the index.', 0, true)] },
     { cardinality:{from:'many',to:'one'},labels:{en:{out:'has column',in:'column of'},ru:{out:'содержит столбец',in:'столбец таблицы'}}, kind: HAS_COLUMN, from: TABLE_KIND, to: COLUMN_KIND },
     { cardinality:{from:'many',to:'one'},labels:{en:{out:'has index',in:'index of'},ru:{out:'содержит индекс',in:'индекс таблицы'}}, kind: HAS_INDEX, from: TABLE_KIND, to: INDEX_KIND },

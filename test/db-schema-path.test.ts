@@ -69,6 +69,7 @@ const SOURCE = [
   ');',
   'CREATE UNIQUE INDEX child_parent ON child (lower(note), parent_id, length(note));',
   'CREATE INDEX child_expression ON child ((lower(note))) WHERE note IS NOT NULL;',
+  'CREATE TRIGGER child_guard BEFORE INSERT OR UPDATE ON child FOR EACH ROW EXECUTE FUNCTION audit.guard();',
   '`;',
   "export const ALTER = 'ALTER TABLE child ADD COLUMN amount integer DEFAULT 0';",
   'export const composed = (table: string): string => `CREATE TABLE IF NOT EXISTS ${table} (id bigint)`;',
@@ -298,7 +299,7 @@ describe.skipIf(sandboxProblem !== undefined)('a product database, filled from i
     // The delivered catalogue says where db-schema reads: a graph kind's `terms` are its producer's input selectors,
     // so the starter product plans its database units with no selector written here, and a sample under `fixtures/`
     // stays out of them.
-    for (const output of ['code.database', 'code.table', 'code.column', 'code.index']) {
+    for (const output of ['code.database', 'code.table', 'code.column', 'code.index', 'code.trigger']) {
       expect(kinds.hasIn(['kinds', output])).toBe(true);
       expect((kinds.getIn(['kinds', output, 'terms']) as import('yaml').YAMLSeq).toJSON()).toEqual(['src/**/*.ts', 'src/**/*.tsx']);
     }
@@ -366,6 +367,10 @@ describe.skipIf(sandboxProblem !== undefined)('a product database, filled from i
       expect(childColumns.map((row) => `app/child.${String(row.properties['name'])}`).sort()).toEqual(['app/child.amount', 'app/child.id', 'app/child.note', 'app/child.parent_id']);
       const indexes = await reader.list('code.index', { limit: 100 });
       expect(indexes.rows.map((row) => row.properties['name']).sort()).toEqual(['child_expression', 'child_parent']);
+      const triggers = await reader.edgesOf(child, 'code.trigger-table', 'in', 10);
+      expect(triggers.rows.map(row => row.other.properties)).toEqual([expect.objectContaining({
+        name: 'child_guard', timing: 'BEFORE', events: ['INSERT', 'UPDATE'], function_name: 'audit.guard', body_unavailable: 'definition-not-found',
+      })]);
       expect(child.properties['unsupported'] ?? null).toBeNull();
       const bootstrap: Bootstrap = {
         structureRevision: 'fixture', home: null, catalogueTemplate: 'entity',

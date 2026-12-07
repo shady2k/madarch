@@ -111,8 +111,12 @@ export const SCHEMA: readonly string[] = [
   `CREATE OR REPLACE FUNCTION graph_immutable() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
     RAISE EXCEPTION '${import.meta.path}:67: immutable graph assertion history cannot be changed';
   END $$`,
-  ...['context','node','edge','assertion','assertion_vertex_subject','assertion_edge_subject'].map(table =>
-    `CREATE OR REPLACE TRIGGER immutable BEFORE UPDATE OR DELETE ON ${table} FOR EACH ROW EXECUTE FUNCTION graph_immutable()`),
+  `CREATE OR REPLACE TRIGGER immutable BEFORE UPDATE OR DELETE ON context FOR EACH ROW EXECUTE FUNCTION graph_immutable()`,
+  `CREATE OR REPLACE TRIGGER immutable BEFORE UPDATE OR DELETE ON node FOR EACH ROW EXECUTE FUNCTION graph_immutable()`,
+  `CREATE OR REPLACE TRIGGER immutable BEFORE UPDATE OR DELETE ON edge FOR EACH ROW EXECUTE FUNCTION graph_immutable()`,
+  `CREATE OR REPLACE TRIGGER immutable BEFORE UPDATE OR DELETE ON assertion FOR EACH ROW EXECUTE FUNCTION graph_immutable()`,
+  `CREATE OR REPLACE TRIGGER immutable BEFORE UPDATE OR DELETE ON assertion_vertex_subject FOR EACH ROW EXECUTE FUNCTION graph_immutable()`,
+  `CREATE OR REPLACE TRIGGER immutable BEFORE UPDATE OR DELETE ON assertion_edge_subject FOR EACH ROW EXECUTE FUNCTION graph_immutable()`,
 
 ];
 

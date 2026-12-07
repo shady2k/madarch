@@ -2251,6 +2251,17 @@ edges:
       in: содержит элементы
   capability: db-schema
   on-parent-delete: restrict
+- name: code.trigger-table
+  from: [code.trigger]
+  to: [code.table]
+  cardinality:
+    from: { min: 1, max: 1 }
+    to: { min: 0, max: null }
+  labels:
+    en: { out: of table, in: has trigger }
+    ru: { out: таблицы, in: имеет триггер }
+  capability: db-schema
+  on-parent-delete: restrict
 - name: code.index-columns
   from:
   - code.index

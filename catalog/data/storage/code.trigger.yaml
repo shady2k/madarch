@@ -1,0 +1,50 @@
+id: practice.database-trigger
+purpose: structure
+audience: [analyst, architect, developer]
+definition: A database trigger calls a function when a declared event occurs on a named relation.
+sources:
+- https://www.postgresql.org/docs/current/sql-createtrigger.html
+acquisition:
+- extractor data-model
+relation-constraints:
+  out: [partOf]
+  in: [hasPart]
+template-policy: member
+source: graph
+terms: ["src/**/*.ts", "src/**/*.tsx"]
+fields:
+- name: name
+  type: text
+  binding: db-schema@1.name
+- name: timing
+  type: text
+  binding: db-schema@1.timing
+- name: events
+  type: json
+  schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    $ref: urn:madarch:value-type:text-list:v1
+  binding: db-schema@1.events
+- name: function_name
+  type: text
+  binding: db-schema@1.function_name
+- name: body_unavailable
+  type: text
+  nullable: true
+  binding: db-schema@1.body_unavailable
+key: [name]
+labels:
+  en: { one: Trigger, many: Triggers }
+  ru: { one: Триггер, many: Триггеры }
+description:
+  en: A trigger runs its function before, after, or instead of the specified database events.
+  ru: Триггер вызывает функцию до, после или вместо указанных событий базы данных.
+derives-from: [code.table]
+member:
+  relation: code.trigger-table
+  direction: out
+  parentKind: code.table
+key-edges:
+- role: code.trigger-table
+  edge: code.trigger-table
+  side: from

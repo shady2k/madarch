@@ -687,7 +687,7 @@ describe('a page that leaves out inherited sections', () => {
     // A table is its columns: they open the page, and each row says what one column is without a column of dashes. A
     // reachable page is a link, so a foreign key reads as the column it points at rather than as the number one.
     const table = resolveTemplate('code-table', held).resolved!;
-    expect(table.sections.map((one) => one.id)).toEqual(['header', 'warnings', 'editAuthored', 'columns', 'indexes', 'diagram', 'definition']);
+    expect(table.sections.map((one) => one.id)).toEqual(['header', 'warnings', 'editAuthored', 'columns', 'indexes', 'triggers', 'diagram', 'definition']);
     const columns = table.sections.find((one) => one.id === 'columns')!;
     const declared = columns.params['columns'] as readonly {
       readonly path: string; readonly format?: string; readonly badges?: readonly { readonly path: string }[];

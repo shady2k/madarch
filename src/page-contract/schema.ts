@@ -179,7 +179,13 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
           properties: {
             label: LOCALIZED_TEXT_SCHEMA,
             path: { type: 'string' },
-            format: { type: 'string', enum: [...FORMATS, 'badges', 'chips', 'source'] },
+            format: { type: 'string', enum: [...FORMATS, 'badges', 'chips', 'source', 'source-link'] },
+            sourceRepository: {
+              type: 'object',
+              required: ['trailPath', 'kind'],
+              additionalProperties: false,
+              properties: { trailPath: { type: 'string' }, kind: { type: 'string' } },
+            },
             entityPath: { type: 'string' },
             distinctLinks: { type: 'boolean' },
             trailKind: { type: 'string' },
