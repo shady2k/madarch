@@ -52,8 +52,9 @@ within the same bounds.
 
 - The other three findings of the same live run (ALX-3113, ALX-3122, ALX-3123) and the stand itself, which is untouched
   until the whole package of fixes is ready.
-- A live model run of the fill. The plan and the tool contract are proven here; the end-to-end press on `doc.term` with
-  `domain` on GigaChat belongs to the stage's live acceptance.
+- A live model run of the fill on the free gateway model. The plan, the tool contract and one end-to-end press on
+  `doc.term` with `domain` are proven below; the free model's own run is cut by the turn's idle-call bound and waits for
+  the decision that bound belongs to.
 - Conceptual `derives-from` prerequisites that are not key-edge parents: their agent gaps still wait for the fill that
   asks for them (madarch-64o5.63).
 
@@ -93,6 +94,28 @@ kinds of a kind's `key-edges` roles, the plan's prerequisite walk follows them, 
 the kinds the fill was asked for and their prerequisite closure. A kind's agent task and the fill prompt state each
 required role, so the agent knows the parent before it writes. The graph writer's refusal of a fact is read by its own
 code word (`REQUIRED_PARENT`, `MISSING_ENDPOINT`, `UID_IDENTITY_CONFLICT`, …) and answered as the tool's refusal.
+
+## Live evidence (7 December 2026, a real product, no mocks)
+
+The engine fix was walked end to end on a product made by `madarch init --template everything` over a two-commit
+repository whose only document, `docs/GLOSSARY.md`, names one business area and two terms, with the `glossary` producer
+removed so the agent — not a plugin — fills the terms:
+
+- The plan named the parent by itself and ordered it first: `Also filling domain, needed by doc.term.` and
+  `Filling in dependency order: system.product, code.blob, product-profile, code.repository, code.directory, code.file,
+  domain, doc.term.` The graph held no `domain` before the press.
+- `agent-fill:domain` ran first (codex, 68 s) and wrote the area `Shop`. `agent-fill:doc.term` then ran (codex, 76 s):
+  its `Task:` carried the role (`{"role":"doc.term-subject","edge":"term.in-domain","side":"from",
+  "parentKinds":["domain"]}`), the run validated 2 vertices and 4 edges with 0 entries left out, and the fill applied
+  two `term.in-domain` edges from the terms to that area. The graph holds the terms `order` and `refund`, each with its
+  definition and its evidence at the document's own lines. No `REQUIRED_PARENT` refusal occurred, and the run ended
+  `succeeded` rather than `no unit published`.
+- Two facts from the same walk belong to neighbouring work, not to this change: a kind once marked `inapplicable` by a
+  producer that a later product no longer runs is skipped by every later fill (`src/fill/plugin-turns.ts`, madarch-eh8wm),
+  which is why the product was made fresh for this walk; and a free gateway model (`GigaChat 4` through `omp`) was cut
+  twice by the turn's idle-call bound — 24 tool calls without a committed batch, call 25 of the turn — while it read the
+  graph through one code cell per query and never submitted a batch. The bound is the owner's decision of 2026-11-30 and
+  no setting switches it off, so the free model's press waits for that decision.
 
 ## Where it is seen
 
