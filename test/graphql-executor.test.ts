@@ -604,6 +604,21 @@ describe('the GraphQL executor', () => {
     expect((data['file'] as Record<string, any>).backlinks.edges.every((row: any) => row.node.edge !== 'demo.contains')).toBe(true);
   });
 
+  test('excluded relations are removed before loading their other endpoints', async () => {
+    const endpointBatches: unknown[] = [];
+    const wrap = (transaction: OuterTransaction): OuterTransaction => ({
+      ...transaction,
+      query: (sql: string, values?: readonly unknown[]) => {
+        if (sql.includes('SELECT n.id::text AS node_id, n.uid::text AS uid, n.key, en.name AS entity FROM node n JOIN entity en')) endpointBatches.push(values?.[0]);
+        return transaction.query(sql, values);
+      },
+    });
+    const instrumented: DatabaseOwner = { ...owner, transaction: (kind, work) => owner.transaction(kind, tx => work(wrap(tx))), run: work => owner.run(tx => work(wrap(tx))) };
+    const answer = await executeGraphql(instrumented, { manifest, folder }, { query: `query ($id: ID!) { entity(id: $id) { outgoing(excludeEdges: ["demo.contains"]) { totalCount edges { node { edge } } } } }`, variables: { id: repositoryId } });
+    expect((answer.body as MessageBody).errors).toBeUndefined();
+    expect(endpointBatches).toEqual([]);
+  });
+
   test('a catalogue page with no order still pages by its id (#8)', async () => {
     const first = await graphql(`{ allCatalogueEntity(first: 1) { pageInfo { endCursor hasNextPage } edges { node { name } } } }`);
     const page = first['allCatalogueEntity'] as Record<string, any>;

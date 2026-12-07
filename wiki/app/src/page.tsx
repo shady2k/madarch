@@ -93,7 +93,8 @@ export function PageView({ composition, data, runtime }: { readonly composition:
     // A page that read nothing but was cut still holds rows: hiding it would hide the cut with it (ALX-3037).
     const cut = (value: unknown): boolean => totalOf(value) > edgesOf(value).length || nextOf(value).hasNext;
     if (Array.isArray(section.params['sources'])) {
-      return section.params['sources'].every((source: { path?: unknown }) => {
+      return section.params['sources'].every((source: { path?: unknown; after?: unknown }) => {
+        if (typeof source.after === 'string' && runtime.variables[source.after] != null) return false;
         const held = at(data[section.id], source.path);
         return edgesOf(held).length === 0 && !cut(held);
       });

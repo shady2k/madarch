@@ -420,7 +420,7 @@ export class ReadContext {
 
   private readonly linkCache = new Map<string, { relation: string; other: EntityValue; id: string }[]>();
   private readonly linkTotals = new Map<string, number>();
-  private linkQueue: Map<string, { entity: EntityValue; direction: 'in' | 'out' }> | undefined;
+  private linkQueue: Map<string, { entity: EntityValue; direction: 'in' | 'out'; excluded: readonly string[] }> | undefined;
   private linkFlush: Promise<void> | undefined;
 
   private catalogueRead: { byName: Map<string, CatalogueValue>; byId: Map<string, CatalogueValue> } | undefined;
@@ -1595,13 +1595,13 @@ export class ReadContext {
    * starts at it. A page draws them as one picture: the same edge seen from either end.
    */
   private async links(entity: EntityValue, args: ConnectionArgs, direction: 'in' | 'out'): Promise<unknown> {
-    const key = `${direction}\u0000${entity.nodeId}`;
+    const excludedNames = [...new Set(args.excludeEdges ?? [])].sort(byCodePoint);
+    const key = JSON.stringify([direction, entity.nodeId, entity.lang ?? '', excludedNames]);
     this.linkQueue ??= new Map();
-    this.linkQueue.set(key, { entity, direction });
+    this.linkQueue.set(key, { entity, direction, excluded: excludedNames });
     this.linkFlush ??= scheduled(() => this.flushLinks());
     await this.linkFlush;
-    const excluded = new Set(args.excludeEdges ?? []);
-    const rows = (this.linkCache.get(key) ?? []).filter(row => !excluded.has(this.edgeNameOf(row.relation)));
+    const rows = this.linkCache.get(key) ?? [];
     const first = clampFirst(args.first);
     const cursor = decodeCursor(args.after) as { relation?: string; id?: string } | undefined;
     const ordered = [...rows].sort((left, right) => byCodePoint(left.relation, right.relation) || Number(left.id) - Number(right.id));
@@ -1616,7 +1616,7 @@ export class ReadContext {
     return {
       edges: page.map((row) => ({ cursor: encodeCursor({ relation: row.relation, id: row.id }), node: nodeOf(row) })),
       pageInfo: { endCursor: page.length === 0 ? null : encodeCursor({ relation: page[page.length - 1]!.relation, id: page[page.length - 1]!.id }), hasNextPage: after.length > first },
-      totalCount: excluded.size === 0 ? (this.linkTotals.get(`${direction}\u0000${entity.nodeId}`) ?? ordered.length) : ordered.length,
+      totalCount: this.linkTotals.get(key) ?? ordered.length,
     };
   }
 
@@ -1628,10 +1628,10 @@ export class ReadContext {
       this.linkFlush = undefined;
       if (queue === undefined) return;
       // Targets of one type, one direction and one reader language share a statement; the other end carries that language on.
-      const byType = new Map<string, { ids: string[]; entity: EntityValue; direction: 'in' | 'out' }>();
+      const byType = new Map<string, { ids: string[]; entity: EntityValue; direction: 'in' | 'out'; excluded: readonly string[] }>();
       for (const held of queue.values()) {
-        const key = `${held.direction}\u0000${held.entity.typeName}\u0000${held.entity.lang ?? ''}`;
-        const bucket = byType.get(key) ?? { ids: [], entity: held.entity, direction: held.direction };
+        const key = JSON.stringify([held.direction, held.entity.typeName, held.entity.lang ?? '', held.excluded]);
+        const bucket = byType.get(key) ?? { ids: [], entity: held.entity, direction: held.direction, excluded: held.excluded };
         bucket.ids.push(held.entity.nodeId);
         byType.set(key, bucket);
       }
@@ -1639,6 +1639,7 @@ export class ReadContext {
         const sql = new Sql();
         const ids = sql.param(held.ids, '::bigint[]');
         const visibleEdges = sql.param(this.visibleRelations, '::text[]');
+        const excluded = sql.param(held.excluded, '::text[]');
         const parts: string[] = [
           held.direction === 'in'
             ? `SELECT e.to_node AS target, CASE WHEN en.name = '${MANIFEST_RELATION_EDGE}' THEN e.discriminator ELSE en.name END AS relation, e.id::text AS source_id, e.from_node AS other
@@ -1652,7 +1653,7 @@ export class ReadContext {
            FROM (${this.mentionEdges(sql, held.direction === 'in' ? 'to' : 'from', ids)}) m`);
         const rows = await this.tx.query<{ target: string | number; relation: string; source_id: string; other: string | number; total: string | number }>(
           `WITH links AS (${parts.join(' UNION ALL ')}), distinct_links AS (
-             SELECT DISTINCT target, relation, source_id, other FROM links JOIN node link_other ON link_other.id=links.other WHERE ${this.active('vertex', 'link_other')}
+             SELECT DISTINCT target, relation, source_id, other FROM links JOIN node link_other ON link_other.id=links.other WHERE NOT (relation = ANY(${excluded})) AND ${this.active('vertex', 'link_other')}
            ), ranked AS (
              SELECT distinct_links.*, row_number() OVER (PARTITION BY target ORDER BY relation, source_id) AS rn,
                     count(*) OVER (PARTITION BY target) AS total
@@ -1681,9 +1682,9 @@ export class ReadContext {
           const list = lists.get(target) ?? [];
           list.push({ relation: relationName, other, id: String(row.source_id) });
           lists.set(target, list);
-          this.linkTotals.set(`${held.direction}\u0000${target}`, Number(row.total));
+          this.linkTotals.set(JSON.stringify([held.direction, target, held.entity.lang ?? '', held.excluded]), Number(row.total));
         }
-        for (const id of held.ids) this.linkCache.set(`${held.direction}\u0000${id}`, lists.get(id) ?? []);
+        for (const id of held.ids) this.linkCache.set(JSON.stringify([held.direction, id, held.entity.lang ?? '', held.excluded]), lists.get(id) ?? []);
       }
     });
   }

@@ -1001,6 +1001,25 @@ test('directed list pages its two sources independently', async () => {
   } finally { await page.close(); }
 });
 
+test('an emptied later relation page retains its previous button', async () => {
+  const sections = [section('mentions', 'relations', { layout: 'list', omitEmpty: true, sources: [{ path: 'outgoing', direction: 'outgoing', after: 'mentions_after' }] })];
+  const data = { mentions: { outgoing: { totalCount: 6, pageInfo: { hasNextPage: true, endCursor: 'cursor' }, edges: [{ node: { to: { id: 'a', kind: 'doc', label: 'A' } } }] } } };
+  const container = document.createElement('div'); document.body.append(container);
+  const root = createRoot(container);
+  const reloads: Record<string, unknown>[] = [];
+  const runtime = { base: '', language: 'en', busy: false, variables: {}, product: 'Madarch', navigation: null, pageName: null, role: 'everything', open: () => undefined, reload: (vars: Record<string, unknown>) => { reloads.push(vars); } };
+  try {
+    await act(async () => root.render(createElement(PageView, { composition: compositionOf(sections), data, runtime })));
+    await act(async () => (container.querySelector('button[aria-label="Outgoing ↗ Next page"]') as HTMLButtonElement).click());
+    const empty = { mentions: { outgoing: { totalCount: 5, pageInfo: { hasNextPage: false, endCursor: null }, edges: [] } } };
+    await act(async () => root.render(createElement(PageView, { composition: compositionOf(sections), data: empty, runtime })));
+    const previous = container.querySelector('button[aria-label="Outgoing ↗ Previous page"]') as HTMLButtonElement;
+    expect(previous).not.toBeNull();
+    await act(async () => previous.click());
+    expect(reloads).toEqual([{ mentions_after: 'cursor' }, { mentions_after: null }]);
+  } finally { await act(async () => root.unmount()); container.remove(); }
+});
+
 test('directed relations say when a source page the graph cut holds more rows', async () => {
   const page = await renderPage([section('relations', 'relations', { sources: [{ path: 'outgoing', direction: 'outgoing' }], showDirection: true, columns: [{ label: { en: 'Constraint' }, path: 'node.name' }] })], {
     relations: { outgoing: { totalCount: 9, pageInfo: { hasNextPage: true, endCursor: 'c' }, edges: [{ node: { name: 'A' } }, { node: { name: 'B' } }] } },

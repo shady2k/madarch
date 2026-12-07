@@ -129,8 +129,9 @@ function DirectedRelations({ context, sources }: { readonly context: SectionCont
     : t('knowledge.tableMoreRelations', { shown: part.shown, total: part.total })).join(' · ');
   const rows = directions.flatMap(direction => sources.filter(source => source.direction === direction).flatMap(source => edgesOf(at(context.data, source.path)).map(row => ({ direction, row }))));
   // A page that read nothing but was cut still says so: hiding it would hide the cut with it.
-  if (rows.length === 0 && cut.length === 0 && params['omitEmpty'] === true) return <></>;
-  if (rows.length === 0) return <>
+  const canReturn = sources.some(source => (pages[source.path] ?? 0) > 0);
+  if (rows.length === 0 && cut.length === 0 && !canReturn && params['omitEmpty'] === true) return <></>;
+  if (rows.length === 0 && !canReturn) return <>
     <Paragraph data-testid="relations-empty">{localized(params['emptyText'], context.language) ?? t('knowledge.linksHere')}</Paragraph>
     {cut.length === 0 ? null : <Paragraph data-testid="relations-cut">{cutSentence}</Paragraph>}
   </>;

@@ -313,7 +313,8 @@ describe('the template schema', () => {
     expect(silentFindings).toHaveLength(1);
     expect(silentFindings[0]?.message).toContain('the section states no params, and relations answers only with path, or sources');
     const sourceless = 'template: probe\nsections:\n  - id: keys\n    component: relations\n    query: outgoing { edges { node { label } } }\n    params:\n      sources:\n        - path: outgoing\n          direction: outgoing\n';
-    expect(readTemplate(sourceless, { name: 'probe' }).findings).toEqual([]);
+    expect(readTemplate(sourceless, { name: 'probe' }).findings.length).toBeGreaterThan(0);
+    expect(readTemplate(sourceless.replace('      sources:', '      layout: list\n      sources:'), { name: 'probe' }).findings).toEqual([]);
     const drawn = 'template: probe\nsections:\n  - id: keys\n    component: relations\n    query: outgoing { edges { node { label } } }\n    params:\n      sources:\n        - path: outgoing\n          direction: outgoing\n      columns:\n        - label: { en: Constraint }\n          path: node.relation\n';
     expect(readTemplate(drawn, { name: 'probe' }).findings).toEqual([]);
     const one = 'template: probe\nsections:\n  - id: backlinks\n    component: relations\n    query: backlinks { edges { node { relation } } }\n    params:\n      path: backlinks\n';
@@ -735,7 +736,9 @@ describe('a page that leaves out inherited sections', () => {
   });
 
   test('all database relation sections exclude each structural edge in both directions', () => {
-    const names = ['code.has-column', 'code.column-table', 'code.has-index', 'code.index-table', 'code.index-column', 'code.foreign-key', 'code.table-database'];
+    const names = ['code.has-column', 'code.column-table', 'code.has-index', 'code.index-table', 'code.index-columns', 'code.foreign-key', 'code.table-database', 'code.trigger-table'];
+    const catalogue = readFileSync(join(import.meta.dir, '../catalog/catalog.yaml'), 'utf8');
+    for (const name of names) expect(catalogue).toContain(`name: ${name}`);
     for (const template of ['code-database', 'code-table', 'code-column', 'code-index']) {
       const section = readTemplate(body(template), { name: template }).template!.sections.find(one => one.id === 'mentions')!;
       expect(section.params['omitEmpty']).toBe(true);

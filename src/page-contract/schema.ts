@@ -369,7 +369,8 @@ export function parametersSchema(component: ComponentName): Record<string, unkno
     ...(component === 'relations' ? {
       oneOf: [
         { required: ['path'] },
-        { required: ['sources'] },
+        { required: ['sources', 'columns'] },
+        { required: ['sources', 'layout'], properties: { layout: { enum: ['list', 'chips'] } } },
       ],
     } : {}),
     ...(component === 'source' ? {
