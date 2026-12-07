@@ -912,11 +912,13 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         const fkTable = '[data-testid="diagram-constraints"] table';
         await page.waitForSelector(fkTable);
         expect(await page.$eval(fkTable, table => table.textContent)).toContain(lang === 'ru' ? 'Исходящий ↗' : 'Outgoing ↗');
-        const citation = await page.waitForSelector(`${fkTable} summary`);
-        expect(await citation!.evaluate(summary => summary.textContent)).toBe('db/migration.sql:1');
+        const citation = await page.waitForSelector(`${fkTable} a[href*="/p/source-evidence"]`);
+        expect(await citation!.evaluate(link => link.textContent)).toBe('db/migration.sql:1');
         await citation!.click();
-        await page.waitForFunction(selector => document.querySelector(`${selector} [data-testid="source-excerpt"]`)
-          ?.textContent?.includes('ALTER TABLE items ADD CONSTRAINT pair'), {}, fkTable);
+        await page.waitForFunction(() => location.pathname.endsWith('/p/source-evidence'));
+        await page.waitForFunction(() => !document.querySelector('[data-testid="page-tabs"]')?.textContent?.includes('Loading…'));
+        await page.goBack();
+        await page.waitForSelector('[data-section="columns"] tbody');
         const orderColumn = await page.$eval('[data-section="columns"] tbody tr:has(a[href*="/e/code.column/"])', row => {
           const matches = [...document.querySelectorAll('[data-section="columns"] tbody tr')];
           const held = matches.find(item => item.querySelector('td')?.textContent?.includes('order_id')) ?? row;

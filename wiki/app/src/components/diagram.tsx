@@ -397,15 +397,16 @@ function ConstraintList({ context, title, constraints }: {
         <TableHead>{t('knowledge.diagramLinks.direction')}</TableHead>
         <TableHead>{t('knowledge.diagramLinks.from')}</TableHead>
         <TableHead>{t('knowledge.diagramLinks.to')}</TableHead>
+        <TableHead>{context.language.startsWith('ru') ? 'Ограничение' : 'Constraint'}</TableHead>
         <TableHead>{t('knowledge.diagramLinks.source')}</TableHead>
       </TableRow></TableHeader><TableBody>
         {constraints.map(constraint => <TableRow key={constraint.id} id={constraint.id} tabIndex={-1}>
           <TableCell>
             {constraint.direction === undefined ? null : t(`knowledge.diagramLinks.${constraint.direction}`)}
-            {constraint.label === undefined ? null : <Metadata>{constraint.label}</Metadata>}
           </TableCell>
           <TableCell><Stack>{constraint.pairs.map((pair, index) => <Paragraph key={index}>{end(pair.from)}</Paragraph>)}</Stack></TableCell>
           <TableCell><Stack>{constraint.pairs.map((pair, index) => <Paragraph key={index}>{end(pair.to)}</Paragraph>)}</Stack></TableCell>
+          <TableCell>{[constraint.label, constraint.onDelete === undefined ? undefined : `ON DELETE ${constraint.onDelete}`, constraint.onUpdate === undefined ? undefined : `ON UPDATE ${constraint.onUpdate}`].filter(Boolean).join(' · ') || '—'}</TableCell>
           <TableCell>{sources(constraint, true)}</TableCell>
         </TableRow>)}
       </TableBody></Table>

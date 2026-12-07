@@ -1,0 +1,35 @@
+template: catalogue-code-table
+extends: catalogue-entity
+catalogue: [code.table]
+sections:
+  - id: header
+    replace: true
+    component: header
+    title: { en: Database tables, ru: Таблицы БД }
+    query: kind
+    params: { titlePath: missing, kindPath: kind }
+  - id: records
+    replace: true
+    component: table
+    query: |
+      instances(where: $records_where, orderBy: $records_orderBy, first: $records_first, after: $records_after) {
+        edges { node { id kind label ... on KindCodeTable {
+          database: codeTableDatabase(first: 1) { edges { node { node { id kind label } } } }
+          columns: codeHasColumn(first: 0) { totalCount }
+          indexes: codeHasIndex(first: 0) { totalCount }
+          relations: outgoing(first: 0) { totalCount }
+        } } }
+        pageInfo { hasNextPage endCursor }
+        totalCount
+      }
+    params:
+      path: instances
+      pageSize: 20
+      searchField: name
+      searchInHeader: true
+      columns:
+        - { label: { en: Table, ru: Таблица }, path: node.label }
+        - { label: { en: Database, ru: База данных }, path: node.database, format: links }
+        - { label: { en: Columns, ru: Столбцов }, path: node.columns.totalCount, format: number }
+        - { label: { en: Indexes, ru: Индексов }, path: node.indexes.totalCount, format: number }
+        - { label: { en: Links, ru: Связей }, path: node.relations.totalCount, format: number }
