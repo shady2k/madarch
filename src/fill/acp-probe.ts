@@ -88,6 +88,12 @@ export interface AcpAdapterCatalogueEntry {
   launches: readonly { binary: string; args: readonly string[] }[];
   /** Builds machine-owned launch arguments and the complete child environment when the adapter requires them. */
   machineLaunch?: (options: { env: DraftEnv; cwd: string }) => { args: readonly string[]; env: Readonly<Record<string, string>> };
+  /**
+   * Extra arguments the machine's own settings add to the ordinary launch, without replacing its environment: the model
+   * a free gateway offers and the extension that reads it (ALX-3124). The child still inherits the process's environment,
+   * so the agent keeps the sign-in under its own home.
+   */
+  launchArgs?: (env: DraftEnv) => readonly string[];
   /** How it is installed. */
   install: AcpAdapterInstall;
   /** Where the agent keeps its own sign-in, or that it keeps none madarch knows. */
@@ -157,6 +163,9 @@ export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
     label: 'omp',
     fillAgent: 'omp',
     launches: [{ binary: 'omp', args: ['acp'] }],
+    // A machine names the model and the gateway extension here, so a stand with no wizard runs the free model from the
+    // first press: MADARCH_FILL_MODEL -> `--model`, MADARCH_OMP_EXTENSION -> `--extension` (owner's decision, 2026-12-07).
+    launchArgs: (env) => [...argumentOf('--model', env['MADARCH_FILL_MODEL']), ...argumentOf('--extension', env['MADARCH_OMP_EXTENSION'])],
     install: {
       kind: 'npm',
       package: '@oh-my-pi/pi-coding-agent',
@@ -217,9 +226,18 @@ export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
   },
  ];
 
-/** Resolves an adapter's machine-owned launch values, or its ordinary launch. */
+/** One launch argument from a setting, and nothing when the setting is unset or blank. */
+function argumentOf(flag: string, value: unknown): readonly string[] {
+  return typeof value === 'string' && value.trim() !== '' ? [flag, value.trim()] : [];
+}
+
+/**
+ * Resolves an adapter's machine-owned launch values, or its ordinary launch with the arguments the machine's settings
+ * add to it. The environment is the machine's own either way, so an argument never costs the agent its sign-in.
+ */
 export function acpLaunchOf(entry: AcpAdapterCatalogueEntry, env: DraftEnv, cwd: string, ordinaryEnv: Readonly<Record<string, string>>, ordinaryArgs: readonly string[] = entry.launches[0]?.args ?? []): { args: readonly string[]; env: Readonly<Record<string, string>> } {
-  return entry.machineLaunch?.({ env, cwd }) ?? { args: ordinaryArgs, env: ordinaryEnv };
+  if (entry.machineLaunch !== undefined) return entry.machineLaunch({ env, cwd });
+  return { args: [...ordinaryArgs, ...(entry.launchArgs?.(env) ?? [])], env: ordinaryEnv };
 }
 
 /** What the probe found for one agent. */

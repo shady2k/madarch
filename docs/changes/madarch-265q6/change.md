@@ -38,6 +38,12 @@ declared only through its required `key-edges` role — reached the plan's selec
 request needs ("needed for …") nor ordered before its dependant. One list of prerequisites now feeds the plan, the
 target list and its order: `derives-from` kinds and required key-edge parents together.
 
+A stand that must run the free gateway model from the browser had no way to name it: `MADARCH_FILL_MODEL` and
+`MADARCH_OMP_EXTENSION` were named in the probe's own words but read nowhere, so a rebuild that set them would have
+changed nothing. They now reach `omp`'s launch: `MADARCH_FILL_MODEL` as `--model`, `MADARCH_OMP_EXTENSION` as
+`--extension`, and the child keeps the machine's environment, so the provider keys under its own home still stand. An
+adapter that takes no such setting is untouched, and the probe reports the arguments it started with.
+
 No requirement changes: the fill still fills exactly the kinds it was asked for and the kinds their facts rest on, and
 the plan still names what it leaves out; the exchange still keeps what the agent was given, streamed, read and returned,
 within the same bounds.
@@ -98,7 +104,9 @@ Place: `POST /api/fill-plan`, and the fill page's run preparation that reads it
    the terms' turn, instead of planning terms alone.
 3. The preparation names the added kind beside the one they checked ("needed for …") and lists its turn among the units
    the press will run, so the extra cost is on the page before the press, not hidden behind the chosen kind.
-4. The person opens the run's agent journal after the fill: `Task:` carries the term's required parent role, the agent's
+4. The person presses the same fill on the stand at `192.168.0.25:7823`, where the unit carries `MADARCH_FILL_MODEL` and
+   `MADARCH_OMP_EXTENSION`: the free gateway model runs straight from the browser, with no wizard step.
+5. The person opens the run's agent journal after the fill: `Task:` carries the term's required parent role, the agent's
    message is one block of text rather than a card per word, and the reads block lists the documents it read through the
    graph instead of saying that no file was opened.
 2. The person presses the fill: the subject fields are written first, and every term the agent states names one, so the

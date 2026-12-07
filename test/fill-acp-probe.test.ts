@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { ACP_ADAPTERS, acpAdapterBinFolder, acpAgentFolder, acpAuthState, adapterInstallCommand, claudeConfigFolder, formatAcpProbe, formatBytes, madarchAgentsFolder, probeAcpAgents, type AcpAdapterCatalogueEntry } from '../src/fill/acp-probe.js';
+import { ACP_ADAPTERS, acpAdapterBinFolder, acpAgentFolder, acpAuthState, acpLaunchOf, adapterInstallCommand, claudeConfigFolder, formatAcpProbe, formatBytes, madarchAgentsFolder, probeAcpAgents, type AcpAdapterCatalogueEntry } from '../src/fill/acp-probe.js';
 
 const scratch: string[] = [];
 afterEach(() => { for (const folder of scratch.splice(0)) rmSync(folder, { recursive: true, force: true }); });
@@ -504,5 +504,29 @@ describe('the catalogue names the documented adapters', () => {
     expect(formatBytes(313_672_155)).toBe('299 MiB');
     expect(formatBytes(461_758_222)).toBe('440 MiB');
     expect(formatBytes(20 * 1024 * 1024)).toBe('20 MiB');
+  });
+});
+
+describe('ALX-3124: the machine names omp its free model and gateway extension', () => {
+  const omp = ACP_ADAPTERS.find((adapter) => adapter.id === 'omp')!;
+
+  test('MADARCH_FILL_MODEL and MADARCH_OMP_EXTENSION become --model and --extension, and the environment is untouched', () => {
+    const env = { MADARCH_FILL_MODEL: 'shady2k-gateway/GigaChat/GigaChat-4-708B-A41', MADARCH_OMP_EXTENSION: '/srv/omp/gateway.ts' };
+    const launch = acpLaunchOf(omp, env, '/work', { HOME: '/home/dev', PATH: '/usr/bin' });
+    expect(launch.args).toEqual(['acp', '--model', 'shady2k-gateway/GigaChat/GigaChat-4-708B-A41', '--extension', '/srv/omp/gateway.ts']);
+    // The child keeps the machine's environment, so omp still reads the provider keys under its own home.
+    expect(launch.env).toEqual({ HOME: '/home/dev', PATH: '/usr/bin' });
+  });
+
+  test('an unset or blank setting adds no argument, and the launch is the plain one', () => {
+    expect(acpLaunchOf(omp, {}, '/work', { HOME: '/home/dev' }).args).toEqual(['acp']);
+    expect(acpLaunchOf(omp, { MADARCH_FILL_MODEL: '  ' }, '/work', { HOME: '/home/dev' }).args).toEqual(['acp']);
+    expect(acpLaunchOf(omp, { MADARCH_OMP_EXTENSION: 'shady2k-gateway/Qwen4-35B-A3B-oQ4e-mtp' }, '/work', {}).args)
+      .toEqual(['acp', '--extension', 'shady2k-gateway/Qwen4-35B-A3B-oQ4e-mtp']);
+  });
+
+  test('another adapter takes no such argument from the machine settings', () => {
+    const claude = ACP_ADAPTERS.find((adapter) => adapter.id === 'claude-code')!;
+    expect(acpLaunchOf(claude, { MADARCH_FILL_MODEL: 'x' }, '/work', {}).args).toEqual([]);
   });
 });
