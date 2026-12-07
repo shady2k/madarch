@@ -81,6 +81,17 @@ export function isContractRefusal(code: string): boolean {
 }
 
 /**
+ * The refusal a failed turn ends with, or undefined when another attempt may survive it (ALX-3123). The host states a
+ * refusal it made itself (`malformed-result`) as the turn's own cause; a refusal the plugin met while applying an
+ * operation comes back flattened as `extract-failed`, and `remembered` is the code the turn kept from that operation. A
+ * turn that ended for another reason — a process that exited, a bound — keeps its own cause and its retry.
+ */
+export function contractRefusalOf(cause: string, remembered: string | undefined): string | undefined {
+  if (isContractRefusal(cause)) return cause;
+  return cause === 'extract-failed' ? remembered : undefined;
+}
+
+/**
  * The error a unit ends with when its declaration refused the answer. Its `cause` is the refusal's own code, which the
  * plugin protocol carries back as the plugin's error cause, so the fill can fail the unit at once and name the refusal.
  */

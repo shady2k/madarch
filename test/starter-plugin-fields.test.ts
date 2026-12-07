@@ -142,3 +142,36 @@ describe('the plan runs no unit whose claim resolves to no field', () => {
     expect(plan.unitPredecessors('batch', 'doc.term')).toEqual([]);
   }, 30_000);
 });
+
+describe('a walled claim reads nothing of the fill', () => {
+  test('its input is no prerequisite, so an agent-filled kind is not made unavailable by it', () => {
+    // A deterministic claim whose fields all belong to the agent plans no turn, and a read of that dead turn is no input
+    // of the fill: the kind it names has no producer, and pulling it in would fail the kind the agent fills (ALX-3123).
+    const batch = { name: 'batch', version: '1.0.0', produces: [{ kind: 'term', fields: [] as string[], reads: ['lexicon'] }] };
+    const agent = { name: 'agent-fill', version: '1.0.0', agent: { prompt: 'prompt.md' }, produces: [{ kind: '*', fields: '*', coverage: 'gaps' }] };
+    const plan = planFillDeclarations({
+      kinds: [
+        { name: 'term', fields: ['name'], key: ['name'], file: '/product/madarch/catalog.yaml', line: 1 },
+        { name: 'lexicon', fields: ['title'], key: ['title'], file: '/product/madarch/catalog.yaml', line: 2 },
+      ],
+      plugins: [{ manifest: batch as never, file: '/product/plugins/batch/plugin.json' }, { manifest: agent as never, file: '/product/plugins/agent-fill/plugin.json' }],
+      selectedKinds: ['term'],
+    });
+    expect(plan.selectedKinds).toEqual(['term']);
+    expect(plan.agentNeeds).toEqual([{ kind: 'term', fields: ['name'] }]);
+  }, 30_000);
+
+  test('a claim that does name a field still reads its input', () => {
+    const batch = { name: 'batch', version: '1.0.0', produces: [{ kind: 'term', fields: ['name'], reads: ['lexicon'] }] };
+    const agent = { name: 'agent-fill', version: '1.0.0', agent: { prompt: 'prompt.md' }, produces: [{ kind: '*', fields: '*', coverage: 'gaps' }] };
+    const plan = planFillDeclarations({
+      kinds: [
+        { name: 'term', fields: ['name', 'definition'], key: ['name'], file: '/product/madarch/catalog.yaml', line: 1 },
+        { name: 'lexicon', fields: ['title'], key: ['title'], file: '/product/madarch/catalog.yaml', line: 2 },
+      ],
+      plugins: [{ manifest: batch as never, file: '/product/plugins/batch/plugin.json' }, { manifest: agent as never, file: '/product/plugins/agent-fill/plugin.json' }],
+      selectedKinds: ['term'],
+    });
+    expect(plan.selectedKinds).toEqual(['lexicon', 'term']);
+  }, 30_000);
+});

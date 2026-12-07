@@ -108,7 +108,11 @@ export function effectiveReadsOf(input: FillDeclarationInput, kind: string, aske
     for (const declaration of plugin.manifest.produces) {
       if (declaration.edgeOnly !== undefined) continue;
       if (declaration.kind !== '*' && declaration.kind !== kind) continue;
-      expanded.push({ declaration, fields: declaration.fields === '*' ? fieldsOf(kind) : declaration.fields, agent: plugin.manifest.agent !== undefined });
+      const fields = declaration.fields === '*' ? fieldsOf(kind) : declaration.fields;
+      // A deterministic claim that names no field of a kind which declares fields plans no turn, so it reads nothing of
+      // this fill: its inputs would otherwise pull kinds in and make another kind look unproduced (ALX-3123).
+      if (plugin.manifest.agent === undefined && fields.length === 0 && fieldsOf(kind).length > 0) continue;
+      expanded.push({ declaration, fields, agent: plugin.manifest.agent !== undefined });
     }
   }
   // A claim covers the kind's natural key too: the producer that makes a vertex states the key with it.

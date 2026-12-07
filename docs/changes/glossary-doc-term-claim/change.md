@@ -63,10 +63,13 @@ None.
 - `src/plugin/fill-declarations.ts`: an expanded output records the fields its declaration itself claims. A deterministic
   claim on a kind that declares fields, whose claim names none of them, is no turn: it is dropped before units, coverage
   and reads are derived. An edge-only output whose companion vertex turn is dropped goes with it, so no unit names a
-  dependency the plan does not hold. `planManifestFill` counts such a claim as covering no kind, so a plugins-only press
+  dependency the plan does not hold. The same rule governs the claim's reads: a walled claim reads nothing, so its inputs
+  are no prerequisites of the fill. `planManifestFill` counts such a claim as covering no kind, so a plugins-only press
   leaves the kind out instead of refusing it as unnamed.
-- `src/plugin/results.ts`: `CONTRACT_REFUSAL_CODES` names the refusal codes a declaration makes of an answer, and
-  `ContractRefusal` carries one as its `cause`.
+- `src/plugin/results.ts`: `CONTRACT_REFUSAL_CODES` names the refusal codes a declaration makes of an answer,
+  `ContractRefusal` carries one as its `cause`, and `contractRefusalOf` decides the refusal a failed turn ends with: the
+  host's own cause when the host stated it (`malformed-result`), the kept code beside a flattened `extract-failed`, and
+  nothing for any other ending — a process that exited keeps its own code and its retry.
 - `src/fill/plugin-turns.ts`: the turn keeps the code of a refusal its own declaration made of an operation the plugin
   applied; the plugin's answer comes back flattened as `extract-failed`, and the kept code ends the turn with a
   `ContractRefusal`. The plugin SDK is not edited, so no closure hash and no release approval moves.

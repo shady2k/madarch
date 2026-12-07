@@ -40,7 +40,7 @@ import { pluginLogFolder, recordFileName } from './run-records.js';
 import { agentNeedMessage, planManifestFill } from '../plugin/fill-declarations.js';
 import { pluginInvocationAccess } from '../plugin/fill-access.js';
 import type { GraphAnswerer, PluginValueRead, RequestLog } from '../plugin/host.js';
-import { validateUnitResult, canonicalKey, canonicalEntity, compareEdgePositions, edgeInPartitionRange, edgePositionDiscriminator, ContractRefusal, isContractRefusal } from '../plugin/results.js';
+import { validateUnitResult, canonicalKey, canonicalEntity, compareEdgePositions, edgeInPartitionRange, edgePositionDiscriminator, ContractRefusal, contractRefusalOf, isContractRefusal } from '../plugin/results.js';
 import { canonicalJson, canonicalJsonDigest } from '../model/canonical.js';
 import type { PluginLockEntry } from '../plugin/lock.js';
 import type { SnapshotSource } from '../plugin/repository-snapshot.js';
@@ -1059,7 +1059,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   let contractRefusal: string | undefined;
   /** One operation's body, validated by the same checks the immediate and the final variant share. */
   type CheckedOperation = Extract<ReturnType<typeof validateUnitResult>, { ok: true }>['unit'];
-  const checkOperation = (unitId: string, contractVersion: string | undefined, operation: import('../plugin/protocol.js').PluginFactsOperation): { unit: CheckedOperation } => {
+  const checkOperation = (unitId: string, contractVersion: string | undefined, operation: import('../plugin/protocol.js').PluginFactsOperation, record = true): { unit: CheckedOperation } => {
     if (unitId !== id) throw new Error(`${location}: operation names another unit`);
     if (contractVersion !== undefined && contractVersion !== graphContractVersion(wiring.contract)) throw new Error(`${location}: CONTRACT_VERSION_MISMATCH`);
     const checked = validateUnitResult(outputs, { unitId, ...operation, edges: [...(operation.edges ?? []), ...(operation.edgeRemovals ?? [])], end: { state: 'complete' } });
@@ -1067,7 +1067,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       const refusal = isContractRefusal(checked.refusal.code)
         ? new ContractRefusal(checked.refusal.code, `${location}: ${checked.refusal.where}: ${checked.refusal.message}`)
         : new Error(`${location}: ${checked.refusal.where}: ${checked.refusal.message}`);
-      if (refusal instanceof ContractRefusal) contractRefusal ??= checked.refusal.code;
+      // A refusal the agent's own submission met is the agent's to answer, never the turn's wall: only an operation the
+      // plugin applied is recorded here.
+      if (record && refusal instanceof ContractRefusal) contractRefusal ??= checked.refusal.code;
       throw refusal;
     }
     access.assertWrites(checked.unit);
@@ -1132,7 +1134,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           // failure, never a lost lease, which propagates and stops the unit.
           let checked: { unit: CheckedOperation };
           try {
-            checked = checkOperation(id, undefined, operation);
+            checked = checkOperation(id, undefined, operation, false);
           } catch (error) {
             throw error instanceof SubmissionRefused ? error : new SubmissionRefused(error instanceof Error ? error.message : String(error));
           }
@@ -1152,7 +1154,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
               if (blockers.length > 0) {
                 const edgeWithdrawals = { edgeRemovals: operation.edgeRemovals };
                 const written = (operation.edgeRemovals?.length ?? 0) === 0 ? 0
-                  : await applyFacts(tx, checkOperation(id, undefined, edgeWithdrawals), edgeWithdrawals);
+                  : await applyFacts(tx, checkOperation(id, undefined, edgeWithdrawals, false), edgeWithdrawals);
                 return { written, agentRetirements: recordedSource, groups: [{ key: AGENT_RETIREMENTS_GROUP, status: 'deferred', blockers }] };
               }
             }
@@ -1306,6 +1308,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         // The commit is the one thing that moves the breaker's checkpoint: the calls that produced it were answered by
         // facts the graph now holds, and the turn's next stretch starts its idle and refusal series again.
         if (committed) breaker?.recordProgressCheckpoint();
+        // A refusal the plugin met and answered with a corrected operation is no longer the turn's wall: the next
+        // failure keeps its own cause (ALX-3123).
+        contractRefusal = undefined;
         return written;
       },
       // The FINAL reconciliation (decision 0027, the stage barrier): the atomic groups the SDK's last pass decided, each
@@ -1449,9 +1454,11 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         const spent = meter?.overBudget() ?? meter?.stop();
         if (spent !== undefined) throw new UnitBoundStop('tokens', spent.message);
         // A refusal of the declaration is the same wall on every attempt: the unit ends with the refusal's own code and
-        // spends no retry (ALX-3123). The plugin answers `extract-failed`; the code kept from the refused operation is
-        // what names the wall.
-        if (contractRefusal !== undefined) throw new ContractRefusal(contractRefusal, `${import.meta.path}:1: the unit ${id} is not extracted, and its declaration refuses the answer, so it is not retried (${contractRefusal}): ${outcome.cause.message}`);
+        // spends no retry (ALX-3123). The host states its own refusal as the cause; a refusal the plugin met comes back as
+        // `extract-failed`, and the code kept from that operation names the wall. A turn that ended otherwise — a
+        // process that exited, a bound — keeps its own cause and its retry.
+        const refused = contractRefusalOf(outcome.cause.code, contractRefusal);
+        if (refused !== undefined) throw new ContractRefusal(refused, `${import.meta.path}:1: the unit ${id} is not extracted, and its declaration refuses the answer, so it is not retried (${refused}): ${outcome.cause.message}`);
         throw unitStopped(id, outcome.cause.code, outcome.cause.message);
       }
       if (outcome.result.end.state === 'inapplicable') {

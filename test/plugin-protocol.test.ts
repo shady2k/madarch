@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Value } from 'typebox/value';
 import { graphReadsOf, PluginContractFile, PluginGraphOwnFactsResult, PluginProtocolMessage, PluginUnitResult, PluginEvidence, PluginContractDeclaration } from '../src/plugin/protocol.js';
-import { canonicalKey, validateUnitResult, CONTRACT_REFUSAL_CODES, ContractRefusal, isContractRefusal } from '../src/plugin/results.js';
+import { canonicalKey, validateUnitResult, CONTRACT_REFUSAL_CODES, ContractRefusal, contractRefusalOf, isContractRefusal } from '../src/plugin/results.js';
 import { closureHashOf, closureOf, interpreterPinProblem, readPluginManifest, parsePluginManifest, sdkClosureFiles, ClosureRefusal } from '../src/plugin/closure.js';
 import { closureTrustProblem, isReleaseClosure, snapshotClosure } from '../src/plugin/snapshot.js';
 import { RELEASE_CLOSURE_HASHES, SUPERSEDED_CLOSURE_HASHES } from '../src/plugin/release-closures.js';
@@ -524,6 +524,17 @@ test('every refusal a declaration makes of an answer is one no retry lifts', () 
   const refused = new ContractRefusal('undeclared-field', 'the kind declares no such field');
   expect(refused.cause).toBe('undeclared-field');
   expect(refused.message).toContain('no such field');
+});
+
+test('a refusal ends a turn only when the answer met it, never another failure', () => {
+  // The host states its own refusal as the turn's cause; a refusal the plugin met comes back flattened as `extract-failed`
+  // beside the code the turn kept; any other ending — a process that exited — keeps its own code and its retry (ALX-3123).
+  expect(contractRefusalOf('malformed-result', undefined)).toBe('malformed-result');
+  expect(contractRefusalOf('undeclared-field', undefined)).toBe('undeclared-field');
+  expect(contractRefusalOf('extract-failed', 'undeclared-field')).toBe('undeclared-field');
+  expect(contractRefusalOf('extract-failed', undefined)).toBeUndefined();
+  expect(contractRefusalOf('plugin-exited', 'undeclared-field')).toBeUndefined();
+  expect(contractRefusalOf('agent-timeout', 'undeclared-field')).toBeUndefined();
 });
 
 test('plugin selected outputs declare a closed ordinary support closure explicitly', () => {
