@@ -158,3 +158,48 @@ test('a malformed citation is refused instead of filling missing coordinates', a
   expect(() => decodeCitation({ path: 'src/a.ts' }, 'wiki/app/src/components/source.test.tsx')).toThrow('citation');
   expect(requests).toHaveLength(0);
 });
+
+/**
+ * A retained source is a citation opened as a page (ALX-3114): the reader sees which file it is, the path is a link, and
+ * «Open the full file» walks to the whole file at the first cited line. The pinned read asks for the file's own entity, so
+ * the page knows the file it shows and not only the text it was quoted from.
+ */
+test('a retained source page names its file and walks to the full file at the cited line', async () => {
+  const opened: string[] = [];
+  response = { text: 'const a = 1;\n', blob: 'first', language: 'typescript', lines: 739, binary: false, from: 72, complete: false, next: null };
+  const params = { repoVariable: 'repo', pathVariable: 'path', lineVariable: 'line', endVariable: 'end', evidenceVariable: 'evidenceTarget' };
+  const evidenceTarget = '8a7bdd75-1b04-4a51-be0f-6e0f5e8bbca3';
+  const box = document.createElement('div');
+  document.body.append(box);
+  const root = createRoot(box);
+  const base = {
+    section: { id: 'source', alias: 'source', on: 'root', replace: false, line: 1, component: 'source', params },
+    data: {}, variables: { repo: 'core', path: 'src/adapters/schemas/graph-definition.ts', line: 72, end: 77, evidenceTarget },
+    language: 'en', base: '/products/shop', busy: false, open: (href: string) => { opened.push(href); }, reload() {},
+    renderSection() { return null; }, product: null, navigation: null, pageName: 'source-evidence',
+  } as unknown as SectionContext;
+  try {
+    await act(async () => { root.render(createElement(SourcePageSection, { context: base })); });
+    // The pinned read names the file's entity, not only its retained text.
+    expect(requests[0]?.query).toContain('entityByKey(kind: "code.file"');
+    expect(requests[0]?.variables).toEqual({ repository: 'core', path: 'src/adapters/schemas/graph-definition.ts', from: 72, to: 77, evidenceTarget });
+    // The file that is open is named, and the page says this is the retained version of it.
+    expect(box.querySelector('[data-testid="source-file-name"]')?.textContent).toBe('graph-definition.ts');
+    expect(box.textContent).toContain('graph-definition.ts');
+    expect(box.textContent).toContain('Retained version');
+    const href = '/products/shop/src?repo=core&path=src%2Fadapters%2Fschemas%2Fgraph-definition.ts&line=72#L72';
+    expect(box.querySelector('[data-testid="source-path"]')?.getAttribute('href')).toBe(href);
+    const full = box.querySelector('[data-testid="source-open-full"]')!;
+    expect(full.textContent).toBe('Open the full file');
+    expect(full.getAttribute('href')).toBe(href);
+    // Both walks go through the wiki's own navigation, not a new tab.
+    expect(full.getAttribute('target')).toBeNull();
+    await act(async () => { full.dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 })); });
+    expect(opened).toEqual([href]);
+    await act(async () => { box.querySelector<HTMLElement>('[data-testid="source-path"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 })); });
+    expect(opened).toEqual([href, href]);
+  } finally {
+    await act(async () => { root.unmount(); });
+    box.remove();
+  }
+});

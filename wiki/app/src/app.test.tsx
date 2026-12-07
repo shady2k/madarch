@@ -1026,6 +1026,63 @@ test('a fact notice reads the page whatever kinds it names', async () => {
   }
 });
 
+/**
+ * A retained citation is a page of a file, and the frame says which file (ALX-3119): the tab and the browser's own title
+ * read the file's name from the address the citation stands at, because the template draws no header to name the page.
+ */
+test('a retained citation names its file in the wiki tab and in the document', async () => {
+  const SOURCE_EVIDENCE_TEMPLATE = readFileSync(new URL('../../../catalog/templates/pages/source-evidence.yaml', import.meta.url), 'utf8');
+  const citationBootstrap = { ...bootstrap, templates: [...bootstrap.templates, { name: 'source-evidence', body: SOURCE_EVIDENCE_TEMPLATE }] };
+  (globalThis as { fetch: typeof fetch }).fetch = (async (url: string, init?: { body?: string }) => {
+    const path = String(url);
+    if (!path.endsWith('/graphql')) {
+      const command = path.includes('/api/settings')
+        ? { role: 'everything', asked: true, roles: ['everything'] }
+        : path.includes('/api/problems') ? { open: 0, closed: 0, dismissed: 0, sections: {} }
+          : path.includes('/api/status') ? { fill: { state: 'idle' } }
+            : path.includes('/api/fill-plan') ? { order: [], kinds: [], catalogue: [], requiresAgent: false, unproduced: [] } : {};
+      return new Response(JSON.stringify(command), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    const body = JSON.parse(init?.body ?? '{}') as { query: string; variables?: Record<string, unknown> };
+    requests.push({ query: body.query, variables: body.variables ?? {} });
+    if (body.query.includes('bootstrap')) return Response.json({ data: { bootstrap: citationBootstrap, navigation } });
+    if (body.query.includes('products')) return Response.json({ data: { products: { current: 'shop', products: [] } } });
+    if (body.query.includes('RetainedCitation')) {
+      const held = body.variables ?? {};
+      return Response.json({ data: {
+        file: { id: ID },
+        // A schema file the highlighter's own grammar set carries no word for: this case is about the page's name.
+        source: { text: 'type Account { id: ID! }\n', blob: 'blob-one', language: null, lines: 40, binary: false, from: Number(held['from'] ?? 1), complete: false, next: null },
+      } });
+    }
+    return Response.json(answerFor(body.query, body.variables ?? {}));
+  }) as unknown as typeof fetch;
+  // A citation's target is a UUID, and the address binds the lines the citation holds.
+  const evidence = '00000000-0000-4000-8000-000000000000';
+  const opened: { tab: string | null; title: string }[] = [];
+  for (const citation of [
+    { path: 'src/adapters/schemas/graph-definition.graphql', line: 72, end: 77 },
+    { path: 'src/store/database.graphql', line: 12, end: 14 },
+  ]) {
+    window.history.pushState({}, '', `/p/source-evidence?repo=madarch&path=${encodeURIComponent(citation.path)}&line=${String(citation.line)}&end=${String(citation.end)}&evidenceTarget=${evidence}`);
+    const page = await render();
+    try {
+      for (let at = 0; at < 40 && page.container.querySelector('[data-testid="source-file-name"]') === null; at += 1) {
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+      }
+      expect(page.container.querySelector('[data-testid="source-file-name"]')?.textContent).toBe(citation.path.split('/').at(-1));
+      opened.push({ tab: page.container.querySelector('[data-testid="tab"][data-active="true"]')?.textContent ?? null, title: document.title });
+    } finally {
+      await page.close();
+    }
+  }
+  expect(opened.map((one) => one.tab)).toEqual(['graph-definition.graphql', 'database.graphql']);
+  expect(opened.map((one) => one.title)).toEqual([
+    'graph-definition.graphql — Madarch — knowledge wiki',
+    'database.graphql — Madarch — knowledge wiki',
+  ]);
+});
+
 test('a run notice on a page whose sections ask the graph nothing sends no empty operation', async () => {
   CaseSource.all.length = 0;
   (globalThis as { EventSource?: unknown }).EventSource = CaseSource as unknown as typeof EventSource;

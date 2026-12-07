@@ -716,9 +716,19 @@ describe('a page that leaves out inherited sections', () => {
     expect(indexColumns.find((one) => one.path === 'node.unique')?.format).toBe('badges');
     expect(table.sections.find((one) => one.id === 'diagram')!.params['hideWhenIsolated']).toBe(true);
     // The column page states its type, its table and the column it points at under the title, its properties without
-    // empty rows, its links as chips, and the statement it was read from at the bottom.
+    // empty rows, the picture of its own links, its links as chips, and the statement it was read from at the bottom.
     const column = resolveTemplate('code-column', held).resolved!;
-    expect(column.sections.map((one) => one.id)).toEqual(['header', 'editAuthored', 'properties', 'references', 'indexes', 'referencedBy', 'definition', 'mentions']);
+    expect(column.sections.map((one) => one.id)).toEqual(['header', 'editAuthored', 'properties', 'diagram', 'references', 'indexes', 'referencedBy', 'definition', 'mentions']);
+    // The picture is the server's own neighbourhood of the column, drawn by archify, and it stands only while one of the
+    // links it names exists: a column with no foreign key, no reference and no index draws no frame and no title
+    // (ALX-3114).
+    const columnDiagram = column.sections.find((one) => one.id === 'diagram')!;
+    expect(columnDiagram.component).toBe('diagram');
+    expect(columnDiagram.params['hideWhenEmpty']).toEqual(['refersTo', 'referredBy', 'inIndex']);
+    expect(columnDiagram.params['depth']).toBe(1);
+    expect(columnDiagram.query).toContain('codeForeignKey(');
+    expect(columnDiagram.query).toContain('codeForeignKeyOf(');
+    expect(columnDiagram.query).toContain('codeIndexColumnsOf(');
     const columnHeader = column.sections[0]!;
     const columnMetadata = columnHeader.params['metadata-line'] as readonly { readonly path: string; readonly entityPath?: string }[];
     expect(columnMetadata.map((one) => [one.path, one.entityPath === undefined])).toEqual([

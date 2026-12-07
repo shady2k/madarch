@@ -10,7 +10,7 @@ import { Disclosure, DisclosureSummary } from './ui/disclosure.js';
 import { FileSource } from './ui/drawing.js';
 import { SyntaxToken } from './ui/syntax-token.js';
 import { TechnicalText } from './ui/technical-text.js';
-import { InlineGroup, Metadata, Paragraph, Stack, TextLink } from './ui/typography.js';
+import { InlineGroup, Metadata, Paragraph, SectionTitle, Stack, TextLink } from './ui/typography.js';
 import { entityAddress, retainedSourceAddress, sourceAddress } from '../address.js';
 import { postQuery } from '../client.js';
 import { grammarOf, highlightLines, plainLines, type HighlightedLine } from './file-highlight.js';
@@ -38,6 +38,7 @@ const QUERY = `query Citation($repository: String!, $path: String!, $from: Int, 
   }
 }`;
 const PINNED_QUERY = `query RetainedCitation($repository: String!, $path: String!, $from: Int, $to: Int, $blob: String, $fromColumn: Int, $evidenceTarget: ID!) {
+  file: entityByKey(kind: "code.file", key: { repository: $repository, path: $path }) { id kind }
   source(repository: $repository, path: $path, from: $from, to: $to, blob: $blob, fromColumn: $fromColumn, evidenceTarget: $evidenceTarget) {
     text blob moved language lines binary from complete next { line column }
   }
@@ -264,6 +265,12 @@ function CitationExcerpt({ context, evidence, place, snapshot }: {
   </Card>;
 }
 
+/** The file's own name, the way a reader says which file is open: the last segment of the path it was read from. */
+function fileNameOf(path: string): string {
+  const parts = path.split('/').filter(part => part !== '');
+  return parts.at(-1) ?? path;
+}
+
 /** The dedicated source address is composed from this template section, not a separate legacy page. */
 export function SourcePageSection({ context }: { readonly context: SectionContext }): ReactElement {
   const { t } = useTranslation();
@@ -284,9 +291,29 @@ export function SourcePageSection({ context }: { readonly context: SectionContex
   if ((pinned && !valid) || failure === 'unavailable') return <Paragraph role="alert">{t(pinned ? 'knowledge.source.retainedUnavailable' : 'knowledge.source.unavailable')}</Paragraph>;
   if (failure !== null) return <Paragraph role="alert">{t('knowledge.source.failed', { message: failure })}</Paragraph>;
   if (answer === null) return <Metadata>{t('knowledge.source.loading')}</Metadata>;
+  // A retained source is a citation opened as a page: the reader must see which file it is and be able to walk to the whole
+  // of it from here (ALX-3114). The path is the link, and «Открыть полный файл» is the same walk stated as a press; both
+  // open at the first cited line.
+  const fullLine = typeof line === 'number' && Number.isInteger(line) && line >= 1 ? line : answer.from;
+  const fullHref = context.base + sourceAddress(repository, path, fullLine);
   return <Stack data-testid="source-page">
-    <InlineGroup><Badge>{repository}</Badge>{answer.language === null ? null : <Badge>{answer.language}</Badge>}<Metadata>{t('knowledge.source.count', { count: answer.lines })}</Metadata></InlineGroup>
-    <Metadata>{path}</Metadata>
+    <Stack>
+      <SectionTitle data-testid="source-file-name">{fileNameOf(path)}</SectionTitle>
+      <InlineGroup>
+        {pinned ? <Badge>{t('knowledge.source.retained')}</Badge> : null}
+        <Badge>{repository}</Badge>
+        {answer.language === null ? null : <Badge>{answer.language}</Badge>}
+        <Metadata>{t('knowledge.source.count', { count: answer.lines })}</Metadata>
+      </InlineGroup>
+    </Stack>
+    <InlineGroup>
+      {pinned
+        ? <TextLink data-testid="source-path" href={fullHref} {...follow(context.open, fullHref)}>{path}</TextLink>
+        : <Metadata>{path}</Metadata>}
+      {pinned
+        ? <TextLink data-testid="source-open-full" href={fullHref} {...follow(context.open, fullHref)}>{t('knowledge.source.openFull')}</TextLink>
+        : null}
+    </InlineGroup>
     {moved ? <Metadata>{t('knowledge.source.moved')}</Metadata> : null}
     {answer.binary ? <Paragraph>{t('knowledge.source.binary')}</Paragraph> : <FileSource ref={box} lines={lines} startLine={answer.from} wrap />}
     {answer.next === null ? null : <Stack><Metadata>{t('knowledge.fileText.cut', { line: answer.next.line, column: answer.next.column })}</Metadata><Button disabled={busy} disabledReason={t('knowledge.source.loading')} onClick={() => void more()}>{t('knowledge.source.more')}</Button>{busy ? <Metadata>{t('knowledge.source.loading')}</Metadata> : null}</Stack>}

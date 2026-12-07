@@ -1225,3 +1225,27 @@ test('details consolidate agreed provenance and facts show warning reasons with 
     expect(page.container.querySelector('[data-testid="facts"] [role="alert"] a')?.getAttribute('href')).toBe('/e/demo.file/file#L12');
   } finally { await page.close(); }
 });
+
+/**
+ * A picture whose template names the links it needs (`hideWhenEmpty`, ALX-3114): a column with no foreign key, no
+ * reference and no index draws no frame and no heading over nothing, and a column with one link draws both.
+ */
+test('a picture a template shows only while links exist takes its title with it', async () => {
+  const links = section('links', 'diagram', { depth: 1, hideWhenEmpty: ['refersTo', 'referredBy', 'inIndex'] }, { title: { en: 'Column links' } });
+  const absent = await renderPage([links], { links: { id: ID, refersTo: { totalCount: 0 }, referredBy: { totalCount: 0 }, inIndex: { totalCount: 0 } } });
+  try {
+    expect(absent.container.querySelector('[data-section="links"]')).toBeNull();
+    expect(absent.container.textContent).not.toContain('Column links');
+    expect(absent.container.querySelector('.diagram-frame')).toBeNull();
+  } finally {
+    await absent.close();
+  }
+  const held = await renderPage([links], { links: { id: ID, refersTo: { totalCount: 1 }, referredBy: { totalCount: 0 }, inIndex: { totalCount: 1 } } });
+  try {
+    expect(held.container.querySelector('[data-section="links"]')).not.toBeNull();
+    expect(held.container.textContent).toContain('Column links');
+    expect(held.container.querySelector('.diagram-frame')).not.toBeNull();
+  } finally {
+    await held.close();
+  }
+});

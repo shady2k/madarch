@@ -1,8 +1,9 @@
 # The column page (madarch-47vw.40): one field of one table, stated as a reader of a data dictionary reads it. Its type,
 # the table it belongs to and the column it references stand under the title as one dense line, with the one chip of
-# where the column was read from; the properties the source states follow, then the links a column holds — the columns
-# it points at, the indexes it is part of, the columns that point at it — as chips, and last the statement it was read
-# from. A column has no neighbourhood picture and no graph record of its own worth a page: both stay out.
+# where the column was read from; the properties the source states follow, then the picture of the column's own links,
+# the links it holds as chips, and last the statement it was read from. A column has no graph record of its own worth a
+# page: that stays out. The inherited «Вокруг» picture is excluded here and the page states its own `diagram` section — a
+# column's neighbourhood is its own, not the base page's depth-one picture.
 template: code-column
 extends: entity
 excludeSections: [diagram, details, outgoing, backlinks]
@@ -102,6 +103,27 @@ sections:
         ru: Уникальное
       path: unique
       format: boolean
+# The picture of the column's own links: the table it belongs to, the column its foreign key reaches, the columns that
+# point at it and the indexes it is part of, drawn by the server's neighbourhood renderer — the universal picture of one
+# entity and what stands around it, with upstream archify doing the layout. A column that holds none of the three has no
+# picture at all: `hideWhenEmpty` names the counts the section reads, and neither the frame nor its title is drawn.
+- id: diagram
+  after: properties
+  component: diagram
+  title:
+    en: Column links
+    ru: Связи столбца
+  query: |
+    id
+    ... on KindCodeColumn {
+      refersTo: codeForeignKey(first: 1) { totalCount }
+      referredBy: codeForeignKeyOf(first: 1) { totalCount }
+      inIndex: codeIndexColumnsOf(first: 1) { totalCount }
+    }
+  params:
+    depth: 1
+    aggregateAbove: 12
+    hideWhenEmpty: [refersTo, referredBy, inIndex]
 # The links a column holds, as chips: a short list of short names reads as a line, not as a stack of full-width bars.
 - id: references
   component: relations

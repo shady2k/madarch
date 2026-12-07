@@ -426,7 +426,7 @@ export function App(): ReactElement {
   const shownFailure = failure !== null && (failure.address === undefined || failure.address === path) ? failure.message : null;
   // The tab's name: the product on its home, the page's own title once its answer stands, else the page's frame word.
   // The page's own name is read from the answer that stands for the address in front, never from the last page's.
-  const loadedTitle = loaded === null || loaded.address !== path ? null : pageTitleOf(loaded.composition, loaded.data, language);
+  const loadedTitle = loaded === null || loaded.address !== path ? null : pageTitleOf(loaded.composition, loaded.data, language, loaded.variables);
   const knownTitle = address.home ? productName : loadedTitle ?? pageName;
   // A page names its tab when its name is known: an entity's tab says «Loading…» until the page stands, then its title.
   useEffect(() => {

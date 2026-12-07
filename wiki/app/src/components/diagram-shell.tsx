@@ -5,14 +5,14 @@
  * engines it can draw (its first engine is its default) and the shell keeps the reader's choice when that view supports
  * it, falling back to the default instead of asking a renderer for a picture it cannot draw.
  */
-import { useCallback, useState, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import { Button } from './ui/button.js';
-import { Paragraph, SectionTitle, Stack } from './ui/typography.js';
+import { SectionTitle, Stack } from './ui/typography.js';
 import { SegmentedChoice } from './ui/segmented-choice.js';
 import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from './ui/dialog.js';
-import { DiagramFrame, DiagramToolbar, DiagramToolbarControls, DrawingSurface } from './ui/drawing.js';
+import { DiagramFrame, DiagramLoader, DiagramState, DiagramToolbar, DiagramToolbarControls, DrawingSurface } from './ui/drawing.js';
 
 /** The renderers the wiki can draw with, in the order a diagram names them. */
 export type DiagramEngineId = 'likec4' | 'mermaid' | 'archify';
@@ -70,6 +70,10 @@ export function useDiagramEngine(engines: readonly DiagramEngine[]): [DiagramEng
  * One diagram on the page: the renderer control on the shell's row, the picture in its frame with «Во весь экран» as an
  * icon in that frame's top-right corner, and the one place that says a picture is loading, empty or failed. The
  * full-screen dialog draws the same picture at the height its frame fills, and Escape closes it.
+ *
+ * A picture that is being redrawn never takes the frame away (ALX-3114): the shell keeps the last picture it drew in the
+ * frame and lays one loader over it, so a change of renderer or of its parameters holds the page still. The frame is
+ * busy while it does, and the empty and failed states stay inside it.
  */
 export function DiagramShell({ engines, engine, onEngineChange, status, failure, emptyText, title, controls, render, below }: {
   readonly engines: readonly DiagramEngine[];
@@ -89,6 +93,9 @@ export function DiagramShell({ engines, engine, onEngineChange, status, failure,
 }): ReactElement {
   const { t } = useTranslation();
   const [full, setFull] = useState(false);
+  // The last picture the frame drew, per surface: it stands while the next one is asked for, so the frame keeps its size.
+  const drawnInline = useRef<ReactNode>(null);
+  const drawnFull = useRef<ReactNode>(null);
   // The button in the frame's corner is the whole picture's own press: it opens the window and closes it again.
   const corner = (fullscreen: boolean): ReactElement => (
     <Button
@@ -102,12 +109,31 @@ export function DiagramShell({ engines, engine, onEngineChange, status, failure,
       {fullscreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
     </Button>
   );
-  const picture = (fullscreen: boolean): ReactNode => (
-    <DiagramFrame>
-      <DrawingSurface data-testid="diagram-picture">{render(fullscreen)}</DrawingSurface>
-      {corner(fullscreen)}
-    </DiagramFrame>
-  );
+  const picture = (fullscreen: boolean): ReactNode => {
+    const live = render(fullscreen);
+    const store = fullscreen ? drawnFull : drawnInline;
+    // A picture being drawn is not the frame's picture yet, even when the renderer hands one back: archify answers with a
+    // frame it keeps out of the flow until its document reports ready, so taking that node for the picture takes the
+    // height the last picture gave the frame away with it (ALX-3119). The next picture is mounted beside the one the frame
+    // holds, which is how a hidden frame finishes loading while the page stands still.
+    const drawing = status === 'loading';
+    if (live !== null && status === 'ready') store.current = live;
+    // Loading keeps the last picture in place; a first load has none, and the frame's own height stands instead.
+    const shown = drawing ? store.current : live;
+    const stale = drawing && shown !== null;
+    return (
+      <DiagramFrame state={status}>
+        <DrawingSurface data-testid="diagram-picture" data-stale={stale ? 'true' : undefined}>
+          {shown}
+          {live !== null && live !== shown ? live : null}
+          {status === 'empty' && emptyText !== undefined ? <DiagramState role="status">{emptyText}</DiagramState> : null}
+          {status === 'failed' ? failure : null}
+          {status === 'loading' ? <DiagramLoader label={t('knowledge.loadingPicture')} /> : null}
+        </DrawingSurface>
+        {corner(fullscreen)}
+      </DiagramFrame>
+    );
+  };
   return (
     <Stack>
       <DiagramToolbar>
@@ -123,9 +149,6 @@ export function DiagramShell({ engines, engine, onEngineChange, status, failure,
           />
         </DiagramToolbarControls>
       </DiagramToolbar>
-      {status === 'loading' ? <Paragraph role="status">{t('knowledge.loadingPicture')}</Paragraph> : null}
-      {status === 'failed' ? failure : null}
-      {status === 'empty' && emptyText !== undefined ? <Paragraph role="status">{emptyText}</Paragraph> : null}
       {full ? null : picture(false)}
       <Dialog open={full} onOpenChange={setFull}>
         <DialogContent size="window" closeLabel={t('knowledge.close')}>

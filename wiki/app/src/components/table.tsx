@@ -163,6 +163,9 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   const next = nextOf(connection ?? source.connection);
   const declared = (Array.isArray(section.params['columns']) ? section.params['columns'] : []) as Column[];
   const [qualified, setQualified] = useState<Record<string, string>>({});
+  // The rows each visited page held: a template may ask `first: 20` while the component's own default is 50, so the
+  // summary counts what the connection answered rather than what a parameter guessed.
+  const [sizes, setSizes] = useState<number[]>([]);
   const targetIds = [...new Set(declared.filter(column => column.qualifyByTrail === true).flatMap(column => rows.flatMap(row => edgesOf(columnValue(column, row)).flatMap(edge => {
     const node = (edge['node'] ?? edge) as Record<string, unknown>;
     const target = (node['node'] ?? node) as Record<string, unknown>;
@@ -224,11 +227,32 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   // Keep the header and its filter visible when the filter returns no rows.
   const headerSearch = canFilter && searchField !== '' && section.params['searchInHeader'] === true;
 
+  // A press asks the server for another page; the page the reader sees turns only when that answer's rows arrive, so the
+  // summary never mixes the asked page's offset with the rows on screen (ALX-3114: 57 rows once read `51–60 / 57`). The
+  // rows of one answer are counted for the page they answer, which is why the turn and the count happen together.
+  const askedPage = useRef<number | null>(null);
+  const seenConnection = useRef<unknown>(connection);
+  useEffect(() => {
+    const arrived = seenConnection.current !== connection;
+    seenConnection.current = connection;
+    const asked = askedPage.current;
+    // A page the reader asked for turns with its own rows; any other answer (a filter, a sort, a reload in place) counts
+    // for the page on screen.
+    const answerOf = arrived && asked !== null ? asked : page;
+    askedPage.current = null;
+    setSizes((held) => {
+      if (held[answerOf] === rows.length) return held;
+      const next = [...held];
+      next[answerOf] = rows.length;
+      return next;
+    });
+    if (arrived && asked !== null) setPage(asked);
+  }, [connection]);
   const askPage = (cursor: string | undefined, at2: number): void => {
     const variables: Record<string, unknown> = {};
     if (canPage) variables[`${section.id}_after`] = cursor ?? null;
+    askedPage.current = at2;
     context.reload(variables);
-    setPage(at2);
     setCursors((held) => (at2 === 0 ? [undefined] : [...held.slice(0, at2), cursor]));
   };
   /** Asks the server for one where, as one page of the same section: the total and the rows are the server's. */
@@ -336,18 +360,9 @@ export function TableSection({ context }: { readonly context: SectionContext }):
       return flags.length === 0 ? label : <InlineGroup flush>{label}{flags.map((flag, at) => <Badge key={at}>{flag}</Badge>)}</InlineGroup>;
     });
   });
-  // The rows each visited page held: a template may ask `first: 20` while the component's own default is 50, so the
-  // summary counts what the connection answered rather than what a parameter guessed.
-  const [sizes, setSizes] = useState<number[]>([]);
-  useEffect(() => {
-    setSizes((held) => {
-      if (held[page] === rows.length) return held;
-      const next = [...held];
-      next[page] = rows.length;
-      return next;
-    });
-  }, [page, rows.length]);
   const before = sizes.slice(0, page).reduce((sum, size) => sum + (size ?? 0), 0);
+  // The range on screen is bounded by what the graph says the list holds, whatever a page's own rows suggest (ALX-3114).
+  const upTo = total > before ? Math.min(before + rows.length, total) : before + rows.length;
   // The connection's own paging state decides: a page before this one or a next page makes a pager.
   const paged = canPage && (page > 0 || next.hasNext);
   const searchInput = <Input value={filterText} type="search" aria-label={searchLabel} placeholder={searchLabel} onChange={(event) => { setFilterText(event.target.value); }} onKeyDown={(event) => { if (event.key === 'Enter') askText(filterText); }} data-testid="table-search" />;
@@ -418,7 +433,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
       {rows.length === 0 ? <Paragraph data-testid="table-empty">{localized(section.params['emptyText'], language) ?? t('knowledge.tableEmpty')}</Paragraph> : null}
       {rows.length === 0 || !paged ? null : (
         <PaginationBar>
-          <PaginationSummary>{`${String(before + 1)}–${String(before + rows.length)} / ${new Intl.NumberFormat(language).format(total)}`}</PaginationSummary>
+          <PaginationSummary data-testid="pagination-summary">{`${String(before + 1)}–${String(upTo)} / ${new Intl.NumberFormat(language).format(total)}`}</PaginationSummary>
           {canPage ? (
             <>
               <Button size="icon-sm" aria-label={t('knowledge.previousPage')} disabled={page === 0 || context.busy} disabledReason={context.busy ? t('common.loading') : t('common.firstPage')} onClick={() => { askPage(cursors[page - 1], page - 1); }}>{t('common.previousSymbol')}</Button>
