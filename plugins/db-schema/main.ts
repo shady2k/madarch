@@ -1118,10 +1118,10 @@ function readLiteral(database: Database, literal: Literal, place: Place, problem
     const end = length > 0 ? lineAt(tokenStarts, at + length) : tokens.length;
     const last = tokens[end - 1];
     const statementPlace: Place = { ...place, lineStart: lineAtByte(tokens[start]?.start ?? at), lineEnd: lineAtByte(Math.max(at, (last?.end ?? at) - 1)) };
-    if (hasSubstitution(tokens[start]?.start ?? at, last?.end ?? at) && composedName(statement as PgNode)) {
+    const trigger = only(statement, 'CreateTrigStmt');
+    if (trigger === undefined && hasSubstitution(tokens[start]?.start ?? at, last?.end ?? at) && composedName(statement as PgNode)) {
       problems.push({ repository: place.repository, path: place.path, line: statementPlace.lineStart, message: 'the table or index is named by a substitution, so the SQL does not state which one it creates: the literal is read as far as the names it holds' });
     }
-    const trigger = only(statement, 'CreateTrigStmt');
     const fn = only(statement, 'CreateFunctionStmt');
     if (trigger !== undefined) readTrigger(database, trigger, statementPlace, problems);
     if (fn !== undefined) readTriggerBody(database, fn, tokens.slice(start, end), hasSubstitution);
