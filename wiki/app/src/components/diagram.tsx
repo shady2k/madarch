@@ -25,6 +25,7 @@ import type { LikeC4Answer, MermaidAnswer } from './diagram-types.js';
 import { DiagramShell, useDiagramEngine, type DiagramEngine, type DiagramEngineId, type DiagramStatus } from './diagram-shell.js';
 import type { DiagramConstraint, DiagramEndpoint } from '../../../../src/page-contract/diagram-links.js';
 import { entityAddress } from '../address.js';
+import { at } from './format.js';
 import { follow } from './relations.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.js';
 import { RelationSource, RetainedSourceLink } from './source.js';
@@ -60,10 +61,37 @@ const NEIGHBOURHOOD_ENGINES = TABS;
 const ERD_ENGINES = enginesNamed('archify', 'mermaid');
 
 export function DiagramSection({ context }: { readonly context: SectionContext }): ReactElement | null {
+  if (diagramDrawsNothing(context.section.params, context.data)) return null;
   if (context.section.params['variant'] === 'erd') {
     return <ProjectedDiagram key={JSON.stringify([context.base, context.subject, context.section.id, context.language, context.diagramRevision, context.role, context.routeParams])} context={context} />;
   }
   return <NeighbourhoodDiagram context={context} />;
+}
+
+/** Whether a value says the entity holds at least one of the links a section was declared to need. */
+function holdsLinks(value: unknown): boolean {
+  if (value === null || value === undefined || value === '') return false;
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === 'number') return value > 0;
+  if (typeof value === 'object') {
+    const held = value as Record<string, unknown>;
+    if (typeof held['totalCount'] === 'number') return held['totalCount'] > 0;
+    if (Array.isArray(held['edges'])) return held['edges'].length > 0;
+    return true;
+  }
+  return true;
+}
+
+/**
+ * Whether a diagram section stands at all: a template that names `hideWhenEmpty` paths draws its picture only while one
+ * of them says the links exist, so a column with no foreign key, no reference and no index gets no frame and no title
+ * over nothing (ALX-3114). The template's own declaration decides, not a guess at what a picture would hold.
+ */
+export function diagramDrawsNothing(params: Readonly<Record<string, unknown>>, data: unknown): boolean {
+  const declared = params['hideWhenEmpty'];
+  if (declared === undefined) return false;
+  const paths = Array.isArray(declared) ? declared : [declared];
+  return !paths.some(path => typeof path === 'string' && holdsLinks(at(data, path)));
 }
 
 interface DiagramFailure {

@@ -56,15 +56,35 @@ export function DiagramZoomBar({ className, ...props }: HTMLAttributes<HTMLDivEl
 
 /**
  * The frame a picture stands in and the corner its own control takes (ALX-3062): the frame is the positioning context, so
- * «Во весь экран» sits in the picture's top-right corner rather than in the row above it.
+ * «Во весь экран» sits in the picture's top-right corner rather than in the row above it. It is the frame's own state
+ * that says a picture is loading (ALX-3114): the frame stays where it was, keeps the last picture it drew, and while the
+ * next one is drawn it is busy and no longer a surface the reader must watch for its own height.
  */
-export function DiagramFrame({ children }: { readonly children: React.ReactNode }) {
-  return <div className="diagram-frame">{children}</div>;
+export function DiagramFrame({ state, children }: { readonly state?: 'loading' | 'ready' | 'empty' | 'failed'; readonly children: React.ReactNode }) {
+  return <div className="diagram-frame" data-state={state} aria-busy={state === 'loading' ? true : undefined}>{children}</div>;
 }
 
 /** The row of a diagram's own controls at the shell's end: one height for every control of the row (ALX-3062). */
 export function DiagramToolbarControls({ children }: { readonly children: React.ReactNode }) {
   return <div className="diagram-toolbar-controls">{children}</div>;
+}
+
+/** The one word a frame says when it has no picture to draw: centred and quiet, inside the frame's own room (ALX-3114). */
+export function DiagramState({ children, ...props }: HTMLAttributes<HTMLParagraphElement>) {
+  return <p className="diagram-state" {...props}>{children}</p>;
+}
+
+/**
+ * The loader a frame shows while its next picture is drawn (ALX-3114): one mark over the picture the frame still holds, and
+ * the words a reader who cannot see it hears instead. It takes no room of its own, so nothing moves while it stands.
+ */
+export function DiagramLoader({ label }: { readonly label: string }) {
+  return (
+    <div className="diagram-loader" role="status" data-testid="diagram-loading">
+      <span className="diagram-loader-mark" aria-hidden="true" />
+      <span className="ui-visually-hidden">{label}</span>
+    </div>
+  );
 }
 
 /** The frame a picture is drawn in: it fits the picture by default and scrolls at the reader's zoom. */

@@ -445,3 +445,99 @@ test('the ERD filter applies to both engines and an isolated result leaves no ca
     globalThis.fetch = previousFetch;
   }
 });
+
+/**
+ * The frame of a picture that is being redrawn (ALX-3114): the shell keeps the last picture it drew and lays one loader
+ * inside the frame, so a change of renderer or of its parameters no longer collapses the frame and jumps the page. The
+ * loading, empty and failed words stand in the frame too — one place, and the frame is the place.
+ */
+test('a frame being redrawn keeps the picture it had, with one loader inside it and no word above it', async () => {
+  const { DiagramShell } = await import('./diagram-shell.js');
+  const { createElement } = await import('react');
+  const engines = [{ id: 'archify' as const, label: 'archify' }];
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  let status: 'loading' | 'ready' | 'empty' | 'failed' = 'ready';
+  const shell = () => createElement(DiagramShell, {
+    engines, engine: engines[0]!, onEngineChange: () => undefined, status,
+    emptyText: 'The graph states no links.',
+    failure: createElement('div', { 'data-testid': 'failure' }, 'It could not be drawn.'),
+    render: () => (status === 'ready' ? createElement('div', { 'data-testid': 'drawn' }, 'a picture') : null),
+  });
+  const frame = () => container.querySelector('.diagram-frame');
+  const picture = () => container.querySelector('[data-testid="diagram-picture"]');
+  try {
+    await act(async () => { root.render(shell()); });
+    expect(frame()?.getAttribute('aria-busy')).toBeNull();
+    expect(frame()?.getAttribute('data-state')).toBe('ready');
+    expect(picture()?.querySelector('[data-testid="drawn"]')?.textContent).toBe('a picture');
+    expect(container.querySelector('[data-testid="diagram-loading"]')).toBeNull();
+
+    // The next picture is not back yet: the frame keeps the last one, dimmed, and one loader stands inside the frame.
+    status = 'loading';
+    await act(async () => { root.render(shell()); });
+    expect(frame()?.getAttribute('aria-busy')).toBe('true');
+    expect(frame()?.getAttribute('data-state')).toBe('loading');
+    expect(picture()?.querySelector('[data-testid="drawn"]')?.textContent).toBe('a picture');
+    expect(picture()?.getAttribute('data-stale')).toBe('true');
+    const loading = container.querySelector('[data-testid="diagram-loading"]');
+    expect(loading).not.toBeNull();
+    expect(loading?.closest('.diagram-frame')).not.toBeNull();
+    expect(loading?.getAttribute('role')).toBe('status');
+    // One place says the picture is loading, and it is the frame: no second sentence above the frame.
+    expect(container.querySelectorAll('[role="status"]')).toHaveLength(1);
+
+    // The answer arrives: the loader goes and the frame is the picture's surface again.
+    status = 'ready';
+    await act(async () => { root.render(shell()); });
+    expect(container.querySelector('[data-testid="diagram-loading"]')).toBeNull();
+    expect(picture()?.getAttribute('data-stale')).toBeNull();
+    expect(frame()?.getAttribute('aria-busy')).toBeNull();
+
+    // The empty and failed states stay readable inside the frame, which keeps its place.
+    status = 'empty';
+    await act(async () => { root.render(shell()); });
+    expect(frame()?.getAttribute('data-state')).toBe('empty');
+    expect(picture()?.querySelector('.diagram-state')?.textContent).toBe('The graph states no links.');
+    expect(container.querySelector('[data-testid="diagram-loading"]')).toBeNull();
+    status = 'failed';
+    await act(async () => { root.render(shell()); });
+    expect(frame()?.getAttribute('data-state')).toBe('failed');
+    expect(picture()?.querySelector('[data-testid="failure"]')).not.toBeNull();
+    expect(picture()?.querySelector('[data-testid="diagram-loading"]')).toBeNull();
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+  }
+});
+
+/**
+ * A section whose template names the links a picture needs (`hideWhenEmpty`, ALX-3114): the counts its own query read
+ * decide whether there is a picture, so the component draws nothing at all for a column that holds none of them.
+ */
+test('a diagram section whose links are all absent draws nothing at all', async () => {
+  const { diagramDrawsNothing } = await import('./diagram.js');
+  const params = { depth: 1, hideWhenEmpty: ['refersTo', 'referredBy', 'inIndex'] };
+  const empty = { refersTo: { totalCount: 0 }, referredBy: { totalCount: 0 }, inIndex: { totalCount: 0 } };
+  expect(diagramDrawsNothing(params, empty)).toBe(true);
+  expect(diagramDrawsNothing(params, { ...empty, inIndex: { totalCount: 2 } })).toBe(false);
+  // A path the answer does not hold is no link, and a section that names no paths is drawn as it always was.
+  expect(diagramDrawsNothing(params, {})).toBe(true);
+  expect(diagramDrawsNothing({ depth: 1 }, empty)).toBe(false);
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const fixture = context('uid');
+  try {
+    await act(async () => {
+      root.render(createElement(DiagramSection, {
+        context: { ...fixture, data: { id: 'uid', ...empty }, section: { ...fixture.section, params } },
+      }));
+    });
+    expect(container.innerHTML).toBe('');
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+  }
+});

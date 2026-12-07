@@ -21,7 +21,7 @@ import { StatsStripSection } from './components/stats-strip.js';
 import { TableSection } from './components/table.js';
 import { BarsSection } from './components/bars.js';
 import { TreemapSection } from './components/treemap.js';
-import { DiagramSection } from './components/diagram.js';
+import { DiagramSection, diagramDrawsNothing } from './components/diagram.js';
 import { SourceSection, SourcePageSection } from './components/source.js';
 import { FileTextSection } from './components/file-text.js';
 import { TabsSection } from './components/tabs.js';
@@ -89,6 +89,9 @@ export function PageView({ composition, data, runtime }: { readonly composition:
   // A section the data leaves empty is not drawn at all: an entity with no relations shows no empty relation box, and
   // no heading over nothing (madarch-64o5.83).
   const drawsNothing = (section: ComposedSection): boolean => {
+    // A picture its template stands only while the links exist takes its title with it: a column with no foreign key, no
+    // reference and no index shows neither a frame nor a heading over one (ALX-3114).
+    if (section.component === 'diagram') return diagramDrawsNothing(section.params, data[section.id]);
     if (section.component !== 'relations') return false;
     // A page that read nothing but was cut still holds rows: hiding it would hide the cut with it (ALX-3037).
     const cut = (value: unknown): boolean => totalOf(value) > edgesOf(value).length || nextOf(value).hasNext;

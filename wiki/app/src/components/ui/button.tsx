@@ -39,14 +39,20 @@ const sizeClasses = {
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { className, variant = 'ghost', size = 'icon', space, fit = false, disabled, disabledReason, 'aria-describedby': describedBy, ...props },
+  { className, variant = 'ghost', size = 'icon', space, fit = false, disabled, disabledReason, title, 'aria-describedby': describedBy, ...props },
   ref,
 ): ReactElement {
   const reasonId = useId();
+  // An icon button has no room for a sentence beside it, and two of them side by side must not print the same words twice
+  // (ALX-3114): its reason stays the accessible description and the tooltip, and nothing shows on the page. A worded
+  // button keeps the visible reason it always had.
+  const iconOnly = size === 'icon' || size === 'icon-sm';
+  const reason = disabled === true ? (disabledReason ?? '') : '';
   return (
     <>
       <button
         ref={ref}
+        title={iconOnly && title === undefined && reason !== '' ? reason : title}
         className={cn(
           'ui-button inline-flex select-none items-center justify-center gap-2 rounded-[var(--radius-control)] outline-none transition-colors duration-150 motion-reduce:transition-none',
           'focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-page',
@@ -59,9 +65,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
         )}
         {...props}
         disabled={disabled}
-        aria-describedby={disabled ? [describedBy, reasonId].filter(Boolean).join(' ') : describedBy}
+        aria-describedby={disabled && reason !== '' ? [describedBy, reasonId].filter(Boolean).join(' ') : describedBy}
       />
-      {disabled ? <span id={reasonId} className="text-small text-muted">{disabledReason}</span> : null}
+      {disabled && reason !== ''
+        ? iconOnly
+          ? <span id={reasonId} className="ui-visually-hidden">{reason}</span>
+          : <span id={reasonId} className="text-small text-muted">{reason}</span>
+        : null}
     </>
   );
 });

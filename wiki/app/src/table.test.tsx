@@ -117,3 +117,60 @@ test('compact table columns hide only empty declarations and keep numeric zero a
     expect(container.textContent).not.toContain('Archived');
   } finally { await act(async () => { root.unmount(); }); container.remove(); }
 });
+
+/**
+ * A page turn (ALX-3114): the list holds 57 rows, six pages of ten, and the last one holds seven. The summary counts the
+ * page whose rows the reader is looking at — never the offset of a page the server has not answered yet — and its upper
+ * bound is the graph's own total, so a page that answers more rows than are left cannot read `51–60 / 57`.
+ */
+test('a page turn keeps the range of the page on screen until its rows arrive, and never runs past the total', async () => {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const reloads: Record<string, unknown>[] = [];
+  const answer = (from: number, count: number, hasNext: boolean, cursor: string, total = 57) => ({
+    edges: Array.from({ length: count }, (_, at) => ({ node: { id: `c${String(from + at)}`, kind: 'sample.column', label: `c${String(from + at)}` } })),
+    totalCount: total,
+    pageInfo: { hasNextPage: hasNext, endCursor: cursor },
+  });
+  const context = (data: unknown, busy = false) => ({
+    section: {
+      id: 'columns', component: 'table', on: 'root', replace: false, line: 1, alias: 's_columns',
+      query: 'related(after: $columns_after) { edges { node { id } } }',
+      params: { path: '.', pageSize: 10, columns: [{ label: { en: 'Column' }, path: 'node.label' }] },
+    },
+    data, language: 'en', base: '', busy, variables: {}, open: () => undefined,
+    reload: (variables: Record<string, unknown>) => { reloads.push(variables); },
+    renderSection: () => null, product: null, navigation: null, pageName: null,
+  } as unknown as Parameters<typeof TableSection>[0]['context']);
+  const range = () => container.querySelector('[data-testid="pagination-summary"]')?.textContent;
+  const summary = () => container.textContent ?? '';
+  const press = async (label: string): Promise<void> => {
+    const button = container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+    expect(button).not.toBeNull();
+    await act(async () => { button?.click(); });
+  };
+  try {
+    await act(async () => { root.render(createElement(TableSection, { context: context({ ...answer(1, 10, true, 'c10') }) })); });
+    expect(range()).toBe('1–10 / 57');
+    // Five presses: the range follows each answered page, and the graph answers page by page.
+    for (const [at, from] of [[1, 11], [2, 21], [3, 31], [4, 41]] as const) {
+      await press('Next page');
+      // The press alone changes nothing the reader counts: the rows of page `at + 1` are not here yet.
+      expect([at, range()]).toEqual([at, at === 1 ? '1–10 / 57' : `${String((at - 1) * 10 + 1)}–${String(at * 10)} / 57`]);
+      expect(reloads.at(-1)).toEqual({ columns_after: `c${String(at * 10)}` });
+      await act(async () => { root.render(createElement(TableSection, { context: context({ ...answer(from, 10, true, `c${String(from + 9)}`) }) })); });
+      expect(range()).toBe(`${String(from)}–${String(from + 9)} / 57`);
+    }
+    // The last page holds seven rows: the press shows no `51–60`, and the answer states the last of the 57.
+    await press('Next page');
+    expect(container.textContent).not.toContain('51–60');
+    expect(range()).toBe('41–50 / 57');
+    await act(async () => { root.render(createElement(TableSection, { context: context({ ...answer(51, 7, false, 'c57') }) })); });
+    expect(range()).toBe('51–57 / 57');
+    // An answer that carries more rows than the list holds still stops at the graph's own total.
+    await act(async () => { root.render(createElement(TableSection, { context: context({ ...answer(51, 10, false, 'c57') }) })); });
+    expect(range()).toBe('51–57 / 57');
+    expect(summary()).not.toContain('56–65');
+  } finally { await act(async () => { root.unmount(); }); container.remove(); }
+});

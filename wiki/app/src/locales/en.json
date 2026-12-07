@@ -647,6 +647,8 @@
       "openOnHost": "Open on {{host}}",
       "count": "{{count}} lines",
       "cut": "Showing {{shown}} of {{total}} cited lines.",
+      "retained": "Retained version",
+      "openFull": "Open the full file",
       "failed": "Could not read source: {{message}}"
     },
     "fileText": {

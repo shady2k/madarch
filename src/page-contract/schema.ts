@@ -298,6 +298,9 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
       showDiagram: { type: 'boolean' },
       hideWhenIsolated: { type: 'boolean' },
       filterIsolated: { type: 'boolean' },
+      // The paths of the section's own data that say the picture has links to draw: the section and its title stand only
+      // while one of them holds something (ALX-3114).
+      hideWhenEmpty: { type: 'array', items: { type: 'string' } },
     },
     required: [],
   },
