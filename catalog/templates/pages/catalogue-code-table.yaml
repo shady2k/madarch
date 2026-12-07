@@ -17,7 +17,7 @@ sections:
           database: codeTableDatabase(first: 1) { edges { node { node { id kind label } } } }
           columns: codeHasColumn(first: 0) { totalCount }
           indexes: codeHasIndex(first: 0) { totalCount }
-          relations: outgoing(first: 0) { totalCount }
+          relations: ownedLinkCount(fieldOwner: {edge: "code.column-table", direction: OUT}, link: "code.foreign-key")
         } } }
         pageInfo { hasNextPage endCursor }
         totalCount
@@ -32,4 +32,4 @@ sections:
         - { label: { en: Database, ru: База данных }, path: node.database, format: links }
         - { label: { en: Columns, ru: Столбцов }, path: node.columns.totalCount, format: number }
         - { label: { en: Indexes, ru: Индексов }, path: node.indexes.totalCount, format: number }
-        - { label: { en: Links, ru: Связей }, path: node.relations.totalCount, format: number }
+        - { label: { en: Links, ru: Связей }, path: node.relations, format: number }

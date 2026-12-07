@@ -147,6 +147,9 @@ function entityFields(): FieldDef[] {
     // The place the newest opinion of any field rests on, as a reader reads it: the page's provenance line.
     { name: 'origin', type: 'String' },
     { name: 'related', type: 'EntityConnection!', args: relatedArgs() },
+    { name: 'ownedLinkCount', type: 'Int!', args: [
+      { name: 'fieldOwner', type: 'RelationProjectionStep!' }, { name: 'link', type: 'String!' },
+    ] },
     { name: RELATION_COUNT_FIELD, type: 'Int!', args: [
       { name: 'members', type: 'RelationProjectionStep!' }, { name: 'fieldOwner', type: 'RelationProjectionStep!' },
     ] },
