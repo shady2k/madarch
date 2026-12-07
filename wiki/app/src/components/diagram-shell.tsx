@@ -7,11 +7,12 @@
  */
 import { useCallback, useState, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import { Button } from './ui/button.js';
-import { InlineGroup, Paragraph, SectionTitle, Stack } from './ui/typography.js';
+import { Paragraph, SectionTitle, Stack } from './ui/typography.js';
 import { SegmentedChoice } from './ui/segmented-choice.js';
 import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from './ui/dialog.js';
-import { DiagramToolbar, DrawingSurface } from './ui/drawing.js';
+import { DiagramFrame, DiagramToolbar, DiagramToolbarControls, DrawingSurface } from './ui/drawing.js';
 
 /** The renderers the wiki can draw with, in the order a diagram names them. */
 export type DiagramEngineId = 'likec4' | 'mermaid' | 'archify';
@@ -66,9 +67,9 @@ export function useDiagramEngine(engines: readonly DiagramEngine[]): [DiagramEng
 }
 
 /**
- * One diagram on the page: the renderer control and «На весь экран» above the picture the caller draws, and the one
- * place that says a picture is loading, empty or failed. The full-screen dialog draws the same picture, at the height
- * its own frame fills, and Escape closes it.
+ * One diagram on the page: the renderer control on the shell's row, the picture in its frame with «Во весь экран» as an
+ * icon in that frame's top-right corner, and the one place that says a picture is loading, empty or failed. The
+ * full-screen dialog draws the same picture at the height its frame fills, and Escape closes it.
  */
 export function DiagramShell({ engines, engine, onEngineChange, status, failure, emptyText, title, controls, render, below }: {
   readonly engines: readonly DiagramEngine[];
@@ -88,25 +89,39 @@ export function DiagramShell({ engines, engine, onEngineChange, status, failure,
 }): ReactElement {
   const { t } = useTranslation();
   const [full, setFull] = useState(false);
+  // The button in the frame's corner is the whole picture's own press: it opens the window and closes it again.
+  const corner = (fullscreen: boolean): ReactElement => (
+    <Button
+      size="icon"
+      variant="default"
+      data-testid="diagram-fullscreen"
+      title={t('knowledge.fullScreen')}
+      aria-label={t('knowledge.fullScreen')}
+      onClick={() => { setFull(!fullscreen); }}
+    >
+      {fullscreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+    </Button>
+  );
   const picture = (fullscreen: boolean): ReactNode => (
-    <DrawingSurface data-testid="diagram-picture">{render(fullscreen)}</DrawingSurface>
+    <DiagramFrame>
+      <DrawingSurface data-testid="diagram-picture">{render(fullscreen)}</DrawingSurface>
+      {corner(fullscreen)}
+    </DiagramFrame>
   );
   return (
     <Stack>
       <DiagramToolbar>
         {title === undefined ? null : <SectionTitle>{title}</SectionTitle>}
-        <InlineGroup flush>
-        {controls}
-        <SegmentedChoice
-          hideLabel
-          label={t('knowledge.diagramRenderer')}
-          testId={RENDERER_CONTROL.testId}
-          value={engine.id}
-          options={engines.map(one => ({ value: one.id, label: one.label, testId: `diagram-renderer-${one.id}` }))}
-          onChange={onEngineChange}
-        />
-        <Button size="sm" data-testid="diagram-fullscreen" onClick={() => { setFull(true); }}>{t('knowledge.fullScreen')}</Button>
-        </InlineGroup>
+        <DiagramToolbarControls>
+          {controls}
+          <SegmentedChoice
+            label={t('knowledge.diagramRenderer')}
+            testId={RENDERER_CONTROL.testId}
+            value={engine.id}
+            options={engines.map(one => ({ value: one.id, label: one.label, testId: `diagram-renderer-${one.id}` }))}
+            onChange={onEngineChange}
+          />
+        </DiagramToolbarControls>
       </DiagramToolbar>
       {status === 'loading' ? <Paragraph role="status">{t('knowledge.loadingPicture')}</Paragraph> : null}
       {status === 'failed' ? failure : null}

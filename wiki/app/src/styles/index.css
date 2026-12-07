@@ -41,6 +41,8 @@
   --text-title: var(--fs-h1);
   --text-h2: var(--fs-h2);
   --text-small: var(--fs-small);
+  --text-meta: var(--fs-meta);
+  --text-code: var(--fs-code);
 }
 
 @layer base {
@@ -54,7 +56,8 @@
     min-height: 100%;
     font-family: var(--font-sans);
     font-size: var(--fs-body);
-    line-height: var(--leading);
+    line-height: var(--fs-body-line);
+    font-variant-numeric: tabular-nums;
     color: var(--text);
     background: var(--bg-ground);
   }
@@ -136,7 +139,7 @@
   overflow-wrap: break-word;
   background: var(--surface-page);
   font-size: var(--fs-body);
-  line-height: var(--leading);
+  line-height: var(--fs-body-line);
 }
 
 .shell-document > main,
@@ -151,6 +154,13 @@
    reading measure, while tables, lists, diagrams, figures and cards take the width they are given. */
 .reading :is(p, h1, h2, h3, h4, h5, h6, blockquote) {
   max-inline-size: var(--prose);
+}
+
+/* One prose size for running text and Markdown (ALX-3062): 15px over a 1.6 lead, while the data surfaces stay at the
+   body's 14px and the tables take their own head size. */
+.reading {
+  font-size: var(--fs-prose);
+  line-height: var(--fs-prose-line);
 }
 
 /* The page's trail above its title: one line, and the middle of a long path gives way to the ellipsis. */
@@ -247,58 +257,58 @@
 
 .reading > h1 {
   font-size: var(--fs-h1);
-  line-height: 1.25;
-  /* the mockup's reading: a medium-weight title on its normal tracking */
-  font-weight: 550;
-  letter-spacing: normal;
+  line-height: var(--fs-h1-line);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  /* A long monospaced name breaks inside the word instead of opening the page's own width (ALX-3062). */
+  word-break: break-word;
   margin-block: 0 0.75em;
   color: var(--text);
 }
 
 main h1 {
   font-size: var(--fs-h1);
-  line-height: 1.25;
-  font-weight: 550;
-  letter-spacing: normal;
+  line-height: var(--fs-h1-line);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  word-break: break-word;
   margin-block: 0 0.75em;
 }
 
-/* 4.2 The heading ladder: four visible size levels, weight before size;
-   headings take space above and below (Butterick, /headings). The mockup's
-   h2 reading: 26px, weight 620, tracking -0.6px. */
+/* 4.2 The heading ladder: weight and one step of size carry the levels (ALX-3062). */
 main h2 {
   font-size: var(--fs-h2);
-  line-height: 1.35;
-  font-weight: 550;
-  letter-spacing: normal;
-  margin-block: 2em 0.6em;
+  line-height: var(--fs-h2-line);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin-block: 28px 12px;
 }
 
 main h3 {
   font-size: var(--fs-h3);
-  line-height: 1.35;
+  line-height: var(--fs-h3-line);
   font-weight: 600;
-  margin-block: 1.75em 0.5em;
+  margin-block: 1.5em 0.5em;
 }
 
 main h4 {
   font-size: var(--fs-h4);
-  line-height: 1.35;
-  font-weight: 700;
-  margin-block: 1.5em 0.5em;
+  line-height: var(--fs-h3-line);
+  font-weight: 600;
+  margin-block: 1.25em 0.4em;
 }
 
 main h5 {
   font-size: var(--fs-h5);
-  line-height: 1.35;
+  line-height: var(--fs-h3-line);
   font-weight: 600;
   margin-block: 1.25em 0.3em;
 }
 
 main h6 {
   font-size: var(--fs-h6);
-  line-height: 1.35;
-  font-weight: 700;
+  line-height: var(--fs-h3-line);
+  font-weight: 600;
   margin-block: 1.25em 0.3em;
 }
 
@@ -399,12 +409,14 @@ main blockquote + * {
   margin-block-start: 0.95em;
 }
 
-/* 4.3 Inline code: the code pair on its grey ground. */
+/* 4.3 Inline code: the code pair on its grey ground, at the one code size, with figures that hold their column. */
 main :not(pre) > code {
   font-family: var(--font-mono);
   overflow-wrap: anywhere;
   word-break: break-word;
-  font-size: 0.875em;
+  font-size: var(--fs-code);
+  line-height: var(--fs-code-line);
+  font-variant-numeric: tabular-nums;
   padding: 0.1em 0.35em;
   border-radius: var(--radius-code);
   background: var(--surface-code);
@@ -432,8 +444,9 @@ main a > code {
    block that scrolls on its own rather than widening the page. */
 main pre {
   font-family: var(--font-mono);
-  font-size: 0.875em;
-  line-height: 1.6;
+  font-size: var(--fs-code);
+  line-height: var(--fs-code-line);
+  font-variant-numeric: tabular-nums;
   padding: 1em 1.25em;
   border-radius: var(--radius-card);
   border: 1px solid var(--border);
@@ -479,17 +492,43 @@ main table {
   border-collapse: separate;
   border-spacing: 0;
   font-size: var(--fs-body);
+  line-height: var(--fs-body-line);
 }
 
 main th,
 main td {
   border: 1px solid var(--border);
-  padding: 0.5em 0.75em;
+  /* Rows share one rhythm and one baseline: a cell's text starts at the top of its row, a badge sits on the cell's own
+     line instead of floating in the middle of a tall row (ALX-3062). */
+  padding: 6px 10px;
+  vertical-align: top;
 }
 
 main th {
-  font-weight: 600;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: normal;
   background: var(--surface-soft);
+  vertical-align: bottom;
+}
+
+/* Code in a cell stays on one line: a wrapped identifier made a row three lines tall (ALX-3062). */
+main td :not(pre) > code,
+main th :not(pre) > code {
+  white-space: nowrap;
+}
+
+/* A link inside a table is quiet at rest and takes the rule only on hover (ALX-3062). */
+main table :is(td, th) a {
+  font-weight: 500;
+  text-decoration: none;
+}
+
+main table :is(td, th) a:hover,
+main table :is(td, th) a:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 main tbody tr:nth-child(odd) {
@@ -770,14 +809,14 @@ main a:hover {
   background: var(--surface-hover);
 }
 
-/* Small text (nav, metadata, footnotes) never drops under the 14px floor:
-   --fs-small is 0.78em at the body size (14.04px at 18px). */
+/* Small text (nav, metadata, footnotes) rides one step under the body:
+   --fs-small is 12.5px, and --fs-meta 12px for the trail and a metadata line (ALX-3062). */
 main small,
 main .footnotes {
   font-size: var(--fs-small);
 }
 
-/* The phone: cells never squeeze under 9em (162px at the 18px body); the
+/* The phone: cells never squeeze under 9em (126px at the 14px body); the
    extra width scrolls inside .table-wrap, never the page. */
 @media (max-width: 700px) {
   main .table-wrap th,
@@ -786,8 +825,8 @@ main .footnotes {
   }
 }
 
-/* The eyebrow and the status bar of the mockup's document header, lifted to
-   the accepted small-text floor (the mockup reads 12px; --fs-small holds). */
+/* The eyebrow and the status bar of the mockup's document header, at the
+   small-text step (the mockup reads 12px; --fs-small holds). */
 .eyebrow {
   margin-block: 0 0.5em;
   font-size: var(--fs-small);
@@ -2224,13 +2263,124 @@ a.graph-diagram-element-label:hover {
 }
 
 
+/* ---- One scale and one alignment for the data screens (ALX-3062) ------------------------------------ */
+
+/* A badge keeps its own small plate at every place it stands: 11px on a 20px box, one radius, one padding. */
+.ui-badge {
+  font-size: var(--fs-badge);
+  line-height: 1;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+/* The page's trail and its metadata line: the smallest readable step, 12px, on the body's own rhythm. */
+.text-meta { font-size: var(--fs-meta); line-height: 1.35; }
+
+/* The page's head: the title and the kind's badge on one baseline, 10px apart, and the source line under both. */
+.page-headline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.page-headline > h1 { margin-block-end: 0; }
+[data-testid="page-kind"] { height: 22px; padding: 0 8px; font-size: var(--fs-small); font-weight: 500; color: var(--text-secondary); }
+
+/* The source line is prose about the value, not a pill: one quiet 12.5px run with the links underlining only on hover. */
+.provenance-line { font-size: var(--fs-small); color: var(--text-muted); }
+.provenance-line a { text-decoration: none; }
+.provenance-line a:hover,
+.provenance-line a:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+
+/* The diagram shell's row: no label above a control, one height for every control of the row, the title at the head and
+   the controls at the end (ALX-3062). */
+.diagram-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.diagram-toolbar > h2 { margin: 0; margin-inline-end: auto; }
+.diagram-toolbar-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-inline-start: auto; }
+.diagram-toolbar .ui-button { height: var(--control-page); padding-inline: 10px; }
+.diagram-toolbar .dg-seg-options { height: var(--control-page); }
+.diagram-toolbar .dg-seg-options > button { height: 100%; }
+
+/* A segmented choice is one row: no caption above it, the group takes the row's control height, and the chosen segment
+   is a filled plate with a strong outline (ALX-3062). */
+.dg-seg { display: flex; min-width: 0; max-width: 100%; align-items: center; gap: 6px; }
+.dg-seg-label { font-size: var(--fs-small); font-weight: 500; color: var(--text-muted); }
+.dg-seg-options { display: flex; min-width: 0; max-width: 100%; flex-wrap: nowrap; align-items: stretch; height: var(--control-card); padding: 2px; }
+.dg-seg-options > button { height: 100%; padding: 0 10px; font-size: var(--fs-small); font-weight: 500; line-height: 1; white-space: nowrap; }
+.dg-seg-options > button[data-state='on'] { border: 1px solid var(--border-strong); background: var(--surface-active); font-weight: 600; }
+.dg-seg-options > button[data-state='on']:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.dg-seg-options > button:focus-visible:not([data-state='on']) { outline: 2px solid var(--text); outline-offset: 1px; }
+
+/* «Во весь экран» is an icon on the picture's own frame, never a word in the header row (ALX-3062). */
+.diagram-frame { position: relative; }
+.diagram-frame > [data-testid="diagram-fullscreen"] {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  width: var(--control-page);
+  height: var(--control-page);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--surface-page) 82%, transparent);
+  color: var(--text-secondary);
+  backdrop-filter: blur(2px);
+}
+.diagram-frame > [data-testid="diagram-fullscreen"]:hover { background: var(--surface-hover); color: var(--text); }
+
+/* A file's text is a card of its own, not a paragraph of the page: a 40px header with the view's switch and its
+   metadata, the buttons a compact 26px, and a body inset from the card's edge (ALX-3062). */
+.file-text-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface-page);
+}
+.file-text-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 10px;
+  border-block-end: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+.file-text-head .dg-seg-options { height: var(--control-compact); }
+.file-text-head .dg-seg-options > button { height: 100%; }
+.file-text-head .ui-button { height: var(--control-compact); padding-inline: 8px; }
+.file-text-body { padding: 20px 24px; font-size: var(--fs-prose); line-height: var(--fs-prose-line); }
+.file-text-body-source { padding: 0; font-family: var(--font-mono); font-size: var(--fs-code); line-height: 1.55; }
+
+/* A fact's term and its value sit on one baseline; a warning is the row itself, so it is not a term in a column with a
+   notice beside it but one strip across the whole width, the label inside it (ALX-3062). */
+[data-testid="facts"] { align-items: baseline; }
+[data-testid="facts"] dt { padding-block: 1px; }
+[data-testid="facts"] .fact-warning {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin-block: 2px;
+  padding: 9px 12px;
+  border-inline-start: 2px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface-subtle);
+  font-size: var(--fs-code);
+  line-height: var(--fs-code-line);
+}
+[data-testid="facts"] .fact-warning dt { padding: 0; font-weight: 600; color: var(--text); }
+[data-testid="facts"] .fact-warning dd { margin: 0; min-inline-size: 0; color: var(--text-secondary); }
+/* The notice keeps its role and its words, not a second box inside the strip. */
+[data-testid="facts"] .fact-warning .ui-alert,
+[data-testid="facts"] .fact-warning .ui-alert > div { margin: 0; padding: 0; border: 0; background: none; border-radius: 0; font-size: inherit; line-height: inherit; }
+[data-testid="facts"] .fact-warning .ui-alert [data-testid="provenance-chip"] { font-size: var(--fs-meta); }
+/* A contested field keeps its notice beside its value: it belongs to one fact, not to the page. */
+[data-testid="facts"] dd .ui-alert { margin-block: 4px 2px; }
+
 /* ---- The Files page: the map, its switches, its legend and the table (madarch-j9ao.1) -------------- */
 /* The Files page's controls: one segmented choice per group, its label above the choice. */
 .dg-files-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; margin: 0 0 8px; }
-.dg-seg { display: flex; min-width: 0; max-width: 100%; flex-direction: column; gap: 4px; }
-.dg-seg-label { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-muted); }
-/* The kit's toggle group owns the choice's look: the group only wraps (madarch-64o5.82). */
-.dg-seg-options { display: flex; min-width: 0; max-width: 100%; flex-wrap: wrap; }
 .dg-legend-caption { font-weight: 600; color: var(--text-secondary); }
 @media (max-width: 700px) {
   .dg-files-controls { gap: 8px 14px; }

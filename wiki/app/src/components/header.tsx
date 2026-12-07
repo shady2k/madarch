@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { CATALOGUE_KIND, titleIn, valueAt, type PageComposition } from '../../../../src/page-contract/index.js';
 import { Badge } from './ui/badge.js';
 import { PageBreadcrumb, type TrailCrumb } from './ui/breadcrumb.js';
-import { InlineGroup, PageHeader, PageHeading, PageTitle, TextLink } from './ui/typography.js';
+import { PageHeader, PageHeadline, PageHeading, PageTitle, TextLink } from './ui/typography.js';
 import { follow } from './relations.js';
 import { entityAddress, kindRecordsAddress, PAGE_ADDRESSES } from '../address.js';
 import { MetadataLine } from './ui/metadata-line.js';
@@ -69,9 +69,12 @@ export function HeaderSection({ context }: { readonly context: SectionContext })
   return (
     <PageHeader data-testid="page-header">
       <PageBreadcrumb label={t('knowledge.breadcrumb')} items={crumbsOf(context, t('navigation.catalogue'), title, kind, trail, chain)} />
-      {/* The trail already names the folders and the title the file: the path is not printed a second time (madarch-64o5.83). */}
-      {path === '' || trail !== null ? heading : <PageHeading path={path}>{heading}</PageHeading>}
-      {kind === undefined || kind === CATALOGUE_KIND ? null : <InlineGroup><Badge data-testid="page-kind">{kindWord(kind, context)}</Badge></InlineGroup>}
+      {/* The title and the kind's badge stand on one baseline, one line (ALX-3062); the source line follows under both. */}
+      <PageHeadline>
+        {/* The trail already names the folders and the title the file: the path is not printed a second time (madarch-64o5.83). */}
+        {path === '' || trail !== null ? heading : <PageHeading path={path}>{heading}</PageHeading>}
+        {kind === undefined || kind === CATALOGUE_KIND ? null : <Badge data-testid="page-kind">{kindWord(kind, context)}</Badge>}
+      </PageHeadline>
       <MetadataLine items={metadata}>
         {provenance.length === 0 ? null : <Provenance parts={provenance} context={context} />}
       </MetadataLine>

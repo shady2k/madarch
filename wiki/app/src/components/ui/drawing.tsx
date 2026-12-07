@@ -54,6 +54,19 @@ export const FileSource = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivEleme
 /** A diagram's zoom bar: the controls that scale the picture, above its frame. */
 export function DiagramZoomBar({ className, ...props }: HTMLAttributes<HTMLDivElement>) { return <div className={cn('dg-zoom-bar', className)} {...props} />; }
 
+/**
+ * The frame a picture stands in and the corner its own control takes (ALX-3062): the frame is the positioning context, so
+ * «Во весь экран» sits in the picture's top-right corner rather than in the row above it.
+ */
+export function DiagramFrame({ children }: { readonly children: React.ReactNode }) {
+  return <div className="diagram-frame">{children}</div>;
+}
+
+/** The row of a diagram's own controls at the shell's end: one height for every control of the row (ALX-3062). */
+export function DiagramToolbarControls({ children }: { readonly children: React.ReactNode }) {
+  return <div className="diagram-toolbar-controls">{children}</div>;
+}
+
 /** The frame a picture is drawn in: it fits the picture by default and scrolls at the reader's zoom. */
 export const DiagramZoomBox = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement> & { readonly pannable?: boolean; readonly mermaid?: boolean }>(function DiagramZoomBox({ pannable = false, mermaid = false, className, ...props }, ref) {
   return <div ref={ref} className={cn('dg-frame-box dg-zoom-box', pannable && 'dg-pannable', mermaid && 'dg-mermaid', className)} {...props} />;
@@ -65,5 +78,5 @@ export function DiagramScaled({ zoom, width, html }: { readonly zoom: number; re
 }
 
 export function DiagramToolbar({ children }: { readonly children: React.ReactNode }) {
-  return <div className="flex flex-wrap items-center justify-between gap-2 [&>h2]:m-0 [&>div:last-child]:ml-auto">{children}</div>;
+  return <div className="diagram-toolbar">{children}</div>;
 }

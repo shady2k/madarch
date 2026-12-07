@@ -5,7 +5,7 @@ import { titleIn, valueAt } from '../../../../src/page-contract/index.js';
 import { Alert, AlertDescription } from './ui/alert.js';
 import { Provenance, provenanceParts } from './provenance.js';
 import { InlineGroup } from './ui/typography.js';
-import { DefinitionList, DefinitionTerm, DefinitionValue, TextLink } from './ui/typography.js';
+import { DefinitionList, DefinitionRow, DefinitionTerm, DefinitionValue, TextLink } from './ui/typography.js';
 import { formatValue, hostOf, localized, shortHash } from './format.js';
 import { InlineCode } from './ui/inline-content.js';
 import { CommitLine, isCommit, type CommitNode } from './commit.js';
@@ -78,17 +78,28 @@ export function FactsSection({ context }: { readonly context: SectionContext }):
   return <>
     {proof.length === 0 || firstAlert >= 0 ? null : <InlineGroup><Provenance parts={proof} context={context} /></InlineGroup>}
     <DefinitionList columns data-testid="facts">
-      {drawn.map((row, index) => (
+      {drawn.map((row, index) => row.warning ? (
+        // The incomplete-schema warning is the row itself: one strip across the whole width of the facts, its label inside
+        // it, instead of a term column with a warning beside it (ALX-3062).
+        <DefinitionRow key={`${row.label}-${index}`} warning data-testid="fact-warning">
+          <DefinitionTerm>{row.label}</DefinitionTerm>
+          <DefinitionValue data-testid="fact-value">
+            <Alert variant="warning">
+              <AlertDescription>{row.warningText ?? t('knowledge.details.incomplete')}</AlertDescription>
+              {index === firstAlert ? <Provenance parts={proof} context={context} /> : null}
+            </Alert>
+          </DefinitionValue>
+        </DefinitionRow>
+      ) : (
         <Fragment key={`${row.label}-${index}`}>
           <DefinitionTerm>{row.label}</DefinitionTerm>
           <DefinitionValue data-testid="fact-value">
-            {row.warning ? null : row.empty ? '—' : row.href === undefined
+            {row.empty ? '—' : row.href === undefined
               ? factOf(row.value, row.format, row.then, context, t)
               : <TextLink href={row.href} {...follow(context.open, row.href)}>{formatValue(row.value, row.format, context.language)}</TextLink>}
-            {row.warning || row.disputed ? (
-              <Alert variant="warning" data-testid={row.disputed ? 'contested' : undefined}>
-                {row.warning ? <AlertDescription>{row.warningText ?? t('knowledge.details.incomplete')}</AlertDescription> : null}
-                {row.disputed ? <AlertDescription>{t('knowledge.contested')}</AlertDescription> : null}
+            {row.disputed ? (
+              <Alert variant="warning" data-testid="contested">
+                <AlertDescription>{t('knowledge.contested')}</AlertDescription>
                 {index === firstAlert ? <Provenance parts={proof} context={context} /> : null}
               </Alert>
             ) : null}

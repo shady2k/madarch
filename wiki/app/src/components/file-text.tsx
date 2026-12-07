@@ -13,12 +13,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from './ui/button.js';
-import { InlineGroup, Metadata, Paragraph, Stack } from './ui/typography.js';
+import { Metadata, Paragraph, Stack } from './ui/typography.js';
 import { SegmentedChoice } from './ui/segmented-choice.js';
 import { FileSource } from './ui/drawing.js';
+import { FileCard, FileCardActions, FileCardBody, FileCardHeader } from './ui/file-card.js';
 import { postQuery } from '../client.js';
 import { grammarOf, highlightLines, plainLines, type HighlightedLine } from './file-highlight.js';
-import { at, localized } from './format.js';
+import { at, formatValue, localized } from './format.js';
 import { TextSection } from './text.js';
 import type { SectionContext } from './types.js';
 
@@ -92,6 +93,9 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [moved, setMoved] = useState(false);
+  /** The file's whole text is being read for an action that needs all of it: copy or download. */
+  const [wholly, setWholly] = useState<'copy' | 'download' | null>(null);
+  const [copied, setCopied] = useState<'done' | 'failed' | null>(null);
   const [view, setView] = useState<'rendered' | 'source'>(storedView);
   const [wrap, setWrap] = useState(true);
   const box = useRef<HTMLDivElement | null>(null);
@@ -184,8 +188,9 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
   if (answer.binary) {
     return <Paragraph data-testid="file-text-binary">{t('knowledge.fileText.binary', { path, bytes: new Intl.NumberFormat(context.language).format(answer.bytes) })}</Paragraph>;
   }
-  const download = async (): Promise<void> => {
-    // The whole file is one press away, read in the same bounded ranges rather than one unbounded answer.
+  // The whole file, read in the same bounded ranges rather than one unbounded answer: the view holds the ranges it has
+  // drawn, so an action that speaks for the file never copies what happens to be loaded (ALX-3062).
+  const wholeText = async (): Promise<string> => {
     let text = '';
     let from = 1;
     let column: number | undefined;
@@ -196,16 +201,46 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
       from = held.next.line;
       column = held.next.column === 1 ? undefined : held.next.column;
     }
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = path.split('/').at(-1) ?? 'file.txt';
-    anchor.click();
-    URL.revokeObjectURL(url);
+    return text;
+  };
+  const download = async (): Promise<void> => {
+    // The whole file is one press away.
+    if (wholly !== null) return;
+    setWholly('download');
+    try {
+      const text = await wholeText();
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = path.split('/').at(-1) ?? 'file.txt';
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setWholly(null);
+    }
+  };
+  // Copy reads the file to its end before it writes anything: a reader who copies gets the file, or a sentence saying it
+  // was not copied — never the ranges that happened to be drawn.
+  const copy = async (): Promise<void> => {
+    if (wholly !== null) return;
+    setWholly('copy');
+    setCopied(null);
+    try {
+      const text = await wholeText();
+      if (navigator.clipboard === undefined) throw new Error('no clipboard');
+      await navigator.clipboard.writeText(text);
+      setCopied('done');
+    } catch {
+      setCopied('failed');
+    } finally {
+      setWholly(null);
+    }
   };
   return (
-    <Stack layout="text" data-testid="file-text">
-      <InlineGroup>
+    <FileCard data-testid="file-text">
+      {/* The card's own 40px header: the view's switch on the left beside the file's kind and size, the file's actions on
+          the right, every control of the row one 26px height (ALX-3062). */}
+      <FileCardHeader>
         {markdown ? (
           <SegmentedChoice
             label={t('knowledge.fileText.view')}
@@ -215,30 +250,48 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
             onChange={(next) => { const held = next === 'source' ? 'source' : 'rendered'; setView(held); try { window.localStorage.setItem(VIEW_KEY, held); } catch { /* no storage */ } }}
           />
         ) : null}
-        <Button variant="default" size="sm" onClick={() => setWrap(!wrap)} data-testid="file-text-wrap">{t(wrap ? 'knowledge.fileText.noWrap' : 'knowledge.fileText.wrap')}</Button>
-        <Button variant="default" size="sm" onClick={() => void download()} data-testid="file-text-download">{t('knowledge.fileText.download')}</Button>
-        <Metadata data-testid="file-text-count">{t('knowledge.fileText.count', { shown: new Intl.NumberFormat(context.language).format(lines.length), total: new Intl.NumberFormat(context.language).format(answer.lines) })}</Metadata>
-      </InlineGroup>
-      {moved ? <Metadata data-testid="file-text-moved">{t('knowledge.fileText.moved')}</Metadata> : null}
-      {markdown && view === 'rendered' ? (
-        <Stack data-testid="file-text-rendered">
-          {/* The very component the Sources page draws a document with, fed the file's text (madarch-u3vw.16). */}
-          <TextSection context={{ ...context, data: { text: answer.text }, section: { ...context.section, params: { path: 'text' } } }} />
-        </Stack>
-      ) : (
-        <FileSource
-          ref={box}
-          lines={lines}
-          wrap={wrap}
-          data-testid="file-text-source"
-          onScroll={(event) => { const held = event.currentTarget; if (held.scrollHeight - held.scrollTop - held.clientHeight < 400) more(); }}
-        />
-      )}
-      {answer.complete === false && cursor.current !== null ? (
-        <Metadata data-testid="file-text-cut">{t('knowledge.fileText.cut', { line: new Intl.NumberFormat(context.language).format(cursor.current.line), column: new Intl.NumberFormat(context.language).format(cursor.current.column) })}</Metadata>
-      ) : null}
-      {busy && !(markdown && view === 'rendered') ? <Metadata>{t('knowledge.fileText.loading')}</Metadata> : null}
-      {answer.text.trim() === '' && lines.length === 0 ? <Paragraph data-testid="file-text-empty">{localized(context.section.params['emptyText'], context.language) ?? t('knowledge.fileText.empty')}</Paragraph> : null}
-    </Stack>
+        <Metadata data-testid="file-text-meta">
+          {t('knowledge.fileText.meta', {
+            kind: markdown ? t('knowledge.fileText.markdown') : (answer.language ?? t('knowledge.fileText.text')),
+            lines: new Intl.NumberFormat(context.language).format(answer.lines),
+            size: formatValue(answer.bytes, 'bytes', context.language),
+          })}
+        </Metadata>
+        <FileCardActions>
+          {/* «Без переноса» belongs to the source view: the rendered Markdown has no lines to wrap (ALX-3062). */}
+          {markdown && view === 'rendered' ? null : <Button variant="default" size="sm" onClick={() => setWrap(!wrap)} data-testid="file-text-wrap">{t(wrap ? 'knowledge.fileText.noWrap' : 'knowledge.fileText.wrap')}</Button>}
+          <Button variant="default" size="sm" onClick={() => void copy()} data-testid="file-text-copy">{copied === 'done' ? t('knowledge.fileText.copied') : t('knowledge.fileText.copy')}</Button>
+          <Button variant="default" size="sm" onClick={() => void download()} data-testid="file-text-download">{t('knowledge.fileText.download')}</Button>
+        </FileCardActions>
+      </FileCardHeader>
+      <FileCardBody source={!(markdown && view === 'rendered')} data-testid="file-text-body">
+        {wholly === null ? null : <Metadata role="status" data-testid="file-text-whole">{t('knowledge.fileText.whole')}</Metadata>}
+        {copied === null ? null : (
+          <Metadata role="status" data-testid="file-text-copy-status">
+            {copied === 'done' ? t('knowledge.fileText.copiedStatus') : t('knowledge.fileText.copyFailed')}
+          </Metadata>
+        )}
+        {moved ? <Metadata data-testid="file-text-moved">{t('knowledge.fileText.moved')}</Metadata> : null}
+        {markdown && view === 'rendered' ? (
+          <Stack data-testid="file-text-rendered">
+            {/* The very component the Sources page draws a document with, fed the file's text (madarch-u3vw.16). */}
+            <TextSection context={{ ...context, data: { text: answer.text }, section: { ...context.section, params: { path: 'text' } } }} />
+          </Stack>
+        ) : (
+          <FileSource
+            ref={box}
+            lines={lines}
+            wrap={wrap}
+            data-testid="file-text-source"
+            onScroll={(event) => { const held = event.currentTarget; if (held.scrollHeight - held.scrollTop - held.clientHeight < 400) more(); }}
+          />
+        )}
+        {answer.complete === false && cursor.current !== null ? (
+          <Metadata data-testid="file-text-cut">{t('knowledge.fileText.cut', { line: new Intl.NumberFormat(context.language).format(cursor.current.line), column: new Intl.NumberFormat(context.language).format(cursor.current.column) })}</Metadata>
+        ) : null}
+        {busy && !(markdown && view === 'rendered') ? <Metadata>{t('knowledge.fileText.loading')}</Metadata> : null}
+        {answer.text.trim() === '' && lines.length === 0 ? <Paragraph data-testid="file-text-empty">{localized(context.section.params['emptyText'], context.language) ?? t('knowledge.fileText.empty')}</Paragraph> : null}
+      </FileCardBody>
+    </FileCard>
   );
 }

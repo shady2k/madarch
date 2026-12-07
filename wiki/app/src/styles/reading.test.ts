@@ -44,12 +44,19 @@ describe('the entry stylesheet', () => {
   });
 
   test('the tokens hold the agreed names the reading rules ride', () => {
-    expect(tokensCss).toContain('--fs-body: 18px;');
-    expect(tokensCss).toContain('--leading: 1.58;');
+    // The designer's one scale for the data screens (ALX-3062): a 14px body, a 15px prose size, one 13px code size.
+    expect(tokensCss).toContain('--fs-body: 14px;');
+    expect(tokensCss).toContain('--fs-prose: 15px;');
+    expect(tokensCss).toContain('--fs-code: 13px;');
+    expect(tokensCss).toContain('--leading: 1.45;');
     expect(tokensCss).toContain('--measure: 960px;');
     expect(tokensCss).toContain('--page-top: 16px;');
     expect(tokensCss).toContain('--crumb-gap: 8px;');
     expect(tokensCss).toContain('--fs-h1: var(--fs-title);');
+    // The heading ladder and the prose lead the specification names (ALX-3062): the size and the line height of each.
+    for (const token of ['--fs-title: 26px;', '--fs-h1-line: 1.2;', '--fs-h2: 17px;', '--fs-h2-line: 1.3;', '--fs-h3: 14px;', '--fs-h3-line: 1.35;', '--fs-prose-line: 1.6;', '--fs-code-line: 1.45;']) {
+      expect(tokensCss).toContain(token);
+    }
     for (const name of ['--bg-page', '--bg-chrome', '--text', '--text-secondary', '--code-bg', '--border', '--border-subtle', '--quote-border', '--selection']) {
       expect(tokensCss).toContain(name + ':');
       expect(tokensCss.split('@media (prefers-color-scheme: dark)').length).toBeGreaterThanOrEqual(2);
@@ -75,7 +82,7 @@ describe('the entry stylesheet', () => {
 
   test('the work area takes the screen width; prose keeps a reading measure, tables and diagrams do not', () => {
     expect(tokensCss).toContain('--work-max: 1920px;');
-    expect(tokensCss).toContain('--prose: 75ch;');
+    expect(tokensCss).toContain('--prose: 74ch;');
     expect(indexCss).toContain('.reading :is(p, h1, h2, h3, h4, h5, h6, blockquote) {');
     expect(indexCss).toContain('max-inline-size: var(--prose);');
   });
@@ -116,6 +123,22 @@ describe('the entry stylesheet', () => {
 
   test('the page h1 rides the title token', () => {
     expect(indexCss).toMatch(/\.reading > h1 \{[\s\S]*?font-size: var\(--fs-h1\);/s);
+  });
+
+  test('the heading ladder and the prose lead apply the tokens the specification names', () => {
+    // Each level keeps its own size and line height, and prose keeps its own lead: a return to 40px or 1.25 fails here.
+    const block = (selector: string) => indexCss.slice(indexCss.indexOf(selector), indexCss.indexOf('}', indexCss.indexOf(selector)));
+    expect(block('.reading > h1 {')).toContain('line-height: var(--fs-h1-line);');
+    expect(block('main h1 {')).toContain('font-size: var(--fs-h1);');
+    expect(block('main h1 {')).toContain('line-height: var(--fs-h1-line);');
+    expect(block('main h2 {')).toContain('font-size: var(--fs-h2);');
+    expect(block('main h2 {')).toContain('line-height: var(--fs-h2-line);');
+    expect(block('main h3 {')).toContain('font-size: var(--fs-h3);');
+    expect(block('main h3 {')).toContain('line-height: var(--fs-h3-line);');
+    expect(block('.reading {')).toContain('font-size: var(--fs-prose);');
+    expect(block('.reading {')).toContain('line-height: var(--fs-prose-line);');
+    expect(block('main :not(pre) > code {')).toContain('font-size: var(--fs-code);');
+    expect(block('main pre {')).toContain('line-height: var(--fs-code-line);');
   });
 
   test('a long word wraps inside the column, never the page', () => {
