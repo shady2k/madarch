@@ -111,6 +111,8 @@ function NeighbourhoodDiagram({ context }: { readonly context: SectionContext })
   // A renderer that fails hands the picture to the next one, and the page says which one drew it (madarch-64o5.134).
   const [answers, setAnswers] = useState<Record<string, LikeC4Answer | MermaidAnswer | DiagramFailure>>({});
   const [root, setRoot] = useState<HTMLElement | null>(null);
+  // The reads this picture holds open: a page that leaves it cancels them, so no answer outlives the surface (ALX-3119).
+  const stops = useRef(new Set<AbortController>());
   useEffect(() => { setRoot(document.getElementById('root')); }, []);
   const address = useMemo(() => {
     const query = new URLSearchParams({ entity: id, depth: String(depth), aggregateAbove: String(aggregateAbove), lang: context.language });
@@ -129,6 +131,7 @@ function NeighbourhoodDiagram({ context }: { readonly context: SectionContext })
     const key = address(format);
     if (id === '' || answers[key] !== undefined) return;
     const stop = new AbortController();
+    stops.current.add(stop);
     const timer = setTimeout(() => { stop.abort(); }, 15000);
     try {
       const answer = await withSpan('net.fetch', { 'http.method': 'GET', 'http.url': key }, async (span) => {
@@ -149,9 +152,14 @@ function NeighbourhoodDiagram({ context }: { readonly context: SectionContext })
     } catch (error) {
       setAnswers((held) => ({ ...held, [key]: { failed: failure(error instanceof Error && error.name === 'AbortError' ? 'TIMEOUT' : undefined) } }));
     } finally {
+      stops.current.delete(stop);
       clearTimeout(timer);
     }
   }, [address, answers, id, failure, t]);
+  useEffect(() => () => {
+    for (const stop of stops.current) stop.abort();
+    stops.current.clear();
+  }, []);
   useEffect(() => { void ask(engine.id); }, [engine, ask]);
   const held = answers[address(engine.id)];
   const failed = isFailure(held);
@@ -257,8 +265,10 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
     setMermaidFailure(undefined);
     setMermaidPlace(undefined);
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // The read belongs to the picture: a page that leaves it, or asks for another engine, cancels it instead of leaving a
+    // request open behind a surface nobody sees (ALX-3119).
+    const stop = new AbortController();
     void (async () => {
-      const stop = new AbortController();
       timer = setTimeout(() => { stop.abort(); }, 15000);
       try {
         const response = await withSpan('net.fetch', { 'http.method': 'GET', 'http.url': mermaidAddress }, async (span) => {
@@ -290,7 +300,7 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
         if (timer !== undefined) clearTimeout(timer);
       }
     })();
-    return () => { if (mermaidRun.current === run) mermaidRun.current = run + 1; if (timer !== undefined) clearTimeout(timer); };
+    return () => { if (mermaidRun.current === run) mermaidRun.current = run + 1; stop.abort(); if (timer !== undefined) clearTimeout(timer); };
   }, [engine.id, disabled, mermaid, mermaidTry, mermaidAddress, t]);
   // The constraints the active renderer answered with: archify reports them from inside its page, Mermaid from its data.
   const shown = engine.id === 'archify' && !disabled ? answer : mermaid;

@@ -15,3 +15,5 @@ sections:
       lineVariable: line
       endVariable: end
       evidenceVariable: evidenceTarget
+      # The file this citation names is the page's own name: its tab reads the last segment of the path (ALX-3119).
+      titleVariable: path

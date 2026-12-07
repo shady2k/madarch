@@ -316,6 +316,8 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
     parameters: {
       repoVariable: { type: 'string' }, pathVariable: { type: 'string' }, lineVariable: { type: 'string' },
       endVariable: { type: 'string' }, evidenceVariable: { type: 'string' },
+      // The page variable whose last segment names the page and its tab, for a template that draws no header (ALX-3119).
+      titleVariable: { type: 'string' },
     },
     required: [],
   },

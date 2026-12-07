@@ -112,14 +112,20 @@ export function DiagramShell({ engines, engine, onEngineChange, status, failure,
   const picture = (fullscreen: boolean): ReactNode => {
     const live = render(fullscreen);
     const store = fullscreen ? drawnFull : drawnInline;
-    if (live !== null) store.current = live;
+    // A picture being drawn is not the frame's picture yet, even when the renderer hands one back: archify answers with a
+    // frame it keeps out of the flow until its document reports ready, so taking that node for the picture takes the
+    // height the last picture gave the frame away with it (ALX-3119). The next picture is mounted beside the one the frame
+    // holds, which is how a hidden frame finishes loading while the page stands still.
+    const drawing = status === 'loading';
+    if (live !== null && status === 'ready') store.current = live;
     // Loading keeps the last picture in place; a first load has none, and the frame's own height stands instead.
-    const shown = live ?? (status === 'loading' ? store.current : null);
-    const stale = live === null && shown !== null;
+    const shown = drawing ? store.current : live;
+    const stale = drawing && shown !== null;
     return (
       <DiagramFrame state={status}>
         <DrawingSurface data-testid="diagram-picture" data-stale={stale ? 'true' : undefined}>
           {shown}
+          {live !== null && live !== shown ? live : null}
           {status === 'empty' && emptyText !== undefined ? <DiagramState role="status">{emptyText}</DiagramState> : null}
           {status === 'failed' ? failure : null}
           {status === 'loading' ? <DiagramLoader label={t('knowledge.loadingPicture')} /> : null}

@@ -201,10 +201,19 @@ function trailOf(trail: unknown, data: unknown): Trail | null {
 /**
  * The name a page's header gives it, or null when the template has no header or the header names the product: the tab
  * bar and the browser's own title take it, so the page is read by the name its reader sees above it.
+ *
+ * A template that draws no header names its page through the section that holds it instead: a section that states
+ * `titleVariable` names the page variable carrying the name it shows, and the name's last segment is the page's — the
+ * retained citation of a file is the file's own name in the tab, as a code page's title reads (ALX-3119).
  */
-export function pageTitleOf(composition: PageComposition, data: Readonly<Record<string, unknown>>, language: string): string | null {
+export function pageTitleOf(
+  composition: PageComposition,
+  data: Readonly<Record<string, unknown>>,
+  language: string,
+  variables: Readonly<Record<string, unknown>> = {},
+): string | null {
   const header = composition.sections.find((one) => one.component === 'header');
-  if (header === undefined) return null;
+  if (header === undefined) return variableTitleOf(composition, variables);
   const params = header.params;
   // A page that names the product itself (the home) is named by the product in the frame's own words.
   if (params['productTitle'] === true) return null;
@@ -212,6 +221,19 @@ export function pageTitleOf(composition: PageComposition, data: Readonly<Record<
   const held = data[header.id];
   const trail = trailOf(params['trail'], held);
   const title = (trail === null ? undefined : lastSegment(trail.path)) ?? textOf(valueAt(held, titlePath)) ?? titleIn(header.title, language) ?? '';
+  return title === '' ? null : title;
+}
+
+/**
+ * The name a page's own section gives it when the template draws no header (`titleVariable`): the page variable the
+ * section names, read the way a file's title reads it. A page whose template names no such section keeps the frame's word
+ * for the address it holds, so nothing is renamed that never named itself.
+ */
+function variableTitleOf(composition: PageComposition, variables: Readonly<Record<string, unknown>>): string | null {
+  const named = composition.sections.find((one) => typeof one.params['titleVariable'] === 'string');
+  if (named === undefined) return null;
+  const held = variables[named.params['titleVariable'] as string];
+  const title = (typeof held === 'string' ? lastSegment(held) : undefined) ?? '';
   return title === '' ? null : title;
 }
 
