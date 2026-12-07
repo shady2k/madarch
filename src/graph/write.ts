@@ -417,7 +417,7 @@ async function admitAssertionInputs(executor:SqlExecutor,declared:GraphContract,
 export interface GraphDrafts {readonly vertices:readonly VertexDraft[];readonly removals:readonly VertexRemovalDraft[];readonly edges?:readonly EdgeDraft[];readonly edgeRemovals?:readonly EdgeRemovalDraft[]}
 interface StartupOperation { readonly vertex: VertexDraft; readonly author: EdgeDraft; readonly validFrom: string }
 interface BatchNode extends Record<string,unknown> {id:string;uid:string;kind:string;key:Record<string,unknown>;scope:string;parents:{kind:string;uid:string;edge:string;direction:string}[]}
-interface BatchAssertion extends AssertionInput {uid:string;id?:string;repeat?:boolean;field:FieldContract;mentions:ReturnType<typeof scanMentions>}
+interface BatchAssertion extends AssertionInput {uid:string;id?:string;repeat?:boolean;at?:number;field:FieldContract;mentions:ReturnType<typeof scanMentions>}
 /** Fixed phases: local validation → identities (UID_IDENTITY_CONFLICT)
  * → endpoint, mention and evidence-target resolution (REQUIRED_PARENT for absent
  * key-edge parents) → one activity check (REQUIRED_PARENT for inactive key-edge
@@ -692,10 +692,15 @@ async function insertBatchAssertions(executor:SqlExecutor,prepared:PreparedContr
   }
   const key=streamKey(input.sort,input.subjectId,input.property,input.language??null);const stream=streams.get(key)??[];
   const at=input.validFrom===undefined?instant:Date.parse(input.validFrom),end=input.validTo==null?null:Date.parse(input.validTo);
-  const current=stream.filter(row=>Date.parse(row.valid_from)<=at&&(row.valid_to===null||Date.parse(row.valid_to)>at)).sort((a,b)=>BigInt(a.recorded_sequence)>BigInt(b.recorded_sequence)?-1:1)[0];
-  const unchanged=current!==undefined&&(current.valid_to===null?end===null:Date.parse(current.valid_to)===end)&&!stream.some(row=>BigInt(row.recorded_sequence)>BigInt(current.recorded_sequence)&&(end===null||Date.parse(row.valid_from)<end)&&(row.valid_to===null||Date.parse(row.valid_to)>at));
+  // A transaction that opened first can reach the graph write lock last, so the slot's standing statement may be dated
+  // after this transaction's start. A write states its facts at that standing statement, never before it: otherwise the
+  // stream read at its own instant meets no current assertion and publishes a second open one beside the row it follows.
+  const standing=input.validFrom===undefined?stream.reduce((latest,row)=>row.valid_to===null&&Date.parse(row.valid_from)>latest?Date.parse(row.valid_from):latest,at):at;
+  if(input.validFrom===undefined)input.at=standing;
+  const current=stream.filter(row=>Date.parse(row.valid_from)<=standing&&(row.valid_to===null||Date.parse(row.valid_to)>standing)).sort((a,b)=>BigInt(a.recorded_sequence)>BigInt(b.recorded_sequence)?-1:1)[0];
+  const unchanged=current!==undefined&&(current.valid_to===null?end===null:Date.parse(current.valid_to)===end)&&!stream.some(row=>BigInt(row.recorded_sequence)>BigInt(current.recorded_sequence)&&(end===null||Date.parse(row.valid_from)<end)&&(row.valid_to===null||Date.parse(row.valid_to)>standing));
   if(input.operation==='assert'&&input.append!==true&&current?.operation==='assert'&&unchanged&&sameValue(comparable(input.field,current.value),comparable(input.field,input.value))){input.uid=current.uid;input.id=current.id;input.repeat=true;}
-  else {input.id=input.uid;stream.push({sort:input.sort,subject:input.subjectId,property:input.property,language:input.language??null,operation:input.operation,value:input.value,valid_from:new Date(at).toISOString(),valid_to:end===null?null:new Date(end).toISOString(),recorded_sequence:String(++sequence),uid:input.uid,id:input.uid});streams.set(key,stream);}
+  else {input.id=input.uid;stream.push({sort:input.sort,subject:input.subjectId,property:input.property,language:input.language??null,operation:input.operation,value:input.value,valid_from:new Date(standing).toISOString(),valid_to:end===null?null:new Date(end).toISOString(),recorded_sequence:String(++sequence),uid:input.uid,id:input.uid});streams.set(key,stream);}
  }
  // Validate evidence only after all immutable support values in this batch are known.
  const evidenceTargets=new Map<EvidenceDraft,BatchNode>();
@@ -724,7 +729,7 @@ async function insertBatchAssertions(executor:SqlExecutor,prepared:PreparedContr
   if(input.sort==='vertex')subjectUids.set(input.uid,add('system.assertion-subject',nodeIds.get(input.subjectId)!));
   for(const [relation,uid] of [['source',binding.sourceUid],['author',binding.principalUid],['operation',binding.operationUid],...(binding.unitUid?[['unit',binding.unitUid]]:[])])add('system.assertion-'+relation,lineageNode(uid!));
  }
- const data=fresh.map((input,ord)=>({uid:input.uid,property:input.property,language:input.language??null,valid_from:input.validFrom??new Date(instant).toISOString(),valid_to:input.validTo??null,operation:input.operation,subject:input.subjectId,sort:input.sort,subject_edge:subjectUids.get(input.uid)??null,ord}));
+ const data=fresh.map((input,ord)=>({uid:input.uid,property:input.property,language:input.language??null,valid_from:input.validFrom??new Date(input.at??instant).toISOString(),valid_to:input.validTo??null,operation:input.operation,subject:input.subjectId,sort:input.sort,subject_edge:subjectUids.get(input.uid)??null,ord}));
  const made=fresh.length?(await executor.query<{id:string;uid:string}>(`WITH input AS MATERIALIZED (SELECT * FROM jsonb_to_recordset($1::jsonb) x(uid uuid,property text,language text,valid_from timestamptz,valid_to timestamptz,operation text,subject bigint,sort text,subject_edge uuid,ord int)), identities AS (
  INSERT INTO node(entity_id,uid,key,identity_scope,context_id) SELECT $3::bigint,uid,'{}'::jsonb,$4::uuid,$5::bigint FROM input ORDER BY ord RETURNING id,uid
  ), headers AS (
