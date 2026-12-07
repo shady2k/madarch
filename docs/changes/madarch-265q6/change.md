@@ -26,8 +26,15 @@ before the run instead of starting a turn that cannot succeed. The agent reads e
 the prompt shows the `keyEdges` field of a vertex, and the writer's own refusal of a fact answers the tool, so an agent
 that states a term without its subject can correct the batch or end the fill with a partial marker.
 
+Two more findings came from the same run's expanded agent journal. A message the agent streamed one chunk at a time was
+recorded as a card per token (`I`, `'ll`, `inspect`, …), so a person read a wall of one-word cards instead of the
+sentence; consecutive chunks of one message are now one step of the record. And the panel that counts what the agent
+read said "Открыто файлов: 0 · Ни один файл не открыт" while the agent read documents through `graph_text`: the count
+only knew the file callbacks, and a `graph_text` read is now recorded beside them, by the entity and the field it took.
+
 No requirement changes: the fill still fills exactly the kinds it was asked for and the kinds their facts rest on, and
-the plan still names what it leaves out.
+the plan still names what it leaves out; the exchange still keeps what the agent was given, streamed, read and returned,
+within the same bounds.
 
 ## Out of scope
 
@@ -53,6 +60,7 @@ writer does not require.
 - fill-orchestrator/attempt: a unit still follows one attempt through a lease, a draft and a validation; a fact the graph's writer refuses is answered to the agent as the tool's own refusal, and the attempt's own failure is the writer's, not a hidden one.
 - product-repository/manifest: a product's manifest still declares its kinds, their keys and their required `key-edges` roles, and the reader refuses what the contract refuses; the fill reads those declarations as written.
 - product-wiki/acp-agent: madarch still drives the agent over the Agent Client Protocol, the agent's facts still come through `submit_result` alone, and the chat text is still no channel for them.
+- product-wiki/logs: an agent's exchange is still recorded with the run — what it was given, every step it streamed, the files and entity text it read, its answer, its tokens and its time — inside the record's own bounds, and a cut is still said.
 
 ## Coverage
 
@@ -60,6 +68,7 @@ writer does not require.
 - fill-orchestrator/attempt: test
 - product-repository/manifest: test
 - product-wiki/acp-agent: test
+- product-wiki/logs: test
 
 ## Blocking questions
 
@@ -81,6 +90,9 @@ Place: `POST /api/fill-plan`, and the fill page's run preparation that reads it
 1. A person opens a product's fill page, checks the glossary-term kind, chooses an agent and a token cap, and asks for the
    plan: the preparation now names the term's subject field among the kinds this press fills and shows its turn before
    the terms' turn, instead of planning terms alone.
+3. The person opens the run's agent journal after the fill: `Task:` carries the term's required parent role, the agent's
+   message is one block of text rather than a card per word, and the reads block lists the documents it read through the
+   graph instead of saying that no file was opened.
 2. The person presses the fill: the subject fields are written first, and every term the agent states names one, so the
    run publishes terms instead of failing with `no unit published`.
 3. A product whose plugins cannot fill the subject field at all names that kind in the preparation before the press,

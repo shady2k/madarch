@@ -47,6 +47,7 @@ import type { SnapshotSource } from '../plugin/repository-snapshot.js';
 import { DEFAULT_STAGE_DEFAULTS, type FillStage, type StageContext, type StageExecutionResult } from './stage.js';
 import type { PluginAgentOptions, PluginAgentReport } from '../plugin/agent.js';
 import { startAgentGraphMcp } from './agent-graph.js';
+import type { AgentGraphReadSink } from './agent-exchange.js';
 import { SubmissionRefused, createAgentSubmission } from './agent-submit.js';
 import { agentSourceReads } from '../plugin/agent-source.js';
 import { UnitBoundStop } from './unit-bound.js';
@@ -1235,6 +1236,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       // A retained reference must describe the same blob the graph source query served at the pinned commit.
       if (fact.value === ask.blob && fact.assertionUid !== undefined) journal.toolResult('read_file', 'completed', fact.assertionUid);
     };
+  // The graph reads this turn makes are told here; the bridge points the sink at its exchange recorder when it starts
+  // the turn, so a read is recorded as it happens and no read waits for the end (ALX-3124).
+  const graphReads: AgentGraphReadSink | undefined = exchange === undefined ? undefined : {};
   const agentGraph = submission === undefined || wiring.agent === undefined
     ? undefined
     : startAgentGraphMcp({
@@ -1248,6 +1252,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         ...(journal === undefined ? {} : { onToolCall: (tool: string, isError: boolean) => {
           journal.toolResult(tool, isError ? 'failed' : 'completed');
         } }),
+        // What the agent read of the graph is part of its exchange: without this a run whose reads all went through
+        // `graph_text` reported "no file opened" while its steps showed the documents it read (ALX-3124).
+        ...(graphReads === undefined ? {} : { onTextRead: (read) => graphReads.tell?.(read) }),
         ...(breaker === undefined ? {} : { breaker, onTrip }),
       });
   const host = new PluginHost({
@@ -1263,6 +1270,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       evidenceContracts: wiring.contract.vertex,
       ...(agentGraph === undefined ? {} : { mcpServers: [agentGraph.server] }),
       ...(submission === undefined ? {} : { readSubmission: () => submission.read() }),
+      ...(graphReads === undefined ? {} : { graphReads }),
       ...(meter === undefined ? {} : { meter }),
       ...(exchange === undefined ? {} : { exchange }),
       ...(breaker === undefined ? {} : { breaker }),

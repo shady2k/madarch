@@ -86,13 +86,17 @@ interface ExpandedOutput {
 function prerequisitesOf(kind: { readonly derivesFrom?: readonly string[]; readonly keyParents?: readonly string[] } | undefined): readonly string[] {
   return [...new Set([...(kind?.derivesFrom ?? []), ...(kind?.keyParents ?? [])])];
 }
-/** Whether the kind `name` rests on `ancestor` through its declared `derives-from`. */
-function restsOn(kinds: ReadonlyMap<string, { readonly derivesFrom?: readonly string[] }>, name: string, ancestor: string): boolean {
+/**
+ * Whether the kind `name` rests on `ancestor`: its declared `derives-from` kinds, or a kind its required key-edge roles
+ * name (a blob rests on its file, and a turn that fills the file cannot read a blob of the kind it is filling).
+ */
+function restsOn(kinds: ReadonlyMap<string, { readonly derivesFrom?: readonly string[]; readonly keyParents?: readonly string[] }>, name: string, ancestor: string): boolean {
   const seen = new Set<string>();
   const walk = (held: string): boolean => {
     if (seen.has(held)) return false;
     seen.add(held);
-    for (const parent of kinds.get(held)?.derivesFrom ?? []) {
+    const kind = kinds.get(held);
+    for (const parent of [...(kind?.derivesFrom ?? []), ...(kind?.keyParents ?? [])]) {
       if (parent === ancestor || walk(parent)) return true;
     }
     return false;
@@ -106,7 +110,7 @@ function restsOn(kinds: ReadonlyMap<string, { readonly derivesFrom?: readonly st
  * a repository's turn cannot read its own files back; such a read is left out. A deterministic producer's declared read
  * is never dropped: a read that would close a cycle is the manifest's error, refused by the unit graph.
  */
-function forwardReads<T extends FillRead>(kinds: ReadonlyMap<string, { readonly derivesFrom?: readonly string[] }>, kind: string, reads: readonly T[], agent: boolean, plugins: readonly FillPluginDeclaration[]): T[] {
+function forwardReads<T extends FillRead>(kinds: ReadonlyMap<string, { readonly derivesFrom?: readonly string[]; readonly keyParents?: readonly string[] }>, kind: string, reads: readonly T[], agent: boolean, plugins: readonly FillPluginDeclaration[]): T[] {
   if (!agent) return [...reads];
   const retained = reads.filter((read) => !restsOn(kinds, typeof read === 'string' ? read : read.kind, kind));
   const readNames = new Set(reads.map((read) => typeof read === 'string' ? read : read.kind));

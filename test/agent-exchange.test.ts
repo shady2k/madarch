@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AgentExchangeRecorder, MAX_STEPS, agentExchangeFile, agentExchangeFolder, readRunAgentExchanges } from '../src/fill/agent-exchange.js';
+import { recordTextRead } from '../src/fill/agent-graph.js';
 import type { AcpConnection, AcpAgentSpec, AcpSession, ConnectAcpOptions } from '../src/fill/acp.js';
 import { PluginAgentBridge, type PluginAgentOptions } from '../src/plugin/agent.js';
 import type { PluginUnitResult } from '../src/plugin/protocol.js';
@@ -111,7 +112,8 @@ describe('the agent unit exchange', () => {
     const recorder = new AgentExchangeRecorder({ folder: agentExchangeFolder(traces, 'fill-2'), run: 'fill-2', unit: 'agent-fill:summary', agent: 'fixture' });
     recorder.setGiven({ prompt: 'p'.repeat(200_000), task: { kind: 'summary' }, files: [] });
     const at = new Date().toISOString();
-    for (let step = 0; step < MAX_STEPS + 10; step += 1) recorder.step({ at, kind: 'message', sessionUpdate: 'agent_message_chunk', text: `step ${String(step)}`, raw: {} });
+    // Tool calls are one step each, so the bound is reached: consecutive message chunks are one step (see the merge case).
+    for (let step = 0; step < MAX_STEPS + 10; step += 1) recorder.step({ at, kind: 'tool-call', sessionUpdate: 'tool_call', toolCallId: `call-${String(step)}`, title: `Read ${String(step)}`, status: 'completed', toolKind: 'read', raw: {} });
     recorder.answer('a'.repeat(20_000), 'end_turn');
     recorder.finish();
     const unit = readRunAgentExchanges(traces, 'fill-2').units[0]!;
@@ -147,5 +149,69 @@ describe('the agent unit exchange', () => {
     expect(read.units).toHaveLength(1);
     expect(read.problems).toHaveLength(1);
     expect(read.problems[0]).toContain('broken.json');
+  });
+});
+
+describe('the exchange records what the agent actually read and wrote', () => {
+  test('ALX-3124: consecutive streaming chunks of one message are one step, not a card per token', () => {
+    const traces = scratch();
+    const recorder = new AgentExchangeRecorder({ folder: agentExchangeFolder(traces, 'fill-5'), run: 'fill-5', unit: 'agent-fill:doc.term', agent: 'fixture' });
+    recorder.setGiven({ prompt: 'work', task: null, files: [] });
+    const at = new Date().toISOString();
+    for (const chunk of ['I', "'ll", ' inspect', ' the', ' graph', ' schema', ' first']) {
+      recorder.step({ at, kind: 'message', sessionUpdate: 'agent_message_chunk', text: chunk, raw: {} });
+    }
+    // A tool call ends the message: the next chunks are a message of their own.
+    recorder.step({ at, kind: 'tool-call', sessionUpdate: 'tool_call', toolCallId: 'call-1', title: 'graph_schema', status: 'completed', toolKind: 'other', raw: {} });
+    recorder.step({ at, kind: 'message', sessionUpdate: 'agent_message_chunk', text: 'Now the terms.', raw: {} });
+    recorder.answer('done', 'end_turn');
+    recorder.finish();
+    const unit = readRunAgentExchanges(traces, 'fill-5').units[0]!;
+    expect(unit.steps.map((step) => step.kind)).toEqual(['message', 'tool-call', 'message']);
+    expect(unit.steps[0]?.text).toBe("I'll inspect the graph schema first");
+    expect(unit.steps[0]?.cut).toBe(false);
+    expect(unit.steps[1]?.title).toBe('graph_schema');
+    expect(unit.steps[2]?.text).toBe('Now the terms.');
+  });
+
+  test('ALX-3124: a merged message stops at the step bound and says it was cut', () => {
+    const traces = scratch();
+    const recorder = new AgentExchangeRecorder({ folder: agentExchangeFolder(traces, 'fill-6'), run: 'fill-6', unit: 'agent-fill:doc.term', agent: 'fixture' });
+    recorder.setGiven({ prompt: 'work', task: null, files: [] });
+    const at = new Date().toISOString();
+    for (let chunk = 0; chunk < 40; chunk += 1) recorder.step({ at, kind: 'message', sessionUpdate: 'agent_message_chunk', text: 'x'.repeat(200), raw: {} });
+    recorder.answer('done', 'end_turn');
+    recorder.finish();
+    const unit = readRunAgentExchanges(traces, 'fill-6').units[0]!;
+    expect(unit.steps).toHaveLength(1);
+    expect(unit.steps[0]?.cut).toBe(true);
+    expect(unit.steps[0]?.bytes).toBe(8_000);
+    expect((unit.steps[0]?.text ?? '').length).toBe(4_000);
+  });
+
+  test('ALX-3124: a read through graph_text is recorded beside the files the agent opened', () => {
+    const traces = scratch();
+    const recorder = new AgentExchangeRecorder({ folder: agentExchangeFolder(traces, 'fill-7'), run: 'fill-7', unit: 'agent-fill:doc.term', agent: 'fixture' });
+    recorder.setGiven({ prompt: 'work', task: null, files: [] });
+    recorder.fileOpen({ repository: 'repo', path: 'docs/a.md', line: 1, limit: 2, bytes: 12 });
+    recorder.fileOpen({ graph: { kind: 'doc.page', key: '{"path":"docs/b.md"}', field: 'content' }, line: 1, limit: 40, bytes: 900 });
+    recorder.answer('done', 'end_turn');
+    recorder.finish();
+    const unit = readRunAgentExchanges(traces, 'fill-7').units[0]!;
+    expect(unit.opened).toEqual([
+      { at: expect.any(String), repository: 'repo', path: 'docs/a.md', line: 1, limit: 2, bytes: 12 },
+      { at: expect.any(String), graph: { kind: 'doc.page', key: '{"path":"docs/b.md"}', field: 'content' }, line: 1, limit: 40, bytes: 900 },
+    ]);
+  });
+});
+
+describe('a graph text read reaches the exchange', () => {
+  test('ALX-3124: graph_text is told with its entity, field, range and bytes, and no other tool is', () => {
+    const told: unknown[] = [];
+    const tell = (read: unknown) => { told.push(read); };
+    recordTextRead(tell, 'graph_text', { kind: 'doc.page', key: { path: 'docs/b.md' }, field: 'content', lineStart: 3, lineEnd: 9, lines: 20, text: 'one\ntwo' });
+    recordTextRead(tell, 'graph_query', { data: { allDomain: { totalCount: 0 } } });
+    recordTextRead(tell, 'graph_text', { error: { message: 'refused' } });
+    expect(told).toEqual([{ kind: 'doc.page', key: '{"path":"docs/b.md"}', field: 'content', lineStart: 3, lineEnd: 9, bytes: 7 }]);
   });
 });
