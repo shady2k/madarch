@@ -511,18 +511,39 @@ describe('ALX-3124: the machine names omp its free model and gateway extension',
   const omp = ACP_ADAPTERS.find((adapter) => adapter.id === 'omp')!;
 
   test('MADARCH_FILL_MODEL and MADARCH_OMP_EXTENSION become --model and --extension, and the environment is untouched', () => {
-    const env = { MADARCH_FILL_MODEL: 'shady2k-gateway/GigaChat/GigaChat-4-708B-A41', MADARCH_OMP_EXTENSION: '/srv/omp/gateway.ts' };
+    const home = scratchFolder();
+    const env = { MADARCH_HOME: join(home, 'products'), MADARCH_FILL_MODEL: 'shady2k-gateway/GigaChat/GigaChat-4-708B-A41', MADARCH_OMP_EXTENSION: '/srv/omp/gateway.ts' };
     const launch = acpLaunchOf(omp, env, '/work', { HOME: '/home/dev', PATH: '/usr/bin' });
-    expect(launch.args).toEqual(['acp', '--model', 'shady2k-gateway/GigaChat/GigaChat-4-708B-A41', '--extension', '/srv/omp/gateway.ts']);
+    expect(launch.args).toEqual([
+      'acp',
+      '--model', 'shady2k-gateway/GigaChat/GigaChat-4-708B-A41', '--extension', '/srv/omp/gateway.ts',
+      '--config', join(home, 'products', 'agents', 'omp', 'acp-config.yml'),
+      '--no-skills', '--no-rules', '--no-lsp',
+    ]);
     // The child keeps the machine's environment, so omp still reads the provider keys under its own home.
     expect(launch.env).toEqual({ HOME: '/home/dev', PATH: '/usr/bin' });
   });
 
-  test('an unset or blank setting adds no argument, and the launch is the plain one', () => {
-    expect(acpLaunchOf(omp, {}, '/work', { HOME: '/home/dev' }).args).toEqual(['acp']);
-    expect(acpLaunchOf(omp, { MADARCH_FILL_MODEL: '  ' }, '/work', { HOME: '/home/dev' }).args).toEqual(['acp']);
-    expect(acpLaunchOf(omp, { MADARCH_OMP_EXTENSION: 'shady2k-gateway/Qwen4-35B-A3B-oQ4e-mtp' }, '/work', {}).args)
-      .toEqual(['acp', '--extension', 'shady2k-gateway/Qwen4-35B-A3B-oQ4e-mtp']);
+  test('the overlay a turn is started with refuses the eval cells and the shell, and is written before the launch', () => {
+    const home = scratchFolder();
+    const file = join(home, 'agents', 'omp', 'acp-config.yml');
+    expect(existsSync(file)).toBe(false);
+    const launch = acpLaunchOf(omp, { MADARCH_HOME: home }, '/work', { HOME: '/home/dev' });
+    expect(existsSync(file)).toBe(true);
+    const overlay = readFileSync(file, 'utf8');
+    expect(overlay).toContain('eval:\n  js: false\n  py: false');
+    expect(overlay).toContain('bash:\n  enabled: false');
+    // The launch names the file it just wrote, so a session never reads a stale overlay from an older build.
+    expect(launch.args).toContain(file);
+  });
+
+  test('an unset or blank setting adds no argument, and the launch is the plain one plus its own overlay', () => {
+    const home = scratchFolder();
+    const tail = ['--config', join(home, 'agents', 'omp', 'acp-config.yml'), '--no-skills', '--no-rules', '--no-lsp'];
+    expect(acpLaunchOf(omp, { MADARCH_HOME: home }, '/work', { HOME: '/home/dev' }).args).toEqual(['acp', ...tail]);
+    expect(acpLaunchOf(omp, { MADARCH_HOME: home, MADARCH_FILL_MODEL: '  ' }, '/work', { HOME: '/home/dev' }).args).toEqual(['acp', ...tail]);
+    expect(acpLaunchOf(omp, { MADARCH_HOME: home, MADARCH_OMP_EXTENSION: 'shady2k-gateway/Qwen4-35B-A3B-oQ4e-mtp' }, '/work', {}).args)
+      .toEqual(['acp', '--extension', 'shady2k-gateway/Qwen4-35B-A3B-oQ4e-mtp', ...tail]);
   });
 
   test('another adapter takes no such argument from the machine settings', () => {

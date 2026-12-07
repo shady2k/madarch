@@ -24,9 +24,9 @@
  * the install really costs with its dependencies, measured on a real machine
  * (madarch-tzte.22.4's walk, 2026-10-19) and about 160× to 264× larger.
  */
-import { readFileSync, statSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { withSpanSync } from '../obs/trace.js';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { madarchHome, homeFromEnv, type DraftEnv } from '../product/home.js';
 import { AGENT_API_KEY_ENV } from '../product/fill-agents.js';
 import { connectAcpAgent, resolveExecutable, type AcpConnection } from './acp.js';
@@ -94,6 +94,11 @@ export interface AcpAdapterCatalogueEntry {
    * so the agent keeps the sign-in under its own home.
    */
   launchArgs?: (env: DraftEnv) => readonly string[];
+  /**
+   * The files a launch reads beside its arguments, written before every start: a session the fill drives reads the same
+   * settings on every machine, so what the adapter does with a turn does not depend on the person's own setup.
+   */
+  launchFiles?: (env: DraftEnv) => readonly { path: string; content: string }[];
   /** How it is installed. */
   install: AcpAdapterInstall;
   /** Where the agent keeps its own sign-in, or that it keeps none madarch knows. */
@@ -165,7 +170,13 @@ export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
     launches: [{ binary: 'omp', args: ['acp'] }],
     // A machine names the model and the gateway extension here, so a stand with no wizard runs the free model from the
     // first press: MADARCH_FILL_MODEL -> `--model`, MADARCH_OMP_EXTENSION -> `--extension` (owner's decision, 2026-12-07).
-    launchArgs: (env) => [...argumentOf('--model', env['MADARCH_FILL_MODEL']), ...argumentOf('--extension', env['MADARCH_OMP_EXTENSION'])],
+    launchArgs: (env) => [
+      ...argumentOf('--model', env['MADARCH_FILL_MODEL']),
+      ...argumentOf('--extension', env['MADARCH_OMP_EXTENSION']),
+      '--config', ompAcpConfigPath(env),
+      '--no-skills', '--no-rules', '--no-lsp',
+    ],
+    launchFiles: (env) => [{ path: ompAcpConfigPath(env), content: OMP_ACP_CONFIG }],
     install: {
       kind: 'npm',
       package: '@oh-my-pi/pi-coding-agent',
@@ -226,6 +237,28 @@ export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
   },
  ];
 
+/**
+ * The overlay one `omp` ACP turn is started with (ALX-3124). Left to its own defaults, `omp` offers the model an `eval`
+ * tool whose JavaScript and Python cells run MCP calls from code, and a `bash` tool: the free gateway model at the live
+ * stand spent every call of its turn inside `eval` cells — 14 blind repeats of one graph query, then approvals for `ls`
+ * and `cat` — and was cut by the turn's own loop bound before it stated a single fact. With both switched off, the turn
+ * reaches the graph through the tools madarch gives it (`graph_schema`, `graph_query`, `graph_text`, `submit_result`),
+ * which is the surface the prompt and the loop bound are written for. The overlay also keeps the person's skills, rules
+ * and language servers out of a session that fills a product folder and needs none of them.
+ */
+const OMP_ACP_CONFIG = `# Written by madarch before every omp ACP turn (ALX-3124): the fill's tools, not the person's shell.
+eval:
+  js: false
+  py: false
+bash:
+  enabled: false
+`;
+
+/** The overlay file one `omp` launch reads, in madarch's own folder for the agent. */
+function ompAcpConfigPath(env: DraftEnv): string {
+  return join(acpAgentFolder('omp', env), 'acp-config.yml');
+}
+
 /** One launch argument from a setting, and nothing when the setting is unset or blank. */
 function argumentOf(flag: string, value: unknown): readonly string[] {
   return typeof value === 'string' && value.trim() !== '' ? [flag, value.trim()] : [];
@@ -233,10 +266,15 @@ function argumentOf(flag: string, value: unknown): readonly string[] {
 
 /**
  * Resolves an adapter's machine-owned launch values, or its ordinary launch with the arguments the machine's settings
- * add to it. The environment is the machine's own either way, so an argument never costs the agent its sign-in.
+ * add to it. The environment is the machine's own either way, so an argument never costs the agent its sign-in; the
+ * files a launch reads are written here, before the process starts.
  */
 export function acpLaunchOf(entry: AcpAdapterCatalogueEntry, env: DraftEnv, cwd: string, ordinaryEnv: Readonly<Record<string, string>>, ordinaryArgs: readonly string[] = entry.launches[0]?.args ?? []): { args: readonly string[]; env: Readonly<Record<string, string>> } {
   if (entry.machineLaunch !== undefined) return entry.machineLaunch({ env, cwd });
+  for (const file of entry.launchFiles?.(env) ?? []) {
+    withSpanSync('fs.mkdir', { 'file.path': dirname(file.path) }, () => mkdirSync(dirname(file.path), { recursive: true }));
+    withSpanSync('fs.write', { 'file.path': file.path }, () => writeFileSync(file.path, file.content));
+  }
   return { args: [...ordinaryArgs, ...(entry.launchArgs?.(env) ?? [])], env: ordinaryEnv };
 }
 

@@ -95,7 +95,9 @@ the kinds the fill was asked for and their prerequisite closure. A kind's agent 
 required role, so the agent knows the parent before it writes. The graph writer's refusal of a fact is read by its own
 code word (`REQUIRED_PARENT`, `MISSING_ENDPOINT`, `UID_IDENTITY_CONFLICT`, …) and answered as the tool's refusal.
 
-## Live evidence (7 December 2026, a real product, no mocks)
+## Acceptance evidence
+
+A real product, no mocks, walked on 7 December 2026.
 
 The engine fix was walked end to end on a product made by `madarch init --template everything` over a two-commit
 repository whose only document, `docs/GLOSSARY.md`, names one business area and two terms, with the `glossary` producer
@@ -104,7 +106,7 @@ removed so the agent — not a plugin — fills the terms:
 - The plan named the parent by itself and ordered it first: `Also filling domain, needed by doc.term.` and
   `Filling in dependency order: system.product, code.blob, product-profile, code.repository, code.directory, code.file,
   domain, doc.term.` The graph held no `domain` before the press.
-- `agent-fill:domain` ran first (codex, 68 s) and wrote the area `Shop`. `agent-fill:doc.term` then ran (codex, 76 s):
+- `agent-fill:domain` ran first (codex, 68 s) and wrote the one area the document names. `agent-fill:doc.term` then ran (codex, 76 s):
   its `Task:` carried the role (`{"role":"doc.term-subject","edge":"term.in-domain","side":"from",
   "parentKinds":["domain"]}`), the run validated 2 vertices and 4 edges with 0 entries left out, and the fill applied
   two `term.in-domain` edges from the terms to that area. The graph holds the terms `order` and `refund`, each with its
@@ -113,9 +115,32 @@ removed so the agent — not a plugin — fills the terms:
 - Two facts from the same walk belong to neighbouring work, not to this change: a kind once marked `inapplicable` by a
   producer that a later product no longer runs is skipped by every later fill (`src/fill/plugin-turns.ts`, madarch-eh8wm),
   which is why the product was made fresh for this walk; and a free gateway model (`GigaChat 4` through `omp`) was cut
-  twice by the turn's idle-call bound — 24 tool calls without a committed batch, call 25 of the turn — while it read the
-  graph through one code cell per query and never submitted a batch. The bound is the owner's decision of 2026-11-30 and
-  no setting switches it off, so the free model's press waits for that decision.
+  twice by the turn's idle-call bound — 24 tool calls without a committed batch, call 25 of the turn — while it reached
+  the graph through one code cell per query and never submitted a batch. The bound is the owner's decision of 2026-11-30
+  and no setting switches it off, so the free model's press waits for that decision.
+
+### The turn a free model is given
+
+The same walk named a defect of the launch rather than of the bound. Left to its own defaults `omp` hands the model an
+`eval` tool whose JavaScript and Python cells run MCP calls from code, and a `bash` tool: the free model spent its whole
+first turn inside `eval` cells — 14 blind repeats of one graph query, then `ls` and `cat` behind permission refusals —
+and was cut at 24 calls before it stated a fact, having read the graph through code the prompt never describes.
+
+`omp` is now started in an ACP turn with an overlay madarch writes itself, `<madarch home>/agents/omp/acp-config.yml`
+(`eval.js: false`, `eval.py: false`, `bash.enabled: false`), named by `--config` beside `--no-skills --no-rules
+--no-lsp`; the adapter's own files are written before every launch (`launchFiles`, `acpLaunchOf`), so a stand and a
+laptop read the same overlay. Nothing the loop breaker counts changed: the same 24 calls still cut a turn that commits no
+batch.
+
+With that launch the gateway model reaches the graph through the tools the prompt names:
+
+- `GigaChat 4` made 24 direct `mcp__madarch_graph_*` calls — schema cards, entity and document queries, four text reads —
+  and never called `submit_result`: the turn ended at the idle-call bound, so the fill failed at the area it needs before
+  the terms. Its own model quality, not the launch, is what is left there; the gateway on this machine offers no other
+  free model (`omp models` lists seven, `Qwen4-35B-A3B` is no longer among them).
+- `glm-5.3-flash` — the same gateway, the same launch, the same product — filled the walk green: the area turn made 20
+  direct MCP calls and wrote the area, the term turn made 18 and published both terms with their `term.in-domain` edges
+  (2 vertices, 4 edges, 0 left out), and the run ended `succeeded`.
 
 ## Where it is seen
 
