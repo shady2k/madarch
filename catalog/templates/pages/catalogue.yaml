@@ -1,7 +1,9 @@
-# The entity catalogue (the design change of madarch-64o5.71): the kinds the product declares, read by default, with a
-# visible way into the selection mode. The catalogue reads its own compact index of the product's published declarations
-# (ALX-3059), so every declared kind is listed, not only the connected kinds the left menu draws; the command component
-# `catalogue` adds the server's fill plan for the kinds the product holds. The page names no kind of its own.
+# The entity catalogue (the design change of madarch-64o5.71; the master-detail page of ALX-3088): the kinds the product
+# declares, read by default, with the way into the selection mode on the title's line. The catalogue reads its own compact
+# index of the product's published declarations (ALX-3059), so every declared kind is listed, not only the connected kinds
+# the left menu draws; the command component `catalogue` adds the server's fill plan for the kinds the product holds. The
+# page names no kind of its own, and its header names the page: the page stands directly in the product, so its trail
+# starts there (ALX-3088).
 template: catalogue
 variables:
   select:
@@ -9,17 +11,12 @@ variables:
   kinds:
     type: String
 sections:
+  # The page's one heading is the template's own words, never the product's name, and the header asks the graph nothing.
   - id: header
     component: header
-    on: root
     title: { en: Entity catalogue, ru: Каталог сущностей }
-    query: |
-      home(lang: $lang) {
-        id
-        label
-      }
     params:
-      titlePath: label
+      productCrumb: true
   - id: catalogue
     component: catalogue
     on: root

@@ -1954,7 +1954,12 @@
     "taken": "In the product",
     "available": "Available to connect",
     "fillUnavailable": "The fill methods are not available right now; the other filters still work.",
-    "errorPlugin": "The plugin {{plugin}} is missing"
+    "errorPlugin": "The plugin {{plugin}} is missing",
+    "shown": "Showing {{shown}} of {{total}}",
+    "reset": "Reset",
+    "recordsOnly": "With records only",
+    "areas": "Areas of the catalogue",
+    "details": "Fill details"
   },
   "firstRun": {
     "title": "First run",

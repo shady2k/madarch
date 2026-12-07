@@ -32,16 +32,21 @@ export interface ChoiceMenuProps {
   /** Whether the menu stands open, for the kit's own review of its state. */
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
+  /**
+   * Draw the control's own name before the chosen value in the trigger («В продукте: Любое»), for a row of filters that
+   * states no label above each control (ALX-3088).
+   */
+  readonly labelled?: boolean;
 }
 
-export function ChoiceMenu({ label, value, options, onChange, testId, className, disabledReason, open, onOpenChange }: ChoiceMenuProps): ReactElement {
+export function ChoiceMenu({ label, value, options, onChange, testId, className, disabledReason, open, onOpenChange, labelled = false }: ChoiceMenuProps): ReactElement {
   const current = options.find((option) => option.value === value) ?? options[0];
   const disabled = disabledReason != null;
   return (
     <DropdownMenu {...(open === undefined ? {} : { open })} {...(onOpenChange === undefined ? {} : { onOpenChange })}>
       <DropdownMenuTrigger asChild disabled={disabled}>
         <Button variant="default" size="default" disabled={disabled} disabledReason={disabledReason ?? ''} className={cn('w-full min-w-0 justify-between gap-2', className ?? 'sm:w-48')} aria-label={`${label}: ${current?.label ?? ''}`} data-testid={testId}>
-          <Text className="min-w-0 truncate">{current?.label ?? ''}</Text>
+          <Text className="min-w-0 truncate">{labelled ? `${label}: ` : ''}{current?.label ?? ''}</Text>
           <ChevronDownIcon aria-hidden="true" size={15} className="shrink-0 text-muted" />
         </Button>
       </DropdownMenuTrigger>

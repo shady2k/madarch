@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { CATALOGUE_KIND, titleIn, valueAt, type PageComposition } from '../../../../src/page-contract/index.js';
 import { Badge } from './ui/badge.js';
 import { PageBreadcrumb, type TrailCrumb } from './ui/breadcrumb.js';
+import { PageActionsMount } from './ui/page-actions.js';
 import { PageHeader, PageHeadline, PageHeading, PageTitle, TextLink } from './ui/typography.js';
 import { follow } from './relations.js';
 import { entityAddress, kindRecordsAddress, PAGE_ADDRESSES } from '../address.js';
@@ -74,6 +75,8 @@ export function HeaderSection({ context }: { readonly context: SectionContext })
         {/* The trail already names the folders and the title the file: the path is not printed a second time (madarch-64o5.83). */}
         {path === '' || trail !== null ? heading : <PageHeading path={path}>{heading}</PageHeading>}
         {kind === undefined || kind === CATALOGUE_KIND ? null : <Badge data-testid="page-kind">{kindWord(kind, context)}</Badge>}
+        {/* A section's own action for this line (the catalogue's way into choosing kinds) stands at its end (ALX-3088). */}
+        <PageActionsMount />
       </PageHeadline>
       <MetadataLine items={metadata}>
         {provenance.length === 0 ? null : <Provenance parts={provenance} context={context} />}
@@ -97,10 +100,17 @@ function linkTo(context: SectionContext, address: string, label: string): TrailC
 /**
  * The page's trail (the owner's frame decision, restore-9): a frame page or a template page stands by its own name; a
  * kind's catalogue page is «Catalogue / kind»; every other entity is its kind's plural, linked to the kind's page, then
- * the repository and folders it lies in, then its own name.
+ * the repository and folders it lies in, then its own name. A page that stands directly in the product — the entity
+ * catalogue, which is no entity's page — walks to it first: «product / the page» (ALX-3088).
  */
 function crumbsOf(context: SectionContext, catalogue: string, title: string, kind: string | undefined, trail: Trail | null, chain: TrailCrumb[]): TrailCrumb[] {
-  if (context.pageName !== null) return [{ label: context.pageName }];
+  if (context.pageName !== null) {
+    const here: TrailCrumb = { label: context.pageName };
+    if (context.section.params['productCrumb'] !== true) return [here];
+    const product = context.product ?? context.navigation?.product;
+    if (product === null || product === undefined || product === '') return [here];
+    return [linkTo(context, '/', product), here];
+  }
   if (kind === CATALOGUE_KIND) return withTitle([linkTo(context, PAGE_ADDRESSES.catalogue, catalogue)], title);
   if (kind === undefined) {
     if (chain.length > 0) return withTitle(chain, title);

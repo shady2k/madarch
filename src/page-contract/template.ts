@@ -8,6 +8,7 @@
  * composes a page) order a page's sections by one rule.
  */
 import { extname } from 'node:path';
+import { Kind, parse, type DefinitionNode, type SelectionSetNode } from 'graphql';
 import { isMap, isScalar, isSeq, parseDocument, type Node, type Pair } from 'yaml';
 import { byCodePoint } from '../model/order.js';
 import { COMPONENT_SCHEMAS, TEMPLATE_SCHEMA, parametersSchema, type ComponentName } from './schema.js';
@@ -484,6 +485,48 @@ export function upgradeLegacyCatalogue(body: string, name: string, section: { re
   if (held.get('on') !== undefined) return body;
   held.set('on', 'root');
   held.set('query', section.query);
+  return doc.toString();
+}
+
+/**
+ * Whether a template's query asks a root field of that name, read by the parser the composer uses: the engine reads a
+ * query as a syntax tree and never by a pattern over its text.
+ */
+function asksField(query: string, name: string): boolean {
+  let definition: DefinitionNode | undefined;
+  try {
+    definition = parse(`{ ${query} }`).definitions[0];
+  } catch {
+    return false;
+  }
+  if (definition === undefined || definition.kind !== Kind.OPERATION_DEFINITION) return false;
+  const asks = (set: SelectionSetNode): boolean => set.selections.some((selection) => selection.kind === Kind.FIELD
+    ? selection.name.value === name || (selection.selectionSet !== undefined && asks(selection.selectionSet))
+    : selection.kind === Kind.INLINE_FRAGMENT && asks(selection.selectionSet));
+  return asks(definition.selectionSet);
+}
+
+/**
+ * Upgrade the previous stock catalogue header (ALX-3088): that header named the page by the home entity's label — the
+ * product's own name — and read it in a query of its own, so the entity catalogue stood under the product's name instead
+ * of its own heading. The page now takes its heading and its trail from the template, and its trail starts at the
+ * product's own page; the stock header loses its query and gains that first stop. A header its author changed, one that
+ * reads another field, and every other byte of the body keep exactly what their author wrote.
+ */
+export function upgradeLegacyCatalogueHeader(body: string, name: string): string {
+  const doc = parseDocument(body);
+  if (doc.errors.length > 0 || !isMap(doc.contents) || doc.get('template') !== name) return body;
+  const sections = doc.get('sections');
+  if (!isSeq(sections)) return body;
+  const held = sections.items.find(item => isMap(item) && item.get('id') === 'header' && item.get('component') === 'header');
+  if (!isMap(held)) return body;
+  const query = held.get('query');
+  const params = held.get('params');
+  if (typeof query !== 'string' || !asksField(query, 'home')) return body;
+  if (!isMap(params) || params.get('titlePath') !== 'label' || params.items.length !== 1) return body;
+  held.delete('query');
+  held.delete('on');
+  held.set('params', { productCrumb: true });
   return doc.toString();
 }
 

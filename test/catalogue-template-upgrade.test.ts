@@ -21,6 +21,8 @@ import { graphqlSchemaOf } from '../src/graphql/schema.js';
 import type { KindsManifest } from '../src/product/manifest/kinds.js';
 import { composePage, splitResponse, type Bootstrap, type PageComposition } from '../src/page-contract/index.js';
 import { upgradeStockCatalogue } from '../src/graph/stock-catalogue-upgrade.js';
+import { readTemplate } from '../src/page-contract/template.js';
+import { CATALOG_FILES } from '../src/knowledge/catalog-assets.js';
 import { byCodePoint } from '../src/model/order.js';
 import { createTestDatabaseOwner } from './test-database.js';
 import { gitEnv } from './git-env.js';
@@ -120,14 +122,53 @@ test('the published body of the previous catalogue template gains its own index,
   // The body the app composes with carries the section's root selection.
   expect(held!.body).toContain('catalogueIndex(lang: $lang)');
   expect(held!.body).toContain('on: root');
+  // Its header stops naming the page by the product's own name and starts the trail at the product (ALX-3088).
+  expect(held!.body).toContain('productCrumb: true');
+  expect(held!.body).not.toContain('home(lang: $lang)');
+  expect(held!.body).toContain('title: { en: Entity catalogue, ru: Каталог сущностей }');
   // The product's file is not rewritten behind its author: the graph holds the authored bytes, the engine adapts them.
   expect(readFileSync(join(folder, 'templates', 'catalogue.yaml'), 'utf8')).toBe(LEGACY);
+});
+
+test('the catalogue the starter set publishes states one localized heading and no product name', () => {
+  // The file a product is made from, not only the engine that reads it: a page's heading comes from its template.
+  const read = readTemplate(CATALOG_FILES['templates/pages/catalogue.yaml']!, { name: 'catalogue' });
+  expect(read.findings).toEqual([]);
+  const header = read.template?.sections.find((one) => one.id === 'header');
+  expect(header).toMatchObject({ component: 'header', params: { productCrumb: true } });
+  expect(header?.query).toBeUndefined();
+  expect(header?.params['titlePath']).toBeUndefined();
+  expect(header?.title).toEqual({ en: 'Entity catalogue', ru: 'Каталог сущностей' });
+  // The catalogue section keeps the index the first slice gave it.
+  expect(read.template?.sections.find((one) => one.id === 'catalogue')?.query).toContain('catalogueIndex');
+});
+
+test('the previous catalogue header is adapted once, and a header its author changed keeps its own words', () => {
+  const upgraded = upgradeStockCatalogue('catalogue', LEGACY);
+  expect(upgraded).toContain('productCrumb: true');
+  expect(upgraded).not.toContain('home(lang: $lang)');
+  expect(upgraded).toContain('title: { en: Entity catalogue, ru: Каталог сущностей }');
+  // A second pass changes nothing: the header is written once.
+  expect(upgradeStockCatalogue('catalogue', upgraded)).toBe(upgraded);
+  // A header the product gave a field of its own keeps both its query and its parameters.
+  const authored = LEGACY.replace('      titlePath: label\n', '      titlePath: label\n      kindPath: kind\n');
+  const kept = upgradeStockCatalogue('catalogue', authored);
+  expect(kept).toContain('home(lang: $lang)');
+  expect(kept).toContain('titlePath: label');
+  expect(kept).toContain('kindPath: kind');
+  expect(kept).not.toContain('productCrumb');
+  // And a body that names another heading keeps it.
+  const renamed = LEGACY.replace('title: { en: Entity catalogue, ru: Каталог сущностей }', 'title: { en: Product kinds, ru: Виды продукта }');
+  expect(upgradeStockCatalogue('catalogue', renamed)).toContain('en: Product kinds');
 });
 
 test('the catalogue page of a product with the previous template asks for the index and shows every declared kind', async () => {
   const composition = composePage(bootstrap, { template: 'catalogue' });
   expect(composition.findings).toEqual([]);
   expect(composition.operation).toContain('catalogueIndex');
+  // The header asks the graph nothing: its heading is the template's own, and its trail's first stop is the product.
+  expect(composition.sections.find((one) => one.id === 'header')?.query).toBeUndefined();
+  expect(composition.sections.find((one) => one.id === 'header')?.params).toEqual({ productCrumb: true });
   const schema = buildSchema(graphqlSchemaOf(publishedManifestOf(manifest)));
   expect(validate(schema, parse(composition.operation)).map((error) => error.message)).toEqual([]);
   const answer = await graphql(composition.operation, composition.variables);
@@ -162,13 +203,21 @@ test('the upgrade keeps every authored byte and touches no section the product b
   expect(upgraded).toContain('catalogueIndex(lang: $lang)');
   // A second pass changes nothing: the selection is written once.
   expect(upgradeStockCatalogue('catalogue', upgraded)).toBe(upgraded);
-  // A section the product already gave a query, or placed on the subject, is its own binding.
+  // A section the product already gave a query, or placed on the subject, is its own binding: only the stock header is
+  // adapted, and the authored section is left as its author wrote it (ALX-3088).
   const ownQuery = LEGACY.replace('    after: header\n', '    after: header\n    on: root\n    query: |\n      navigation { kinds { kind } }\n');
-  expect(upgradeStockCatalogue('catalogue', ownQuery)).toBe(ownQuery);
+  const held = upgradeStockCatalogue('catalogue', ownQuery);
+  expect(held).toContain('navigation { kinds { kind } }');
+  expect(held).toContain('productCrumb: true');
+  expect(held).not.toContain('catalogueIndex');
   const onSubject = LEGACY.replace('    after: header\n', '    on: subject\n    after: header\n');
-  expect(upgradeStockCatalogue('catalogue', onSubject)).toBe(onSubject);
-  // A product that removed the section, and any other template, keeps its shape.
+  const placed = upgradeStockCatalogue('catalogue', onSubject);
+  expect(placed).toContain('on: subject');
+  expect(placed).toContain('productCrumb: true');
+  // A product that removed the section keeps its shape: no index is written into a page that has no catalogue section.
   const removed = LEGACY.replace('  - id: catalogue\n    component: catalogue\n    after: header\n', '');
-  expect(upgradeStockCatalogue('catalogue', removed)).toBe(removed);
+  expect(upgradeStockCatalogue('catalogue', removed)).not.toContain('catalogueIndex');
+  expect(upgradeStockCatalogue('catalogue', removed)).toContain('- id: dependencies');
+  // And a template of another name is another page: nothing of the catalogue is written into it.
   expect(upgradeStockCatalogue('entity', LEGACY)).toBe(LEGACY);
 });

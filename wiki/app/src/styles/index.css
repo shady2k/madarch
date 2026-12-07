@@ -2609,3 +2609,77 @@ ul.ui-plain-list, ul.ui-plain-list > li { list-style: none; padding-left: 0; }
 .dg-erd-frame { overflow: hidden; }
 .dg-erd-frame[data-hidden] { position: absolute; width: 100%; height: 0; visibility: hidden; }
 .dg-erd-frame .dg-iframe { max-height: none; }
+
+/* ---- The entity catalogue's master-detail page (ALX-3088) -------------------------------------------- */
+/* One panel of filters across the width, stuck to the top of the page's own scrolling area: the page scrolls under it,
+   and nothing of the page stands over it (the frame's chrome is fixed above the scrollport, not inside it). */
+.master-detail { display: grid; min-width: 0; }
+.master-detail-filters { position: sticky; top: 0; z-index: 20; background: var(--bg-page); padding-block: 8px; }
+/* The panel itself: the kit's one row of controls, with the acceptance's own gap and a control height of 32 px. */
+.master-detail-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.master-detail-panel .ui-button, .master-detail-panel .ui-input, .master-detail-panel .ui-toggle { height: 32px; }
+.master-detail-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; min-width: 0; }
+/* Below 1180 px the list of groups is the page's own choice in the panel; the content takes the whole width. */
+.master-detail-groups { display: none; }
+.master-detail-content { min-width: 0; }
+.master-detail-list { margin: 0; padding: 0; list-style: none; }
+.master-detail-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; height: 30px; padding-inline: 8px;
+  border: 0; border-radius: var(--radius-row); background: transparent;
+  color: var(--text-secondary); font: inherit; font-size: 13px; text-align: start; cursor: pointer;
+}
+.master-detail-item:hover { background: var(--surface-hover); color: var(--text); }
+.master-detail-item[aria-current="true"] { background: var(--surface-active); color: var(--text); font-weight: 500; }
+.master-detail-item:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.master-detail-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.master-detail-count { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+@media (min-width: 1180px) {
+  .master-detail-body { grid-template-columns: 240px minmax(0, 1fr); }
+  /* The list starts under the panel's real height, wraps included: the height is measured, never guessed. */
+  .master-detail-groups {
+    display: block; position: sticky; top: var(--master-detail-panel, 48px);
+    max-height: calc(100dvh - var(--master-detail-panel, 48px) - 24px); overflow-y: auto;
+  }
+  [data-testid="catalogue-area"] { display: none; }
+}
+/* The page's search: it takes the room the other controls leave, and a row of its own on a phone. */
+[data-testid="catalogue-search"] { flex: 1 1 240px; min-width: 0; }
+@media (max-width: 639px) {
+  [data-testid="catalogue-search"] { flex-basis: 100%; }
+}
+/* A kind stands as a 40 px row: its name keeps 220 px, its description one line, its records and state their own narrow
+   columns. The description's column is allowed to give way (max-width: 0), so the words end in an ellipsis instead of
+   widening the page. */
+[data-testid="catalogue-kind"] > td { height: 40px; padding-block: 0; }
+[data-testid="catalogue-kind"][data-changed="true"] { background: var(--surface-hover); }
+[data-testid="catalogue-kinds"] [data-column="select"] { width: 32px; }
+[data-testid="catalogue-kinds"] [data-column="name"] { width: 220px; }
+[data-testid="catalogue-kinds"] [data-column="state"] { width: 110px; }
+[data-testid="catalogue-kinds"] [data-column="description"] { max-width: 0; }
+[data-testid="catalogue-kinds"] [data-column="description"] > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A subgroup's title stands at the heading step the design names, 14 px, with a little room above it. */
+[data-testid="catalogue-subgroup"] h3 { margin-block: 8px 4px; font-size: 14px; }
+/* A phone stacks a kind's row: its name and its state on the first line, its whole description under them and its records
+   below, so nothing of the row runs past the screen and no column asks for a sideways scroll. The columns' names stay in
+   the page for a screen reader, drawn off the page instead of laid out. */
+@media (max-width: 639px) {
+  [data-testid="catalogue-kinds"] thead {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap; border: 0;
+  }
+  [data-testid="catalogue-kind"] {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 8px; row-gap: 2px; align-items: baseline;
+    padding-block: 8px; height: auto;
+  }
+  [data-testid="catalogue-kind"] > td { height: auto; padding-block: 0; }
+  [data-testid="catalogue-kind"] > td[data-column="select"] { grid-column: 1; grid-row: 1; width: auto; }
+  [data-testid="catalogue-kind"] > td[data-column="name"] { grid-column: 2; grid-row: 1; width: auto; }
+  [data-testid="catalogue-kind"] > td[data-column="state"] { grid-column: 3; grid-row: 1; width: auto; }
+  [data-testid="catalogue-kind"] > td[data-column="description"] { grid-column: 1 / -1; grid-row: 2; }
+  [data-testid="catalogue-kind"] > td[data-column="description"] > * { white-space: normal; overflow: visible; text-overflow: clip; }
+  [data-testid="catalogue-kind"] > td[data-testid="catalogue-count"] { grid-column: 1 / -1; grid-row: 3; text-align: start; }
+}
+/* The page's action stands at the end of its heading's line. */
+.page-action { margin-inline-start: auto; }
