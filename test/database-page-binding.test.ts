@@ -183,7 +183,7 @@ beforeAll(async () => {
   });
   const published = await owner.run(async (tx) => await tx.query<{ uid: string; name: string | null }>(
     `SELECT n.uid::text AS uid, n.key->>'name' AS name FROM node n JOIN entity en ON en.id = n.entity_id
-     WHERE en.name IN ('code.database', 'code.table', 'code.index') ORDER BY n.id`,
+     WHERE en.name IN ('code.database', 'code.table', 'code.index', 'code.trigger') ORDER BY n.id`,
   ));
   const uidOf = (name: string) => {
     const found = published.rows.find((row) => row.name === name);
@@ -203,6 +203,7 @@ beforeAll(async () => {
   ids['empty'] = uidOf('empty');
   ids['other'] = uidOf('other');
   ids['items_order'] = uidOf('items_order');
+  ids['items_guard'] = uidOf('items_guard');
   await owner.transaction('write', async tx => {
     await bindTestWriteCapability(tx, contract);
     await publishGraphDrafts(tx, contract, { vertices: [{ kind: 'doc.decision', key: { identifier: 'ADR-mentions' }, values: { title: 'Database decision', context: `See [[uid:${uidOf('items')}]].` }, producer: 'fixture', producerVersion: '1' }], removals: [] });
@@ -727,6 +728,7 @@ test('the table page ties trigger declarations to their table and retained sourc
   const triggerSection = populated.composition.sections.map(section => section.id);
   expect(triggerSection.indexOf('triggers')).toBe(triggerSection.indexOf('indexes') + 1);
   expect(populated.data['triggers']).toMatchObject({ related: { totalCount: 1, edges: [{ node: {
+    id: expect.any(String), kind: 'code.trigger',
     name: 'items_guard', timing: 'BEFORE', events: ['INSERT', 'UPDATE'], functionName: 'audit.guard', bodyUnavailable: 'definition-not-found',
     nameAssertions: [expect.objectContaining({ selected: true, evidence: [expect.objectContaining({
       targetUid: expect.any(String), locator: expect.objectContaining({ path: 'db/schema.sql', lineStart: 4, lineEnd: 4 }),
@@ -734,6 +736,22 @@ test('the table page ties trigger declarations to their table and retained sourc
   } }] } });
   const empty = await page('code.table', uid('orders'));
   expect(empty.data['triggers']).toMatchObject({ related: { totalCount: 0, edges: [] } });
+});
+
+test('the trigger page states its own facts and the statement that declares it', async () => {
+  const { composition, data } = await page('code.trigger', uid('items_guard'));
+  // Its own template, not the base entity page whose Details would name the extractor's fields in one language.
+  expect(composition.template).toBe('code-trigger');
+  // No diagram of two boxes, no English field list and no raw relation lists: the index page's own choice.
+  expect(composition.sections.map(section => section.id)).toEqual(['header', 'facts', 'definition', 'editAuthored']);
+  expect(data[sectionOf(composition, 'facts').id]).toMatchObject({
+    timing: 'BEFORE', events: ['INSERT', 'UPDATE'], functionName: 'audit.guard', bodyUnavailable: 'definition-not-found',
+    codeTriggerTable: { edges: [{ node: { node: expect.objectContaining({ kind: 'code.table', label: 'items' }) } }] },
+  });
+  const definition = data[sectionOf(composition, 'definition').id] as { nameAssertions: { selected: boolean; evidence: { targetUid: string; locator: { path: string; lineStart: number; lineEnd: number } }[] }[] };
+  const evidence = definition.nameAssertions.find(assertion => assertion.selected)?.evidence[0];
+  expect(evidence?.locator).toMatchObject({ path: 'db/schema.sql', lineStart: LINES.trigger[0], lineEnd: LINES.trigger[1] });
+  expect(typeof evidence?.targetUid).toBe('string');
 });
 
 test.skipIf(!browserEnabled)('Chromium shows trigger facts, opens their pinned source and describes an empty table', async () => {
@@ -758,12 +776,45 @@ test.skipIf(!browserEnabled)('Chromium shows trigger facts, opens their pinned s
       ]);
       expect(await row!.$eval('td:nth-child(4)', cell => cell.textContent)).toContain('Определение функции не найдено');
       expect(await tab.$(`${triggers} [data-testid="source-excerpt"]`)).toBeNull();
+      // The name is the trigger's own page, not text: a section that quotes a declaration opens it (madarch-47vw.53).
+      const name = await tab.waitForSelector(`${triggers} tbody tr a[href*="/e/code.trigger/"]`);
+      expect(await name!.evaluate(link => link.textContent?.trim())).toBe('items_guard');
+      const triggerHref = await name!.evaluate(link => link.getAttribute('href'));
       const citation = await tab.waitForSelector(`${triggers} a[href*="/p/source-evidence"]`);
       await citation!.evaluate(link => link.scrollIntoView({ block: 'center' }));
       await citation!.click();
       await tab.waitForFunction(() => location.pathname.endsWith('/p/source-evidence'));
       const sourceLine = await tab.waitForSelector('[data-testid="source-page"] #L4');
       expect(await sourceLine!.evaluate(line => line.textContent)).toContain('CREATE TRIGGER items_guard');
+      // The trigger's page draws its own template: the labels are the reader's, and the statement's source stands on it.
+      await tab.goto(`${server.url}${triggerHref}`, { waitUntil: 'domcontentloaded' });
+      const facts = '[data-section="facts"]';
+      const readTriggerPage = async (open: Page, labels: string[], values: string[], source: string) => {
+        await open.waitForSelector(`${facts} [data-testid="facts"], [data-testid="role-first-skip"]`);
+        if (await open.$('[data-testid="role-first-skip"]')) await open.click('[data-testid="role-first-skip"]');
+        expect({
+          labels: await open.$$eval(`${facts} dt`, terms => terms.map(term => term.textContent?.trim())),
+          values: await open.$$eval(`${facts} [data-testid="fact-value"]`, cells => cells.map(cell => cell.textContent?.trim())),
+        }).toEqual({ labels, values });
+        // The table the trigger stands on is its own page, and the definition is the statement the source proves.
+        expect(await open.$eval(`${facts} a[href*="/e/code.table/"]`, link => link.textContent?.trim())).toBe('items');
+        expect(await open.$$eval('[data-section="definition"] summary', summaries => summaries.map(summary => summary.textContent?.trim())))
+          .toEqual([source]);
+        await open.click('[data-section="definition"] summary');
+        const declaration = await open.waitForSelector('[data-section="definition"] [data-testid="source-excerpt"]');
+        expect(await declaration!.evaluate(box => box.textContent)).toContain('CREATE TRIGGER items_guard');
+      };
+      await readTriggerPage(tab, ['Таблица', 'Когда', 'События', 'Функция', 'Тело функции'],
+        ['items', 'BEFORE', 'INSERT, UPDATE', 'audit.guard', 'Определение функции не найдено'], 'Открыть исходный код');
+      // A reader whose language is English reads the same page in English: every label is the template's own text.
+      const english = await browser.newPage();
+      try {
+        await english.setViewport({ width: 1320, height: 900 });
+        await english.evaluateOnNewDocument(() => { if (window === window.top) localStorage.setItem('madarch-wiki-language', 'en'); });
+        await english.goto(`${server.url}${triggerHref}`, { waitUntil: 'domcontentloaded' });
+        await readTriggerPage(english, ['Table', 'When', 'Events', 'Function', 'Function body'],
+          ['items', 'BEFORE', 'INSERT, UPDATE', 'audit.guard', 'Function definition not found'], 'Open source');
+      } finally { await english.close(); }
       await tab.goto(`${base}/e/code.table/${uid('orders')}`, { waitUntil: 'domcontentloaded' });
       await tab.waitForFunction(selector => document.querySelector(selector)?.textContent?.includes('У таблицы нет триггеров'), {}, triggers);
       expect(await tab.$(`${triggers} table`)).toBeNull();
@@ -791,6 +842,71 @@ test.skipIf(!browserEnabled)('Chromium follows a document mention and omits empt
       await tab.goto(`${base}/e/code.table/${uid('unused')}`, { waitUntil: 'domcontentloaded' });
       await tab.waitForSelector('[data-section="header"]');
       expect(await tab.$('[data-section="mentions"]')).toBeNull();
+    } finally { await browser.close(); }
+  } finally { await server.stop(); }
+}, 60_000);
+
+test.skipIf(!browserEnabled)('Chromium keeps the ERD control bar off the tables at 390×844 in both schemes', async () => {
+  const [{ default: puppeteer }, { resolveBrowserExecutable }, { startPreparedServer }] = await Promise.all([
+    import('puppeteer'), import('../scripts/chromium.js'), import('./prepared-server.js'),
+  ]);
+  const server = await startPreparedServer({ productHome: root, appFolder: join(import.meta.dir, '../wiki/app/dist'), port: 0, log() {} });
+  try {
+    const browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    try {
+      const page = await browser.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', error => errors.push(String(error)));
+      page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+      const frameSelector = '[data-testid="projected-diagram"] [data-testid="archify-pane"]:not([data-hidden]) iframe';
+      await page.setViewport({ width: 390, height: 844 });
+      await page.goto(`${server.url}/products/${basename(folder)}/e/code.database/${uid('app')}`, { waitUntil: 'domcontentloaded' });
+      // The reader's role card is drawn once the page answers its settings, not at `domcontentloaded`: wait for the card
+      // or the page, and let the card close before the picture's geometry is read (madarch-47vw.53 review).
+      await page.waitForFunction(() => document.querySelector('[data-testid="page-title"]') !== null
+        || document.querySelector('[data-testid="role-first-skip"]') !== null);
+      if (await page.$('[data-testid="role-first-skip"]')) {
+        await page.click('[data-testid="role-first-skip"]');
+        await page.waitForSelector('[data-testid="role-first"]', { hidden: true });
+      }
+      const iframe = await page.waitForSelector(frameSelector);
+      const frame = await iframe!.contentFrame();
+      if (frame === null) throw new Error(`${import.meta.path}: the ERD frame did not load`);
+      await frame.waitForSelector('svg[data-erd-ui] [data-node-id]');
+      for (const scheme of ['light', 'dark'] as const) {
+        await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
+        // The camera settles on the fitted picture before the bar's own place in the frame is read.
+        await new Promise(resolve => setTimeout(resolve, 500));
+        const measured = await frame.evaluate(() => {
+          const container = document.querySelector('.diagram-container');
+          const nav = document.querySelector('.diagram-nav');
+          const svg = container?.querySelector('svg[data-erd-ui]');
+          if (container === null || nav === null || svg === null || svg === undefined) throw new Error('the ERD frame holds no control bar');
+          const box = (element: Element) => {
+            const rect = element.getBoundingClientRect();
+            return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height };
+          };
+          const bar = box(nav);
+          const surface = box(container);
+          const picture = box(svg);
+          const cards = [...svg.querySelectorAll('[data-node-id]')].map(node => ({ id: node.getAttribute('data-node-id'), ...box(node) }));
+          // Two rectangles meet when each side reaches past the other's.
+          const covered = cards.filter(card => card.left < bar.right - 1 && card.right > bar.left + 1
+            && card.top < bar.bottom - 1 && card.bottom > bar.top + 1);
+          return { bar, surface, picture, cards: cards.length, covered: covered.map(card => card.id) };
+        });
+        console.log(`ERD 390×844 ${scheme}: ${JSON.stringify(measured)}`);
+        expect(measured.cards, `${scheme}: the picture draws its tables`).toBeGreaterThan(2);
+        expect(measured.covered, `${scheme}: the control bar covers no table`).toEqual([]);
+        expect(measured.picture.height, `${scheme}: the picture keeps its room above the bar`).toBeGreaterThan(150);
+        // The bar stands whole inside the frame, below the drawing rather than over it.
+        expect(measured.bar.top).toBeGreaterThanOrEqual(measured.picture.bottom - 1);
+        expect(measured.bar.bottom).toBeLessThanOrEqual(measured.surface.bottom + 1);
+        expect(measured.bar.left).toBeGreaterThanOrEqual(measured.surface.left - 1);
+        expect(measured.bar.right).toBeLessThanOrEqual(measured.surface.right + 1);
+        expect(measured.bar.height).toBeLessThanOrEqual(measured.surface.height / 2);
+      }
+      expect(errors).toEqual([]);
     } finally { await browser.close(); }
   } finally { await server.stop(); }
 }, 60_000);

@@ -80,6 +80,11 @@ test('ERD frame geometry stays put when the viewer chrome toggles its stage rail
   expect(html).toContain('html[data-madarch-erd-frame][data-nav-stage-rail="true"] .cards { margin-top: 0.75rem; }');
   // «На весь экран» draws the page at the dialog's height, not the compact in-page frame height.
   expect(html).toContain('html[data-madarch-erd-frame][data-present="true"] .container .diagram-container { height: auto; min-height: 0; }');
+  // A phone wraps the bar into more than one row: the frame docks it under the drawing instead of over it, and the
+  // desktop rule and the full-screen stage keep the bar where they put it (madarch-47vw.53).
+  expect(html).toContain('@media (max-width: 720px)');
+  expect(html).toContain('html[data-madarch-erd-frame]:not([data-present="true"]) .diagram-nav {\n        position: static;');
+  expect(html).toContain('html[data-madarch-erd-frame]:not([data-present="true"]) .container .diagram-container > svg {');
 });
 
 test('filtering isolated entities keeps self-references, their citations and their qualified names', () => {

@@ -602,6 +602,30 @@ export function archifyFrame(html: string, options: {
       justify-content: flex-end;
       overflow: visible;
     }
+    /* A phone cannot hold the bar in one row: it wraps, and a wrapped bar drawn over the picture covers the last row of
+       table cards. Below the width at which archify reserves room for its own bar, the frame docks it under the drawing
+       instead: the picture takes the height the bar leaves, and the bar covers nothing (madarch-47vw.53). */
+    @media (max-width: 720px) {
+      html[data-madarch-erd-frame]:not([data-present="true"]) .container .diagram-container {
+        display: flex;
+        flex-direction: column;
+        height: clamp(340px, 100vw, 510px);
+        padding: 0.5rem;
+        gap: 0.25rem;
+      }
+      html[data-madarch-erd-frame]:not([data-present="true"]) .container .diagram-container > svg {
+        flex: 1 1 auto;
+        height: auto;
+        max-height: none;
+      }
+      html[data-madarch-erd-frame]:not([data-present="true"]) .diagram-nav {
+        position: static;
+        flex: none;
+        align-self: flex-end;
+        max-width: 100%;
+        margin: 0;
+      }
+    }
     /* The frame measures this page's own container and hands the height to the wiki. Archify's viewer chrome toggles its
        stage rail while it probes, and the rail's compact spacing must never move that measurement: the page keeps the
        roomy geometry it has with the rail off, so a probe cannot grow or shrink the frame and the wiki's own resize

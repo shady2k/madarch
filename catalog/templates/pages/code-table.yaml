@@ -180,6 +180,9 @@ sections:
   query: |
     related(id: $id, edge: "code.trigger-table", inverse: true, kinds: ["code.trigger"], orderBy: [{field: "name"}], first: $triggers_first, after: $triggers_after) {
       edges { node { ... on KindCodeTrigger {
+        # The name's cell is the trigger's own page, so the row carries the two fields a page address is made of; the
+        # words in it are `name` (madarch-47vw.53).
+        id kind
         name timing events functionName bodyUnavailable
         nameAssertions { selected evidence { targetUid locator } }
       } } }
@@ -189,7 +192,9 @@ sections:
     entity(id: $id) { trail { kind label } }
   params:
     path: related
-    pageSize: 10
+    # Five rows, like the other relation lists of this page: the whole page stands inside the operation budget, and a
+    # linked trigger row costs two fields more than a plain one (madarch-47vw.53).
+    pageSize: 5
     emptyText: { en: This table has no triggers, ru: У таблицы нет триггеров }
     columns:
     - label: { en: Name, ru: Имя }
