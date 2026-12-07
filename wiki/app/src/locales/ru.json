@@ -28,7 +28,8 @@
     "closeSymbol": "×"
   },
   "graphRefusal": {
-    "schemaInvalid": "Недопустимое значение в {{path}}: ожидалось {{expected}}, получено {{actual}}."
+    "schemaInvalid": "Недопустимое значение в {{path}}: ожидалось {{expected}}, получено {{actual}}.",
+    "readFailed": "Граф не смог прочитать {{path}}."
   },
   "kinds": {
     "name": "Вид",
@@ -2395,6 +2396,8 @@
     },
     "event": {
       "fill-started": "Заполнение начато.",
+      "graphql-operation-failed": "Чтение графа не удалось.",
+      "graphql-field-read-failed": "Не удалось прочитать одно поле графа.",
       "fill-ended": "Заполнение завершено.",
       "fill-failed": "Заполнение не удалось.",
       "fill-refused": "Заполнение отклонено.",

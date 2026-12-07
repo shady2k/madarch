@@ -1022,7 +1022,7 @@ test('a search the reader emptied the table with keeps its field', async () => {
     { records: { instances: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, edges: [] } } },
   );
   try {
-    expect(page.container.querySelector('[data-testid="table-search"]')?.closest('thead')).not.toBeNull();
+    expect(page.container.querySelector('[data-testid="table-search"]')).not.toBeNull();
     expect(page.container.querySelector('[data-testid="table-empty"]')).not.toBeNull();
   } finally { await page.close(); }
 });
@@ -1065,7 +1065,8 @@ test('the search input of a table stands in its own header row', async () => {
   try {
     const search = page.container.querySelector('[data-testid="table-search"]');
     expect(search).not.toBeNull();
-    expect(search?.closest('thead')).not.toBeNull();
+    expect(search?.closest('table')).toBeNull();
+    expect(page.container.querySelector('thead th')?.textContent).toBe('Label');
     expect(page.container.querySelector('[data-testid="table-find"]')).toBeNull();
   } finally {
     await page.close();

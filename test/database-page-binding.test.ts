@@ -313,7 +313,7 @@ test.each([
   }
 });
 
-test('owned link counts group visible foreign key parts and refuse unrelated link identities', async () => {
+test('owned link counts group visible foreign key parts', async () => {
   const count = 'ownedLinkCount(fieldOwner: {edge: "code.column-table", direction: OUT}, link: "code.foreign-key")';
   const answer = await executeGraphql(owner, { folder, manifests }, {
     query: `query ($orders: ID!, $items: ID!) {
@@ -343,17 +343,152 @@ test('owned link counts group visible foreign key parts and refuse unrelated lin
       await tx.query('RELEASE SAVEPOINT hidden_target');
     }
   });
-
-
-  const read = await executeGraphql(owner, { folder, manifests }, {
-    query: `query ($id: ID!) {
-      entity(id: $id) { ownedLinkCount(fieldOwner: {edge: "code.file-repository", direction: OUT}, link: "code.renamed-from") }
-    }`, variables: { id: (await owner.run(tx => tx.query<{ uid: string }>(
-      "SELECT n.uid::text AS uid FROM node n JOIN entity en ON en.id=n.entity_id WHERE en.name='code.repository' AND n.key->>'name'='madarch'",
-    ))).rows[0]!.uid },
-  });
-  expect(read.body.errors?.[0]?.message).toContain('/link');
 });
+
+test('an owned link refusal closes the snapshot before an unrelated resolver finishes', async () => {
+  const count = 'ownedLinkCount(fieldOwner: {edge: "code.column-table", direction: OUT}, link: "code.foreign-key")';
+  const slowRead = Promise.withResolvers<null>();
+  let slowStarted = false;
+  let slowReleased = false;
+  let countFinished = false;
+  let columnBatchStarts = 0;
+  let snapshotClosed = false;
+  const releaseSlow = () => {
+    slowReleased = true;
+    slowRead.resolve(null);
+  };
+  const observed = new Proxy(owner, { get: (object, key, receiver) => key === 'transaction'
+    ? (mode: 'snapshot', read: (snapshot: OuterTransaction) => Promise<unknown>) => object.transaction(mode, async tx => {
+      const snapshot = new Proxy(tx, { get: (target, field, to) => field === 'query'
+        ? async (...args: Parameters<OuterTransaction['query']>) => {
+          if (args[1]?.includes('code.has-column')) columnBatchStarts += 1;
+          if (args[0].includes('count(DISTINCT e.discriminator)')) {
+            const result = await target.query(...args);
+            // Keep the first batch in flight while the refusal closes the queue to the column batch.
+            await Bun.sleep(30);
+            countFinished = true;
+            return result;
+          }
+          return await target.query(...args);
+        }
+        : Reflect.get(target, field, to) });
+      return await read(snapshot);
+    }).finally(() => { snapshotClosed = true; })
+    : Reflect.get(object, key, receiver) });
+  const deadlineMs = 3000;
+  const watchdog = setTimeout(releaseSlow, deadlineMs * 2);
+  try {
+    const read = await executeGraphql(observed, { folder, manifests, deadlineMs, logs: () => {
+      slowStarted = true;
+      return slowRead.promise;
+    } }, {
+      query: `query ($id: ID!) {
+        logs
+        entity(id: $id) {
+          refused: ${count.replace('code.foreign-key', 'code.renamed-from')}
+          sibling: ${count}
+          ... on KindCodeTable { codeHasColumn(first: 0) { totalCount } }
+        }
+      }`, variables: { id: uid('items') },
+    });
+    expect(slowStarted).toBe(true);
+    expect({ status: read.status, body: read.body }).toMatchObject({
+      status: 400, body: { errors: [{ extensions: { code: 'SCHEMA_INVALID', path: '/link' } }] },
+    });
+    expect(read.body.data).toBeUndefined();
+    expect(slowReleased).toBe(false);
+    expect(snapshotClosed).toBe(true);
+    expect(countFinished).toBe(true);
+    expect(columnBatchStarts).toBe(0);
+    expect(JSON.stringify(read.body)).not.toMatch(/validation\.(?:js|ts)|\/\$bunfs\/|transaction has ended/u);
+  } finally {
+    clearTimeout(watchdog);
+    releaseSlow();
+  }
+});
+
+test.skipIf(!browserEnabled)('Chromium keeps database catalogue filters clear of column headings', async () => {
+  const [{ default: puppeteer }, { resolveBrowserExecutable }, { startPreparedServer }] = await Promise.all([
+    import('puppeteer'), import('../scripts/chromium.js'), import('./prepared-server.js'),
+  ]);
+  const server = await startPreparedServer({ productHome: root, appFolder: join(import.meta.dir, '../wiki/app/dist'), port: 0, log() {} });
+  try {
+    const base = `${server.url}/products/${basename(folder)}`;
+    const count = 'ownedLinkCount(fieldOwner: {edge: "code.column-table", direction: OUT}, link: "code.foreign-key")';
+    const refused = await fetch(`${base}/graphql`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ query: `{ entity(id: "${uid('items')}") { refused: ${count.replace('code.foreign-key', 'code.renamed-from')} sibling: ${count} } }` }),
+    });
+    expect(refused.status).toBe(400);
+    const body = await refused.text();
+    expect(JSON.parse(body)).toMatchObject({ errors: [{ extensions: { code: 'SCHEMA_INVALID', path: '/link' } }] });
+    expect(body).not.toMatch(/validation\.(?:js|ts)|\/\$bunfs\/|transaction has ended/u);
+
+    const browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    try {
+      const records = '[data-section="records"]';
+      const columns = '[data-section="columns"] tbody';
+      for (const { width, height, lang } of [{ width: 1320, height: 750, lang: 'ru' }, { width: 1440, height: 900, lang: 'en' }]) {
+        for (const theme of ['light', 'dark']) {
+          const tab = await browser.newPage();
+          const errors: string[] = [];
+          tab.on('pageerror', error => errors.push(String(error)));
+          tab.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+          tab.on('response', response => { if (response.status() >= 400) errors.push(`HTTP ${String(response.status())} ${response.url()}`); });
+          try {
+            await tab.setViewport({ width, height });
+            await tab.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }]);
+            await tab.evaluateOnNewDocument(language => {
+              if (window === window.top) localStorage.setItem('madarch-wiki-language', language);
+            }, lang);
+            for (const [name, heading] of [
+              ['catalogue-code-column', lang === 'ru' ? 'Столбец' : 'Column'],
+              ['catalogue-code-table', lang === 'ru' ? 'Таблица' : 'Table'],
+            ] as const) {
+              const catalogue = bootstrap.ownTemplates.find(entry => entry.template === name);
+              expect(catalogue).toBeDefined();
+              await tab.goto(`${base}/e/catalogue/${catalogue!.id}?view=records`, { waitUntil: 'domcontentloaded' });
+              await tab.waitForSelector(`${records} tbody tr, [data-testid="role-first-skip"]`);
+              if (await tab.$('[data-testid="role-first-skip"]')) await tab.click('[data-testid="role-first-skip"]');
+              await tab.waitForSelector(`${records} tbody tr`);
+              const layout = await tab.$eval(records, section => {
+                const sectionBox = section.getBoundingClientRect();
+                const search = section.querySelector('[data-testid="table-search"]')!;
+                const filter = search.getBoundingClientRect();
+                const headers = [...section.querySelectorAll('thead th')].map(cell => {
+                  const rect = cell.getBoundingClientRect();
+                  return { text: cell.textContent?.trim(), width: rect.width, left: rect.left, right: rect.right, top: rect.top, clipped: cell.scrollWidth > cell.clientWidth + 1 };
+                });
+                return {
+                  width: filter.width, heightsGap: headers[0]!.top - filter.bottom, headerWidths: headers.map(cell => Math.round(cell.width)),
+                  heading: headers[0]!.text, clipped: headers.some(cell => cell.clipped),
+                  overlap: headers.some((cell, index) => index > 0 && cell.left < headers[index - 1]!.right - 1),
+                  outside: filter.left < sectionBox.left || filter.right > sectionBox.right,
+                  insideCell: search.closest('th') !== null,
+                };
+              });
+              console.log(`${name} ${String(width)}×${String(height)} ${theme}: ${JSON.stringify(layout)}`);
+              expect(layout).toMatchObject({ heading, clipped: false, overlap: false, outside: false, insideCell: false });
+              expect(layout.width).toBeGreaterThan(0);
+              expect(layout.heightsGap).toBeGreaterThanOrEqual(0);
+              if (name === 'catalogue-code-column') {
+                const text = await tab.$eval(`${records} tbody`, section => section.textContent ?? '');
+                for (const badge of ['PK', 'FK', 'UQ']) expect(text).toContain(badge);
+                expect(text).not.toMatch(/ПК|ВК|УК/u);
+              }
+            }
+            await tab.goto(`${base}/e/code.table/${uid('items')}`, { waitUntil: 'domcontentloaded' });
+            await tab.waitForSelector(`${columns} tr`);
+            const text = await tab.$eval(columns, section => section.textContent ?? '');
+            for (const badge of ['PK', 'FK', 'UQ']) expect(text).toContain(badge);
+            expect(text).not.toMatch(/ПК|ВК|УК/u);
+            expect(errors).toEqual([]);
+          } finally { await tab.close(); }
+        }
+      }
+    } finally { await browser.close(); }
+  } finally { await server.stop(); }
+}, 60_000);
 
 // Republishing complete stock catalogues is part of the end-to-end run, alongside the Chromium checks.
 // The stock fixtures come from 35911d404 (pre-A) and 408cec3cd (A).

@@ -232,6 +232,8 @@ const ENGINE_MESSAGES: Readonly<Record<string, string>> = {
   'plugin resumed': 'plugin-resumed',
   'plugin cancelled': 'plugin-cancelled',
   'plugin ignored stop': 'plugin-ignored-stop',
+  'GraphQL operation failed': 'graphql-operation-failed',
+  'GraphQL field read failed': 'graphql-field-read-failed',
   'the plugin was cancelled after ignoring stop': 'plugin-stop-cancelled',
   'the plugin reported an error': 'plugin-reported-error',
   'a plugin cgroup outlived its tree': 'plugin-cgroup-outlived',

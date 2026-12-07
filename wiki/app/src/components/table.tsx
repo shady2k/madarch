@@ -221,8 +221,8 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   const canPage = reads(section, `${section.id}_after`);
   const canFilter = (filters.length > 0 || facets.length > 0) && reads(section, `${section.id}_where`);
   const canSort = sortableOf(columns).length > 0 && reads(section, `${section.id}_orderBy`);
-  /** The header carries the search field, so a table the search emptied keeps drawing it. */
-  const keepsHeader = canFilter && searchField !== '' && section.params['searchInHeader'] === true;
+  // Keep the header and its filter visible when the filter returns no rows.
+  const headerSearch = canFilter && searchField !== '' && section.params['searchInHeader'] === true;
 
   const askPage = (cursor: string | undefined, at2: number): void => {
     const variables: Record<string, unknown> = {};
@@ -350,15 +350,17 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   const before = sizes.slice(0, page).reduce((sum, size) => sum + (size ?? 0), 0);
   // The connection's own paging state decides: a page before this one or a next page makes a pager.
   const paged = canPage && (page > 0 || next.hasNext);
+  const searchInput = <Input value={filterText} type="search" aria-label={searchLabel} placeholder={searchLabel} onChange={(event) => { setFilterText(event.target.value); }} onKeyDown={(event) => { if (event.key === 'Enter') askText(filterText); }} data-testid="table-search" />;
 
   return (
     <>
+      {headerSearch ? <FilterBar><FilterField>{searchInput}</FilterField></FilterBar> : null}
       {canFilter && section.params['searchInHeader'] !== true ? (
         <FilterBar>
           {searchField === '' ? null : (
             <FilterField>
               {localized(filters[0]?.label, language) ?? t('knowledge.tableSearch')}
-              <Input value={filterText} type="search" aria-label={searchLabel} placeholder={searchLabel} onChange={(event) => { setFilterText(event.target.value); }} onKeyDown={(event) => { if (event.key === 'Enter') askText(filterText); }} data-testid="table-search" />
+              {searchInput}
             </FilterField>
           )}
           {searchField === '' ? null : (
@@ -391,9 +393,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
           </FilterBar>
         );
       })}
-      {/* The search lives in the header, so the header outlives an empty answer: a reader who narrowed too far keeps the
-          field that says what they asked (ALX-3037). */}
-      {rows.length > 0 || keepsHeader ? (
+      {rows.length > 0 || headerSearch ? (
         <Table data-testid="table" stickyHeader={section.params['stickyHeader'] === true}>
           <TableHeader>
             <TableRow>{columns.map((column, index) => {
@@ -402,7 +402,6 @@ export function TableSection({ context }: { readonly context: SectionContext }):
               return (
                 <TableHead key={String(index)} numeric={isNumeric(column)} aria-sort={canSort && field !== '' && field === sortField ? (sortDirection === 'ASC' ? 'ascending' : 'descending') : undefined}>
                   {canSort && field !== '' ? <Button variant="ghost" size="sm" onClick={() => askSort(field)} data-testid={`table-sort-${field}`}>{label}</Button> : label}
-                  {index === 0 && canFilter && searchField !== '' && section.params['searchInHeader'] === true ? <Input value={filterText} type="search" aria-label={searchLabel} placeholder={searchLabel} onChange={(event) => { setFilterText(event.target.value); }} onKeyDown={(event) => { if (event.key === 'Enter') askText(filterText); }} data-testid="table-search" /> : null}
                 </TableHead>
               );
             })}</TableRow>

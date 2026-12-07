@@ -28,7 +28,8 @@
     "closeSymbol": "×"
   },
   "graphRefusal": {
-    "schemaInvalid": "Invalid value at {{path}}: expected {{expected}}, got {{actual}}."
+    "schemaInvalid": "Invalid value at {{path}}: expected {{expected}}, got {{actual}}.",
+    "readFailed": "The graph could not read {{path}}."
   },
   "kinds": {
     "name": "Kind",
@@ -2395,6 +2396,8 @@
     },
     "event": {
       "fill-started": "Fill started.",
+      "graphql-operation-failed": "The graph read failed.",
+      "graphql-field-read-failed": "One field of the graph read failed.",
       "fill-ended": "Fill ended.",
       "fill-failed": "The fill failed.",
       "fill-refused": "The fill was refused.",

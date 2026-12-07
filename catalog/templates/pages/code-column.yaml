@@ -51,7 +51,7 @@ sections:
       entityPath: table.edges.0.node.node
     - label:
         en: FK →
-        ru: ВК →
+        ru: FK →
       path: references.edges.0.node.node.label
       qualifyByTrail: true
       entityPath: references.edges.0.node.node

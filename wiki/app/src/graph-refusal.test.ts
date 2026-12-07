@@ -43,6 +43,14 @@ for (const [language, words] of [
       expect(result.errors).toEqual([{ message: words, extensions: refusal }]);
     });
   }
+
+  test(`GraphQL read failures use the reader's ${language} locale and the field path`, async () => {
+    await setWikiLanguage(language);
+    const extensions = { code: 'FAILED', path: '/entity/related' };
+    answer({ errors: [{ message: 'server diagnostic', extensions }] }, 500);
+    const result = await postQuery('', 'query {}', {});
+    expect(result.errors).toEqual([{ message: language === 'ru' ? 'Граф не смог прочитать /entity/related.' : 'The graph could not read /entity/related.', extensions }]);
+  });
 }
 
 test('uncoded command and GraphQL errors keep their messages without inferring codes', async () => {
