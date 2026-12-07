@@ -432,12 +432,14 @@ test.skipIf(sandboxProblem !== undefined)('an incremental plugins-only fill read
     git(code, 'init', '--quiet', '--initial-branch=main');
     writeFileSync(join(code, 'src', 'kept.ts'), [
       'export const ddl = `CREATE TABLE kept (id bigint PRIMARY KEY);',
-      'CREATE VIEW kept_view AS SELECT id FROM kept;',
-      'CREATE TRIGGER view_guard INSTEAD OF INSERT ON kept_view FOR EACH ROW EXECUTE FUNCTION guard();',
-      'CREATE TRIGGER dynamic_guard BEFORE INSERT ON ${runtimeTable} EXECUTE FUNCTION guard();',
       'CREATE TRIGGER kept_guard BEFORE INSERT OR UPDATE ON kept EXECUTE FUNCTION guard();`;',
     ].join('\n'));
-    writeFileSync(join(code, 'src', 'changed.ts'), 'export const ddl = `CREATE TABLE retired (id bigint PRIMARY KEY); CREATE TEMP TABLE scratch (id bigint);`;');
+    writeFileSync(join(code, 'src', 'changed.ts'), [
+      'export const ddl = `CREATE TABLE retired (id bigint PRIMARY KEY); CREATE TEMP TABLE scratch (id bigint);',
+      'CREATE VIEW kept_view AS SELECT id FROM kept;',
+      'CREATE TRIGGER view_guard INSTEAD OF INSERT ON kept_view FOR EACH ROW EXECUTE FUNCTION guard();',
+      'CREATE TRIGGER dynamic_guard BEFORE INSERT ON ${runtimeTable} EXECUTE FUNCTION guard();`;',
+    ].join('\n'));
     git(code, 'add', '-A');
     git(code, 'commit', '--quiet', '-m', 'Two schema sources');
 
@@ -479,13 +481,14 @@ test.skipIf(sandboxProblem !== undefined)('an incremental plugins-only fill read
     expect(first.outcomes.find(outcome => outcome.plugin === 'db-schema' && outcome.kind === 'code.trigger'))
       .toMatchObject({ end: 'partial', problems: 2, reason: expect.stringContaining('view_guard') });
 
-    // The unchanged source needs its previous publication. The other table becomes session-local.
+    // The unchanged source needs its previous publication. The changed source resolves its trigger problems and
+    // makes its table session-local, so the now-complete plan can retire that table.
     writeFileSync(join(code, 'src', 'changed.ts'), 'export const ddl = `CREATE TEMP TABLE retired (id bigint PRIMARY KEY);`;');
     git(code, 'add', '-A');
     git(code, 'commit', '--quiet', '-m', 'Make one table session-local');
     const second = await fill('incremental');
 
-    for (const kind of ['code.database', 'code.table']) {
+    for (const kind of ['code.database', 'code.table', 'code.trigger']) {
       expect(second.outcomes.find(outcome => outcome.plugin === 'db-schema' && outcome.kind === kind))
         .toMatchObject({ end: 'complete', problems: 0 });
     }
