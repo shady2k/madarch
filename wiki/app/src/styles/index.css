@@ -2351,12 +2351,32 @@ a.graph-diagram-element-label:hover {
 .file-text-body { padding: 20px 24px; font-size: var(--fs-prose); line-height: var(--fs-prose-line); }
 .file-text-body-source { padding: 0; font-family: var(--font-mono); font-size: var(--fs-code); line-height: 1.55; }
 
-/* A fact's term and its value sit on one baseline; a warning's strip stands under the value it names, never as an empty
-   left column (ALX-3062). */
+/* A fact's term and its value sit on one baseline; a warning is the row itself, so it is not a term in a column with a
+   notice beside it but one strip across the whole width, the label inside it (ALX-3062). */
 [data-testid="facts"] { align-items: baseline; }
 [data-testid="facts"] dt { padding-block: 1px; }
-[data-testid="facts"] .ui-alert { margin-block: 4px 2px; padding: 9px 12px; font-size: var(--fs-code); background: var(--surface-subtle); border-inline-start: 2px solid var(--border-strong); border-radius: 4px; }
-[data-testid="facts"] .ui-alert [data-testid="provenance-chip"] { font-size: var(--fs-meta); }
+[data-testid="facts"] .fact-warning {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin-block: 2px;
+  padding: 9px 12px;
+  border-inline-start: 2px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface-subtle);
+  font-size: var(--fs-code);
+  line-height: var(--fs-code-line);
+}
+[data-testid="facts"] .fact-warning dt { padding: 0; font-weight: 600; color: var(--text); }
+[data-testid="facts"] .fact-warning dd { margin: 0; min-inline-size: 0; color: var(--text-secondary); }
+/* The notice keeps its role and its words, not a second box inside the strip. */
+[data-testid="facts"] .fact-warning .ui-alert,
+[data-testid="facts"] .fact-warning .ui-alert > div { margin: 0; padding: 0; border: 0; background: none; border-radius: 0; font-size: inherit; line-height: inherit; }
+[data-testid="facts"] .fact-warning .ui-alert [data-testid="provenance-chip"] { font-size: var(--fs-meta); }
+/* A contested field keeps its notice beside its value: it belongs to one fact, not to the page. */
+[data-testid="facts"] dd .ui-alert { margin-block: 4px 2px; }
 
 /* ---- The Files page: the map, its switches, its legend and the table (madarch-j9ao.1) -------------- */
 /* The Files page's controls: one segmented choice per group, its label above the choice. */

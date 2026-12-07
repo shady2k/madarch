@@ -169,7 +169,30 @@ test('kind-page bars keep ranked entities with the same label as separate rows',
  * The database's one grid (madarch-47vw.23): the facts read the entity below an alias of the section's own operation, so
  * the disputed field names arrive below that alias too, and a value the template maps to no words is not drawn at all —
  * a source that does not describe a database's migrations states no migration line.
- */
+ */test('a warning is one strip across the facts, its label inside it, not a term column with a notice beside it', async () => {
+  // The table template's «Неполная схема» row (ALX-3062): the reader sees one full-width strip, and the label the template
+  // gives the row stands inside it — no empty term column on the left.
+  const page = await render({
+    omitEmpty: true,
+    rows: [
+      { label: { en: 'Incomplete schema' }, path: 'entity.unsupported', format: 'warning' },
+      { label: { en: 'Schema' }, path: 'entity.schema' },
+    ],
+  }, { entity: { unsupported: 'Two statements could not be read.', schema: 'public' } }, FactsSection);
+  try {
+    const strip = page.host.querySelector('[data-testid="fact-warning"]');
+    expect(strip).not.toBeNull();
+    expect(strip?.tagName).toBe('DIV');
+    // The label and the words are one row: the strip holds the term first and the notice after it.
+    expect(strip?.querySelector('dt')?.textContent).toBe('Incomplete schema');
+    expect(strip?.querySelector('dd')?.textContent).toContain('Two statements could not be read.');
+    expect(strip?.querySelector('[role="alert"]')).not.toBeNull();
+    // Every other row keeps the two columns, and the label is not drawn anywhere else.
+    const terms = [...page.host.querySelectorAll('[data-testid="facts"] > dt')].map(term => term.textContent);
+    expect(terms).toEqual(['Schema']);
+  } finally { await page.close(); }
+});
+
 test('a facts grid read below an alias keeps its dispute marks and drops the words its template says are none', async () => {
   const page = await render({
     contestedPath: 'entity.contested',

@@ -216,6 +216,14 @@ export function DefinitionList({ columns = false, className, ...props }: HTMLAtt
   // value share one baseline, and the facts take the body's own size (ALX-3062).
   return <dl className={cn(columns && 'm-0 grid grid-cols-1 gap-x-4 gap-y-1 text-body md:grid-cols-[max-content_minmax(0,1fr)]', className)} {...props} />;
 }
+/**
+ * A facts row that is one block of its own instead of a term column and a value column (ALX-3062): a warning is the strip
+ * itself, across the whole width of the facts, with its label inside it and no empty column beside it. Outside a grid the
+ * wrapper holds an ordinary term and value as before.
+ */
+export function DefinitionRow({ warning = false, className, ...props }: HTMLAttributes<HTMLDivElement> & { readonly warning?: boolean }) {
+  return <div className={cn(warning && 'fact-warning', className)} {...props} />;
+}
 export function DefinitionTerm(props: HTMLAttributes<HTMLElement>) { return <dt {...props} />; }
 export function DefinitionValue(props: HTMLAttributes<HTMLElement>) { return <dd {...props} />; }
 /** A list without markers; `grid` lays its rows out as a grid with the named gap between them. */

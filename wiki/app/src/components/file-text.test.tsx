@@ -215,3 +215,51 @@ test('a later range names the blob the first answer held, and a moved blob resta
     await page.close();
   }
 });
+
+test('«Копировать» reads the file to its end and copies all of it, or copies nothing and says so', async () => {
+  // The card's own action speaks for the file, while the view holds only the ranges it drew (ALX-3062): a copy reads every
+  // range first, and a read or a clipboard that fails leaves the clipboard untouched.
+  const writes: string[] = [];
+  Object.defineProperty(globalThis.navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async (text: string) => { writes.push(text); } },
+  });
+  let clipboardRefuses = false;
+  Object.defineProperty(globalThis.navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async (text: string) => {
+      if (clipboardRefuses) throw new Error('the browser closed the clipboard');
+      writes.push(text);
+    } },
+  });
+  const ranges: number[] = [];
+  sourceStub((variables) => {
+    const from = Number(variables['from'] ?? 1);
+    if (from === 1) ranges.push(1);
+    else ranges.push(from);
+    return from === 1
+      ? { text: 'one\n', lines: 2, bytes: 8, binary: false, blob: 'a'.repeat(40), from: 1, complete: false, next: { line: 2, column: 1 } }
+      : { text: 'two\n', lines: 2, bytes: 8, binary: false, blob: 'a'.repeat(40), from: 2, complete: true, next: null };
+  });
+  const page = await render(context('src/pair.ts'));
+  try {
+    const copy = page.container.querySelector<HTMLButtonElement>('[data-testid="file-text-copy"]');
+    expect(copy).not.toBeNull();
+    expect(copy?.textContent).toBe('Копировать');
+    await act(async () => { copy?.click(); });
+    await settle();
+    // The first range said where it continues, so the copy read the second one too and wrote the whole file.
+    expect(ranges).toEqual([1, 1, 2]);
+    expect(writes).toEqual(['one\ntwo\n']);
+    expect(page.container.querySelector('[data-testid="file-text-copy-status"]')?.textContent).toContain('целиком скопирован');
+    clipboardRefuses = true;
+    writes.length = 0;
+    await act(async () => { copy?.click(); });
+    await settle();
+    expect(writes).toEqual([]);
+    expect(page.container.querySelector('[data-testid="file-text-copy-status"]')?.textContent).toContain('Ничего не скопировано');
+  } finally {
+    delete (globalThis.navigator as { clipboard?: unknown }).clipboard;
+    await page.close();
+  }
+});
