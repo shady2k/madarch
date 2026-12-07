@@ -14,7 +14,7 @@ sections:
     query: |
       instances(where: $records_where, orderBy: $records_orderBy, first: $records_first, after: $records_after) {
         edges { node { id kind label trail { id kind label } ... on KindCodeColumn {
-          type nullable default primaryKey check
+          type nullable default primaryKey unique check
           references: related(edge: "code.foreign-key", inverse: false, kinds: ["code.column"], first: 20) { edges { node { id kind label } } pageInfo { hasNextPage } totalCount }
         } } }
         pageInfo { hasNextPage endCursor }
@@ -30,8 +30,9 @@ sections:
           path: node.label
           qualifyByTrail: true
           badges:
-            - { label: { en: PK, ru: ПК }, path: node.primaryKey }
-            - { label: { en: FK, ru: ВК }, path: node.references.edges.0.node, when: present }
+            - { label: { en: PK, ru: PK }, path: node.primaryKey }
+            - { label: { en: FK, ru: FK }, path: node.references.edges.0.node, when: present }
+            - { label: { en: UQ, ru: UQ }, path: node.unique }
         - { label: { en: Table, ru: Таблица }, path: node.trail, trailKind: code.table }
         - { label: { en: Database, ru: База данных }, path: node.trail, trailKind: code.database }
         - label: { en: Type and constraints, ru: Тип и ограничения }

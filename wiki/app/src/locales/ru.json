@@ -28,7 +28,8 @@
     "closeSymbol": "×"
   },
   "graphRefusal": {
-    "schemaInvalid": "Недопустимое значение в {{path}}: ожидалось {{expected}}, получено {{actual}}."
+    "schemaInvalid": "Недопустимое значение в {{path}}: ожидалось {{expected}}, получено {{actual}}.",
+    "readFailed": "Граф не смог прочитать {{path}}."
   },
   "kinds": {
     "name": "Вид",

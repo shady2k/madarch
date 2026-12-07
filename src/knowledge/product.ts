@@ -851,7 +851,12 @@ export class KnowledgeProduct {
       const answer = await readWorker(this.readDescriptor(withSources).then((descriptor): { kind: 'graphql'; descriptor: ReadDescriptor; operation: typeof operation } => ({ kind: 'graphql', descriptor, operation })), this.readDeadlineMs);
       return await this.fillServiceFields(operation, document, answer, service);
     } catch (error) {
-      return { status: 200, body: { errors: [{ message: error instanceof Error ? error.message : String(error), extensions: { code: error instanceof Error && error.name === 'TimeoutError' ? 'TIMEOUT' : 'FAILED' } }] } };
+      if (error instanceof Error && error.name === 'TimeoutError') {
+        return { status: 200, body: { errors: [{ message: 'The graph read timed out.', extensions: { code: 'TIMEOUT' } }] } };
+      }
+      const report = this.options.errorLog ?? console.error;
+      report(`GraphQL read failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+      return { status: 500, body: { errors: [{ message: 'The graph read failed.', extensions: { code: 'FAILED', path: '/query' } }] } };
     }
   }
 

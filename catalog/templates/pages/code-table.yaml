@@ -82,12 +82,12 @@ sections:
         ru: Столбец
       path: node.label
       badges:
-      - label: { en: PK, ru: ПК }
+      - label: { en: PK, ru: PK }
         path: node.primaryKey
-      - label: { en: UK, ru: УК }
+      - label: { en: UQ, ru: UQ }
         path: node.unique
       # A foreign key is a relation, not a boolean: the badge stands while the relation answers an edge.
-      - label: { en: FK, ru: ВК }
+      - label: { en: FK, ru: FK }
         path: node.references.edges.0.node
         when: present
     - label:

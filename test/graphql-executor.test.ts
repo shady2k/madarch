@@ -303,7 +303,7 @@ describe('the GraphQL executor', () => {
     const second = await graphql(query, { id: repositoryId, after: connection.pageInfo.endCursor });
     expect((second['entity'] as any).related).toMatchObject({ totalCount: 2, pageInfo: {hasNextPage: false}, edges: [{ node: { label: 'a.ts' } }] });
     const invalid = await refusal(`{ related(id:"${repositoryId}",edge:"demo.contains",depth:4) {totalCount} }`);
-    expect(invalid.message).toContain('related depth must be between 1 and 3');
+    expect(invalid).toMatchObject({ status: 400, code: 'SCHEMA_INVALID', message: '/depth: expected integer from 1 to 3' });
   });
 
 

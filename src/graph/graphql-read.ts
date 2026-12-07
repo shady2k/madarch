@@ -2562,12 +2562,12 @@ export class ReadContext {
     if (uid === '' || edgeName === '') return { edges: [], pageInfo: { endCursor: null, hasNextPage: false }, totalCount: 0 };
     const edge = this.published.edges.find((one) => one.name === edgeName);
     const depth = Math.trunc(Number(args['depth'] ?? 1));
-    if (depth < 1 || depth > 3) throw new Error('related depth must be between 1 and 3');
+    if (depth < 1 || depth > 3) throw new GraphRefusal('/depth', 'integer from 1 to 3', depth);
     const requestedKinds = Array.isArray(args['kinds']) ? args['kinds'] as string[] : undefined;
     const kinds = requestedKinds ?? (inverse ? edge?.from : edge?.to) ?? [];
     const kind = kinds.length === 1 ? this.published.kinds.find((one) => one.name === kinds[0]) : undefined;
-    if (kind === undefined && (args['where'] !== undefined && args['where'] !== null || Array.isArray(args['orderBy']) && args['orderBy'].length > 0)) {
-      throw new Error('related where and orderBy require one declared target kind');
+    if (kind === undefined && (args['where'] != null || Array.isArray(args['orderBy']) && args['orderBy'].length > 0)) {
+      throw new GraphRefusal('/kinds', 'one declared target kind for related where or orderBy', kinds);
     }
     const question: RelatedQuestion = {
       edgeName, inverse, depth, first: clampFirst(args['first'] as number | null | undefined),

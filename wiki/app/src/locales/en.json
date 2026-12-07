@@ -28,7 +28,8 @@
     "closeSymbol": "×"
   },
   "graphRefusal": {
-    "schemaInvalid": "Invalid value at {{path}}: expected {{expected}}, got {{actual}}."
+    "schemaInvalid": "Invalid value at {{path}}: expected {{expected}}, got {{actual}}.",
+    "readFailed": "The graph could not read {{path}}."
   },
   "kinds": {
     "name": "Kind",
