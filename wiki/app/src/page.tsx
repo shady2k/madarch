@@ -9,6 +9,7 @@ import { Disclosure, DisclosureSummary } from './components/ui/disclosure.js';
 import { Alert, AlertDescription, AlertTitle } from './components/ui/alert.js';
 import { BulletList, InlineGroup, ListItem, PageArticle, PageSection, SectionTitle, TextLink } from './components/ui/typography.js';
 import { HeaderSection } from './components/header.js';
+import { PageActionsProvider } from './components/ui/page-actions.js';
 import { at } from './components/format.js';
 import { edgesOf, nextOf, totalOf } from './components/connection.js';
 import { FactsSection } from './components/facts.js';
@@ -176,6 +177,7 @@ export function PageView({ composition, data, runtime }: { readonly composition:
     </InlineGroup>
   );
   return (
+    <PageActionsProvider>
     <PageArticle data-testid="page">
       {journalPlace === 'top' ? journalLink : null}
       {findings.length === 0 ? null : (
@@ -191,6 +193,7 @@ export function PageView({ composition, data, runtime }: { readonly composition:
       {composition.sections.filter((section) => !tabbed.has(section.id)).map(render)}
       {journalPlace === 'bottom' ? journalLink : null}
     </PageArticle>
+    </PageActionsProvider>
   );
 }
 

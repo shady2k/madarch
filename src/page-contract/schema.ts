@@ -67,6 +67,8 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
       provenanceRepositoryKind: { type: 'string' },
       /** The home page takes the product's own name from the frame, not the home entity's page title. */
       productTitle: { type: 'boolean' },
+      /** The page stands directly in the product (the entity catalogue): its trail starts at the product's own page. */
+      productCrumb: { type: 'boolean' },
       /** The containers the graph answered, each a link: the list of `{id, kind, label}` the breadcrumb walks. */
       chainPath: { type: 'string' },
       /** The way up: the field holding the repository and the field holding the path, whose folders the trail names. */
@@ -76,7 +78,9 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
         properties: { repository: { type: 'string' }, path: { type: 'string' } },
       },
     },
-    required: ['titlePath'],
+    // A title the section states itself (`title:`) needs no path: a page whose header names no entity takes its heading and
+    // its breadcrumb from the template, as the entity catalogue does (ALX-3088).
+    required: [],
   },
   // Every field the graph states of the entity, with the opinions that hold it (madarch-64o5.134).
   details: { parameters: { path: { type: 'string' }, omitEmpty: { type: 'boolean' } }, required: [] },

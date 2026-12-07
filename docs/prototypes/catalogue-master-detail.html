@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Каталог сущностей — раскладка master-detail (ALX-3088)</title>
+<style>
+  :root { --bg-page: #fff; --text: #14171a; --text-secondary: #4a5158; --text-muted: #767e85; --border: #d8dcdf; --surface-hover: #f2f3f4; --surface-active: #e7e9ea; --radius-row: 6px; --radius-control: 6px; font-family: Inter, system-ui, sans-serif; }
+  body { margin: 0; background: var(--bg-page); color: var(--text); font-size: 14px; }
+  main { max-width: 1240px; margin: 0 auto; padding: 16px 24px 48px; }
+  .trail { font-size: 12px; color: var(--text-secondary); margin: 0 0 6px; }
+  .trail a { color: inherit; }
+  .headline { display: flex; align-items: baseline; gap: 10px; }
+  h1 { font-size: 26px; line-height: 1.2; margin: 0; }
+  .action { margin-inline-start: auto; height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: #fff; font-size: 13px; cursor: pointer; }
+  .lead { color: var(--text-secondary); margin: 8px 0 0; }
+  .filters { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; background: var(--bg-page); border-bottom: 1px solid var(--border); }
+  .filters input, .filters button { height: 32px; font-size: 13px; border: 1px solid var(--border); border-radius: var(--radius-control); background: #fff; color: var(--text); padding: 0 10px; }
+  .filters input { flex: 1 1 240px; min-width: 0; }
+  .quiet { color: var(--text-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .split { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 20px; }
+  .areas { position: sticky; top: 56px; margin: 0; padding: 0; list-style: none; }
+  .areas button { display: flex; justify-content: space-between; gap: 8px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: transparent; font: inherit; font-size: 13px; color: var(--text-secondary); cursor: pointer; }
+  .areas button:hover { background: var(--surface-hover); color: var(--text); }
+  .areas button[aria-current="true"] { background: var(--surface-active); color: var(--text); font-weight: 500; }
+  .areas .count { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .content { min-width: 0; }
+  h3 { font-size: 14px; margin: 8px 0 4px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; font-weight: 500; color: var(--text-secondary); padding: 6px 10px; background: #f7f8f8; }
+  th.numeric, td.numeric { text-align: right; width: 100px; }
+  td { height: 40px; padding: 0 10px; border-bottom: 1px solid var(--border); }
+  td.name { width: 220px; font-weight: 500; }
+  td.description { max-width: 0; }
+  td.description span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text-muted); font-size: 13px; }
+  td.state { width: 110px; white-space: nowrap; }
+  .badge { display: inline-block; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; color: var(--text-secondary); }
+  .badge.solid { background: var(--surface-active); color: var(--text); }
+  details summary { cursor: pointer; color: var(--text-muted); font-size: 13px; }
+  @media (max-width: 1179px) { .split { grid-template-columns: minmax(0, 1fr); } .areas { display: none; } }
+  @media (max-width: 639px) { .filters input { flex-basis: 100%; } }
+</style>
+</head>
+<body>
+<main>
+  <p class="trail"><a href="/">madarch</a> / Каталог сущностей</p>
+  <div class="headline">
+    <h1>Каталог сущностей</h1>
+    <button class="action">Выбрать для заполнения</button>
+  </div>
+  <p class="lead">Виды, объявленные продуктом: что это, сколько записей, кто заполняет и в каком состоянии.</p>
+
+  <div class="filters" role="group" aria-label="Фильтры каталога">
+    <input type="search" placeholder="Поиск видов" aria-label="Поиск видов">
+    <button>В продукте: Любое ▾</button>
+    <button>Заполнение: Любое ▾</button>
+    <button aria-pressed="false">Только с записями</button>
+    <span class="quiet">Показано 503 вида из 503 вида · 12 480 записей</span>
+    <button>Сбросить</button>
+  </div>
+
+  <div class="split">
+    <nav aria-label="Области каталога">
+      <ul class="areas">
+        <li><button aria-current="true"><span>Все области</span><span class="count">503</span></button></li>
+        <li><button><span>Требования</span><span class="count">42</span></button></li>
+        <li><button><span>Код</span><span class="count">96</span></button></li>
+        <li><button><span>Документация</span><span class="count">37</span></button></li>
+        <li><button><span>Эксплуатация</span><span class="count">51</span></button></li>
+        <li><button><span>Безопасность</span><span class="count">28</span></button></li>
+      </ul>
+    </nav>
+    <div class="content">
+      <h3>Требования</h3>
+      <table>
+        <thead>
+          <tr><th>Вид</th><th>Что это</th><th class="numeric">Записи</th><th>Состояние</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="name">Пользовательские истории</td>
+            <td class="description"><span>Короткие рассказы о том, чего человек ждёт от продукта, с их пользой и условиями приёмки.</span></td>
+            <td class="numeric">128</td>
+            <td class="state"><span class="badge solid">Заполнено</span> <span class="badge">В продукте</span></td>
+          </tr>
+          <tr>
+            <td class="name">Варианты использования</td>
+            <td class="description"><span>Шаги, которыми действующий участник достигает результата, и то, что случается при ошибке.</span></td>
+            <td class="numeric">64</td>
+            <td class="state"><span class="badge solid">Заполнено</span> <span class="badge">В продукте</span></td>
+          </tr>
+          <tr>
+            <td class="name">Правила предметной области</td>
+            <td class="description"><span>Ограничения, которые держит продукт: что всегда верно и что запрещено.</span></td>
+            <td class="numeric">0</td>
+            <td class="state"><span class="badge">Не заполнено</span> <span class="badge">Доступен к подключению</span></td>
+          </tr>
+        </tbody>
+      </table>
+      <details>
+        <summary>Подробности заполнения</summary>
+        <p class="quiet">Заполнит: disk · Заполнит агент: Определение</p>
+      </details>
+    </div>
+  </div>
+</main>
+</body>
+</html>

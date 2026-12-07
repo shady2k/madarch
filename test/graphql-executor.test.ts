@@ -527,11 +527,13 @@ describe('the GraphQL executor', () => {
     };
     const page = composePage(bootstrap, { template: 'catalogue' });
     expect(page.findings).toEqual([]);
-    // The header reads the product's name; the catalogue's kinds come from the command's navigation and plan reads.
-    expect(page.operation).toContain('s_header: home');
+    // The header names the page in the template's own words, so it asks the graph nothing (ALX-3088): the catalogue's
+    // kinds come from the command's own index read, and the page never lists them by a query of its own.
+    expect(page.operation).not.toContain('s_header');
+    expect(page.operation).toContain('catalogueIndex');
     expect(page.operation).not.toContain('s_kinds');
     const data = await graphql(page.operation, page.variables);
-    expect(data).toHaveProperty('s_header');
+    expect(data).toHaveProperty('s_catalogue');
   });
 
   test('the bootstrap names the templates, the pages they open and the roles', async () => {

@@ -55,11 +55,55 @@ export function prepareAddress(kinds: readonly string[], pluginsOnly = false, wi
   return `/p/prepare?${query.toString()}`;
 }
 
+/**
+ * The catalogue's filter slice, as its address carries it (ALX-3088): the search, the chosen area, the two filters and the
+ * «only kinds with records» switch are the page's own state, and the address is where a reload or a Back finds them again.
+ */
+export interface CatalogueSlice {
+  readonly select?: boolean;
+  readonly kinds?: readonly string[];
+  readonly q?: string;
+  readonly area?: string;
+  readonly taken?: string;
+  readonly fill?: string;
+  readonly records?: boolean;
+}
+
+/** The filter slice an address's query holds; a value the page does not offer falls back to «any». */
+export function catalogueFiltersOf(search: string): { readonly q: string; readonly area: string; readonly taken: string; readonly fill: string; readonly records: boolean } {
+  const query = new URLSearchParams(search.startsWith('?') ? search : `?${search}`);
+  const taken = query.get('taken') ?? 'any';
+  const fill = query.get('fill') ?? 'any';
+  return {
+    q: query.get('q') ?? '',
+    area: query.get('area') ?? '',
+    taken: taken === 'in' || taken === 'out' ? taken : 'any',
+    fill: fill === 'plugins' || fill === 'agent' ? fill : 'any',
+    records: query.get('records') === '1',
+  };
+}
+
+/**
+ * The catalogue's address with the slice it holds: the selection mode and the kinds it names, then the filters. One
+ * writer, so a press on a filter never drops a selection and a press on a kind never drops a filter.
+ */
+export function catalogueAddress(slice: CatalogueSlice = {}): string {
+  const query = new URLSearchParams();
+  if (slice.select === true) query.set('select', '1');
+  const kinds = [...new Set(slice.kinds ?? [])].filter((kind) => kind !== '').sort();
+  if (kinds.length > 0) query.set('kinds', kinds.join(','));
+  if (slice.q !== undefined && slice.q !== '') query.set('q', slice.q);
+  if (slice.area !== undefined && slice.area !== '') query.set('area', slice.area);
+  if (slice.taken !== undefined && slice.taken !== 'any') query.set('taken', slice.taken);
+  if (slice.fill !== undefined && slice.fill !== 'any') query.set('fill', slice.fill);
+  if (slice.records === true) query.set('records', '1');
+  const text = query.toString();
+  return text === '' ? PAGE_ADDRESSES.catalogue : `${PAGE_ADDRESSES.catalogue}?${text}`;
+}
+
 /** The catalogue in selection mode with these kinds checked; the server adds their prerequisites. */
 export function catalogueSelectionAddress(kinds: readonly string[] = []): string {
-  const query = new URLSearchParams({ select: '1' });
-  if (kinds.length > 0) query.set('kinds', [...new Set(kinds)].sort().join(','));
-  return `/p/catalogue?${query.toString()}`;
+  return catalogueAddress({ select: true, kinds });
 }
 
 /** One fill run's page, the `run` template with the run's id as its variable. */
