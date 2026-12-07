@@ -589,6 +589,7 @@
     "test/catalogue-template-upgrade.test.ts": 7312,
     "test/fill-plan-words.test.ts": 3650,
     "test/starter-plugin-fields.test.ts": 12342,
-    "test/agent-fill-key-edges.test.ts": 5243
+    "test/agent-fill-key-edges.test.ts": 5243,
+    "test/knowledge-settings-concurrency.test.ts": 3958
   }
 }
