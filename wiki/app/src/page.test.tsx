@@ -984,6 +984,23 @@ test('directed relation list links both ways and omits a truly empty section', a
   try { expect(empty.container.querySelector('[data-section="relations"]')).toBeNull(); } finally { await empty.close(); }
 });
 
+test('directed list pages its two sources independently', async () => {
+  const page = await renderPage([section('mentions', 'relations', { layout: 'list', sources: [
+    { path: 'outgoing', direction: 'outgoing', after: 'mentions_out_after' },
+    { path: 'incoming', direction: 'incoming', after: 'mentions_in_after' },
+  ] })], { mentions: {
+    outgoing: { totalCount: 7, pageInfo: { hasNextPage: true, endCursor: 'out-cursor' }, edges: [{ node: { to: { id: 'a', kind: 'doc', label: 'A' } } }] },
+    incoming: { totalCount: 8, pageInfo: { hasNextPage: true, endCursor: 'in-cursor' }, edges: [{ node: { from: { id: 'b', kind: 'doc', label: 'B' } } }] },
+  } });
+  try {
+    const outgoing = page.container.querySelector('button[aria-label="Outgoing ↗ Next page"]') as HTMLButtonElement;
+    const incoming = page.container.querySelector('button[aria-label="Incoming ↙ Next page"]') as HTMLButtonElement;
+    expect(outgoing).not.toBeNull(); expect(incoming).not.toBeNull();
+    await act(async () => { outgoing.click(); incoming.click(); });
+    expect(page.reloads).toEqual([{ mentions_out_after: 'out-cursor' }, { mentions_in_after: 'in-cursor' }]);
+  } finally { await page.close(); }
+});
+
 test('directed relations say when a source page the graph cut holds more rows', async () => {
   const page = await renderPage([section('relations', 'relations', { sources: [{ path: 'outgoing', direction: 'outgoing' }], showDirection: true, columns: [{ label: { en: 'Constraint' }, path: 'node.name' }] })], {
     relations: { outgoing: { totalCount: 9, pageInfo: { hasNextPage: true, endCursor: 'c' }, edges: [{ node: { name: 'A' } }, { node: { name: 'B' } }] } },

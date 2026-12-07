@@ -5,6 +5,9 @@ extends: entity
 # An index is a structure over columns, so its page draws no diagram, and the graph's raw record of it and its relation
 # lists are no reader's documentation either (madarch-47vw.23).
 excludeSections: [diagram, details, outgoing, backlinks]
+variables:
+  mentions_out_after: { type: String }
+  mentions_in_after: { type: String }
 journal-link: bottom
 records:
 - code.index
@@ -116,16 +119,18 @@ sections:
   component: relations
   title: { en: Relations and mentions, ru: Связи и упоминания }
   query: |
-    outgoing(first: 5, excludeEdges: ["code.has-column", "code.column-table", "code.has-index", "code.index-table", "code.index-column", "code.foreign-key", "code.table-database"]) {
+    outgoing(first: $mentions_first, after: $mentions_out_after, excludeEdges: ["code.has-column", "code.column-table", "code.has-index", "code.index-table", "code.index-column", "code.foreign-key", "code.table-database"]) {
       edges { node { edge label to { id kind label } } }
       totalCount pageInfo { hasNextPage endCursor }
     }
-    backlinks(first: 5, excludeEdges: ["code.has-column", "code.column-table", "code.has-index", "code.index-table", "code.index-column", "code.foreign-key", "code.table-database"]) {
+    backlinks(first: $mentions_first, after: $mentions_in_after, excludeEdges: ["code.has-column", "code.column-table", "code.has-index", "code.index-table", "code.index-column", "code.foreign-key", "code.table-database"]) {
       edges { node { edge label from { id kind label } } }
       totalCount pageInfo { hasNextPage endCursor }
     }
   params:
     layout: list
+    omitEmpty: true
+    pageSize: 5
     sources:
-    - { path: outgoing, direction: outgoing }
-    - { path: backlinks, direction: incoming }
+    - { path: outgoing, direction: outgoing, after: mentions_out_after }
+    - { path: backlinks, direction: incoming, after: mentions_in_after }
