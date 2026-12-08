@@ -608,6 +608,19 @@ describe('gate 2: everything is a vertex or an edge', () => {
     expect(found.map((violation) => [violation.file, violation.symbol])).toEqual([['src/a.ts', 'demo']]);
   });
 
+  test('an owner-authorised cache table passes in its named module, and a fourth table there is refused', async () => {
+    const home = fixture({
+      'src/adapters/schemas/pinned-text-index.ts': [
+        "export const declared = 'CREATE TABLE pinned_text_payload (id bigint)'",
+        "export const extra = 'CREATE TABLE pinned_text_extra (id bigint)'",
+      ].join(';\n') + ';\n',
+    });
+    const found = await tableSourceViolations(home);
+    expect(found.map((violation) => [violation.file, violation.symbol])).toEqual([
+      ['src/adapters/schemas/pinned-text-index.ts', 'pinned_text_extra'],
+    ]);
+  });
+
   test('the catalogue refuses a reference field and a free json field', () => {
     const home = fixture(catalogue('demo.task', [
       'id: practice.demo-task',

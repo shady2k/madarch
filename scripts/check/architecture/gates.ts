@@ -2096,6 +2096,17 @@ export function productDataViolations(root: string, modules: Map<string, GateMod
 /** The only modules allowed to make a table: the graph core's installation and the generator from the manifest. */
 export const TABLE_SOURCES: readonly string[] = ['src/adapters/schemas/graph-contract.ts', 'src/adapters/schemas/graph-definition.ts'];
 
+/**
+ * The tables an owner decision lets one more module make, each named here rather than listed as debt in
+ * `.architecture/violations.json`. The pinned-text cache (ALX-3262, 2026-12-08 19:48 MSK; ADR 0042, "R3 pinned-text
+ * index design") is one rebuildable projection of the text Git holds for the graph's pins: it is neither a vertex nor
+ * an edge, so it is not the graph's own table, and it is dropped and rebuilt without touching a fact, pin or grant.
+ * A table this map does not name is reported by the rule as before.
+ */
+export const AUTHORISED_TABLE_SOURCES: ReadonlyMap<string, readonly string[]> = new Map([
+  ['src/adapters/schemas/pinned-text-index.ts', ['pinned_text_payload', 'pinned_text_snapshot_member', 'pinned_text_publication']],
+]);
+
 /** The tables one SQL text creates, read by PostgreSQL's own parser. */
 async function createdTables(text: string): Promise<string[]> {
   const first = text.trimStart().split(/\s/u)[0]?.toUpperCase();
@@ -2128,16 +2139,18 @@ async function createdTables(text: string): Promise<string[]> {
   return tables;
 }
 
-/** Gate 2: CREATE TABLE only in the graph core's installation and the generator from the manifest. */
+/** Gate 2: CREATE TABLE only in the graph core's installation, the generator from the manifest, and a named cache. */
 export async function tableSourceViolations(root: string, modules: Map<string, GateModule> = modulesOf(root)): Promise<ArchitectureViolation[]> {
   await loadModule();
   const found: ArchitectureViolation[] = [];
   for (const module of modules.values()) {
     if (TABLE_SOURCES.includes(module.file)) continue;
+    const authorised = AUTHORISED_TABLE_SOURCES.get(module.file);
     for (const node of nodesOf(module.tree)) {
       const text = stringValue(node);
       if (text === undefined || !/create\s+table/iu.test(text)) continue;
       for (const table of await createdTables(text)) {
+        if (authorised?.includes(table) === true) continue;
         found.push({ rule: 'one-table-source', file: module.file, line: module.lineAt(spanOf(node)?.start ?? 1), symbol: table });
       }
     }
