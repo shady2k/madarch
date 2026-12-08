@@ -1,13 +1,13 @@
 /** Per-product kind assertions and explicit absence propagation (0039 item 35). */
 import { SQL_TRANSACTION_KINDS, type SqlExecutor } from '../sql-driver.js';
-import type { GraphContract, EvidenceDraft, EntityRefDraft, VertexDraft } from './contract.js';
+import type { GraphContract, EvidenceDraft, EntityRefDraft } from './contract.js';
 import { dependencyOrder, type KindsManifest } from '../product/manifest/kinds.js';
 import type { PluginLockEntry } from '../plugin/lock.js';
 import { byCodePoint } from '../model/order.js';
 import { canonicalJson, canonicalJsonDigest } from '../model/canonical.js';
 import { withSpan } from '../obs/trace.js';
-import { readKindAssertions, readKindsAssertions } from './records.js';
-import { bindWriteCapability, publishGraphDrafts, requireWriteCapability, writeAssertion } from './write.js';
+import { readKindAssertions, readKindsAssertions, type AssertionRecord } from './records.js';
+import { bindWriteCapability, publishGraphDrafts, requireWriteCapability, writeAssertion, writeAssertions } from './write.js';
 import { selectAssertions } from './assertion-selection.js';
 import { producerClean } from '../fill/producer-outcomes.js';
 import type { StoredAssertion } from './assertion-read.js';
@@ -53,39 +53,112 @@ interface CurrentMark extends KindApplicability {
   readonly derived?: { readonly id: string; readonly kind: string };
 }
 
-/** Apply freshness to the latest assertion in each stream before selecting the kind's opinion. */
-async function currentMarks(tx: SqlExecutor, contract: GraphContract, snapshot: ApplicabilitySnapshot): Promise<Map<string, CurrentMark>> {
+/** One answer a pass states, batched with its siblings: what was searched, and the mark it states. */
+export interface MarkObservation {
+  readonly kind: string;
+  readonly state: Exclude<ApplicabilityState, 'not-searched'>;
+  readonly reason: string;
+  readonly evidence: readonly EvidenceDraft[];
+}
+
+/**
+ * The mark, kind and link sets one boundary reads, indexed once for every pass over them
+ * (madarch-59r08): a mark, a batch of marks and a cascade answer from this one read instead of
+ * re-reading the sets each time, and the joins are maps, not searches over the arrays.
+ */
+interface MarkSets {
+  readonly selectors: { readonly validAt: string; readonly recordedAt: string; readonly contexts: readonly number[] };
+  /** The product's marks, in the order the store answered them. */
+  readonly marks: readonly AssertionRecord[];
+  readonly kindIds: ReadonlyMap<string, number>;
+  readonly kindNames: ReadonlyMap<number, string>;
+  /** The mark this product holds for a kind, and the kind a mark states. */
+  readonly markIds: ReadonlyMap<string, number>;
+  readonly markKinds: ReadonlyMap<number, string>;
+  /** A mark's identity to its `state` assertions and to its `reason` ones, the latter by the source that stated them. */
+  readonly states: ReadonlyMap<number, readonly StoredAssertion[]>;
+  readonly reasons: ReadonlyMap<number, ReadonlyMap<string, readonly StoredAssertion[]>>;
+  /** A producer vertex's identity to the installation it names, and an installation to the producer's own name. */
+  readonly installations: ReadonlyMap<string, string>;
+  readonly producers: ReadonlyMap<string, string>;
+  /** A declared kind to the kinds it depends on, in code-point order. */
+  readonly dependencies: ReadonlyMap<string, readonly string[]>;
+}
+
+const installationOf = (producer: string): string => JSON.stringify(['system-engine', producer]);
+
+/** The store's answer to one boundary's questions, read once: the clock, the kinds, the links, the marks and the producers. */
+async function readMarkSets(tx: SqlExecutor, contract: GraphContract, snapshot: ApplicabilitySnapshot): Promise<MarkSets> {
   const now = await withSpan('graph.applicability.clock', {}, async () => (await tx.query<{now:string}>('SELECT clock_timestamp()::text AS now')).rows[0]!.now);
   const selectors = {validAt:now,recordedAt:now,contexts:[1]};
-  const [kinds = [], links = [], marks = [], producers = []] = await readKindsAssertions(tx, [
+  const [kinds = [], links = [], marks = [], plugins = []] = await readKindsAssertions(tx, [
     {sort:'vertex',kind:'manifest.kind',fields:['name']},
     {sort:'edge',kind:'system.applicability-kind',fields:[]},
     {sort:'vertex',kind:KIND,fields:['state','reason']},
     {sort:'vertex',kind:'plugin',fields:['installation']},
   ], {...selectors,contract});
-  const byKind = new Map(kinds.map(row => [row.id, String(row.values.name)]));
-  const targetOf = new Map(links.map(link => [link.from, byKind.get(link.to!)]));
-  const installation = (producer: string) => JSON.stringify(['system-engine', producer]);
-  const cascadeInstallation = installation(CASCADE_SOURCE);
-  const names = new Map([...snapshot.locks.keys(), 'profile-markers'].map(name => [installation(name), name]));
-  const producerOf = new Map(producers.map(row => [row.uid, row.values.installation]));
+  const kindNames = new Map<number, string>(kinds.map(row => [row.id, String(row.values.name)]));
+  const kindIds = new Map<string, number>();
+  for (const [id, name] of kindNames) if (!kindIds.has(name)) kindIds.set(name, id);
+  const markIds = new Map<string, number>();
+  const markKinds = new Map<number, string>();
+  for (const link of links) {
+    const kind = link.to === undefined ? undefined : kindNames.get(link.to);
+    if (kind === undefined || link.from === undefined) continue;
+    if (!markIds.has(kind)) markIds.set(kind, link.from);
+    markKinds.set(link.from, kind);
+  }
+  const states = new Map<number, StoredAssertion[]>();
+  const reasons = new Map<number, Map<string, StoredAssertion[]>>();
+  for (const mark of marks) {
+    const kind = markKinds.get(mark.id);
+    if (kind === undefined || !snapshot.manifest.kinds.has(kind)) continue;
+    const ownStates: StoredAssertion[] = [];
+    const ownReasons = new Map<string, StoredAssertion[]>();
+    for (const assertion of mark.assertions) {
+      if (assertion.property === 'state') ownStates.push(assertion);
+      else if (assertion.property === 'reason') {
+        const stated = ownReasons.get(assertion.source) ?? [];
+        stated.push(assertion);
+        ownReasons.set(assertion.source, stated);
+      }
+    }
+    states.set(mark.id, ownStates);
+    reasons.set(mark.id, ownReasons);
+  }
+  return {
+    selectors, marks, kindIds, kindNames, markIds, markKinds, states, reasons,
+    installations: new Map(plugins.map(row => [row.uid, String(row.values.installation)])),
+    producers: new Map([...snapshot.locks.keys(), 'profile-markers'].map(name => [installationOf(name), name])),
+    dependencies: new Map([...snapshot.manifest.kinds.keys()].sort(byCodePoint).map(kind => [
+      kind, [...(snapshot.manifest.kinds.get(kind)?.applicability?.dependencies ?? [])].sort(byCodePoint),
+    ])),
+  };
+}
+
+/** The current mark of each kind, resolved from the sets alone: freshness first, then the dependency pass. */
+function resolveMarks(snapshot: ApplicabilitySnapshot, sets: MarkSets): Map<string, CurrentMark> {
+  const selectors = sets.selectors;
+  const cascadeInstallation = installationOf(CASCADE_SOURCE);
+  const markRows = new Map<string, { readonly states: readonly StoredAssertion[]; readonly reasons: ReadonlyMap<string, readonly StoredAssertion[]> }>();
   const direct = new Map<string, StoredAssertion[]>();
   const derived = new Map<string, { state: StoredAssertion; parent: string }>();
-  const rows = new Map<string, typeof marks[number]>();
-  for (const mark of marks) {
-    const kind = targetOf.get(mark.id);
+  for (const mark of sets.marks) {
+    const kind = sets.markKinds.get(mark.id);
     if (kind === undefined || !snapshot.manifest.kinds.has(kind)) continue;
-    rows.set(kind, mark);
-    const byId = new Map(mark.assertions.filter(row => row.property === 'state').map(row => [row.id, row]));
-    for (const {id} of selectAssertions([...byId.values()], selectors).candidates) {
+    const stateRows = sets.states.get(mark.id) ?? [];
+    const reasonRows = sets.reasons.get(mark.id) ?? new Map<string, StoredAssertion[]>();
+    markRows.set(kind, {states:stateRows,reasons:reasonRows});
+    const byId = new Map(stateRows.map(row => [row.id, row]));
+    for (const {id} of selectAssertions(stateRows, selectors).candidates) {
       const state = byId.get(id)!;
-      const installed = producerOf.get(state.source);
+      const installed = sets.installations.get(state.source);
       if (installed === cascadeInstallation) {
         const parent = proofTarget(state, ANCESTOR_PROOF)?.targetUid;
         if (parent !== undefined && state.value === 'inapplicable') derived.set(kind, {state, parent});
         continue;
       }
-      const producer = typeof installed === 'string' ? names.get(installed) : undefined;
+      const producer = installed === undefined ? undefined : sets.producers.get(installed);
       if (producer === undefined) continue;
       const proof = fingerprint(snapshot, state.source, producer, kind);
       if (proof !== undefined && proofTarget(state, SOURCE_PROOF)?.key.digest === canonicalJsonDigest(proof)) {
@@ -95,13 +168,10 @@ async function currentMarks(tx: SqlExecutor, contract: GraphContract, snapshot: 
       }
     }
   }
-  const dependencies = new Map([...snapshot.manifest.kinds.keys()].sort(byCodePoint).map(kind => [
-    kind, [...(snapshot.manifest.kinds.get(kind)?.applicability?.dependencies ?? [])].sort(byCodePoint),
-  ]));
   const result = new Map<string, CurrentMark>();
   // Resolve each parent before allowing its chosen assertion to support a dependent.
-  for (const kind of dependencyOrder(dependencies)) {
-    const parents = dependencies.get(kind);
+  for (const kind of dependencyOrder(sets.dependencies)) {
+    const parents = sets.dependencies.get(kind);
     if (parents === undefined) continue;
     const persisted = derived.get(kind);
     const ancestor = parents.find(name => {
@@ -112,7 +182,7 @@ async function currentMarks(tx: SqlExecutor, contract: GraphContract, snapshot: 
     const {selected, contested} = selectAssertions(assertions, selectors);
     const state = assertions.find(row => row.id === selected?.id);
     if (state !== undefined) {
-      const reason = selectAssertions(rows.get(kind)!.assertions.filter(row => row.property === 'reason' && row.source === state.source), selectors).selected?.value;
+      const reason = selectAssertions(markRows.get(kind)?.reasons.get(state.source) ?? [], selectors).selected?.value;
       const sourceProof = proofTarget(state, SOURCE_PROOF);
       result.set(kind, {
         id: state.id, kind, state: state.value === 'failed' ? 'unknown' : state.value as ApplicabilityState,
@@ -134,97 +204,147 @@ async function currentMarks(tx: SqlExecutor, contract: GraphContract, snapshot: 
   return result;
 }
 
+/** The marks one pass and its dependents state, and the current mark of every kind they leave behind. */
+interface MarkPass { readonly sets: MarkSets; readonly marks: ReadonlyMap<string, CurrentMark>; }
+
+/** Reads the boundary once and resolves the marks from it: what a read, a mark and a cascade all start from. */
+async function readPass(tx: SqlExecutor, contract: GraphContract, snapshot: ApplicabilitySnapshot): Promise<MarkPass> {
+  const sets = await readMarkSets(tx, contract, snapshot);
+  return {sets, marks:resolveMarks(snapshot, sets)};
+}
+
 export async function readApplicability(tx: SqlExecutor, contract: GraphContract, snapshot: ApplicabilitySnapshot): Promise<KindApplicability[]> {
   return await withSpan('graph.applicability.read', {}, async () =>
-    [...(await currentMarks(tx, contract, snapshot)).values()]
+    [...(await readPass(tx, contract, snapshot)).marks.values()]
       .sort((a,b) => byCodePoint(a.kind,b.kind))
       .map(({kind,state,reason,evidence,contested,ancestor}) =>
         ({kind,state,reason,evidence,contested,...(ancestor === undefined ? {} : {ancestor})})));
 }
 
-/** The host binds a direct observation to the producer and declaration the run pinned. */
-export async function assertApplicability(tx: SqlExecutor, contract: GraphContract, kind: string, state: Exclude<ApplicabilityState,'not-searched'>, reason: string, evidence: readonly EvidenceDraft[], snapshot: ApplicabilitySnapshot, producer: string): Promise<string> {
-  if (evidence.length === 0 || evidence.some(entry =>
-    entry.locator?.path === SOURCE_PROOF || entry.locator?.path === ANCESTOR_PROOF)) {
-    throw new Error(`${import.meta.path}:1: EVIDENCE_INVALID applicability requires searched evidence and reserves its service locators`);
-  }
+/**
+ * Publishes the marks of one pass and states all of them in one batch of the writer. The index is read
+ * after the publication, so a state that repeats its value after a new reason appends its own lineage
+ * instead of reusing the assertion an earlier observation made (madarch-59r08).
+ */
+async function writeObservations(tx: SqlExecutor, contract: GraphContract, snapshot: ApplicabilitySnapshot, observations: readonly MarkObservation[]): Promise<string[]> {
+  if (observations.length === 0) return [];
   const binding = requireWriteCapability(tx);
-  const proof = fingerprint(snapshot, binding.sourceUid, producer, kind);
-  if (proof === undefined) {
-    throw new Error(`${snapshot.manifest.file}:1: ${producer} has no pinned vertex declaration for applicability of ${kind}`);
-  }
-  const target = {kind:'system.content-snapshot', key:{digest:canonicalJsonDigest(proof)}};
-  try {
-    bindWriteCapability(tx, {...binding, permissions: [
-      ...binding.permissions, {kind:target.kind,properties:['*'],assert:true,retractOwn:false},
-    ]});
-    await publishGraphDrafts(tx, contract, {
-      vertices: [{...target, values:{content:canonicalJson(proof)},producer:binding.sourceUid,producerVersion:binding.contractVersion}],
-      edges: [], removals: [],
-    });
-  } finally {
-    bindWriteCapability(tx, binding);
-  }
-  return await writeApplicability(tx,contract,kind,state,reason,[...evidence,{target,locator:{path:SOURCE_PROOF}}]);
-}
-
-/** Uses the authenticated source. A different producer adds a rival assertion, never overwrites it. */
-async function writeApplicability(tx: SqlExecutor, contract: GraphContract, kind: string, state: Exclude<ApplicabilityState,'not-searched'>, reason: string, evidence: readonly EvidenceDraft[]): Promise<string> {
-  return await withSpan('graph.applicability.assert', {'graph.kind':kind}, async () => {
-    if (reason.trim() === '' || evidence.length === 0) throw new Error(`${import.meta.path}:35: EVIDENCE_INVALID applicability requires what was searched and graph evidence`);
-    const binding = requireWriteCapability(tx);
-    const product: EntityRefDraft = { kind:'system.product',uid:binding.productUid,key:{} };
-    const target: EntityRefDraft = { kind:'manifest.kind',key:{name:kind} };
-    const draft: VertexDraft = { kind:KIND,key:{},keyEdges:{[product.kind]:product,kind:target},values:{reason},producer:binding.sourceUid,producerVersion:binding.contractVersion,evidence };
-    await publishGraphDrafts(tx,contract,{vertices:[draft],edges:[],removals:[]});
-    const now = (await tx.query<{now:string}>('SELECT clock_timestamp()::text AS now')).rows[0]!.now;
-    const kinds = await readKindAssertions(tx,'vertex','manifest.kind',['name']);
-    const targetId = kinds.find(row => row.values['name'] === kind)?.id;
-    const links = await readKindAssertions(tx,'edge','system.applicability-kind',[],{validAt:now,recordedAt:now});
-    const markId = links.find(link => link.to === targetId)?.from;
-    const [mark] = markId === undefined ? [] : await readKindAssertions(
-      tx,'vertex',KIND,['state','reason'],{contract,validAt:now,recordedAt:now,subjectIds:[markId]},
-    );
-    if (!mark) throw new Error(`${import.meta.path}:46: TARGET_MISSING applicability ${kind}`);
-    const selectors = {validAt:now,recordedAt:now,contexts:[1]};
-    const own = mark.assertions.filter(row => row.source === binding.sourceUid);
-    const latest = (property: string) => selectAssertions(own.filter(row => row.property === property),selectors).selected;
-    const previousId = latest('state')?.id;
-    const previous = own.find(row => row.id === previousId);
+  const product: EntityRefDraft = { kind:'system.product',uid:binding.productUid,key:{} };
+  await publishGraphDrafts(tx,contract,{
+    vertices: observations.map(observation => ({
+      kind:KIND,key:{},keyEdges:{[product.kind]:product,kind:{kind:'manifest.kind',key:{name:observation.kind}}},
+      values:{reason:observation.reason},producer:binding.sourceUid,producerVersion:binding.contractVersion,evidence:observation.evidence,
+    })),
+    edges:[],removals:[],
+  });
+  // The marks as this statement sees them: the reason each one has just stated stands, and the links name them.
+  const sets = await readMarkSets(tx, contract, snapshot);
+  const inputs = observations.map(observation => {
+    const markId = sets.markIds.get(observation.kind);
+    if (markId === undefined) throw new Error(`${import.meta.path}:46: TARGET_MISSING applicability ${observation.kind}`);
+    const ownStates = (sets.states.get(markId) ?? []).filter(row => row.source === binding.sourceUid);
+    const ownReasons = sets.reasons.get(markId)?.get(binding.sourceUid) ?? [];
+    const previousId = selectAssertions(ownStates, sets.selectors).selected?.id;
+    const previous = previousId === undefined ? undefined : ownStates.find(row => row.id === previousId);
     // Evidence is part of this observation's identity. The graph's ordinary same-value reuse
     // would attach the new proof to the old assertion and revive paths that cite that exact UID.
-    const supplied = evidence.at(-1)!;
+    const supplied = observation.evidence.at(-1)!;
     const proof = previous === undefined ? undefined : proofTarget(previous, String(supplied.locator?.path));
     const changedProof = supplied.target.uid === undefined
       ? proof?.key.digest !== supplied.target.key.digest
       : proof?.targetUid !== supplied.target.uid;
-    const reasonAssertion = latest('reason');
+    const reasonAssertion = selectAssertions(ownReasons, sets.selectors).selected;
     const changedReason = previous !== undefined && reasonAssertion !== null && reasonAssertion.recordedSequence > previous.recordedSequence;
-    const append = previous?.value === state && (changedProof || changedReason);
-    return await writeAssertion(tx,contract,{
-      sort:'vertex',kind:KIND,subjectId:String(mark.id),property:'state',operation:'assert',value:state,evidence,
-      ...(append ? { append:true } : {}),
+    const append = previous?.value === observation.state && (changedProof || changedReason);
+    return {
+      sort:'vertex' as const,kind:KIND,subjectId:String(markId),property:'state',operation:'assert' as const,
+      value:observation.state,evidence:observation.evidence,...(append ? {append:true as const} : {}),
+    };
+  });
+  return await writeAssertions(tx,contract,inputs);
+}
+
+/**
+ * The host binds a direct observation to the producer and declaration the run pinned. A pass states every
+ * observation it holds in one batch: one proof publication, one mark publication and one writer call answer
+ * for all of them, so a batch of marks costs what one mark costs (madarch-59r08).
+ */
+export async function assertApplicabilities(tx: SqlExecutor, contract: GraphContract, observations: readonly MarkObservation[], snapshot: ApplicabilitySnapshot, producer: string): Promise<string[]> {
+  if (observations.length === 0) return [];
+  return await withSpan('graph.applicability.assert', {'graph.kind':observations.length === 1 ? observations[0]!.kind : '*'}, async () => {
+    for (const observation of observations) {
+      if (observation.reason.trim() === '' || observation.evidence.length === 0) throw new Error(`${import.meta.path}:35: EVIDENCE_INVALID applicability requires what was searched and graph evidence`);
+      if (observation.evidence.some(entry => entry.locator?.path === SOURCE_PROOF || entry.locator?.path === ANCESTOR_PROOF)) {
+        throw new Error(`${import.meta.path}:1: EVIDENCE_INVALID applicability requires searched evidence and reserves its service locators`);
+      }
+    }
+    const binding = requireWriteCapability(tx);
+    // The observation's own proof of what it searched: one pinned content snapshot per kind it answers for.
+    const proofs = observations.map(observation => {
+      const proof = fingerprint(snapshot, binding.sourceUid, producer, observation.kind);
+      if (proof === undefined) {
+        throw new Error(`${snapshot.manifest.file}:1: ${producer} has no pinned vertex declaration for applicability of ${observation.kind}`);
+      }
+      return proof;
     });
+    const targets = proofs.map(proof => ({kind:'system.content-snapshot', key:{digest:canonicalJsonDigest(proof)}}));
+    try {
+      bindWriteCapability(tx, {...binding, permissions: [
+        ...binding.permissions, {kind:targets[0]!.kind,properties:['*'],assert:true,retractOwn:false},
+      ]});
+      await publishGraphDrafts(tx, contract, {
+        vertices: targets.map((target, index) => ({...target, values:{content:canonicalJson(proofs[index]!)}, producer:binding.sourceUid, producerVersion:binding.contractVersion})),
+        edges: [], removals: [],
+      });
+    } finally {
+      bindWriteCapability(tx, binding);
+    }
+    return await writeObservations(tx, contract, snapshot, observations.map((observation, index) => ({
+      ...observation, evidence:[...observation.evidence,{target:targets[index]!,locator:{path:SOURCE_PROOF}}],
+    })));
   });
 }
 
-/** Materialize newly derived paths for provenance, under the cascade's own source. */
+/** One observation, as a caller that holds a single mark states it. */
+export async function assertApplicability(tx: SqlExecutor, contract: GraphContract, kind: string, state: Exclude<ApplicabilityState,'not-searched'>, reason: string, evidence: readonly EvidenceDraft[], snapshot: ApplicabilitySnapshot, producer: string): Promise<string> {
+  return (await assertApplicabilities(tx, contract, [{kind,state,reason,evidence}], snapshot, producer))[0]!;
+}
+
+/**
+ * Materialize newly derived paths for provenance, under the cascade's own source. One pass over the
+ * boundary's indexed sets decides every derived mark; a level cites the assertions of the level above
+ * it, so the marks of one level are published and stated together instead of one at a time.
+ */
 export async function cascadeApplicability(tx: SqlExecutor, contract: GraphContract, snapshot: ApplicabilitySnapshot): Promise<void> {
   await withSpan('graph.applicability.cascade',{},async () => {
-    const marks = await currentMarks(tx,contract,snapshot);
-    if (![...marks.values()].some(mark => mark.derived !== undefined)) return;
+    const {sets, marks} = await readPass(tx,contract,snapshot);
+    const derived = [...marks.values()].filter(mark => mark.derived !== undefined);
+    if (derived.length === 0) return;
     const binding = requireWriteCapability(tx);
     const {startupBinding} = await import('./manifest-publication.js');
+    // A derived mark cites its ancestor's assertion, so a level is written only after the level it cites stands.
+    const levels = new Map<string, number>();
+    const groups = new Map<number, CurrentMark[]>();
+    for (const kind of dependencyOrder(sets.dependencies)) {
+      const mark = marks.get(kind);
+      if (mark?.derived === undefined) continue;
+      const level = (levels.get(mark.derived.kind) ?? -1) + 1;
+      levels.set(kind, level);
+      const group = groups.get(level) ?? [];
+      group.push(mark);
+      groups.set(level, group);
+    }
     const written = new Map<string, string>();
     try {
       await startupBinding(tx, contract, CASCADE_SOURCE);
-      for (const mark of marks.values()) {
-        const parent = mark.derived;
-        if (parent === undefined) continue;
-        const uid = written.get(parent.kind) ?? parent.id;
-        written.set(mark.kind, await writeApplicability(tx,contract,mark.kind,'inapplicable',mark.reason,[
-          {target:{kind:'system.assertion',uid,key:{}},locator:{path:ANCESTOR_PROOF}},
-        ]));
+      for (const level of [...groups.keys()].sort((left, right) => left - right)) {
+        const group = groups.get(level)!;
+        const observations: MarkObservation[] = group.map(mark => ({
+          kind:mark.kind, state:'inapplicable', reason:mark.reason,
+          evidence:[{target:{kind:'system.assertion',uid:written.get(mark.derived!.kind) ?? marks.get(mark.derived!.kind)!.id,key:{}},locator:{path:ANCESTOR_PROOF}}],
+        }));
+        const ids = await writeObservations(tx, contract, snapshot, observations);
+        for (const [index, mark] of group.entries()) written.set(mark.kind, ids[index]!);
       }
     } finally {
       bindWriteCapability(tx, binding);
@@ -236,12 +356,17 @@ export async function storedApplicability(owner: import('../adapters/database-ow
   return await withSpan('graph.applicability.stored',{},async () => await owner.transaction(SQL_TRANSACTION_KINDS.snapshot, tx => readApplicability(tx,contract,snapshot)));
 }
 
-/** A positive observation cites the immutable existence assertion, not a mutable entity. */
-export async function assertProducedApplicability(tx: SqlExecutor, contract: GraphContract, kind: string, snapshot: ApplicabilitySnapshot, producer: string): Promise<void> {
+/**
+ * A positive observation cites the immutable existence assertion, not a mutable entity. The turn names the
+ * subjects it accepted, so the lookup follows those names instead of scanning the rows of the whole kind
+ * (madarch-59r08); no accepted subject of the kind is nothing the turn found, and states no mark.
+ */
+export async function assertProducedApplicability(tx: SqlExecutor, contract: GraphContract, kind: string, snapshot: ApplicabilitySnapshot, producer: string, subjects: readonly Readonly<Record<string, unknown>>[]): Promise<void> {
   await withSpan('graph.applicability.instances',{},async () => {
+    if (subjects.length === 0) return;
     const now = (await tx.query<{now:string}>('SELECT clock_timestamp()::text AS now')).rows[0]!.now;
     const source = requireWriteCapability(tx).sourceUid;
-    const records = await readKindAssertions(tx,'vertex',kind,[],{contract,validAt:now,recordedAt:now});
+    const records = await readKindAssertions(tx,'vertex',kind,['$exists'],{contract,validAt:now,recordedAt:now,subjectKeys:subjects});
     const assertion = records.flatMap(record => record.selectedAssertions).find(row => row.property === '$exists' && row.source === source && row.value === true);
     if (assertion !== undefined) await assertApplicability(tx,contract,kind,'applicable','Producer found instances',[{target:{kind:'system.assertion',key:{},uid:assertion.id}}],snapshot,producer);
   });

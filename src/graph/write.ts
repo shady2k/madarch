@@ -385,6 +385,8 @@ export async function writeAssertions(executor:SqlExecutor,declared:GraphContrac
 export async function writeAssertion(executor:SqlExecutor,declared:GraphContract,input:AssertionInput,context=1):Promise<string>{
  return (await writeAssertions(executor,declared,[input],context))[0]!;
 }
+/** A reference the caller names by its uid alone: the identity is the uid the caller already holds. */
+function namedByUid(ref:EntityRefDraft):boolean{return ref.uid!==undefined&&Object.keys(ref.key).length===0&&ref.keyEdges===undefined}
 async function admitAssertionInputs(executor:SqlExecutor,declared:GraphContract,inputs:AssertionInput[],context:number):Promise<string[]>{
  return await withSpan('graph.write.admitAssertionInputs',{},async()=>{
  const prepared=preparePublicationContract(declared);const {contract,version}=prepared;const binding=requireWriteCapability(executor);checkBindingRevision(binding,version,context);
@@ -394,7 +396,11 @@ async function admitAssertionInputs(executor:SqlExecutor,declared:GraphContract,
  for(const input of inputs)for(const evidence of input.evidence??[]){
   validateEvidenceLocator(evidence.locator??{});
   if(!contract.vertex.find(kind=>kind.name===evidence.target.kind)?.evidence?.immutable)throw new Error(`${WHERE}:151: EVIDENCE_INVALID target must declare immutable evidence support`);
-  references.set(evidence,await refUid(executor,contract,await storedReference(executor,contract,evidence.target),context));
+  // A target named by its uid alone needs no resolution of its own: the batch read below resolves every reference
+  // in one statement and refuses one that is absent or of another kind (madarch-59r08, the same rule as `collect`).
+  references.set(evidence, namedByUid(evidence.target)
+   ? evidence.target.uid!
+   : await refUid(executor,contract,await storedReference(executor,contract,evidence.target),context));
  }
  const scannedMentions=(input:AssertionInput):ReturnType<typeof scanMentions>=>input.operation==='assert'&&fieldScansMentions(contract[input.sort].find(kind=>kind.name===input.kind),input.property)?scanMentions(input.value,`/values/${input.property}`):[];
  const mentions=inputs.flatMap(input=>scannedMentions(input));
@@ -437,7 +443,7 @@ async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,draft
  const references:EntityRefDraft[]=[];const vertexUids:string[]=[];
  const collect=async(ref:EntityRefDraft):Promise<string>=>{
   references.push(ref);for(const parent of Object.values(ref.keyEdges??{}))await collect(parent);
-  if(ref.uid!==undefined&&Object.keys(ref.key).length===0&&ref.keyEdges===undefined)return ref.uid;
+  if(namedByUid(ref))return ref.uid!;
   return refUid(executor,contract,ref,context);
  };
  for(const draft of drafts.vertices){permitted(binding,contract,draft.kind,'$exists');vertexUids.push(await collect(draft));}
@@ -447,7 +453,7 @@ async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,draft
  const scannedFields=(kind:MentionFieldKind|undefined,values:Readonly<Record<string,unknown>>|undefined)=>Object.entries(values??{}).flatMap(([field,value])=>fieldScansMentions(kind,field)?scanMentions(value,''):[]);
  const mentions=drafts.vertices.flatMap(draft=>{const kind=kinds.get(draft.kind);return [...scannedFields(kind,draft.key),...scannedFields(kind,draft.values)];}).concat((drafts.edges??[]).flatMap(draft=>scannedFields(contract.edge.find(kind=>kind.name===draft.kind),draft.values)));
  const requested=new Set<string>([...vertexUids,...mentions.map(mention=>mention.uid)]);
- for(const ref of references)requested.add(ref.uid!==undefined&&Object.keys(ref.key).length===0&&ref.keyEdges===undefined?ref.uid:await refUid(executor,contract,ref,context));
+ for(const ref of references)requested.add(namedByUid(ref)?ref.uid!:await refUid(executor,contract,ref,context));
  await acquireGraphWriteLock(executor);
  binding=requireWriteCapability(executor);checkBindingRevision(binding,version,context);
  if(drafts.vertices.length===0&&(drafts.edges?.length??0)===0)return 0;

@@ -1181,7 +1181,16 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   // The agent's one way of stating facts and how its unit ended (ALX-2178, PR 1, sections 3 and 4): every batch is
   // validated by the same interpreter every write goes through and committed by the one writer under this unit's run and
   // lease, so the answer the agent reads is written only after the graph holds what it names.
-  const acceptedPrimary = new Set<string>();
+  // The primary entities this turn's own accepted answers stated, by canonical identity: what a positive
+  // observation of the kind cites, instead of a scan of every row the kind holds (madarch-59r08).
+  const acceptedPrimary = new Map<string, import('../plugin/protocol.js').PluginEntityRef>();
+  const acceptPrimary = (refs: readonly import('../plugin/protocol.js').PluginEntityRef[]): void => {
+    for (const ref of refs) {
+      if (ref.kind !== unit.kind.name) continue;
+      if (partitionKeys !== undefined && !partitionKeys.has(canonicalKey(ref.key))) continue;
+      acceptedPrimary.set(canonicalEntity(ref), ref);
+    }
+  };
   const agentDeferred = new Map<string, { operationKey: string; groupKey: string }>();
   const submission = wiring.agent === undefined || unit.plugin.contract?.agent === undefined
     ? undefined
@@ -1229,11 +1238,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
             countWrites(checked, operation);
           }
           // A standing receipt from another claim is not an accepted output of this attempt.
-          if (wrote) for (const ref of checked.unit.vertices) {
-            if (ref.kind === unit.kind.name && (partitionKeys === undefined || partitionKeys.has(canonicalKey(ref.key)))) {
-              acceptedPrimary.add(canonicalEntity(ref));
-            }
-          }
+          if (wrote) acceptPrimary(checked.unit.vertices);
           return { receipt, written: answer?.written ?? 0, duplicate: !wrote };
         },
       });
@@ -1374,6 +1379,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           return answer;
         }, preconditions);
         countWrites(checked, operation);
+        if (committed) acceptPrimary(checked.unit.vertices);
         // The commit is the one thing that moves the breaker's checkpoint: the calls that produced it were answered by
         // facts the graph now holds, and the turn's next stretch starts its idle and refusal series again.
         if (committed) breaker?.recordProgressCheckpoint();
@@ -1561,7 +1567,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         const execute = wiring.executeOperation;
         if (execute === undefined || wiring.sourceUid === undefined) throw new Error(`${location}: applicability operation authority is unavailable`);
         await execute(id,'applicable',{kind:unit.kind.name},async tx => {
-          await assertProducedApplicability(tx,wiring.contract,unit.kind.name,wiring,unit.plugin.id);
+          await assertProducedApplicability(tx,wiring.contract,unit.kind.name,wiring,unit.plugin.id,[...acceptedPrimary.values()].map(ref => ref.key));
           await cascadeApplicability(tx,wiring.contract,wiring);
         });
       }
