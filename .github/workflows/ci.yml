@@ -223,7 +223,7 @@ jobs:
             exit 1
           fi
 
-  # The sixteen green-slow files test/slow-files.json lists that this matrix runs,
+  # The eighteen green-slow files test/slow-files.json lists that this matrix runs,
   # measured over 30 seconds alone (on a runner, or on a box for the newest entry),
   # run here one job each. Nine are the
   # speed-up stream's: they measured alone in three samples of the F4 tree (runs
@@ -280,6 +280,15 @@ jobs:
   # h3-real-reconciliation, disk-support-ownership and agent-fill-graph-mcp. Every
   # other green-slow entry runs only in the nightly slow-tests.yml, as do main's
   # own entries in the list.
+  # The sixteenth and seventeenth green entries here joined on 2026-12-08 with
+  # ALX-3270 (beads madarch-x9a7.15, which owns both entries; the gate's own
+  # load-dependent margin is madarch-slow-file-budget-flakes-u3sht):
+  # test/owner-daemon-stop.test.ts and test/h3-real-disk-reconciliation.test.ts were
+  # green in shard 3 of run 48085373871 of PR #555 and over the bound alone there,
+  # 34 685 ms and 35 336 ms (30 971 ms and 30 496 ms in that shard; run 48081259284
+  # of PR #552 measured them 34 152 ms and 32 247 ms alone, and on box alx3157-src2
+  # the disk file is 42.3 s at base 783d56119 and 40.9 s at that PR's head), so a
+  # loaded runner pushed both past the bound without a change of theirs.
   # A job fails when its run selected no file, did not name it once as the run's
   # own header, reported fewer passing cases than the file holds, or reported a
   # failure: a green job that cannot show the file ran is not coverage.
@@ -307,7 +316,9 @@ jobs:
           - { file: test/fill-run-recovery.test.ts, cases: 14 }
           - { file: test/fill-role-service.test.ts, cases: 1 }
           - { file: test/graph-mentions-fill.test.ts, cases: 1 }
+          - { file: test/h3-real-disk-reconciliation.test.ts, cases: 1 }
           - { file: test/manifest-publication.test.ts, cases: 42 }
+          - { file: test/owner-daemon-stop.test.ts, cases: 2 }
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
