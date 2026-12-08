@@ -1,7 +1,7 @@
 # A final reconcile's structural reads and compatible retractions travel as the batch it was given
 
 Change: graph-retraction-batches
-Base: f5487003e2a51de711e35aded3a9fdbbb7b6d766
+Base: 79bf0af93cc7cdf47ffc347b91a530f57d6e41cb
 Tasks: madarch-bwk09
 Kind: no-behavior
 
@@ -68,8 +68,7 @@ Measured on the writer's own fixtures (box `alx3151-t0`, statements per call as 
 - two subjects whose two fields one group withdraws sent 17 before and 5 after;
 - the terms of five reconcile groups sent 15 statements before and 3 after, and answering those five groups from
   the batch's read sent none until a group has to be read again;
-- the ends of three edge removals were resolved by 12 statements before and by one locked read after, and their
-  three edges by three lookups before and one after.
+- the ends of three edge removals were resolved by 12 endpoint reads before and by one locked read after.
 
 `no-behavior`: every refusal and every written fact stays the one the one-at-a-time path gave —
 `MISSING_ENDPOINT` for an endpoint the graph does not hold or does not hold active, `SOURCE_FORBIDDEN` for a
