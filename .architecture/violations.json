@@ -1941,22 +1941,7 @@
   },
   {
     "rule": "sql-only-in-storage-layer",
-    "file": "src/knowledge/index/queries.ts",
-    "symbol": "src/adapters/database-owner.ts"
-  },
-  {
-    "rule": "sql-only-in-storage-layer",
     "file": "src/knowledge/product.ts",
-    "symbol": "src/adapters/database-owner.ts"
-  },
-  {
-    "rule": "sql-only-in-storage-layer",
-    "file": "src/loop/plan.ts",
-    "symbol": "src/adapters/database-owner.ts"
-  },
-  {
-    "rule": "sql-only-in-storage-layer",
-    "file": "src/loop/views.ts",
     "symbol": "src/adapters/database-owner.ts"
   },
   {

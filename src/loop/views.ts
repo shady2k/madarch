@@ -5,7 +5,6 @@
  * cannot read). The rows are plain data; the app words them, in both languages.
  * Every problem says what it needs, and its sentence is a code the app says in the reader's language.
  */
-import type { DatabaseOwner } from '../adapters/database-owner.js';
 import { byCodePoint } from '../model/order.js';
 import { changedGrounds, graphKnowledgePages, type IndexedPage } from '../knowledge/index/index.js';
 import { pageOpinionKinds } from '../knowledge/markdown.js';
@@ -101,7 +100,6 @@ export interface ProblemCategory {
 export interface ProblemInput {
   readonly graph: LoopGraph;
   readonly productFolder: string;
-  readonly owner: DatabaseOwner;
   readonly manifest: KindsManifest;
   /** The single code repository the pages are written from, with the commit the graph describes; absent when there is not exactly one. */
   readonly repository?: { readonly name: string; readonly path: string; readonly commit: string };
@@ -236,7 +234,7 @@ export async function listProblems(input: ProblemInput): Promise<ProblemListing>
   if (input.repository === undefined) {
     if (pages.length > 0) notes.push({ message: 'the pages name no single code repository, so grounds that disappeared from the code are not looked for', textKey: 'noSingleRepository' });
   } else if (pages.length > 0) {
-    const changes = await changedGrounds(input.owner, { commit: input.repository.commit });
+    const changes = await changedGrounds({ commit: input.repository.commit });
     for (const change of changes) {
       if (change.status !== 'removed') continue;
       const page = byId.get(change.page);

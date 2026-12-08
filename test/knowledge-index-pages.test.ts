@@ -1,6 +1,6 @@
 /** The index consumes complete producer opinions, never Markdown syntax. */
 import { expect, test } from 'bun:test';
-import { graphKnowledgePages } from '../src/knowledge/index/index.js';
+import { changedGrounds, graphKnowledgePages } from '../src/knowledge/index/index.js';
 import type { KindsManifest } from '../src/product/manifest/kinds.js';
 import type { GraphReader } from '../src/knowledge/graph-read.js';
 
@@ -18,4 +18,11 @@ test('a missing declared page body and malformed statement or written basis refu
   await expect(graphKnowledgePages(graph({}), manifest)).rejects.toThrow('domain:payments.body');
   await expect(graphKnowledgePages(graph({ body: '', statements: [{ text: 'incomplete' }] }), manifest)).rejects.toThrow('domain:payments.statements.id');
   await expect(graphKnowledgePages(graph({ body: '', 'written-at': [{}] }), manifest)).rejects.toThrow('domain:payments.written-at');
+});
+
+/** No stage writes a statement, so the index answers from itself and opens no database: no owner of a connection belongs in its signature. */
+test('changed grounds take no database owner', async () => {
+  // One required argument, the state now; a second one would be a connection the index never reads.
+  expect(changedGrounds).toHaveLength(1);
+  expect(await changedGrounds({ commit: '0123456789abcdef' })).toEqual([]);
 });

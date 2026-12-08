@@ -21,7 +21,6 @@
  */
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import type { DatabaseOwner } from '../adapters/database-owner.js';
 import { byCodePoint } from '../model/order.js';
 import { changedGrounds, graphKnowledgePages, type GroundChange, type IndexedPage } from '../knowledge/index/index.js';
 import { DOMAINS_FOLDER, PRODUCT_PATH } from '../writer/units.js';
@@ -148,7 +147,7 @@ export function decide(input: DecideInput): RefreshPlan {
 
 
 /** The one graph holds no code.service kind yet: a plan names no service the graph does not hold. */
-async function servicesSince(_owner: DatabaseOwner, _since: string, _named: ReadonlySet<string>): Promise<string[]> {
+async function servicesSince(_since: string, _named: ReadonlySet<string>): Promise<string[]> {
   return [];
 }
 
@@ -165,7 +164,6 @@ async function commitTime(repository: string, commit: string): Promise<string | 
 export interface PlanOptions {
   readonly graph: LoopGraph;
   readonly manifest: KindsManifest;
-  readonly owner: DatabaseOwner;
   readonly productFolder: string;
   /** The code repository the pages are written from. */
   readonly repository: { readonly name: string; readonly path: string };
@@ -187,7 +185,7 @@ export async function planRefresh(options: PlanOptions): Promise<Planned> {
   const questions = await graphQuestions(options.graph, options.manifest);
   const corrections = await graphCorrections(options.graph, options.manifest);
   const problems = [...read.findings.map((finding) => `${finding.file}:${finding.line}: ${finding.message}`)];
-  const grounds = pages.length === 0 ? [] : await changedGrounds(options.owner, { commit: options.commit });
+  const grounds = pages.length === 0 ? [] : await changedGrounds({ commit: options.commit });
   const product = pages.find((page) => page.file === PRODUCT_PATH);
   let newServices: string[] = [];
   const written = product?.writtenAt.find((entry) => entry.repository === options.repository.name)?.commit;
@@ -199,7 +197,7 @@ export async function planRefresh(options: PlanOptions): Promise<Planned> {
         for (const key of page.relates) named.add(key);
         for (const statement of page.statements) for (const key of [...statement.grounds, ...statement.mentions]) named.add(key);
       }
-      newServices = await servicesSince(options.owner, since, named);
+      newServices = await servicesSince(since, named);
     }
   }
   const inputs = { pages, grounds, questions, corrections, newServices, language: options.language, problems };
