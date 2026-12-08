@@ -10636,6 +10636,14 @@ type KindSystemRun implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
+  maxUnits: BigInt
+  maxUnitsAssertions: [Assertion!]!
+  retriesPerGeneration: BigInt
+  retriesPerGenerationAssertions: [Assertion!]!
+  plannedUnits: Int
+  plannedUnitsAssertions: [Assertion!]!
+  leftOutUnits: Int
+  leftOutUnitsAssertions: [Assertion!]!
   pauseAfterTokens: BigInt
   pauseAfterTokensAssertions: [Assertion!]!
   pauseReason: String
@@ -23543,6 +23551,30 @@ input KindSystemRunHasSelectionFilter {
   _is_null: Boolean
 }
 
+input KindSystemRunLeftOutUnitsFilter {
+  _eq: Int
+  _neq: Int
+  _in: [Int!]
+  _nin: [Int!]
+  _lt: Int
+  _lte: Int
+  _gt: Int
+  _gte: Int
+  _is_null: Boolean
+}
+
+input KindSystemRunMaxUnitsFilter {
+  _eq: BigInt
+  _neq: BigInt
+  _in: [BigInt!]
+  _nin: [BigInt!]
+  _lt: BigInt
+  _lte: BigInt
+  _gt: BigInt
+  _gte: BigInt
+  _is_null: Boolean
+}
+
 input KindSystemRunOrder {
   field: KindSystemRunOrderField!
   direction: OrderDirection
@@ -23584,6 +23616,18 @@ input KindSystemRunPauseResumeRevisionFilter {
   _lte: BigInt
   _gt: BigInt
   _gte: BigInt
+  _is_null: Boolean
+}
+
+input KindSystemRunPlannedUnitsFilter {
+  _eq: Int
+  _neq: Int
+  _in: [Int!]
+  _nin: [Int!]
+  _lt: Int
+  _lte: Int
+  _gt: Int
+  _gte: Int
   _is_null: Boolean
 }
 
@@ -23644,6 +23688,18 @@ input KindSystemRunRepositoryFilter {
   _lte: String
   _gt: String
   _gte: String
+  _is_null: Boolean
+}
+
+input KindSystemRunRetriesPerGenerationFilter {
+  _eq: BigInt
+  _neq: BigInt
+  _in: [BigInt!]
+  _nin: [BigInt!]
+  _lt: BigInt
+  _lte: BigInt
+  _gt: BigInt
+  _gte: BigInt
   _is_null: Boolean
 }
 
@@ -23926,6 +23982,10 @@ input KindSystemRunUpdatedAtFilter {
 }
 
 input KindSystemRunWhere {
+  maxUnits: KindSystemRunMaxUnitsFilter
+  retriesPerGeneration: KindSystemRunRetriesPerGenerationFilter
+  plannedUnits: KindSystemRunPlannedUnitsFilter
+  leftOutUnits: KindSystemRunLeftOutUnitsFilter
   pauseAfterTokens: KindSystemRunPauseAfterTokensFilter
   pauseReason: KindSystemRunPauseReasonFilter
   pauseResumeRevision: KindSystemRunPauseResumeRevisionFilter
@@ -26624,6 +26684,10 @@ enum KindSystemProgressOrderField {
 }
 
 enum KindSystemRunOrderField {
+  maxUnits
+  retriesPerGeneration
+  plannedUnits
+  leftOutUnits
   pauseAfterTokens
   pauseReason
   pauseResumeRevision
