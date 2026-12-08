@@ -1,8 +1,17 @@
 /**
- * One structured logger (madarch-8bdc.2.5, item 1): one JSON line per record,
- * beside the run's trace in `<store>/traces/<run>.log.jsonl`, carrying the
- * trace id and the span id of the work that wrote it, so a log line leads to
- * its span.
+ * One structured logger (madarch-8bdc.2.5, item 1; ALX-3198): Pino writes the
+ * record — one JSON line per call, carrying the trace id and the span id of the
+ * work that wrote it, so a log line leads to its span. The line is appended to
+ * the run's log beside its trace in `<store>/traces/<run>.log.jsonl`, and to the
+ * outside copy when `MADARCH_TRACE_OUTPUT` names one.
+ *
+ * The engine owns the destinations and the levels; the encoder, the level
+ * filtering, the timestamp and the error shape are the library's. A record is
+ * `{"level":"info","time":"2026-12-08T06:30:00.000Z","traceId":"…","spanId":"…",
+ * "message":"…",…fields}` — the field names the readers already know
+ * (`src/knowledge/logs.ts`): `message`, `time` as ISO 8601, the level as its
+ * name, `traceId`/`spanId` when a span is open, and whatever the caller names —
+ * `runId`, `unitId`, `kind`, `path` and the rest.
  *
  * A level is a level: `debug` is the work's own detail, `info` what a person
  * watching the run wants, `warn` something answered short of what was asked,
@@ -15,6 +24,7 @@
 import { appendFileSync, writeSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import pino, { type DestinationStream } from 'pino';
 import { clusterDigest, consumeStartupContext, startupContextFields, startupEnabled } from './startup-context.js';
 import { processStartTicks, startupClock } from './startup-platform.js';
 import { currentSpan, currentTrace, startSpan } from './trace.js';
@@ -22,41 +32,66 @@ import { currentSpan, currentTrace, startSpan } from './trace.js';
 type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 export type LogFields = Readonly<Record<string, unknown>>;
 
-const LEVELS: readonly LogLevel[] = ['debug', 'info', 'warn', 'error'];
+/** The quietest level the engine writes: its `debug` calls are the work's own detail. */
 const minimum: LogLevel = 'info';
 
-function printable(value: unknown): string {
-  if (typeof value === 'string') return value;
-  try { return JSON.stringify(value) ?? String(value); } catch { return String(value); }
+/**
+ * The level of the call being written: Pino hands the line to the destination it was built for, and the
+ * destination routes by what the call was, not by reading the line back.
+ */
+let calledAt: LogLevel = 'info';
+
+/** An error as the record states it: its name, its message and its stack, or the text of what was thrown. */
+function errorRecordOf(error: unknown): Record<string, unknown> {
+  if (error instanceof Error) {
+    return { name: error.name, message: error.message, ...(error.stack === undefined ? {} : { stack: error.stack }) };
+  }
+  if (typeof error === 'string') return { message: error };
+  try { return { message: JSON.stringify(error) ?? String(error) }; } catch { return { message: String(error) }; }
 }
 
-/** One record, as the line and as the console says it. */
-function write(level: LogLevel, message: string, fields: LogFields, error?: unknown): void {
-  if (LEVELS.indexOf(level) < LEVELS.indexOf(minimum)) return;
-  const span = currentSpan();
-  const run = currentTrace();
-  const context = span?.spanContext();
-  const record: Record<string, unknown> = {
-    time: new Date().toISOString(),
-    level,
-    message,
-    ...(context === undefined || context.traceId === '' ? {} : { traceId: context.traceId, spanId: context.spanId }),
-    ...fields,
-  };
-  if (error !== undefined) record['error'] = error instanceof Error
-    ? { name: error.name, message: error.message, ...(error.stack === undefined ? {} : { stack: error.stack }) }
-    : { message: printable(error) };
-  if (run !== undefined && !run.closed) {
-    const line = `${JSON.stringify(record)}\n`;
-    try { appendFileSync(run.logFile, line, 'utf8'); } catch { /* the log is evidence, not the work */ }
-    if (run.outputLogFile !== undefined) {
-      try { appendFileSync(run.outputLogFile, line, 'utf8'); } catch { /* outside evidence must not fail the work */ }
+/**
+ * Where a record goes: the run's log files while one is open, and the process's own stream — every record of a run
+ * that asked for it, and a process with no run only its warnings and failures, which is what a command's output was.
+ */
+const destination: DestinationStream = {
+  write(line: string): void {
+    const run = currentTrace();
+    const console = run !== undefined && !run.closed ? run.console : calledAt === 'warn' || calledAt === 'error';
+    if (run !== undefined && !run.closed) {
+      try { appendFileSync(run.logFile, line, 'utf8'); } catch { /* the log is evidence, not the work */ }
+      if (run.outputLogFile !== undefined) {
+        try { appendFileSync(run.outputLogFile, line, 'utf8'); } catch { /* outside evidence must not fail the work */ }
+      }
     }
-  }
-  if (run?.console === true || (run === undefined && (level === 'warn' || level === 'error'))) {
-    const extras = Object.entries(fields).map(([key, value]) => `${key}=${printable(value)}`).join(' ');
-    const line = `${level} ${message}${extras === '' ? '' : ` ${extras}`}${error === undefined ? '' : `: ${error instanceof Error ? error.message : printable(error)}`}`;
-    (level === 'warn' || level === 'error' ? process.stderr : process.stdout).write(`${line}\n`);
+    if (console) (calledAt === 'warn' || calledAt === 'error' ? process.stderr : process.stdout).write(line);
+  },
+};
+
+const logger = pino({
+  level: minimum,
+  // A record states the run it belongs to through its trace and span, not the process it happened to run in.
+  base: undefined,
+  messageKey: 'message',
+  timestamp: pino.stdTimeFunctions.isoTime,
+  formatters: { level: (label) => ({ level: label }) },
+  // The span open in this piece of work, so a line leads to its span; a line outside a span says nothing of one.
+  mixin: () => {
+    const context = currentSpan()?.spanContext();
+    return context === undefined || context.traceId === '' ? {} : { traceId: context.traceId, spanId: context.spanId };
+  },
+  serializers: { error: errorRecordOf },
+}, destination);
+
+/** One record, at one level: Pino builds, filters and encodes it; the destination decides where it lands. */
+function write(level: LogLevel, message: string, fields: LogFields, error?: unknown): void {
+  calledAt = level;
+  const held = error === undefined ? fields : { ...fields, error };
+  switch (level) {
+    case 'debug': logger.debug(held, message); return;
+    case 'info': logger.info(held, message); return;
+    case 'warn': logger.warn(held, message); return;
+    case 'error': logger.error(held, message); return;
   }
 }
 
