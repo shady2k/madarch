@@ -128,7 +128,7 @@ describe('a fill started while the product\'s fill runs', () => {
     expect(said).toContain('run fill-background');
     expect(said).toContain('started ');
     // The way to follow it, in the words the command can act on.
-    expect(said).toContain('madarch serve');
+    expect(said).toContain('madarch start');
     expect(said).toContain('/fill');
     expect(said).toContain('madarch trace --run fill-background');
     expect(said).toContain('This fill started nothing.');
@@ -146,6 +146,6 @@ describe('a fill started while the product\'s fill runs', () => {
     const answer = await fillCommand();
     expect(answer.code, `${answer.stdout}\n${answer.stderr}`).toBe(0);
     expect(answer.stdout).toContain('Units:');
-    expect(answer.stdout).toContain('Watch the pages with: madarch serve');
+    expect(answer.stdout).toContain('Watch the pages with: madarch start');
   }, 300_000);
 });

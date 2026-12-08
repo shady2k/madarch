@@ -2254,7 +2254,7 @@ export const FILE_AND_PROCESS_ALLOWED: readonly { readonly file: string; readonl
   { file: 'src/plugin/host.ts', why: 'the plugin host: the sandbox in which a plugin reads a repository' },
   { file: 'src/plugin/sandbox.ts', why: 'the plugin host: the sandbox in which a plugin reads a repository' },
   { file: 'src/product/git.ts', why: 'the git command a lifecycle step runs' },
-  { file: 'src/product/lifecycle.ts', why: 'the lifecycle commands: init, clone, demo, serve' },
+  { file: 'src/product/lifecycle.ts', why: 'the lifecycle commands: init, clone, repo, bootstrap, rename, remote' },
   { file: 'src/product/cli.ts', why: 'the command line itself' },
   { file: 'src/product/daemon.ts', why: 'the background server process' },
   { file: 'src/product/store-preparation.ts', why: 'the store preparation boundary' },
@@ -2269,6 +2269,7 @@ export const FILE_AND_PROCESS_ALLOWED: readonly { readonly file: string; readonl
   { file: 'src/obs/startup-context.ts', why: 'the startup entry context file, not extraction input' },
   { file: 'src/obs/startup-platform.ts', why: 'the startup clock and kernel process identity' },
   { file: 'src/knowledge/logs.ts', why: 'the log reader: it reads the logs madarch keeps in its own folders' },
+  { file: 'src/knowledge/journal.ts', why: 'the journal reader: it reads the journal madarch keeps in its own store, never a product file' },
   { file: 'src/fill/agent-exchange.ts', why: "the agent exchange record: it writes and reads a run's own evidence beside its trace" },
   { file: 'src/obs/retention.ts', why: 'the raw telemetry retention sweep' },
   { file: 'src/skills/install.ts', why: 'the skill set installed on disk' },
@@ -2310,8 +2311,8 @@ export function extractionViolations(root: string, modules: Map<string, GateModu
 
 /** The commands `madarch` answers to, whole: a new command is added here on purpose, in the commit that adds it. */
 export const CLOSED_COMMANDS: readonly string[] = [
-  'bootstrap', 'clone', 'daemon-serve', 'demo', 'fill', 'fill-stages', 'init', 'list', 'remote', 'rename', 'repo',
-  'reset', 'serve', 'start', 'status', 'stop', 'trace', 'upgrade', 'version',
+  'bootstrap', 'clone', 'daemon-serve', 'fill', 'fill-stages', 'init', 'list', 'remote', 'rename', 'repo',
+  'reset', 'start', 'status', 'stop', 'trace', 'upgrade', 'version',
 ];
 
 /** Gate 6: the command line's commands are exactly the closed list, and every kept route is one the server answers. */

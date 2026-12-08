@@ -1,6 +1,6 @@
 /**
  * The fill role (madarch-8bdc.9): a process of the same binary that takes pressed fills from each product's store queue and
- * runs them, writing through the one storage module. It is started by `madarch serve` (one, at a lower scheduling priority,
+ * runs them, writing through the one storage module. It is started by the home's server (`madarch start`, one, at a lower scheduling priority,
  * so a fill never takes a core from the answers) or by hand (`madarch --role fill`), and several of them may run against
  * one store: the queue's claim hands each job to exactly one of them.
  */
@@ -202,7 +202,7 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
     if ((process.platform !== 'win32' && process.ppid !== options.parentPid) || !alive(options.parentPid!)) void end();
   }, PARENT_CHECK_MS);
   watcher?.unref?.();
-  // A role asked to stop (the server that started it stops it with SIGTERM, the way `madarch serve` does) gives its stores
+  // A role asked to stop (the server that started it stops it with SIGTERM, the way `madarch start` does) gives its stores
   // up as it does when its parent is gone: a killed role must not leave a store's PostgreSQL server running either.
   const signals: readonly NodeJS.Signals[] = ['SIGTERM', 'SIGINT'];
   const onSignal = (signal: NodeJS.Signals): void => { void end(signal === 'SIGINT' ? 130 : 143); };

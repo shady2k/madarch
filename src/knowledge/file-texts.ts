@@ -86,7 +86,7 @@ export async function readFileTextByBlob(queue: QueueService, ask: { readonly pr
     if (asked % 20 === 0) await queue.recover(FILE_TEXT_QUEUE).catch(() => undefined);
     await Bun.sleep(50);
   }
-  throw new Error(`${WHERE}:1: no file read answered within ${String(FILE_TEXT_DEADLINE_MS)} ms: a file's text is read through the plugin host, and no fill role is answering (madarch serve starts one)`);
+  throw new Error(`${WHERE}:1: no file read answered within ${String(FILE_TEXT_DEADLINE_MS)} ms: a file's text is read through the plugin host, and no fill role is answering (madarch start starts one)`);
 }
 
 /** The words one failed read answers with: the refusal's own, or the failure's, never a bare exception. */

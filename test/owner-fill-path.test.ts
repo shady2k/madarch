@@ -1,6 +1,6 @@
 /**
  * The owner's path on a fresh product (madarch-64o5.71, PR #303): `madarch init`, a small code repository linked, `madarch
- * serve`, the catalogue and the fill press, and the graph the fill leaves. Every step goes over the server's HTTP and
+ * start`, the catalogue and the fill press, and the graph the fill leaves. Every step goes over the server's HTTP and
  * GraphQL addresses; no product code is called directly.
  */
 import { afterAll, expect, test } from 'bun:test';
@@ -8,7 +8,7 @@ import { createServer } from 'node:net';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compilePatterns } from '../plugins/disk/glob.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
@@ -19,7 +19,6 @@ const root = mkdtempSync(join(tmpdir(), 'madarch-owner-fill-'));
 const home = join(root, 'products');
 const app = join(root, 'app');
 const code = join(root, 'code');
-let serve: ReturnType<typeof Bun.spawn> | undefined;
 const failures: string[] = [];
 
 function env(overrides: Record<string, string> = {}): NodeJS.ProcessEnv {
@@ -55,7 +54,6 @@ let folder = '';
 let runId = '';
 
 afterAll(async () => {
-  try { serve?.kill(); } catch { /* already gone */ }
   try { run(['stop']); } catch { /* no daemon */ }
   rmSync(root, { recursive: true, force: true });
 });
@@ -84,20 +82,17 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
   });
   if (folder === '') { expect(failures).toEqual([]); return; }
 
-  await step('2 madarch serve answers', async () => {
+  await step('2 madarch start answers', async () => {
     run(['stop']);
-    serve = Bun.spawn(['bun', CLI, 'serve', '--product', folder, '--port', '0', '--no-open'], { cwd: root, env: env(), stdout: 'pipe', stderr: 'pipe' });
-    let stdout = '';
-    const reader = (serve.stdout as ReadableStream).getReader();
-    void (async () => { for (;;) { const { done, value } = await reader.read(); if (done) break; stdout += new TextDecoder().decode(value); } })();
-    const start = Date.now();
-    while (Date.now() - start < 30_000) {
-      const line = stdout.split('\n').find((one) => one.startsWith('The wiki is running at ') || one.startsWith('Wiki: '));
-      address = line?.match(/(https?:\/\/\S+)/)?.[1] ?? '';
-      if (address !== '') { try { if ((await fetch(`${address}/api/status`)).status !== 0) break; } catch { /* not listening yet */ } }
+    const started = run(['start', '--home', home, '--port', String(await freePort())]);
+    const url = started.stdout.match(/https?:\/\/\S+/)?.[0];
+    address = url === undefined ? '' : `${url.replace(/\/$/, '')}/products/${encodeURIComponent(basename(folder))}/`;
+    if (address === '') throw new Error(`madarch start printed no address; stdout was ${JSON.stringify(started.stdout)}`);
+    const until = Date.now() + 30_000;
+    while (Date.now() < until) {
+      try { if ((await fetch(`${address}api/status`)).ok) break; } catch { /* not listening yet */ }
       await Bun.sleep(100);
     }
-    if (address === '') throw new Error(`serve printed no address; stdout was ${JSON.stringify(stdout)}`);
   });
   if (address === '') { expect(failures).toEqual([]); return; }
 

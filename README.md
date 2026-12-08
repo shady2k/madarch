@@ -41,7 +41,5 @@ Or install from the release script: `curl -fsSL https://raw.githubusercontent.co
   work with your agent.
 - `AGENTS.md`: the way this repository itself is worked — the skill set's
   tracker, gates and checks.
-- `madarch demo`: clones or updates the Madarch product repository and serves
-  its wiki.
 - `docs/system/index.md`: the capability specifications, one file per
   capability. `docs/decisions/`: the decisions the system stands on.

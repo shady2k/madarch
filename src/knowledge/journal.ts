@@ -188,10 +188,25 @@ export function readJournalFile(file: string): JournalRead {
   return { records, problems };
 }
 
+/** The file name of one run's journal: `run-<run id>.jsonl`, its run id letters, digits and dashes, read a character at a time. */
+const JOURNAL_PREFIX = 'run-';
+const JOURNAL_SUFFIX = '.jsonl';
+function runIdOfFile(name: string): string | undefined {
+  if (!name.startsWith(JOURNAL_PREFIX) || !name.endsWith(JOURNAL_SUFFIX)) return undefined;
+  const runId = name.slice(JOURNAL_PREFIX.length, name.length - JOURNAL_SUFFIX.length);
+  if (runId === '') return undefined;
+  for (const character of runId) {
+    const code = character.codePointAt(0) ?? 0;
+    const kept = (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || character === '-';
+    if (!kept) return undefined;
+  }
+  return runId;
+}
+
 /** The runs of a product's journal folder, oldest first; a missing folder is no runs. */
 function journalRuns(folder: string): string[] {
   try {
-    return withSpanSync('fs.readdir', { 'file.path': folder }, (span) => { const result = readdirSync(folder); span.setAttribute('file.entries', result.length); return result; }).filter((name) => /^run-[A-Za-z0-9-]+\.jsonl$/.test(name)).map((name) => name.slice(0, -'.jsonl'.length)).sort(byCodePoint);
+    return withSpanSync('fs.readdir', { 'file.path': folder }, (span) => { const result = readdirSync(folder); span.setAttribute('file.entries', result.length); return result; }).filter((name) => runIdOfFile(name) !== undefined).map((name) => name.slice(0, -JOURNAL_SUFFIX.length)).sort(byCodePoint);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw new Error(`src/knowledge/journal.ts: the journal folder ${folder} cannot be read: ${(error as Error).message}`);

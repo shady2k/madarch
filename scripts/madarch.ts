@@ -43,7 +43,7 @@ if (process.argv[2] === '--plugin-entry') {
   const roleWord = roleWordOf(process.argv.slice(2));
   const role = roleWord === undefined ? (process.argv[2] === 'daemon-serve' ? 'daemon' : 'cli') : roleWord.role === 'fill' ? 'fill' : 'api';
   startupEntry(role);
-  const commandPhase = process.argv[2] === 'stop' ? 'command.stop' : process.argv[2] === 'serve' ? 'command.serve' : 'command.other';
+  const commandPhase = process.argv[2] === 'stop' ? 'command.stop' : 'command.other';
   const terminal = startupBegin(role === 'cli' ? commandPhase : `role.${role}`);
   process.once('exit', (code) => terminal(code === 0 ? 'ok' : 'error'));
   const { main } = await import('../src/product/cli.js');
