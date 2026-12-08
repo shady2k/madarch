@@ -135,7 +135,8 @@ test('wiki, CLI and MCP journal the configured person under one durable author I
     const noteId = randomUUID();
     const supports = [{ target: { kind: 'system.content-snapshot', uid: snapshot, key: {} } }];
     const messages = [
-      { id: 1, method: 'initialize', params: { clientInfo: { name: 'fixture-client' } } },
+      { id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fixture-client', version: '1' } } },
+      { method: 'notifications/initialized' },
       { id: 2, method: 'tools/call', params: { name: 'put_entity', arguments: {
         kind: 'note', id: noteId, values: { title: 'From MCP' }, evidence: supports,
       } } },

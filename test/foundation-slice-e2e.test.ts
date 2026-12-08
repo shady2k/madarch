@@ -22,6 +22,7 @@
  * this walk is about the graph and the pages, not the confinement.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { mcpHttpPeer } from './mcp-fixtures.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -147,6 +148,7 @@ const SEARCHED = 'the folders and the files of the repository in the graph';
  * what the agent was given and what it answered.
  */
 const FAKE = String.raw`import { createInterface } from 'node:readline';
+${mcpHttpPeer}
 import { appendFileSync } from 'node:fs';
 
 const recordPath = process.argv[2];
@@ -158,11 +160,7 @@ let servers = [];
 const post = async (body) => {
   const server = servers.find((one) => typeof one.url === 'string');
   if (server === undefined) throw new Error('the session was given no MCP server: ' + JSON.stringify(servers));
-  const headers = Object.fromEntries((server.headers ?? []).map((each) => [each.name, each.value]));
-  const response = await fetch(server.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', ...headers }, body: JSON.stringify(body) });
-  if (response.status === 202) return null;
-  if (!response.ok) throw new Error('the MCP server answered HTTP ' + response.status + ': ' + await response.text());
-  return await response.json();
+  return await mcpPost(server, body);
 };
 const calls = [];
 const tool = async (name, args) => {

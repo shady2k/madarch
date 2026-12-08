@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { KnowledgeProduct } from '../knowledge/product.js';
 import { withSpan } from '../obs/trace.js';
-import { serveUnitMcp, type McpStreams } from '../fill/unit-mcp.js';
+import { serveMcpStdio, type McpStreams } from './server.js';
 import { isPersonDecisionTool, TOOL_DESCRIPTIONS } from './registry/product.js';
 import { productProfile, type McpProfile } from './registry.js';
 import { runningVersion } from '../product/version.js';
@@ -164,14 +164,8 @@ export function productSession(contract: GraphContract, revision: string | undef
   const profile = productProfile(contract, revision, { door: call });
   return {
     profile,
-    async serve(options): Promise<void> {
-      await serveUnitMcp({
-        tools: profile.tools.map((registration) => registration.definition),
-        info: options.info,
-        ...(options.onClientInfo === undefined ? {} : { onClientInfo: options.onClientInfo }),
-        call: async (name, args, requestId) => await profile.call(name, args, requestId),
-        streams: options.streams,
-      });
+    async serve({ streams, ...options }): Promise<void> {
+      await serveMcpStdio(profile, { ...options, ...streams });
     },
   };
 }
@@ -200,7 +194,10 @@ export async function serveProductMcp(options: {
     await served.serve({
       info: { name: 'madarch', version: runningVersion() },
       onClientInfo: (info) => { client = info.name; },
-      streams: { input: options.input ?? process.stdin, write: (text) => { (options.output ?? process.stdout).write(text); } },
+      streams: {
+        ...(options.input === undefined ? {} : { input: options.input }),
+        ...(options.output === undefined ? {} : { output: options.output }),
+      },
     });
     return 0;
   } finally { await product.close(); }

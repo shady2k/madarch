@@ -1,0 +1,160 @@
+import { once, setMaxListeners } from 'node:events';
+import { randomUUID } from 'node:crypto';
+import { Writable, Readable } from 'node:stream';
+import { setImmediate } from 'node:timers/promises';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError } from '@modelcontextprotocol/sdk/types.js';
+import { withSpan } from '../obs/trace.js';
+import { runningVersion } from '../product/version.js';
+import type { McpProfile } from './registry.js';
+
+interface ServerOptions {
+  readonly info?: { readonly name: string; readonly version: string };
+  readonly onClientInfo?: (client: { readonly name: string; readonly version: string }) => void;
+  readonly onUnknownTool?: (name: string, args: unknown) => void;
+}
+
+/** The SDK owns the wire protocol. A profile owns discovery, instructions and business dispatch. */
+function createServer(profile: McpProfile, options: ServerOptions) {
+  const server = new Server(options.info ?? { name: 'madarch', version: runningVersion() }, {
+    capabilities: { tools: { listChanged: false } },
+    instructions: profile.instructions,
+  });
+  server.oninitialized = () => {
+    const client = server.getClientVersion();
+    if (client !== undefined) options.onClientInfo?.(client);
+  };
+  const tools = profile.tools.map(({ definition }) => ({
+    ...definition,
+    // The registry publishes JSON Schema objects verbatim, including their additional keywords.
+    inputSchema: definition.inputSchema as { type: 'object' },
+  }));
+  const names = tools.map(({ name }) => name);
+  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
+
+  // A session's writes, receipts and breaker checkpoints must be observed in admission order.
+  let pending = Promise.resolve();
+  server.setRequestHandler(CallToolRequestSchema, (request, { requestId, signal }) => {
+    const answer = pending.then(async () => {
+      signal.throwIfAborted();
+      const { name, arguments: args } = request.params;
+      if (!names.includes(name)) {
+        options.onUnknownTool?.(name, args);
+        throw new McpError(ErrorCode.InvalidParams, `${JSON.stringify(name)} is no tool of this server: the tools are ${names.join(', ')}`);
+      }
+      try {
+        const result = await profile.call(name, args, JSON.stringify(requestId));
+        const content = [{ type: 'text' as const, text: JSON.stringify(result.answer) }];
+        if (result.note !== undefined) content.push({ type: 'text', text: result.note });
+        return { content, isError: result.isError };
+      } catch {
+        const correlationId = randomUUID();
+        console.error(`MCP tool ${name} failed (reference ${correlationId})`);
+        return {
+          content: [{ type: 'text' as const, text: JSON.stringify({
+            error: { code: 'INTERNAL', message: `The tool failed. Reference: ${correlationId}` },
+          }) }],
+          isError: true,
+        };
+      }
+    });
+    pending = answer.then(() => {}, () => {});
+    return answer;
+  });
+  return { server, drain: () => pending };
+}
+
+export interface McpStreams {
+  readonly input?: AsyncIterable<string | Uint8Array>;
+  readonly output?: { write(text: string): void };
+}
+
+export async function serveMcpStdio(profile: McpProfile, options: ServerOptions & McpStreams): Promise<void> {
+  const input = options.input === undefined ? process.stdin : Readable.from(options.input, { objectMode: false });
+  const output = options.output;
+  const stdout = output === undefined ? process.stdout : new Writable({
+    write(chunk: Buffer, _encoding, done) {
+      try { output.write(chunk.toString('utf8')); done(); }
+      catch (error) { done(error as Error); }
+    },
+  });
+  const { server, drain } = createServer(profile, options);
+  const transport = new StdioServerTransport(input, stdout);
+  // The stdio transport's close event covers SDK shutdown. Its stdin listener does not handle EOF.
+  const { promise: finished, resolve, reject } = Promise.withResolvers<void>();
+  server.onclose = resolve;
+  input.once('end', resolve);
+  input.once('error', reject);
+  stdout.once('error', reject);
+  try {
+    await Promise.all([
+      withSpan('mcp.stdio.connect', {}, () => server.connect(transport)),
+      input.readableEnded ? Promise.resolve() : finished,
+    ]);
+    await drain();
+    // Let the SDK send the replies for work admitted before EOF.
+    await setImmediate();
+    if (stdout.writableNeedDrain) await once(stdout, 'drain');
+  } finally {
+    input.off('end', resolve);
+    input.off('error', reject);
+    stdout.off('error', reject);
+    await server.close();
+  }
+}
+
+export function startMcpHttp(profile: McpProfile, options: ServerOptions & { readonly maxBodyBytes: number; readonly signal?: AbortSignal }) {
+  const { server, drain } = createServer(profile, options);
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: randomUUID,
+    enableJsonResponse: true,
+    maxRequestBodySize: options.maxBodyBytes,
+  });
+  const session = new AbortController();
+  setMaxListeners(0, session.signal);
+  server.onclose = () => session.abort();
+  const connected = withSpan('mcp.http.connect', {}, () => server.connect(transport));
+  const authorization = `Bearer ${randomUUID()}`;
+  const running = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    idleTimeout: 0,
+    maxRequestBodySize: options.maxBodyBytes,
+    async fetch(request) {
+      if (request.headers.get('authorization') !== authorization) return new Response('unauthorized', { status: 403 });
+      const url = new URL(request.url);
+      const origin = request.headers.get('origin');
+      if (request.headers.get('host') !== running.url.host || (origin !== null && origin !== running.url.origin)) {
+        return new Response('forbidden host or origin', { status: 403 });
+      }
+      if (url.pathname !== '/mcp') return new Response(null, { status: 404 });
+      await connected;
+      const response = transport.handleRequest(request);
+      if (request.method === 'DELETE' || session.signal.aborted) return await response;
+      // The SDK suppresses replies to cancelled calls. Release pending JSON responses on session shutdown.
+      const closed = Promise.withResolvers<Response>();
+      const release = (): void => closed.resolve(new Response(null, { status: 410 }));
+      session.signal.addEventListener('abort', release, { once: true });
+      try { return await Promise.race([response, closed.promise]); }
+      finally { session.signal.removeEventListener('abort', release); }
+    },
+  });
+  let closing: Promise<void> | undefined;
+  const close = (): Promise<void> => closing ??= (async () => {
+    options.signal?.removeEventListener('abort', abort);
+    const stopped = running.stop(true);
+    await connected;
+    await server.close();
+    await drain();
+    await stopped;
+  })();
+  const abort = (): void => { void close(); };
+  options.signal?.addEventListener('abort', abort, { once: true });
+  if (options.signal?.aborted === true) abort();
+  return {
+    server: { name: 'madarch', url: new URL('/mcp', running.url).href, type: 'http' as const, headers: { authorization } },
+    close,
+  };
+}

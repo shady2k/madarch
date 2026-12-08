@@ -193,12 +193,14 @@ interface McpClient {
  * handed over: `initialize`, the `notifications/initialized` notification, then `tools/list`.
  */
 async function startHttpMcp(server: McpServerSpec): Promise<McpClient> {
-  const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json', ...Object.fromEntries((server.headers ?? []).map((each) => [each.name, each.value])) };
+  const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...Object.fromEntries((server.headers ?? []).map((each) => [each.name, each.value])) };
   let nextId = 1;
   const post = async (body: unknown): Promise<Message | undefined> => {
     const response = await fetch(String(server.url), { method: 'POST', headers, body: JSON.stringify(body) });
     if (response.status === 202) return undefined;
     if (!response.ok) throw new Error(`the MCP server answered HTTP ${response.status}`);
+    const session = response.headers.get('mcp-session-id');
+    if (session !== null) headers['mcp-session-id'] = session;
     return await response.json() as Message;
   };
   const ask = async (method: string, params: unknown): Promise<Message> => {

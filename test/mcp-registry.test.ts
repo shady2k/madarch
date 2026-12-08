@@ -5,6 +5,10 @@
  * definitions, so a session can never offer one list and dispatch another.
  */
 import { expect, test } from 'bun:test';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { fileURLToPath } from 'node:url';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { AgentGraphSource } from '../src/graph/agent-reads.js';
 import type { GraphContract } from '../src/graph/contract.js';
 import { startAgentGraphMcp } from '../src/fill/agent-graph.js';
@@ -36,21 +40,23 @@ const namesOf = (tools: readonly { readonly definition: McpToolDefinition }[]): 
 /** The tool names `tools/list` answers on the fill's own HTTP server, started for this check and closed after it. */
 async function servedFillTools(options: AgentGraphServerOptions): Promise<readonly string[]> {
   const started = startAgentGraphMcp({} as AgentGraphSource, options);
+  const client = new Client({ name: 'registry-fixture', version: '1' });
+  const transport = new StreamableHTTPClientTransport(new URL(started.server.url), {
+    requestInit: { headers: started.server.headers ?? {} },
+  });
   try {
-    const post = async (message: unknown): Promise<{ result?: unknown; error?: unknown }> => {
-      const response = await fetch(started.server.url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: started.server.headers?.authorization ?? '' },
-        body: JSON.stringify(message),
+    await client.connect(transport);
+    const { tools } = await client.listTools();
+    expect(client.getInstructions()).toContain(`Tools: ${tools.map((tool) => tool.name).join(', ')}.`);
+    if (options.submit !== undefined) {
+      expect(await client.callTool({ name: 'submit_result', arguments: {} })).toMatchObject({
+        isError: false, content: [{ type: 'text', text: '{"accepted":true}' }],
       });
-      return await response.json() as { result?: unknown; error?: unknown };
-    };
-    const initialized = await post({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'registry-fixture', version: '1' } } });
-    expect(initialized.error).toBeUndefined();
-    const listed = await post({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
-    const tools = (listed.result as { tools: McpToolDefinition[] }).tools;
+    }
+    await expect(client.callTool({ name: 'unregistered' })).rejects.toThrow('is no tool of this server');
     return tools.map((tool) => tool.name);
   } finally {
+    await client.close();
     await started.close();
   }
 }
@@ -79,16 +85,25 @@ test('the fill profile the registry builds is the tool list the fill server serv
 
 test('the product profile the registry builds is the tool list `madarch mcp` publishes', async () => {
   const output: string[] = [];
-  const session = productSession(contract, undefined, async () => answered({}));
+  const ids: (string | undefined)[] = [];
+  const session = productSession(contract, undefined, async (_tool, _args, requestId) => {
+    ids.push(requestId);
+    return answered({});
+  });
   const requests = [
     JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'registry-fixture', version: '1' } } }),
+    '{ malformed',
     JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }),
+    JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'graph_query', arguments: {} } }),
+    JSON.stringify({ jsonrpc: '2.0', id: '3', method: 'tools/call', params: { name: 'graph_query', arguments: {} } }),
   ].join('\n') + '\n';
   await session.serve({
     info: { name: 'madarch', version: '0.0.0' },
-    streams: { input: (async function* () { yield requests; })(), write: (text) => { output.push(text); } },
+    streams: { input: (async function* () { yield requests; })(), output: { write: (text) => { output.push(text); } } },
   });
   const replies = output.join('').trim().split('\n').map((line) => JSON.parse(line) as { id: number; result?: unknown });
+  expect(ids).toEqual(['3', '"3"']);
+  expect(replies).toHaveLength(4);
   const listed = replies.find((reply) => reply.id === 2)!.result as { tools: McpToolDefinition[] };
   const profile = productProfile(contract, undefined, { door: async () => answered({}) });
   expect(listed.tools.map((tool) => tool.name)).toEqual([...namesOf(profile.tools)]);
@@ -144,5 +159,149 @@ test('instructions list exactly the profile’s tools and name no other engine t
       const named = new RegExp(`(^|[^a-z_])${name}([^a-z_]|$)`, 'u').test(profile.instructions);
       expect(named, `${profile.name}: ${name}`).toBe(names.includes(name));
     }
+  }
+});
+
+test('fill HTTP bounds and authenticates requests before SDK dispatch', async () => {
+  const stopped = new AbortController();
+  const started = startAgentGraphMcp({} as AgentGraphSource, { signal: stopped.signal });
+  const client = new Client({ name: 'wire-fixture', version: '1' });
+  const transport = new StreamableHTTPClientTransport(new URL(started.server.url), {
+    requestInit: { headers: started.server.headers },
+  });
+  try {
+    await client.connect(transport);
+    const ping = JSON.stringify({ jsonrpc: '2.0', id: 'ping', method: 'ping' });
+    const post = (body: string, headers?: HeadersInit) => fetch(started.server.url, {
+      method: 'POST',
+      headers: {
+        ...started.server.headers,
+        'content-type': 'application/json', accept: 'application/json, text/event-stream',
+        'mcp-session-id': transport.sessionId!,
+        ...headers,
+      },
+      body,
+    });
+    expect((await post(ping, { authorization: '' })).status).toBe(403);
+    expect((await post(ping, { host: 'example.invalid' })).status).toBe(403);
+    expect((await post(ping, { origin: 'https://example.invalid' })).status).toBe(403);
+    expect((await post(ping, { 'mcp-session-id': 'another-session' })).status).toBe(404);
+    const malformed = await post('{');
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toMatchObject({ error: { code: -32700 } });
+    const limit = 1024 * 1024;
+    expect((await post(ping.padEnd(limit))).status).toBe(200);
+    expect((await post(ping.padEnd(limit + 1))).status).toBe(413);
+
+    stopped.abort();
+    await started.close();
+    await expect(client.listTools()).rejects.toThrow();
+  } finally {
+    await client.close();
+    await started.close();
+  }
+});
+
+test('concurrent fill submissions run in order and receive their own receipts', async () => {
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const order: unknown[] = [];
+  const started = startAgentGraphMcp({} as AgentGraphSource, {
+    async submit(input) {
+      order.push(input);
+      if (order.length === 1) {
+        entered.resolve();
+        await release.promise;
+      }
+      return { answer: input, isError: false };
+    },
+  });
+  const client = new Client({ name: 'concurrent-fixture', version: '1' });
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(started.server.url), {
+      requestInit: { headers: started.server.headers },
+    }));
+    const submit = (receipt: number) => client.callTool({ name: 'submit_result', arguments: { receipt } });
+    const first = submit(1);
+    await entered.promise;
+    const second = submit(2);
+    await client.ping();
+    expect(order).toEqual([{ receipt: 1 }]);
+    release.resolve();
+    const results = await Promise.all([first, second]);
+    expect(order).toEqual([{ receipt: 1 }, { receipt: 2 }]);
+    expect(results.map((result) => result.content)).toEqual([
+      [{ type: 'text', text: '{"receipt":1}' }],
+      [{ type: 'text', text: '{"receipt":2}' }],
+    ]);
+  } finally {
+    release.resolve();
+    await client.close();
+    await started.close();
+  }
+});
+
+test('cancelling a fill turn closes its HTTP session and drops queued calls', async () => {
+  const turn = new AbortController();
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const submitted: unknown[] = [];
+  const started = startAgentGraphMcp({} as AgentGraphSource, {
+    signal: turn.signal,
+    async submit(input) {
+      submitted.push(input);
+      entered.resolve();
+      await release.promise;
+      return { answer: input, isError: false };
+    },
+  });
+  const client = new Client({ name: 'cancel-fixture', version: '1' });
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(started.server.url), {
+      requestInit: { headers: started.server.headers },
+    }));
+    const submit = (batch: number) => client.callTool({ name: 'submit_result', arguments: { batch } }, undefined, { timeout: 10_000 })
+      .then(() => 'answered', () => 'closed');
+    const first = submit(1);
+    await entered.promise;
+    const queued = submit(2);
+    await client.ping();
+    turn.abort();
+    release.resolve();
+    await started.close();
+    expect(await Promise.all([first, queued])).toEqual(['closed', 'closed']);
+    expect(submitted).toEqual([{ batch: 1 }]);
+  } finally {
+    release.resolve();
+    await client.close();
+    await started.close();
+  }
+});
+
+test('an SDK stdio client initializes, reads and receives a refusal from the product profile', async () => {
+  const profile = productProfile(contract, undefined, { door: (name) => answered({ name }) });
+  const script = `
+    import { serveMcpStdio } from ${JSON.stringify(fileURLToPath(new URL('../src/mcp/server.ts', import.meta.url)))};
+    await serveMcpStdio({
+      ...${JSON.stringify(profile)},
+      call: async (name, _args, id) => name === 'graph_query'
+        ? { answer: { id, query: true }, isError: false }
+        : { answer: { error: { code: 'SOURCE_FORBIDDEN' } }, isError: true },
+    }, {});
+  `;
+  const client = new Client({ name: 'person', version: '1' });
+  const transport = new StdioClientTransport({ command: process.execPath, args: ['-e', script] });
+  try {
+    await client.connect(transport);
+    expect(client.getInstructions()).toContain('Tools: graph_schema, graph_query');
+    expect((await client.listTools()).tools.map(({ name }) => name)).toEqual([...namesOf(profile.tools)]);
+    expect(await client.callTool({ name: 'graph_query', arguments: {} })).toMatchObject({
+      content: [{ type: 'text', text: expect.stringContaining('"query":true') }], isError: false,
+    });
+    expect(await client.callTool({ name: 'graph_unmerge', arguments: {} })).toMatchObject({
+      content: [{ type: 'text', text: '{"error":{"code":"SOURCE_FORBIDDEN"}}' }], isError: true,
+    });
+  } finally {
+    await client.close();
   }
 });

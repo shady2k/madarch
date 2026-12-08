@@ -8,6 +8,7 @@
  * agent's model is reached over the network too, so a fill with an agent runs unconfined today (madarch-64o5.110 gives
  * the agent session its own environment). The choice is the fill's, never the process's environment.
  */
+import { mcpHttpPeer } from './mcp-fixtures.js';
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -53,6 +54,7 @@ const JOURNAL_MARKER = 'journal-private-fixture-marker';
 const JOURNAL_QUERY = '{ allSystemAgentJournalEntry(first: 100) { totalCount edges { node { tool label state } } } allQuestion(first: 10) { totalCount edges { node { id question answer } } } }';
 
 const FAKE = `import { createInterface } from 'node:readline';
+${mcpHttpPeer}
 import { appendFileSync } from 'node:fs';
 const recordPath = process.argv[2];
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
@@ -64,11 +66,7 @@ let clientCapabilities;
 const post = async (body) => {
   const server = servers.find((one) => typeof one.url === 'string');
   if (server === undefined) throw new Error('the session was given no MCP server: ' + JSON.stringify(servers));
-  const headers = Object.fromEntries((server.headers ?? []).map((each) => [each.name, each.value]));
-  const response = await fetch(server.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', ...headers }, body: JSON.stringify(body) });
-  if (response.status === 202) return null;
-  if (!response.ok) throw new Error('the MCP server answered HTTP ' + response.status + ': ' + await response.text());
-  return await response.json();
+  return await mcpPost(server, body);
 };
 const calls = [];
 const tool = async (name, args) => {

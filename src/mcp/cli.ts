@@ -74,7 +74,8 @@ export async function mcpCommand(args: readonly string[], options: { readonly in
     const serve = async (): Promise<number> => await serveProductMcp({
       productFolder, env, allowPersonDecisions: parsed.asPerson,
       ...(parsed.home === undefined ? {} : { home: parsed.home }),
-      ...(options.input === undefined ? {} : { input: options.input }), output: stdout,
+      ...(options.input === undefined ? {} : { input: options.input }),
+      ...(options.output === undefined ? {} : { output: options.output }),
     });
     // A store's schema is prepared by its owning process: borrow a running daemon's service, or own the preparation.
     return await withStorePreparation(home, serve);
