@@ -2128,7 +2128,10 @@ async function createdTables(text: string): Promise<string[]> {
       const statement = node['CreateStmt'] as Record<string, unknown>;
       const relation = statement['relation'] as Record<string, unknown> | undefined;
       const name = relation?.['relname'];
-      if (typeof name === 'string') tables.push(name);
+      const schema = relation?.['schemaname'];
+      // A relation named with a schema is that relation: `other_schema.pinned_text_payload` is not the table the owner
+      // authorised, and dropping the schema from the name would let it pass as one.
+      if (typeof name === 'string') tables.push(typeof schema === 'string' && schema !== '' ? `${schema}.${name}` : name);
     }
     if (node['CreateForeignTableStmt'] !== undefined || node['CreateTableAsStmt'] !== undefined) {
       tables.push('a table without a plain name');
