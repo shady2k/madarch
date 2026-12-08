@@ -677,10 +677,11 @@ describe('gate 6: one command list and one route list', () => {
   });
 
   test('a route table entry that spells its path is an alias and is refused', async () => {
+    // The server registers every route through the one `route(method, path, handler)` helper, so a path spelled as
+    // the helper's second argument is an alias (the helper is the shape the rule reads, its body unread).
     const home = fixture({ 'src/server/http.ts': [
-      'export const routes = [',
-      "  { method: 'GET', path: '/models', handle: () => undefined },",
-      '];',
+      'const route = (method: string, path: string): void => undefined;',
+      "route('GET', '/models', () => undefined);",
     ].join('\n') });
     expect(routeAliasViolations(home).map((violation) => [violation.line, violation.symbol])).toEqual([[2, '/models']]);
   });

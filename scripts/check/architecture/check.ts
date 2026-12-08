@@ -238,6 +238,9 @@ function describe(violation: ArchitectureViolation): string {
         : `the export ${violation.symbol} is unreachable from every declared entry point of knip.json`;
     case 'graphql-only-reads': {
       const named = violation.symbol ?? '?';
+      if (named.includes(' on the products home')) {
+        return `${violation.file} registers ${named}, and the products home answers only the addresses this check keeps (ALLOWED_HOME_ROUTES): a new home address, a mounted child app or a registration that cannot be read is not a pass, so add it there in the same commit`;
+      }
       if (named.endsWith(': not a literal path') || named.endsWith(': not a literal method')) {
         return `${violation.file} registers the route ${named}, and a route this check cannot read is not a pass: name its path and method as literals, or add them to the routes section 8 keeps`;
       }

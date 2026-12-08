@@ -1168,49 +1168,38 @@ describe('the reads and names of decision 0036, section 8', () => {
     return root;
   }
 
+  /** The server's routes as the check reads them: every one registered through the one `route(...)` helper. */
+  const registrations = (planted: string): string[] => [
+    '/** The one way in. */',
+    "import { API } from '../knowledge/addresses.js';",
+    'const app = makeApp();',
+    'const route = (method: string, path: string, handle: unknown): void => { app.on(method, path, handle); };',
+    "route('GET', '/graphql/schema', handle);",
+    "route('GET', API.status, handle);",
+    planted,
+  ];
+
   test('a read route outside /graphql and the kept list fails, naming the route; a kept route passes', async () => {
     const root = readFixture();
-    const routes = (planted: string): string[] => [
-      '/** The one way in. */',
-      "import { API } from '../knowledge/addresses.js';",
-      '',
-      'export const routes = [',
-      "  { method: 'GET', path: '/graphql/schema' },",
-      "  { method: 'GET', path: API.status },",
-      planted,
-      '];',
-      '',
-    ];
-    writeModule(root, 'src/server/http.ts', routes("  { method: 'GET', path: API.page },"));
+    writeModule(root, 'src/server/http.ts', registrations("route('GET', API.page, handle);"));
     const found = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
     expect(found).toHaveLength(1);
     expect(found[0]).toStartWith(`${join(root, 'src/server/http.ts')}:7: graphql-only-reads: `);
     expect(found[0]).toContain('answers the route GET /api/page');
-    writeModule(root, 'src/server/http.ts', routes("  { method: 'GET', path: '/api/kind-usage' },"));
+    writeModule(root, 'src/server/http.ts', registrations("route('GET', '/api/kind-usage', handle);"));
     expect(architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }))).toEqual([]);
   });
 
   test('a route path the check cannot resolve to a literal is a violation, not a pass', async () => {
     const root = readFixture();
-    const routes = (planted: string): string[] => [
-      '/** The one way in. */',
-      "import { API } from '../knowledge/addresses.js';",
-      '',
-      'export const routes = [',
-      "  { method: 'GET', path: '/graphql/schema' },",
-      "  { method: 'GET', path: API.status },",
-      planted,
-      '];',
-      '',
-    ];
     // A path this check cannot read is a violation of its own: a variable is not a literal.
-    writeModule(root, 'src/server/http.ts', routes("  { method: 'GET', path: computed },"));
+    writeModule(root, 'src/server/http.ts', registrations("route('GET', computed, handle);"));
     const unresolved = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
     expect(unresolved).toHaveLength(1);
     expect(unresolved[0]).toStartWith(`${join(root, 'src/server/http.ts')}:7: graphql-only-reads: `);
     expect(unresolved[0]).toContain('not a literal path');
     // A template with no substitution is a literal and is checked as one: it is refused for being a retired read.
-    writeModule(root, 'src/server/http.ts', routes("  { method: 'GET', path: `/api/page` },"));
+    writeModule(root, 'src/server/http.ts', registrations("route('GET', `/api/page`, handle);"));
     const retired = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
     expect(retired).toHaveLength(1);
     expect(retired[0]).toContain('answers the route GET /api/page');
@@ -1218,23 +1207,63 @@ describe('the reads and names of decision 0036, section 8', () => {
 
   test('the authored reads are GraphQL\'s and its writes are kept: GET fails, POST, PATCH and DELETE pass', async () => {
     const root = readFixture();
-    const routes = (method: string): string[] => [
-      '/** The one way in. */',
-      '',
-      'export const routes = [',
-      "  { method: 'GET', path: '/graphql/schema' },",
-      `  { method: '${method}', path: '/api/authored' },`,
-      '];',
-      '',
-    ];
-    writeModule(root, 'src/server/http.ts', routes('GET'));
+    const authored = (method: string): string[] => registrations(`route('${method}', '/api/authored', handle);`);
+    writeModule(root, 'src/server/http.ts', authored('GET'));
     const refused = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
     expect(refused).toHaveLength(1);
     expect(refused[0]).toContain('answers the route GET /api/authored');
     for (const method of ['POST', 'PATCH', 'DELETE']) {
-      writeModule(root, 'src/server/http.ts', routes(method));
+      writeModule(root, 'src/server/http.ts', authored(method));
       expect(architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] })), method).toEqual([]);
     }
+    // A list of methods is read as each of them: the writes pass and the read inside the list does not.
+    writeModule(root, 'src/server/http.ts', registrations("route(['GET', 'POST'], '/api/authored', handle);"));
+    const listed = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toContain('answers the route GET /api/authored');
+  });
+
+  test('a route registered on the app outside the one helper is refused, whichever method it answers', async () => {
+    const root = readFixture();
+    writeModule(root, 'src/server/http.ts', [...registrations("route('GET', '/api/kind-usage', handle);"), "app.get('/api/page', handle);"]);
+    const found = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toStartWith(`${join(root, 'src/server/http.ts')}:8: graphql-only-reads: `);
+    expect(found[0]).toContain('registered outside the one route(...) helper');
+  });
+
+  test('a child app mounted with app.route(...) is refused as a route registered outside the helper', async () => {
+    const root = readFixture();
+    writeModule(root, 'src/server/http.ts', [...registrations("route('GET', '/api/kind-usage', handle);"), "app.route('/api', child);"]);
+    const found = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toStartWith(`${join(root, 'src/server/http.ts')}:8: graphql-only-reads: `);
+    expect(found[0]).toContain('app.route(...): a route registered outside the one route(...) helper');
+  });
+
+  test('the products home answers only the addresses the check keeps: a kept one passes, a new one is refused', async () => {
+    const root = readFixture();
+    const home = (planted: string): string[] => [...registrations("route('GET', '/api/kind-usage', handle);"), 'const homeApp = new Hono();', planted];
+    writeModule(root, 'src/server/http.ts', home("homeApp.all('/assets', handle);"));
+    expect(architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }))).toEqual([]);
+    writeModule(root, 'src/server/http.ts', home("homeApp.get('/api/elsewhere', handle);"));
+    const found = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toStartWith(`${join(root, 'src/server/http.ts')}:9: graphql-only-reads: `);
+    expect(found[0]).toContain('GET /api/elsewhere on the products home');
+  });
+
+  test('a child app mounted on the products home, and a home address this check cannot read, are refused', async () => {
+    const root = readFixture();
+    const home = (planted: string): string[] => [...registrations("route('GET', '/api/kind-usage', handle);"), 'const homeApp = new Hono();', planted];
+    writeModule(root, 'src/server/http.ts', home("homeApp.route('/api', child);"));
+    const mounted = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
+    expect(mounted).toHaveLength(1);
+    expect(mounted[0]).toContain('homeApp.route(...) on the products home');
+    writeModule(root, 'src/server/http.ts', home('homeApp.get(somewhere, handle);'));
+    const unread = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
+    expect(unread).toHaveLength(1);
+    expect(unread[0]).toContain('not a literal path on the products home');
   });
 
   test('a kind name in the server layer fails, and the catalogue written as data does not', async () => {

@@ -1,3 +1,4 @@
+import { Hono, type Context } from 'hono';
 import { startupChildEnv } from '../obs/startup-context.js';
 import { startupBegin } from '../obs/log.js';
 /** The bound after which a request still running is reported. */
@@ -7,11 +8,11 @@ export function watchdogBound(env: Readonly<Record<string, string | undefined>>)
 }
 
 /**
- * The server's HTTP layer: Bun's own server, no framework (decision 0008),
- * with the ways in (`POST /models`, `POST /views`, `POST /sources`,
- * `GET /sources`) held in one route table, so the next one slots in beside
- * them and authentication can later be added as one layer in front of
- * them, without reshaping either (decision 0012). `POST /sources` is the
+ * The server's HTTP layer: one Hono app over Bun's own server (decisions
+ * 0008 and 0042), with the ways in (`POST /models`, `POST /views`,
+ * `POST /sources`, `GET /sources`) registered as its routes, so the next
+ * one slots in beside them and authentication can later be added as one
+ * layer in front of them, without reshaping either (decision 0012). `POST /sources` is the
  * rename claim: it binds a new name to the id a source already has, and
  * the old name — retired — never grows a second source.
  *
@@ -559,27 +560,26 @@ const notServed = (message: string): Response => Response.json({ message }, { st
     const html = (await response.text()).replaceAll('="/', `="${prefix}/`).replaceAll(`href="${prefix}/fonts/`, 'href="/fonts/');
     return new Response(html, { status: response.status, headers });
   };
-  const handleProductsHome = async (request: Request): Promise<Response> => {
+  /**
+   * The products home's own Hono app: the page that opens a product, the
+   * app's built files at the home's root, the products its selector offers,
+   * and each product's wiki under `/products/<folder>/`, forwarded to the
+   * product's own handler. A new home address is one more registration.
+   */
+  const homeApp = new Hono();
+  /** Hand one request under `/products/<folder>/…` to that product's own app, under the product's address prefix. */
+  const forwardToProduct = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
-    if (url.pathname === '/' || url.pathname === '') return rootPage(request);
-    if (url.pathname === '/assets' || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/fonts/')) return serveHomeAssets(request, url.pathname);
-    // The products the wiki's selector offers (decision 0029: the product is chosen at the top left): one answer for the whole home.
-    if (url.pathname === '/api/products' && request.method === 'GET') return Response.json({ products: productNames() });
-    // The fill's unit tools answer for the process, not for one served product: a unit's own MCP server
-    // posts to the root path whether the server serves a home of products or one product (madarch-tzte.22.2).
-    if (url.pathname === UNIT_TOOL_PATH) return handle(request);
-    // The daemon's own proof answers for the process, not for one product: a start asks it of the home's own port
-    // (madarch-64o5.80).
-    if (url.pathname === '/api/daemon') return handle(request);
-    const match = url.pathname.match(/^\/products\/([^/]+)(?:\/(.*))?$/);
-    if (match === null) return notServedFor(request, `this server serves a products home: the products are listed at ${new URL('/', url).href}, and each product's wiki answers under /products/<folder>/`);
+    const afterPrefix = url.pathname.slice('/products/'.length);
+    const slash = afterPrefix.indexOf('/');
+    const rawName = slash < 0 ? afterPrefix : afterPrefix.slice(0, slash);
     let name: string;
-    try { name = decodeURIComponent(match[1]!); } catch { return notServedFor(request, `the product path ${JSON.stringify(url.pathname)} holds a percent escape the server cannot read: ask for the product by its folder name`); }
+    try { name = decodeURIComponent(rawName); } catch { return notServedFor(request, `the product path ${JSON.stringify(url.pathname)} holds a percent escape the server cannot read: ask for the product by its folder name`); }
     refreshProducts();
     const entry = productEntries.get(name);
     if (entry === undefined) return notServedFor(request, `no product ${JSON.stringify(name)} is served: the products are listed at ${new URL('/', url).href}`);
     if (opensPage(request) && manifestPublicationReady(entry.product.folder)) knowledgeHost.of(entry.product.folder).warm();
-    const rest = match[2] === undefined ? '/' : `/${match[2]}`.replace(/\/{2,}/g, '/');
+    const rest = slash < 0 ? '/' : afterPrefix.slice(slash).replace(/\/{2,}/g, '/');
     const forwardedUrl = new URL(url);
     forwardedUrl.pathname = rest;
     const forwarded = new Request(forwardedUrl, request);
@@ -596,6 +596,24 @@ const notServed = (message: string): Response => Response.json({ message }, { st
     if ((answered.headers.get('content-type') ?? '').includes('text/html') && answered.status === 200 && !entry.own) answered.headers.append('set-cookie', `${LAST_PRODUCT_COOKIE}=${encodeURIComponent(name)}; Path=/; Max-Age=31536000; SameSite=Lax`);
     return answered;
   };
+  homeApp.all('/', (context) => rootPage(context.req.raw));
+  homeApp.all('/assets', (context) => serveHomeAssets(context.req.raw, new URL(context.req.raw.url).pathname));
+  homeApp.all('/assets/*', (context) => serveHomeAssets(context.req.raw, new URL(context.req.raw.url).pathname));
+  homeApp.all('/fonts/*', (context) => serveHomeAssets(context.req.raw, new URL(context.req.raw.url).pathname));
+  // The products the wiki's selector offers (decision 0029: the product is chosen at the top left): one answer for the whole home.
+  homeApp.get('/api/products', () => Response.json({ products: productNames() }));
+  // The fill's unit tools answer for the process, not for one served product: a unit's own MCP server
+  // posts to the root path whether the server serves a home of products or one product (madarch-tzte.22.2).
+  homeApp.all(UNIT_TOOL_PATH, (context) => handle(context.req.raw));
+  // The daemon's own proof answers for the process, not for one product: a start asks it of the home's own port
+  // (madarch-64o5.80).
+  homeApp.all('/api/daemon', (context) => handle(context.req.raw));
+  homeApp.all('/products/:product', (context) => forwardToProduct(context.req.raw));
+  homeApp.all('/products/:product/*', (context) => forwardToProduct(context.req.raw));
+  homeApp.notFound((context) => {
+    const url = new URL(context.req.raw.url);
+    return notServedFor(context.req.raw, `this server serves a products home: the products are listed at ${new URL('/', url).href}, and each product's wiki answers under /products/<folder>/`);
+  });
   let server: ReturnType<typeof Bun.serve>;
   const compressedAssets = new Map<string, Promise<Buffer>>();
   const bindTerminal = startupBegin('listener');
@@ -603,7 +621,7 @@ const notServed = (message: string): Response => Response.json({ message }, { st
     server = Bun.serve({
       hostname: options.host ?? '127.0.0.1',
       port: options.port ?? 4180,
-      fetch: async (request) => await compressWikiResponse(request, await (options.productHome === undefined ? handle(request) : handleProductsHome(request)), compressedAssets),
+      fetch: async (request) => await compressWikiResponse(request, await (options.productHome === undefined ? handle(request) : homeApp.fetch(request)), compressedAssets),
       // A wiki's change stream goes quiet for minutes; the idle default would
       // end it. 255 s between incoming frames, plus the stream's own 30 s
       // comments, keeps one long-lived request alive without polling.
@@ -872,14 +890,44 @@ export function createHandler(dependencies: {
   const sources = dependencies.sources as SourceStores;
   const graphs = dependencies.graphs as Graphs;
 
-  /** One way in. A new route is one more entry here, nothing else. */
-  interface Route {
-    method: string;
-    path: string;
-    /** A route whose addresses are a family (`/e/<id>.md`) answers where `match` says so; `path` names the family in refusals. */
-    match?: (pathname: string) => boolean;
-    handle: (request: Request) => Handled | Promise<Handled>;
+  /** What one route's answer tells the request's log line: the source it named, and a refusal's message. */
+  interface RequestLog {
+    source?: string;
+    refusal?: string;
   }
+
+  // Every way in is one Hono route on one app (hono over Bun's own server):
+  // a new route is one more registration, nothing else. The framework owns
+  // the matching, the method dispatch and the table of routes; this server
+  // reads that table back only to name the routes it offers in a refusal and
+  // to trace a request under its route.
+  const app = new Hono<{ Bindings: RequestLog }>();
+
+  /** Hand a route's own answer to the framework, keeping what its log line says beside it. */
+  const reply = (context: Context<{ Bindings: RequestLog }>, handled: Handled): Response => {
+    context.env.source = handled.source;
+    context.env.refusal = handled.refusal;
+    return handled.response;
+  };
+  /** One way in: the method (or methods) a path answers, and the handler that makes its answer. */
+  const route = (method: string | string[], path: string, handle: (request: Request) => Handled | Promise<Handled>): void => {
+    const answer = async (context: Context<{ Bindings: RequestLog }>): Promise<Response> => reply(context, await handle(context.req.raw));
+    if (typeof method === 'string') app.on(method, path, answer);
+    else app.on(method, path, answer);
+  };
+
+  // Hono answers a `HEAD` with the path's GET route and hands the handler the original `HEAD` method. A handler that
+  // reads under GET and writes under every other method would then write on a check (`/api/reset`), and the event
+  // stream would open a subscription and a timer no reader can end (`/api/events`). None of these routes answers HEAD:
+  // it gets the 405 the hand-written table gave, with the same `allow`. The home's pages and the app's files still
+  // answer HEAD, because no route is registered for them (see `notFound` below).
+  app.use('*', async (context, next) => {
+    if (context.req.method !== 'HEAD') return next();
+    const onPath = registered().filter((each) => each.path === context.req.path);
+    if (onPath.length === 0) return next();
+    const offered = onPath.map((each) => each.method).join(', ');
+    return reply(context, refused(405, { message: `"HEAD" is not offered on "${onPath[0]!.path}": use ${offered}` }, { allow: offered }));
+  });
 
   // A store commits history before applying its graph report. A view reads
   // both, so allow model stores, rename claims and views one state operation
@@ -900,84 +948,116 @@ export function createHandler(dependencies: {
 
   // The model routes are the server's own; the wiki's answer beside them,
   // both kept apart by what the server was given.
-  const routes: Route[] = [
-    // A unit's own MCP server forwards its tool calls here (madarch-tzte.22.2): the background server owns
-    // the database and is its only writer, and the route stands only when this process serves the fill.
-    ...(dependencies.unitTool === undefined ? [] : ([{ method: 'POST', path: UNIT_TOOL_PATH, handle: (request) => unitToolCall(request) }] as Route[])),
-    // The daemon's own proof (madarch-64o5.80): a start proves that the process answering on its port is the child it
-    // spawned, without the token itself ever crossing the socket — the child answers an HMAC of the start's nonce with
-    // the token it was given. A server that is not this child cannot answer it. A standalone serve carries no token and
-    // answers that it is no daemon.
-    {
-      method: 'GET',
-      path: '/api/daemon',
-      handle: (request: Request): Handled => {
-        const token = process.env['MADARCH_DAEMON_TOKEN'];
-        if (token === undefined || token === '') return { response: makeJson(404, { daemon: false }) };
-        const nonce = new URL(request.url).searchParams.get('nonce') ?? '';
-        return { response: makeJson(200, { pid: process.pid, proof: createHmac('sha256', token).update(nonce).digest('hex') }) };
-      },
-    },
-    ...(sources !== undefined
-      ? ([
-          { method: 'POST', path: '/models', handle: (request) => serializeState(() => storeModel(request)) },
-          { method: 'POST', path: '/views', handle: (request) => serializeState(() => answerView(request)) },
-          { method: 'POST', path: '/sources', handle: (request) => serializeState(() => claimRename(request)) },
-          { method: 'GET', path: '/sources', handle: listSources },
-        ] as Route[])
-      : []),
-    ...(wiki !== undefined ? ([
-      { method: 'GET', path: '/api/events', handle: wiki.events },
-      ...(dependencies.knowledge === undefined ? [] : ([
-        { method: 'GET', path: API.product, handle: (request: Request) => dependencies.knowledge!.identity(request) },
-        { method: 'GET', path: '/graphql/schema', handle: (request: Request) => dependencies.knowledge!.graphqlSchema(request) },
-        { method: 'POST', path: '/graphql', handle: (request: Request) => dependencies.knowledge!.graphql(request) },
-        { method: 'GET', path: '/render/diagram', handle: (request: Request) => dependencies.knowledge!.diagram(request) },
-        { method: 'GET', path: API.status, handle: (request: Request) => dependencies.knowledge!.status(request) },
-        { method: 'POST', path: API.authored, handle: (request: Request) => dependencies.knowledge!.authored(request) },
-        { method: 'PATCH', path: API.authored, handle: (request: Request) => dependencies.knowledge!.authored(request) },
-        { method: 'DELETE', path: API.authored, handle: (request: Request) => dependencies.knowledge!.authored(request) },
-        { method: 'GET', path: API.kindUsage, handle: (request: Request) => dependencies.knowledge!.kindUsage(request) },
-        { method: 'GET', path: API.sources, handle: (request: Request) => dependencies.knowledge!.sources(request) },
-        { method: 'GET', path: API.source, handle: (request: Request) => dependencies.knowledge!.source(request) },
-        { method: 'GET', path: API.run, handle: (request: Request) => dependencies.knowledge!.run(request) },
-        { method: 'GET', path: API.products, handle: (request: Request) => dependencies.knowledge!.products(request) },
-        { method: 'POST', path: API.fill, handle: (request: Request) => dependencies.knowledge!.fill(request) },
-        { method: 'POST', path: API.fillPlan, handle: (request: Request) => dependencies.knowledge!.fillPlan(request) },
-        { method: 'POST', path: API.fillSelected, handle: (request: Request) => dependencies.knowledge!.fillSelected(request) },
-        { method: 'GET', path: API.problems, handle: (request: Request) => dependencies.knowledge!.problems(request) },
-        { method: 'GET', path: API.fillRuns, handle: (request: Request) => dependencies.knowledge!.fillRuns(request) },
-        { method: 'GET', path: API.logs, handle: (request: Request) => dependencies.knowledge!.logs(request) },
-        { method: 'POST', path: API.pause, handle: (request: Request) => dependencies.knowledge!.pause(request) },
-        { method: 'POST', path: API.resume, handle: (request: Request) => dependencies.knowledge!.resume(request) },
-        { method: 'POST', path: API.partial, handle: (request: Request) => dependencies.knowledge!.partial(request) },
-        { method: 'POST', path: API.stop, handle: (request: Request) => dependencies.knowledge!.stop(request) },
-        { method: 'GET', path: API.agents, handle: (request: Request) => dependencies.knowledge!.agents(request) },
-        { method: 'POST', path: API.agent, handle: (request: Request) => dependencies.knowledge!.chooseAgent(request) },
-        { method: 'GET', path: API.settings, handle: (request: Request) => dependencies.knowledge!.settings(request) },
-        { method: 'POST', path: API.settings, handle: (request: Request) => dependencies.knowledge!.settings(request) },
-        { method: 'POST', path: API.answer, handle: (request: Request) => dependencies.knowledge!.answer(request) },
-        { method: 'POST', path: API.correction, handle: (request: Request) => dependencies.knowledge!.correction(request) },
-        { method: 'POST', path: API.problemDismiss, handle: (request: Request) => dependencies.knowledge!.problemDismiss(request) },
-        { method: 'POST', path: API.problemTask, handle: (request: Request) => dependencies.knowledge!.problemTask(request) },
-        { method: 'GET', path: API.journal, handle: (request: Request) => dependencies.knowledge!.journal(request) },
-        { method: 'GET', path: API.refreshPlan, handle: (request: Request) => dependencies.knowledge!.refreshPlan(request) },
-        { method: 'POST', path: API.taskPropose, handle: (request: Request) => dependencies.knowledge!.proposeTask(request) },
-        { method: 'POST', path: API.taskClose, handle: (request: Request) => dependencies.knowledge!.closeTask(request) },
-        { method: 'POST', path: API.taskRun, handle: (request: Request) => dependencies.knowledge!.runTask(request) },
-        { method: 'GET', path: API.reset, handle: (request: Request) => dependencies.knowledge!.reset(request) },
-        { method: 'POST', path: API.reset, handle: (request: Request) => dependencies.knowledge!.reset(request) },
-        { method: 'GET', path: API.productSettings, handle: (request: Request) => dependencies.knowledge!.productSettings(request) },
-        { method: 'POST', path: API.productSettings, handle: (request: Request) => dependencies.knowledge!.productSettings(request) },
-        { method: 'GET', path: API.agentChoices, handle: (request: Request) => dependencies.knowledge!.agentChoices(request) },
-        { method: 'POST', path: API.modelRole, handle: (request: Request) => dependencies.knowledge!.modelRole(request) },
-        { method: 'GET', path: API.graphVerdicts, handle: (request: Request) => dependencies.knowledge!.graphVerdicts(request) },
-        { method: 'POST', path: API.graphVerdicts, handle: (request: Request) => dependencies.knowledge!.graphVerdicts(request) },
-        { method: 'POST', path: API.rewritePages, handle: (request: Request) => dependencies.knowledge!.rewritePages(request) },
-        { method: 'POST', path: API.startFresh, handle: (request: Request) => dependencies.knowledge!.startFresh(request) },
-      ] as Route[])),
-    ] as Route[]) : []),
-  ];
+  //
+  // A unit's own MCP server forwards its tool calls here (madarch-tzte.22.2): the background server owns
+  // the database and is its only writer, and the route stands only when this process serves the fill.
+  if (dependencies.unitTool !== undefined) route('POST', UNIT_TOOL_PATH, (request) => unitToolCall(request));
+  // The daemon's own proof (madarch-64o5.80): a start proves that the process answering on its port is the child it
+  // spawned, without the token itself ever crossing the socket — the child answers an HMAC of the start's nonce with
+  // the token it was given. A server that is not this child cannot answer it. A standalone serve carries no token and
+  // answers that it is no daemon.
+  route('GET', '/api/daemon', (request): Handled => {
+    const token = process.env['MADARCH_DAEMON_TOKEN'];
+    if (token === undefined || token === '') return { response: makeJson(404, { daemon: false }) };
+    const nonce = new URL(request.url).searchParams.get('nonce') ?? '';
+    return { response: makeJson(200, { pid: process.pid, proof: createHmac('sha256', token).update(nonce).digest('hex') }) };
+  });
+  if (sources !== undefined) {
+    route('POST', '/models', (request) => serializeState(() => storeModel(request)));
+    route('POST', '/views', (request) => serializeState(() => answerView(request)));
+    route('POST', '/sources', (request) => serializeState(() => claimRename(request)));
+    route('GET', '/sources', () => listSources());
+  }
+  if (wiki !== undefined) {
+    route('GET', '/api/events', (request) => wiki.events(request));
+    const knowledge = dependencies.knowledge;
+    if (knowledge !== undefined) {
+      route('GET', API.product, (request) => knowledge.identity(request));
+      route('GET', '/graphql/schema', (request) => knowledge.graphqlSchema(request));
+      route('POST', '/graphql', (request) => knowledge.graphql(request));
+      route('GET', '/render/diagram', (request) => knowledge.diagram(request));
+      route('GET', API.status, (request) => knowledge.status(request));
+      route(['POST', 'PATCH', 'DELETE'], API.authored, (request) => knowledge.authored(request));
+      route('GET', API.kindUsage, (request) => knowledge.kindUsage(request));
+      route('GET', API.sources, (request) => knowledge.sources(request));
+      route('GET', API.source, (request) => knowledge.source(request));
+      route('GET', API.run, (request) => knowledge.run(request));
+      route('GET', API.products, (request) => knowledge.products(request));
+      route('POST', API.fill, (request) => knowledge.fill(request));
+      route('POST', API.fillPlan, (request) => knowledge.fillPlan(request));
+      route('POST', API.fillSelected, (request) => knowledge.fillSelected(request));
+      route('GET', API.problems, (request) => knowledge.problems(request));
+      route('GET', API.fillRuns, (request) => knowledge.fillRuns(request));
+      route('GET', API.logs, (request) => knowledge.logs(request));
+      route('POST', API.pause, (request) => knowledge.pause(request));
+      route('POST', API.resume, (request) => knowledge.resume(request));
+      route('POST', API.partial, (request) => knowledge.partial(request));
+      route('POST', API.stop, (request) => knowledge.stop(request));
+      route('GET', API.agents, (request) => knowledge.agents(request));
+      route('POST', API.agent, (request) => knowledge.chooseAgent(request));
+      route(['GET', 'POST'], API.settings, (request) => knowledge.settings(request));
+      route('POST', API.answer, (request) => knowledge.answer(request));
+      route('POST', API.correction, (request) => knowledge.correction(request));
+      route('POST', API.problemDismiss, (request) => knowledge.problemDismiss(request));
+      route('POST', API.problemTask, (request) => knowledge.problemTask(request));
+      route('GET', API.journal, (request) => knowledge.journal(request));
+      route('GET', API.refreshPlan, (request) => knowledge.refreshPlan(request));
+      route('POST', API.taskPropose, (request) => knowledge.proposeTask(request));
+      route('POST', API.taskClose, (request) => knowledge.closeTask(request));
+      route('POST', API.taskRun, (request) => knowledge.runTask(request));
+      route(['GET', 'POST'], API.reset, (request) => knowledge.reset(request));
+      route(['GET', 'POST'], API.productSettings, (request) => knowledge.productSettings(request));
+      route('GET', API.agentChoices, (request) => knowledge.agentChoices(request));
+      route('POST', API.modelRole, (request) => knowledge.modelRole(request));
+      route(['GET', 'POST'], API.graphVerdicts, (request) => knowledge.graphVerdicts(request));
+      route('POST', API.rewritePages, (request) => knowledge.rewritePages(request));
+      route('POST', API.startFresh, (request) => knowledge.startFresh(request));
+    }
+  }
+
+  /**
+   * The routes the app offers, in the order they were registered: the framework's own read-back of its table, without
+   * the `ALL` entries a `use(...)` registers, which carry no route of their own.
+   */
+  const registered = (): { method: string; path: string }[] => app.routes
+    .filter((held) => held.method !== 'ALL')
+    .map((held) => ({ method: held.method, path: held.path }));
+
+  // A path the app has no route for, or a method a path does not offer: a
+  // read first finds the static app files, then the named refusal.
+  app.notFound((context) => {
+    const request = context.req.raw;
+    // The framework matches the path with its percent escapes read (Hono's own `getPath`), so the refusal reads the
+    // path in that same form: a route and the 405/404 beside it judge one path, never two spellings of one.
+    const pathname = context.req.path;
+    const onPath = registered().filter((each) => each.path === pathname);
+    if (onPath.length > 0) {
+      const offered = onPath.map((each) => each.method).join(', ');
+      return reply(context, refused(405, { message: `"${request.method}" is not offered on "${onPath[0]!.path}": use ${offered}` }, { allow: offered }));
+    }
+    // Static serving and the SPA fallback answer GET and HEAD only:
+    // any other method is a named 405, never an index.html answer.
+    const readable = request.method === 'GET' || request.method === 'HEAD';
+    const served = readable && (wiki === undefined || !pathname.startsWith('/api/')) ? wiki?.app(pathname) : undefined;
+    if (served !== undefined) return reply(context, served);
+    if (!readable && wiki !== undefined && !pathname.startsWith('/api/')) {
+      const message = `"${request.method}" is not answered outside the API paths: static serving and the app's pages take GET and HEAD only`;
+      return reply(context, { response: json(405, { error: { message } }, { allow: 'GET, HEAD' }), refusal: message });
+    }
+    const offered = registered().map((each) => `${each.method} ${each.path}`).join(', ');
+    // The wiki's reader reads the refusal's message from the body's
+    // top level (see `wikiRefused`), so the wiki mode's refusals are
+    // built with it too; the model mode's refusals keep their own
+    // shape, exactly as they were.
+    return wiki !== undefined
+      ? reply(context, wikiRefused(404, { message: `no such path "${pathname}": the server offers ${offered}` }))
+      : reply(context, refused(404, { message: `no such path "${pathname}": the server offers ${offered}` }));
+  });
+
+  // A route that throws is the server failing: the answer is made by the
+  // request's own frame below, which logs its cause and says it failed
+  // without leaking a stack.
+  app.onError((error) => { throw error; });
 
   function json(status: number, body: unknown, headers?: Record<string, string>): Response {
     return Response.json(body, { status, headers });
@@ -1540,7 +1620,7 @@ export function createHandler(dependencies: {
   };
   /** The name a path is traced under: the registered route's own path, else the page family it belongs to. */
   const routeNameOf = (pathname: string): string => {
-    const held = routes.find((each) => (each.match === undefined ? each.path === pathname : each.match(pathname)));
+    const held = registered().find((each) => each.path === pathname);
     if (held !== undefined) return held.path;
     if (pathname.startsWith('/products/')) return '/products/:product/*';
     if (pathname.startsWith('/e/')) return '/e/:kind/:id';
@@ -1551,53 +1631,26 @@ export function createHandler(dependencies: {
     const started = performance.now();
     const pathname = new URL(request.url).pathname;
     dependencies.opened?.(request);
-    let handled: Handled;
+    // The app writes what its log line says beside the answer into this
+    // request's own env, so two requests in flight never read each other's.
+    const meta: RequestLog = {};
+    let response: Response;
     try {
-      const onPath = routes.filter((each) => (each.match === undefined ? each.path === pathname : each.match(pathname)));
-      if (onPath.length === 0) {
-        // Static serving and the SPA fallback answer GET and HEAD only:
-        // any other method is a named 405, never an index.html answer.
-        const readable = request.method === 'GET' || request.method === 'HEAD';
-        const served = readable && (wiki === undefined || !pathname.startsWith('/api/')) ? wiki?.app(pathname) : undefined;
-        if (served !== undefined) {
-          handled = served;
-        } else if (!readable && wiki !== undefined && !pathname.startsWith('/api/')) {
-          const message = `"${request.method}" is not answered outside the API paths: static serving and the app's pages take GET and HEAD only`;
-          handled = { response: json(405, { error: { message } }, { allow: 'GET, HEAD' }), refusal: message };
-        } else {
-          const offered = routes.map((each) => `${each.method} ${each.path}`).join(', ');
-          // The wiki's reader reads the refusal's message from the body's
-          // top level (see `wikiRefused`), so the wiki mode's refusals are
-          // built with it too; the model mode's refusals keep their own
-          // shape, exactly as they were.
-          handled = wiki !== undefined
-            ? wikiRefused(404, { message: `no such path "${pathname}": the server offers ${offered}` })
-            : refused(404, {
-                message: `no such path "${pathname}": the server offers ${offered}`,
-              });
-        }
-      } else {
-        const route = onPath.find((each) => each.method === request.method);
-        if (route === undefined) {
-          const offered = onPath.map((each) => each.method).join(', ');
-          handled = refused(405, { message: `"${request.method}" is not offered on "${onPath[0]!.path}": use ${offered}` }, { allow: offered });
-        } else {
-          handled = await route.handle(request);
-        }
-      }
+      response = await app.fetch(request, meta);
     } catch (error) {
       const cause = error instanceof Error ? (error.stack ?? error.message) : String(error);
       errorLog(`the server failed to handle ${request.method} ${pathname}: ${cause}`);
-      handled = { response: json(500, { error: { message: 'the request failed inside the server' } }) };
+      response = json(500, { error: { message: 'the request failed inside the server' } });
     }
     const ms = Math.max(0, Math.round(performance.now() - started));
-    const named = handled.source === undefined ? '' : ` source=${JSON.stringify(handled.source)}`;
-    const why = handled.refusal === undefined ? '' : `: ${handled.refusal}`;
-    log(`${request.method} ${pathname} ${handled.response.status}${named} ${ms}ms${why}`);
-    const headers = new Headers(handled.response.headers);
+    const named = meta.source === undefined ? '' : ` source=${JSON.stringify(meta.source)}`;
+    const why = meta.refusal === undefined ? '' : `: ${meta.refusal}`;
+    log(`${request.method} ${pathname} ${response.status}${named} ${ms}ms${why}`);
+    const headers = new Headers(response.headers);
     headers.set('protocol', String(PROTOCOL_VERSION));
-    return new Response(handled.response.body, { status: handled.response.status, statusText: handled.response.statusText, headers });
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   };
+
   return Object.assign(handle, { drain: async () => { await stateTail; } });
 }
 

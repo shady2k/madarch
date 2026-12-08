@@ -144,18 +144,6 @@ function* nodesOf(value: unknown): Generator<Node> {
   }
 }
 
-/** A property's value of an object literal, by its key. */
-function propertyOf(object: Node, key: string): Node | undefined {
-  const properties = Array.isArray(object['properties']) ? (object['properties'] as Node[]) : [];
-  for (const property of properties) {
-    if (property['type'] !== 'KeyValueProperty') continue;
-    const held = property['key'] as Node | undefined;
-    if (held?.['type'] === 'Identifier' && held['value'] === key) return property['value'] as Node | undefined;
-    if (held?.['type'] === 'StringLiteral' && held['value'] === key) return property['value'] as Node | undefined;
-  }
-  return undefined;
-}
-
 /** The `API` map of `src/knowledge/addresses.ts`: each member's literal path. */
 function apiRoutesOf(root: string): Map<string, string> {
   const { ast } = parseModule(root, 'src/knowledge/addresses.ts');
@@ -264,10 +252,80 @@ function pathOf(expression: Node | undefined, constants: ReadonlyMap<string, str
   return undefined;
 }
 
+/** The methods a registration's first argument names, when they are literals; undefined when they cannot be read. */
+function methodsOf(expression: Node | undefined): string[] | undefined {
+  if (expression === undefined) return undefined;
+  if (expression['type'] === 'StringLiteral') return [String(expression['value']).toUpperCase()];
+  if (expression['type'] !== 'ArrayExpression') return undefined;
+  const elements = (Array.isArray(expression['elements']) ? (expression['elements'] as Node[]) : []).map((element) => (element?.['expression'] as Node | undefined) ?? element);
+  const methods: string[] = [];
+  for (const element of elements) {
+    if (element?.['type'] !== 'StringLiteral') return undefined;
+    methods.push(String(element['value']).toUpperCase());
+  }
+  return methods.length === 0 ? undefined : methods;
+}
+
+/**
+ * The addresses the products home's own app answers: the page that opens a product, the app's built files at the
+ * home's root, the products its selector offers, the process's own unit tool and daemon proof, and each product's
+ * wiki under `/products/<folder>/`. The home is not the API app; a new address there is a deliberate line in this
+ * list, in the commit that adds it, so no home route answers without this check reading it.
+ */
+export const ALLOWED_HOME_ROUTES: readonly AllowedRoute[] = [
+  { method: '*', path: '/' },
+  { method: '*', path: '/assets' },
+  { method: '*', path: '/assets/*' },
+  { method: '*', path: '/fonts/*' },
+  { method: 'GET', path: '/api/products' },
+  // A unit's own MCP server posts here whether the server serves a home of products or one product (madarch-tzte.22.2).
+  { method: '*', path: '/api/fill/unit/tool' },
+  // The daemon's own proof answers for the process, not for one product (madarch-64o5.80).
+  { method: '*', path: '/api/daemon' },
+  { method: '*', path: '/products/:product' },
+  { method: '*', path: '/products/:product/*' },
+];
+
+/** The handler names Hono's app answers with, beside `on`: a route registered on an app is one of these calls. */
+const HONO_METHODS: readonly string[] = ['on', 'get', 'post', 'put', 'patch', 'delete', 'all'];
+
+/** The calls that attach a whole child app: they answer routes no rule here reads, so every one of them is refused. */
+const HONO_MOUNTS: readonly string[] = ['route', 'mount'];
+
+/**
+ * The calls that register a route on the server's API app: `route(method, path, handler)`, the one helper the app is
+ * built through. The helper's own `app.on(...)` is not one of them, so a registration outside the helper is refused by
+ * the caller rather than read as a route.
+ */
+function routeCallsOf(ast: Node): Node[] {
+  const calls: Node[] = [];
+  for (const node of nodesOf(ast)) {
+    if (node['type'] !== 'CallExpression') continue;
+    const callee = node['callee'] as Node | undefined;
+    if (callee?.['type'] === 'Identifier' && callee['value'] === 'route') calls.push(node);
+  }
+  return calls;
+}
+
+/** The byte range of the `route` helper's own body, where the app's one `app.on(...)` stands. */
+function routeHelperRange(ast: Node): { start: number; end: number } | undefined {
+  for (const node of nodesOf(ast)) {
+    if (node['type'] !== 'VariableDeclarator') continue;
+    const id = node['id'] as Node | undefined;
+    if (id?.['type'] !== 'Identifier' || id['value'] !== 'route') continue;
+    const span = node['span'] as { start: number; end: number } | undefined;
+    const init = node['init'] as Node | undefined;
+    if (span !== undefined && init?.['type'] === 'ArrowFunctionExpression') return span;
+  }
+  return undefined;
+}
+
 /**
  * Every route of the server's route table that section 8 does not keep: a route outside `/graphql` and the kept list is
  * refused even when its handler is a stub, because a second read surface is the thing the decision deletes. A route whose
  * path or method this check cannot read (a computed path, a variable) is refused too: an unreadable route is not a pass.
+ * A route registered on the API app outside the one `route(...)` helper is refused the same way: the helper is what
+ * makes every route readable.
  */
 export function routeViolations(root: string): ArchitectureViolation[] {
   const { ast, bytes } = parseModule(root, ROUTE_MODULE);
@@ -279,26 +337,84 @@ export function routeViolations(root: string): ArchitectureViolation[] {
     const span = expression['span'] as { start: number; end: number } | undefined;
     return span === undefined ? '' : decoder.decode(bytes.subarray(Math.max(span.start - 1, 0), Math.max(span.end - 1, 0))).replaceAll('\n', ' ').trim();
   };
-  for (const node of nodesOf(ast)) {
-    if (node['type'] !== 'ObjectExpression') continue;
-    const method = propertyOf(node, 'method');
-    const path = propertyOf(node, 'path');
-    if (method === undefined || path === undefined) continue;
+  const lineOf = (node: Node): number => {
     const span = node['span'] as { start: number } | undefined;
-    const line = span === undefined ? 1 : lineAt(bytes, span.start);
-    const namedMethod = method['type'] === 'StringLiteral' ? String(method['value']) : undefined;
+    return span === undefined ? 1 : lineAt(bytes, span.start);
+  };
+  const calls = routeCallsOf(ast);
+  if (calls.length === 0) {
+    violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line: 1, symbol: 'no route(...) registration is readable: the server\'s routes are registered through the one helper' });
+  }
+  for (const call of calls) {
+    // swc wraps a call's argument in an `Argument` node: the expression it holds is the argument.
+    const args = (Array.isArray(call['arguments']) ? (call['arguments'] as Node[]) : []).map((argument) => (argument['expression'] as Node | undefined) ?? argument);
+    const method = args[0];
+    const path = args[1];
+    const line = lineOf(call);
+    const methods = methodsOf(method);
     const named = pathOf(path, constants, api);
     if (named === undefined) {
-      violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line, symbol: `${namedMethod ?? '<computed method>'} ${written(path)}: not a literal path` });
+      violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line, symbol: `${methods?.join(',') ?? '<computed method>'} ${path === undefined ? '<no path>' : written(path)}: not a literal path` });
       continue;
     }
-    if (namedMethod === undefined) {
-      violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line, symbol: `${written(method)} ${named}: not a literal method` });
+    if (methods === undefined) {
+      violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line, symbol: `${method === undefined ? '<no method>' : written(method)} ${named}: not a literal method` });
       continue;
     }
-    const kept = ALLOWED_ROUTES.some((entry) => entry.path === named && (entry.method === '*' || entry.method === namedMethod));
-    if (kept) continue;
-    violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line, symbol: `${namedMethod} ${named}` });
+    for (const one of methods) {
+      const kept = ALLOWED_ROUTES.some((entry) => entry.path === named && (entry.method === '*' || entry.method === one));
+      if (!kept) violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line, symbol: `${one} ${named}` });
+    }
+  }
+  // The API app registers every route through the helper: an `app.get(...)` beside it answers a route no rule read.
+  const helper = routeHelperRange(ast);
+  for (const node of nodesOf(ast)) {
+    if (node['type'] !== 'CallExpression') continue;
+    const callee = node['callee'] as Node | undefined;
+    if (callee?.['type'] !== 'MemberExpression') continue;
+    const object = callee['object'] as Node | undefined;
+    const property = callee['property'] as Node | undefined;
+    if (object?.['type'] !== 'Identifier' || object['value'] !== 'app' || property?.['type'] !== 'Identifier') continue;
+    const name = String(property['value']);
+    if (!HONO_METHODS.includes(name) && !HONO_MOUNTS.includes(name)) continue;
+    const span = node['span'] as { start: number } | undefined;
+    if (helper !== undefined && span !== undefined && span.start >= helper.start && span.start <= helper.end) continue;
+    violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line: lineOf(node), symbol: `app.${name}(...): a route registered outside the one route(...) helper` });
+  }
+  // The products home's app is the server's second app: every registration on it is read here against the home's kept
+  // list, and a registration this check cannot read, or one outside the list, is refused. A child app mounted on the
+  // home is refused whole: the routes it carries are answered but no rule reads them.
+  for (const node of nodesOf(ast)) {
+    if (node['type'] !== 'CallExpression') continue;
+    const callee = node['callee'] as Node | undefined;
+    if (callee?.['type'] !== 'MemberExpression') continue;
+    const object = callee['object'] as Node | undefined;
+    const property = callee['property'] as Node | undefined;
+    if (object?.['type'] !== 'Identifier' || object['value'] !== 'homeApp' || property?.['type'] !== 'Identifier') continue;
+    const name = String(property['value']);
+    if (!HONO_METHODS.includes(name) && !HONO_MOUNTS.includes(name)) continue;
+    const line = lineOf(node);
+    if (HONO_MOUNTS.includes(name)) {
+      violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line, symbol: `homeApp.${name}(...) on the products home: a child app mounted there, whose routes no rule reads` });
+      continue;
+    }
+    // swc wraps a call's argument in an `Argument` node: the expression it holds is the argument.
+    const args = (Array.isArray(node['arguments']) ? (node['arguments'] as Node[]) : []).map((argument) => (argument['expression'] as Node | undefined) ?? argument);
+    // `on(method, path, handler)` names its method first; every other call names it in the handler's name.
+    const methods = name === 'on' ? methodsOf(args[0]) : name === 'all' ? ['*'] : [name.toUpperCase()];
+    const path = pathOf(args[name === 'on' ? 1 : 0], constants, api);
+    if (path === undefined) {
+      violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line, symbol: `homeApp.${name}(${args[name === 'on' ? 1 : 0] === undefined ? '<no path>' : written(args[name === 'on' ? 1 : 0]!)}): not a literal path on the products home` });
+      continue;
+    }
+    if (methods === undefined) {
+      violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line, symbol: `homeApp.${name}(...): not a literal method on the products home` });
+      continue;
+    }
+    for (const one of methods) {
+      const kept = ALLOWED_HOME_ROUTES.some((entry) => entry.path === path && (entry.method === '*' || entry.method === one));
+      if (!kept) violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line, symbol: `${one} ${path} on the products home` });
+    }
   }
   return orderedViolations(violations);
 }
