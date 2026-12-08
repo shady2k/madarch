@@ -11,7 +11,7 @@ import { withManifestContract } from './manifest-contract.js';
 import { startupBinding } from './manifest-publication.js';
 import { publishGraphDrafts, acquireGraphWriteLock, bindWriteCapability, boundWriteCapability, unbindWriteCapability, type GraphDrafts, type WriteCapability } from './write.js';
 import { newUid } from './uid.js';
-import { readKindAssertions as readAssertions, type AssertionRecord, type AssertionRecordSelector } from './records.js';
+import { readKindAssertions as readAssertions, readKindSubjectsByValue, type AssertionRecord, type AssertionRecordSelector } from './records.js';
 import { activeFillSubjectsSql, selectedVertexValuesSql } from './assertion-read.js';
 import { transactionMemoryIn, type TransactionMemory } from './store-identity.js';
 import { byCodePoint } from '../model/order.js';
@@ -104,20 +104,11 @@ export async function readRecordsIn(tx: SqlExecutor, sort: 'vertex' | 'edge', ki
   });
 }
 /**
- * The subjects a lookup field's value names: value table → assertion → subject (decision 0039, item 25). The
- * value tables are read by their primary key, and a lookup field's value column carries the generated index,
- * so the walk meets the assertions that state this value and no other subject of the kind. A subject that
- * stated the value more than once is one subject: the rows are distinct on the subject, not one per assertion.
+ * The subjects a lookup field's value names: value table → assertion → subject (decision 0039, item 25), read through
+ * the record layer's own walk so the fill answers with the same subjects a page reads.
  */
 export async function readSubjectsByValueIn(tx: SqlExecutor, kind: string, field: string, value: unknown): Promise<Identity[]> {
-  const table = assertionValueTableName(kind, 'vertex', field);
-  const held = await withSpan('graph.fill.lookup', { 'graph.kind': kind }, async () => await tx.query<{id:string;uid:string;key:Record<string,unknown>}>(`SELECT DISTINCT n.id::text AS id,n.uid::text AS uid,n.key
-    FROM "${table}" v
-    JOIN assertion_vertex_subject s ON s.assertion_id=v.assertion_id
-    JOIN edge e ON e.id=s.subject_edge_id
-    JOIN node n ON n.id=e.to_node
-    WHERE v.value=$1`, [value]));
-  return held.rows.map(row => ({ id: Number(row.id), uid: row.uid, key: row.key }));
+  return await withSpan('graph.fill.lookup', { 'graph.kind': kind }, async () => await readKindSubjectsByValue(tx, kind, field, value));
 }
 /** The records of a kind whose lookup field states this value, as the field's current stream reads them. */
 async function readNamedRecords(tx: SqlExecutor, kind: keyof typeof namedFields, field: string, value: unknown): Promise<AssertionRecord[]> {

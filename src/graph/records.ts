@@ -1,6 +1,7 @@
 /** Effective graph records from typed assertions (decision 0039, items 14, 25 and 30). */
 import type { DatabaseOwner } from '../adapters/database-owner.js';
 import type { GraphContract, KeyValueDraft } from './contract.js';
+import { assertionValueTableName } from './contract.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 import { withSpan } from '../obs/trace.js';
@@ -186,8 +187,111 @@ export async function readKindsAssertions(tx: SqlExecutor, requests: readonly As
 }
 
 /** Internal numeric joins never become public identities. */
-export async function readKindAssertions(tx: SqlExecutor, sort: 'vertex' | 'edge', kind: string, fields: readonly string[], selector: AssertionRecordSelector & Pick<AssertionRecordRequest, 'subjectUids' | 'subjectIds' | 'identities' | 'repositoryKinds'> = {}): Promise<AssertionRecord[]> {
-  return await withSpan('graph.records.kind', { 'graph.kind': kind }, async () => (await readKindsAssertions(tx, [{ sort, kind, fields, ...(selector.repositoryKinds === undefined ? {} : { repositoryKinds: selector.repositoryKinds }), ...(selector.identities === undefined ? {} : { identities: selector.identities }), ...(selector.subjectUids === undefined ? {} : { subjectUids: selector.subjectUids }), ...(selector.subjectIds === undefined ? {} : { subjectIds: selector.subjectIds }) }], selector))[0]!);
+export async function readKindAssertions(tx: SqlExecutor, sort: 'vertex' | 'edge', kind: string, fields: readonly string[], selector: AssertionRecordSelector & Pick<AssertionRecordRequest, 'subjectUids' | 'subjectIds' | 'identities' | 'repositoryKinds' | 'subjectKeys' | 'edgeEndpoints'> = {}): Promise<AssertionRecord[]> {
+  return await withSpan('graph.records.kind', { 'graph.kind': kind }, async () => (await readKindsAssertions(tx, [{ sort, kind, fields, ...(selector.repositoryKinds === undefined ? {} : { repositoryKinds: selector.repositoryKinds }), ...(selector.identities === undefined ? {} : { identities: selector.identities }), ...(selector.subjectUids === undefined ? {} : { subjectUids: selector.subjectUids }), ...(selector.subjectIds === undefined ? {} : { subjectIds: selector.subjectIds }), ...(selector.subjectKeys === undefined ? {} : { subjectKeys: selector.subjectKeys }), ...(selector.edgeEndpoints === undefined ? {} : { edgeEndpoints: selector.edgeEndpoints }) }], selector))[0]!);
+}
+
+/** A subject one declared field's value names: its node, its uid and its own key. */
+export interface NamedSubject {
+  readonly id: number;
+  readonly uid: string;
+  readonly key: Record<string, unknown>;
+}
+
+/**
+ * The subjects of one kind that state a value on a declared field: the field's own value table names the subjects that
+ * stated it, and the walk meets those assertions and no other subject of the kind (decision 0039, item 25). The value
+ * tables are read by their primary key, so a lookup field's value column is the generated index — the very walk a
+ * lookup of one named subject makes (`madarch-64o5.74`). A subject that stated the value more than once is one subject: the
+ * rows are distinct on the subject, not one per assertion.
+ */
+export async function readKindSubjectsByValue(tx: SqlExecutor, kind: string, field: string, value: unknown): Promise<NamedSubject[]> {
+  const table = assertionValueTableName(kind, 'vertex', field);
+  const held = await withSpan('graph.records.value', { 'graph.kind': kind }, async () => await tx.query<{ id: string; uid: string; key: Record<string, unknown> }>(`SELECT DISTINCT n.id::text AS id,n.uid::text AS uid,n.key
+    FROM "${table}" v
+    JOIN assertion_vertex_subject s ON s.assertion_id=v.assertion_id
+    JOIN edge e ON e.id=s.subject_edge_id
+    JOIN node n ON n.id=e.to_node
+    WHERE v.value=$1`, [value]));
+  return held.rows.map(row => ({ id: Number(row.id), uid: row.uid, key: row.key }));
+}
+
+/** A parent a read narrows one kind's subjects by: the declared edge, the child's own side, and the parent's key. */
+export interface KindParentSelection {
+  /** The kinds the declared edge names on its parent side (0039: an endpoint is declared, never guessed). */
+  readonly kinds: readonly string[];
+  readonly edge: string;
+  /** The side the child stands on, as the kind's key edge declares it. */
+  readonly direction: 'from' | 'to';
+  /** The parent's natural key, one value per key field. */
+  readonly key: Readonly<Record<string, unknown>>;
+}
+
+/** One kind's records, named by a declared field's value and by the declared parent that holds them. */
+export interface KindByParentAndValueRequest {
+  readonly kind: string;
+  /** The fields the records answer with. */
+  readonly fields: readonly string[];
+  /** The declared field whose current value names the subject, and the value that names it. */
+  readonly field: string;
+  readonly value: unknown;
+  readonly parent: KindParentSelection;
+}
+
+/**
+ * The records of one kind whose declared field states a value and that a declared parent edge attaches to the parent its
+ * key names (`madarch-8x7nc`): the read of one file by its path and its repository. Where the field is one of the kind's
+ * key fields, the key's own indexed equality names the subjects; where it is not, the field's value table names the ones
+ * that stated the value. Then the parent's key and the declared edge narrow them on their own indexes. Neither the
+ * statements nor the rows follow the kind's size, and a record whose current value is not the one asked for is dropped,
+ * as the whole-kind read dropped it.
+ */
+export async function readKindRecordsOfParentByValue(tx: SqlExecutor, request: KindByParentAndValueRequest, selector: AssertionRecordSelector = {}): Promise<AssertionRecord[]> {
+  return await withSpan('graph.records.kind', { 'graph.kind': request.kind }, async () => {
+    const keyed = selector.contract?.vertex.find(vertex => vertex.name === request.kind)?.key.includes(request.field) === true;
+    const subjects = keyed ? undefined : await readKindSubjectsByValue(tx, request.kind, request.field, request.value);
+    if (subjects !== undefined && subjects.length === 0) return [];
+    // The file and the parent it hangs under are named in one batch: one probe, one identity statement, one load.
+    const [held = [], ...parentBatches] = await readKindsAssertions(tx, [
+      keyed
+        ? { sort: 'vertex' as const, kind: request.kind, fields: request.fields, subjectKeys: [{ [request.field]: request.value }] }
+        : { sort: 'vertex' as const, kind: request.kind, fields: request.fields, subjectIds: subjects!.map(subject => subject.id) },
+      ...request.parent.kinds.map(kind => ({ sort: 'vertex' as const, kind, fields: [], subjectKeys: [request.parent.key] })),
+    ], selector);
+    const matching = held.filter(record => record.values[request.field] === request.value);
+    const parents = parentBatches.flat();
+    if (matching.length === 0 || parents.length === 0) return [];
+    const childSide = request.parent.direction;
+    const edges = await readKindAssertions(tx, 'edge', request.parent.edge, [], { ...selector, edgeEndpoints: { direction: childSide === 'from' ? 'to' : 'from', ids: parents.map(row => row.id) } });
+    const children = new Set(edges.map(edge => Number(childSide === 'from' ? edge.from! : edge.to!)));
+    return matching.filter(record => children.has(record.id));
+  });
+}
+
+/** The declared fields a file is read by: its path names it, and its blob and mode answer for it. */
+export interface FileReadRequest {
+  readonly kind: string;
+  readonly fields: { readonly path: string; readonly blob: string; readonly mode: string };
+  readonly path: string;
+  readonly parent: KindParentSelection;
+}
+
+/** The modes that state no file of the graph: a link and a submodule are entries whose bytes another repository holds. */
+const LINK_MODES = ['120000', '160000'] as const;
+
+/**
+ * The blob a path names in a repository (decision 0037, `madarch-8x7nc`): `null` where the graph refuses the answer —
+ * two files of one path in one repository, or a link — and `undefined` where it holds no such file, which leaves the
+ * answer to the repository's pinned commit.
+ */
+export async function readFileBlobIn(tx: SqlExecutor, request: FileReadRequest, selector: AssertionRecordSelector = {}): Promise<string | null | undefined> {
+  const records = await readKindRecordsOfParentByValue(tx, {
+    kind: request.kind, fields: [request.fields.path, request.fields.blob, request.fields.mode],
+    field: request.fields.path, value: request.path, parent: request.parent,
+  }, selector);
+  if (records.length > 1 || LINK_MODES.includes(String(records[0]?.values[request.fields.mode]) as typeof LINK_MODES[number])) return null;
+  const blob: unknown = records[0]?.values[request.fields.blob];
+  return typeof blob === 'string' && blob !== '' ? blob : undefined;
 }
 type SemanticRecord = Omit<AssertionRecord, 'key'>;
 
