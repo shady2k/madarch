@@ -608,6 +608,36 @@ describe('gate 2: everything is a vertex or an edge', () => {
     expect(found.map((violation) => [violation.file, violation.symbol])).toEqual([['src/a.ts', 'demo']]);
   });
 
+  test('an owner-authorised cache table passes in its named module, and a fourth table there is refused', async () => {
+    const home = fixture({
+      'src/adapters/schemas/pinned-text-index.ts': [
+        "export const declared = 'CREATE TABLE pinned_text_payload (id bigint)'",
+        "export const extra = 'CREATE TABLE pinned_text_extra (id bigint)'",
+      ].join(';\n') + ';\n',
+    });
+    const found = await tableSourceViolations(home);
+    expect(found.map((violation) => [violation.file, violation.symbol])).toEqual([
+      ['src/adapters/schemas/pinned-text-index.ts', 'pinned_text_extra'],
+    ]);
+  });
+
+  test('an authorised cache table in another module is refused, and its name in a foreign schema does not pass', async () => {
+    const home = fixture({
+      // The name is the owner's exception, the module is not: a copy of the table anywhere else is reported.
+      'src/elsewhere.ts': "export const sql = 'CREATE TABLE pinned_text_payload (id bigint)';\n",
+      // A schema named in front of the name makes the relation another one: the exception names an unqualified table.
+      'src/adapters/schemas/pinned-text-index.ts': [
+        "export const declared = 'CREATE TABLE pinned_text_payload (id bigint)'",
+        "export const foreign = 'CREATE TABLE other_schema.pinned_text_payload (id bigint)'",
+      ].join(';\n') + ';\n',
+    });
+    const found = await tableSourceViolations(home);
+    expect(found.map((violation) => [violation.file, violation.symbol])).toEqual([
+      ['src/adapters/schemas/pinned-text-index.ts', 'other_schema.pinned_text_payload'],
+      ['src/elsewhere.ts', 'pinned_text_payload'],
+    ]);
+  });
+
   test('the catalogue refuses a reference field and a free json field', () => {
     const home = fixture(catalogue('demo.task', [
       'id: practice.demo-task',
