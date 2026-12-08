@@ -57,6 +57,8 @@ export interface PinnedTextBuildJob {
   /** The exact pin set, as the publication names it. */
   readonly pinsText: string;
   readonly revision: string;
+  /** When the reader asked for this revision, in epoch milliseconds: the fence a seal compares a newer publication to. */
+  readonly requestedAt: number;
   /** The product folder and the repositories' folders in it: what the plugin host confines a read to. */
   readonly product: string;
   readonly roots: Readonly<Record<string, string>>;
@@ -238,7 +240,7 @@ export async function buildPinnedTextRevision(
   for (let start = 0; start < members.length; start += stageBatchSize) {
     await pinnedTextIndex.stage(owner, publication, members.slice(start, start + stageBatchSize));
   }
-  return await pinnedTextIndex.sealUnlessSuperseded(owner, publication);
+  return await pinnedTextIndex.sealUnlessSuperseded(owner, publication, new Date(job.requestedAt));
 }
 
 /**

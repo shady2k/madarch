@@ -445,7 +445,8 @@ async function payloadOmissions(owner: DatabaseOwner, blobs: readonly PinnedText
  * (ADR 0042, "Build and publish": a stale job cannot replace a newer ready publication). The superseded staging row and
  * its members are dropped, because nothing will seal them.
  */
-async function sealUnlessSuperseded(owner: DatabaseOwner, publication: PinnedTextPublication): Promise<'sealed' | 'superseded'> {
+async function sealUnlessSuperseded(owner: DatabaseOwner, publication: PinnedTextPublication, requestedAt: Date): Promise<'sealed' | 'superseded'> {
+  if (!Number.isFinite(requestedAt.getTime())) throw new Error(`a seal must name the moment its revision was requested, not ${String(requestedAt)}`);
   const domain = requireText(publication.domain, 'domain');
   const pins = requireText(publication.pins, 'pin set');
   const revision = requireText(publication.sourceRevision, 'source revision');
@@ -459,10 +460,12 @@ async function sealUnlessSuperseded(owner: DatabaseOwner, publication: PinnedTex
       const row = held.rows[0];
       if (row === undefined) throw new Error(`no pinned text publication of domain ${domain} / pins ${pins} / revision ${revision} is staged`);
       if (row.state === 'ready') return 'sealed' as const;
+      // A publication that became ready after this revision was requested may serve a newer scope: this job cannot prove
+      // it is the newer one, so it drops its staging rather than sealing a revision a reader may never ask for.
       const newer = await transaction.query(
         `SELECT 1 FROM pinned_text_publication p
-          WHERE p.domain = $1 AND p.state = 'ready' AND p.source_revision <> $2 AND p.created_at > $3::timestamptz`,
-        [domain, revision, row.created_at],
+          WHERE p.domain = $1 AND p.state = 'ready' AND p.source_revision <> $2 AND p.ready_at > $3::timestamptz`,
+        [domain, revision, requestedAt.toISOString()],
       );
       if (newer.rows.length > 0) {
         await transaction.query('DELETE FROM pinned_text_publication WHERE domain = $1 AND pins = $2 AND source_revision = $3', [domain, pins, revision]);

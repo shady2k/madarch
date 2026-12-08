@@ -77,7 +77,7 @@ async function resolveSnapshotIn(
   return {
     publication: { domain: scope.domain, pins: pinsText, sourceRevision: revision },
     files,
-    build: { domain: scope.domain, pins, pinsText, revision, product: scope.product, roots: scope.roots, files },
+    build: { domain: scope.domain, pins, pinsText, revision, requestedAt: Date.now(), product: scope.product, roots: scope.roots, files },
   };
 }
 
