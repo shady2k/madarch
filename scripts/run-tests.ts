@@ -29,6 +29,7 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
+import { parseArgs } from 'node:util';
 import { spawnSync } from 'node:child_process';
 import { jsonArrayLocations } from './json-lines.js';
 
@@ -137,27 +138,34 @@ export function bunArguments(files: readonly string[], forwarded: readonly strin
 }
 
 function main(): void {
-  const argv = process.argv.slice(2);
+  // `parseArgs` reads the runner's own flags; every other word — bun's flags, and the words a test file is named by —
+  // is forwarded to `bun test` in the order the caller wrote it (the tokens keep that order).
+  const { tokens } = parseArgs({
+    args: process.argv.slice(2),
+    options: { slow: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, only: { type: 'string', multiple: true }, help: { type: 'boolean', short: 'h' } },
+    allowPositionals: true,
+    strict: false,
+    tokens: true,
+  });
   let mode: 'default' | 'slow' = 'default';
   let dryRun = false;
   const only: string[] = [];
   const forwarded: string[] = [];
-  for (let index = 0; index < argv.length; index += 1) {
-    const argument = argv[index]!;
-    if (argument === '--slow') mode = 'slow';
-    else if (argument === '--dry-run') dryRun = true;
-    else if (argument === '--only') {
-      const path = argv[index + 1];
-      if (path === undefined || path.startsWith('--')) {
+  for (const token of tokens) {
+    if (token.kind === 'option-terminator') { forwarded.push('--'); continue; }
+    if (token.kind === 'positional') { forwarded.push(token.value); continue; }
+    if (token.name === 'slow') mode = 'slow';
+    else if (token.name === 'dry-run') dryRun = true;
+    else if (token.name === 'only') {
+      if (typeof token.value !== 'string' || token.value.startsWith('--')) {
         console.error('run-tests: --only names one test file, and none was given');
         process.exit(2);
       }
-      only.push(path);
-      index += 1;
-    } else if (argument === '--help' || argument === '-h') {
+      only.push(token.value);
+    } else if (token.name === 'help') {
       console.log(USAGE);
       return;
-    } else forwarded.push(argument);
+    } else forwarded.push(token.inlineValue === true ? `${token.rawName}=${typeof token.value === 'string' ? token.value : ''}` : token.rawName);
   }
 
   const root = process.cwd();

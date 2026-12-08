@@ -31,6 +31,7 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 import { deferredEdgesOf, readKinds } from '../src/product/manifest/kinds.js';
 import { seedStarterSet } from '../src/knowledge/seed.js';
 import { STARTER_TEMPLATES } from '../src/knowledge/starter-templates.js';
@@ -89,17 +90,23 @@ export function temporaryStarterProduct(seed: (folder: string) => void = seedSta
 
 /** The folder named after `--folder`, or a temporary product holding the starter set. */
 function folderOf(argv: readonly string[]): { folder: string; temporary: boolean } {
+  const { tokens } = parseArgs({
+    args: [...argv],
+    options: { folder: { type: 'string' }, help: { type: 'boolean', short: 'h' } },
+    allowPositionals: true,
+    strict: false,
+    tokens: true,
+  });
   let named: string | undefined;
-  for (let index = 0; index < argv.length; index += 1) {
-    const argument = argv[index]!;
-    if (argument === '--folder') {
-      named = argv[index + 1];
-      if (named === undefined || named.startsWith('--')) fail('--folder names the product folder to check, and none was given');
-      index += 1;
-    } else if (argument === '--help' || argument === '-h') {
+  for (const token of tokens) {
+    if (token.kind === 'positional' || token.kind === 'option-terminator') fail(`the argument ${JSON.stringify(token.kind === 'positional' ? token.value : '--')} is not one this command knows; --help lists them`);
+    if (token.name === 'help') {
       console.log(USAGE);
       process.exit(0);
-    } else fail(`the argument ${JSON.stringify(argument)} is not one this command knows; --help lists them`);
+    }
+    if (token.name !== 'folder') fail(`the argument ${JSON.stringify(token.rawName)} is not one this command knows; --help lists them`);
+    if (typeof token.value !== 'string' || token.value.startsWith('--')) fail('--folder names the product folder to check, and none was given');
+    named = token.value;
   }
   if (named !== undefined) return { folder: resolve(named), temporary: false };
   return { folder: temporaryStarterProduct(), temporary: true };

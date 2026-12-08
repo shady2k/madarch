@@ -241,6 +241,22 @@ describe('the test runner', () => {
     expect(result.stderr).toContain('test/c.test.ts');
   });
 
+  test('--only without a value, or with one that is another flag, runs nothing', () => {
+    for (const args of [['--only'], ['--only', '--slow']]) {
+      const result = run(...args);
+      expect(result.status).toBe(2);
+      expect(result.stderr).toBe('run-tests: --only names one test file, and none was given\n');
+      expect(result.called).toEqual([]);
+    }
+  });
+
+  test('a value written apart from its flag keeps its place beside it', () => {
+    const result = run('--test-name-pattern', 'a case', './test/b.test.ts');
+    expect(result.status).toBe(0);
+    const at = result.called.indexOf('--test-name-pattern');
+    expect(result.called.slice(at, at + 3)).toEqual(['--test-name-pattern', 'a case', './test/b.test.ts']);
+  });
+
   test('--dry-run lists the selected files and runs none', () => {
     const result = run('--dry-run');
     expect(result.status).toBe(0);

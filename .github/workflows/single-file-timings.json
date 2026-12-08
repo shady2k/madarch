@@ -98,7 +98,7 @@
     "test/draft-status.test.ts": 10100,
     "test/draft-templates.test.ts": 51544,
     "test/e2e/check-slow-tests.test.ts": 5883,
-    "test/e2e/run-tests.test.ts": 2605,
+    "test/e2e/run-tests.test.ts": 3838,
     "test/e2e/summarize-slow-tests.test.ts": 5303,
     "test/empty-publication-phases.test.ts": 1604,
     "test/enabled-plugins-fixture.test.ts": 26400,
@@ -607,6 +607,7 @@
     "test/log-contract.test.ts": 3487,
     "test/trace-otlp-export.test.ts": 5920,
     "test/wait-cause.test.ts": 8022,
-    "test/shared-read-evidence.test.ts": 23430
+    "test/shared-read-evidence.test.ts": 23430,
+    "test/e2e/script-arguments.test.ts": 12447
   }
 }

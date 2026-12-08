@@ -24,6 +24,7 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { parseArgs } from 'node:util';
 import { jsonArrayLocations, jsonValueLine } from './json-lines.js';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readSlowList, SLOW_EXIT_SECONDS, SLOW_LIST, SLOW_THRESHOLD_SECONDS, testFiles, type SlowList } from './run-tests.js';
@@ -169,20 +170,25 @@ export function readShardTimings(folder: string): Timings {
 }
 
 function main(): void {
-  const argv = process.argv.slice(2);
+  const { tokens } = parseArgs({
+    args: process.argv.slice(2),
+    options: { measured: { type: 'string' }, growth: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
+    allowPositionals: true,
+    strict: false,
+    tokens: true,
+  });
   let measured: string | undefined;
   let measureGrowth = false;
-  for (let index = 0; index < argv.length; index += 1) {
-    const argument = argv[index]!;
-    if (argument === '--growth') measureGrowth = true;
-    else if (argument === '--measured') {
-      measured = argv[index + 1];
-      if (measured === undefined || measured.startsWith('--')) fail('--measured names the folder of shard-*.json manifests, and none was given');
-      index += 1;
-    } else if (argument === '--help' || argument === '-h') {
+  for (const token of tokens) {
+    if (token.kind === 'positional' || token.kind === 'option-terminator') fail(`the argument ${JSON.stringify(token.kind === 'positional' ? token.value : '--')} is not one this command knows; --help lists them`);
+    if (token.name === 'growth') measureGrowth = true;
+    else if (token.name === 'measured') {
+      if (typeof token.value !== 'string' || token.value.startsWith('--')) fail('--measured names the folder of shard-*.json manifests, and none was given');
+      measured = token.value;
+    } else if (token.name === 'help') {
       console.log(USAGE);
       return;
-    } else fail(`the argument ${JSON.stringify(argument)} is not one this command knows; --help lists them`);
+    } else fail(`the argument ${JSON.stringify(token.rawName)} is not one this command knows; --help lists them`);
   }
 
   const root = process.cwd();
