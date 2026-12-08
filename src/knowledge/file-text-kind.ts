@@ -43,9 +43,11 @@ export function resolveFileText(manifest?: KindsManifest): FileTextRole {
   const binding = manifest?.semanticBindings?.get('repository');
   const legacyParent = previous?.edges?.['repository'];
   const role = fields?.['repository'] ?? starterFile.repository;
+  const starterParent = starterFile.parent;
   const parent = definition?.keyEdges?.find(edge => edge.role === role)
     ?? (previous?.kind === kind && definition?.keyEdges?.length === 1 ? definition.keyEdges[0] : undefined)
-    ?? (declared === undefined && kind === starterFile.kind ? starterFile.parent : undefined);
+    ?? (declared === undefined && kind === starterFile.kind && starterParent !== undefined
+      && (manifest === undefined || manifest.edges?.has(starterParent.edge)) ? starterParent : undefined);
   const membership = legacyParent === undefined ? parent === undefined ? undefined : { ...parent, line: 1 }
     : { edge: legacyParent.kind, direction: legacyParent.direction, line: legacyParent.line };
   const edge = parent === undefined ? undefined : manifest?.edges?.get(parent.edge);

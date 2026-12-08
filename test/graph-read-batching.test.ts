@@ -10,7 +10,7 @@ import { producerFacts } from '../src/graph/producer-facts.js';
 import { pluginGraphValue } from '../src/graph/plugin-turns.js';
 import { readKindsAssertions } from '../src/graph/records.js';
 import { answerPluginGraphQuery, pluginGraphAnswerer } from '../src/fill/plugin-turns.js';
-import type { KindsManifest } from '../src/product/manifest/kinds.js';
+import { parseKinds } from '../src/product/manifest/kinds.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import type { SqlExecutor } from '../src/sql-driver.js';
 import { createTestDatabaseOwner } from './test-database.js';
@@ -151,9 +151,10 @@ test('a replayed value batch reads only requested keys and preserves per-item re
   const owner = await createTestDatabaseOwner({ graphContract: contract, authenticated: false });
   try {
     await seed(owner, 4);
+    const manifest = parseKinds('kinds: {}', 'fixture.yaml', import.meta.dir);
     const read = async (keys: readonly string[]) => {
       const { owner: counted, statements, rows, identities } = counting(owner);
-      const answerer = pluginGraphAnswerer({ owner: counted, contract, manifest: {} as KindsManifest });
+      const answerer = pluginGraphAnswerer({ owner: counted, contract, manifest });
       const args = keys.map(name => ({ kind: 'alpha', key: { name }, field: 'note' }));
       const [answer] = await answerPluginGraphQuery(answerer, JSON.stringify({ read: 'plugin', method: 'values', args: [args] }));
       expect(answer).toEqual(keys.map(name => ({ ok: true, value: name === 'missing' ? null : `alpha ${name.slice('alpha-'.length)}` })));
