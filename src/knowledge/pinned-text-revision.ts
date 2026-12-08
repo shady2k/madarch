@@ -12,8 +12,8 @@
  */
 import { createHash } from 'node:crypto';
 import { byCodePoint } from '../model/order.js';
-import type { FileTextRole } from './file-text-kind.js';
 import { visibleSourcePath } from './product-pinned-source.js';
+import type { FileTextRole } from './file-text-kind.js';
 
 /** Git's object format for the blobs this cache keys: the repositories madarch reads are sha1 object stores. */
 export const PINNED_TEXT_OBJECT_FORMAT = 'sha1';
@@ -125,12 +125,12 @@ export interface PinnedTextCandidate {
  * contributes no files, because a snapshot with no commit cannot prove what its paths held.
  */
 export function pinnedTextRepositorySnapshot(
-  pin: PinnedTextPin, files: readonly PinnedTextCandidate[], role: FileTextRole,
+  pin: PinnedTextPin, files: readonly PinnedTextCandidate[], exclusions: readonly string[],
 ): readonly PinnedTextSnapshotFile[] {
   return files.flatMap((file): readonly PinnedTextSnapshotFile[] => {
     if (file.removed || file.blob === null || file.blob === '' || file.mode === '120000' || file.mode === '160000') return [];
     const head = { uid: file.uid, repository: pin.repository, commit: pin.commit, path: file.path };
-    if (!visibleSourcePath(file.path, role.exclusions)) return [{ ...head, omission: 'PINNED_TEXT_POLICY_EXCLUDED' }];
+    if (!visibleSourcePath(file.path, exclusions)) return [{ ...head, omission: 'PINNED_TEXT_POLICY_EXCLUDED' }];
     if (file.form === 'binary') return [{ ...head, omission: 'PINNED_TEXT_BINARY' }];
     return [{ ...head, blob: file.blob }];
   });

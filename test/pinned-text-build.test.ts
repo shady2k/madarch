@@ -1,0 +1,228 @@
+/**
+ * The pinned text index's build and read gate (ADR 0042, "R3 pinned-text index design"; task madarch-64o5.100, step 2).
+ *
+ * These cases run against the real PostgreSQL server of the run and the cache tables the central store preparation
+ * installs. The membership is a fixture's own source — a map of repositories, pins and files — so the build's own rules
+ * are what is under test: one read per blob, staging in batches, a seal only when every planned file has an outcome, a
+ * job the graph overtook, a revision a newer publication superseded, and the intersection a read makes before it
+ * matches. The graph's own corpus is `pinnedTextCorpusIn`, covered by the store's record reads.
+ */
+import { expect, test } from 'bun:test';
+import { createTestDatabaseOwner } from './test-database.js';
+import type { PinnedFileFact } from '../src/graph/records.js';
+import type { FileTextResult } from '../src/knowledge/file-text-shape.js';
+import {
+  buildPinnedTextRevision, pinnedTextPublicationOf, type PinnedTextBuildJob, type PinnedTextCorpusSource,
+} from '../src/knowledge/pinned-text-build.js';
+import { readPinnedTextIn, type PinnedTextScope } from '../src/knowledge/pinned-text-read.js';
+import { pinnedTextSourceRevision } from '../src/knowledge/pinned-text-revision.js';
+import { pinnedTextIndex } from '../src/adapters/pinned-text-index.js';
+
+const SCOPE: PinnedTextScope = {
+  domain: 'fill:fixture', product: '/fixture/product', roots: { shop: '/fixture/product/repos/shop' }, repositories: ['shop'],
+};
+
+const POLICY = { text: 'kind=code.file\npath=path\nblob=blob\nmode=mode\nremovedAt=removedAt\nmax-bytes=1048576\nindex-format=utf8-folded-v1\nexclude=node_modules,dist', exclusions: ['node_modules', 'dist'] };
+
+const file = (path: string, blob: string, form: 'text' | 'binary' | null = 'text', mode = '100644'): PinnedFileFact =>
+  ({ uid: `uid:${path}`, path, blob, mode, form, removed: false });
+
+/** A corpus fixture: one repository at one pin, its files and its policy. */
+function corpusOf(files: readonly PinnedFileFact[], commit = 'commit-a', policy = POLICY): PinnedTextCorpusSource {
+  return async (_transaction, repositories) => ({
+    pins: repositories.map(repository => ({ repository, commit })),
+    files: new Map(repositories.map(repository => [repository, files])),
+    policy,
+  });
+}
+
+/** The blob reader a case hands the build: a fixture's bytes, or the answer that overrides them, and a count of reads. */
+function reader(bytes: Readonly<Record<string, string>>, overrides: Readonly<Record<string, FileTextResult>> = {}) {
+  const reads: string[] = [];
+  return {
+    reads,
+    readBlob: async (ask: { readonly blob: string; readonly from?: number; readonly fromColumn?: number }) => {
+      reads.push(ask.blob);
+      const override = overrides[ask.blob];
+      if (override !== undefined) return override;
+      const text = bytes[ask.blob] ?? '';
+      // The host's own bound: a text longer than one page continues where it stopped.
+      const from = ask.from ?? 1;
+      const fromColumn = ask.fromColumn ?? 1;
+      const lines = text.split('\n');
+      const selected = lines.slice(from - 1).join('\n');
+      const head = fromColumn > 1 ? selected.slice(fromColumn - 1) : selected;
+      const bounded = head.length > 64 ? { text: head.slice(0, 64), complete: false, next: { line: from, column: fromColumn + 64 } }
+        : { text: head, complete: true, next: null };
+      return { text: bounded.text, bytes: Buffer.byteLength(text), binary: false, lines: lines.length, ...bounded } as FileTextResult;
+    },
+  };
+}
+
+/** The snapshot and job a scope resolves to, from the same corpus the read gate would use. */
+async function plan(owner: Awaited<ReturnType<typeof createTestDatabaseOwner>>, corpus: PinnedTextCorpusSource): Promise<PinnedTextBuildJob> {
+  const answer = await owner.transaction('snapshot', async transaction =>
+    await readPinnedTextIn(transaction, SCOPE, 'nothing', 10, corpus));
+  return answer.build!;
+}
+
+test('a build reads each missing blob once, stages and seals, and a search finds the exact lines', async () => {
+  const owner = await createTestDatabaseOwner();
+  try {
+    const files = [file('README.md', 'blob-readme'), file('src/main.ts', 'blob-main')];
+    const bytes = { 'blob-readme': 'alpha\nbeta gamma\n', 'blob-main': 'const x = foo.bar();\n' };
+    const corpus = corpusOf(files);
+    const job = await plan(owner, corpus);
+    const fixture = reader(bytes);
+    expect(await buildPinnedTextRevision(owner, job, { readBlob: fixture.readBlob, corpus })).toBe('sealed');
+    expect(fixture.reads).toEqual(['blob-readme', 'blob-main']);
+
+    const found = await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, 'beta', 10, corpus));
+    expect(found.coverage).toBe('complete');
+    expect(found.total).toBe(1);
+    expect(found.matches).toEqual([{ uid: 'uid:README.md', path: 'README.md', lineStart: 2, lineEnd: 2, preview: 'beta gamma' }]);
+    // Punctuation and a two-character needle: the same exact predicate, not a word search.
+    expect((await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, 'foo.bar', 10, corpus))).matches.map(match => match.uid))
+      .toEqual(['uid:src/main.ts']);
+    expect((await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, 'ab', 10, corpus))).matches.map(match => match.uid))
+      .toEqual(['uid:README.md']);
+
+    // A second build of the same revision reads nothing: the revision is content-addressed and already sealed.
+    const again = reader(bytes);
+    expect(await buildPinnedTextRevision(owner, job, { readBlob: again.readBlob, corpus })).toBe('sealed');
+    expect(again.reads).toEqual([]);
+  } finally { await owner.close(); }
+}, 120_000);
+
+test('a changed blob is the only one read again, and a renamed path is a new revision', async () => {
+  const owner = await createTestDatabaseOwner();
+  try {
+    const first = [file('README.md', 'blob-readme'), file('src/main.ts', 'blob-main')];
+    const firstJob = await plan(owner, corpusOf(first));
+    const firstReader = reader({ 'blob-readme': 'alpha\n', 'blob-main': 'one\n' });
+    expect(await buildPinnedTextRevision(owner, firstJob, { readBlob: firstReader.readBlob, corpus: corpusOf(first) })).toBe('sealed');
+
+    // The unchanged blob is reused; the changed one is read.
+    const changed = [file('README.md', 'blob-readme-2'), file('src/main.ts', 'blob-main')];
+    const changedJob = await plan(owner, corpusOf(changed));
+    expect(changedJob.revision).not.toBe(firstJob.revision);
+    const changedReader = reader({ 'blob-readme-2': 'alpha\n', 'blob-main': 'one\n' });
+    expect(await buildPinnedTextRevision(owner, changedJob, { readBlob: changedReader.readBlob, corpus: corpusOf(changed) })).toBe('sealed');
+    expect(changedReader.reads).toEqual(['blob-readme-2']);
+
+    // A renamed path with the same bytes is a new revision and reads nothing: the payload is the same blob.
+    const renamed = [file('docs/README.md', 'blob-readme-2'), file('src/main.ts', 'blob-main')];
+    const renamedJob = await plan(owner, corpusOf(renamed));
+    expect(renamedJob.revision).not.toBe(changedJob.revision);
+    const renamedReader = reader({});
+    expect(await buildPinnedTextRevision(owner, renamedJob, { readBlob: renamedReader.readBlob, corpus: corpusOf(renamed) })).toBe('sealed');
+    expect(renamedReader.reads).toEqual([]);
+    const found = await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, 'alpha', 10, corpusOf(renamed)));
+    expect(found.matches.map(match => match.path)).toEqual(['docs/README.md']);
+  } finally { await owner.close(); }
+}, 120_000);
+
+test('an oversized or binary blob is a named omission, and an unreadable one seals as unavailable on the last attempt', async () => {
+  const owner = await createTestDatabaseOwner();
+  try {
+    const files = [file('big.txt', 'blob-big'), file('logo.png', 'blob-png', 'binary'), file('gone.txt', 'blob-gone'), file('README.md', 'blob-readme')];
+    const corpus = corpusOf(files);
+    const job = await plan(owner, corpus);
+    const fixture = reader({ 'blob-readme': 'readable\n' }, {
+      'blob-big': { text: '', bytes: 2 * 1024 * 1024, binary: false, lines: 0, complete: false, next: { line: 1, column: 1 } },
+      'blob-png': { text: '', bytes: 12, binary: true, lines: 0, complete: true, next: null },
+    });
+    const failing = { ...fixture, readBlob: async (ask: { readonly blob: string }) => { if (ask.blob === 'blob-gone') throw new Error('the blob is gone'); return await fixture.readBlob(ask); } };
+
+    // Before the queue's last attempt the job fails, so the queue retries it.
+    await expect(buildPinnedTextRevision(owner, job, { readBlob: failing.readBlob, corpus, terminalOnFailure: false })).rejects.toThrow('gone');
+    // On the last attempt the three unreadable or unsearchable files are terminal reasons and the revision seals.
+    expect(await buildPinnedTextRevision(owner, job, { readBlob: failing.readBlob, corpus, terminalOnFailure: true })).toBe('sealed');
+
+    const found = await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, 'readable', 10, corpus));
+    expect(found.coverage).toBe('partial');
+    expect(found.excludedReasons).toEqual(['PINNED_TEXT_BINARY', 'PINNED_TEXT_OVER_LIMIT', 'PINNED_TEXT_SOURCE_UNAVAILABLE']);
+    expect(found.matches.map(match => match.path)).toEqual(['README.md']);
+    // Nothing of an excluded file is ever found, whatever the needle.
+    for (const needle of ['big', 'png', 'gone']) {
+      expect((await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, needle, 10, corpus))).total).toBe(0);
+    }
+  } finally { await owner.close(); }
+}, 120_000);
+
+test('a policy exclusion is a named reason and never a hidden match', async () => {
+  const owner = await createTestDatabaseOwner();
+  try {
+    const files = [file('node_modules/pkg/index.js', 'blob-vendor'), file('README.md', 'blob-readme')];
+    const corpus = corpusOf(files);
+    const job = await plan(owner, corpus);
+    const fixture = reader({ 'blob-vendor': 'vendor text\n', 'blob-readme': 'alpha\n' });
+    expect(await buildPinnedTextRevision(owner, job, { readBlob: fixture.readBlob, corpus })).toBe('sealed');
+    // The excluded file's bytes are never read, and the reason is stated without naming a file.
+    expect(fixture.reads).toEqual(['blob-readme']);
+    const found = await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, 'vendor', 10, corpus));
+    expect(found.total).toBe(0);
+    expect(found.excludedReasons).toEqual(['PINNED_TEXT_POLICY_EXCLUDED']);
+    expect(found.coverage).toBe('complete');
+  } finally { await owner.close(); }
+}, 120_000);
+
+test('a job the graph overtook seals nothing and a superseded revision is dropped', async () => {
+  const owner = await createTestDatabaseOwner();
+  try {
+    const before = corpusOf([file('README.md', 'blob-one')]);
+    const move = await plan(owner, before);
+    // The graph moved past the job while it waited: the pin is another commit and another blob.
+    const after = corpusOf([file('README.md', 'blob-two')], 'commit-b');
+    const stale = reader({ 'blob-one': 'one\n' });
+    expect(await buildPinnedTextRevision(owner, move, { readBlob: stale.readBlob, corpus: after })).toBe('stale');
+    expect(stale.reads).toEqual([]);
+
+    // A newer ready publication takes the domain before the older job seals: the older staging is dropped, not sealed.
+    const older = await plan(owner, corpusOf([file('README.md', 'blob-one')]));
+    const newer = await plan(owner, corpusOf([file('README.md', 'blob-two')]));
+    expect(await buildPinnedTextRevision(owner, newer, { readBlob: reader({ 'blob-two': 'two\n' }).readBlob, corpus: corpusOf([file('README.md', 'blob-two')]) })).toBe('sealed');
+    expect(await buildPinnedTextRevision(owner, older, { readBlob: reader({ 'blob-one': 'one\n' }).readBlob, corpus: corpusOf([file('README.md', 'blob-one')]) })).toBe('superseded');
+    const held = await owner.run(tx => tx.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM pinned_text_publication WHERE source_revision = $1', [older.revision]));
+    expect(held.rows[0]?.count).toBe(0);
+    const found = await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, 'two', 10, corpusOf([file('README.md', 'blob-two')])));
+    expect(found.matches.map(match => match.path)).toEqual(['README.md']);
+  } finally { await owner.close(); }
+}, 120_000);
+
+test('a read resolves only the exact sealed scope: an unbuilt revision is lagging, a moved file is not served', async () => {
+  const owner = await createTestDatabaseOwner();
+  try {
+    const corpus = corpusOf([file('README.md', 'blob-readme')]);
+    // Nothing built yet: unavailable, never an absence, and the build to ask for is handed back.
+    const missing = await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, 'alpha', 10, corpus));
+    expect(missing).toMatchObject({ coverage: 'unavailable', total: 0, matches: [], excludedReasons: ['PINNED_TEXT_INDEX_LAGGING'] });
+    expect(missing.build).toBeDefined();
+    expect(await buildPinnedTextRevision(owner, missing.build!, { readBlob: reader({ 'blob-readme': 'alpha\n' }).readBlob, corpus })).toBe('sealed');
+
+    // The same bytes at another path under the same pin: the revision changed, so the sealed revision is not served.
+    const renamed = corpusOf([file('docs/README.md', 'blob-readme')]);
+    const changed = await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, 'alpha', 10, renamed));
+    expect(changed.coverage).toBe('unavailable');
+
+    // The sealed revision's members are intersected with the reader's own corpus: a path that moved is dropped.
+    const found = await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, 'alpha', 10, corpus));
+    expect(found.coverage).toBe('complete');
+    const publication = pinnedTextPublicationOf(missing.build!);
+    expect(await pinnedTextIndex.search(owner, publication, 'alpha', 10)).toMatchObject({ total: 1 });
+  } finally { await owner.close(); }
+}, 120_000);
+
+test('the revision is the same input, and a changed policy or pin is a different revision', () => {
+  const files = [file('README.md', 'blob-readme')];
+  const snapshot = (exclusions: readonly string[], text: string) => pinnedTextSourceRevision(
+    [{ repository: 'shop', commit: 'commit-a' }], `${text}`, files.map(entry => ({ ...entry, repository: 'shop', commit: 'commit-a' })));
+  expect(snapshot(POLICY.exclusions, POLICY.text)).toBe(snapshot(POLICY.exclusions, POLICY.text));
+  expect(snapshot([...POLICY.exclusions, 'vendor'], POLICY.text)).not.toBe(snapshot(POLICY.exclusions, POLICY.text));
+  expect(snapshot(POLICY.exclusions, `${POLICY.text}\nmax-bytes=2048`)).not.toBe(snapshot(POLICY.exclusions, POLICY.text));
+  expect(pinnedTextSourceRevision([{ repository: 'shop', commit: 'commit-b' }], POLICY.text,
+    files.map(entry => ({ ...entry, repository: 'shop', commit: 'commit-b' }))))
+    .not.toBe(pinnedTextSourceRevision([{ repository: 'shop', commit: 'commit-a' }], POLICY.text,
+      files.map(entry => ({ ...entry, repository: 'shop', commit: 'commit-a' }))));
+});

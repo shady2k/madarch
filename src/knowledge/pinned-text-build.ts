@@ -53,6 +53,7 @@ export type PinnedTextJobFile = PinnedTextSnapshotFile;
 export interface PinnedTextBuildJob {
   /** The reader population the publication serves; a stable name, not a pin set. */
   readonly domain: string;
+
   readonly pins: readonly PinnedTextPin[];
   /** The exact pin set, as the publication names it. */
   readonly pinsText: string;
@@ -76,8 +77,29 @@ export interface PinnedTextBlobReader {
   }): Promise<FileTextResult>;
 }
 
+/** One repository's files, as the graph states them: what a build and a read resolve the corpus through. */
+export interface PinnedTextCorpusSource {
+  (transaction: OuterTransaction, repositories: readonly string[]): Promise<{
+    readonly pins: readonly { readonly repository: string; readonly commit: string | null }[];
+    readonly files: ReadonlyMap<string, readonly PinnedFileFact[]>;
+    /** The source policy of the catalogue that answered: its text and the paths it declares unreadable. */
+    readonly policy: { readonly text: string; readonly exclusions: readonly string[] };
+  }>;
+}
+
+/** The corpus the graph states: the store's own selectors, read in the caller's snapshot (the default source). */
+export const graphPinnedTextCorpus: PinnedTextCorpusSource = async (transaction, repositories) => {
+  const manifest = await readPublishedManifest(transaction);
+  if (manifest === undefined) throw new Error(`${WHERE}:1: the store holds no published catalogue, so no pinned text can be resolved`);
+  const held = await pinnedTextCorpusIn(transaction, repositories, manifest);
+  const role = resolveFileText(manifest);
+  return { ...held, policy: { text: pinnedTextPolicy(role), exclusions: role.exclusions } };
+};
+
 export interface PinnedTextBuildOptions {
   readonly readBlob: PinnedTextBlobReader;
+  /** Where the membership is resolved from, read again before sealing: the graph, or a fixture's own source. */
+  readonly corpus?: PinnedTextCorpusSource;
   readonly batchSize?: number;
   readonly stageBatchSize?: number;
   readonly log?: (line: string) => void;
@@ -144,32 +166,32 @@ async function readPinnedTextBlob(
   return { outcome: 'excluded', reason: 'PINNED_TEXT_OVER_LIMIT' satisfies PinnedTextOmissionCode };
 }
 
-/** The members one snapshot stages, from the plan and the payload each file ended up with. */
+/**
+ * The members one snapshot stages: every planned file, indexed when the cache holds its text and excluded with the
+ * terminal reason it recorded. A planned file with neither is a plan the cache cannot honour, and it fails whole.
+ */
 function stagedMembers(
-  job: PinnedTextBuildJob, outcomes: ReadonlyMap<string, PinnedTextPayload>,
+  job: PinnedTextBuildJob, omissions: ReadonlyMap<string, string>, indexed: ReadonlySet<string>,
 ): readonly PinnedTextMember[] {
   return job.files.map((file): PinnedTextMember => {
     if ('omission' in file) {
       return { uid: file.uid, commit: file.commit, path: file.path, repository: file.repository, omission: file.omission };
     }
-    const held = outcomes.get(`${file.repository}\u0000${file.blob}`);
-    if (held === undefined) throw new Error(`${WHERE}:1: the file ${file.path} of ${file.repository} has no payload of ${file.blob} to stage`);
-    if ('content' in held) return { uid: file.uid, commit: file.commit, path: file.path, blob: blobKeyOf(file.repository, file.blob) };
-    return { uid: file.uid, commit: file.commit, path: file.path, repository: file.repository, omission: held.reason };
+    const key = `${file.repository}\u0000${file.blob}`;
+    const reason = omissions.get(key);
+    if (reason !== undefined) return { uid: file.uid, commit: file.commit, path: file.path, repository: file.repository, omission: reason };
+    if (!indexed.has(key)) throw new Error(`${WHERE}:1: the file ${file.path} of ${file.repository} has no payload of ${file.blob} to stage`);
+    return { uid: file.uid, commit: file.commit, path: file.path, blob: blobKeyOf(file.repository, file.blob) };
   });
 }
 
-/** The snapshot the graph states now for the job's pins, or a revision that no longer matches when one pin moved. */
+/** The snapshot the source states now for the job's pins, or a revision that no longer matches when one pin moved. */
 async function currentSnapshotIn(
-  transaction: OuterTransaction, manifest: KindsManifest, job: PinnedTextBuildJob,
+  transaction: OuterTransaction, corpus: PinnedTextCorpusSource, job: PinnedTextBuildJob,
 ): Promise<{ revision: string; files: readonly PinnedTextJobFile[] }> {
-  const role = resolveFileText(manifest);
-  const corpus = await pinnedTextCorpusIn(transaction, [...new Set(job.pins.map(pin => pin.repository))], manifest);
-  const files = job.pins.flatMap(pin => pinnedTextRepositorySnapshot(pin, corpus.files.get(pin.repository) ?? [], role));
-  return {
-    revision: pinnedTextSourceRevision(job.pins, pinnedTextPolicy(role), files),
-    files,
-  };
+  const held = await corpus(transaction, [...new Set(job.pins.map(pin => pin.repository))]);
+  const files = job.pins.flatMap(pin => pinnedTextRepositorySnapshot(pin, held.files.get(pin.repository) ?? [], held.policy.exclusions));
+  return { revision: pinnedTextSourceRevision(job.pins, held.policy.text, files), files };
 }
 
 /**
@@ -181,9 +203,10 @@ export async function buildPinnedTextRevision(
   owner: DatabaseOwner, job: PinnedTextBuildJob, options: PinnedTextBuildOptions,
 ): Promise<'sealed' | 'superseded' | 'stale'> {
   const publication = pinnedTextPublicationOf(job);
-  const manifest = await owner.transaction('snapshot', async transaction => await readPublishedManifest(transaction));
-  if (manifest === undefined) throw new Error(`${WHERE}:1: the store holds no published catalogue, so no pinned text can be indexed`);
-  const current = await owner.transaction('snapshot', async transaction => await currentSnapshotIn(transaction, manifest, job));
+  // A revision is content-addressed: a build asked again for one already sealed has nothing to read or write.
+  if (await owner.transaction('snapshot', async transaction => await pinnedTextIndex.stateIn(transaction, publication)) === 'ready') return 'sealed';
+  const corpus = options.corpus ?? graphPinnedTextCorpus;
+  const current = await owner.transaction('snapshot', async transaction => await currentSnapshotIn(transaction, corpus, job));
   if (current.revision !== job.revision) return 'stale';
 
   const files = job.files.filter((file): file is Extract<PinnedTextJobFile, { readonly blob: string }> => 'blob' in file);
@@ -211,7 +234,7 @@ export async function buildPinnedTextRevision(
       await pinnedTextIndex.putPayload(owner, key, payload);
     }
   }
-  const members = stagedMembers(job, outcomes);
+  const members = stagedMembers(job, await pinnedTextIndex.payloadOmissions(owner, [...keys.values()]), new Set(outcomes.keys()));
   const stageBatchSize = options.stageBatchSize ?? PINNED_TEXT_STAGE_BATCH;
   for (let start = 0; start < members.length; start += stageBatchSize) {
     await pinnedTextIndex.stage(owner, publication, members.slice(start, start + stageBatchSize));

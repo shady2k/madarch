@@ -421,6 +421,25 @@ async function searchPinnedText(owner: DatabaseOwner, publication: PinnedTextPub
 }
 
 /**
+ * The terminal reasons the cache holds for `blobs`, by payload key: a payload this cache already holds was read on an
+ * earlier build, and its exclusion is an outcome like a read just made — never a second read of the same bytes.
+ */
+async function payloadOmissions(owner: DatabaseOwner, blobs: readonly PinnedTextBlobKey[]): Promise<ReadonlyMap<string, string>> {
+  if (blobs.length === 0) return new Map();
+  const unique = [...new Map(blobs.map(blob => [payloadKeyOf(blob), blob])).values()];
+  const held = await owner.run(async (transaction) => await transaction.query<{ repository_uid: string; blob_id: string; object_format: string; index_format: string; reason: string }>(
+    `SELECT b.repository_uid, b.blob_id, b.object_format, b.index_format, b.reason
+     FROM pinned_text_payload b
+     JOIN jsonb_to_recordset($1::jsonb) AS k(repository_uid text, blob_id text, object_format text, index_format text)
+       ON k.repository_uid = b.repository_uid AND k.blob_id = b.blob_id
+      AND k.object_format = b.object_format AND k.index_format = b.index_format
+     WHERE b.outcome = 'excluded'`,
+    [JSON.stringify(unique.map(blob => ({ repository_uid: blob.repository, blob_id: blob.blob, object_format: blob.objectFormat, index_format: blob.indexFormat })))],
+  ));
+  return new Map(held.rows.map(row => [[row.repository_uid, row.blob_id, row.object_format, row.index_format].join('\u0000'), row.reason]));
+}
+
+/**
  * Seals a staged publication unless a newer ready publication in the same domain already serves that reader
  * population: a job that a later revision overtook while it read must not replace what a reader can already resolve
  * (ADR 0042, "Build and publish": a stale job cannot replace a newer ready publication). The superseded staging row and
@@ -471,6 +490,8 @@ export const pinnedTextIndex = {
   maxContentBytes: PINNED_TEXT_MAX_CONTENT_BYTES,
   /** The blobs of `blobs` this cache does not hold: the caller reads exactly these, so nothing is read twice. */
   missingPayloads: missingPinnedTextPayloads,
+  /** The terminal exclusions this cache already holds for these blobs, by payload key. */
+  payloadOmissions,
   putPayload: putPinnedTextPayload,
   stage: stagePinnedText,
   seal: sealPinnedText,

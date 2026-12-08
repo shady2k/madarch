@@ -12,11 +12,9 @@
 import type { OuterTransaction } from '../adapters/database-owner.js';
 import { pinnedTextIndex, type PinnedTextPublication, type PinnedTextState } from '../adapters/pinned-text-index.js';
 import { pinnedTextCorpusIn } from '../graph/records.js';
-import type { KindsManifest } from '../product/manifest/kinds.js';
-import { resolveFileText } from './file-text-kind.js';
-import type { PinnedTextBuildJob } from './pinned-text-build.js';
+import { graphPinnedTextCorpus, type PinnedTextBuildJob, type PinnedTextCorpusSource } from './pinned-text-build.js';
 import {
-  isPinnedTextFile, pinnedTextExcludedReasons, pinnedTextPinsText, pinnedTextPolicy, pinnedTextRepositorySnapshot,
+  isPinnedTextFile, pinnedTextExcludedReasons, pinnedTextPinsText, pinnedTextRepositorySnapshot,
   pinnedTextSourceRevision, type PinnedTextPin, type PinnedTextSnapshotFile,
 } from './pinned-text-revision.js';
 
@@ -69,15 +67,14 @@ function stateReason(state: PinnedTextState): string {
  * caller of this helper answers `unavailable` rather than an empty corpus.
  */
 async function resolveSnapshotIn(
-  transaction: OuterTransaction, scope: PinnedTextScope, manifest: KindsManifest,
+  transaction: OuterTransaction, scope: PinnedTextScope, corpus: PinnedTextCorpusSource,
 ): Promise<ResolvedSnapshot | { readonly unavailable: true; readonly files: readonly PinnedTextSnapshotFile[] }> {
-  const role = resolveFileText(manifest);
-  const corpus = await pinnedTextCorpusIn(transaction, scope.repositories, manifest);
-  if (corpus.pins.some(pin => pin.commit === null)) return { unavailable: true, files: [] };
-  const pins: PinnedTextPin[] = corpus.pins.map(pin => ({ repository: pin.repository, commit: pin.commit! }));
-  const files = pins.flatMap(pin => pinnedTextRepositorySnapshot(pin, corpus.files.get(pin.repository) ?? [], role));
+  const held = await corpus(transaction, scope.repositories);
+  if (held.pins.some(pin => pin.commit === null)) return { unavailable: true, files: [] };
+  const pins: PinnedTextPin[] = held.pins.map(pin => ({ repository: pin.repository, commit: pin.commit! }));
+  const files = pins.flatMap(pin => pinnedTextRepositorySnapshot(pin, held.files.get(pin.repository) ?? [], held.policy.exclusions));
   const pinsText = pinnedTextPinsText(pins);
-  const revision = pinnedTextSourceRevision(pins, pinnedTextPolicy(role), files);
+  const revision = pinnedTextSourceRevision(pins, held.policy.text, files);
   return {
     publication: { domain: scope.domain, pins: pinsText, sourceRevision: revision },
     files,
@@ -90,9 +87,10 @@ async function resolveSnapshotIn(
  * (the merged search asks for enough rows to fill its page); the answer's `total` is the revision's whole count.
  */
 export async function readPinnedTextIn(
-  transaction: OuterTransaction, scope: PinnedTextScope, manifest: KindsManifest, needle: string, limit: number,
+  transaction: OuterTransaction, scope: PinnedTextScope, needle: string, limit: number,
+  corpus: PinnedTextCorpusSource = graphPinnedTextCorpus,
 ): Promise<PinnedTextReadAnswer> {
-  const resolved = await resolveSnapshotIn(transaction, scope, manifest);
+  const resolved = await resolveSnapshotIn(transaction, scope, corpus);
   if ('unavailable' in resolved) {
     return { coverage: 'unavailable', excludedReasons: ['PINNED_TEXT_INDEX_UNAVAILABLE'], total: 0, matches: [] };
   }
