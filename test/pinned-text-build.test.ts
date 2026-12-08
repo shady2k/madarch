@@ -22,7 +22,7 @@ const SCOPE: PinnedTextScope = {
   domain: 'fill:fixture', product: '/fixture/product', roots: { shop: '/fixture/product/repos/shop' }, repositories: ['shop'],
 };
 
-const POLICY = { text: 'kind=code.file\npath=path\nblob=blob\nmode=mode\nremovedAt=removedAt\nmax-bytes=1048576\nindex-format=utf8-folded-v1\nexclude=node_modules,dist', exclusions: ['node_modules', 'dist'] };
+const POLICY = { text: 'kind=code.file\npath=path\nblob=blob\nmode=mode\nremovedAt=removedAt\nmax-bytes=1048576\nindex-format=utf8-folded-v1\nexclude=**/node_modules/**,**/dist/**', exclusions: ['**/node_modules/**', '**/dist/**'] };
 
 const file = (path: string, blob: string, form: 'text' | 'binary' | null = 'text', mode = '100644'): PinnedFileFact =>
   ({ uid: `uid:${path}`, path, blob, mode, form, removed: false });

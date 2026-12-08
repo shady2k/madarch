@@ -172,16 +172,15 @@ async function readPinnedTextBlob(
  * terminal reason it recorded. A planned file with neither is a plan the cache cannot honour, and it fails whole.
  */
 function stagedMembers(
-  job: PinnedTextBuildJob, omissions: ReadonlyMap<string, string>, indexed: ReadonlySet<string>,
+  job: PinnedTextBuildJob, outcomes: ReadonlyMap<string, 'indexed' | string>,
 ): readonly PinnedTextMember[] {
   return job.files.map((file): PinnedTextMember => {
     if ('omission' in file) {
       return { uid: file.uid, commit: file.commit, path: file.path, repository: file.repository, omission: file.omission };
     }
-    const key = `${file.repository}\u0000${file.blob}`;
-    const reason = omissions.get(key);
-    if (reason !== undefined) return { uid: file.uid, commit: file.commit, path: file.path, repository: file.repository, omission: reason };
-    if (!indexed.has(key)) throw new Error(`${WHERE}:1: the file ${file.path} of ${file.repository} has no payload of ${file.blob} to stage`);
+    const outcome = outcomes.get(`${file.repository}\u0000${file.blob}`);
+    if (outcome === undefined) throw new Error(`${WHERE}:1: the file ${file.path} of ${file.repository} has no payload of ${file.blob} to stage`);
+    if (outcome !== 'indexed') return { uid: file.uid, commit: file.commit, path: file.path, repository: file.repository, omission: outcome };
     return { uid: file.uid, commit: file.commit, path: file.path, blob: blobKeyOf(file.repository, file.blob) };
   });
 }
@@ -214,7 +213,6 @@ export async function buildPinnedTextRevision(
   const keys = new Map<string, PinnedTextBlobKey>();
   for (const file of files) keys.set(`${file.repository}\u0000${file.blob}`, blobKeyOf(file.repository, file.blob));
   const missing = await pinnedTextIndex.missingPayloads(owner, [...keys.values()]);
-  const outcomes = new Map<string, PinnedTextPayload>();
   const batchSize = options.batchSize ?? PINNED_TEXT_READ_BATCH;
   for (let start = 0; start < missing.length; start += batchSize) {
     const batch = missing.slice(start, start + batchSize);
@@ -231,11 +229,10 @@ export async function buildPinnedTextRevision(
         if (options.terminalOnFailure !== true) throw error instanceof Error ? error : new Error(`${WHERE}:1: ${message}`);
         payload = { outcome: 'excluded', reason: 'PINNED_TEXT_SOURCE_UNAVAILABLE' };
       }
-      outcomes.set(`${key.repository}\u0000${key.blob}`, payload);
       await pinnedTextIndex.putPayload(owner, key, payload);
     }
   }
-  const members = stagedMembers(job, await pinnedTextIndex.payloadOmissions(owner, [...keys.values()]), new Set(outcomes.keys()));
+  const members = stagedMembers(job, await pinnedTextIndex.payloadOutcomes(owner, [...keys.values()]));
   const stageBatchSize = options.stageBatchSize ?? PINNED_TEXT_STAGE_BATCH;
   for (let start = 0; start < members.length; start += stageBatchSize) {
     await pinnedTextIndex.stage(owner, publication, members.slice(start, start + stageBatchSize));

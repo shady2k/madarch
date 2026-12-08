@@ -421,22 +421,25 @@ async function searchPinnedText(owner: DatabaseOwner, publication: PinnedTextPub
 }
 
 /**
- * The terminal reasons the cache holds for `blobs`, by payload key: a payload this cache already holds was read on an
- * earlier build, and its exclusion is an outcome like a read just made — never a second read of the same bytes.
+ * The outcome the cache holds for each of `blobs`, by payload key: `'indexed'` for a payload whose text is stored, or the
+ * terminal reason an earlier build excluded it. A build stages from this rather than only from what it read in this pass,
+ * so a payload shared with an earlier revision is staged without a second read.
  */
-async function payloadOmissions(owner: DatabaseOwner, blobs: readonly PinnedTextBlobKey[]): Promise<ReadonlyMap<string, string>> {
+async function payloadOutcomes(owner: DatabaseOwner, blobs: readonly PinnedTextBlobKey[]): Promise<ReadonlyMap<string, 'indexed' | string>> {
   if (blobs.length === 0) return new Map();
   const unique = [...new Map(blobs.map(blob => [payloadKeyOf(blob), blob])).values()];
-  const held = await owner.run(async (transaction) => await transaction.query<{ repository_uid: string; blob_id: string; object_format: string; index_format: string; reason: string }>(
-    `SELECT b.repository_uid, b.blob_id, b.object_format, b.index_format, b.reason
+  const held = await owner.run(async (transaction) => await transaction.query<{ repository_uid: string; blob_id: string; object_format: string; index_format: string; outcome: string; reason: string | null }>(
+    `SELECT b.repository_uid, b.blob_id, b.object_format, b.index_format, b.outcome, b.reason
      FROM pinned_text_payload b
      JOIN jsonb_to_recordset($1::jsonb) AS k(repository_uid text, blob_id text, object_format text, index_format text)
        ON k.repository_uid = b.repository_uid AND k.blob_id = b.blob_id
-      AND k.object_format = b.object_format AND k.index_format = b.index_format
-     WHERE b.outcome = 'excluded'`,
+      AND k.object_format = b.object_format AND k.index_format = b.index_format`,
     [JSON.stringify(unique.map(blob => ({ repository_uid: blob.repository, blob_id: blob.blob, object_format: blob.objectFormat, index_format: blob.indexFormat })))],
   ));
-  return new Map(held.rows.map(row => [[row.repository_uid, row.blob_id, row.object_format, row.index_format].join('\u0000'), row.reason]));
+  return new Map(held.rows.map(row => [
+    [row.repository_uid, row.blob_id, row.object_format, row.index_format].join('\u0000'),
+    row.outcome === 'indexed' ? 'indexed' as const : row.reason ?? 'PINNED_TEXT_SOURCE_UNAVAILABLE',
+  ]));
 }
 
 /**
@@ -493,8 +496,8 @@ export const pinnedTextIndex = {
   maxContentBytes: PINNED_TEXT_MAX_CONTENT_BYTES,
   /** The blobs of `blobs` this cache does not hold: the caller reads exactly these, so nothing is read twice. */
   missingPayloads: missingPinnedTextPayloads,
-  /** The terminal exclusions this cache already holds for these blobs, by payload key. */
-  payloadOmissions,
+  /** The outcome this cache already holds for these blobs, by payload key: its text or its terminal reason. */
+  payloadOutcomes,
   putPayload: putPinnedTextPayload,
   stage: stagePinnedText,
   seal: sealPinnedText,
