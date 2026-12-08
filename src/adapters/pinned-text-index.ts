@@ -461,8 +461,8 @@ async function sealUnlessSuperseded(owner: DatabaseOwner, publication: PinnedTex
       if (row.state === 'ready') return 'sealed' as const;
       const newer = await transaction.query(
         `SELECT 1 FROM pinned_text_publication p
-          WHERE p.domain = $1 AND p.state = 'ready' AND p.source_revision <> $3 AND p.created_at > $4::timestamptz`,
-        [domain, pins, revision, row.created_at],
+          WHERE p.domain = $1 AND p.state = 'ready' AND p.source_revision <> $2 AND p.created_at > $3::timestamptz`,
+        [domain, revision, row.created_at],
       );
       if (newer.rows.length > 0) {
         await transaction.query('DELETE FROM pinned_text_publication WHERE domain = $1 AND pins = $2 AND source_revision = $3', [domain, pins, revision]);
