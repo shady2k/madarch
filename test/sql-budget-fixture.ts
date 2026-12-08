@@ -37,11 +37,20 @@ import { countStatements, type StatementTally } from './sql-statements.js';
 import type { SqlBudgetUnit } from '../scripts/check/sql-budget/budget.js';
 
 /**
+ * The sizes a successful read is measured at (ALX-3186, item 5): a repository of one file, and one of two hundred
+ * files of the same kind and the same parent. A read that hydrates the whole kind again answers the same path with
+ * the catalogue's rows while its statement count stays.
+ */
+export const SOURCE_READ_SIZES = [1, 200] as const;
+export type SourceReadSize = typeof SOURCE_READ_SIZES[number];
+
+/**
  * The counters `test/sql-budget-source.test.ts` measures. The fill's own file
  * names them as skipped, so an entry they hold is compared where they are
  * measured and never reported as one this run forgot.
  */
-export const SOURCE_READ_COUNTERS = ['source.read.one-file'] as const;
+export const SOURCE_READ_ROW_COUNTERS: readonly string[] = SOURCE_READ_SIZES.map(size => `source.read.one-file.rows@${String(size)}`);
+export const SOURCE_READ_COUNTERS: readonly string[] = ['source.read.one-file', ...SOURCE_READ_ROW_COUNTERS];
 
 /** The counters `test/sql-budget.test.ts` measures: its file names these as skipped while the source read is measured. */
 export const FILL_COUNTERS = [
@@ -294,6 +303,65 @@ export async function measureApplicability(fixture: ApplicabilityFixture, measur
   return { phase, marks };
 }
 
+/** One file the fixture's repository holds: its path, the mode that says what it is, and the blob a read answers. */
+interface SourceFileDraft {
+  readonly path: string;
+  readonly mode: string;
+  readonly blob?: string;
+}
+
+/**
+ * A store prepared for the two kinds the source read walks, with one repository holding `files`, and the source
+ * view's own read on it. The read is `KnowledgeProduct.graphFileBlob` — the function decision 0037 reads a file's
+ * text through — with the reader's store opening answered by the case's owner, so no product store, cluster or
+ * preparation service is opened for the number: what is measured is the read's own work.
+ */
+async function openSourceStore(root: string, name: string, files: readonly SourceFileDraft[]): Promise<{
+  readonly owner: DatabaseOwner;
+  read(repository: string, path: string): Promise<string | null | undefined>;
+}> {
+  const home = join(root, 'products');
+  const linked = join(root, 'linked');
+  mkdirSync(home, { recursive: true });
+  mkdirSync(linked, { recursive: true });
+  const folder = makeProduct(home, name, linked, 'budget-repo');
+  const kinds = readKinds(folder);
+  if (!kinds.present) throw new Error(`${import.meta.path}:1: the fixture product declares no manifest`);
+  // The store is prepared for the two kinds the read walks, not for the whole catalogue the draft carries: the
+  // fixture's subject is the read, and a schema of 189 kinds costs twenty seconds that measure nothing.
+  const walked = { ...kinds.manifest, kinds: new Map([...kinds.manifest.kinds].filter(([name]) => name === 'code.file' || name === 'code.repository')) };
+  const contract = withAssertionContract(withManifestContract(graphContractOf(walked)));
+  // A database of the run's own server: the read's statements are the subject, and a store cluster of its own
+  // would cost seven seconds and measure nothing. Two stores of one contract pay the schema once: the second
+  // database clones the run's template of it.
+  const owner = await createTestDatabaseOwner({ btreeGist: true });
+  await prepareTestStore(owner, { contract });
+  const repository = { kind: 'code.repository', key: { name: 'budget-repo' } };
+  const producer = { producer: 'budget-source', producerVersion: '1' };
+  await owner.transaction('write', async (tx) => {
+    const installed = await startupBinding(tx, contract, 'budget-source');
+    await publishGraphDrafts(tx, installed.contract, {
+      vertices: [repository, ...files.map(file => ({
+        kind: 'code.file', key: { path: file.path },
+        values: { mode: file.mode, ...(file.blob === undefined ? {} : { blob: file.blob }) },
+        keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'budget-repo' } } },
+      }))].map(vertex => ({ ...vertex, ...producer })),
+      edges: files.map(file => ({
+        kind: 'code.file-repository',
+        from: { kind: 'code.file', key: { path: file.path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'budget-repo' } } } },
+        to: { kind: 'code.repository', key: { name: 'budget-repo' } },
+        ...producer,
+      })),
+      removals: [],
+    });
+  });
+  // The reader's own store opening is answered by the case's owner: `graphFileBlob` asks it for a snapshot and
+  // nothing else, so the read runs on this store and its work is counted here.
+  const probe = Object.create(KnowledgeProduct.prototype) as { open: () => Promise<DatabaseOwner>; graphFileBlob: (repository: string, path: string, manifest: KindsManifest) => Promise<string | null | undefined> };
+  probe.open = async () => owner;
+  return { owner, read: async (repositoryName, path) => await probe.graphFileBlob(repositoryName, path, kinds.manifest) };
+}
+
 /** One repository's files read through the product's own source read. */
 export interface SourceReadFixture {
   /** The store the read is made on. */
@@ -310,62 +378,21 @@ export const SOURCE_FILES = 40;
 
 /**
  * A product's store with one repository of `SOURCE_FILES` files, and the source
- * view's own read of one of them, on the store a case prepared. The read is
- * `KnowledgeProduct.graphFileBlob` — the function decision 0037 reads a file's
- * text through — with the reader's store opening answered by the case's owner,
- * so no product store, cluster or preparation service is opened for the number:
- * what is measured is the read's statements alone.
+ * view's own read of one of them, on the store a case prepared.
  *
  * The one file the case reads is a link (`mode` 120000): the read refuses it
- * after walking the kinds, which is the work the budget holds, and no blob is
+ * after narrowing to it, which is the work the budget holds, and no blob is
  * asked of git.
  */
 export async function sourceReadFixture(root: string): Promise<SourceReadFixture> {
-  const home = join(root, 'products');
-  const linked = join(root, 'linked');
-  mkdirSync(home, { recursive: true });
-  mkdirSync(linked, { recursive: true });
-  const folder = makeProduct(home, 'budget-source', linked, 'budget-repo');
-  const kinds = readKinds(folder);
-  if (!kinds.present) throw new Error(`${import.meta.path}:1: the fixture product declares no manifest`);
-  // The store is prepared for the two kinds the read walks, not for the whole catalogue the draft carries: the
-  // fixture's subject is the read, and a schema of 189 kinds costs twenty seconds that measure nothing.
-  const walked = { ...kinds.manifest, kinds: new Map([...kinds.manifest.kinds].filter(([name]) => name === 'code.file' || name === 'code.repository')) };
-  const contract = withAssertionContract(withManifestContract(graphContractOf(walked)));
-  // A database of the run's own server: the read's statements are the subject, and a store cluster of its own
-  // would cost seven seconds and measure nothing.
-  const owner = await createTestDatabaseOwner({ btreeGist: true });
-  await prepareTestStore(owner, { contract });
-  const repository = { kind: 'code.repository', key: { name: 'budget-repo' } };
-  const producer = { producer: 'budget-source', producerVersion: '1' };
   const paths = ['link.txt', ...Array.from({ length: SOURCE_FILES - 1 }, (_, index) => `file-${String(index).padStart(2, '0')}.txt`)];
-  await owner.transaction('write', async (tx) => {
-    const installed = await startupBinding(tx, contract, 'budget-source');
-    await publishGraphDrafts(tx, installed.contract, {
-      vertices: [repository, ...paths.map((path) => ({
-        kind: 'code.file', key: { path },
-        values: { mode: path === 'link.txt' ? '120000' : '100644' },
-        keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'budget-repo' } } },
-      }))].map((vertex) => ({ ...vertex, ...producer })),
-      edges: paths.map((path) => ({
-        kind: 'code.file-repository',
-        from: { kind: 'code.file', key: { path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'budget-repo' } } } },
-        to: { kind: 'code.repository', key: { name: 'budget-repo' } },
-        ...producer,
-      })),
-      removals: [],
-    });
-  });
-  // The reader's own store opening is answered by the case's owner: `graphFileBlob` asks it for a snapshot and
-  // nothing else, so the read runs on this store and its statements are counted here.
-  const probe = Object.create(KnowledgeProduct.prototype) as { open: () => Promise<DatabaseOwner>; graphFileBlob: (repository: string, path: string, manifest: KindsManifest) => Promise<string | null | undefined> };
-  probe.open = async () => owner;
+  const store = await openSourceStore(root, 'budget-source', paths.map(path => ({ path, mode: path === 'link.txt' ? '120000' : '100644' })));
   return {
-    owner,
+    owner: store.owner,
     repository: 'budget-repo',
     path: 'link.txt',
-    read: async () => await probe.graphFileBlob('budget-repo', 'link.txt', kinds.manifest),
-    close: async () => { await owner.close(); },
+    read: async () => await store.read('budget-repo', 'link.txt'),
+    close: async () => { await store.owner.close(); },
   };
 }
 
@@ -375,4 +402,42 @@ export async function measureSourceRead(fixture: SourceReadFixture, measurer: Ph
     const answer = await fixture.read();
     if (answer !== null) throw new Error(`${import.meta.path}:1: the fixture's link file was read as text, and this case measures the refusal`);
   });
+}
+
+/** The path a successful read asks for, and the blob the graph answers with it. */
+export const SOURCE_READ_PATH = 'src/a.ts';
+export const SOURCE_READ_BLOB = 'BLOB-A';
+
+/** One repository size, and the source view's read of the file that size holds. */
+export interface SourceReadSizeFixture {
+  readonly owner: DatabaseOwner;
+  readonly size: SourceReadSize;
+  read(): Promise<string | null | undefined>;
+  close(): Promise<void>;
+}
+
+/** A product's store with one repository of `size` files, one of them `SOURCE_READ_PATH` with a blob. */
+export async function sourceReadSizeFixture(root: string, size: SourceReadSize): Promise<SourceReadSizeFixture> {
+  const files = [SOURCE_READ_PATH, ...Array.from({ length: size - 1 }, (_, index) => `src/other-${String(index).padStart(3, '0')}.ts`)];
+  const store = await openSourceStore(root, `budget-source-${String(size)}`, files.map(path => ({
+    path, mode: '100644', blob: path === SOURCE_READ_PATH ? SOURCE_READ_BLOB : `BLOB-${path}`,
+  })));
+  return {
+    owner: store.owner,
+    size,
+    read: async () => await store.read('budget-repo', SOURCE_READ_PATH),
+    close: async () => { await store.owner.close(); },
+  };
+}
+
+/**
+ * The rows a successful read returns (ALX-3186, item 5): the measure a whole-kind hydration raises while the
+ * statement count stays, so this is what holds the read to the path and the repository it was asked about.
+ */
+export async function measureSourceReadRows(fixture: SourceReadSizeFixture, measurer: PhaseMeasurer): Promise<PhaseMeasure> {
+  const read = await measurer.measure(`source.read.one-file.rows@${String(fixture.size)}`, async () => {
+    const answer = await fixture.read();
+    if (answer !== SOURCE_READ_BLOB) throw new Error(`${import.meta.path}:1: the fixture's file was read as ${JSON.stringify(answer)} and not as its blob`);
+  });
+  return { ...read, statements: read.rows, unit: 'rows' };
 }

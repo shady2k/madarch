@@ -31,8 +31,6 @@ repository of one file. On one file of one repository the two are 11 and 10 stat
 `no-behavior`: every answer, refusal and fallback is unchanged; only the statements and rows that produce it move.
 
 ## Out of scope
-- The statement budget of the same read (`madarch-uu83n`): it measures 11 for the read before this change, so the
-  change that lands the gate lowers that entry to 10.
 - Other readers of the file kind (the fill's inventory) — they read a product's files, not one file.
 
 ## Changes to requirements
@@ -64,16 +62,25 @@ request from the manifest (kind, roles, parent edge, direction), so the engine s
 own. The product's `fileText` keeps the transaction and the pinned fallback and calls the composition.
 
 ## Acceptance evidence
-`bun run check` clean in box `alx3151-t0`; `MADARCH_SKIP_PERF=1 bun test --timeout 60000` over the affected
-files: 104 pass, 0 fail; `test/file-text-bound.test.ts` 4 pass with the plugin sandbox off (the box delegates no
-cgroup controller, which GitHub CI does). The new `test/file-text-blob.test.ts` holds the cost assertion: the
+`bun run check` clean in box `alx3151-t0`, its `check:sql-budget` included (10 pass, 0 fail);
+`MADARCH_SKIP_PERF=1 bun test --timeout 60000` over the affected files: 18 pass, 0 fail;
+`test/file-text-bound.test.ts` 4 pass with the plugin sandbox off (the box delegates no cgroup controller, which
+GitHub CI does). The new `test/file-text-blob.test.ts` holds the cost assertion: the
 same read of one file, in a repository of one file and in a repository of 201 files, sends the same statements
 and is answered with the same rows, and the file the answer names is the same. It also pins the answers beside
 it: one path in two repositories answers each repository its own file and is no ambiguity, two files of one path
 in one repository are refused, a link and a submodule are refused, and a file the graph does not hold answers
 nothing. The before/after numbers above come from a one-off replay of the removed sequence in the same store,
-not from the committed test. Per the owner's acceptance rule of 2026-12-08 no full suite and no shard run was
-made in a box: CI runs both on the pull request.
+not from the committed test.
+
+The SQL budgets hold this read too. The entry `source.read.one-file` is lowered from the pre-fix 11 to the
+measured 10, and two row entries are added: `source.read.one-file.rows@1` and `source.read.one-file.rows@200`
+are both 13, so the same path in a repository of one file and in one of two hundred answers with the same
+volume. A statement count stays flat under a returned whole-kind hydration; the rows are what it raises first
+(ALX-3186, item 5).
+
+Per the owner's acceptance rule of 2026-12-08 no full suite and no shard run was made in a box: CI runs both on
+the pull request.
 
 ## DONE WHEN
 One file's read sends one bounded query shaped by the declared identity, path and parent instead of hydrating the
