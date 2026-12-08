@@ -89,9 +89,10 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
     ...(submit === undefined ? {} : { submit }),
     ...(ask === undefined ? {} : { openQuestion: async (args: unknown) => await openQuestion(ask, args) }),
   });
-  return startMcpHttp({
-    ...profile,
-    async call(tool, args) {
+  return startMcpHttp(profile, {
+    maxBodyBytes: MAX_BODY_BYTES,
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+    async aroundCall(dispatch, tool, args) {
       const breaker = options.breaker;
       const verdict = breaker?.beforeToolCall(tool);
       if (verdict !== undefined && !verdict.allowed) {
@@ -103,7 +104,7 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
       let held: { readonly answer: unknown; readonly isError: boolean };
       try {
         // The SDK handler has refused unknown names. The registry chooses the port for this tool.
-        held = await profile.call(tool, args);
+        held = await dispatch();
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const answer = breaker?.afterToolCall(tool, args, { isError: true, message });
@@ -123,9 +124,6 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
       const note = options.notice?.();
       return note === undefined ? held : { ...held, note };
     },
-  }, {
-    maxBodyBytes: MAX_BODY_BYTES,
-    ...(options.signal === undefined ? {} : { signal: options.signal }),
     // A call that names no tool of this server is counted like any other: the turn made it, and its refusal is part
     // of the series the breaker ends (review ALX-2214).
     onUnknownTool: (tool, args) => {

@@ -294,9 +294,10 @@ async function createsAndServes(outfile: string, products: string, port: number,
   if (facts.reused !== false) {
     return `the built binary reused a server in a products home it had just made (--json printed ${line})`;
   }
-  // The first status opens the product's store, which installs the PostgreSQL server on first use: on a Windows runner
-  // that can take longer than one answer, so the smoke retries for a minute and reports the server's own words.
-  const deadline = Date.now() + 60_000;
+  // First use provisions PostgreSQL and publishes the catalogue of the everything draft. The listener answers while
+  // publication is still pending, so the smoke gives the graph its own bounded wait after startup.
+  const catalogueReadyMs = 180_000;
+  const deadline = Date.now() + catalogueReadyMs;
   let lastStatus = '';
   while (Date.now() < deadline) {
     try {
@@ -339,7 +340,7 @@ async function createsAndServes(outfile: string, products: string, port: number,
     } catch { /* the product's API is still coming up, or its store is opening */ }
     await new Promise((done) => setTimeout(done, 200));
   }
-  return `the built binary created a draft but no product answered at ${facts.url}api/product within 60 s: ${said}${lastStatus === '' ? '' : `\n${lastStatus}`}${daemonLog(products)}`;
+  return `the built binary created a draft but its graph at ${facts.url}graphql did not become ready within ${catalogueReadyMs / 1000} s: ${said}${lastStatus === '' ? '' : `\n${lastStatus}`}${daemonLog(products)}`;
 }
 
 /** Lists the scratch home: the draft the graph store holds is the one the list names. */

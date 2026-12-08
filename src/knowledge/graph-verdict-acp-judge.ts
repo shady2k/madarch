@@ -7,8 +7,8 @@
 import { makeUnitAgent } from './agents.js';
 import type { ModelPair } from './model-roles.js';
 import type { DraftEnv } from '../product/home.js';
-import { verdictsProfile } from "../mcp/registry.js";
-import type { ToolClient, UnitAgent, UnitRunStatus } from '../writer/units.js';
+import { verdictsClient, verdictsProfile } from '../mcp/registry.js';
+import type { UnitAgent, UnitRunStatus } from '../writer/units.js';
 import type { Journal } from '../writer/journal.js';
 import type { AgentPreferences } from '../fill/acp-choices.js';
 import { JudgeExecutionError } from './answer-key-judge.js';
@@ -117,17 +117,10 @@ export function acpGraphJudge(pair: ModelPair, role: 'classification' | 'analysi
           return { answer: { accepted: true, count: accepted.length }, isError: false };
         },
       });
-      const [verdictsTool] = profile.tools;
-      const client: ToolClient = {
-        definitions: profile.tools.map((registration) => registration.definition),
-        async call(tool: string, argumentsValue: unknown) {
-          if (tool !== verdictsTool!.definition.name) return { answer: { error: `the ${role} graph judge has only the verdicts tool` }, isError: true };
-          return await profile.call(tool, argumentsValue);
-        },
-        finished() {
-          return answers !== undefined || calls >= 4;
-        },
-      };
+      const client = verdictsClient(profile, () => answers !== undefined || calls >= 4, () => ({
+        answer: { error: `the ${role} graph judge has only the verdicts tool` },
+        isError: true,
+      }));
       let status: UnitRunStatus | void;
       try {
         status = await started().run({ id: `graph-verdicts-${role}-${items[0]?.id ?? 'none'}`, prompt: promptOf(items, role), tools: client });

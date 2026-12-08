@@ -7,8 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { KnowledgeProduct } from '../knowledge/product.js';
 import { withSpan } from '../obs/trace.js';
 import { serveMcpStdio, type McpStreams } from './server.js';
-import { isPersonDecisionTool, TOOL_DESCRIPTIONS } from './registry/product.js';
-import { productProfile, type McpProfile } from './registry.js';
+import { isPersonDecisionTool, productDoorNames, productProfile, type McpProfile } from './registry.js';
 import { runningVersion } from '../product/version.js';
 import { knowledgeRootOf } from '../product/store.js';
 import { productsHome, type DraftEnv } from '../product/home.js';
@@ -45,7 +44,7 @@ export async function callProductTool(product: KnowledgeProduct, source: WriteSo
         const answer = await product.developmentRead(parseDevelopmentRequest(name, inputValue));
         return { answer, isError: false };
       }
-      if (!Object.hasOwn(TOOL_DESCRIPTIONS, name)) throw new GraphRefusal('/tool', Object.keys(TOOL_DESCRIPTIONS).join(', '), name);
+      if (!productDoorNames.includes(name)) throw new GraphRefusal('/tool', productDoorNames.join(', '), name);
       if (isPersonDecisionTool(name)) {
         if (!hostBinding) throw new GraphRefusal('/tool', 'a retained person grant (start local MCP with --as-person to authorize decisions)', name, 'SOURCE_FORBIDDEN');
         if (name === 'graph_resolve_dispute') {

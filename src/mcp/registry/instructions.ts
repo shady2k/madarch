@@ -12,16 +12,11 @@ const PROFILE_LEADS: Readonly<Record<McpProfileName, string>> = {
   verdicts: 'Madarch graph MCP for one verdict batch: judge each item only from the batch it names, and answer each id at most once.',
 };
 
-/** The definitions the instructions are generated from: a registration's own definition, or a bare definition. */
-interface DefinitionHolder {
-  readonly definition: McpToolDefinition;
-}
-
 /**
  * The instructions of one profile: its path, then exactly the tools that profile holds. Each tool's description states
  * the arguments and the workflow, so the instructions name them and add nothing the profile does not serve.
  */
-export function instructionsOf(profile: McpProfileName, tools: readonly DefinitionHolder[]): string {
-  const names = tools.map((tool) => tool.definition.name);
+export function instructionsOf(profile: McpProfileName, tools: readonly McpToolDefinition[]): string {
+  const names = tools.map((tool) => tool.name);
   return [PROFILE_LEADS[profile], '', `Tools: ${names.join(', ')}.`].join('\n');
 }

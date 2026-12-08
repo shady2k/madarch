@@ -9,10 +9,12 @@ import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError } fr
 import { withSpan } from '../obs/trace.js';
 import { runningVersion } from '../product/version.js';
 import type { McpProfile } from './registry.js';
+import type { UnitToolAnswer } from './types.js';
 
 interface ServerOptions {
   readonly info?: { readonly name: string; readonly version: string };
   readonly onClientInfo?: (client: { readonly name: string; readonly version: string }) => void;
+  readonly aroundCall?: (dispatch: () => Promise<UnitToolAnswer>, name: string, args: unknown) => Promise<UnitToolAnswer>;
   readonly onUnknownTool?: (name: string, args: unknown) => void;
 }
 
@@ -26,13 +28,8 @@ function createServer(profile: McpProfile, options: ServerOptions) {
     const client = server.getClientVersion();
     if (client !== undefined) options.onClientInfo?.(client);
   };
-  const tools = profile.tools.map(({ definition }) => ({
-    ...definition,
-    // The registry publishes JSON Schema objects verbatim, including their additional keywords.
-    inputSchema: definition.inputSchema as { type: 'object' },
-  }));
-  const names = tools.map(({ name }) => name);
-  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
+  const names = profile.definitions.map(({ name }) => name);
+  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [...profile.definitions] }));
 
   // A session's writes, receipts and breaker checkpoints must be observed in admission order.
   let pending = Promise.resolve();
@@ -45,7 +42,8 @@ function createServer(profile: McpProfile, options: ServerOptions) {
         throw new McpError(ErrorCode.InvalidParams, `${JSON.stringify(name)} is no tool of this server: the tools are ${names.join(', ')}`);
       }
       try {
-        const result = await profile.call(name, args, JSON.stringify(requestId));
+        const dispatch = () => profile.call(name, args, JSON.stringify(requestId));
+        const result = await (options.aroundCall === undefined ? dispatch() : options.aroundCall(dispatch, name, args));
         const content = [{ type: 'text' as const, text: JSON.stringify(result.answer) }];
         if (result.note !== undefined) content.push({ type: 'text', text: result.note });
         return { content, isError: result.isError };
@@ -71,7 +69,7 @@ export interface McpStreams {
   readonly output?: { write(text: string): void };
 }
 
-export async function serveMcpStdio(profile: McpProfile, options: ServerOptions & McpStreams): Promise<void> {
+export async function serveMcpStdio(profile: McpProfile<'external'>, options: ServerOptions & McpStreams): Promise<void> {
   const input = options.input === undefined ? process.stdin : Readable.from(options.input, { objectMode: false });
   const output = options.output;
   const stdout = output === undefined ? process.stdout : new Writable({
@@ -105,7 +103,7 @@ export async function serveMcpStdio(profile: McpProfile, options: ServerOptions 
   }
 }
 
-export function startMcpHttp(profile: McpProfile, options: ServerOptions & { readonly maxBodyBytes: number; readonly signal?: AbortSignal }) {
+export function startMcpHttp(profile: McpProfile<'fill'>, options: ServerOptions & { readonly maxBodyBytes: number; readonly signal?: AbortSignal }) {
   const { server, drain } = createServer(profile, options);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: randomUUID,

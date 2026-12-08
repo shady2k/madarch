@@ -12,10 +12,13 @@
  */
 import { AGENT_GRAPH_TOOLS, OPEN_QUESTION_TOOL, SUBMIT_RESULT_TOOL } from './registry/fill.js';
 import { instructionsOf } from './registry/instructions.js';
-import { productTools } from './registry/product.js';
+import { productTools, TOOL_DESCRIPTIONS } from './registry/product.js';
 import type { GraphContract } from '../graph/contract.js';
 import type { McpProfileName, McpToolDefinition, UnitToolAnswer } from './types.js';
+import type { ToolClient } from '../writer/units.js';
 import { VERDICT_TOOL } from './verdicts.js';
+
+export { isPersonDecisionTool } from './registry/product.js';
 
 /** The capability a registered tool is answered by: the port its serving wrapper supplies. */
 export type McpToolCapability = 'graphRead' | 'submit' | 'openQuestion' | 'door' | 'verdicts';
@@ -26,10 +29,14 @@ export interface McpToolRegistration {
   readonly capability: McpToolCapability;
 }
 
+const registryProfile = Symbol('MCP registry profile');
+
 /** One profile of a session: what it lists, what it says in `initialize`, and how a listed tool is answered. */
-export interface McpProfile {
-  readonly name: McpProfileName;
+export interface McpProfile<Name extends McpProfileName = McpProfileName> {
+  readonly [registryProfile]: true;
+  readonly name: Name;
   readonly tools: readonly McpToolRegistration[];
+  readonly definitions: readonly (McpToolDefinition & { readonly inputSchema: { readonly type: 'object' } })[];
   readonly instructions: string;
   /**
    * Answers one call of a tool this profile lists, through the port that capability names. A name the profile does not
@@ -63,12 +70,16 @@ function refused(message: string): UnitToolAnswer {
 }
 
 /** One profile, built from its registrations and the ports that answer them. */
-function profileOf(name: McpProfileName, tools: readonly McpToolRegistration[], ports: DispatchPorts): McpProfile {
-  const names = tools.map((registration) => registration.definition.name);
+function profileOf<Name extends McpProfileName>(name: Name, tools: readonly McpToolRegistration[], ports: DispatchPorts): McpProfile<Name> {
+  // The registry's JSON Schema objects already have the required object root. Publish them verbatim.
+  const definitions = Object.freeze(tools.map(({ definition }) => definition as McpProfile['definitions'][number]));
+  const names = definitions.map((definition) => definition.name);
   return {
+    [registryProfile]: true,
     name,
     tools,
-    instructions: instructionsOf(name, tools),
+    definitions,
+    instructions: instructionsOf(name, definitions),
     async call(tool, args, requestId) {
       const registration = tools.find((entry) => entry.definition.name === tool);
       if (registration === undefined) return refused(`${JSON.stringify(tool)} is no tool of this ${name} profile: the tools are ${names.join(', ')}`);
@@ -87,7 +98,7 @@ function profileOf(name: McpProfileName, tools: readonly McpToolRegistration[], 
  * when a question can be asked. A turn given no submission offers none, so an agent is never told of a tool this turn
  * cannot answer.
  */
-export function fillProfile(ports: FillToolPorts): McpProfile {
+export function fillProfile(ports: FillToolPorts): McpProfile<'fill'> {
   return profileOf('fill', [
     ...AGENT_GRAPH_TOOLS.map((definition) => ({ definition, capability: 'graphRead' as const })),
     ...(ports.submit === undefined ? [] : [{ definition: SUBMIT_RESULT_TOOL, capability: 'submit' as const }]),
@@ -95,12 +106,25 @@ export function fillProfile(ports: FillToolPorts): McpProfile {
   ], ports);
 }
 
+/** Names used in host refusals without exposing the tool definitions. */
+export const fillGraphReadNames: readonly string[] = AGENT_GRAPH_TOOLS.map((tool) => tool.name);
+export const productDoorNames: readonly string[] = Object.keys(TOOL_DESCRIPTIONS);
+
 /** The external profile `madarch mcp` serves: the authoring door, its render and development reads, from the catalogue. */
-export function productProfile(contract: GraphContract, revision: string | undefined, ports: DoorToolPorts): McpProfile {
+export function productProfile(contract: GraphContract, revision: string | undefined, ports: DoorToolPorts): McpProfile<'external'> {
   return profileOf('external', productTools(contract, revision).map((definition) => ({ definition, capability: 'door' as const })), ports);
 }
 
 /** The verdict judge's profile: its one batch tool, with no graph read, write, question or person decision beside it. */
-export function verdictsProfile(ports: VerdictsToolPorts): McpProfile {
+export function verdictsProfile(ports: VerdictsToolPorts): McpProfile<'verdicts'> {
   return profileOf('verdicts', [{ definition: VERDICT_TOOL, capability: 'verdicts' }], ports);
+}
+
+/** Binds the batch profile to the judge's agent request, including its existing refusal and completion policy. */
+export function verdictsClient(profile: McpProfile<'verdicts'>, finished: ToolClient['finished'], foreignTool: () => UnitToolAnswer): ToolClient {
+  return {
+    definitions: profile.definitions,
+    call: (tool, args) => tool === profile.definitions[0]!.name ? profile.call(tool, args) : Promise.resolve(foreignTool()),
+    finished,
+  };
 }

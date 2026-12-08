@@ -9,7 +9,7 @@
  * the owner filed them with the core redesign.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { basename, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { parseSync as parseTypeScript } from '@swc/core';
 import { loadModule, parseSync as parseSql } from 'libpg-query';
 import { parseDocument } from 'yaml';
@@ -18,6 +18,7 @@ import { closedSchema, validateDeclaredJsonSchema } from '../../../src/graph/val
 import { checkValueTypes, type ValueTypes } from '../../../src/graph/value-types.js';
 import { byCodePoint } from '../../../src/model/order.js';
 import { orderedViolations, type ArchitectureViolation } from './violation.js';
+import { moduleSet } from './sources.js';
 import { declarationProtocolLiteral } from './protocol-literals.js';
 
 /** The modules the engine is: the server's source and the wiki app's. Tests and the app's build are not engine code. */
@@ -2363,7 +2364,7 @@ export function appGraphReadViolations(root: string, modules: Map<string, GateMo
     for (const node of nodesOf(module.tree)) {
       if (node['type'] !== 'ImportDeclaration') continue;
       const source = node['source'] as Node | undefined;
-      const specifier = source === undefined ? undefined : stringValue(source);
+      const specifier = source == null ? undefined : stringValue(source);
       if (specifier === undefined || !/(?:^|\/)command\.js$/u.test(specifier)) continue;
       const bindings = node['specifiers'];
       if (!Array.isArray(bindings)) continue;
@@ -2667,6 +2668,159 @@ export function i18nViolations(root: string, modules: Map<string, GateModule> = 
       const literal = value?.['type'] === 'StringLiteral' && typeof value['value'] === 'string' ? value['value'] : undefined;
       // A literal the reader reads is refused: the sentence around it belongs to the interface's own catalogue.
       if (literal !== undefined && hasWords(literal)) found.push({ rule: 'i18n-text', file: module.file, line: module.lineAt(spanOf(node)?.start ?? 1), symbol: `${name}: ${literal.slice(0, 40)}` });
+    }
+  }
+  return once(found);
+}
+
+const MCP_REGISTRY = 'src/mcp/registry.ts';
+const MCP_SERVER = 'src/mcp/server.ts';
+const MCP_FILL = 'src/fill/agent-graph.ts';
+const MCP_PRODUCT = 'src/mcp/authored.ts';
+const MCP_JUDGE = 'src/knowledge/graph-verdict-acp-judge.ts';
+const MCP_SDK = '@modelcontextprotocol/sdk';
+
+function mcpPropertyName(node: Node): string | undefined {
+  const key = (node['key'] ?? node) as Node;
+  if (key['type'] === 'Computed') return stringValue(key['expression'] as Node);
+  return typeof key['value'] === 'string' ? key['value'] : undefined;
+}
+
+function mcpProperty(node: Node | undefined, name: string): Node | undefined {
+  if (node?.['type'] !== 'ObjectExpression') return undefined;
+  const properties = node['properties'] as Node[];
+  const matching = properties.filter((property) => mcpPropertyName(property) === name);
+  if (matching.length !== 1 || properties.some((property) => property['type'] === 'SpreadElement')) return undefined;
+  const property = matching[0]!;
+  return property['type'] === 'KeyValueProperty' ? property['value'] as Node : property;
+}
+
+function mcpArgument(node: Node, index: number): Node | undefined {
+  return (node['arguments'] as { expression: Node }[] | undefined)?.[index]?.expression;
+}
+
+function profileMember(node: Node | undefined, name: string, profile: string): boolean {
+  return profile !== '' && node?.['type'] === 'MemberExpression' && memberName(node) === name && bindingKey(node['object'] as Node) === profile;
+}
+
+function listsProfileDefinitions(handler: Node | undefined, profile: string): boolean {
+  if (handler?.['type'] !== 'ArrowFunctionExpression') return false;
+  const reply = unwrapCallee(handler['body'] as Node);
+  const list = mcpProperty(reply, 'tools');
+  if (list?.['type'] !== 'ArrayExpression') return false;
+  const elements = list['elements'] as ({ spread: unknown; expression: Node } | null)[];
+  const [element] = elements;
+  return elements.length === 1 && element?.spread != null && profileMember(element.expression, 'definitions', profile);
+}
+
+function mcpImports(tree: Node, from: string, name: string): Set<string> {
+  const bindings = new Set<string>();
+  for (const entry of tree['body'] as Node[]) {
+    if (entry['type'] !== 'ImportDeclaration' || stringValue(entry['source'] as Node) !== from || entry['typeOnly'] === true) continue;
+    for (const specifier of entry['specifiers'] as Node[]) {
+      if (specifier['type'] !== 'ImportSpecifier' || specifier['isTypeOnly'] === true) continue;
+      const local = specifier['local'] as Node;
+      if (named(specifier['imported'] ?? local, name)) bindings.add(bindingKey(local));
+    }
+  }
+  return bindings;
+}
+
+function mcpOutputs(nodes: readonly Node[], factories: ReadonlySet<string>, accepts?: (call: Node) => boolean): Set<string> {
+  const outputs = new Set<string>();
+  for (const node of nodes) {
+    if (node['type'] !== 'VariableDeclarator') continue;
+    const init = node['init'] as Node | undefined;
+    const declaration = node['parent'] as Node;
+    if (declaration['kind'] === 'const' && init?.['type'] === 'CallExpression'
+      && factories.has(bindingKey(init['callee'] as Node)) && (accepts === undefined || accepts(init))) {
+      outputs.add(bindingKey(node['id'] as Node));
+    }
+  }
+  return outputs;
+}
+
+/** ADR 0042: definitions, SDK registration, discovery and the judge each have a single owner. */
+export function mcpRegistryViolations(root: string): ArchitectureViolation[] {
+  const modules = [...modulesOf(root).values()];
+  for (const file of moduleSet(root, ['scripts']).modules) {
+    const path = resolve(root, file);
+    modules.push({ ...parseModule(path, readFileSync(path, 'utf8'), file.endsWith('.tsx')), file });
+  }
+  const found: ArchitectureViolation[] = [];
+  for (const { file, tree, lineAt } of modules) {
+    const definesTools = file === MCP_REGISTRY || file === 'src/mcp/verdicts.ts' || file.startsWith('src/mcp/registry/');
+    const serverConstructors = file === MCP_SERVER ? mcpImports(tree, `${MCP_SDK}/server/index.js`, 'Server') : new Set<string>();
+    const listSchemas = file === MCP_SERVER ? mcpImports(tree, `${MCP_SDK}/types.js`, 'ListToolsRequestSchema') : new Set<string>();
+    const callSchemas = file === MCP_SERVER ? mcpImports(tree, `${MCP_SDK}/types.js`, 'CallToolRequestSchema') : new Set<string>();
+    const nodes = nodesOf(tree);
+    const createServer = file === MCP_SERVER ? (tree['body'] as Node[]).find((node) => node['type'] === 'FunctionDeclaration' && named(node['identifier'], 'createServer')) : undefined;
+    const serverProfile = bindingKey((createServer?.['params'] as Node[] | undefined)?.[0]?.['pat'] as Node | undefined);
+    const instructionsFactories = file === MCP_REGISTRY ? mcpImports(tree, './registry/instructions.js', 'instructionsOf') : new Set<string>();
+    const registryImport = file === MCP_PRODUCT ? './registry.js' : '../mcp/registry.js';
+    const profileFactory = file === MCP_FILL ? 'fillProfile' : file === MCP_JUDGE ? 'verdictsProfile' : 'productProfile';
+    const profiles = mcpOutputs(nodes, mcpImports(tree, registryImport, profileFactory));
+    const usesProfile = (call: Node): boolean => profiles.has(bindingKey(mcpArgument(call, 0)));
+    const judgeClients = file === MCP_JUDGE
+      ? mcpOutputs(nodes, mcpImports(tree, registryImport, 'verdictsClient'), usesProfile)
+      : new Set<string>();
+    const transportCalls = file === MCP_FILL ? mcpImports(tree, '../mcp/server.js', 'startMcpHttp')
+      : file === MCP_PRODUCT ? mcpImports(tree, './server.js', 'serveMcpStdio') : new Set<string>();
+    let serverCount = 0;
+    const add = (node: Node, symbol: string): void => {
+      found.push({ rule: 'one-mcp-registry', file, line: lineAt(spanOf(node)?.start ?? 1), symbol });
+    };
+    for (const node of nodes) {
+      const type = node['type'];
+      if (type === 'ObjectExpression') {
+        const properties = node['properties'] as Node[];
+        if (!definesTools && properties.some((property) => mcpPropertyName(property) === 'inputSchema')) add(node, 'inputSchema');
+        if (file === MCP_REGISTRY && properties.some((property) => mcpPropertyName(property) === 'instructions')) {
+          const instructions = mcpProperty(node, 'instructions');
+          if (instructions?.['type'] !== 'CallExpression' || !instructionsFactories.has(bindingKey(instructions['callee'] as Node))
+            || !named(mcpArgument(instructions, 0), 'name')
+            || bindingKey(mcpProperty(node, 'definitions')) === ''
+            || bindingKey(mcpArgument(instructions, 1)) !== bindingKey(mcpProperty(node, 'definitions'))) add(node, 'profile instructions');
+        }
+        if (file === MCP_JUDGE && properties.some((property) => mcpPropertyName(property) === 'prompt')
+          && !judgeClients.has(bindingKey(mcpProperty(node, 'tools')))) add(node, 'judge tool client');
+      }
+      const callee = node['callee'] as Node | undefined;
+      if (type === 'CallExpression' && transportCalls.has(bindingKey(callee)) && !usesProfile(node)) add(node, 'transport profile');
+      if (type === 'NewExpression' && serverConstructors.has(bindingKey(callee))) {
+        serverCount += 1;
+        if (serverCount > 1) add(node, 'second SDK server');
+        if (!profileMember(mcpProperty(mcpArgument(node, 1), 'instructions'), 'instructions', serverProfile)) add(node, 'initialize instructions');
+      }
+      const target = node['left'] as Node | undefined;
+      if (!definesTools && type === 'AssignmentExpression' && target?.['type'] === 'MemberExpression' && memberName(target) === 'inputSchema') {
+        add(node, 'inputSchema');
+      }
+      const dynamicImport = type === 'CallExpression' && (callee?.['type'] === 'Import' || named(callee, 'require'));
+      const source = (dynamicImport ? mcpArgument(node, 0) : node['source']) as Node | undefined;
+      const specifier = source == null ? undefined : stringValue(source);
+      if (file !== MCP_SERVER && (specifier === MCP_SDK || specifier?.startsWith(`${MCP_SDK}/`))
+        && !specifier.startsWith(`${MCP_SDK}/client/`)) add(node, specifier);
+      if (!definesTools && specifier !== undefined && (type === 'ImportDeclaration' || dynamicImport)) {
+        const target = resolve(dirname(resolve(root, file)), specifier);
+        const registryFolder = resolve(root, 'src/mcp/registry');
+        if (target.startsWith(registryFolder + sep) || ['src/mcp/verdicts', 'src/mcp/verdicts.js', 'src/mcp/verdicts.ts'].some((dep) => target === resolve(root, dep))) {
+          add(node, 'registry definitions import');
+        }
+      }
+
+      if (file !== MCP_SERVER || type !== 'CallExpression' || callee?.['type'] !== 'MemberExpression') continue;
+      const method = memberName(callee);
+      if (method === 'registerTool' || method === 'tool') add(node, method);
+      if (method !== 'setRequestHandler') continue;
+      const schema = bindingKey(mcpArgument(node, 0));
+      if (listSchemas.has(schema)) {
+        if (!listsProfileDefinitions(mcpArgument(node, 1), serverProfile)) add(node, 'tools/list');
+      } else if (callSchemas.has(schema)) {
+        const handler = mcpArgument(node, 1);
+        if (handler === undefined || !nodesOf(handler).some((entry) => entry['type'] === 'CallExpression'
+          && profileMember(entry['callee'] as Node, 'call', serverProfile))) add(node, 'tools/call');
+      } else add(node, 'SDK request registration');
     }
   }
   return once(found);

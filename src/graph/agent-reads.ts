@@ -16,7 +16,7 @@ import { pluginGraphValue } from './plugin-turns.js';
 import { schemaSummary } from './schema-summary.js';
 import type { GraphContract } from './contract.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
-import { AGENT_GRAPH_TOOLS } from '../mcp/registry/fill.js';
+import { fillGraphReadNames } from '../mcp/registry.js';
 import type { UnitToolAnswer } from '../mcp/types.js';
 import type { AgentSourceReads } from '../plugin/agent-source.js';
 
@@ -70,7 +70,7 @@ function fieldNames(text: string): Set<string> | undefined {
 /** Answers one of the agent's reads over the fill's own graph. */
 export async function callAgentGraphTool(source: AgentGraphSource, name: string, input: unknown): Promise<UnitToolAnswer> {
   try {
-    if (!AGENT_GRAPH_TOOLS.some((tool) => tool.name === name)) return refused(`${WHERE}: ${JSON.stringify(name)} is no tool of this server: the tools are ${AGENT_GRAPH_TOOLS.map((tool) => tool.name).join(', ')}`);
+    if (!fillGraphReadNames.includes(name)) return refused(`${WHERE}: ${JSON.stringify(name)} is no tool of this server: the tools are ${fillGraphReadNames.join(', ')}`);
     if (input !== null && (typeof input !== 'object' || Array.isArray(input))) return refused(`${WHERE}: the arguments are one object`);
     const args = (input ?? {}) as Record<string, unknown>;
     if (name === 'graph_schema') return schemaSummary(graphqlSchemaOf(publishedManifestOf(source.manifest)), source.contract, args);
