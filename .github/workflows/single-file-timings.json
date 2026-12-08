@@ -603,6 +603,7 @@
     "test/mcp-registry.test.ts": 12576,
     "test/architecture-mcp-registry.test.ts": 9978,
     "test/glob-parity.test.ts": 4501,
-    "test/completed-snapshot-read.test.ts": 22151
+    "test/completed-snapshot-read.test.ts": 22151,
+    "test/rewrite-pages.test.ts": 9720
   }
 }
