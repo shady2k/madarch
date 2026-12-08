@@ -78,7 +78,7 @@ test('an exclusion holds against the canonical path: a leading "./" is no way ar
   }
 });
 
-test('a blob that is no UTF-8 text is answered as binary with git\'s own bytes and id', async () => {
+test('source-pinned-not-checkout: a binary blob retains its exact bytes and id', async () => {
   const f = fixture();
   try {
     const reads = agentSourceReads([{ id: 'app', form: 'code', root: f.root, commit: 'HEAD' }], manifest);
@@ -92,7 +92,7 @@ test('a blob that is no UTF-8 text is answered as binary with git\'s own bytes a
   }
 });
 
-test('a range whose blob the tree no longer holds says moved, on both reads', async () => {
+test('source-pinned-not-checkout: moved and line boundaries agree on both reads', async () => {
   const f = fixture();
   try {
     const reads = agentSourceReads([{ id: 'app', form: 'code', root: f.root, commit: 'HEAD' }], manifest);
@@ -112,7 +112,7 @@ test('a range whose blob the tree no longer holds says moved, on both reads', as
   }
 });
 
-test('a path or blob the pinned commit does not hold is no answer, and the product\'s own repository is none of them', async () => {
+test('source-denial-is-not-fallback: an agent cannot read the product or an unrelated repository', async () => {
   const f = fixture();
   try {
     const reads = agentSourceReads([{ id: 'app', form: 'code', root: f.root, commit: 'HEAD' }], manifest);

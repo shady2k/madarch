@@ -4,12 +4,19 @@
  * commit it reports and the kinds it reads must be the store's too — the follow step the old page context ran.
  */
 import { parse, stringify } from 'yaml';
+import { createHash } from 'node:crypto';
+import { dirname } from 'node:path';
+import { STARTER_FILES } from '../src/knowledge/seed.js';
+import { executeGraphql } from '../src/graph/graphql-execute.js';
+import { createTestDatabaseOwner } from './test-database.js';
+import { withManifestContract } from '../src/graph/manifest-contract.js';
+import { FILE_TEXT_MAX_BYTES } from '../src/knowledge/file-text-shape.js';
 import { closureOf } from '../src/plugin/closure.js';
 import { readFolderManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
 import { afterAll, beforeAll, expect, test, spyOn } from 'bun:test';
 import { Client } from 'pg';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDatabaseOwner, type DatabaseOwner } from '../src/adapters/database-owner.js';
@@ -125,7 +132,9 @@ beforeAll(async () => {
   writeFileSync(join(repository, 'src', 'a.ts'), 'export const a = 1;\n');
   mkdirSync(join(repository, 'local-only'));
   writeFileSync(join(repository, 'local-only', 'hidden.ts'), 'export {};\n');
+  symlinkSync('src/a.ts', join(repository, 'link.ts'));
   git(repository, 'add', '-A');
+  git(repository, 'update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},module`);
   git(repository, 'commit', '-qm', 'first');
   folder = makeProduct(home, 'code', repository, 'code');
   mkdirSync(join(folder, 'src'), { recursive: true });
@@ -284,7 +293,24 @@ test('a full source address opens the file in its own repository and the source 
   } finally { await server.stop(); }
 }, 60_000);
 
-test('REST and GraphQL name the right checkout after both HEADs and the linked working copy move', async () => {
+test('source-denial-is-not-fallback: REST and GraphQL reject links and foreign repositories', async () => {
+  const appFolder = join(work, 'denial-app');
+  mkdirSync(appFolder, { recursive: true });
+  writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Source</title>');
+  const server = await startPreparedServer({ productFolder: folder, knowledgeRoot: knowledgeRootOf(home), appFolder, port: 0 });
+  try {
+    for (const query of ['repo=code&path=link.ts', 'repo=code&path=module', 'repo=foreign&path=src/a.ts']) {
+      const response = await fetch(`${server.url}/api/source?${query}`);
+      expect(response.status).toBe(404);
+    }
+    const response = await fetch(`${server.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      query: '{ link: source(repository: "code", path: "link.ts") { text } module: source(repository: "code", path: "module") { text } foreign: source(repository: "foreign", path: "src/a.ts") { text } }',
+    }) });
+    expect(await response.json()).toEqual({ data: { link: null, module: null, foreign: null } });
+  } finally { await server.stop(); }
+}, 60_000);
+
+test('source-pinned-not-checkout: REST and GraphQL retain pinned content after both HEADs move', async () => {
   const linkedCommit = headOf();
   const productCommit = git(folder, 'rev-parse', 'HEAD');
   const manifest = readFileSync(join(folder, 'madarch/catalog.yaml'), 'utf8');
@@ -351,7 +377,7 @@ test('a source read reports the commit of a fill another process published, with
   } finally { await api.close(); }
 }, 180_000);
 
-test('pinned and wiki source reads honor a renamed published file-text role', async () => {
+test('source-shared-linked-path: pinned and wiki reads honor a renamed published file-text role', async () => {
   const expected = 'export const archived = 19;\n';
   const graphBlob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: repository, input: expected, encoding: 'utf8' }).trim();
   expect(graphBlob).not.toBe(blobOf('src/a.ts'));
@@ -410,13 +436,116 @@ test('pinned and wiki source reads honor a renamed published file-text role', as
       });
     } finally { await mcp.close(); }
     expect(await api.fileText('code', 'local-only/hidden.ts')).toBeUndefined();
+    expect(await api.fileText('code', './local-only/hidden.ts')).toBeUndefined();
     const answer = await api.graphql({ query: `{
       source(repository: "code", path: "src/a.ts") { text fileKind fileId }
       excluded: source(repository: "code", path: "local-only/hidden.ts") { text }
+      excludedDot: source(repository: "code", path: "./local-only/hidden.ts") { text }
     }` });
     expect(answer.body).toEqual({ data: {
       source: { text: expected, fileKind: 'fixture-text', fileId: expect.any(String) },
-      excluded: null,
+      excluded: null, excludedDot: null,
     } });
   } finally { await api.close(); }
 }, 60_000);
+
+test('retained-proof-after-support-withdrawal: exact digest and bounded historical text remain readable', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'madarch-db-snapshot-'));
+  for (const file of STARTER_FILES) {
+    const path = join(folder, file.path);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, file.bytes ?? file.content);
+  }
+  const read = readKinds(folder);
+  if (!read.present) throw new Error(`${folder}/madarch/catalog.yaml:1: fixture manifest is absent`);
+  const contract = withManifestContract(graphContractOf(read.manifest));
+  const owner = await createTestDatabaseOwner({ graphContract: contract });
+  try {
+    const foreignContext = await owner.transaction('write', async tx => Number((await tx.query<{ id: string }>("INSERT INTO context(ref) VALUES('isolated-proof') RETURNING id::text")).rows[0]!.id));
+    const original = ['export const sql = `', 'CREATE TABLE old (id bigint);', '-- ' + 'x'.repeat(FILE_TEXT_MAX_BYTES - 7) + '😀tail', '`;', ''].join('\n');
+    const digest = createHash('sha256').update(original).digest('hex');
+    const current = 'export const sql = "CREATE TABLE new (id bigint);";\n';
+    const gitBlob = (source: string) => createHash('sha1').update(`blob ${Buffer.byteLength(source)}\0`).update(source).digest('hex');
+    const repository = { kind: 'code.repository', key: { name: 'app' } };
+    const fileAt = (path: string) => ({ kind: 'code.file', key: { path }, keyEdges: { 'code.file-repository': repository } });
+    const oldFile = fileAt('src/schema.ts');
+    const hiddenFile = fileAt('node_modules/fixture/hidden.ts');
+    const snapshot = { kind: 'code.blob', key: { digest } };
+    const about = { kind: 'code.blob-about', from: snapshot, to: oldFile };
+    const database = { kind: 'code.database', key: { name: 'app' }, keyEdges: { 'code.database-repository': repository } };
+    // The read that produced the fact was pinned at a commit, and the locator keeps it beside the place (ALX-3016).
+    const commit = 'd1527d2c0f4f6e5e3e5d4c3b2a1908070605040302010f0e0d0c0b0a09080706';
+    const table = { kind: 'code.table', key: { name: 'old' }, keyEdges: { 'code.table-database': database },
+      values: { schema: 'public' }, evidence: [{ target: snapshot, locator: { path: 'src/schema.ts', lineStart: 2, lineEnd: 2, digest, commit } }] };
+    const producer = { producer: 'fixture', producerVersion: '1' };
+    await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, contract);
+      await publishGraphDrafts(tx, contract, {
+        vertices: [repository, { ...oldFile, values: { blob: gitBlob(original) } }, hiddenFile, database, table,
+          { ...snapshot, values: { content: original } }].map(vertex => ({ ...vertex, ...producer })),
+        edges: [about, { ...about, to: hiddenFile }].map(edge => ({ ...edge, ...producer })),
+        removals: [],
+      });
+    });
+    const product = {
+      manifest: read.manifest, folder, sourceProduct: { own: 'wiki', linked: ['app'] },
+      readText: async (ask: { blob: string }) => {
+        expect(ask.blob).toBe(gitBlob(current));
+        return { text: current, from: 1, blob: ask.blob, lines: 1, bytes: Buffer.byteLength(current), binary: false, complete: true };
+      },
+    };
+    const evidence = await executeGraphql(owner, product, { query: `{
+      allCodeTable(where: { name: { _eq: "old" } }) { edges { node { origin schemaAssertions {
+        evidence { targetUid locator target { details { name } } }
+      } } } }
+    }` });
+    expect(evidence.body.errors).toBeUndefined();
+    type Evidence = { targetUid: string; locator: { path: string; lineStart: number; lineEnd: number; commit: string }; target: { details: { name: string }[] } };
+    const held = (evidence.body.data as { allCodeTable: { edges: { node: { origin: string | null; schemaAssertions: { evidence: Evidence[] }[] } }[] } }).allCodeTable.edges[0]!.node;
+    const blob = held.schemaAssertions[0]!.evidence[0]!;
+    expect(blob.locator).toMatchObject({ path: 'src/schema.ts', lineStart: 2, lineEnd: 2 });
+    // The page's origin is the place a reader opens, never the 64-character digest the store keeps for the text
+    // (ALX-3016): the locator names the file and the line, the seven characters of the commit it was read at, and the
+    // digest stays for the fragment read alone.
+    expect(held.origin).toBe('src/schema.ts:2 · d1527d2');
+
+    // The current source has moved on and the old snapshot's support edge is historical.
+    await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, contract);
+      await publishGraphDrafts(tx, contract, {
+        vertices: [{ ...oldFile, ...producer, values: { blob: gitBlob(current) } }],
+        removals: [], edgeRemovals: [{ ...about, ...producer }],
+      });
+    });
+    const answer = await executeGraphql(owner, product, {
+      query: `query ($snapshot: ID!, $missing: ID!, $path: String!, $from: Int!, $to: Int!, $foreign: Int!) {
+        current: source(repository: "app", path: "src/schema.ts") { text }
+        original: source(repository: "app", path: $path, evidenceTarget: $snapshot, from: $from, to: $to) { text blob from moved }
+        bounded: source(repository: "app", path: "src/schema.ts", evidenceTarget: $snapshot, from: 3, to: 3) { text complete next { line column } }
+        inverted: source(repository: "app", path: "src/schema.ts", evidenceTarget: $snapshot, from: 3, to: 2) { text }
+        missing: source(repository: "app", path: "src/schema.ts", evidenceTarget: $missing, from: 2, to: 2) { text }
+        excluded: source(repository: "app", path: "node_modules/fixture/hidden.ts", evidenceTarget: $snapshot, from: 2, to: 2) { text }
+        unrelated: source(repository: "app", path: "src/another.ts", evidenceTarget: $snapshot, from: 2, to: 2) { text }
+        foreign: source(repository: "app", path: "src/schema.ts", evidenceTarget: $snapshot, context: $foreign) { text }
+        inaccessible: source(repository: "other", path: "src/schema.ts", evidenceTarget: $snapshot, from: 2, to: 2, context: 1) { text }
+      }`, variables: { snapshot: blob.targetUid, missing: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+        foreign: foreignContext, path: blob.locator.path, from: blob.locator.lineStart, to: blob.locator.lineEnd },
+    });
+    expect(answer.body.errors).toBeUndefined();
+    expect(answer.body.data).toMatchObject({
+      current: { text: current },
+      original: { text: 'CREATE TABLE old (id bigint);\n', blob: digest, from: 2, moved: null },
+      bounded: { complete: false, next: { line: 3, column: FILE_TEXT_MAX_BYTES - 1 } },
+      inverted: null, missing: null, excluded: null, unrelated: null, inaccessible: null, foreign: null,
+    });
+    const data = answer.body.data as { bounded: { text: string } };
+    expect(Buffer.byteLength(data.bounded.text)).toBe(FILE_TEXT_MAX_BYTES);
+    expect(data.bounded.text.endsWith('😀')).toBe(true);
+    expect(blob.target.details.map(detail => detail.name)).toEqual(['digest']);
+    const raw = await executeGraphql(owner, product, { query: '{ allCodeBlob { edges { node { content } } } }' });
+    expect(raw.body.errors?.[0]?.extensions?.code).toBe('SCHEMA_INVALID');
+  } finally {
+    await owner.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
