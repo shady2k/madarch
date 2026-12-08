@@ -22,7 +22,7 @@ import { pinnedTextIndex, type PinnedTextBlobKey, type PinnedTextMember, type Pi
 import type { ClaimedJob, QueueService } from '../fill/queue.js';
 import { readPublishedManifest } from '../graph/manifest-publication.js';
 import { resolveFileText } from './file-text-kind.js';
-import { pinnedTextCorpusIn } from '../graph/records.js';
+import { pinnedTextCorpusIn, type PinnedFileFact } from '../graph/records.js';
 import { describeReadFailure } from '../plugin/wire.js';
 import {
   PINNED_TEXT_INDEX_FORMAT, PINNED_TEXT_MAX_BYTES, PINNED_TEXT_OBJECT_FORMAT,

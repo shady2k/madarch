@@ -218,7 +218,7 @@ test('a read resolves only the exact sealed scope: an unbuilt revision is laggin
 test('the revision is the same input, and a changed policy or pin is a different revision', () => {
   const pinnedFiles = (commit: string) => [{ uid: 'uid:README.md', repository: 'shop', commit, path: 'README.md', blob: 'blob-readme' }] as const;
   const snapshot = (_exclusions: readonly string[], text: string) => pinnedTextSourceRevision(
-    [{ repository: 'shop', commit: 'commit-a' }], `${text}`, files.map(entry => ({ ...entry, repository: 'shop', commit: 'commit-a' })));
+    [{ repository: 'shop', commit: 'commit-a' }], `${text}`, pinnedFiles('commit-a'));
   expect(snapshot(POLICY.exclusions, POLICY.text)).toBe(snapshot(POLICY.exclusions, POLICY.text));
   expect(snapshot([...POLICY.exclusions, 'vendor'], POLICY.text)).not.toBe(snapshot(POLICY.exclusions, POLICY.text));
   expect(snapshot(POLICY.exclusions, `${POLICY.text}\nmax-bytes=2048`)).not.toBe(snapshot(POLICY.exclusions, POLICY.text));
