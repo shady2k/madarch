@@ -379,9 +379,25 @@ async function serveCheck(): Promise<void> {
     const base = `${url.replace(/\/$/, '')}/products/${encodeURIComponent(basename(product))}/`;
     try {
       if (!await waitForProduct(base)) throw new Error(`npx madarch start did not reopen the graph-backed product at ${base}${daemonTail()}`);
-      const response = await fetch(`${base}api/status`);
-      const state = await response.json() as { manifest?: string };
-      if (!response.ok || state.manifest !== manifest) throw new Error(`${product}/madarch/catalog.yaml:1: the home's server read ${String(state.manifest)} instead of ${manifest} (HTTP ${response.status})`);
+      // A server that has just started reads a product's store as its pages ask for it, so a status read taken the
+      // moment the process answers can still say `not-filled` for a product a fill has read (the run snapshot is not
+      // open yet): the walk waits for the state it names, as the page's own first read waits, and reports the last
+      // answer when it never comes.
+      let state: { manifest?: string } = {};
+      let answered = 0;
+      const untilStatus = Date.now() + STATUS_TIMEOUT_MS;
+      while (Date.now() < untilStatus) {
+        const response = await fetch(`${base}api/status`).catch(() => undefined);
+        if (response !== undefined) {
+          answered = response.status;
+          if (response.ok) {
+            state = await response.json() as { manifest?: string };
+            if (state.manifest === manifest) break;
+          }
+        }
+        await new Promise((done) => setTimeout(done, 250));
+      }
+      if (state.manifest !== manifest) throw new Error(`${product}/madarch/catalog.yaml:1: the home's server read ${String(state.manifest)} instead of ${manifest} (HTTP ${String(answered)})${daemonTail()}`);
       if (verifyCleanStart) {
         await checkCleanStartApi(base);
         if (options.browser) await checkCleanStartBrowser(base);
