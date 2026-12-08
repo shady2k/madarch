@@ -20,6 +20,11 @@ export type {EdgeDraft,EdgeRemovalDraft} from './contract.js';
 const WHERE=import.meta.path;
 // New assertions default to the transaction start, even if the wall clock moves backward.
 const ENDPOINT_VALIDATION_INSTANT='greatest(clock_timestamp(),transaction_timestamp())';
+// When a write is accepted: the statement that reads it runs after the graph write lock was taken, even for a transaction
+// that opened before the lock's holder. One acceptance instant per transaction, and none of its own clock read: the start
+// of the statement that admits it is the moment the writer is actually accepted (0039 §25), and it stays at or after the
+// transaction's own start if the wall clock moves backward.
+const ACCEPTANCE_INSTANT='greatest(statement_timestamp(),transaction_timestamp())';
 
 const fillControlRelations = new Set([
  'system.agent-journal-attempt-unit', 'system.chain-active-run', 'system.chain-run', 'system.fill-transition-subject', 'system.operation-unit',
@@ -91,17 +96,17 @@ async function immutableLookups(executor:SqlExecutor):Promise<ImmutableLookups>{
  }
  return pending;
 }
-const transactionCatalogues=new WeakMap<SqlExecutor,Map<GraphContract,Promise<{entities:Map<string,string>;instant:number}>>>();
-async function immutableCatalogue(executor:SqlExecutor,contract:GraphContract):Promise<{entities:Map<string,string>;instant:number}>{
+const transactionCatalogues=new WeakMap<SqlExecutor,Map<GraphContract,Promise<{entities:Map<string,string>;instant:number;accepted:number}>>>();
+async function immutableCatalogue(executor:SqlExecutor,contract:GraphContract):Promise<{entities:Map<string,string>;instant:number;accepted:number}>{
  let held=transactionCatalogues.get(executor);if(held===undefined){held=new Map();transactionCatalogues.set(executor,held);}
  let pending=held.get(contract);if(pending===undefined){pending=withSpan('graph.write.immutableCatalogue',{},async()=>{
  const cache=await immutableLookups(executor);
  const complete=[...contract.vertex.map(kind=>'node:'+kind.name),...contract.edge.map(kind=>'edge:'+kind.name)].every(name=>cache.kinds.has(name));
- const rows=(await executor.query<{id:string;name:string;sort:string;instant:number}>(complete?'SELECT floor(extract(epoch FROM transaction_timestamp())*1000)::bigint AS instant':'SELECT id::text,name,sort,floor(extract(epoch FROM transaction_timestamp())*1000)::bigint AS instant FROM entity')).rows;
+ const rows=(await executor.query<{id?:string;name?:string;sort?:string;instant:number;accepted:number}>(complete?`SELECT floor(extract(epoch FROM transaction_timestamp())*1000)::bigint AS instant,floor(extract(epoch FROM ${ACCEPTANCE_INSTANT})*1000)::bigint AS accepted`:`WITH clock AS MATERIALIZED (SELECT floor(extract(epoch FROM transaction_timestamp())*1000)::bigint AS instant,floor(extract(epoch FROM ${ACCEPTANCE_INSTANT})*1000)::bigint AS accepted) SELECT e.id::text AS id,e.name,e.sort,clock.instant,clock.accepted FROM entity e CROSS JOIN clock`)).rows;
  for(const row of rows)if(row.id!==undefined)cache.kinds.set(row.sort+':'+row.name,row.id);
  const entities=new Map<string,string>();
  for(const name of [...contract.vertex.map(kind=>'node:'+kind.name),...contract.edge.map(kind=>'edge:'+kind.name)]){const id=cache.kinds.get(name);if(id!==undefined)entities.set(name,id);}
- return {entities,instant:Number(rows[0]!.instant)};
+ return {entities,instant:Number(rows[0]!.instant),accepted:Number(rows[0]!.accepted)};
  });held.set(contract,pending);}
  return await pending;
 }
@@ -384,7 +389,7 @@ async function admitAssertionInputs(executor:SqlExecutor,declared:GraphContract,
  return await withSpan('graph.write.admitAssertionInputs',{},async()=>{
  const prepared=preparePublicationContract(declared);const {contract,version}=prepared;const binding=requireWriteCapability(executor);checkBindingRevision(binding,version,context);
  await acquireGraphWriteLock(executor);
- const {entities,instant}=await immutableCatalogue(executor,contract);
+ const {entities,instant,accepted}=await immutableCatalogue(executor,contract);
  const references=new Map<EvidenceDraft,string>();
  for(const input of inputs)for(const evidence of input.evidence??[]){
   validateEvidenceLocator(evidence.locator??{});
@@ -410,7 +415,7 @@ async function admitAssertionInputs(executor:SqlExecutor,declared:GraphContract,
  }
  await checkBatchActivity(executor,needActive,context,nodes);
  await checkBatchScope(executor,contract,binding,subjectNodes,[],context);
- const assertions=await insertBatchAssertions(executor,{contract,version},inputs,nodes,entities,binding,context,instant);
+ const assertions=await insertBatchAssertions(executor,{contract,version},inputs,nodes,entities,binding,context,instant,accepted);
  return assertions.map(input=>input.uid);
  });
 }
@@ -448,7 +453,7 @@ async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,draft
  if(drafts.vertices.length===0&&(drafts.edges?.length??0)===0)return 0;
  for(const draft of drafts.vertices)permitted(binding,contract,draft.kind,'$exists');
  for(const uid of [binding.sourceUid,binding.principalUid,binding.operationUid,...(binding.unitUid?[binding.unitUid]:[])])requested.add(uid);
- const {entities,instant}=await immutableCatalogue(executor,contract);
+ const {entities,instant,accepted}=await immutableCatalogue(executor,contract);
  const keyRoles=contract.vertex.flatMap(kind=>(kind.keyEdges??[]).map(role=>({kind:kind.name,edge:role.edge,direction:role.direction})));
  const cache=await immutableLookups(executor);
  const complete=(uid:string,visited=new Set<string>()):boolean=>{
@@ -563,7 +568,7 @@ async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,draft
  for(const edge of edgeInputs){const endpoints=endpointsByUid.get(edge.uid)??[];endpoints.push(edge.from,edge.to);endpointsByUid.set(edge.uid,endpoints);}
  const subjectNodes=plans.flatMap(plan=>plan.sort==='vertex'?[plan.subjectId]:endpointsByUid.get(plan.edgeUid!)!);
  await checkBatchScope(executor,contract,binding,subjectNodes,[...edges.values()],context);
- await insertBatchAssertions(executor,prepared,plans,nodes,entities,binding,context,instant);
+ await insertBatchAssertions(executor,prepared,plans,nodes,entities,binding,context,instant,accepted);
  for(const node of nodes.values()){
   const parents=keyRoles.filter(role=>role.kind===node.kind).flatMap(role=>edgeInputs.filter(edge=>edge.kind===role.edge&&(role.direction==='from'?edge.from:edge.to)===node.id).map(edge=>{
    const parent=[...nodes.values()].find(candidate=>candidate.id===(role.direction==='from'?edge.to:edge.from))!;
@@ -620,7 +625,7 @@ async function checkBatchScope(executor:SqlExecutor,contract:GraphContract,bindi
  });
 }
 
-async function insertBatchAssertions(executor:SqlExecutor,prepared:PreparedContract,plans:AssertionInput[],nodes:Map<string,BatchNode>,entities:Map<string,string>,binding:WriteCapability,context:number,instant:number):Promise<BatchAssertion[]>{
+async function insertBatchAssertions(executor:SqlExecutor,prepared:PreparedContract,plans:AssertionInput[],nodes:Map<string,BatchNode>,entities:Map<string,string>,binding:WriteCapability,context:number,instant:number,accepted:number):Promise<BatchAssertion[]>{
  return await withSpan('graph.write.insertBatchAssertions',{},async()=>{
  const {contract}=prepared;
  const nodeIds=new Map([...nodes.values()].map(node=>[node.id,node]));
@@ -695,7 +700,13 @@ async function insertBatchAssertions(executor:SqlExecutor,prepared:PreparedContr
   // A transaction that opened first can reach the graph write lock last, so the slot's standing statement may be dated
   // after this transaction's start. A write states its facts at that standing statement, never before it: otherwise the
   // stream read at its own instant meets no current assertion and publishes a second open one beside the row it follows.
-  const standing=input.validFrom===undefined?stream.reduce((latest,row)=>row.valid_to===null&&Date.parse(row.valid_from)>latest?Date.parse(row.valid_from):latest,at):at;
+  // Only a statement already acting at acceptance is standing here: a fact dated in the future is not in today's view
+  // (0039 §25), and moving the write to its start would hide the write until then. A named end bounds the adopted start,
+  // or the interval would end before it begins and the assertion CHECK would refuse the whole batch.
+  const standing=input.validFrom===undefined?stream.reduce((latest,row)=>{
+   const from=row.valid_to===null?Date.parse(row.valid_from):0;
+   return from>latest&&from<=accepted&&(end===null||from<end)?from:latest;
+  },at):at;
   if(input.validFrom===undefined)input.at=standing;
   const current=stream.filter(row=>Date.parse(row.valid_from)<=standing&&(row.valid_to===null||Date.parse(row.valid_to)>standing)).sort((a,b)=>BigInt(a.recorded_sequence)>BigInt(b.recorded_sequence)?-1:1)[0];
   const unchanged=current!==undefined&&(current.valid_to===null?end===null:Date.parse(current.valid_to)===end)&&!stream.some(row=>BigInt(row.recorded_sequence)>BigInt(current.recorded_sequence)&&(end===null||Date.parse(row.valid_from)<end)&&(row.valid_to===null||Date.parse(row.valid_to)>standing));
