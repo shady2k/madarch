@@ -147,7 +147,7 @@ test('an implicit edge never starts before an endpoint admitted by a competing w
   const source = { producer: 'fixture', producerVersion: '1' };
   let edgeStart: number | undefined;
   let endpointStart: number | undefined;
-  await interleaved(async tx => {
+  const rows = await interleaved(async tx => {
     await publishGraphDrafts(tx, contract, {
       vertices: [{ ...first, ...source }], removals: [],
       edges: [{ kind: 'instant-link', from: first, to: second, ...source }],
@@ -164,4 +164,6 @@ test('an implicit edge never starts before an endpoint admitted by a competing w
     });
   });
   expect(edgeStart!).toBeGreaterThanOrEqual(endpointStart!);
+  const births = rows.filter(row => row.property === '$exists').map(row => Date.parse(row.validFrom));
+  expect(births.toSorted((a, b) => a - b)).toEqual([endpointStart!, edgeStart!]);
 }, 30_000);
