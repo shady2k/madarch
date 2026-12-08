@@ -136,6 +136,16 @@
       "exit": "Rewrite test/draft-templates.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
     },
     {
+      "path": "test/producer-lifecycle.test.ts",
+      "seconds": 35.77,
+      "reason": "green-slow",
+      "result": "green",
+      "owner": "madarch-huq3.2",
+      "defect": "The file drives one producer's whole lifecycle through the plugin SDK's real process, which is eight fills of its own product: bad, cached, partial, good, bad-again, inapplicable, bad-before-failed and failed, each settling its run and reading the outcomes, plus one KnowledgeProduct status read at the end. The fills are its subject and none of them is incidental, so the file pays eight fill costs: the committed single-file evidence on main is 29 288 ms, right at the bound. The required run of PR #553 (48129816035, job test) measured it 30 471 ms in shard 4 and 35 765 ms alone in the gate's own confirmation run, both more than 30 s. The change of that pull request does not pay for it: on box alx3151-stand (agent-linux-02, 4 vCPU, 8 GiB, idle, bun 1.4.2, the version CI runs) the same file, measured interleaved in two rounds, took 141.0 s (first, cold) and 122.5 s on main 61f9d36c9 and 123.5 s and 121.7 s on the head 297dc3b7e, so the warm samples differ by 0.8 s and the slower one is main's.",
+      "replacement": "The file's subject is the lifecycle itself — publish, abstain (empty), partial, retire and inapplicable, a failed check, retention of an earlier run's outcomes, and the scoped replacement and omission that keep another producer's opinion — and each fill is one of those states, so a fill cannot be dropped without dropping the case it proves. What can move is its repetition of the fixture's cost: the product's plugin, its lock and its manifest are rewritten and committed before every fill, and a later change can seed the five plugin variants once and select them from the lock, keeping one fill per state. Until that change the file keeps the end-to-end question and pays eight fills.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/producer-lifecycle.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage."
+    },
+    {
       "path": "test/fill-already-running.test.ts",
       "seconds": 50.2,
       "reason": "red-defect",

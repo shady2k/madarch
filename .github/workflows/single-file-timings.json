@@ -402,7 +402,7 @@
     "test/producer-binding.test.ts": 2851,
     "test/producer-facts-identities.test.ts": 12130,
     "test/producer-facts.test.ts": 3690,
-    "test/producer-lifecycle.test.ts": 29288,
+    "test/producer-lifecycle.test.ts": 35765,
     "test/producer-outcomes.test.ts": 4883,
     "test/producer-read.test.ts": 5082,
     "test/product-catalogue-code-boundary.test.ts": 432630,
