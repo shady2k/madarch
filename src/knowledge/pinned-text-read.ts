@@ -93,8 +93,12 @@ export async function readPinnedTextIn(
   if ('unavailable' in resolved) {
     return { coverage: 'unavailable', excludedReasons: ['PINNED_TEXT_INDEX_UNAVAILABLE'], total: 0, matches: [] };
   }
-  const excludedReasons = pinnedTextExcludedReasons(resolved.files);
+  // The plan's own exclusions (policy, binary) and the reasons the sealed revision recorded (over the size bound,
+  // unreadable after the last attempt) together are the coverage's honest reasons.
+  const planned = pinnedTextExcludedReasons(resolved.files);
   const state = await pinnedTextIndex.stateIn(transaction, resolved.publication);
+  const excludedReasons = [...new Set([...planned, ...(state === 'ready'
+    ? await pinnedTextIndex.memberOmissionsIn(transaction, resolved.publication.sourceRevision) : [])])].sort();
   if (state !== 'ready') {
     return {
       coverage: 'unavailable', excludedReasons: [...new Set([...excludedReasons, stateReason(state)])].sort(),

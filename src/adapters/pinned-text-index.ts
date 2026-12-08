@@ -370,6 +370,15 @@ async function sweepPinnedText(owner: DatabaseOwner, options: { readonly retainS
  * Searches one sealed publication's text for `needle`, as written: no case sensitivity of its own, no word
  * boundaries, no lexemes. The trigram index narrows candidates and the literal `strpos` of the same fold decides.
  */
+/** The distinct terminal reasons one revision's members recorded, as a read of the same snapshot sees them. */
+async function memberOmissionsIn(transaction: OuterTransaction, revision: string): Promise<readonly string[]> {
+  const held = await transaction.query<{ omission: string }>(
+    'SELECT DISTINCT omission FROM pinned_text_snapshot_member WHERE source_revision = $1::text AND omission IS NOT NULL ORDER BY omission COLLATE "C"',
+    [requireText(revision, 'source revision')],
+  );
+  return held.rows.map(row => row.omission);
+}
+
 /** One publication's state, as a read of the same snapshot sees it. */
 export type PinnedTextState = 'absent' | 'staging' | 'ready';
 
@@ -508,4 +517,6 @@ export const pinnedTextIndex = {
   /** The same search in the caller's snapshot, so a graph read and the index it resolves are one view. */
   searchIn: searchPinnedTextIn,
   stateIn: stateOfIn,
+  /** The terminal reasons a revision's members recorded (binary, over the bound, policy, unreadable). */
+  memberOmissionsIn,
 } as const;

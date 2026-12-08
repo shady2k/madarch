@@ -85,7 +85,8 @@ test('a build reads each missing blob once, stages and seals, and a search finds
     // Punctuation and a two-character needle: the same exact predicate, not a word search.
     expect((await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, 'foo.bar', 10, corpus))).matches.map(match => match.uid))
       .toEqual(['uid:src/main.ts']);
-    expect((await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, 'ab', 10, corpus))).matches.map(match => match.uid))
+    // A two-character needle has no trigram to index on; the literal predicate still finds it.
+    expect((await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, 'ph', 10, corpus))).matches.map(match => match.uid))
       .toEqual(['uid:README.md']);
 
     // A second build of the same revision reads nothing: the revision is content-addressed and already sealed.
