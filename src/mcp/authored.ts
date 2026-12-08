@@ -3,6 +3,7 @@
  * Client initialization is display metadata, never authentication. The execution session is provenance;
  * the producer and the transport operation identity remain stable across sessions.
  */
+import { sharedGraphRead } from './shared-reads.js';
 import { randomUUID } from 'node:crypto';
 import { KnowledgeProduct } from '../knowledge/product.js';
 import { withSpan } from '../obs/trace.js';
@@ -152,7 +153,10 @@ export type ProductToolCall = (tool: string, args: unknown, requestId?: string) 
  * The definitions, their order and the `initialize` instructions are the registry's (`src/mcp/registry.ts`); this
  * module supplies the door that answers a call and never a list of its own.
  */
-export function productSession(contract: GraphContract, revision: string | undefined, call: ProductToolCall): {
+export function productSession(contract: GraphContract, revision: string | undefined, call: ProductToolCall, shared?: {
+  readonly profile: 'shared' | 'advanced';
+  readonly read: ReturnType<typeof sharedGraphRead>;
+}): {
   readonly profile: McpProfile;
   serve(options: {
     readonly info: { readonly name: string; readonly version: string };
@@ -160,7 +164,7 @@ export function productSession(contract: GraphContract, revision: string | undef
     readonly streams: McpStreams;
   }): Promise<void>;
 } {
-  const profile = productProfile(contract, revision, { door: call });
+  const profile = productProfile(contract, revision, { door: call, sharedRead: shared?.read }, shared?.profile);
   return {
     profile,
     async serve({ streams, ...options }): Promise<void> {
@@ -175,6 +179,7 @@ export async function serveProductMcp(options: {
   trustedPrincipal?: WriteSource['principal'];
   resolverBinding?: ProducerBinding;
   allowPersonDecisions?: boolean;
+  readProfile?: 'shared' | 'advanced';
   input?: AsyncIterable<string | Uint8Array>; output?: { write(text: string): void };
 }): Promise<number> {
   const env = options.env ?? process.env;
@@ -185,11 +190,13 @@ export async function serveProductMcp(options: {
     let agent: ProducerBinding | undefined;
     let resolver = options.resolverBinding;
     const { contract, revision } = await product.requestCatalogue();
+    const readProfile = options.readProfile;
+    const shared = readProfile === undefined ? undefined : { profile: readProfile, read: await product.sharedMcpRead() };
     const served = productSession(contract, revision, async (name, args, requestId) => {
       if (['put_entity', 'put_edge', 'retract'].includes(name)) agent ??= await product.provisionAgentBinding(session);
       if (isPersonDecisionTool(name) && options.allowPersonDecisions) resolver ??= await product.provisionPersonDecisionBinding();
       return await callProductTool(product, { ...agentSource(client, session, options.trustedPrincipal), operationId: requestId }, name, args, isPersonDecisionTool(name) ? resolver : agent);
-    });
+    }, shared);
     await served.serve({
       info: { name: 'madarch', version: runningVersion() },
       onClientInfo: (info) => { client = info.name; },

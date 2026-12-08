@@ -87,26 +87,30 @@ const SCHEMA_MAPS = ['$defs', 'definitions', 'properties', 'patternProperties', 
 const SCHEMA_LISTS = ['allOf', 'anyOf', 'oneOf', 'prefixItems'] as const;
 const SCHEMA_VALUES = ['items', 'contains', 'additionalProperties', 'unevaluatedProperties', 'unevaluatedItems', 'propertyNames', 'not', 'if', 'then', 'else', 'contentSchema'] as const;
 
-function portableChild(schema: unknown): unknown {
+function portableChild(schema: unknown, lean: boolean): unknown {
   return schema !== null && typeof schema === 'object' && !Array.isArray(schema)
-    ? portableSchema(schema as Record<string, unknown>) : schema;
+    ? portableSchema(schema as Record<string, unknown>, lean) : schema;
 }
 
 /** Copy a schema, stating each server-only format as a constraint its clients understand. */
-function portableSchema(schema: Record<string, unknown>): Record<string, unknown> {
+function portableSchema(schema: Record<string, unknown>, lean: boolean): Record<string, unknown> {
   const copy: Record<string, unknown> = { ...schema };
   for (const name of SCHEMA_MAPS) {
     const map = copy[name];
     if (map !== null && typeof map === 'object' && !Array.isArray(map)) {
-      copy[name] = Object.fromEntries(Object.entries(map).map(([key, child]) => [key, portableChild(child)]));
+      copy[name] = Object.fromEntries(Object.entries(map).map(([key, child]) => [key, portableChild(child, lean)]));
     }
   }
   for (const name of SCHEMA_LISTS) {
     const list = copy[name];
-    if (Array.isArray(list)) copy[name] = list.map(portableChild);
+    if (Array.isArray(list)) copy[name] = list.map(child => portableChild(child, lean));
   }
-  for (const name of SCHEMA_VALUES) if (name in copy) copy[name] = portableChild(copy[name]);
+  for (const name of SCHEMA_VALUES) if (name in copy) copy[name] = portableChild(copy[name], lean);
   const format = copy['format'];
+  // The standard UUID format and the object-key type already state these constraints.
+  // This only affects discovery; the original parser still checks the submitted value.
+  if (lean && format === 'uuid') delete copy['pattern'];
+  if (lean && JSON.stringify(copy['propertyNames']) === '{"type":"string"}') delete copy['propertyNames'];
   const substitute = typeof format === 'string' ? PORTABLE_FORMATS[format] : undefined;
   if (substitute !== undefined) {
     delete copy['format'];
@@ -118,14 +122,14 @@ function portableSchema(schema: Record<string, unknown>): Record<string, unknown
   return copy;
 }
 
-export function inputSchema(schema: z.ZodType, valueTypes?: GraphContract['valueTypes'], compact = false): Record<string, unknown> {
+export function inputSchema(schema: z.ZodType, valueTypes?: GraphContract['valueTypes'], compact = false, lean = false): Record<string, unknown> {
   const { $defs, ...root } = z.toJSONSchema(schema, { io: 'input', ...(compact ? { reused: 'ref' as const } : {}) });
   // Keep the tool schema self-contained, including references between catalogue value types.
   const definitions = { ...$defs };
   for (const [name, type] of Object.entries(valueTypes ?? {}).sort(([a], [b]) => byCodePoint(a, b))) {
     definitions[`value:${name}`] = type.schema;
   }
-  return portableSchema({ type: 'object', ...root, ...(Object.keys(definitions).length === 0 ? {} : { $defs: definitions }) });
+  return portableSchema({ type: 'object', ...root, ...(Object.keys(definitions).length === 0 ? {} : { $defs: definitions }) }, lean);
 }
 
 /** JSON Schema has no numeric bound for decimal strings; express each permitted prefix explicitly. */
@@ -323,3 +327,32 @@ export const readRequests = {
   graph_query: z.strictObject({ query: text, variables: z.record(z.string(), z.json()).nullable().optional(), operationName: text.nullable().optional(), lang: text.optional() }),
   render_diagram: z.strictObject({ entity: text, format: z.enum(['likec4', 'mermaid', 'archify']).optional(), depth: z.literal(1).optional(), aggregateAbove: z.int().min(1).optional(), lang: text.optional() }),
 };
+
+/** Wire shapes for discovery. Dispatch still validates the selected kind with catalogueRequests. */
+export const authoredDiscoveryRequests = (() => {
+  const key = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]));
+  const values = z.record(z.string(), z.unknown());
+  const parent: z.ZodType = z.lazy(() => z.union([
+    z.strictObject({ kind: text, key, keyEdges: z.record(text, parent).optional() }),
+    z.strictObject({ kind: text, uid: z.uuid(), key: z.strictObject({}) }),
+  ]));
+  const natural = { kind: text, key, keyEdges: z.record(text, parent).optional() };
+  const endpoint = z.union([z.strictObject(natural), z.strictObject({ kind: text, id: z.uuid() })]);
+  const edge = { kind: text, from: endpoint, to: endpoint, discriminator: text.optional() };
+  const vertex = { ...natural, key: key.optional(), id: z.uuid().optional() };
+  const operation = { evidence, words, ...operationOptions };
+  return {
+    put_entity: z.strictObject({
+      ...vertex, values, ...operation,
+      edges: z.array(z.strictObject({
+        ...edge, from: reference, to: reference, values: values.optional(),
+      })).optional(),
+    }),
+    put_edge: z.strictObject({ ...edge, values: values.optional(), ...operation }),
+    retract: z.strictObject({
+      entity: z.strictObject({ ...vertex, fields: z.array(text).min(1).optional() }).optional(),
+      edge: z.strictObject(edge).optional(),
+      ...operation,
+    }).meta({ oneOf: [{ required: ['entity'] }, { required: ['edge'] }] }),
+  };
+})();

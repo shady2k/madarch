@@ -1,3 +1,4 @@
+import { graphReadRevision } from './read-revision.js';
 /** The CPU read, fold, layout and HTML work lives off the API event loop. */
 import { createPostgresDatabaseOwner, type DatabaseOwner } from '../adapters/database-owner.js';
 import { withSpan } from '../obs/trace.js';
@@ -37,13 +38,7 @@ const manifests = new Map<string, KindsManifest>();
  */
 const warm = new Map<string, DiagramAnswer>();
 async function graphRevision(owner: DatabaseOwner): Promise<string> {
-  return await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
-    const sql = 'SELECT coalesce(max(recorded_sequence),0)::text AS revision FROM assertion';
-    span.setAttribute('db.sql.bytes', Buffer.byteLength(sql));
-    const answer = await owner.run(tx => tx.query<{ revision: string }>(sql));
-    span.setAttribute('db.rows', answer.rows.length);
-    return answer.rows[0]!.revision;
-  });
+  return await owner.run(async tx => (await graphReadRevision(tx)).revision);
 }
 async function neighbourhood(owner: DatabaseOwner, folder: string, asked: Extract<ReadWork, {kind: 'diagram'}>): Promise<DiagramNeighbourhood | undefined> {
   return await owner.transaction('snapshot', async (tx) => {

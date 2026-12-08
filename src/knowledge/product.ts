@@ -1,3 +1,4 @@
+import { sharedGraphRead } from '../mcp/shared-reads.js';
 import { readRunAgentExchanges } from '../fill/agent-exchange.js';
 import { readFileBlobIn, repositoryCounts, repositoryPins } from '../graph/records.js';
 import { authoredImportHost } from '../adapters/authored-import.js';
@@ -93,7 +94,8 @@ import { Resolver } from './resolve.js';
 import { graphProblemDismissals } from '../loop/graph.js';
 import { commitFiles, localIdentity, LoopRefusal } from '../loop/answer.js';
 import { pinnedProductSources, sourceRange, sourceTextOf, visibleSourcePath } from './product-pinned-source.js';
-import type { RepositoryPin as PinnedRepositoryPin } from '../plugin/repository-snapshot.js';
+import { snapshotBlobAtPath, type RepositoryPin as PinnedRepositoryPin } from '../plugin/repository-snapshot.js';
+import { CODE_REPOSITORY_FORM } from '../fill/facts.js';
 import type { FileTextResult } from './file-text-shape.js';
 import { planRefresh, type RefreshPlan } from '../loop/plan.js';
 import { type ProblemListing } from '../loop/views.js';
@@ -1038,6 +1040,24 @@ export class KnowledgeProduct {
         if (published === undefined) throw new WriteRefusal('the graph holds no published catalogue', 'kind', 409);
         return { contract: writeContractOf(published.manifest), revision: published.revision };
       });
+    });
+  }
+
+  async sharedMcpRead() {
+    const owner = await this.open();
+    return sharedGraphRead({
+      owner,
+      folder: this.folder,
+      publishedPins: true,
+      readPinned: async ask => {
+        const product = this.product();
+        if (ask.commit === undefined || 'message' in product || !product.repos.some(repo => repo.name === ask.repository)) return undefined;
+        const pin: PinnedRepositoryPin = { id: ask.repository, root: join(product.folder, 'repos', ask.repository), form: CODE_REPOSITORY_FORM, commit: ask.commit };
+        const blob = await snapshotBlobAtPath(pin, ask.path);
+        if (blob !== ask.blob) return undefined;
+        const text = await this.readPinnedBlob(pin, blob, ask);
+        return { ...text, blob };
+      },
     });
   }
 

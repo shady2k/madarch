@@ -6,6 +6,7 @@
 import type { GraphContract } from '../../graph/contract.js';
 import {
   catalogueRequests,
+  authoredDiscoveryRequests,
   developmentRequests,
   inputSchema,
   readRequests,
@@ -46,14 +47,21 @@ const DEVELOPMENT_DESCRIPTIONS: Record<DevelopmentTool, string> = {
 };
 
 /** Advertised and executed contracts are generated from the same published catalogue. */
-export function productTools(contract: GraphContract, revision?: string): readonly McpToolDefinition[] {
-  const writes = catalogueRequests(contract);
+export function productTools(contract: GraphContract, revision?: string, profile: 'legacy' | 'shared' | 'advanced' = 'legacy'): readonly McpToolDefinition[] {
+  const writes = profile === 'legacy' ? catalogueRequests(contract) : authoredDiscoveryRequests;
   const requests = { ...readRequests, ...writes, ...personDecisionRequests };
-  const tools = Object.entries(TOOL_DESCRIPTIONS).map(([name, description]) => ({
-    name, description, inputSchema: inputSchema(requests[name as keyof typeof TOOL_DESCRIPTIONS], Object.hasOwn(writes, name) ? contract.valueTypes : undefined, Object.hasOwn(writes, name)),
+  const tools = Object.entries(TOOL_DESCRIPTIONS).filter(([name]) =>
+    profile === 'legacy' || (name !== 'graph_schema' && (name !== 'graph_query' || profile === 'advanced')),
+  ).map(([name, description]) => ({
+    name, description: profile !== 'legacy' && Object.hasOwn(writes, name)
+      ? `${description} Use graph_overview to find the selected kind’s keys, fields and relation ends.`
+      : description,
+    inputSchema: inputSchema(requests[name as keyof typeof TOOL_DESCRIPTIONS],
+      profile === 'legacy' && Object.hasOwn(writes, name) ? contract.valueTypes : undefined,
+      profile === 'legacy' && Object.hasOwn(writes, name), profile !== 'legacy'),
   }));
   if (revision === undefined) return tools;
   const reads = developmentRequests(revision);
-  return [...tools, ...(Object.keys(reads) as DevelopmentTool[]).map(name =>
+  return [...tools, ...(Object.keys(reads) as DevelopmentTool[]).filter(name => name !== 'search' || profile === 'legacy').map(name =>
     ({ name, description: DEVELOPMENT_DESCRIPTIONS[name], inputSchema: inputSchema(reads[name]) }))];
 }

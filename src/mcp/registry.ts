@@ -11,6 +11,7 @@
  * caller cannot drift apart.
  */
 import { AGENT_GRAPH_TOOLS, OPEN_QUESTION_TOOL, SUBMIT_RESULT_TOOL } from './registry/fill.js';
+import { sharedReadDefinitions } from './registry/shared-reads.js';
 import { instructionsOf } from './registry/instructions.js';
 import { productTools, TOOL_DESCRIPTIONS } from './registry/product.js';
 import type { GraphContract } from '../graph/contract.js';
@@ -21,7 +22,7 @@ import { VERDICT_TOOL } from './verdicts.js';
 export { isPersonDecisionTool } from './registry/product.js';
 
 /** The capability a registered tool is answered by: the port its serving wrapper supplies. */
-export type McpToolCapability = 'graphRead' | 'submit' | 'openQuestion' | 'door' | 'verdicts';
+export type McpToolCapability = 'sharedRead' | 'graphRead' | 'submit' | 'openQuestion' | 'door' | 'verdicts';
 
 /** One tool of a profile: its definition, and the capability that answers a call of it. */
 export interface McpToolRegistration {
@@ -46,14 +47,18 @@ export interface McpProfile<Name extends McpProfileName = McpProfileName> {
 }
 
 /** The ports a fill's session supplies: its graph reads, and the submission and question a turn may offer. */
-export interface FillToolPorts {
+interface SharedReadPort {
+  readonly sharedRead?: (tool: string, args: unknown) => Promise<UnitToolAnswer>;
+}
+
+export interface FillToolPorts extends SharedReadPort {
   readonly graphRead: (tool: string, args: unknown) => Promise<UnitToolAnswer>;
   readonly submit?: (args: unknown) => Promise<UnitToolAnswer>;
   readonly openQuestion?: (args: unknown) => Promise<UnitToolAnswer>;
 }
 
 /** The port the external session supplies: the door that answers every tool of that profile. */
-export interface DoorToolPorts {
+export interface DoorToolPorts extends SharedReadPort {
   readonly door: (tool: string, args: unknown, requestId?: string) => Promise<UnitToolAnswer>;
 }
 
@@ -84,6 +89,7 @@ function profileOf<Name extends McpProfileName>(name: Name, tools: readonly McpT
       const registration = tools.find((entry) => entry.definition.name === tool);
       if (registration === undefined) return refused(`${JSON.stringify(tool)} is no tool of this ${name} profile: the tools are ${names.join(', ')}`);
       const capability = registration.capability;
+      if (capability === 'sharedRead') return ports.sharedRead === undefined ? refused('the host has no shared graph read port') : await ports.sharedRead(tool, args);
       if (capability === 'graphRead') return ports.graphRead === undefined ? refused(`the host serves no graph read, and ${JSON.stringify(tool)} is one`) : await ports.graphRead(tool, args);
       if (capability === 'submit') return ports.submit === undefined ? refused(`the host offers no submission, and ${JSON.stringify(tool)} is one`) : await ports.submit(args);
       if (capability === 'openQuestion') return ports.openQuestion === undefined ? refused(`the host offers no question, and ${JSON.stringify(tool)} is one`) : await ports.openQuestion(args);
@@ -100,7 +106,7 @@ function profileOf<Name extends McpProfileName>(name: Name, tools: readonly McpT
  */
 export function fillProfile(ports: FillToolPorts): McpProfile<'fill'> {
   return profileOf('fill', [
-    ...AGENT_GRAPH_TOOLS.map((definition) => ({ definition, capability: 'graphRead' as const })),
+    ...(ports.sharedRead === undefined ? AGENT_GRAPH_TOOLS.map((definition) => ({ definition, capability: 'graphRead' as const })) : sharedReadRegistrations),
     ...(ports.submit === undefined ? [] : [{ definition: SUBMIT_RESULT_TOOL, capability: 'submit' as const }]),
     ...(ports.openQuestion === undefined ? [] : [{ definition: OPEN_QUESTION_TOOL, capability: 'openQuestion' as const }]),
   ], ports);
@@ -111,8 +117,14 @@ export const fillGraphReadNames: readonly string[] = AGENT_GRAPH_TOOLS.map((tool
 export const productDoorNames: readonly string[] = Object.keys(TOOL_DESCRIPTIONS);
 
 /** The external profile `madarch mcp` serves: the authoring door, its render and development reads, from the catalogue. */
-export function productProfile(contract: GraphContract, revision: string | undefined, ports: DoorToolPorts): McpProfile<'external'> {
-  return profileOf('external', productTools(contract, revision).map((definition) => ({ definition, capability: 'door' as const })), ports);
+const sharedReadRegistrations: readonly McpToolRegistration[] =
+  sharedReadDefinitions.map(definition => ({ definition, capability: 'sharedRead' }));
+
+export function productProfile(contract: GraphContract, revision: string | undefined, ports: DoorToolPorts, profile: 'legacy' | 'shared' | 'advanced' = 'legacy'): McpProfile<'external'> {
+  return profileOf('external', [
+    ...(profile === 'legacy' ? [] : sharedReadRegistrations),
+    ...productTools(contract, revision, profile).map(definition => ({ definition, capability: 'door' as const })),
+  ], ports);
 }
 
 /** The verdict judge's profile: its one batch tool, with no graph read, write, question or person decision beside it. */

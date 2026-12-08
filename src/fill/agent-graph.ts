@@ -4,6 +4,8 @@
  * The reads themselves are the graph store's own (`src/graph/agent-reads.ts`); this module only speaks the protocol.
  */
 import { z } from 'zod';
+import { sharedGraphRead } from '../mcp/shared-reads.js';
+import { READ_NOTE_BYTES, readError, readFailure } from '../mcp/read-response.js';
 import { startMcpHttp } from '../mcp/server.js';
 import type { TurnBreaker, TurnBreakerStop } from './turn-breaker.js';
 import { callAgentGraphTool, type AgentGraphSource } from '../graph/agent-reads.js';
@@ -60,6 +62,7 @@ async function openQuestion(write: OpenQuestion, input: unknown): Promise<UnitTo
  * aborts the ACP turn instead of waiting for the agent to stop asking.
  */
 export function startAgentGraphMcp(source: AgentGraphSource, options: {
+  readonly readProfile?: 'legacy' | 'shared';
   readonly signal?: AbortSignal;
   readonly notice?: () => string | undefined;
   readonly submit?: AgentGraphSubmit;
@@ -84,11 +87,21 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
   // names, so nothing here names a tool of its own.
   const submit = options.submit;
   const ask = options.openQuestion;
+  const shared = options.readProfile === 'shared';
   const profile = fillProfile({
+    ...(shared ? { sharedRead: sharedGraphRead({
+      owner: source.owner, folder: source.folder, scope: source.reads?.identity, note: options.notice !== undefined,
+      readPinned: source.reads?.readText, onPinnedRead: source.onSourceRead,
+    }) } : {}),
     graphRead: async (tool, args) => await callAgentGraphTool(source, tool, args),
     ...(submit === undefined ? {} : { submit }),
     ...(ask === undefined ? {} : { openQuestion: async (args: unknown) => await openQuestion(ask, args) }),
   });
+  function stopped(tool: string, message: string): UnitToolAnswer {
+    return profile.tools.some(entry => entry.definition.name === tool && entry.capability === 'sharedRead')
+      ? readFailure(readError('TURN_CUT', 'The fill turn reached its tool limit.', 'Start a new authorized fill turn.'))
+      : { answer: { error: { code: 'turn-cut', message } }, isError: true };
+  }
   return startMcpHttp(profile, {
     maxBodyBytes: MAX_BODY_BYTES,
     ...(options.signal === undefined ? {} : { signal: options.signal }),
@@ -99,7 +112,7 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
         // The breaker crossed before this call could run: the tool has no authority, and the answer says why in the
         // words of the stop. The read does not run, so a tripped turn cannot keep reading while it is being closed.
         options.onTrip?.(verdict.stop!);
-        return { answer: { error: { code: 'turn-cut', message: verdict.stop!.message } }, isError: true };
+        return stopped(tool, verdict.stop!.message);
       }
       let held: { readonly answer: unknown; readonly isError: boolean };
       try {
@@ -117,12 +130,15 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
       const answer = breaker?.afterToolCall(tool, args, { isError: held.isError, ...(message === undefined ? {} : { message }) });
       if (answer !== undefined && !answer.allowed) {
         options.onTrip?.(answer.stop!);
-        return { answer: { error: { code: 'turn-cut', message: answer.stop!.message } }, isError: true };
+        return stopped(tool, answer.stop!.message);
       }
       // The fill's wrap notice rides every tool answer once a token bound is four fifths spent: the agent reads it
       // where it looks, and finishes with what it has (owner's decision, 2026-11-15).
       const note = options.notice?.();
-      return note === undefined ? held : { ...held, note };
+      return note === undefined ? held : {
+        ...held, note: shared && Buffer.byteLength(note) > READ_NOTE_BYTES
+          ? 'The fill limit is approaching. Finish with the evidence you have.' : note,
+      };
     },
     // A call that names no tool of this server is counted like any other: the turn made it, and its refusal is part
     // of the series the breaker ends (review ALX-2214).
