@@ -1,3 +1,4 @@
+import { EMPTY_CONTRACT } from '../src/graph/contract.js';
 import { sha256Hex } from '../src/graph/digest.js';
 import { bindTestWriteCapability } from './write-capability-fixture.js';
 /**
@@ -18,9 +19,11 @@ import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { publishValidatedManifests, validateProductManifests } from '../src/graph/manifest-publication.js';
 import { putEdgeAssertion as putEdgeIn, putEntityAssertion as putEntityIn, retractAssertion as retractIn, WriteRefusal, type WriteSource } from '../src/graph/graph-writes.js';
 import { executeGraphql, type MessageBody } from '../src/graph/graphql-execute.js';
-import { agentSource, callProductTool, productTools } from '../src/mcp/authored.js';
+import { agentSource, callProductTool } from '../src/mcp/authored.js';
+import { productTools } from '../src/mcp/registry/product.js';
 import { GraphRefusal } from '../src/graph/validation.js';
-import { answerUnitMcpMessage } from '../src/fill/unit-mcp.js';
+import { serveMcpStdio } from '../src/mcp/server.js';
+import { productProfile } from '../src/mcp/registry.js';
 import { readKinds, type KindsManifest } from '../src/product/manifest/kinds.js';
 import { createTestDatabaseOwner } from './test-database.js';
 import { gitEnv } from './git-env.js';
@@ -273,8 +276,16 @@ describe('the agent writes the graph', () => {
   test('the MCP client name and the session become the producer, and initialize reports the client', async () => {
     expect(agentSource('Claude Code', 'session-9')).toEqual({ producer: 'agent:Claude-Code', version: 'session-9' });
     let heard: { name: string; version?: string } | undefined;
-    await answerUnitMcpMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', clientInfo: { name: 'codex-cli', version: '1.2' } } }, {
-      tools: [], onClientInfo: (client) => { heard = client; }, call: async () => ({ answer: {}, isError: false }),
+    const profile = productProfile(EMPTY_CONTRACT, undefined, { door: async () => ({ answer: {}, isError: false }) });
+    await serveMcpStdio(profile, {
+      onClientInfo: (client) => { heard = client; },
+      input: (async function* () {
+        yield JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {
+          protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'codex-cli', version: '1.2' },
+        } }) + '\n';
+        yield JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n';
+      })(),
+      output: { write() {} },
     });
     expect(heard).toEqual({ name: 'codex-cli', version: '1.2' });
   });

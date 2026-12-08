@@ -1,3 +1,4 @@
+import { serialMcpFixture } from './mcp-fixtures.js';
 import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,7 +7,8 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { catalogueRequests, developmentRequests, parseRequest } from '../src/graph/door-contract.js';
 import { writeContractOf } from '../src/graph/graph-writes.js';
-import { callProductTool, productTools } from '../src/mcp/authored.js';
+import { callProductTool } from '../src/mcp/authored.js';
+import { productTools } from '../src/mcp/registry/product.js';
 import { mcpCommand } from '../src/mcp/cli.js';
 import type { McpToolDefinition } from '../src/mcp/types.js';
 import type { GraphContract } from '../src/graph/contract.js';
@@ -123,12 +125,12 @@ test('the everything draft lists compact, self-contained MCP schemas and admits 
     }
 
     const env = { ...process.env, ...identity };
-    const exit = await mcpCommand(['--product', folder, '--home', home], { env, input: input(), output: { write: (line) => {
+    const exit = await mcpCommand(['--product', folder, '--home', home], { env, ...serialMcpFixture(input(), (line) => {
       const message = JSON.parse(line) as { jsonrpc: string; id: number; result?: unknown; error?: unknown };
       expect(message.jsonrpc).toBe('2.0');
       expect(message.error).toBeUndefined();
       replies.set(message.id, { line, result: message.result });
-    } } });
+    }) });
     expect(exit).toBe(0);
     expect(reply(1).result).toMatchObject({ protocolVersion: '2025-06-18', capabilities: { tools: {} } });
     const listed = reply(2);

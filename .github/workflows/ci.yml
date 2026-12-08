@@ -275,7 +275,7 @@ jobs:
   # 12.69 s there).
   # The shards leave out every file the
   # list names (the shard step here and scripts/run-tests.ts), so this required
-  # matrix is the blocking coverage of these sixteen. Four fixtures of the list run in
+  # matrix is the blocking coverage of these files. Four fixtures of the list run in
   # partition-bootstrap, not in `checks`: git-partition-bootstrap,
   # h3-real-reconciliation, disk-support-ownership and agent-fill-graph-mcp. Every
   # other green-slow entry runs only in the nightly slow-tests.yml, as do main's
@@ -298,6 +298,7 @@ jobs:
           - { file: test/owner-fill-path.test.ts, cases: 1 }
           - { file: test/ordinary-plugin-partition.test.ts, cases: 16 }
           - { file: test/plugin-agent-edge-order.test.ts, cases: 1 }
+          - { file: test/plugin-fill-files.test.ts, cases: 1 }
           - { file: test/imports-path.test.ts, cases: 6 }
           - { file: test/roles-two-and-two.test.ts, cases: 1 }
           - { file: test/status-work.test.ts, cases: 4 }

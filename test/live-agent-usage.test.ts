@@ -14,6 +14,7 @@
  *
  * No model is called: the peer is a repository-owned script that speaks the protocol on its own streams.
  */
+import { mcpHttpPeer } from './mcp-fixtures.js';
 import { afterEach, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -70,6 +71,7 @@ const CANCELLED_REPORT = { inputTokens: 36, outputTokens: 17, totalTokens: 53 };
  * its readiness file, named by the unit's kind, only once it stands there.
  */
 const FAKE = `import { createInterface } from 'node:readline';
+${mcpHttpPeer}
 import { existsSync, writeFileSync } from 'node:fs';
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
 let held;
@@ -79,10 +81,7 @@ let servers = [];
 const submit = async (body) => {
   const server = servers.find((one) => typeof one.url === 'string');
   if (server === undefined) throw new Error('the session was given no MCP server: ' + JSON.stringify(servers));
-  const headers = Object.fromEntries((server.headers ?? []).map((each) => [each.name, each.value]));
-  const response = await fetch(server.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name: 'submit_result', arguments: body } }) });
-  if (!response.ok) throw new Error('the MCP server answered HTTP ' + response.status + ': ' + await response.text());
-  return await response.json();
+  return await mcpPost(server, { jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name: 'submit_result', arguments: body } });
 };
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);

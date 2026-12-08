@@ -36,7 +36,7 @@ import { canonicalEntity, validateUnitResult } from '../plugin/results.js';
 import { PluginEdgeResult, PluginEntityRef, PluginRemoval, PluginUnitEnd, PluginUnitProblem, PluginVertexResult } from '../plugin/protocol.js';
 import type { PluginContractDeclaration, PluginEdgeResult as EdgeResult, PluginEvidence, PluginFactsOperation, PluginUnitProblem as UnitProblem, PluginVertexResult as VertexResult } from '../plugin/protocol.js';
 import type { VertexContract } from '../graph/contract.js';
-import type { McpToolDefinition, UnitToolAnswer } from '../mcp/types.js';
+import type { UnitToolAnswer } from '../mcp/types.js';
 
 /** Where this module's own failures stand: its source path, never the path of the file the engine was bundled into. */
 const WHERE = 'src/fill/agent-submit.ts';
@@ -126,24 +126,6 @@ export interface AgentSubmissionHost {
   /** Asked before a call does anything: an authority that was cut takes no new work. */
   readonly isToolAuthorityRevoked?: () => boolean;
 }
-
-/** The tool an agent's session is given: the facts of its unit, in batches, and how the unit ended. */
-export const SUBMIT_RESULT_TOOL: McpToolDefinition = {
-  name: 'submit_result',
-  description: 'Submits the facts your unit found and, in one call of its own, how the unit ended. Send the vertices, edges, removals and problems the contract allows, in as many batches as you need; the answer is given only after the graph holds them, and it names every entry that could not be taken with its place and the reason. The last call states the end: {"state":"complete"} when everything your input holds was read, {"state":"partial","cause":"<what is missing and why>"} when it was not, or {"state":"inapplicable","searched":"<the scope you searched>","evidence":[...]} when the kind has no instance. The chat text is not read: facts and the final marker go through this tool alone.',
-  inputSchema: {
-    type: 'object',
-    additionalProperties: false,
-    properties: {
-      vertices: { type: 'array', items: { type: 'object' }, description: 'The vertices of this batch: kind, key, the required parent roles (keyEdges) the kind declares, values and the immutable evidence each value stands on.' },
-      edges: { type: 'array', items: { type: 'object' }, description: 'The edges of this batch: kind, both ends, and their evidence.' },
-      removals: { type: 'array', items: { type: 'object' }, description: 'The vertices this unit\'s input no longer holds, by kind and key.' },
-      edgeRemovals: { type: 'array', items: { type: 'object' }, description: 'The edges this unit\'s input no longer holds, by kind and ends.' },
-      problems: { type: 'array', items: { type: 'object' }, description: 'The places the unit could not read: repository, path, line, column and what was wrong.' },
-      end: { type: 'object', description: 'The final marker of the unit: {"state":"complete"}, {"state":"partial","cause":"..."} or {"state":"inapplicable","searched":"...","evidence":[...]}. State it once, in the last call.' },
-    },
-  },
-};
 
 /** The one client-visible refusal, as the model reads it: a tool's own failure, never a protocol error. */
 function refused(message: string, code = 'refused'): UnitToolAnswer {

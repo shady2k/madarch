@@ -6,6 +6,7 @@
  * evidence places, never the model.
  */
 import { describe, expect, test } from 'bun:test';
+import { VERDICT_TOOL } from "../src/mcp/verdicts.js";
 import { acpGraphJudge } from '../src/knowledge/graph-verdict-acp-judge.js';
 import { JudgeExecutionError } from '../src/knowledge/answer-key-judge.js';
 import type { GraphJudgeItem } from '../src/knowledge/graph-verdicts.js';
@@ -45,7 +46,9 @@ describe('the ACP graph judge', () => {
       env: {},
       makeAgent: (id) => { starts += 1; return agentOf(async (request) => {
         requests.push(request);
+        expect(request.tools.definitions[0]).toBe(VERDICT_TOOL);
         expect(request.tools.definitions.map((definition) => definition.name)).toEqual(['verdicts']);
+        expect(request.tools.definitions).toEqual([VERDICT_TOOL]);
         const refused = await request.tools.call('verdicts', { answers: [{ id: 'n9', verdict: 'valid', reason: 'shown' }] });
         expect(refused.isError).toBe(true);
         expect(JSON.stringify(refused.answer)).toContain('not an id in this batch');
@@ -63,6 +66,9 @@ describe('the ACP graph judge', () => {
     ]);
     expect(requests).toHaveLength(1);
     expect(requests[0]!.id).toBe('graph-verdicts-classification-node:n1');
+    expect(requests[0]!.prompt).toContain('Madarch graph MCP for one verdict batch:');
+    expect(requests[0]!.prompt).toContain('Tools: verdicts.');
+    expect(requests[0]!.prompt).not.toContain('Call the verdicts tool exactly once.');
     expect(requests[0]!.prompt).toContain('[node:n1] node code.database: shop');
     expect(requests[0]!.prompt).toContain('evidence place: db/schema.sql:2-4');
     expect(requests[0]!.prompt).toContain('| -- database shop');

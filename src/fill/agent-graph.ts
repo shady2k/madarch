@@ -4,15 +4,14 @@
  * The reads themselves are the graph store's own (`src/graph/agent-reads.ts`); this module only speaks the protocol.
  */
 import { z } from 'zod';
-import { randomUUID } from 'node:crypto';
-import { answerUnitMcpMessage } from './unit-mcp.js';
+import { startMcpHttp } from '../mcp/server.js';
 import type { TurnBreaker, TurnBreakerStop } from './turn-breaker.js';
-import { runningVersion } from '../product/version.js';
-import { AGENT_GRAPH_TOOLS, callAgentGraphTool, type AgentGraphSource } from '../graph/agent-reads.js';
-import { SUBMIT_RESULT_TOOL, SUBMISSION_MESSAGE_BYTES } from './agent-submit.js';
+import { callAgentGraphTool, type AgentGraphSource } from '../graph/agent-reads.js';
+import { SUBMISSION_MESSAGE_BYTES } from './agent-submit.js';
+import { fillProfile } from '../mcp/registry.js';
 import type { AcpMcpServer } from './acp.js';
-import { AGENT_QUESTION_TEXT, type AgentQuestionReason } from '../graph/agent-journal-contract.js';
-import type { McpToolDefinition, UnitToolAnswer } from '../mcp/types.js';
+import { AGENT_QUESTION_TEXT, type AgentQuestionReason } from '../graph/agent-journal.js';
+import type { UnitToolAnswer } from '../mcp/types.js';
 
 /**
  * How long one body of the agent's MCP server may be: the plugin protocol's own message bound, which is what one
@@ -25,20 +24,6 @@ const MAX_BODY_BYTES = SUBMISSION_MESSAGE_BYTES;
 export interface AgentGraphSubmit {
   (input: unknown): Promise<UnitToolAnswer>;
 }
-
-const OPEN_QUESTION_TOOL: McpToolDefinition = {
-  name: 'open_question',
-  description: 'Opens a question for a person about an entity in this unit’s output scope. Returns the question UID.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      targetUid: { type: 'string', format: 'uuid' },
-      reason: { type: 'string', enum: Object.keys(AGENT_QUESTION_TEXT) },
-    },
-    required: ['targetUid', 'reason'],
-    additionalProperties: false,
-  },
-};
 
 function questionRefusal(message: string): UnitToolAnswer {
   return { answer: { error: { code: 'refused', message } }, isError: true };
@@ -67,9 +52,7 @@ async function openQuestion(write: OpenQuestion, input: unknown): Promise<UnitTo
 }
 
 /**
- * Starts the server the agent's session is given and answers `close` with it stopped. It speaks the protocol's
- * streamable HTTP transport with one JSON answer per POST, as the hand-written unit server speaks it: the client's
- * `initialize`, its `tools/list` and its `tools/call`, answered by the same code that answers them over stdio.
+ * Binds the fill's turn to its graph and submission ports and serves the resulting profile over HTTP.
  *
  * Every `tools/call` is counted by the turn's breaker **before** it is dispatched, its refusal included
  * (`src/fill/turn-breaker.ts`): once the breaker trips, this server has no tool authority — the call is answered as a
@@ -77,6 +60,7 @@ async function openQuestion(write: OpenQuestion, input: unknown): Promise<UnitTo
  * aborts the ACP turn instead of waiting for the agent to stop asking.
  */
 export function startAgentGraphMcp(source: AgentGraphSource, options: {
+  readonly signal?: AbortSignal;
   readonly notice?: () => string | undefined;
   readonly submit?: AgentGraphSubmit;
   readonly openQuestion?: OpenQuestion;
@@ -94,84 +78,62 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
    */
   readonly onTextRead?: (read: { readonly kind: string; readonly key: string; readonly field: string; readonly lineStart: number; readonly lineEnd: number; readonly bytes: number }) => void;
 } = {}): { readonly server: Extract<AcpMcpServer, { url: string }>; close(): Promise<void> } {
-  // The tool list is the reads, and `submit_result` when the unit's own writer stands behind it: a server given no
-  // submission offers none, so an agent is never told of a tool this turn cannot answer.
-  const tools = [
-    ...AGENT_GRAPH_TOOLS,
-    ...(options.submit === undefined ? [] : [SUBMIT_RESULT_TOOL]),
-    ...(options.openQuestion === undefined ? [] : [OPEN_QUESTION_TOOL]),
-  ];
-  const token = randomUUID();
-  const running = Bun.serve({
-    hostname: '127.0.0.1',
-    port: 0,
-    maxRequestBodySize: MAX_BODY_BYTES,
-    async fetch(request) {
-      if (request.headers.get('authorization') !== `Bearer ${token}`) return new Response('unauthorized', { status: 403 });
-      if (request.method !== 'POST') return new Response('this server answers POST with one JSON-RPC message; it streams nothing', { status: 405, headers: { allow: 'POST' } });
-      let message: unknown;
-      try {
-        message = await request.json();
-      } catch {
-        return Response.json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'the body is one JSON-RPC message' } });
+  // The tool list is the registry's fill profile: the reads, and `submit_result` when the unit's own writer stands
+  // behind it, and `open_question` when a question can be asked. A server given no submission offers none, so an agent
+  // is never told of a tool this turn cannot answer. The profile answers a listed tool through the port its capability
+  // names, so nothing here names a tool of its own.
+  const submit = options.submit;
+  const ask = options.openQuestion;
+  const profile = fillProfile({
+    graphRead: async (tool, args) => await callAgentGraphTool(source, tool, args),
+    ...(submit === undefined ? {} : { submit }),
+    ...(ask === undefined ? {} : { openQuestion: async (args: unknown) => await openQuestion(ask, args) }),
+  });
+  return startMcpHttp(profile, {
+    maxBodyBytes: MAX_BODY_BYTES,
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+    async aroundCall(dispatch, tool, args) {
+      const breaker = options.breaker;
+      const verdict = breaker?.beforeToolCall(tool);
+      if (verdict !== undefined && !verdict.allowed) {
+        // The breaker crossed before this call could run: the tool has no authority, and the answer says why in the
+        // words of the stop. The read does not run, so a tripped turn cannot keep reading while it is being closed.
+        options.onTrip?.(verdict.stop!);
+        return { answer: { error: { code: 'turn-cut', message: verdict.stop!.message } }, isError: true };
       }
-      if (Array.isArray(message)) return Response.json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'this server reads one JSON-RPC message per request, never a batch' } });
-      const answered = await answerUnitMcpMessage(message, {
-        tools,
-        info: { name: 'madarch', version: runningVersion() },
-        // A call that names no tool of this server is counted like any other: the turn made it, and its refusal is part
-        // of the series the breaker ends (review ALX-2214).
-        onUnknownTool: (tool, args) => {
-          const breaker = options.breaker;
-          const verdict = breaker?.beforeToolCall(tool);
-          if (verdict !== undefined && !verdict.allowed) { options.onTrip?.(verdict.stop!); return; }
-          const answer = breaker?.afterToolCall(tool, args, { isError: true, message: `${tool} is no tool of this server` });
-          if (answer !== undefined && !answer.allowed) options.onTrip?.(answer.stop!);
-        },
-        call: async (tool, args) => {
-          const breaker = options.breaker;
-          const verdict = breaker?.beforeToolCall(tool);
-          if (verdict !== undefined && !verdict.allowed) {
-            // The breaker crossed before this call could run: the tool has no authority, and the answer says why in the
-            // words of the stop. The read does not run, so a tripped turn cannot keep reading while it is being closed.
-            options.onTrip?.(verdict.stop!);
-            return { answer: { error: { code: 'turn-cut', message: verdict.stop!.message } }, isError: true };
-          }
-          let held: { readonly answer: unknown; readonly isError: boolean };
-          try {
-            held = tool === SUBMIT_RESULT_TOOL.name && options.submit !== undefined
-              ? await options.submit(args)
-              : tool === OPEN_QUESTION_TOOL.name && options.openQuestion !== undefined
-                ? await openQuestion(options.openQuestion, args)
-                : await callAgentGraphTool(source, tool, args);
-          } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
-            const answer = breaker?.afterToolCall(tool, args, { isError: true, message });
-            if (answer !== undefined && !answer.allowed) options.onTrip?.(answer.stop!);
-            throw error;
-          }
-          options.onToolCall?.(tool, held.isError);
-          if (!held.isError && options.onTextRead !== undefined) recordTextRead(options.onTextRead, tool, held.answer);
-          const message = refusalWordsOf(held.answer);
-          const answer = breaker?.afterToolCall(tool, args, { isError: held.isError, ...(message === undefined ? {} : { message }) });
-          if (answer !== undefined && !answer.allowed) {
-            options.onTrip?.(answer.stop!);
-            return { answer: { error: { code: 'turn-cut', message: answer.stop!.message } }, isError: true };
-          }
-          // The fill's wrap notice rides every tool answer once a token bound is four fifths spent: the agent reads it
-          // where it looks, and finishes with what it has (owner's decision, 2026-11-15).
-          const note = options.notice?.();
-          return note === undefined ? held : { ...held, note };
-        },
-      });
-      if (answered === null) return new Response(null, { status: 202 });
-      return Response.json(answered);
+      let held: { readonly answer: unknown; readonly isError: boolean };
+      try {
+        // The SDK handler has refused unknown names. The registry chooses the port for this tool.
+        held = await dispatch();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const answer = breaker?.afterToolCall(tool, args, { isError: true, message });
+        if (answer !== undefined && !answer.allowed) options.onTrip?.(answer.stop!);
+        throw error;
+      }
+      options.onToolCall?.(tool, held.isError);
+      if (!held.isError && options.onTextRead !== undefined) recordTextRead(options.onTextRead, tool, held.answer);
+      const message = refusalWordsOf(held.answer);
+      const answer = breaker?.afterToolCall(tool, args, { isError: held.isError, ...(message === undefined ? {} : { message }) });
+      if (answer !== undefined && !answer.allowed) {
+        options.onTrip?.(answer.stop!);
+        return { answer: { error: { code: 'turn-cut', message: answer.stop!.message } }, isError: true };
+      }
+      // The fill's wrap notice rides every tool answer once a token bound is four fifths spent: the agent reads it
+      // where it looks, and finishes with what it has (owner's decision, 2026-11-15).
+      const note = options.notice?.();
+      return note === undefined ? held : { ...held, note };
+    },
+    // A call that names no tool of this server is counted like any other: the turn made it, and its refusal is part
+    // of the series the breaker ends (review ALX-2214).
+    onUnknownTool: (tool, args) => {
+      const breaker = options.breaker;
+      const verdict = breaker?.beforeToolCall(tool);
+      if (verdict !== undefined && !verdict.allowed) { options.onTrip?.(verdict.stop!); return; }
+      const answer = breaker?.afterToolCall(tool, args, { isError: true, message: `${tool} is no tool of this server` });
+      if (answer !== undefined && !answer.allowed) options.onTrip?.(answer.stop!);
     },
   });
-  return {
-    server: { name: 'madarch', url: `http://127.0.0.1:${String(running.port)}/mcp`, type: 'http', headers: { authorization: `Bearer ${token}` } },
-    async close() { await running.stop(true); },
-  };
 }
 
 /**

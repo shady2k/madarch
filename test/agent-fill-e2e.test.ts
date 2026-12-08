@@ -1,3 +1,4 @@
+import { mcpHttpPeer } from './mcp-fixtures.js';
 import { readRunObservedUsage } from '../src/adapters/agent-usage.js';
 import { readFolderManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
 /** End to end with a scripted ACP peer: one fill plans the agent for a kind's fields, runs it, and the graph carries it. */
@@ -38,6 +39,7 @@ const DECISIONS = [
 
 /** A scripted ACP peer: it reads both decisions through the graph and answers them with evidence. */
 const FAKE = `import { createInterface } from 'node:readline';
+${mcpHttpPeer}
 import { appendFileSync, existsSync } from 'node:fs';
 const gate = process.argv[2];
 import { createHash } from 'node:crypto';
@@ -48,10 +50,7 @@ let cancelled = false;
 const tool = async (name, args) => {
   const server = servers.find((one) => typeof one.url === 'string');
   if (server === undefined) throw new Error('the session was given no MCP server: ' + JSON.stringify(servers));
-  const headers = Object.fromEntries((server.headers ?? []).map((each) => [each.name, each.value]));
-  const response = await fetch(server.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name, arguments: args } }) });
-  if (!response.ok) throw new Error('the MCP server answered HTTP ' + response.status + ': ' + await response.text());
-  const reply = await response.json();
+  const reply = await mcpPost(server, { jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name, arguments: args } });
   return JSON.parse(((reply.result ?? {}).content ?? []).map((block) => block.text ?? '').join(''));
 };
 const files = ${JSON.stringify(DECISIONS)};

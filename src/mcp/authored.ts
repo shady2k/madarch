@@ -6,18 +6,19 @@
 import { randomUUID } from 'node:crypto';
 import { KnowledgeProduct } from '../knowledge/product.js';
 import { withSpan } from '../obs/trace.js';
-import { serveUnitMcp } from '../fill/unit-mcp.js';
+import { serveMcpStdio, type McpStreams } from './server.js';
+import { isPersonDecisionTool, productDoorNames, productProfile, type McpProfile } from './registry.js';
 import { runningVersion } from '../product/version.js';
 import { knowledgeRootOf } from '../product/store.js';
 import { productsHome, type DraftEnv } from '../product/home.js';
 import { WriteRefusal, evidenceOf, type WriteSource } from '../graph/graph-writes.js';
 import type { ProducerBinding } from '../graph/producer-binding.js';
 import type { GraphContract } from '../graph/contract.js';
-import { catalogueRequests, developmentRequests, isDevelopmentTool, mergeDuplicatesRequest, parseDevelopmentRequest, readRequests, inputSchema, parseRequest, resolveDisputeRequest, unmergeRequest, type DevelopmentTool } from '../graph/door-contract.js';
+import { catalogueRequests, isDevelopmentTool, mergeDuplicatesRequest, parseDevelopmentRequest, readRequests, parseRequest, resolveDisputeRequest, unmergeRequest } from '../graph/door-contract.js';
 import { GraphRefusal } from '../graph/validation.js';
 import { renderDiagram } from '../render/diagram-render.js';
 import { schemaSummary } from '../graph/schema-summary.js';
-import type { McpToolDefinition, UnitToolAnswer } from './types.js';
+import type { UnitToolAnswer } from './types.js';
 
 /** Build host attribution; a client name alone grants no principal or write permission. */
 export function agentSource(client: string, session: string, principal?: WriteSource['principal']): WriteSource {
@@ -35,48 +36,6 @@ export function agentSource(client: string, session: string, principal?: WriteSo
   return { producer: `agent:${principal?.identity ?? name}`, version: session, ...(principal === undefined ? {} : { principal }) };
 }
 
-const TOOL_DESCRIPTIONS = {
-  graph_schema: 'Read the product catalogue as a compact index: entry points, kinds and edge kinds. Name kinds and edges for their fields, and continue at the "next" cursor. The full SDL is served over HTTP.',
-  graph_query: 'Run one GraphQL read against the published catalogue schema.',
-  render_diagram: 'Render one entity neighbourhood.',
-  put_entity: 'State an evidenced assertion using the generated kind contract.',
-  put_edge: 'State an evidenced edge using the generated edge contract.',
-  retract: 'Withdraw this source’s evidenced entity or edge assertions.',
-  graph_resolve_dispute: 'Record an authenticated person’s decision pinned to exact candidate assertions. Changed candidates are refused; operationKey replay returns the original receipt.',
-  graph_merge_duplicates: 'Decide whether two entities of the same kind are duplicates, using their declared names and the named relation kinds. An uncertain decision opens a question.',
-  graph_unmerge: 'Undo a retained merge. Supply explicit allocations if later assertions cannot be assigned to the restored members automatically.',
-};
-
-const personDecisionRequests = {
-  graph_resolve_dispute: resolveDisputeRequest,
-  graph_merge_duplicates: mergeDuplicatesRequest,
-  graph_unmerge: unmergeRequest,
-};
-
-function isPersonDecisionTool(name: string): name is keyof typeof personDecisionRequests {
-  return Object.hasOwn(personDecisionRequests, name);
-}
-
-const DEVELOPMENT_DESCRIPTIONS: Record<DevelopmentTool, string> = {
-  impact: 'Find transitive dependants of a file, directory, module or component within depth and node limits.',
-  owner: 'Find the closest declared modules and components that own a file.',
-  dependencies: 'Read declared dependencies (out) or dependants (in), directly or to a bounded depth.',
-  search: 'Search declared names and synonyms, with kind labels and assertion provenance.',
-};
-
-/** Advertised and executed contracts are generated from the same published catalogue. */
-export function productTools(contract: GraphContract, revision?: string): readonly McpToolDefinition[] {
-  const writes = catalogueRequests(contract);
-  const requests = { ...readRequests, ...writes, ...personDecisionRequests };
-  const tools = Object.entries(TOOL_DESCRIPTIONS).map(([name, description]) => ({
-    name, description, inputSchema: inputSchema(requests[name as keyof typeof TOOL_DESCRIPTIONS], Object.hasOwn(writes, name) ? contract.valueTypes : undefined, Object.hasOwn(writes, name)),
-  }));
-  if (revision === undefined) return tools;
-  const reads = developmentRequests(revision);
-  return [...tools, ...(Object.keys(reads) as DevelopmentTool[]).map(name =>
-    ({ name, description: DEVELOPMENT_DESCRIPTIONS[name], inputSchema: inputSchema(reads[name]) }))];
-}
-
 /** One tool call of the product session, its refusal answered as the tool's own content. */
 export async function callProductTool(product: KnowledgeProduct, source: WriteSource, name: string, inputValue: unknown, hostBinding?: ProducerBinding): Promise<UnitToolAnswer> {
   return await withSpan('mcp.product', { 'mcp.tool': name, 'mcp.producer': source.producer }, async () => {
@@ -85,7 +44,7 @@ export async function callProductTool(product: KnowledgeProduct, source: WriteSo
         const answer = await product.developmentRead(parseDevelopmentRequest(name, inputValue));
         return { answer, isError: false };
       }
-      if (!Object.hasOwn(TOOL_DESCRIPTIONS, name)) throw new GraphRefusal('/tool', Object.keys(TOOL_DESCRIPTIONS).join(', '), name);
+      if (!productDoorNames.includes(name)) throw new GraphRefusal('/tool', productDoorNames.join(', '), name);
       if (isPersonDecisionTool(name)) {
         if (!hostBinding) throw new GraphRefusal('/tool', 'a retained person grant (start local MCP with --as-person to authorize decisions)', name, 'SOURCE_FORBIDDEN');
         if (name === 'graph_resolve_dispute') {
@@ -185,6 +144,31 @@ export async function callProductTool(product: KnowledgeProduct, source: WriteSo
   });
 }
 
+/** One tool call of the product session: its name, its arguments and the request id that stands for its provenance. */
+export type ProductToolCall = (tool: string, args: unknown, requestId?: string) => Promise<UnitToolAnswer>;
+
+/**
+ * One product session: the registry's `product` profile for a published catalogue, and the transport it answers over.
+ * The definitions, their order and the `initialize` instructions are the registry's (`src/mcp/registry.ts`); this
+ * module supplies the door that answers a call and never a list of its own.
+ */
+export function productSession(contract: GraphContract, revision: string | undefined, call: ProductToolCall): {
+  readonly profile: McpProfile;
+  serve(options: {
+    readonly info: { readonly name: string; readonly version: string };
+    readonly onClientInfo?: (client: { readonly name: string; readonly version?: string }) => void;
+    readonly streams: McpStreams;
+  }): Promise<void>;
+} {
+  const profile = productProfile(contract, revision, { door: call });
+  return {
+    profile,
+    async serve({ streams, ...options }): Promise<void> {
+      await serveMcpStdio(profile, { ...options, ...streams });
+    },
+  };
+}
+
 /** Serves the product's graph writes over MCP: the agent's producer is its `clientInfo` name and this session. */
 export async function serveProductMcp(options: {
   productFolder: string; home?: string; env?: DraftEnv;
@@ -201,16 +185,18 @@ export async function serveProductMcp(options: {
     let agent: ProducerBinding | undefined;
     let resolver = options.resolverBinding;
     const { contract, revision } = await product.requestCatalogue();
-    await serveUnitMcp({
-      tools: productTools(contract, revision),
+    const served = productSession(contract, revision, async (name, args, requestId) => {
+      if (['put_entity', 'put_edge', 'retract'].includes(name)) agent ??= await product.provisionAgentBinding(session);
+      if (isPersonDecisionTool(name) && options.allowPersonDecisions) resolver ??= await product.provisionPersonDecisionBinding();
+      return await callProductTool(product, { ...agentSource(client, session, options.trustedPrincipal), operationId: requestId }, name, args, isPersonDecisionTool(name) ? resolver : agent);
+    });
+    await served.serve({
       info: { name: 'madarch', version: runningVersion() },
       onClientInfo: (info) => { client = info.name; },
-      call: async (name, args, requestId) => {
-        if (['put_entity', 'put_edge', 'retract'].includes(name)) agent ??= await product.provisionAgentBinding(session);
-        if (isPersonDecisionTool(name) && options.allowPersonDecisions) resolver ??= await product.provisionPersonDecisionBinding();
-        return await callProductTool(product, { ...agentSource(client, session, options.trustedPrincipal), operationId: requestId }, name, args, isPersonDecisionTool(name) ? resolver : agent);
+      streams: {
+        ...(options.input === undefined ? {} : { input: options.input }),
+        ...(options.output === undefined ? {} : { output: options.output }),
       },
-      streams: { input: options.input ?? process.stdin, write: (text) => { (options.output ?? process.stdout).write(text); } },
     });
     return 0;
   } finally { await product.close(); }

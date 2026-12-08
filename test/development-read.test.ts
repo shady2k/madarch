@@ -1,3 +1,4 @@
+import { serialMcpFixture } from './mcp-fixtures.js';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -367,10 +368,10 @@ test('local MCP merges same-kind duplicates and unmerges them through the durabl
       } });
     }
   }
-  const status = await mcpCommand(['--product', folder, '--home', home, '--as-person'], { input: input(), output: { write: line => {
+  const status = await mcpCommand(['--product', folder, '--home', home, '--as-person'], { ...serialMcpFixture(input(), line => {
     const reply = JSON.parse(line);
     replies.set(reply.id, reply);
-  } } });
+  }) });
   expect(status).toBe(0);
   expect(replies.has(11)).toBe(true);
 });

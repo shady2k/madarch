@@ -1265,6 +1265,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         ...(agentReads === undefined ? {} : { reads: agentReads }),
         ...(recordMcpSource === undefined ? {} : { onSourceRead: recordMcpSource }),
       }, {
+        ...(signal === undefined ? {} : { signal }),
         notice: () => [meter?.wrapNotice(), wiring.pause?.takeNotice()].filter((one) => one !== undefined).join('\n\n') || undefined,
         submit: async (input) => await submission.submit(input),
         ...(questionScope === undefined ? {} : { openQuestion: (targetUid, reason) => wiring.openAgentQuestion!(targetUid, reason, questionScope) }),

@@ -18,6 +18,7 @@
  * The product's own checkout is still pinned, because its manifests are read from the commit the run stands on; what
  * changed is that the pinned checkout is handed to no code plugin and to no agent (`src/fill/plugin-turns.ts`).
  */
+import { mcpHttpPeer } from './mcp-fixtures.js';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -236,17 +237,14 @@ test('a product that links no repository has its catalogue and no code entity at
  * sections 3 and 4). It never streams what it read into its answer: the chat text is no channel for facts.
  */
 const BOUNDARY_AGENT = String.raw`import { createInterface } from 'node:readline';
+${mcpHttpPeer}
 import { appendFileSync, readdirSync } from 'node:fs';
 const record = process.argv[2];
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
 let sequence = 0;
 let session;
 const post = async (server, body) => {
-  const headers = Object.fromEntries((server.headers ?? []).map((one) => [one.name, one.value]));
-  const response = await fetch(server.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', ...headers }, body: JSON.stringify(body) });
-  if (response.status === 202) return null;
-  if (!response.ok) throw new Error('the MCP server answered HTTP ' + response.status + ': ' + (await response.text()));
-  return await response.json();
+  return await mcpPost(server, body);
 };
 const tool = async (server, name, args) => {
   const answer = await post(server, { jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name, arguments: args } });

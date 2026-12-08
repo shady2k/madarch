@@ -2,7 +2,8 @@
  * The graph a fill's agent reads (owner's decision, 2026-11-15): the schema of the product's catalogue, one GraphQL
  * operation over the graph the fill writes, and one text field of one entity in a line range — a file's text through
  * the graph. The reads stand beside the graph's own storage (`src/graph`), because they are the graph store's answer;
- * the server the agent's session is given is `src/fill/agent-graph.ts`.
+ * the server the agent's session is given is `src/fill/agent-graph.ts`, and the definitions of the tools it lists are
+ * the registry's (`src/mcp/registry/fill.ts`, decision 0042).
  *
  * Nothing here writes: an agent's write is its answer to the unit, which the fill publishes with its evidence.
  */
@@ -15,7 +16,8 @@ import { pluginGraphValue } from './plugin-turns.js';
 import { schemaSummary } from './schema-summary.js';
 import type { GraphContract } from './contract.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
-import type { McpToolDefinition, UnitToolAnswer } from '../mcp/types.js';
+import { fillGraphReadNames } from '../mcp/registry.js';
+import type { UnitToolAnswer } from '../mcp/types.js';
 import type { AgentSourceReads } from '../plugin/agent-source.js';
 
 const WHERE = 'src/graph/agent-reads.ts';
@@ -35,44 +37,6 @@ export interface AgentGraphSource {
   /** Receives successful pinned blob reads after the GraphQL snapshot transaction has closed. */
   readonly onSourceRead?: (request: Parameters<AgentSourceReads['readText']>[0]) => Promise<void>;
 }
-
-const object = (properties: Record<string, unknown>, required: readonly string[]): Record<string, unknown> =>
-  ({ type: 'object', additionalProperties: false, required, properties });
-
-/** The reads a fill agent makes: the schema, one GraphQL operation, one text field in a line range. */
-export const AGENT_GRAPH_TOOLS: readonly McpToolDefinition[] = [
-  {
-    name: 'graph_schema',
-    description: 'The product catalogue the graph holds, as an index: the Query entry points, every kind with its GraphQL type and list root, and every edge kind with its ends. Call it with {"kinds": [...], "edges": [...]} for the fields and keys of chosen kinds and edges; a large answer names a "next" cursor to continue at. The full SDL is served over HTTP, not here.',
-    inputSchema: object({
-      kinds: { type: 'array', items: { type: 'string' }, description: 'The catalogue kinds whose fields and keys to describe.' },
-      edges: { type: 'array', items: { type: 'string' }, description: 'The catalogue edges whose fields to describe.' },
-      cursor: { type: 'string', description: 'The "next" cursor an earlier answer named, with the same kinds and edges.' },
-      limit: { type: 'integer', description: 'The most items one page may hold; the window of bytes still bounds the page.' },
-    }, []),
-  },
-  {
-    name: 'graph_query',
-    description: 'Runs one GraphQL operation against the product graph: the entities of a kind, filtered by a field (text fields take {_contains} and {_like}), ordered and paged; one entity and its fields; an entity\'s edges both ways (outgoing, backlinks) and the opinions behind every value.',
-    inputSchema: object({
-      query: { type: 'string', description: 'The GraphQL operation text; graph_schema states the schema it must satisfy.' },
-      variables: { type: 'object', description: 'The operation\'s variables, keyed by name.' },
-      operationName: { type: 'string', description: 'Which operation to run when the text holds several.' },
-      lang: { type: 'string', description: 'The reader language for text fields.' },
-    }, ['query']),
-  },
-  {
-    name: 'graph_text',
-    description: 'One text field of one entity, one range of lines at a time: a file\'s text through the graph, named by its kind and its key. The answer names the range and the number of lines the field holds.',
-    inputSchema: object({
-      kind: { type: 'string', description: 'The entity\'s kind, as the schema names it.' },
-      key: { type: 'object', description: 'The entity\'s key fields and their values.' },
-      field: { type: 'string', description: 'The text field to read, such as content.' },
-      lineStart: { type: 'integer', description: 'The first line of the range, counting from 1; the first line of the field when left out.' },
-      lineEnd: { type: 'integer', description: 'The last line of the range, both ends included; the last line of the field when left out.' },
-    }, ['kind', 'key', 'field']),
-  },
-];
 
 /** One refusal as a tool's own content: the sentence a person reads, with the place it was made at. */
 function refused(message: string): UnitToolAnswer {
@@ -106,7 +70,7 @@ function fieldNames(text: string): Set<string> | undefined {
 /** Answers one of the agent's reads over the fill's own graph. */
 export async function callAgentGraphTool(source: AgentGraphSource, name: string, input: unknown): Promise<UnitToolAnswer> {
   try {
-    if (!AGENT_GRAPH_TOOLS.some((tool) => tool.name === name)) return refused(`${WHERE}: ${JSON.stringify(name)} is no tool of this server: the tools are ${AGENT_GRAPH_TOOLS.map((tool) => tool.name).join(', ')}`);
+    if (!fillGraphReadNames.includes(name)) return refused(`${WHERE}: ${JSON.stringify(name)} is no tool of this server: the tools are ${fillGraphReadNames.join(', ')}`);
     if (input !== null && (typeof input !== 'object' || Array.isArray(input))) return refused(`${WHERE}: the arguments are one object`);
     const args = (input ?? {}) as Record<string, unknown>;
     if (name === 'graph_schema') return schemaSummary(graphqlSchemaOf(publishedManifestOf(source.manifest)), source.contract, args);

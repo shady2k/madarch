@@ -360,7 +360,7 @@
     "test/plugin-fill-access.test.ts": 8581,
     "test/plugin-fill-applicability.test.ts": 7007,
     "test/plugin-fill-declarations.test.ts": 3444,
-    "test/plugin-fill-files.test.ts": 12177,
+    "test/plugin-fill-files.test.ts": 99371,
     "test/plugin-fill-retry-outcome.test.ts": 13046,
     "test/plugin-fill-scenarios.test.ts": 13212,
     "test/plugin-host.test.ts": 240000,
@@ -599,6 +599,9 @@
     "test/page-contract-validation.test.ts": 4474,
     "test/architecture-import-cycles.test.ts": 9748,
     "test/agent-journal-contract.test.ts": 6983,
-    "test/import-cycle-fresh-process.test.ts": 21421
+    "test/import-cycle-fresh-process.test.ts": 21421,
+    "test/mcp-registry.test.ts": 12576,
+    "test/mcp-registry.test.ts": 12576,
+    "test/architecture-mcp-registry.test.ts": 9978
   }
 }

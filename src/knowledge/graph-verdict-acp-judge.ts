@@ -7,8 +7,8 @@
 import { makeUnitAgent } from './agents.js';
 import type { ModelPair } from './model-roles.js';
 import type { DraftEnv } from '../product/home.js';
-import type { McpToolDefinition } from '../mcp/types.js';
-import type { ToolClient, UnitAgent, UnitRunStatus } from '../writer/units.js';
+import { verdictsClient, verdictsProfile } from '../mcp/registry.js';
+import type { UnitAgent, UnitRunStatus } from '../writer/units.js';
 import type { Journal } from '../writer/journal.js';
 import type { AgentPreferences } from '../fill/acp-choices.js';
 import { JudgeExecutionError } from './answer-key-judge.js';
@@ -18,31 +18,6 @@ import {
   type GraphJudgeAnswer,
   type GraphJudgeItem,
 } from './graph-verdicts.js';
-
-const VERDICT_TOOL: McpToolDefinition = {
-  name: 'verdicts',
-  description: 'Give one verdict and a one-line reason for each item below. Use only ids shown. Call exactly once with as many answers as you can decide.',
-  inputSchema: {
-    type: 'object',
-    additionalProperties: false,
-    required: ['answers'],
-    properties: {
-      answers: {
-        type: 'array',
-        items: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['id', 'verdict', 'reason'],
-          properties: {
-            id: { type: 'string', description: 'An id shown in this batch.' },
-            verdict: { type: 'string', enum: ['valid', 'invalid', 'unsure'] },
-            reason: { type: 'string', minLength: 1, description: 'One line saying why.' },
-          },
-        },
-      },
-    },
-  },
-};
 
 export interface AcpGraphJudgeOptions {
   readonly env: DraftEnv;
@@ -81,7 +56,6 @@ const promptOf = (items: readonly GraphJudgeItem[], role: 'classification' | 'an
     }
     lines.push(`  properties: ${JSON.stringify(item.properties)}`);
   }
-  lines.push('', 'Call the verdicts tool exactly once. The reason is one line.');
   return lines.join('\n');
 };
 
@@ -104,10 +78,10 @@ export function acpGraphJudge(pair: ModelPair, role: 'classification' | 'analysi
       let answers: GraphJudgeAnswer[] | undefined;
       let refusal: string | undefined;
       let calls = 0;
-      const client: ToolClient = {
-        definitions: [VERDICT_TOOL],
-        async call(tool: string, argumentsValue: unknown) {
-          if (tool !== 'verdicts') return { answer: { error: `the ${role} graph judge has only the verdicts tool` }, isError: true };
+      // The registry's `verdicts` profile is the judge's only tool: its definition, its dispatch by name and what the
+      // batch means. The judge supplies the ids it may accept and the reading of an answer; it builds no list of its own.
+      const profile = verdictsProfile({
+        verdicts: async (argumentsValue) => {
           calls += 1;
           const held = typeof argumentsValue === 'object' && argumentsValue !== null ? argumentsValue as Record<string, unknown> : {};
           const raw = Array.isArray(held.answers) ? held.answers : [];
@@ -141,13 +115,14 @@ export function acpGraphJudge(pair: ModelPair, role: 'classification' | 'analysi
           answers = accepted;
           return { answer: { accepted: true, count: accepted.length }, isError: false };
         },
-        finished() {
-          return answers !== undefined || calls >= 4;
-        },
-      };
+      });
+      const client = verdictsClient(profile, () => answers !== undefined || calls >= 4, () => ({
+        answer: { error: `the ${role} graph judge has only the verdicts tool` },
+        isError: true,
+      }));
       let status: UnitRunStatus | void;
       try {
-        status = await started().run({ id: `graph-verdicts-${role}-${items[0]?.id ?? 'none'}`, prompt: promptOf(items, role), tools: client });
+        status = await started().run({ id: `graph-verdicts-${role}-${items[0]?.id ?? 'none'}`, prompt: `${profile.instructions}\n\n${promptOf(items, role)}`, tools: client });
       } catch (error) {
         if (error instanceof JudgeExecutionError) throw error;
         throw new JudgeExecutionError(error instanceof Error ? error.message : String(error));
