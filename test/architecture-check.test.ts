@@ -164,6 +164,19 @@ test('imported mounted apps are followed recursively', async () => {
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test('named 410 handlers fail, ordinary numeric data passes and scripts cannot start servers', async () => {
+  const root = fixtureProject();
+  try {
+    writeModule(root, 'src/knowledge/addresses.ts', ["export const API = { x: '/api/x' } as const;"]);
+    writeModule(root, 'src/server/http.ts', ["const gone = () => new Response('', { status: 410 });", "route('GET', API.x, gone);", "route('GET', '/api/live', () => Response.json({ count: 410 }));"]);
+    writeModule(root, 'scripts/rogue.ts', ['Bun.serve({ port: 1234 });']);
+    const report = await architectureCheck({ root, rules: ['no-dead-http-routes', 'single-http-server'] });
+    expect(report.found.some(one => one.symbol === '410 route /api/x')).toBe(true);
+    expect(report.found.some(one => one.symbol === '410 route /api/live')).toBe(false);
+    expect(report.found.some(one => one.file === 'scripts/rogue.ts')).toBe(true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 function lineOf(lines: readonly string[], text: string): number {
   const index = lines.findIndex((line) => line.includes(text));
   if (index < 0) throw new Error(`the fixture's case writes ${JSON.stringify(text)} on no line`);

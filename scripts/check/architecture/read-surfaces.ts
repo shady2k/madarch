@@ -426,12 +426,12 @@ export function deadHttpViolations(root: string): ArchitectureViolation[] {
   const paths = new Set<string>();
   // Follow named handlers through the knowledge boundary and product methods. A visited set bounds recursion.
   const definitions = new Map<string, Node[]>();
-  for (const source of ['src/server/knowledge.ts', 'src/knowledge/product.ts']) {
+  for (const source of [file, 'src/server/knowledge.ts', 'src/knowledge/product.ts']) {
     if (!existsSync(absolutePathOf(root, source))) continue;
     const tree = parseModule(root, source).ast;
     for (const node of nodesOf(tree)) {
-      if (!['KeyValueProperty', 'ClassMethod', 'FunctionDeclaration'].includes(String(node['type']))) continue;
-      const key = (node['key'] ?? node['identifier']) as Node | undefined;
+      if (!['KeyValueProperty', 'ClassMethod', 'FunctionDeclaration', 'VariableDeclarator'].includes(String(node['type']))) continue;
+      const key = (node['key'] ?? node['identifier'] ?? node['id']) as Node | undefined;
       if (key?.['type'] !== 'Identifier') continue;
       const name = String(key['value']);
       definitions.set(name, [...(definitions.get(name) ?? []), node]);
@@ -439,7 +439,23 @@ export function deadHttpViolations(root: string): ArchitectureViolation[] {
   }
   const containsGone = (node: Node | undefined, seen = new Set<string>()): boolean => {
     for (const part of nodesOf(node)) {
-      if (part['type'] === 'NumericLiteral' && part['value'] === 410) return true;
+      if (part['type'] === 'KeyValueProperty') {
+        const key = part['key'] as Node | undefined;
+        const value = part['value'] as Node | undefined;
+        if (key?.['type'] === 'Identifier' && key['value'] === 'status' && value?.['type'] === 'NumericLiteral' && value['value'] === 410) return true;
+      }
+      if (part['type'] === 'NewExpression' || part['type'] === 'CallExpression') {
+        const callee = part['callee'] as Node | undefined;
+        const args = ((part['arguments'] as Node[] | undefined) ?? []).map(arg => (arg['expression'] as Node | undefined) ?? arg);
+        if (callee?.['type'] === 'Identifier' && ['LoopRefusal', 'refused'].includes(String(callee['value'])) && args[0]?.['type'] === 'NumericLiteral' && args[0]['value'] === 410) return true;
+      }
+      if (part['type'] === 'Identifier' && node === part) {
+        const name = String(part['value']);
+        if (!seen.has(name)) {
+          seen.add(name);
+          if ((definitions.get(name) ?? []).some(definition => containsGone(definition, seen))) return true;
+        }
+      }
       if (part['type'] !== 'CallExpression') continue;
       const callee = part['callee'] as Node | undefined;
       const object = callee?.['object'] as Node | undefined;
@@ -522,7 +538,6 @@ export function deadHttpViolations(root: string): ArchitectureViolation[] {
     const name = String(property?.['value'] ?? 'route');
     const args = ((call['arguments'] as Node[] | undefined) ?? []).map(arg => (arg['expression'] as Node | undefined) ?? arg);
     const path = pathOf(args[name === 'on' || callee['type'] === 'Identifier' ? 1 : 0], constants, api);
-    if (path !== undefined) paths.add(path);
     const line = lineAt(bytes, (call['span'] as { start: number }).start);
     if (callee['type'] === 'MemberExpression' && HONO_MOUNTS.includes(name)) {
       const child = args[1];
@@ -531,6 +546,7 @@ export function deadHttpViolations(root: string): ArchitectureViolation[] {
       }
       continue;
     }
+    if (path !== undefined) paths.add(path);
     if (containsGone(args.at(-1))) {
       found.push({ rule: 'no-dead-http-routes', file, line, symbol: `410 route ${path ?? '<unknown>'}` });
     }
@@ -544,10 +560,10 @@ export function deadHttpViolations(root: string): ArchitectureViolation[] {
  * preparation owner, a fill unit's graph server, the wiki's own standalone serve, and the MCP server, whose HTTP
  * transport answers the Model Context Protocol and no product page or API of this server (decision 0036, ALX-3151).
  */
-const INTERNAL_SERVERS = new Set(['src/server/http.ts', 'src/adapters/store-preparation-owner.ts', 'src/fill/agent-graph.ts', 'src/product-wiki/serve.ts', 'src/mcp/server.ts']);
+const INTERNAL_SERVERS = new Set(['src/server/http.ts', 'src/adapters/store-preparation-owner.ts', 'src/product-wiki/serve.ts', 'src/mcp/server.ts']);
 export function singleHttpServerViolations(root: string): ArchitectureViolation[] {
   const found: ArchitectureViolation[] = [];
-  for (const file of moduleSet(root, ['src']).modules) {
+  for (const file of moduleSet(root, ['src', 'scripts']).modules) {
     if (INTERNAL_SERVERS.has(file)) continue;
     const { ast, bytes } = parseModule(root, file);
     for (const node of nodesOf(ast)) {
