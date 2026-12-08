@@ -31,7 +31,6 @@ import { createUpdateWatch, type UpdateWatch } from './fill-updates.js';
 import { selfCommand } from './self-command.js';
 import { runningVersion } from './version.js';
 import { here } from '../model/raise.js';
-import { installOwnWiki, ownWikiOff, refreshOwnWiki } from './own-wiki.js';
 import type { ValidatedManifests } from '../graph/manifest-publication.js';
 import { setManifestPublicationState } from './manifest-publication-state.js';
 import { canStartDelegatedScope, delegatedScopeCommand } from '../plugin/sandbox-delegation.js';
@@ -914,31 +913,17 @@ export async function serveDaemon(options: { home?: string; port: number }): Pro
   phase('manifests');
   const { daemonFills } = await import('./daemon-fills.js');
   const fills = daemonFills(home);
-  // madarch's own wiki (decision 0031): installed from the copy the program carries, so a clean machine opens it with no
-  // network; a failure is told and the server runs without it.
-  const ownInstall = ownWikiOff() ? undefined : installOwnWiki({ env: process.env });
-  if (ownInstall !== undefined && !ownInstall.ok) console.error(ownInstall.message);
   try {
     const products = listProducts({ home });
     if (products.outcome !== 'listed') throw new Error(products.message);
     const findings = products.unreadable.map((one) => ({ file: one.file, line: one.line, message: one.message }));
     const validated: ValidatedManifests[] = [];
     const folders = products.products.map((one) => one.folder);
-    if (ownInstall?.ok && !folders.includes(ownInstall.folder)) folders.push(ownInstall.folder);
     const validationTerminal = startupBegin('manifest.validate');
     try {
-    const ownFolder = ownInstall?.ok ? ownInstall.folder : undefined;
     for (const folder of folders) {
       const read = validateProductManifests(folder);
       if (!read.ok) {
-        // madarch's own wiki never blocks a start (decision 0031): content the engine cannot publish is named here and
-        // its wiki answers that it could not be published, while every other product is served.
-        if (folder === ownFolder) {
-          const message = read.findings.map((one) => `${one.file}:${one.line}: ${one.message}`).join('\n');
-          console.error(`madarch's own wiki at ${folder} cannot be published: ${message}`);
-          setManifestPublicationState(folder, { status: 'failed', message });
-          continue;
-        }
         findings.push(...read.findings);
       } else if (read.value !== undefined) validated.push(read.value);
     }
@@ -989,7 +974,6 @@ export async function serveDaemon(options: { home?: string; port: number }): Pro
     const server = await startServer({
       productHome: home,
       knowledgeRoot: knowledgeRootOf(home),
-      ...(ownInstall?.ok ? { ownWiki: { folder: ownInstall.folder } } : {}),
       appFolder: process.env.MADARCH_APP_DIST,
       port: options.port,
       host: '127.0.0.1',
@@ -1014,14 +998,13 @@ export async function serveDaemon(options: { home?: string; port: number }): Pro
       }
       if (!stopping) {
         manifests = createManifestWatch(folders, publish, (line) => console.error(line), home);
-        // Re-read after the watches exist: an edit or own-wiki update during startup must not be lost.
+        // Re-read after the watches exist: an edit during startup must not be lost.
         for (const folder of folders) {
           if (stopping) break;
           await manifests.refresh(folder);
         }
       }
     })().catch((error: unknown) => console.error(`the manifest catalogue could not be watched: ${String(error)}`));
-    if (ownInstall?.ok) void refreshOwnWiki({ env: process.env }).then((line) => console.log(line), (error: unknown) => console.error(`madarch's own wiki at ${ownInstall.folder} was not refreshed: ${(error as Error).message}`));
     // The update after commits to a default branch (madarch-tzte.26.2) runs beside the wikis: its first pass reads
     // each repository's head as the baseline, and a commit after it starts one debounced run of that product. The
     // pass is not awaited here — a head that moved while the server was stopped starts a whole run in it, and a

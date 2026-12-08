@@ -15,7 +15,7 @@ import { MANIFEST_CONTRACT } from '../src/graph/manifest-contract.js';
 
 const project = join(import.meta.dir, '..');
 async function command(home: string, ...args: string[]) {
-  const env: NodeJS.ProcessEnv = { ...process.env, MADARCH_HOME: home, MADARCH_OWN_WIKI: 'off' };
+  const env: NodeJS.ProcessEnv = { ...process.env, MADARCH_HOME: home };
   delete env.MADARCH_STORE_OWNER_URL;
   delete env.MADARCH_STORE_OWNER_TOKEN;
   const child = Bun.spawn([process.execPath, 'scripts/madarch.ts', ...args, '--home', home], { cwd: project, env, stdout: 'pipe', stderr: 'pipe' });
@@ -48,7 +48,7 @@ for (const running of [false, true]) test(`reset starts a filled fixture over ${
     } finally { await filledOwner.close(); }
     const app = join(root, 'app'); mkdirSync(join(app, 'dist'), { recursive: true }); writeFileSync(join(app, 'dist', 'index.html'), '<html>Fixture</html>');
     if (running) {
-      const daemon = await ensureDaemon({ home, port: 0, appFolder: app, env: { ...process.env, MADARCH_OWN_WIKI: 'off' }, print: () => {} });
+      const daemon = await ensureDaemon({ home, port: 0, appFolder: app, env: { ...process.env }, print: () => {} });
       expect(daemon.ok, JSON.stringify(daemon)).toBe(true);
       if (!daemon.ok) return;
       started = true;

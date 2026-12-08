@@ -86,7 +86,7 @@ test.skipIf(delegated === undefined)('a launcher in a delegated scope empties th
   mkdirSync(join(app, 'assets'), { recursive: true });
   writeFileSync(join(app, 'index.html'), '<!doctype html><script src="/assets/app.js"></script>');
   writeFileSync(join(app, 'assets', 'app.js'), 'ok');
-  const env: NodeJS.ProcessEnv = { ...process.env, MADARCH_HOME: home, HOME: home, MADARCH_OWN_WIKI: 'off', MADARCH_DAEMON_TOKEN: 'hwke-test-token', MADARCH_APP_DIST: app };
+  const env: NodeJS.ProcessEnv = { ...process.env, MADARCH_HOME: home, HOME: home, MADARCH_DAEMON_TOKEN: 'hwke-test-token', MADARCH_APP_DIST: app };
   delete env['MADARCH_PLUGIN_CGROUP'];
   delete env['MADARCH_PLUGIN_SANDBOX'];
   delete env[CGROUP_ANSWER];

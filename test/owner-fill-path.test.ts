@@ -22,7 +22,7 @@ const code = join(root, 'code');
 const failures: string[] = [];
 
 function env(overrides: Record<string, string> = {}): NodeJS.ProcessEnv {
-  return { ...process.env, ...IDENTITY, MADARCH_HOME: home, MADARCH_OWN_WIKI: 'off', MADARCH_APP: app, ...overrides };
+  return { ...process.env, ...IDENTITY, MADARCH_HOME: home, MADARCH_APP: app, ...overrides };
 }
 
 function run(args: string[], options: { cwd?: string; env?: Record<string, string> } = {}): { status: number | null; stdout: string; stderr: string } {

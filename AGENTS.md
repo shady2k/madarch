@@ -129,13 +129,10 @@ Artifacts (documents, tasks, commit messages, code comments) are written in Engl
   The wiki has no reader process any more (madarch-8bdc.9): one binary runs
   as `--role api` (HTTP, MCP and the web files, reading the store directly, a
   page in its own `REPEATABLE READ` transaction) or `--role fill` (claims
-  pressed fills from the store's queue); `madarch serve` runs the api role and
+  pressed fills from the store's queue); `madarch start` runs the api role and
   one fill child at nice 10. The wiki's acceptance runs need a box that holds
   two products, their fills and a browser walk.
-- madarch's own wiki (decision 0031, madarch-m38l.10) is the repository
-  `shady2k/madarch-product`, not content of this repository. `own-wiki.lock` pins the
-  revision `scripts/build-binary.ts` embeds as a git bundle; a first start installs it at
-  `<madarch home>/madarch-wiki` and later starts fast-forward it when untouched. Change the
-  lock when the binary should carry newer pages. `MADARCH_OWN_WIKI=off` switches it off (the
-  test preload sets it, so a run never reaches the network; the tests of the wiki install a
-  fixture repository themselves). The reader's role lives in `<madarch home>/settings.json`.
+- The reader's role lives in `<madarch home>/settings.json`. madarch ships no
+  product of its own: the products home is every product a person creates, and
+  the wiki shows their pages alone (the built-in own wiki of decision 0031 went
+  with ALX-3153).

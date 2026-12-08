@@ -27,7 +27,7 @@ function makeFixture(root: string, mode: string) {
  const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
  writeFileSync(join(bin, 'bun'), `#!/bin/sh\nexec ${quote(process.execPath)} --preload ${quote(preload)} "$@"\n`, { mode: 0o700 });
  writeFileSync(join(bin, 'systemd-run'), `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(join(import.meta.dir, 'fixtures', 'startup-boundary-scope.ts'))} "$@"\n`, { mode: 0o700 });
- const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, MADARCH_HOME: folder, MADARCH_APP: app, MADARCH_APP_DIST: join(app, 'dist'), MADARCH_OWN_WIKI: 'off', MADARCH_STARTUP_TIMING: '1', MADARCH_TRACE: 'on', MADARCH_STARTUP_CONTEXT: context, STARTUP_BOUNDARY_CONFIG: config };
+ const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, MADARCH_HOME: folder, MADARCH_APP: app, MADARCH_APP_DIST: join(app, 'dist'), MADARCH_STARTUP_TIMING: '1', MADARCH_TRACE: 'on', MADARCH_STARTUP_CONTEXT: context, STARTUP_BOUNDARY_CONFIG: config };
  return { folder, home, context, collection, key, receipts, env };
 }
 export type Fixture = ReturnType<typeof makeFixture>;

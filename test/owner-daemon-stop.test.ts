@@ -23,7 +23,7 @@ for (const restart of ['daemon', 'foreground'] as const) test(`live daemon stop 
   mkdirSync(join(made.folder, 'madarch'), { recursive: true });
   writeFolderManifest(made.folder, 'kinds:\n  note: { source: graph, origin: person }\n');
   commitProduct(made.folder, 'declare a minimal catalogue');
-  const env = { ...process.env, MADARCH_HOME: base, MADARCH_OWN_WIKI: 'off', MADARCH_APP: app, PGAPPNAME: 'owner-live-client' };
+  const env = { ...process.env, MADARCH_HOME: base, MADARCH_APP: app, PGAPPNAME: 'owner-live-client' };
   const cli = (args: string[], check = true) => {
     const result = Bun.spawnSync(['bun', CLI, ...args, '--home', home], { env, stdout: 'pipe', stderr: 'pipe' });
     if (check) expect(result.exitCode).toBe(0);

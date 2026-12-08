@@ -134,40 +134,6 @@ function stageAssets(stage: string, options: BuildOptions): { ok: true } | { ok:
   return { ok: true };
 }
 
-/**
- * Lays `own-wiki`: a git bundle of madarch's own wiki (the madarch product repository, decision 0031) at the revision
- * `own-wiki.lock` names, and the revision beside it, so a first run needs no network. madarch holds no product content
- * itself: the lock line is the only thing this repository says about it. `MADARCH_OWN_WIKI_REPOSITORY` names another
- * repository to fetch from (a mirror, a test).
- */
-function stageOwnWiki(stage: string): { ok: true } | { ok: false; message: string } {
-  const lock = join(REPO_ROOT, 'own-wiki.lock');
-  let revision: string;
-  try {
-    revision = readFileSync(lock, 'utf8').trim();
-  } catch (error) {
-    return { ok: false, message: `${lock}: the pinned revision of madarch's own wiki cannot be read: ${(error as Error).message}` };
-  }
-  if (!/^[0-9a-f]{40}$/.test(revision)) return { ok: false, message: `${lock}:1: "${revision}" is no revision: the file holds the 40 hexadecimal digits of a commit of the madarch product repository` };
-  const repository = process.env.MADARCH_OWN_WIKI_REPOSITORY?.trim() || 'https://github.com/shady2k/madarch-product.git';
-  const work = mkdtempSync(join(stage, 'own-wiki-src-'));
-  const gitEnvironment: Record<string, string> = {};
-  // The variables that point git at another repository (a hook's, a worktree's) are not passed on.
-  for (const [name, value] of Object.entries(process.env)) if (value !== undefined && !GIT_LEAKS.includes(name)) gitEnvironment[name] = value;
-  const git = (args: string[], cwd = work) => spawnSync('git', args, { cwd, encoding: 'utf8', env: gitEnvironment });
-  const steps: string[][] = [['init', '--quiet', '--initial-branch=main'], ['fetch', '--quiet', repository, revision], ['checkout', '--quiet', '-B', 'main', 'FETCH_HEAD']];
-  for (const args of steps) {
-    const done = git(args);
-    if (done.status !== 0) return { ok: false, message: `madarch's own wiki cannot be embedded: git ${args[0]} of ${repository} at ${revision} (named in ${lock}) failed: ${`${done.stderr ?? ''}${done.stdout ?? ''}`.trim()}` };
-  }
-  const folder = join(stage, 'own-wiki');
-  mkdirSync(folder, { recursive: true });
-  const bundle = git(['bundle', 'create', join(folder, 'madarch-product.bundle'), 'main']);
-  if (bundle.status !== 0) return { ok: false, message: `madarch's own wiki cannot be embedded: git bundle at ${revision} failed: ${`${bundle.stderr ?? ''}${bundle.stdout ?? ''}`.trim()}` };
-  writeFileSync(join(folder, 'REVISION'), `${revision}\n`);
-  return { ok: true };
-}
-
 /** One port nothing on this machine holds right now: the free port the smoke names for the server; undefined when none can be found. */
 async function freePort(): Promise<number | undefined> {
   return await new Promise((answer) => {
@@ -369,17 +335,12 @@ async function main(argv: readonly string[]): Promise<number> {
       console.error(staged.message);
       return 2;
     }
-    const own = stageOwnWiki(stage);
-    if (!own.ok) {
-      console.error(own.message);
-      return 2;
-    }
     const artifact = `madarch-${options.os}-${options.arch}${options.os === 'windows' ? '.exe' : ''}`;
     const outfile = resolve(options.out, artifact);
     const target = options.os === 'darwin' ? `bun-darwin-${options.arch}` : options.os === 'windows' ? `bun-windows-${options.arch}` : `bun-linux-${options.arch}`;
     const run = spawnSync('bun', [
       'build', '--compile', '--compile-autoload-package-json', join(REPO_ROOT, 'scripts', 'madarch.ts'), join(REPO_ROOT, 'src', 'graph', 'read-worker.ts'),
-      '--asset', join(stage, 'wiki-app'), '--asset', join(stage, 'version'), '--asset', join(stage, 'own-wiki'),
+      '--asset', join(stage, 'wiki-app'), '--asset', join(stage, 'version'),
       '--asset', join(stage, 'locales'),
       '--target', target, '--outfile', outfile,
     ], { encoding: 'utf8' });

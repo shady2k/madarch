@@ -79,7 +79,7 @@ function fixture(): Fixture {
   mkdirSync(join(draft.folder, 'repos'), { recursive: true });
   execFileSync('ln', ['-s', code, join(draft.folder, 'repos', 'code')]);
   commitProduct(draft.folder, 'link code');
-  const env: NodeJS.ProcessEnv = { ...process.env, MADARCH_HOME: base, MADARCH_OWN_WIKI: 'off', MADARCH_APP: app };
+  const env: NodeJS.ProcessEnv = { ...process.env, MADARCH_HOME: base, MADARCH_APP: app };
   return { home, folder: draft.folder, name: 'shop', app, env };
 }
 
@@ -96,7 +96,7 @@ function catalogueShutdownFixture(): Fixture {
   mkdirSync(join(draft.folder, 'madarch'), { recursive: true });
   writeFolderManifest(draft.folder, 'kinds:\n  note: { source: graph, origin: person }\n');
   commitProduct(draft.folder, 'declare the catalogue shutdown fixture');
-  const env: NodeJS.ProcessEnv = { ...process.env, MADARCH_HOME: base, MADARCH_OWN_WIKI: 'off', MADARCH_APP: app };
+  const env: NodeJS.ProcessEnv = { ...process.env, MADARCH_HOME: base, MADARCH_APP: app };
   return { home, folder: draft.folder, name: 'shop', app, env };
 }
 

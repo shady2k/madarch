@@ -161,7 +161,7 @@ test('authenticated independent RPC preserves distinct operations and refuses mi
 test('actual independent stop and start entries receive the same context before early refusal', async () => {
  const home = join(root, 'entry-home'); mkdirSync(home);
  const app = join(root, 'entry-app'); mkdirSync(app); writeFileSync(join(app,'index.html'), '<title>fixture</title>');
- const env = { ...process.env, MADARCH_TRACE: 'on', MADARCH_STARTUP_TIMING: '1', MADARCH_STARTUP_CONTEXT: context, MADARCH_HOME: home, MADARCH_APP_DIST: app, MADARCH_OWN_WIKI: 'off' };
+ const env = { ...process.env, MADARCH_TRACE: 'on', MADARCH_STARTUP_TIMING: '1', MADARCH_STARTUP_CONTEXT: context, MADARCH_HOME: home, MADARCH_APP_DIST: app };
  const cli = join(import.meta.dir, '..', 'scripts', 'madarch.ts');
  const stop = Bun.spawnSync([process.execPath, cli, 'stop', '--home', home], { env });
  expect(stop.exitCode).toBe(0);
@@ -174,7 +174,7 @@ test('actual independent stop and start entries receive the same context before 
 test('actual idle fill role reports context and emits begin before it is stopped', async () => {
  const home = join(root,'idle-fill'); mkdirSync(home);
  const child = Bun.spawn([process.execPath, join(import.meta.dir,'..','scripts','madarch.ts'),'--role','fill','--home',home], {
-  env: { ...process.env, MADARCH_TRACE:'on', MADARCH_STARTUP_TIMING:'1', MADARCH_STARTUP_CONTEXT:context, MADARCH_HOME:home, MADARCH_OWN_WIKI:'off' }, stdout:'pipe',stderr:'pipe',
+  env: { ...process.env, MADARCH_TRACE:'on', MADARCH_STARTUP_TIMING:'1', MADARCH_STARTUP_CONTEXT:context, MADARCH_HOME:home }, stdout:'pipe',stderr:'pipe',
  });
  let text = ''; const reader = child.stderr.getReader();
  while (!collectStartup(text).records.some(r=>r.phase==='role.fill' && r.edge==='begin')) {

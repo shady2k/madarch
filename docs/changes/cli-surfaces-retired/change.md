@@ -11,19 +11,27 @@ knowledge module (ALX-3153, the rest of madarch-64o5.6 and madarch-64o5.7). Each
 and the branch's temporary git bundle with them:
 
 - `madarch serve` — a foreground server beside the home's background one (`madarch start`, `stop`,
-  `status`), which `madarch init` already starts and every other command already reaches. It was the
-  only caller of the foreground serving path in `src/product/cli.ts`, and its command entry, help
-  line, flag table and dispatch go with it. `serveWiki` and its module stay: they are the serving
-  module the product-wiki checks read, not a command of their own.
+  `status`), which `madarch init` already starts and every other command already reaches. Its command
+  entry, help line, flag table, dispatch and the foreground serving path it alone used go with it:
+  `serveWiki`, `ServeOptions`, `ServeResult` and the port probe. The module keeps the machine's
+  browser opener, which `init` and a start still ask after they print the address.
 - `madarch demo` — the demo repository and the `prepareDemo` module (`src/product/demo.ts`), its
   tests, and the help and documentation lines that offered it. The products home's `init`, `repo
-  add`, `bootstrap` and `mirror` (the release assets) remain the ways product content arrives.
+  add` and `bootstrap` remain the ways a product and its code arrive.
 - `madarch fill-stages` — the command, its help and its dispatch only. The module
   `src/product/fill-stages.ts` stays live: `src/fill/run.ts` and
   `scripts/check/architecture/fill-entry.ts` use it, and a retired command may not take a live
   module with it.
 - the `src/writer/` folder — the contracts already moved to `src/knowledge/{units,editorial,journal}.ts`
-  by the commit this change's branch merges, with their imports and their two test files renamed.
+  by the commit this change's branch merges, with their imports.
+- the built-in own wiki — the product repository a release binary used to carry and install on a
+  first start: `own-wiki.lock`, `src/product/own-wiki.ts`, `MADARCH_OWN_WIKI` and
+  `MADARCH_OWN_WIKI_REPOSITORY`, the bundle `scripts/build-binary.ts` staged and
+  `embeddedOwnWiki` read back, the daemon's install, publish and refresh of it, the server's
+  `ownWiki` option and the `own` flag of a served product (`src/server/http.ts`,
+  `src/server/knowledge.ts`), the app's own-wiki branches (the «?» help link, the status's own flag
+  in the first-run panel, the run indicator, the settings note and the hidden danger section), and
+  the `merge` case the protocol-literals rule kept for its refresh.
 
 Stories:
 - As a person who installed madarch, a product's wiki has one entry, the home's server that `init`
@@ -38,12 +46,10 @@ Stories:
   they already describe the removed `madarch new`. A `no-behavior` change proposes no capability
   file and edits no current spec, so the replay is the closure's work (document gate, `close`
   phase), not this change's.
-- The built-in own wiki, and the gate that forbids a retired surface coming back (`no-retired-surfaces`
-  for `src/writer` and the removed commands). They are the rest of ALX-3153 and are not in this
-  branch: the own wiki is woven into the daemon's start (`src/product/daemon.ts`), the server's
-  product list (`src/server/http.ts`, the `own` flag of a served product), the release build
-  (`scripts/build-binary.ts`, `src/product-wiki/release-assets.ts`) and the `merge` case of
-  `scripts/check/architecture/protocol-literals.ts`, and each of those is a piece of its own.
+- The gate that forbids a retired surface coming back (`no-retired-surfaces` for `src/writer` and
+  the removed commands). It is the rest of ALX-3153 and lands in the commit that follows this one.
+- A release build: no binary is built here, so the release itself stops carrying the pinned
+  revision when it next runs; `scripts/build-binary.ts` no longer stages the bundle at all.
 - The UI aliases, `knip` and the reachability report (ALX-3183), and the MCP registry's own path
   (`src/mcp/` already imports `../knowledge/units.js`).
 - A behaviour of any command that stays: `init`, `start`, `stop`, `status`, `list`, `repo add`,
@@ -68,13 +74,13 @@ imported from.
 None.
 
 ## Preserved contracts
-- product-wiki/serve: the wiki of a product is still served at an address, printed, and opened in the machine's browser where one can be opened; a folder with no manifest, a missing folder and a manifest that cannot be read are still refused with their cause
-- product-wiki/result: a served, an opened and a refused start still answer the same three outcomes with the reason they ended at
+- product-wiki/result: a start still answers served, opened or refused, with the reason it ended at, and the address it prints is still the one the machine's browser is asked to open
+- product-repository/list: `madarch list` still names every product the home holds, one fact per line, in code point order, and serves nothing
 - fill-stages/order: the stage graph and the order an `after` gives still come from the module the fill runs, which this change leaves in place
 
 ## Coverage
-- product-wiki/serve: test
 - product-wiki/result: test
+- product-repository/list: test
 - fill-stages/order: test
 
 ## Where it is seen
@@ -83,24 +89,22 @@ Place: `madarch --help`, its subcommands' help and each removed subcommand's own
 
 1. A person runs `madarch --help` and reads no `serve`, `demo` or `fill-stages` line, and runs `madarch serve`, `madarch demo` or `madarch fill-stages` and is told the subcommand is unknown, with the list of the ones that exist.
 2. They run `madarch init` in a folder and the products home's server answers the product's wiki at the address it prints, and `madarch start`, `madarch stop` and `madarch status` keep that one server.
-3. They read `madarch list`, whose products are named with `madarch start` as the way to open them, and a release binary they install carries no product of its own: the products home starts empty.
+3. They read `madarch list`, whose products are named with `madarch start` as the way to open them; a release binary they install carries no product of its own, the products home holds only the products they make, and the app's top bar has no «?» to a documentation wiki madarch no longer ships.
 
 ## Blocking questions
 None.
 
 ## Acceptance evidence
-In box `alx3157-r3` (2 vCPU, 4 GiB, agent-linux-01), run one check at a time because a second agent's
+In box `alx3157-r3` (2 vCPU, 4 GiB, agent-linux-01), one check at a time because a second agent's
 `bun run check` in the same box made earlyoom stop `check:architecture` twice: `bunx tsc --noEmit`,
-`bun run check:architecture` (331 violations found, 331 listed, no unreachable export and no command
-the closed list lacks), `check:ui`, `check:catalog`, `check:workflows`, `check:slow-tests` (68 listed,
-607 measured, no finding), `check:quarantine`, `check:tests` and `check:sql-budget` are clean. The
-writer's contracts were read by the two test files that still hold their names
-(`test/writer-journal.test.ts`, `test/writer-agent-tools.test.ts`) and by `tsc`; the removed surfaces
-by `test/product-cli.test.ts` (109 cases, the six that named `serve`, `demo` or the `open with:` line
-corrected here), `test/startup-trace.test.ts`, `test/startup-trace-boundaries.test.ts`,
-`test/startup-trace-handover.test.ts` (drive `daemon-serve` where they drove the foreground serve),
-`test/owner-daemon-stop.test.ts`, and `test/product-catalogue-code-boundary.test.ts` (its serving
-through `startPreparedServer`). The full suite is CI's work here.
+`bun run check:architecture` (327 violations found, 327 listed — the writer move and the own wiki each
+take their accepted entries with them), `check:ui`, `check:catalog`, `check:workflows`,
+`check:slow-tests` (68 listed, 607 measured, no finding), `check:quarantine`, `check:tests` and
+`check:sql-budget` are clean. The app in `wiki/app`: `bun run check`, `bun test` (415 cases, 0 fail)
+and `bun run build` are clean. Targeted: `test/product-cli.test.ts` (109 cases),
+`test/protocol-literals.test.ts`, `test/prepared-server.test.ts`, `test/manifest-start.test.ts`,
+`test/daemon-cgroup-launcher.test.ts`, the two startup-trace files (35 and 35 cases) and the journal's
+tools (4 cases). The full suite is CI's work here.
 
 One file this branch may not push: `.github/workflows/single-file-timings.json`. A renamed test file
 owes a fresh timing there, and the delivery identity is a GitHub App without `workflows` permission,

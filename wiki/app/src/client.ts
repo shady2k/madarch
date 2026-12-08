@@ -183,11 +183,10 @@ export async function readBootstrap(base: string, lang: string): Promise<{ boots
   return { bootstrap: answer.data.bootstrap, navigation: answer.data.navigation };
 }
 
-/** One product this server serves: its name, the folder its wiki answers under, and madarch's own wiki when it is. */
+/** One product this server serves: its name and the folder its wiki answers under. */
 export interface ProductChoice {
   readonly name: string;
   readonly folder: string;
-  readonly own?: true;
 }
 
 /** The products this server serves, and the one whose wiki is in front. */

@@ -199,7 +199,7 @@ async function serve(product: string): Promise<{ pid: number; url: string; child
   const port = await freePort();
   const server = Bun.spawn(['bun', CLI, 'serve', '--product', product, '--port', String(port), '--no-open'], {
     stdin: 'ignore', stdout: 'ignore', stderr: 'pipe',
-    env: { ...process.env, MADARCH_HOME: home, MADARCH_APP: app, MADARCH_OWN_WIKI: 'off', MADARCH_BROWSER: '', NO_COLOR: '1' },
+    env: { ...process.env, MADARCH_HOME: home, MADARCH_APP: app, MADARCH_BROWSER: '', NO_COLOR: '1' },
   });
   servers.push(server);
   const url = `http://127.0.0.1:${String(port)}`;

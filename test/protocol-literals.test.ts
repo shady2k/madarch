@@ -344,14 +344,6 @@ describe('declaration-scoped protocol literals', () => {
     expect(decisions(source.replace(']?: unknown', ']: unknown'), 'repository')).toEqual([false]);
     expect(decisions(source.replace("record['repository']", "record['missing']"), 'missing')).toEqual([false]);
   });
-  test('Git merge command occupies only the argv slot of a proven execFile adapter', () => {
-    const source = `import { execFile as execute } from 'node:child_process';
-      function git(folder: string, args: string[]) { execute('git', args, { cwd: folder }, done) }
-      function refresh() { git(folder, ['merge', '--ff-only']); git(folder, ['status', 'merge']); }
-      function fake(git: Function) { git(folder, ['merge']); }`;
-    expect(decisions(source, 'merge', 'src/product/own-wiki.ts')).toEqual([true, false, false]);
-    expect(decisions(source.replace('node:child_process', './fake.js'), 'merge', 'src/product/own-wiki.ts')).toEqual([false, false, false]);
-  });
   test('field declaration words occupy only their exact type slot', () => {
     expect(decisions(`export interface FieldDecl { type: 'text' | 'integer'; name: 'text' }
       export interface Unrelated { type: 'text' }

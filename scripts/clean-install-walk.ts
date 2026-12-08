@@ -120,7 +120,7 @@ if (installCode !== 0) process.exit(installCode);
 const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
 const npxArgs = ['--yes', 'madarch'];
 const home = join(work, 'products');
-const env = { ...process.env, MADARCH_HOME: work, MADARCH_OWN_WIKI: 'off', GIT_AUTHOR_NAME: 'Madarch Clean Walk', GIT_AUTHOR_EMAIL: 'walk@example.invalid', GIT_COMMITTER_NAME: 'Madarch Clean Walk', GIT_COMMITTER_EMAIL: 'walk@example.invalid' };
+const env = { ...process.env, MADARCH_HOME: work, GIT_AUTHOR_NAME: 'Madarch Clean Walk', GIT_AUTHOR_EMAIL: 'walk@example.invalid', GIT_COMMITTER_NAME: 'Madarch Clean Walk', GIT_COMMITTER_EMAIL: 'walk@example.invalid' };
 async function removeWork(): Promise<void> {
   // Stop the home's background server after the foreground walk has ended too,
   // on both success and failure, before deleting its files.

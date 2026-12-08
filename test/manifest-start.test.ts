@@ -41,7 +41,7 @@ test('madarch start refuses invalid manifests before its wiki listens, printing 
   writeFileSync(join(app, 'dist', 'index.html'), '<!doctype html><title>Fixture wiki</title>');
   const port = await freePort();
   const child = Bun.spawn([process.execPath, join(import.meta.dir, '..', 'scripts', 'madarch.ts'), 'start', '--home', home, '--port', String(port)], {
-    env: { ...process.env, MADARCH_HOME: root, MADARCH_APP: app, MADARCH_OWN_WIKI: 'off' }, stdout: 'pipe', stderr: 'pipe',
+    env: { ...process.env, MADARCH_HOME: root, MADARCH_APP: app }, stdout: 'pipe', stderr: 'pipe',
   });
   const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
   expect(code).not.toBe(0);
@@ -75,7 +75,7 @@ test('daemon publishes and refreshes a never-filled catalogue while content rema
   }
   const port = await freePort();
   const child = Bun.spawn([process.execPath, join(import.meta.dir, '..', 'scripts', 'madarch.ts'), 'daemon-serve', '--home', home, '--port', String(port)], {
-    env: { ...process.env, MADARCH_HOME: root, MADARCH_APP_DIST: app, MADARCH_OWN_WIKI: 'off', MADARCH_STARTUP_TIMING: '1', MADARCH_TRACE: 'on' }, stdout: 'pipe', stderr: 'pipe',
+    env: { ...process.env, MADARCH_HOME: root, MADARCH_APP_DIST: app, MADARCH_STARTUP_TIMING: '1', MADARCH_TRACE: 'on' }, stdout: 'pipe', stderr: 'pipe',
   });
   let diagnostics = '';
   const errors = (async () => {

@@ -482,8 +482,7 @@ function gitArgumentLiteral(module: GateModule, node: Node): boolean {
   const args = array['elements'] as { expression: Node }[];
   const snapshotBlob = module.file === 'src/plugin/repository-snapshot.ts' && word === 'blob'
     && args[1]?.expression === node && value(args[0]?.expression ?? {}) === 'cat-file';
-  const ownWikiMerge = module.file === 'src/product/own-wiki.ts' && word === 'merge' && args[0]?.expression === node;
-  if (!snapshotBlob && !ownWikiMerge) return false;
+  if (!snapshotBlob) return false;
   const callee = call['callee'] as Node;
   if (!named(callee, 'git')) return false;
   const target = context(module).nodes.find(part => part['type'] === 'FunctionDeclaration' && same(part['identifier'] as Node, callee)
@@ -502,7 +501,6 @@ function gitArgumentLiteral(module: GateModule, node: Node): boolean {
     if (!imported || value(actual[0]?.expression ?? {}) !== 'git') return false;
     const argv = actual[1]?.expression;
     if (argv === undefined) return false;
-    if (ownWikiMerge) return same(argv, parameter);
     if (argv['type'] !== 'ArrayExpression') return false;
     const forwarded = argv['elements'] as { spread?: unknown; expression: Node }[];
     return forwarded.length === 3 && value(forwarded[0]?.expression ?? {}) === '-C'

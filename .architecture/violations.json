@@ -386,21 +386,6 @@
   },
   {
     "rule": "extraction-boundary",
-    "file": "src/product/own-wiki.ts",
-    "symbol": "execFile()"
-  },
-  {
-    "rule": "extraction-boundary",
-    "file": "src/product/own-wiki.ts",
-    "symbol": "node:child_process"
-  },
-  {
-    "rule": "extraction-boundary",
-    "file": "src/product/own-wiki.ts",
-    "symbol": "node:fs"
-  },
-  {
-    "rule": "extraction-boundary",
     "file": "src/product/self-command.ts",
     "symbol": "node:fs"
   },
@@ -683,11 +668,6 @@
     "rule": "no-product-data",
     "file": "src/product/manifest/kinds.ts",
     "symbol": "product"
-  },
-  {
-    "rule": "no-product-data",
-    "file": "src/product/own-wiki.ts",
-    "symbol": "remote"
   },
   {
     "rule": "no-product-data",

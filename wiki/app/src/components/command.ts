@@ -173,7 +173,6 @@ export interface ProductSettingsAnswer {
   /** The optional soft pause: the spend after which a fill pauses; null when the pause is off (owner's decision, 2026-11-30). */
   readonly pauseAfterTokens: number | null;
   readonly busy: boolean;
-  readonly own?: boolean;
 }
 
 /** One row of the graph verdict report a person still has to look at (madarch-mwhd.1). */
@@ -363,8 +362,6 @@ export interface FillStatusAnswer {
   readonly manifestGuide?: string;
   /** A repository's fill stopped before its last commit: the graph holds part of it. */
   readonly incomplete?: boolean;
-  /** madarch's own wiki is documentation: it offers no fill. */
-  readonly own?: boolean;
 }
 
 /** One kind and plugin of a run: how much of it is done and in what state. */

@@ -139,8 +139,6 @@ export function createKnowledgePart(
   siblings: () => { name: string; folder: string }[],
   /** The environment the user's settings are found by (the madarch home); the process's own when left out. */
   env: DraftEnv = process.env,
-  /** madarch's own wiki (decision 0031): it is documentation, so its status says so and the app offers no fill. */
-  own = false,
 ): KnowledgePart {
   const { json, refused, errorLog } = makers;
   /** The commands whose selector is the query of a POST: the run a paused-run press names. */
@@ -374,7 +372,7 @@ function fillRefusalCode(message: string): string | undefined {
       if ('message' in identity) throw new WikiReadError(identity.message);
       return { response: json(200, { id: identity.id, name: identity.name, folder: identity.folder }) };
     }, false),
-    status: guarded('read the product', async () => ({ response: json(200, own ? { ...(await product.status()), own: true } : await product.status()) }), false),
+    status: guarded('read the product', async () => ({ response: json(200, await product.status()) }), false),
     kindUsage: guarded('read the kind\'s agent spend', async (request) => {
       const kind = new URL(request.url).searchParams.get('kind');
       if (kind === null || kind.trim() === '') return refused(400, { field: 'kind', message: '"kind" is required: a kind the manifest declares' });
@@ -425,8 +423,6 @@ function fillRefusalCode(message: string): string | undefined {
     fill: guarded('start the fill', async (request) => {
       const crossSite = foreign(request);
       if (crossSite !== undefined) return refused(403, { message: crossSite });
-      // madarch's own wiki is documentation, but it is a product repository: its own files are read by a fill, and its pages
-      // are the graph's (madarch-hsqs stage C). It has no code repository and no agent stage, so the fill reads its files only.
       // The press names the agent it was made for, so a choice saved from another tab meanwhile is not run under this press's consent.
       let expectAgent: string | null | undefined;
       let language: string | undefined;
@@ -500,7 +496,6 @@ function fillRefusalCode(message: string): string | undefined {
     }),
     fillPlan: guarded('plan the fill', async (request) => {
       const crossSite = foreign(request); if (crossSite !== undefined) return refused(403, { message: `${here()}: ${crossSite}` });
-      if (own) return refused(409, { message: `${here()}: madarch's own wiki is documentation: it has no code to read and no entities of a product to fill` });
       const asked = await selectionBody(request);
       if ('bad' in asked) return asked.bad;
       const plan = await product.fillPlan(asked.selection.selected, asked.selection.pluginsOnly, request.signal);
@@ -508,7 +503,6 @@ function fillRefusalCode(message: string): string | undefined {
     }, true),
     fillSelected: guarded('fill the selected entities', async (request) => {
       const crossSite = foreign(request); if (crossSite !== undefined) return refused(403, { message: `${here()}: ${crossSite}` });
-      if (own) return refused(409, { message: `${here()}: madarch's own wiki is documentation: it has no code to read and no entities of a product to fill` });
       const asked = await selectionBody(request);
       if ('bad' in asked) return asked.bad;
       const kinds = readKinds(product.folder);
@@ -525,7 +519,6 @@ function fillRefusalCode(message: string): string | undefined {
     pause: guarded('pause the fill', async (request) => {
       const crossSite = foreign(request);
       if (crossSite !== undefined) return refused(403, { message: `${here()}: ${crossSite}` });
-      if (own) return refused(409, { message: `${here()}: madarch's own wiki is documentation: there is no run to pause` });
       const runId = new URL(request.url).searchParams.get('run');
       if (runId !== null) {
         if (runId.trim() === '') return refused(400, { field: 'run', message: `${here()}: run must name one fill run` });
@@ -540,7 +533,6 @@ function fillRefusalCode(message: string): string | undefined {
     stop: guarded('stop the fill', async (request) => {
       const crossSite = foreign(request);
       if (crossSite !== undefined) return refused(403, { message: `${here()}: ${crossSite}` });
-      if (own) return refused(409, { message: `${here()}: madarch's own wiki is documentation: there is no run to stop` });
       // The second press confirms: the first answer counts the pages this run rewrote and says that they stay.
       let confirm = false;
       if (request.headers.get('content-type')?.includes('application/json')) {
@@ -565,7 +557,6 @@ function fillRefusalCode(message: string): string | undefined {
     resume: guarded('resume the paused fill', async (request) => {
       const crossSite = foreign(request);
       if (crossSite !== undefined) return refused(403, { message: `${here()}: ${crossSite}` });
-      if (own) return refused(409, { message: `${here()}: madarch's own wiki is documentation: there is no run to continue` });
       const runId = new URL(request.url).searchParams.get('run');
       if (runId === null || runId.trim() === '') return refused(400, { field: 'run', message: `${here()}: run must name one fill run` });
       let asked: { addTokens: number; revision?: number } = { addTokens: 0 };
@@ -583,7 +574,6 @@ function fillRefusalCode(message: string): string | undefined {
     partial: guarded('finish the paused fill with what it has', async (request) => {
       const crossSite = foreign(request);
       if (crossSite !== undefined) return refused(403, { message: `${here()}: ${crossSite}` });
-      if (own) return refused(409, { message: `${here()}: madarch's own wiki is documentation: there is no run to finish` });
       const runId = new URL(request.url).searchParams.get('run');
       if (runId === null || runId.trim() === '') return refused(400, { field: 'run', message: `${here()}: run must name one fill run` });
       const finished = await product.finishFillRunPartial(runId);
@@ -630,7 +620,6 @@ function fillRefusalCode(message: string): string | undefined {
     reset: guarded('start over', async (request) => {
       const crossSite = foreign(request);
       if (crossSite !== undefined) return refused(403, { message: `${product.folder}:1: ${crossSite}` });
-      if (own) return refused(403, { message: `${product.folder}:1: madarch's own wiki is documentation, not a product to start over: its pages are not rewritten here` });
       // A GET asks what a reset would remove and keep (a HEAD asks the same, being a GET without a body); a POST does it.
       if (reads(request)) return { response: json(200, await product.resetPlan()) };
       let expected: ResetPlan | undefined;
@@ -649,7 +638,6 @@ function fillRefusalCode(message: string): string | undefined {
     }),
     problemDismiss: guarded('record that a problem is not one', async (request) => {
       const crossSite = foreign(request); if (crossSite !== undefined) return refused(403, { message: crossSite });
-      if (own) return refused(403, { message: "madarch's own wiki is documentation: a dismissal belongs to the product's repository" });
       const plain = notJson(request); if (plain !== undefined) return refused(415, { message: plain });
       let body: unknown; try { body = await request.json(); } catch (error) { return refused(400, { message: `the request body is not JSON: ${(error as Error).message}` }); }
       const value = body as { id?: unknown; reason?: unknown } | null;
@@ -664,7 +652,6 @@ function fillRefusalCode(message: string): string | undefined {
     }),
     problemTask: guarded('create a task from a problem', async (request) => {
       const crossSite = foreign(request); if (crossSite !== undefined) return refused(403, { message: crossSite });
-      if (own) return refused(403, { message: "madarch's own wiki is documentation: a task is opened in the product's repository" });
       const plain = notJson(request); if (plain !== undefined) return refused(415, { message: plain });
       let body: unknown; try { body = await request.json(); } catch (error) { return refused(400, { message: `the request body is not JSON: ${(error as Error).message}` }); }
       const id = (body as { id?: unknown } | null)?.id;
@@ -682,10 +669,9 @@ function fillRefusalCode(message: string): string | undefined {
       return { response: json(200, await product.refreshPlan(language ?? undefined)) };
     }),
     productSettings: guarded('read the product settings', async (request) => {
-      if (reads(request)) return { response: json(200, { ...(await product.settingsView()), ...(own ? { own: true } : {}) }) };
+      if (reads(request)) return { response: json(200, await product.settingsView()) };
       const crossSite = foreign(request);
       if (crossSite !== undefined) return refused(403, { message: crossSite });
-      if (own) return refused(403, { message: "madarch's own wiki is documentation: it has no agent, no pages to write and no settings of a product" });
       const plain = notJson(request);
       if (plain !== undefined) return refused(415, { message: plain });
       let body: unknown;
@@ -734,7 +720,6 @@ function fillRefusalCode(message: string): string | undefined {
     modelRole: guarded('assign the model role', async (request) => {
       const crossSite = foreign(request);
       if (crossSite !== undefined) return refused(403, { message: crossSite });
-      if (own) return refused(403, { message: "madarch's own wiki is documentation: it has no model roles to assign" });
       const plain = notJson(request);
       if (plain !== undefined) return refused(415, { message: plain });
       let body: unknown;
@@ -782,7 +767,6 @@ function fillRefusalCode(message: string): string | undefined {
       }
       const crossSite = foreign(request);
       if (crossSite !== undefined) return refused(403, { message: crossSite });
-      if (own) return refused(403, { message: "madarch's own wiki is documentation: it has no graph verdicts to configure" });
       const plain = notJson(request);
       if (plain !== undefined) return refused(415, { message: plain });
       let body: unknown;
@@ -799,7 +783,6 @@ function fillRefusalCode(message: string): string | undefined {
     startFresh: guarded('start from scratch', async (request) => {
       const crossSite = foreign(request);
       if (crossSite !== undefined) return refused(403, { message: crossSite });
-      if (own) return refused(403, { message: "madarch's own wiki is documentation, not a product to start from scratch: its pages are not rewritten here" });
       let expected: ResetPlan | undefined;
       if (request.headers.get('content-type')?.includes('application/json')) {
         let body: unknown;
