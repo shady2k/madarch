@@ -594,6 +594,7 @@
     "test/agent-fill-key-edges.test.ts": 5243,
     "test/knowledge-settings-concurrency.test.ts": 3958,
     "test/graph-write-instant-order.test.ts": 8528,
-    "test/http-head.test.ts": 27618
+    "test/http-head.test.ts": 27618,
+    "test/file-text-blob.test.ts": 13400
   }
 }
