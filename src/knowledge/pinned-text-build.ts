@@ -1,0 +1,243 @@
+/**
+ * The pinned text index's build (ADR 0042, "R3 pinned-text index design"): a lazy, deduplicated job on the store's one
+ * queue, claimed by the fill role, which reads the missing blobs through the plugin host and publishes the snapshot's
+ * revision. The reader never waits for it — the first `search_entities` for an unbuilt revision enqueues it and answers
+ * `coverage.sourceText: 'unavailable'` with `PINNED_TEXT_INDEX_LAGGING` — and an unchanged blob is never read twice.
+ *
+ * The job carries the snapshot it was asked for, so the worker does not have to recompute the membership the reader
+ * already resolved: pins, the exact pin set, the revision and every canonical file tuple. Before anything is written the
+ * worker resolves the corpus again, in its own snapshot, and refuses a job whose revision no longer matches what the
+ * graph now states — a search after that change asks for its own revision. Before sealing, a revision whose domain has
+ * since gained a newer ready publication is dropped rather than sealed, so a stale job cannot replace what a reader can
+ * already resolve.
+ *
+ * One job is one revision, and the queue's singleton key is that revision, so a hundred searches of the same unbuilt
+ * snapshot make one job. The blobs are read in batches and each payload is stored as it arrives; the membership is
+ * staged in batches and the publication is sealed only once every planned file has an outcome — indexed, or excluded
+ * with its terminal reason (binary, over the size bound, excluded by the policy, or unreadable after the queue's own
+ * last attempt).
+ */
+import type { DatabaseOwner, OuterTransaction } from '../adapters/database-owner.js';
+import { pinnedTextIndex, type PinnedTextBlobKey, type PinnedTextMember, type PinnedTextPayload, type PinnedTextPublication } from '../adapters/pinned-text-index.js';
+import type { ClaimedJob, QueueService } from '../fill/queue.js';
+import { readPublishedManifest } from '../graph/manifest-publication.js';
+import type { KindsManifest } from '../product/manifest/kinds.js';
+import { resolveFileText } from './file-text-kind.js';
+import { pinnedTextCorpusIn } from '../graph/records.js';
+import { describeReadFailure } from '../plugin/wire.js';
+import {
+  PINNED_TEXT_INDEX_FORMAT, PINNED_TEXT_MAX_BYTES, PINNED_TEXT_OBJECT_FORMAT,
+  pinnedTextPolicy, pinnedTextRepositorySnapshot, pinnedTextSourceRevision,
+  type PinnedTextOmissionCode, type PinnedTextPin, type PinnedTextSnapshotFile,
+} from './pinned-text-revision.js';
+import type { FileTextResult } from './file-text-shape.js';
+
+const WHERE = 'src/knowledge/pinned-text-build.ts';
+
+/** The queue a pinned text revision is built on: the store's one queue, beside the fills and the file reads. */
+export const PINNED_TEXT_QUEUE = 'pinned-text-index';
+
+/** How many blobs one pass reads before it stages what it has: bounded work, bounded memory, a queue that can be swept. */
+export const PINNED_TEXT_READ_BATCH = 16;
+
+/** How many members one staging statement writes. */
+export const PINNED_TEXT_STAGE_BATCH = 200;
+
+/** The plugin that reads a repository's blobs, as the file-text queue names it. */
+export const PINNED_TEXT_PLUGIN = 'plugins/git';
+
+/** One file the job plans: its canonical tuple and either the blob to read or the terminal reason it holds none. */
+export type PinnedTextJobFile = PinnedTextSnapshotFile;
+
+/** What one build job states: the publication it publishes and the snapshot it publishes. */
+export interface PinnedTextBuildJob {
+  /** The reader population the publication serves; a stable name, not a pin set. */
+  readonly domain: string;
+  readonly pins: readonly PinnedTextPin[];
+  /** The exact pin set, as the publication names it. */
+  readonly pinsText: string;
+  readonly revision: string;
+  /** The product folder and the repositories' folders in it: what the plugin host confines a read to. */
+  readonly product: string;
+  readonly roots: Readonly<Record<string, string>>;
+  readonly files: readonly PinnedTextJobFile[];
+}
+
+/** What reads one blob: the plugin host's own reader, handed in so this module holds no sandbox. */
+export interface PinnedTextBlobReader {
+  (ask: {
+    readonly product: string;
+    readonly plugin: string;
+    readonly repository: string;
+    readonly root: string;
+    readonly blob: string;
+    readonly from?: number;
+    readonly fromColumn?: number;
+  }): Promise<FileTextResult>;
+}
+
+export interface PinnedTextBuildOptions {
+  readonly readBlob: PinnedTextBlobReader;
+  readonly batchSize?: number;
+  readonly stageBatchSize?: number;
+  readonly log?: (line: string) => void;
+  /**
+   * True on the queue's last allowed attempt: a blob still unreadable then is a terminal `SOURCE_UNAVAILABLE` omission
+   * rather than another failure, so the revision can seal and its coverage can say what it lost (a revision the reader
+   * could never resolve would answer `lagging` forever).
+   */
+  readonly terminalOnFailure?: boolean;
+}
+
+/** Declares the build queue: one revision is one job, and a build that dies is retried once before it is dead-lettered. */
+export async function declarePinnedTextIndexQueue(queue: QueueService): Promise<void> {
+  await queue.declare({ name: PINNED_TEXT_QUEUE, leaseSeconds: 900, retries: 1, retryDelaySeconds: 30, retryBackoff: false, singletons: true });
+}
+
+/** Asks for one revision's build; nothing is created while an unfinished job already carries that revision. */
+export async function askPinnedTextIndex(queue: QueueService, job: PinnedTextBuildJob): Promise<string | null> {
+  const held = await queue.enqueue({ queue: PINNED_TEXT_QUEUE, data: job, singletonKey: job.revision });
+  return held.created ? held.id : null;
+}
+
+/** The oldest builds waiting, claimed for this pass. */
+export async function claimPinnedTextIndexes(queue: QueueService, limit = 1): Promise<readonly ClaimedJob<PinnedTextBuildJob>[]> {
+  return await queue.claim<PinnedTextBuildJob>({ queue: PINNED_TEXT_QUEUE, limit });
+}
+
+/** The publication a job publishes. */
+export function pinnedTextPublicationOf(job: PinnedTextBuildJob): PinnedTextPublication {
+  return { domain: job.domain, pins: job.pinsText, sourceRevision: job.revision };
+}
+
+/** The blob key one file names in the cache. */
+function blobKeyOf(repository: string, blob: string): PinnedTextBlobKey {
+  return { repository, blob, objectFormat: PINNED_TEXT_OBJECT_FORMAT, indexFormat: PINNED_TEXT_INDEX_FORMAT };
+}
+
+/**
+ * One blob's searchable text, or the terminal reason it holds none: read in the host's own page sizes and joined back
+ * into one text, never past the size bound — a larger blob is an exclusion, not a truncation.
+ */
+async function readPinnedTextBlob(
+  job: PinnedTextBuildJob, file: Extract<PinnedTextJobFile, { readonly blob: string }>, options: PinnedTextBuildOptions,
+): Promise<PinnedTextPayload> {
+  const root = job.roots[file.repository];
+  if (root === undefined) return { outcome: 'excluded', reason: 'PINNED_TEXT_SOURCE_UNAVAILABLE' };
+  const chunks: string[] = [];
+  let from: number | undefined;
+  let fromColumn: number | undefined;
+  for (let page = 0; page < 64; page++) {
+    const answer = await options.readBlob({
+      product: job.product, plugin: PINNED_TEXT_PLUGIN, repository: file.repository, root, blob: file.blob,
+      ...(from === undefined ? {} : { from }),
+      ...(fromColumn === undefined ? {} : { fromColumn }),
+    });
+    if (answer.binary) return { outcome: 'excluded', reason: 'PINNED_TEXT_BINARY' satisfies PinnedTextOmissionCode };
+    if (answer.bytes > PINNED_TEXT_MAX_BYTES) return { outcome: 'excluded', reason: 'PINNED_TEXT_OVER_LIMIT' satisfies PinnedTextOmissionCode };
+    chunks.push(answer.text);
+    if (answer.complete || answer.next === null) return { content: chunks.join('') };
+    from = answer.next.line;
+    fromColumn = answer.next.column === 1 ? undefined : answer.next.column;
+  }
+  // Sixty-four pages of a blob under the bound is more than the bound itself: the text is not one this cache reads.
+  return { outcome: 'excluded', reason: 'PINNED_TEXT_OVER_LIMIT' satisfies PinnedTextOmissionCode };
+}
+
+/** The members one snapshot stages, from the plan and the payload each file ended up with. */
+function stagedMembers(
+  job: PinnedTextBuildJob, outcomes: ReadonlyMap<string, PinnedTextPayload>,
+): readonly PinnedTextMember[] {
+  return job.files.map((file): PinnedTextMember => {
+    if ('omission' in file) {
+      return { uid: file.uid, commit: file.commit, path: file.path, repository: file.repository, omission: file.omission };
+    }
+    const held = outcomes.get(`${file.repository}\u0000${file.blob}`);
+    if (held === undefined) throw new Error(`${WHERE}:1: the file ${file.path} of ${file.repository} has no payload of ${file.blob} to stage`);
+    if ('content' in held) return { uid: file.uid, commit: file.commit, path: file.path, blob: blobKeyOf(file.repository, file.blob) };
+    return { uid: file.uid, commit: file.commit, path: file.path, repository: file.repository, omission: held.reason };
+  });
+}
+
+/** The snapshot the graph states now for the job's pins, or a revision that no longer matches when one pin moved. */
+async function currentSnapshotIn(
+  transaction: OuterTransaction, manifest: KindsManifest, job: PinnedTextBuildJob,
+): Promise<{ revision: string; files: readonly PinnedTextJobFile[] }> {
+  const role = resolveFileText(manifest);
+  const corpus = await pinnedTextCorpusIn(transaction, [...new Set(job.pins.map(pin => pin.repository))], manifest);
+  const files = job.pins.flatMap(pin => pinnedTextRepositorySnapshot(pin, corpus.files.get(pin.repository) ?? [], role));
+  return {
+    revision: pinnedTextSourceRevision(job.pins, pinnedTextPolicy(role), files),
+    files,
+  };
+}
+
+/**
+ * Builds one revision: stages every member, reads the blobs the cache lacks, and seals once every planned file has an
+ * outcome. Answers `stale` when the graph moved past the job's revision (nothing is written), `superseded` when a newer
+ * ready publication took the domain while this one read (the staging is dropped), and `sealed` otherwise.
+ */
+export async function buildPinnedTextRevision(
+  owner: DatabaseOwner, job: PinnedTextBuildJob, options: PinnedTextBuildOptions,
+): Promise<'sealed' | 'superseded' | 'stale'> {
+  const publication = pinnedTextPublicationOf(job);
+  const manifest = await owner.transaction('snapshot', async transaction => await readPublishedManifest(transaction));
+  if (manifest === undefined) throw new Error(`${WHERE}:1: the store holds no published catalogue, so no pinned text can be indexed`);
+  const current = await owner.transaction('snapshot', async transaction => await currentSnapshotIn(transaction, manifest, job));
+  if (current.revision !== job.revision) return 'stale';
+
+  const files = job.files.filter((file): file is Extract<PinnedTextJobFile, { readonly blob: string }> => 'blob' in file);
+  const keys = new Map<string, PinnedTextBlobKey>();
+  for (const file of files) keys.set(`${file.repository}\u0000${file.blob}`, blobKeyOf(file.repository, file.blob));
+  const missing = await pinnedTextIndex.missingPayloads(owner, [...keys.values()]);
+  const outcomes = new Map<string, PinnedTextPayload>();
+  const batchSize = options.batchSize ?? PINNED_TEXT_READ_BATCH;
+  for (let start = 0; start < missing.length; start += batchSize) {
+    const batch = missing.slice(start, start + batchSize);
+    for (const key of batch) {
+      const file = files.find(candidate => candidate.repository === key.repository && candidate.blob === key.blob)!;
+      let payload: PinnedTextPayload;
+      try {
+        payload = await readPinnedTextBlob(job, file, options);
+      } catch (error) {
+        // The queue's own last attempt is the bounded retry: a blob still unreadable then is a terminal omission, so the
+        // revision can seal and its coverage can say what it lost. Before that the job is failed and retried.
+        const message = describeReadFailure(error);
+        options.log?.(`madarch pinned text: ${file.repository}/${file.path} could not be read: ${message}`);
+        if (options.terminalOnFailure !== true) throw error instanceof Error ? error : new Error(`${WHERE}:1: ${message}`);
+        payload = { outcome: 'excluded', reason: 'PINNED_TEXT_SOURCE_UNAVAILABLE' };
+      }
+      outcomes.set(`${key.repository}\u0000${key.blob}`, payload);
+      await pinnedTextIndex.putPayload(owner, key, payload);
+    }
+  }
+  const members = stagedMembers(job, outcomes);
+  const stageBatchSize = options.stageBatchSize ?? PINNED_TEXT_STAGE_BATCH;
+  for (let start = 0; start < members.length; start += stageBatchSize) {
+    await pinnedTextIndex.stage(owner, publication, members.slice(start, start + stageBatchSize));
+  }
+  return await pinnedTextIndex.sealUnlessSuperseded(owner, publication);
+}
+
+/**
+ * Serves one pass of the build queue: claims a build, runs it and settles the job. A job that failed is left for its
+ * retry; its dead letter is the queue's own record, and the reader keeps answering honest unavailable coverage.
+ */
+export async function servePinnedTextIndexes(
+  queue: QueueService, owner: DatabaseOwner, options: PinnedTextBuildOptions,
+): Promise<number> {
+  const jobs = await claimPinnedTextIndexes(queue);
+  for (const job of jobs) {
+    try {
+      const result = await buildPinnedTextRevision(owner, job.data, {
+        ...options, terminalOnFailure: job.attempt >= job.retries,
+      });
+      await queue.complete(PINNED_TEXT_QUEUE, job, { result });
+    } catch (error) {
+      const message = describeReadFailure(error);
+      options.log?.(`madarch pinned text: the build of ${job.data.revision.slice(0, 12)} failed: ${message}`);
+      await queue.fail(PINNED_TEXT_QUEUE, job, message);
+    }
+  }
+  return jobs.length;
+}

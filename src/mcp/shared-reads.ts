@@ -9,6 +9,9 @@ import { sharedReadRequests, type SharedReadInput, type SharedReadTool } from '.
 import { ReadPage, ReadRefusal, READ_BYTES, READ_NOTE_BYTES, readCursorSecret, readError, readFailure } from './read-response.js';
 import { entities, evidenceSupport, graphText, overview, search, sourceSelector, targetError, type EvidenceSupport } from './shared-read-data.js';
 import type { UnitToolAnswer } from './types.js';
+import type { PinnedTextBuildJob } from '../knowledge/pinned-text-build.js';
+import type { PinnedTextReadAnswer } from '../knowledge/pinned-text-read.js';
+import type { OuterTransaction } from '../adapters/database-owner.js';
 
 type PinnedRequest = Parameters<AgentSourceReads['readText']>[0] & { readonly commit?: string };
 
@@ -21,6 +24,19 @@ interface SharedGraphSource {
   readonly pinnedCommit?: (repository: string) => string | undefined;
   readonly readPinned?: (ask: PinnedRequest) => ReturnType<AgentSourceReads['readText']>;
   readonly onPinnedRead?: (ask: PinnedRequest) => Promise<void>;
+  /**
+   * The pinned text index's read gate: a search resolves the sealed publication of exactly this read's pins, inside this
+   * read's snapshot. A host that has no index wired omits it, and `search_entities` reports the source coverage as
+   * unavailable rather than as an absence of matches.
+   */
+  readonly sourceText?: (ask: {
+    readonly transaction: OuterTransaction;
+    readonly manifest: KindsManifest;
+    readonly needle: string;
+    readonly limit: number;
+  }) => Promise<PinnedTextReadAnswer>;
+  /** Asks for a revision this read could not resolve: the host enqueues the build after the snapshot, never inside it. */
+  readonly onSourceTextMissing?: (build: PinnedTextBuildJob) => Promise<void>;
 }
 
 function parsed<T extends SharedReadTool>(tool: T, input: unknown): SharedReadInput<T> {
@@ -163,12 +179,24 @@ export function sharedGraphRead(source: SharedGraphSource) {
       if (!Object.hasOwn(sharedReadRequests, name)) throw new Error('Registry dispatched an unknown read.');
       const tool = name as SharedReadTool;
       const { cursor, ...args } = parsed(tool, input);
-      const answer = await sharedReadSnapshot(source.owner, source.folder, manifests, async ({ catalogueRevision, revision, at, manifest, contract, countKinds, atTime }) => {
+      const answer = await sharedReadSnapshot(source.owner, source.folder, manifests, async ({ catalogueRevision, revision, at, manifest, contract, countKinds, atTime, transaction }) => {
         const page = new ReadPage(secret, catalogueRevision, `${catalogueRevision}:${revision}`, at,
           [name, source.folder, source.scope], normalized(args, tool), cursor, source.note ? READ_NOTE_BYTES : 0);
         if (tool === 'graph_overview') return await overview(manifest, contract, args as SharedReadInput<'graph_overview'>, page, countKinds);
         const read = atTime(page.at);
-        if (tool === 'search_entities') return await search(read, manifest, contract, args as SharedReadInput<'search_entities'>, page);
+        if (tool === 'search_entities') {
+          let build: PinnedTextBuildJob | undefined;
+          const answer = await search(read, manifest, contract, args as SharedReadInput<'search_entities'>, page,
+            source.sourceText === undefined ? undefined : async ask => {
+              const result = await source.sourceText!({ ...ask, manifest });
+              build ??= result.build;
+              return result;
+            }, transaction);
+          const missing = build;
+          if (missing === undefined || source.onSourceTextMissing === undefined) return answer;
+          // The queue's job is its own write transaction: it is asked for only once this read's snapshot has closed.
+          return async () => { await source.onSourceTextMissing!(missing).catch(() => undefined); return answer; };
+        }
         if (tool === 'get_entities') return await entities(read, manifest, args as SharedReadInput<'get_entities'>, page);
         return await prepareText(read, manifest, args as SharedReadInput<'read_text'>, page, source);
       });

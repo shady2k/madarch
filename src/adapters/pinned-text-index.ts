@@ -52,6 +52,9 @@ interface RawPinnedTextMatch {
   readonly path: string;
   readonly blob_id: string;
   readonly position: number;
+  readonly line_start: number | null;
+  readonly line_end: number | null;
+  readonly preview: string | null;
 }
 
 /** One file the index found: the tuple a preview resolves through exact read, and where the needle starts. */
@@ -63,6 +66,11 @@ export interface PinnedTextMatch {
   readonly blob: string;
   /** The 1-based position of the folded needle inside the folded content. */
   readonly position: number;
+  /** The inclusive line bounds of the match, counted on the same fold (folding preserves newlines). */
+  readonly lineStart: number;
+  readonly lineEnd: number;
+  /** The original text's own line at `lineStart`, clipped: a preview, never evidence. */
+  readonly preview: string;
 }
 
 export interface PinnedTextSearch {
@@ -92,9 +100,15 @@ const prefilterPattern = (value: string): string =>
  * one row even when the revision holds no match at all.
  */
 function searchSql(): string {
+  // The prefix of a verified match, counted once: `strpos` answers 0 for a candidate the recheck refused, and such a
+  // row has no line to name.
+  const before = 'left(folded, greatest(position - 1, 0))';
+  const needleText = 'substr(folded, position, length((SELECT folded FROM needle)))';
+  const newlines = (value: string) => `length(${value}) - length(replace(${value}, chr(10), ''))`;
+  const lineOf = `1 + ${newlines(before)}`;
   return `WITH needle AS (SELECT ${fold('$2::text')} AS folded),
     scoped AS (
-      SELECT m.uid, m.repository_uid, m.commit_id, m.path, m.blob_id,
+      SELECT m.uid, m.repository_uid, m.commit_id, m.path, m.blob_id, p.content,
              ${fold('p.content')} AS folded
       FROM pinned_text_snapshot_member m
       JOIN pinned_text_payload p
@@ -105,18 +119,25 @@ function searchSql(): string {
       SELECT scoped.*, strpos(scoped.folded, (SELECT folded FROM needle)) AS position
       FROM scoped
       WHERE scoped.folded LIKE ${prefilterPattern('(SELECT folded FROM needle)')}
-    ), ranked AS (
+    ), located AS (
       SELECT prefiltered.*,
+             CASE WHEN position > 0 THEN ${lineOf} END AS line_start,
+             CASE WHEN position > 0 THEN ${lineOf} + ${newlines(needleText)} END AS line_end,
+             CASE WHEN position > 0 THEN left(split_part(content, chr(10), ${lineOf}), 240) END AS preview
+      FROM prefiltered
+    ), ranked AS (
+      SELECT located.*,
              count(*) OVER () AS candidates,
              count(*) FILTER (WHERE position > 0) OVER () AS total,
              count(*) FILTER (WHERE position > 0)
                OVER (ORDER BY uid COLLATE "C" ROWS UNBOUNDED PRECEDING) AS match_rank
-      FROM prefiltered
+      FROM located
     )
     SELECT count(*)::int AS candidates,
            coalesce(max(total), 0)::int AS total,
            coalesce(jsonb_agg(jsonb_build_object('uid', uid, 'repository_uid', repository_uid, 'commit_id', commit_id,
-                                                 'path', path, 'blob_id', blob_id, 'position', position)
+                                                 'path', path, 'blob_id', blob_id, 'position', position,
+                                                 'line_start', line_start, 'line_end', line_end, 'preview', preview)
                               ORDER BY uid COLLATE "C") FILTER (WHERE match_rank <= $3::int), '[]'::jsonb) AS matches
     FROM ranked`;
 }
@@ -349,34 +370,93 @@ async function sweepPinnedText(owner: DatabaseOwner, options: { readonly retainS
  * Searches one sealed publication's text for `needle`, as written: no case sensitivity of its own, no word
  * boundaries, no lexemes. The trigram index narrows candidates and the literal `strpos` of the same fold decides.
  */
-async function searchPinnedText(owner: DatabaseOwner, publication: PinnedTextPublication, needle: string, limit: number): Promise<PinnedTextSearch> {
+/** One publication's state, as a read of the same snapshot sees it. */
+export type PinnedTextState = 'absent' | 'staging' | 'ready';
+
+async function stateOfIn(transaction: OuterTransaction, publication: PinnedTextPublication): Promise<PinnedTextState> {
+  const domain = requireText(publication.domain, 'domain');
+  const pins = requireText(publication.pins, 'pin set');
+  const revision = requireText(publication.sourceRevision, 'source revision');
+  const held = await transaction.query<{ state: string }>(
+    'SELECT state FROM pinned_text_publication WHERE domain = $1 AND pins = $2 AND source_revision = $3',
+    [domain, pins, revision],
+  );
+  const state = held.rows[0]?.state;
+  return state === 'ready' ? 'ready' : state === 'staging' ? 'staging' : 'absent';
+}
+
+/**
+ * Searches one sealed publication in the caller's own transaction, so the graph's read snapshot and the index are read
+ * as one view: a publication sealed after that snapshot began is not seen, and a cursor can never resolve rows the
+ * snapshot does not hold.
+ */
+async function searchPinnedTextIn(transaction: OuterTransaction, publication: PinnedTextPublication, needle: string, limit: number): Promise<PinnedTextSearch> {
   const domain = requireText(publication.domain, 'domain');
   const pins = requireText(publication.pins, 'pin set');
   const revision = requireText(publication.sourceRevision, 'source revision');
   if (needle === '') throw new Error('an empty needle is not a search of the pinned text');
   if (!Number.isInteger(limit) || limit < 1) throw new Error(`a pinned-text page holds at least one match, not ${String(limit)}`);
+  if (await stateOfIn(transaction, publication) !== 'ready') {
+    throw new Error(`the pinned text publication of domain ${domain} / pins ${pins} / revision ${revision} is not sealed: its coverage is unavailable, not empty`);
+  }
+  const found = await transaction.query<{ candidates: number; total: number; matches: readonly RawPinnedTextMatch[] }>(
+    searchSql(),
+    [revision, needle, limit],
+  );
+  const row = found.rows[0];
+  return {
+    candidates: row?.candidates ?? 0,
+    total: row?.total ?? 0,
+    matches: (row?.matches ?? []).map(match => ({
+      uid: match.uid, repository: match.repository_uid, commit: match.commit_id,
+      path: match.path, blob: match.blob_id, position: match.position,
+      lineStart: match.line_start ?? 1, lineEnd: match.line_end ?? 1, preview: match.preview ?? '',
+    })),
+  };
+}
+
+async function searchPinnedText(owner: DatabaseOwner, publication: PinnedTextPublication, needle: string, limit: number): Promise<PinnedTextSearch> {
   return await withSpan('db.pinned-text.search', { 'db.system': 'postgres' }, async () =>
-    await owner.transaction('snapshot', async (transaction) => {
-      const state = await transaction.query<{ state: string }>(
-        'SELECT state FROM pinned_text_publication WHERE domain = $1 AND pins = $2 AND source_revision = $3',
+    await owner.transaction('snapshot', async transaction => await searchPinnedTextIn(transaction, publication, needle, limit)));
+}
+
+/**
+ * Seals a staged publication unless a newer ready publication in the same domain already serves that reader
+ * population: a job that a later revision overtook while it read must not replace what a reader can already resolve
+ * (ADR 0042, "Build and publish": a stale job cannot replace a newer ready publication). The superseded staging row and
+ * its members are dropped, because nothing will seal them.
+ */
+async function sealUnlessSuperseded(owner: DatabaseOwner, publication: PinnedTextPublication): Promise<'sealed' | 'superseded'> {
+  const domain = requireText(publication.domain, 'domain');
+  const pins = requireText(publication.pins, 'pin set');
+  const revision = requireText(publication.sourceRevision, 'source revision');
+  return await withSpan('db.pinned-text.sealFenced', { 'db.system': 'postgres' }, async () =>
+    await owner.transaction('write', async (transaction) => {
+      await lockRevision(transaction, revision);
+      const held = await transaction.query<{ state: string; created_at: string }>(
+        'SELECT state, created_at::text AS created_at FROM pinned_text_publication WHERE domain = $1 AND pins = $2 AND source_revision = $3',
         [domain, pins, revision],
       );
-      if (state.rows[0]?.state !== 'ready') {
-        throw new Error(`the pinned text publication of domain ${domain} / pins ${pins} / revision ${revision} is not sealed: its coverage is unavailable, not empty`);
-      }
-      const found = await transaction.query<{ candidates: number; total: number; matches: readonly RawPinnedTextMatch[] }>(
-        searchSql(),
-        [revision, needle, limit],
+      const row = held.rows[0];
+      if (row === undefined) throw new Error(`no pinned text publication of domain ${domain} / pins ${pins} / revision ${revision} is staged`);
+      if (row.state === 'ready') return 'sealed' as const;
+      const newer = await transaction.query(
+        `SELECT 1 FROM pinned_text_publication p
+          WHERE p.domain = $1 AND p.state = 'ready' AND p.source_revision <> $3 AND p.created_at > $4::timestamptz`,
+        [domain, pins, revision, row.created_at],
       );
-      const row = found.rows[0];
-      return {
-        candidates: row?.candidates ?? 0,
-        total: row?.total ?? 0,
-        matches: (row?.matches ?? []).map(match => ({
-          uid: match.uid, repository: match.repository_uid, commit: match.commit_id,
-          path: match.path, blob: match.blob_id, position: match.position,
-        })),
-      };
+      if (newer.rows.length > 0) {
+        await transaction.query('DELETE FROM pinned_text_publication WHERE domain = $1 AND pins = $2 AND source_revision = $3', [domain, pins, revision]);
+        return 'superseded' as const;
+      }
+      const sealed = await transaction.query(
+        `UPDATE pinned_text_publication SET state = 'ready', ready_at = clock_timestamp()
+         WHERE domain = $1 AND pins = $2 AND source_revision = $3 AND state = 'staging'
+         RETURNING source_revision`,
+        [domain, pins, revision],
+      );
+      if (sealed.rows.length === 0) throw new Error(`the pinned text publication of domain ${domain} / pins ${pins} / revision ${revision} is already sealed`);
+      return 'sealed' as const;
     }));
 }
 
@@ -394,6 +474,11 @@ export const pinnedTextIndex = {
   putPayload: putPinnedTextPayload,
   stage: stagePinnedText,
   seal: sealPinnedText,
+  /** Seals a staged revision unless a newer ready publication already serves its domain. */
+  sealUnlessSuperseded,
   sweep: sweepPinnedText,
   search: searchPinnedText,
+  /** The same search in the caller's snapshot, so a graph read and the index it resolves are one view. */
+  searchIn: searchPinnedTextIn,
+  stateIn: stateOfIn,
 } as const;

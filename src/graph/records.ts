@@ -362,6 +362,77 @@ export async function listFiles(owner:DatabaseOwner,input:{readonly repository:s
 export async function productFileIndex(owner: DatabaseOwner, repository: string, manifest?: KindsManifest) {
   return (await listFiles(owner, { repository, limit: Number.MAX_SAFE_INTEGER }, manifest)).rows;
 }
+
+/**
+ * One file of a pinned repository's current tree, as the graph holds it (ADR 0042, "R3 pinned-text index design"): the
+ * canonical UID, path and blob a snapshot member names, beside the two facts that keep a file out of the searchable
+ * corpus — its mode (a link or a submodule's commit) and its form (binary bytes are not text) — and whether the file
+ * is removed. Nothing here is read from Git: a pinned-text snapshot stages what the graph says, and the pinned commit
+ * is the repository's `asIs` pin.
+ */
+export interface PinnedFileFact {
+  readonly uid: string;
+  readonly path: string;
+  readonly blob: string | null;
+  readonly mode: string | null;
+  readonly form: 'text' | 'binary' | null;
+  readonly removed: boolean;
+}
+
+/** One repository's pin: the commit its `asIs` edge names, or null when the graph names none. */
+export interface PinnedRepositoryCommit {
+  readonly repository: string;
+  readonly commit: string | null;
+}
+
+/**
+ * The pinned corpus of the named repositories, read in one snapshot: each repository's `asIs` commit and every file of
+ * its current tree, by canonical UID. A repository the graph does not hold answers a null pin and no files, so a caller
+ * that asked for an unknown name reads it as an absent pin rather than as an empty tree.
+ *
+ * The whole batch is one read: a product of two repositories pays one walk of its code records, not two (ALX-2081).
+ */
+export async function pinnedTextCorpusIn(
+  tx: SqlExecutor, repositories: readonly string[], manifest: KindsManifest,
+): Promise<{ readonly pins: readonly PinnedRepositoryCommit[]; readonly files: ReadonlyMap<string, readonly PinnedFileFact[]> }> {
+  return await withSpan('records.pinnedCorpus', { 'graph.repositories': repositories.length }, async () => {
+    const [held = [], contains = [], fileRows = [], asIsEdges = [], commits = []] = await semanticRecordBatch(tx, [
+      { role: 'repository', fields: repoFields },
+      { role: 'repository', fields: [], edgeRole: 'contains' },
+      { role: 'file', fields: fileFields },
+      { role: 'repository', fields: [], edgeRole: 'asIs' },
+      { role: 'commit', fields: ['hash'] },
+    ], manifest);
+    const pins: PinnedRepositoryCommit[] = [];
+    const files = new Map<string, readonly PinnedFileFact[]>();
+    for (const name of repositories) {
+      const repository = held.find(row => row.values['name'] === name);
+      if (repository === undefined) { pins.push({ repository: name, commit: null }); files.set(name, []); continue; }
+      const asIs = asIsEdges.find(edge => edge.from === repository.id);
+      const commit = text(scalar(commits.find(row => row.id === asIs?.to), 'hash'));
+      pins.push({ repository: name, commit });
+      const ids = contained(Number(repository.id), contains);
+      files.set(name, fileRows.filter(row => ids.has(row.id)).map(row => ({
+        uid: String(row.uid), path: String(row.values['path']), blob: text(row.values['blob']),
+        mode: text(row.values['mode']), form: row.values['form'] === 'text' || row.values['form'] === 'binary' ? row.values['form'] : null,
+        removed: row.values['removedAt'] != null,
+      })));
+    }
+    return { pins, files };
+  });
+}
+
+/** The pinned corpus of one store's repositories, in a snapshot of its own. */
+export async function pinnedTextCorpus(
+  owner: DatabaseOwner, repositories: readonly string[], manifest?: KindsManifest,
+): Promise<{ readonly pins: readonly PinnedRepositoryCommit[]; readonly files: ReadonlyMap<string, readonly PinnedFileFact[]> }> {
+  return await owner.transaction('snapshot', async tx => {
+    const { readPublishedManifest } = await import('./manifest-publication.js');
+    const published = manifest ?? await readPublishedManifest(tx);
+    if (published === undefined) raise('a pinned-text corpus read requires the published manifest');
+    return await pinnedTextCorpusIn(tx, repositories, published);
+  });
+}
 /**
  * Every repository the store holds, read through the `repository` role the product binds. A product that binds no such
  * role and declares no `code.repository` kind holds no repository vertex at all, so the read answers none instead of

@@ -6,6 +6,8 @@ import { evidenceSupportRoles } from '../graph/evidence-support.js';
 import { gitBlobIdOf } from '../knowledge/product-pinned-source.js';
 import type { GraphContract } from '../graph/contract.js';
 import type { EntityValue, ReadContext } from '../graph/graphql-read.js';
+import type { OuterTransaction } from '../adapters/database-owner.js';
+import type { PinnedTextReadAnswer } from '../knowledge/pinned-text-read.js';
 import type { SharedReadInput } from './read-arguments.js';
 import { ReadPage, readError } from './read-response.js';
 
@@ -187,28 +189,97 @@ function preview(value: unknown): unknown {
   return shown.length === value.length ? value : { preview: shown, truncated: true };
 }
 
-export async function search(read: ReadContext, manifest: KindsManifest, contract: GraphContract, args: SharedReadInput<'search_entities'>, page: ReadPage) {
+export interface SourceTextPort {
+  (ask: {
+    readonly transaction: OuterTransaction;
+    readonly manifest: KindsManifest;
+    readonly needle: string;
+    readonly limit: number;
+  }): Promise<PinnedTextReadAnswer>;
+}
+
+/** The most rows one search unions before it stops counting exactly (ADR 0042, "Read gate"). */
+const SEARCH_UNION_BOUND = 2_000;
+
+/** A source match's rank: an exact path first, a prefix next, the file's own body last (ADR 0042, search ordering). */
+function sourceRank(query: string, path: string): number {
+  const needle = query.toLowerCase();
+  const held = path.toLowerCase();
+  if (held === needle) return 0;
+  if (held.startsWith(needle)) return 1;
+  return 4;
+}
+
+type SearchRow = { readonly rank: number; readonly kind: string; readonly uid: string; readonly row: unknown };
+
+export async function search(
+  read: ReadContext, manifest: KindsManifest, contract: GraphContract, args: SharedReadInput<'search_entities'>, page: ReadPage,
+  sourceText?: SourceTextPort, transaction?: OuterTransaction,
+) {
   const { selection, extra } = selectedKinds(args.kinds, contract.vertex.map(kind => kind.name).sort(byCodePoint));
   const limit = args.limit ?? 20;
   const { offset } = page.position;
-  const found = await read.developmentMatches(args.query, selection, limit + 1, { offset });
+  const bound = Math.min(offset + limit + 1, SEARCH_UNION_BOUND);
+  // The union is paged here, not in either source: both sides are asked for the rows that can reach this page.
+  const found = await read.developmentMatches(args.query, selection, bound);
+  const graphTotal = found[0]?.total ?? 0;
+  const text = sourceText === undefined || transaction === undefined
+    ? undefined
+    : await sourceText({ transaction, manifest, needle: args.query, limit: bound });
   const kinds = new Map(read.published.kinds.map(kind => [kind.name, kind]));
-  const hits = found.slice(0, limit).map(hit => {
+  const rows = new Map<string, SearchRow>();
+  for (const hit of found) {
     const selector = sourceSelector(manifest, hit.node.kind);
     const textFields = kinds.get(hit.node.kind)?.fields.filter(field => field.type === 'text').map(field => ({ field: field.name })) ?? [];
     if (selector !== undefined) textFields.push({ field: selector });
     textFields.sort((a, b) => byCodePoint(a.field, b.field));
-    return {
-      ref: { uid: hit.node.uid }, kind: hit.node.kind, label: clip(hit.label),
-      match: { field: hit.match.field, preview: hit.match.value, lineStart: hit.line, lineEnd: hit.line, assertionUid: hit.matchAssertion },
-      textFields,
-    };
+    rows.set(hit.node.uid, {
+      rank: hit.rank ?? 4, kind: hit.node.kind, uid: hit.node.uid,
+      row: {
+        ref: { uid: hit.node.uid }, kind: hit.node.kind, label: clip(hit.label),
+        match: { field: hit.match.field, preview: hit.match.value, lineStart: hit.line, lineEnd: hit.line, assertionUid: hit.matchAssertion },
+        textFields,
+      },
+    });
+  }
+  const fileKind = resolveFileText(manifest).kind;
+  const fileSelector = sourceSelector(manifest, fileKind) ?? 'source';
+  for (const match of text?.matches ?? []) {
+    // A file the graph already matched keeps the graph's own provenance; the source only adds a body match it lacks.
+    if (rows.has(match.uid)) continue;
+    rows.set(match.uid, {
+      rank: sourceRank(args.query, match.path), kind: fileKind, uid: match.uid,
+      row: {
+        ref: { uid: match.uid }, kind: fileKind, label: clip(match.path),
+        match: { field: fileSelector, preview: match.preview, lineStart: match.lineStart, lineEnd: match.lineEnd },
+        textFields: [{ field: fileSelector }],
+      },
+    });
+  }
+  const ordered = [...rows.values()].sort((left, right) => left.rank - right.rank ||
+    byCodePoint(left.kind, right.kind) || byCodePoint(left.uid, right.uid));
+  // `total` is the distinct visible matches of the stated coverage. It is exact while both sides answered every row;
+  // beyond the union bound the answer is marked partial, never presented as an exact source count.
+  const exact = graphTotal <= found.length && text !== undefined && text.coverage !== 'unavailable' && text.total <= text.matches.length;
+  const total = exact ? rows.size : ordered.length;
+  const sourceCoverage = text === undefined
+    ? { sourceText: 'unavailable' as const, excludedReasons: ['PINNED_TEXT_INDEX_UNAVAILABLE'] }
+    : text.coverage === 'unavailable'
+      ? { sourceText: 'unavailable' as const, excludedReasons: text.excludedReasons }
+      : { sourceText: exact ? text.coverage : 'partial' as const,
+        excludedReasons: exact ? text.excludedReasons : [...new Set([...text.excludedReasons, 'PINNED_TEXT_QUERY_UNINDEXABLE'])].sort(byCodePoint) };
+  const pageRows = ordered.slice(offset, offset + limit);
+  return page.items(pageRows, result => ({
+    hits: result.map(row => row.row), total,
+    coverage: {
+      graph: graphTotal <= found.length ? 'complete' : 'partial',
+      sourceText: text === undefined || text.coverage === 'unavailable' ? 'unavailable' : sourceCoverage.sourceText,
+      excludedReasons: sourceCoverage.excludedReasons,
+    },
+  }), {
+    next: ordered.length > offset + limit, extra,
+    fixHint: 'Use a narrower search or look up the entity by UID.',
   });
-  const total = found[0]?.total ?? 0;
-  return page.items(hits, result => ({
-    hits: result, total,
-    coverage: { graph: 'complete', sourceText: 'unavailable', excludedReasons: ['PINNED_TEXT_INDEX_UNAVAILABLE'] },
-  }), { next: found.length > limit, extra, fixHint: 'Use a narrower search or look up the entity by UID.' });
 }
 
 export function targetError(result: 'invalid' | 'unknown' | 'ambiguous' | undefined, path: string) {

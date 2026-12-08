@@ -54,6 +54,8 @@ import { applyReset, planReset, type ResetPlan } from './reset.js';
 import type { KnowledgeFillResult, KnowledgeFillRun } from './fill-run.js';
 import { enqueueFillRun, FILL_RUN_QUEUE, openFillRunQueue, openRunOwnership } from '../fill/run-jobs.js';
 import { declareFileTextQueue, readFileTextByBlob } from './file-texts.js';
+import { readPinnedTextIn, type PinnedTextScope } from './pinned-text-read.js';
+import { askPinnedTextIndex, declarePinnedTextIndexQueue } from './pinned-text-build.js';
 import { startKnowledgeFill } from './fill-run.js';
 import { prepareFillRunListEntry, readFillRunDetail, usageReportOf } from './fill-runs.js';
 import { cappedTokensOf } from '../fill/agent-meter.js';
@@ -1040,6 +1042,14 @@ export class KnowledgeProduct {
       owner,
       folder: this.folder,
       publishedPins: true,
+      // The pinned text index of exactly this read's repositories, read in the read's own snapshot; a revision it cannot
+      // resolve is asked of the fill role after that snapshot closes, and answered as lagging coverage until it lands.
+      sourceText: async ask => await readPinnedTextIn(ask.transaction, this.pinnedTextScope(), ask.manifest, ask.needle, ask.limit),
+      onSourceTextMissing: async build => {
+        const queue = await this.fileTextQueue();
+        await declarePinnedTextIndexQueue(queue);
+        await askPinnedTextIndex(queue, build);
+      },
       readPinned: async ask => {
         const product = this.product();
         if (ask.commit === undefined || 'message' in product || !product.repos.some(repo => repo.name === ask.repository)) return undefined;
@@ -3349,6 +3359,18 @@ export class KnowledgeProduct {
   }
 
   /** The store's read queue: the one fill queue, declared for reads too, and closed with the product. */
+  /** The pinned text index's scope: the product's own reader population and the repositories its manifest declares. */
+  private pinnedTextScope(): PinnedTextScope {
+    const product = this.product();
+    if ('message' in product) throw new Error(`${this.folder}/.madarch/product.yaml:1: the product cannot be read: ${product.message}`);
+    return {
+      domain: `product:${product.folder}`,
+      product: product.folder,
+      roots: Object.fromEntries(product.repos.map(repo => [repo.name, join(product.folder, 'repos', repo.name)])),
+      repositories: product.repos.map(repo => repo.name).sort(byCodePoint),
+    };
+  }
+
   private async fileTextQueue(): Promise<Awaited<ReturnType<typeof openFillRunQueue>>> {
     this.fillQueue ??= await openFillRunQueue(await this.open());
     await declareFileTextQueue(this.fillQueue);

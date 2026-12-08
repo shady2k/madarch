@@ -379,7 +379,12 @@ test('the trigram prefilter is a superset and the folded literal decides: short 
     expect((await searched('_')).total).toBe(3);
 
     const beta = await searched('beta');
-    expect(beta.matches[0]).toEqual({ uid: 'u1', repository: 'repo-uid', commit: 'commit-a', path: 'README.md', blob: 'blob-u1', position: 7 });
+    // The second-line `beta` of the contract's acceptance: the match names the lines it starts and ends on, counted on
+    // the same fold, and a preview taken from the original text's own line.
+    expect(beta.matches[0]).toEqual({
+      uid: 'u1', repository: 'repo-uid', commit: 'commit-a', path: 'README.md', blob: 'blob-u1',
+      position: 7, lineStart: 2, lineEnd: 2, preview: 'beta gamma',
+    });
     // A total is the number of files before the page, whatever the page size.
     const page = await searchPinnedText(owner, built, '_', 1);
     expect({ total: page.total, matches: page.matches.map(match => match.uid) }).toEqual({ total: 3, matches: ['u2'] });
