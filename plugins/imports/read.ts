@@ -12,7 +12,7 @@
  */
 import { codePointOrder } from 'madarch-plugin-sdk';
 import { parse as parseTypeScript } from '@babel/parser';
-import { readTsconfigs, resolveSpecifier, sourceExtensionOf } from './resolve.js';
+import { impliedModeOf, readTsconfigs, resolveSpecifier, sourceExtensionOf, type ResolutionMode } from './resolve.js';
 
 /** The forms a file names another module in. */
 export type ImportForm = 'static' | 'type' | 'dynamic' | 'require' | 're-export';
@@ -69,6 +69,8 @@ export interface RepositoryTexts {
   readonly blobs: ReadonlyMap<string, string>;
   /** Fetch additional exact target paths when only the partition's sources and configs were listed. */
   readonly findFiles?: (paths: readonly string[]) => Promise<readonly string[]>;
+  /** Fetch the text of files the reader did not read up front, through their pinned blob: a base config of an `extends`. */
+  readonly readTexts?: (paths: readonly string[]) => Promise<ReadonlyMap<string, string>>;
 }
 
 /** Everything the reader found in one repository. */
@@ -273,6 +275,17 @@ function parseOptionsOf(path: string): { sourceType: 'unambiguous'; plugins: str
   return { ...shared, plugins: ['jsx', 'decorators-legacy'] };
 }
 
+/**
+ * The mode the place an import is written at reads its specifier in: `require` and `import x = require(...)` are
+ * CommonJS, a dynamic `import()` is an ECMAScript module, and a declaration is read in the mode of the file it stands
+ * in — the format the compiler emits that file as (`moduleResolution: node16/nodeNext` reads each differently).
+ */
+function modeOf(site: { readonly form: ImportForm }, path: string, texts: ReadonlyMap<string, string>): ResolutionMode {
+  if (site.form === 'require') return 'commonjs';
+  if (site.form === 'dynamic') return 'esm';
+  return impliedModeOf(path, texts);
+}
+
 /** The part a site states of a record or a problem. */
 function statedBy(site: { names?: readonly string[]; typeOnly?: boolean }): { names?: readonly string[]; typeOnly?: boolean } {
   return { ...(site.names === undefined ? {} : { names: site.names }), ...(site.typeOnly === true ? { typeOnly: true } : {}) };
@@ -284,7 +297,7 @@ function statedBy(site: { names?: readonly string[]; typeOnly?: boolean }): { na
  * with its place. The other imports are still answered.
  */
 export async function readRepository(repository: RepositoryTexts, progress?: (done: number, total: number) => void, output: 'all' | 'packages' | 'edges' = 'all'): Promise<ReadResult> {
-  const configs = readTsconfigs(repository.files, repository.texts);
+  const configs = await readTsconfigs(repository.files, repository.texts, repository.readTexts);
   const known = new Set(repository.files);
   const records: ImportRecord[] = [];
   const problems: ImportProblem[] = [];
@@ -319,14 +332,14 @@ export async function readRepository(repository: RepositoryTexts, progress?: (do
     }
     const sites = sitesOf(program);
     parsed.set(path, sites);
-    if (repository.findFiles !== undefined) for (const site of sites) resolveSpecifier(path, site.specifier, probe, repository.texts, configs);
+    if (repository.findFiles !== undefined) for (const site of sites) resolveSpecifier(path, site.specifier, probe, repository.texts, configs, modeOf(site, path, repository.texts));
   }
   if (repository.findFiles !== undefined && candidates.size > 0) {
     for (const path of await repository.findFiles([...candidates])) known.add(path);
   }
   for (const [path, sites] of parsed) {
     for (const site of sites) {
-      const resolution = resolveSpecifier(path, site.specifier, known, repository.texts, configs);
+      const resolution = resolveSpecifier(path, site.specifier, known, repository.texts, configs, modeOf(site, path, repository.texts));
       if (resolution.kind === 'none') {
         if (output !== 'packages') problems.push({
           repository: repository.repository, path, line: site.place.line, column: site.place.column, lineEnd: site.place.lineEnd,

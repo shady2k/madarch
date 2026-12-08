@@ -144,7 +144,36 @@ async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult>
       }
       return found;
     };
-    const read = await readRepository({ repository, files: paths, texts, blobs, ...(selectedPaths === undefined ? {} : { findFiles }) }, (done, total) => {
+    // The config a `tsconfig.json` extends may stand under any name, so it is not among the files read up front: the
+    // compiler names it, and its text comes from the graph by its pinned blob.
+    const readTexts = async (wanted: readonly string[]): Promise<ReadonlyMap<string, string>> => {
+      const found = new Map<string, string>();
+      for (let offset = 0; offset < wanted.length; offset += 256) {
+        context.signal.throwIfAborted();
+        const batch = wanted.slice(offset, offset + 256);
+        const vertices = (await context.graph.files('**/*', batch)).filter(file => locationOf(file).repository === repository);
+        const fileBlobs = await graphFileBlobs(context.graph, vertices);
+        for (const [index, file] of vertices.entries()) {
+          const { path } = locationOf(file);
+          const blob = fileBlobs[index];
+          try {
+            if (!blob) throw new Error('the graph states no blob');
+            const text = await context.read({ repository, blob });
+            if (text.binary) throw new Error('the config is binary');
+            known.set(path, file);
+            texts.set(path, text.text);
+            blobs.set(path, blob);
+            found.set(path, text.text);
+          } catch (error) {
+            context.signal.throwIfAborted();
+            unread = true;
+            problems.push({ repository, path, line: 1, message: `could not read the config it extends: ${error instanceof Error ? error.message : String(error)}` });
+          }
+        }
+      }
+      return found;
+    };
+    const read = await readRepository({ repository, files: paths, texts, blobs, readTexts, ...(selectedPaths === undefined ? {} : { findFiles }) }, (done, total) => {
       context.signal.throwIfAborted();
       if (done % 64 === 0 || done === total) context.progress(done, total, `parsing and resolving imports in ${repository}`);
     }, packageOutput ? 'packages' : 'edges');

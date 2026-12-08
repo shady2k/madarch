@@ -41,7 +41,10 @@ const PLUGINS = fileURLToPath(new URL('..', import.meta.url));
 /** The fixture's files: one user per import form, its targets, a path alias and a package. */
 const FILES: Record<string, string> = {
   'glossary.md': '- **Graph** — A model.\n',
-  'tsconfig.json': `{ "compilerOptions": { "baseUrl": ".", "paths": { "@app/*": ["src/*"] } } }`,
+  // The alias is declared by a base config under another name: the plugin must fetch that text from the graph, because
+  // the files it reads up front are only the sources and the `tsconfig*.json`/`package.json` ones.
+  'tsconfig.json': `{ "extends": ["./config/base.json"] }`,
+  'config/base.json': `{ "compilerOptions": { "baseUrl": "..", "paths": { "@app/*": ["src/*"] } } }`,
   'src/graph/write.ts': "import { read } from './read.js';\nimport type { Shape } from '../shape.js';\nimport { helper } from '@app/helper.js';\nimport pg from 'pg';\n",
   'src/edges.ts': "import { write } from './graph/write.js';\n",
   'src/graph/read.ts': 'export const read = 1;\n',
