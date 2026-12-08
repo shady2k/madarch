@@ -332,20 +332,42 @@ function wholeText(file: string): string | null {
 const stemOf = (name: string): string => name.endsWith('.log.jsonl') ? name.slice(0, -'.log.jsonl'.length)
   : name.endsWith('.jsonl') ? name.slice(0, -'.jsonl'.length) : name;
 
+/**
+ * The suffixes of the folders a run keeps its units' own logs in: `<run>.plugins` and `<run>.agents` (see
+ * `pluginLogFolder` and `agentExchangeFolder` in `src/fill/run-records.ts`).
+ */
+const RUN_FOLDER_SUFFIXES = ['.plugins', '.agents'] as const;
+
+/**
+ * The run a name under the store's traces folder belongs to, or null when it belongs to none: a run's records are its
+ * `<run>.log.jsonl` and `<run>.jsonl`, and its units' logs stand in the folders `<run>.plugins` and `<run>.agents`.
+ * A folder names its run the same way its trace does, so the filter, the list of runs and the entries read one rule and
+ * agree; a name that leaves no run behind (a folder called `.plugins`) belongs to no run and is not given an empty id.
+ */
+function runOfTraceName(name: string): string | null {
+  const folder = RUN_FOLDER_SUFFIXES.find((suffix) => name.endsWith(suffix));
+  if (folder !== undefined) {
+    const run = name.slice(0, -folder.length);
+    return run === '' ? null : run;
+  }
+  const run = stemOf(name);
+  return run === name || run === '' ? null : run;
+}
+
 /** The files of one source, as the read finds them. */
 function sourceFiles(paths: { store: string; knowledgeRoot: string }, source: LogSourceName, bound: number): { file: string; run: string | null; unit: string | null }[] {
   const traces = join(paths.store, 'traces');
   switch (source) {
     case 'engine':
-      return namesIn(join(paths.knowledgeRoot, 'traces')).filter((name) => name.endsWith('.log.jsonl')).map((name) => ({ file: join(paths.knowledgeRoot, 'traces', name), run: stemOf(name), unit: null }));
+      return namesIn(join(paths.knowledgeRoot, 'traces')).filter((name) => name.endsWith('.log.jsonl')).map((name) => ({ file: join(paths.knowledgeRoot, 'traces', name), run: runOfTraceName(name), unit: null }));
     case 'fill':
-      return namesIn(traces).filter((name) => name.endsWith('.log.jsonl')).map((name) => ({ file: join(traces, name), run: stemOf(name), unit: null }));
+      return namesIn(traces).filter((name) => name.endsWith('.log.jsonl')).map((name) => ({ file: join(traces, name), run: runOfTraceName(name), unit: null }));
     case 'plugin':
       return namesIn(traces).filter((name) => name.endsWith('.plugins'))
-        .flatMap((folder) => namesIn(join(traces, folder)).filter((name) => name.endsWith('.log')).map((name) => ({ file: join(traces, folder, name), run: stemOf(folder), unit: name.slice(0, -'.log'.length) })));
+        .flatMap((folder) => namesIn(join(traces, folder)).filter((name) => name.endsWith('.log')).map((name) => ({ file: join(traces, folder, name), run: runOfTraceName(folder), unit: name.slice(0, -'.log'.length) })));
     case 'agent':
       return namesIn(traces).filter((name) => name.endsWith('.agents'))
-        .flatMap((folder) => namesIn(join(traces, folder)).filter((name) => name.endsWith('.json')).map((name) => ({ file: join(traces, folder, name), run: stemOf(folder), unit: null })));
+        .flatMap((folder) => namesIn(join(traces, folder)).filter((name) => name.endsWith('.json')).map((name) => ({ file: join(traces, folder, name), run: runOfTraceName(folder), unit: null })));
     case 'store':
       return [{ file: join(paths.store, 'postgres.log'), run: null, unit: null }];
     case 'trace':
@@ -353,7 +375,7 @@ function sourceFiles(paths: { store: string; knowledgeRoot: string }, source: Lo
       // not an archive.
       return namesIn(traces).filter((name) => name.endsWith('.jsonl') && !name.endsWith('.log.jsonl'))
         .slice(-bound)
-        .map((name) => ({ file: join(traces, name), run: stemOf(name), unit: null }));
+        .map((name) => ({ file: join(traces, name), run: runOfTraceName(name), unit: null }));
   }
 }
 
@@ -596,12 +618,11 @@ export function logsAnswer(paths: { readonly store: string; readonly knowledgeRo
 
 /** The known runs' ids behind one store's traces, newest first, for a filter to offer. */
 export function logRuns(store: string, limit = 50): string[] {
-  const traces = join(store, 'traces');
-  const names = namesIn(traces);
   const runs = new Set<string>();
-  for (const name of names) {
-    if (name.endsWith('.log.jsonl') || (name.endsWith('.jsonl') && !name.endsWith('.log.jsonl'))) runs.add(stemOf(name));
-    else if (name.endsWith('.plugins') || name.endsWith('.agents')) runs.add(stemOf(name));
+  // The same rule the entries and the filter read: a run's trace and its units' folders all name the run itself.
+  for (const name of namesIn(join(store, 'traces'))) {
+    const run = runOfTraceName(name);
+    if (run !== null) runs.add(run);
   }
   return [...runs].sort(byCodePoint).reverse().slice(0, limit);
 }
