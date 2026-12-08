@@ -113,6 +113,82 @@ function writeModule(root: string, file: string, lines: readonly string[]): void
 }
 
 /** The line a module writes a piece of text on, 1-based: what the check must name. */
+test('HTTP architecture refuses orphan addresses and extra servers', async () => {
+  const root = fixtureProject();
+  try {
+    writeModule(root, 'src/knowledge/addresses.ts', ["export const API = { orphan: '/api/orphan' } as const;"]);
+    writeModule(root, 'src/server/http.ts', ["route('POST', '/api/dead', () => new Response('', { status: 410 }));"]);
+    writeModule(root, 'src/extra-server.ts', ['Bun.serve({ port: 1234 });']);
+    const report = await architectureCheck({ root, rules: ['no-dead-http-routes', 'single-http-server'] });
+    expect(report.found.some(one => one.rule === 'no-dead-http-routes' && one.symbol?.includes('orphan'))).toBe(true);
+    expect(report.found.some(one => one.rule === 'no-dead-http-routes' && one.symbol?.includes('410'))).toBe(true);
+    expect(report.found.some(one => one.rule === 'single-http-server' && one.file === 'src/extra-server.ts')).toBe(true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('HTTP routes trace a delegated 410 and reject unreadable mounted apps', async () => {
+  const root = fixtureProject();
+  try {
+    writeModule(root, 'src/knowledge/addresses.ts', ["export const API = { live: '/api/live' } as const;"]);
+    writeModule(root, 'src/server/http.ts', ["route('POST', API.live, request => knowledge.retired(request));", "homeApp.route('/child', childApp);"]);
+    writeModule(root, 'src/server/knowledge.ts', ["export const handlers = { retired: request => product.retired(request) };"]);
+    writeModule(root, 'src/knowledge/product.ts', ["class Product { retired() { throw new LoopRefusal(410, 'gone'); } }"]);
+    const report = await architectureCheck({ root, rules: ['no-dead-http-routes'] });
+    expect(report.found.some(one => one.symbol?.includes('410'))).toBe(true);
+    expect(report.found.some(one => one.symbol?.includes('mount'))).toBe(true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('mounted Hono routes count their prefix and inspect their handlers', async () => {
+  const root = fixtureProject();
+  try {
+    writeModule(root, 'src/knowledge/addresses.ts', ["export const API = { live: '/prefix/live' } as const;"]);
+    writeModule(root, 'src/server/http.ts', ["const child = new Hono();", "child.get('/x', () => new Response('', { status: 410 }));", "child.get('/live', handler);", "app.route('/prefix', child);"]);
+    const report = await architectureCheck({ root, rules: ['no-dead-http-routes'] });
+    expect(report.found.some(one => one.symbol?.includes('410') && one.symbol.includes('/prefix/x'))).toBe(true);
+    expect(report.found.some(one => one.symbol?.includes('orphan live'))).toBe(false);
+    expect(report.found.some(one => one.symbol?.includes('unreadable mount'))).toBe(false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('imported mounted apps are followed recursively', async () => {
+  const root = fixtureProject();
+  try {
+    writeModule(root, 'src/knowledge/addresses.ts', ["export const API = { live: '/p/n/live' } as const;"]);
+    writeModule(root, 'src/server/http.ts', ["import { child as mounted } from './child.js';", "app.route('/p', mounted);"]);
+    writeModule(root, 'src/server/child.ts', ["export const child = new Hono();", "const nested = new Hono();", "nested.get('/live', handle);", "nested.get('/gone', () => new Response('', { status: 410 }));", "child.route('/n', nested);"]);
+    const report = await architectureCheck({ root, rules: ['no-dead-http-routes'] });
+    expect(report.found.some(one => one.symbol?.includes('/p/n/gone'))).toBe(true);
+    expect(report.found.some(one => one.symbol?.includes('orphan live'))).toBe(false);
+    expect(report.found.some(one => one.symbol?.includes('unreadable mount'))).toBe(false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('named 410 handlers fail, ordinary numeric data passes and scripts cannot start servers', async () => {
+  const root = fixtureProject();
+  try {
+    writeModule(root, 'src/knowledge/addresses.ts', ["export const API = { x: '/api/x' } as const;"]);
+    writeModule(root, 'src/server/http.ts', ["const gone = () => new Response('', { status: 410 });", "route('GET', API.x, gone);", "route('GET', '/api/live', () => Response.json({ count: 410 }));"]);
+    writeModule(root, 'scripts/rogue.ts', ['Bun.serve({ port: 1234 });']);
+    const report = await architectureCheck({ root, rules: ['no-dead-http-routes', 'single-http-server'] });
+    expect(report.found.some(one => one.symbol === '410 route /api/x')).toBe(true);
+    expect(report.found.some(one => one.symbol === '410 route /api/live')).toBe(false);
+    expect(report.found.some(one => one.file === 'scripts/rogue.ts')).toBe(true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('addresses need a browser caller', async () => {
+  const root = fixtureProject();
+  try {
+    writeModule(root, 'src/knowledge/addresses.ts', ["export const API = { source: '/api/source' } as const;"]);
+    writeModule(root, 'src/server/http.ts', ["route('GET', API.source, handler);"]);
+    const rules = ['no-dead-http-routes'] as const;
+    expect((await architectureCheck({ root, rules })).found.some(one => one.symbol?.includes('unused client source'))).toBe(true);
+    writeModule(root, 'wiki/app/src/client.ts', ["fetch('/api/source');"]);
+    expect((await architectureCheck({ root, rules })).found.some(one => one.symbol?.includes('unused client source'))).toBe(false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 function lineOf(lines: readonly string[], text: string): number {
   const index = lines.findIndex((line) => line.includes(text));
   if (index < 0) throw new Error(`the fixture's case writes ${JSON.stringify(text)} on no line`);
@@ -1345,6 +1421,34 @@ describe('the reads and names of decision 0036, section 8', () => {
     const unread = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
     expect(unread).toHaveLength(1);
     expect(unread[0]).toContain('not a literal path on the products home');
+  });
+
+  test('both policies read a mounted child app by the same registrations', async () => {
+    const root = fixtureProject();
+    writeModule(root, 'src/knowledge/addresses.ts', ["export const API = { products: '/api/products' } as const;"]);
+    const server = (mounted: string): string[] => [
+      '/** The one way in. */',
+      "import { API } from '../knowledge/addresses.js';",
+      'const homeApp = new Hono();',
+      'const child = new Hono();',
+      "child.get('/products', handle);",
+      "route('GET', '/graphql/schema', handle);",
+      mounted,
+    ];
+    // The home keeps GET /api/products, registered in a child app under its mount prefix: both policies read it.
+    writeModule(root, 'src/server/http.ts', server("homeApp.route('/api', child);"));
+    for (const rule of ['graphql-only-reads', 'no-dead-http-routes'] as const) {
+      expect(architectureProblemLines(await architectureCheck({ root, rules: [rule] })), rule).toEqual([]);
+    }
+    // A mount this check cannot resolve is refused by both policies rather than read as a route.
+    writeModule(root, 'src/server/http.ts', server("homeApp.route('/api', missing);"));
+    const reads = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toContain('mounted child app whose routes no rule reads');
+    const dead = architectureProblemLines(await architectureCheck({ root, rules: ['no-dead-http-routes'] }));
+    // The unresolvable mount is refused, and the address it alone answered is an orphan beside it.
+    expect(dead.some((one) => one.includes('unreadable mount route'))).toBe(true);
+    expect(dead.some((one) => one.includes('orphan products: /api/products'))).toBe(true);
   });
 
   test('a kind name in the server layer fails, and the catalogue written as data does not', async () => {

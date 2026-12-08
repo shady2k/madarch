@@ -74,8 +74,6 @@ export interface KnowledgePart {
   products: (request: Request) => Promise<Handled>;
   reset: (request: Request) => Promise<Handled>;
   settings: (request: Request) => Promise<Handled>;
-  answer: (request: Request) => Promise<Handled>;
-  correction: (request: Request) => Promise<Handled>;
   problemDismiss: (request: Request) => Promise<Handled>;
   problemTask: (request: Request) => Promise<Handled>;
   refreshPlan: (request: Request) => Promise<Handled>;
@@ -88,9 +86,6 @@ export interface KnowledgePart {
   rewritePages: (request: Request) => Promise<Handled>;
   startFresh: (request: Request) => Promise<Handled>;
   journal: (request: Request) => Promise<Handled>;
-  proposeTask: (request: Request) => Promise<Handled>;
-  closeTask: (request: Request) => Promise<Handled>;
-  runTask: (request: Request) => Promise<Handled>;
 }
 
 /** The languages the source view names a file by, from its extension; a file it does not know is plain text. */
@@ -635,31 +630,6 @@ function fillRefusalCode(message: string): string | undefined {
       if (!done.ok) return refused(409, { message: done.message });
       return { response: json(200, done.plan) };
     }),
-    answer: guarded('save the answer', async (request) => {
-      const crossSite = foreign(request);
-      if (crossSite !== undefined) return refused(403, { message: crossSite });
-      const plain = notJson(request);
-      if (plain !== undefined) return refused(415, { message: plain });
-      let body: unknown;
-      try { body = await request.json(); } catch (error) { return refused(400, { message: `the request body is not JSON: ${(error as Error).message}` }); }
-      // The door's generated contract already refused any body this handler would reject (decision 0039, items 7 and 30).
-      const asked = body as { question: string; text: string };
-      const done = await product.answer(asked.question, asked.text);
-      return { response: json(200, { question: done.question.slug, state: 'answered', committed: done.committed, ...(done.commit === undefined ? {} : { commit: done.commit }), ...(done.note === undefined ? {} : { note: done.note }), by: done.question.answer!.by, at: done.question.answer!.at }) };
-    }),
-    correction: guarded('save the correction', async (request) => {
-      const crossSite = foreign(request);
-      if (crossSite !== undefined) return refused(403, { message: crossSite });
-      const plain = notJson(request);
-      if (plain !== undefined) return refused(415, { message: plain });
-      let body: unknown;
-      try { body = await request.json(); } catch (error) { return refused(400, { message: `the request body is not JSON: ${(error as Error).message}` }); }
-      const asked = body as { statement?: unknown; reason?: unknown } | null;
-      if (typeof asked?.statement !== 'string') return refused(400, { field: 'statement', message: '"statement" is required: <page id>#<statement name>, such as domain:payments#refund-check' });
-      if (typeof asked.reason !== 'string') return refused(400, { field: 'reason', message: '"reason" is required: why the statement is wrong' });
-      const done = await product.correct(asked.statement, asked.reason);
-      return { response: json(201, { correction: done.correction.slug, id: done.correction.id, file: done.correction.file, committed: done.committed, ...(done.commit === undefined ? {} : { commit: done.commit }), ...(done.note === undefined ? {} : { note: done.note }), by: done.correction.by, at: done.correction.at }) };
-    }),
     problemDismiss: guarded('record that a problem is not one', async (request) => {
       const crossSite = foreign(request); if (crossSite !== undefined) return refused(403, { message: crossSite });
       if (own) return refused(403, { message: "madarch's own wiki is documentation: a dismissal belongs to the product's repository" });
@@ -847,42 +817,6 @@ function fillRefusalCode(message: string): string | undefined {
         if (error instanceof WikiReadError) return refused(400, { field: 'id', message: error.message });
         throw error;
       }
-    }),
-    proposeTask: guarded('propose the task of an answer', async (request) => {
-      const crossSite = foreign(request);
-      if (crossSite !== undefined) return refused(403, { message: crossSite });
-      const plain = notJson(request);
-      if (plain !== undefined) return refused(415, { message: plain });
-      let body: unknown;
-      try { body = await request.json(); } catch (error) { return refused(400, { message: `the request body is not JSON: ${(error as Error).message}` }); }
-      const asked = body as { question: string; choice: 'code' | 'docs'; language?: 'en' | 'ru' };
-      return { response: json(200, await product.proposeTask(asked.question, asked.choice, asked.language)) };
-    }),
-    closeTask: guarded('close a task by hand', async (request) => {
-      const crossSite = foreign(request);
-      if (crossSite !== undefined) return refused(403, { message: crossSite });
-      const plain = notJson(request);
-      if (plain !== undefined) return refused(415, { message: plain });
-      let body: unknown;
-      try { body = await request.json(); } catch (error) { return refused(400, { message: `the request body is not JSON: ${(error as Error).message}` }); }
-      const id = (body as { id?: unknown } | null)?.id;
-      if (typeof id !== 'string' || id.trim() === '') return refused(400, { field: 'id', message: '"id" is required: the task to close by hand' });
-      const result = await product.closeTask(id);
-      return { response: json(200, result) };
-    }),
-    runTask: guarded('fix the pages of a task now', async (request) => {
-      const crossSite = foreign(request);
-      if (crossSite !== undefined) return refused(403, { message: crossSite });
-      if (own) return refused(403, { message: "madarch's own wiki is documentation, not a product to rewrite: its pages are not written here" });
-      const plain = notJson(request);
-      if (plain !== undefined) return refused(415, { message: plain });
-      let body: unknown;
-      try { body = await request.json(); } catch (error) { return refused(400, { message: `the request body is not JSON: ${(error as Error).message}` }); }
-      const id = (body as { id?: unknown } | null)?.id;
-      if (typeof id !== 'string' || id.trim() === '') return refused(400, { field: 'id', message: '"id" is required: the task whose pages the run fixes' });
-      const done = await product.runTask(id);
-      if (!done.ok) return refused(409, { field: 'id', message: done.message });
-      return { response: json(202, { task: done.task, pages: done.pages, fill: done.fill }) };
     }),
     products: guarded('list the products', async () => ({ response: json(200, { current: product.folder, products: siblings() }) }), false),
   };

@@ -988,6 +988,7 @@ export function createHandler(dependencies: {
       route('GET', API.source, (request) => knowledge.source(request));
       route('GET', API.run, (request) => knowledge.run(request));
       route('GET', API.products, (request) => knowledge.products(request));
+      // Full fill preserves the existing programmatic command; selected fill carries the browser's explicit selection.
       route('POST', API.fill, (request) => knowledge.fill(request));
       route('POST', API.fillPlan, (request) => knowledge.fillPlan(request));
       route('POST', API.fillSelected, (request) => knowledge.fillSelected(request));
@@ -1001,15 +1002,10 @@ export function createHandler(dependencies: {
       route('GET', API.agents, (request) => knowledge.agents(request));
       route('POST', API.agent, (request) => knowledge.chooseAgent(request));
       route(['GET', 'POST'], API.settings, (request) => knowledge.settings(request));
-      route('POST', API.answer, (request) => knowledge.answer(request));
-      route('POST', API.correction, (request) => knowledge.correction(request));
       route('POST', API.problemDismiss, (request) => knowledge.problemDismiss(request));
       route('POST', API.problemTask, (request) => knowledge.problemTask(request));
       route('GET', API.journal, (request) => knowledge.journal(request));
       route('GET', API.refreshPlan, (request) => knowledge.refreshPlan(request));
-      route('POST', API.taskPropose, (request) => knowledge.proposeTask(request));
-      route('POST', API.taskClose, (request) => knowledge.closeTask(request));
-      route('POST', API.taskRun, (request) => knowledge.runTask(request));
       route(['GET', 'POST'], API.reset, (request) => knowledge.reset(request));
       route(['GET', 'POST'], API.productSettings, (request) => knowledge.productSettings(request));
       route('GET', API.agentChoices, (request) => knowledge.agentChoices(request));

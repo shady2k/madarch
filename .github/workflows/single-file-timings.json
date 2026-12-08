@@ -308,7 +308,6 @@
     "test/loop-entities.test.ts": 9100,
     "test/loop-graph-opinions.test.ts": 8617,
     "test/loop-ids.test.ts": 6300,
-    "test/loop-request-boundary.test.ts": 2712,
     "test/madarch-init-e2e.test.ts": 37800,
     "test/manifest-contract.test.ts": 6700,
     "test/manifest-edge-declaration.test.ts": 2446,

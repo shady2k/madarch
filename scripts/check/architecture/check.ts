@@ -20,7 +20,7 @@ import { schemaPreparationViolations } from './schema-preparation.js';
 import { starterDataViolations } from './starter-data.js';
 import { testFileImportViolations } from './test-file-imports.js';
 import { productFileReaderViolations } from './product-file-readers.js';
-import { kindNameViolations, routeViolations, RULE_FOLDERS } from './read-surfaces.js';
+import { deadHttpViolations, kindNameViolations, routeViolations, singleHttpServerViolations, RULE_FOLDERS } from './read-surfaces.js';
 import {
   appGraphReadViolations,
   cataloguePointerViolations,
@@ -100,6 +100,8 @@ export async function architectureCheck(options: ArchitectureCheckOptions = {}):
   if (rules.includes('starter-data-when-copying')) found.push(...starterDataViolations(root));
   if (rules.includes('product-file-readers')) found.push(...productFileReaderViolations(root));
   if (rules.includes('graphql-only-reads')) found.push(...routeViolations(root));
+  if (rules.includes('no-dead-http-routes')) found.push(...deadHttpViolations(root));
+  if (rules.includes('single-http-server')) found.push(...singleHttpServerViolations(root));
   if (rules.includes('no-kind-names')) found.push(...kindNameViolations(root, moduleSet(root, RULE_FOLDERS)));
   if (rules.includes('no-product-data')) found.push(...productDataViolations(root));
   if (rules.includes('no-regex')) found.push(...regexViolations(root));
@@ -255,6 +257,10 @@ function describe(violation: ArchitectureViolation): string {
       }
       return `${violation.file} answers the route ${named}, and section 8 keeps no such read: pages, catalogue, search, statements, neighborhoods, views and documents are read through /graphql`;
     }
+    case 'no-dead-http-routes':
+      return `${violation.file} has an unregistered address or retired route: ${violation.symbol ?? '?'}`;
+    case 'single-http-server':
+      return `${violation.file} starts an unapproved HTTP server: ${violation.symbol ?? '?'}`;
     case 'no-kind-names':
       return `${violation.file} names the kind ${violation.symbol ?? '?'}, and the server's page and API layer name no kind: the kinds are the product's catalogue`;
     case 'no-product-data':
