@@ -209,6 +209,97 @@ async function read_with(files: Record<string, string>): Promise<Awaited<ReturnT
 }
 
 describe('the repository resolution', () => {
+  test('a config that extends an array inherits the alias the base config declares', async () => {
+    // TypeScript 5 reads `extends` as a string or as an array; the plugin read only the string, so the alias of a base
+    // named in an array stated no path and the import fell through to the package it named.
+    const read = await read_with({
+      'tsconfig.json': '{"extends":["./tsconfig.base.json"]}',
+      'tsconfig.base.json': '{"compilerOptions":{"baseUrl":".","paths":{"@lib/*":["lib/*"]}}}',
+      'lib/math.ts': 'export const add = 1;\n',
+      'app.ts': "import { add } from '@lib/math';\n",
+    });
+    expect(read.problems).toEqual([]);
+    expect(read.records.map((record) => [record.specifier, record.to])).toEqual([['@lib/math', { kind: 'file', path: 'lib/math.ts' }]]);
+  });
+
+  test('an extends array applies its configs in order, the later one replacing the earlier one\'s aliases', async () => {
+    const read = await read_with({
+      'tsconfig.json': '{"extends":["./first.json","./second.json"]}',
+      'first.json': '{"compilerOptions":{"baseUrl":".","paths":{"@x/*":["first/*"],"@base/*":["base/*"]}}}',
+      'second.json': '{"compilerOptions":{"baseUrl":".","paths":{"@x/*":["second/*"]}}}',
+      'first/x.ts': 'export const first = 1;\n',
+      'second/x.ts': 'export const second = 1;\n',
+      'base/b.ts': 'export const b = 1;\n',
+      'user.ts': "import '@x/x';\nimport '@base/b';\n",
+    });
+    expect(read.problems).toEqual([]);
+    expect(read.records.map((record) => [record.specifier, record.to])).toEqual([
+      ['@x/x', { kind: 'file', path: 'second/x.ts' }],
+      ['@base/b', { kind: 'package', name: '@base/b' }],
+    ]);
+  });
+
+  test('a base config the reader did not read up front is fetched from its pinned blob when the compiler asks for it', async () => {
+    // What `main.ts` hands the reader: the sources and the `tsconfig*.json`/`package.json` files it read, while a base
+    // config under another name stands in the pinned set unread. The compiler asks for it by name, and the reader must
+    // fetch that text through the pinned blob instead of letting the alias fall through to a package.
+    const pinned: Record<string, string> = {
+      'tsconfig.json': '{"extends":["./config/base.json"]}',
+      'config/base.json': '{"compilerOptions":{"baseUrl":"..","paths":{"@lib/*":["lib/*"]}}}',
+      'lib/math.ts': 'export const add = 1;\n',
+      'app.ts': "import { add } from '@lib/math';\n",
+    };
+    const read = await readRepository({
+      repository: 'app',
+      files: Object.keys(pinned),
+      texts: new Map([['tsconfig.json', pinned['tsconfig.json']!], ['app.ts', pinned['app.ts']!], ['lib/math.ts', pinned['lib/math.ts']!]]),
+      blobs: new Map(),
+      readTexts: async (paths) => new Map(paths.flatMap((path) => pinned[path] === undefined ? [] : [[path, pinned[path]!]])),
+    });
+    expect(read.problems).toEqual([]);
+    expect(read.records.map((record) => [record.specifier, record.to])).toEqual([['@lib/math', { kind: 'file', path: 'lib/math.ts' }]]);
+  });
+
+  test('the mode the import is written in decides, and one mode never answers for the other', async () => {
+    // `moduleResolution: node16/nodeNext` reads a specifier in the mode of the place it is written: an ECMAScript file
+    // needs the extension it will import at run time, while a CommonJS `require` resolves an extensionless path. Two
+    // files of one folder name the same specifier, so an answer cached without the mode would answer for both.
+    const read = await read_with({
+      'tsconfig.json': '{"compilerOptions":{"module":"nodenext"}}',
+      'src/user.mts': "import './target';\nimport './target.js';\n",
+      'src/user.cts': "import target = require('./target');\n",
+      'src/target.ts': 'export const target = 1;\n',
+    });
+    expect(read.records.map((record) => [record.from, record.specifier, record.to])).toEqual([
+      ['src/user.cts', './target', { kind: 'file', path: 'src/target.ts' }],
+      ['src/user.mts', './target.js', { kind: 'file', path: 'src/target.ts' }],
+    ]);
+    expect(read.problems.map((problem) => [problem.path, problem.specifier, problem.target])).toEqual([
+      ['src/user.mts', './target', 'src/target'],
+    ]);
+  });
+
+  test('a relative specifier that climbs out of the repository never comes back through the resolver root', async () => {
+    // The compiler resolves in a root of its own, and that root is a folder name like any other: a written path that
+    // leaves the repository must be refused before it is handed over, never folded back inside by that name.
+    const read = await read_with({
+      'user.ts': "import '../repository/target';\n",
+      'target.ts': 'export const target = 1;\n',
+    });
+    expect(read.records).toEqual([]);
+    expect(read.problems.map((problem) => [problem.specifier, problem.target])).toEqual([['../repository/target', '../repository/target']]);
+  });
+
+  test('the baseUrl of the config nearest the importer answers a bare name', async () => {
+    const read = await read_with({
+      'tsconfig.json': '{"compilerOptions":{"baseUrl":"src"}}',
+      'src/lib/math.ts': 'export const add = 1;\n',
+      'src/user.ts': "import { add } from 'lib/math';\n",
+    });
+    expect(read.problems).toEqual([]);
+    expect(read.records.map((record) => [record.specifier, record.to])).toEqual([['lib/math', { kind: 'file', path: 'src/lib/math.ts' }]]);
+  });
+
   test('a folder\'s package entry precedes its index file', async () => {
     const read = await read_with({
       'src/dir/package.json': '{"main":"./entry.js"}',

@@ -1,41 +1,58 @@
 /**
- * The repository's own module resolution, over the graph's file list (decision 0035, item 15; task madarch-o0eq.6): a
- * specifier is resolved against the files the graph holds, with the rules TypeScript and the ESM loader use — a `.js`
- * specifier names the `.ts` source, an extensionless one tries `.ts`, `.tsx`, `.mts`, `.cts`, `.d.ts`, `.js` and the
- * rest, a folder answers with its `package.json` entry before its `index`, and the tsconfig nearest the importing file
- * supplies `baseUrl` and `paths`. Nothing here reads a disk: the file list, the texts and the tsconfigs are the graph's.
+ * The repository's own module resolution, through the TypeScript compiler's API (decision 0035, item 15; task
+ * madarch-o0eq.6, madarch-imports-ts-compiler-api-iqwdq): a specifier is resolved against the files the graph holds,
+ * with the rules the compiler uses — `extends` as a string or as an array, `baseUrl`, `paths`, `moduleResolution`, a
+ * `.js` specifier naming the `.ts` source, a folder's `package.json` entry before its `index`, and the package a bare
+ * name stands for. Nothing here reads a disk and nothing here restates a rule of the compiler: the host the compiler
+ * asks answers from the pinned file map, the paths the graph lists and the texts the fill read, and the compiler's
+ * answer is translated back into this plugin's `Resolution`.
+ *
+ * The view is deliberately incomplete, and these are its edges. The map holds no disk: the texts it holds are the ones
+ * the fill read, and a config the compiler asks for and that set lacks — the base of an `extends` under another name,
+ * say — is fetched through the pinned blobs by the caller's loader, so an `extends` chain is the compiler's and not a
+ * guess from the files the reader happened to read. A `package.json` or a tsconfig the graph does not hold contributes
+ * nothing, and a folder whose manifest is absent states no entry. The compiler's `fileNames` are not this plugin's
+ * input — the reader walks the graph's own files — so the host answers no directory listing and a config's `include`
+ * states nothing here. A candidate the compiler asks for and the map lacks is a miss: a relative specifier that names
+ * no pinned file answers `none` with the path it wrote, so the caller can record the unresolved reference where the
+ * import stands, and a bare name the pinned files do not answer is the package it names.
+ *
+ * A specifier is read in the mode the place it is written in has (`ResolutionMode`), because `moduleResolution:
+ * node16/nodeNext` answers differently for an ECMAScript module and a CommonJS one — the ECMAScript file needs the
+ * extension it imports at run time, the CommonJS one resolves an extensionless path. The mode is part of a cached
+ * answer's identity: one mode never answers for the other.
  */
+import ts from 'typescript-api';
 
 /** The extensions the reader parses: a file with another extension states no import this plugin reads. */
 export const SOURCE_EXTENSIONS: readonly string[] = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 
-/** The extensions a specifier without one may name, in the order TypeScript tries them. */
-const EXTENSIONS: readonly string[] = ['.ts', '.tsx', '.mts', '.cts', '.d.ts', '.d.mts', '.d.cts', '.js', '.jsx', '.mjs', '.cjs', '.json'];
-
-/** The TypeScript source a JavaScript extension written in the specifier may stand for. */
-const SOURCE_OF: Readonly<Record<string, readonly string[]>> = {
-  '.js': ['.ts', '.tsx', '.d.ts'],
-  '.jsx': ['.tsx', '.ts', '.d.ts'],
-  '.mjs': ['.mts', '.d.mts'],
-  '.cjs': ['.cts', '.d.cts'],
-};
+/**
+ * The one folder the compiler's file system stands in: the repository's root. The compiler resolves inside it only, and
+ * every path it answers is translated back to a repository-relative one; a path that leaves it names no file of the
+ * repository.
+ */
+const COMPILER_ROOT = '/repository';
 
 /**
- * The fields of a package.json that name the module a folder stands for, in the order TypeScript reads them: a folder
- * that states its types answers with those, and only a package without them answers with its runtime entry.
+ * The options the plugin states where a config states neither `module` nor `moduleResolution`: the resolution its files
+ * are written for. ECMAScript modules with the bundler rules answer the `.js` specifier of a `.ts` source and an
+ * extensionless one alike, and a config that names either option keeps the kind the compiler derives for it.
  */
-const MAIN_FIELDS: readonly string[] = ['types', 'typings', 'main', 'module'];
+const DEFAULT_OPTIONS: ts.CompilerOptions = { module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler };
 
-/** The tsconfig nearest a file: the options it inherits through `extends`, resolved against the folders that declared them. */
+/**
+ * The paths a resolution may see: the graph's file list, or — in the pass that discovers which files the import targets
+ * need — a probe that records every path the resolution asks for and holds none of them (madarch-o0eq.6).
+ */
+export type FileLookup = Pick<ReadonlySet<string>, 'has'>;
+
+/** The tsconfig nearest a file, as the compiler read it. */
 export interface Tsconfig {
   /** The folder the config stands in, repository-relative and without a trailing slash; the repository root is ''. */
   readonly dir: string;
-  /** The folder a bare specifier is looked up in, repository-relative; absent when no config on the chain declares one. */
-  readonly baseUrl?: string;
-  /** The `paths` aliases of the effective config: the pattern as written, and its targets as written. */
-  readonly paths: Readonly<Record<string, readonly string[]>>;
-  /** The folder the alias targets are relative to when no `baseUrl` is in effect: the config that declared them. */
-  readonly pathsDir?: string;
+  /** The options the compiler computed: `extends` merged, `baseUrl` and `paths` anchored where the compiler puts them. */
+  readonly options: ts.CompilerOptions;
 }
 
 /** Where a specifier leads: a file of the repository, a package outside it, or the file path a relative one names and no vertex holds. */
@@ -76,22 +93,6 @@ export function sourceExtensionOf(path: string): string | undefined {
   return SOURCE_EXTENSIONS.includes(extension) ? extension : undefined;
 }
 
-/** The files one specifier base may name as a file: its source substitutes, the base itself, and the base with an extension. */
-function fileCandidates(base: string): string[] {
-  const extension = extensionOf(base);
-  const source = SOURCE_OF[extension];
-  const candidates: string[] = [];
-  if (source !== undefined) for (const replacement of source) candidates.push(base.slice(0, -extension.length) + replacement);
-  candidates.push(base);
-  for (const tried of EXTENSIONS) candidates.push(base + tried);
-  return candidates;
-}
-
-/** The files a folder answers with when it names no entry: its `index` file in each extension. */
-function indexCandidates(base: string): string[] {
-  return EXTENSIONS.map((tried) => `${base}/index${tried}`);
-}
-
 /** The package a specifier names, as its ecosystem writes it: `@scope/pkg` of `@scope/pkg/sub`, `node:fs` of itself. */
 export function packageNameOf(specifier: string): string {
   if (specifier.startsWith('node:')) return specifier;
@@ -105,145 +106,159 @@ export function isRelativeSpecifier(specifier: string): boolean {
   return specifier === '.' || specifier === '..' || specifier.startsWith('./') || specifier.startsWith('../') || specifier.startsWith('/');
 }
 
-/** The first candidate the repository holds, or undefined. */
-function foundIn(candidates: readonly string[], known: Pick<ReadonlySet<string>, 'has'>): string | undefined {
-  for (const candidate of candidates) {
-    const path = normalizePath(candidate);
-    if (known.has(path)) return path;
-  }
-  return undefined;
-}
-
-/** One JSON object a tsconfig's text states, with comments and a trailing comma allowed, as TypeScript reads it. */
-function parseJsonc(text: string): unknown {
-  const api = (Bun as unknown as { JSONC?: { parse(input: string): unknown } }).JSONC;
-  return api === undefined ? JSON.parse(text) : api.parse(text);
-}
+/**
+ * The mode a specifier is read in: the one TypeScript's `ResolutionMode` names, as the place it is written in has it —
+ * an ECMAScript module or a CommonJS one.
+ */
+export type ResolutionMode = 'esm' | 'commonjs';
 
 /**
- * The file a specifier base names, as TypeScript reads it: a file beside the base first, then a folder's `package.json`
- * entry, then its `index`. A base that leaves the repository names nothing here.
+ * The mode TypeScript reads a file's own import declarations in when `moduleResolution` is `node16`/`nodeNext`: the
+ * format the file is emitted as, which its extension states and, for the extensions that state none (`.ts`, `.tsx`,
+ * `.js`, `.jsx`), the nearest `package.json`'s `type`. A manifest the pinned texts do not carry states nothing, so the
+ * file is CommonJS, as Node and the compiler read a package that states no type.
  */
-function resolveBase(base: string, known: Pick<ReadonlySet<string>, 'has'>, texts: ReadonlyMap<string, string>): string | undefined {
-  const path = normalizePath(base);
-  if (path === '..' || path.startsWith('../')) return undefined;
-  const direct = foundIn(fileCandidates(path), known);
-  if (direct !== undefined) return direct;
-  const manifestPath = path === '' ? 'package.json' : `${path}/package.json`;
-  if (known.has(manifestPath)) {
-    const text = texts.get(manifestPath);
+export function impliedModeOf(path: string, texts: ReadonlyMap<string, string>): ResolutionMode {
+  const extension = extensionOf(path);
+  if (extension === '.mts' || extension === '.mjs') return 'esm';
+  if (extension === '.cts' || extension === '.cjs') return 'commonjs';
+  for (let dir = folderOf(path); ; dir = folderOf(dir)) {
+    const text = texts.get(dir === '' ? 'package.json' : `${dir}/package.json`);
     if (text !== undefined) {
-      let manifest: Record<string, unknown> | undefined;
       try {
-        const body = JSON.parse(text) as unknown;
-        if (body !== null && typeof body === 'object' && !Array.isArray(body)) manifest = body as Record<string, unknown>;
-      } catch { manifest = undefined; }
-      for (const field of MAIN_FIELDS) {
-        const entry = manifest?.[field];
-        if (typeof entry !== 'string' || entry === '') continue;
-        const entryBase = path === '' ? entry : `${path}/${entry}`;
-        const answer = foundIn(fileCandidates(entryBase), known) ?? foundIn(indexCandidates(entryBase), known);
-        if (answer !== undefined) return answer;
-      }
-    }
-  }
-  return foundIn(indexCandidates(path), known);
-}
-
-/**
- * The one `paths` pattern a specifier answers: the exact pattern, or the one with the longest prefix before its `*`.
- * A pattern whose targets all fail is not replaced by a less specific pattern, as TypeScript reads them.
- */
-function bestPathMatch(paths: Readonly<Record<string, readonly string[]>>, specifier: string): { pattern: string; capture: string } | undefined {
-  if (Object.prototype.hasOwnProperty.call(paths, specifier)) return { pattern: specifier, capture: '' };
-  let best: { pattern: string; capture: string; prefix: number } | undefined;
-  for (const pattern of Object.keys(paths)) {
-    const star = pattern.indexOf('*');
-    if (star < 0) continue;
-    const capture = captureOf(pattern, specifier);
-    if (capture === undefined) continue;
-    if (best === undefined || star > best.prefix) best = { pattern, capture, prefix: star };
-  }
-  return best === undefined ? undefined : { pattern: best.pattern, capture: best.capture };
-}
-
-/** The capture a path pattern gives a specifier, or undefined when the pattern does not name it. */
-function captureOf(pattern: string, specifier: string): string | undefined {
-  const star = pattern.indexOf('*');
-  if (star < 0) return pattern === specifier ? '' : undefined;
-  const prefix = pattern.slice(0, star);
-  const suffix = pattern.slice(star + 1);
-  if (!specifier.startsWith(prefix) || !specifier.endsWith(suffix)) return undefined;
-  if (specifier.length < prefix.length + suffix.length) return undefined;
-  return specifier.slice(prefix.length, specifier.length - suffix.length);
-}
-
-/**
- * The options one config states, with the `baseUrl` it inherits and the `paths` in effect: a child that declares
- * `paths` replaces the inherited aliases. The targets stay as written, because the folder they resolve against is the
- * final effective `baseUrl` — not the one of the config that first declared them.
- */
-function optionsOf(text: string, dir: string, inherited: Tsconfig | undefined): Tsconfig {
-  const body = parseJsonc(text) as { compilerOptions?: { baseUrl?: unknown; paths?: unknown } };
-  const options = body.compilerOptions ?? {};
-  const declaredBase = typeof options.baseUrl === 'string' ? options.baseUrl : undefined;
-  const baseUrl = declaredBase === undefined ? inherited?.baseUrl : normalizePath(`${dir}/${declaredBase}`);
-  let paths: Readonly<Record<string, readonly string[]>>;
-  let pathsDir: string | undefined;
-  if (options.paths !== undefined) {
-    const own: Record<string, readonly string[]> = {};
-    if (options.paths !== null && typeof options.paths === 'object' && !Array.isArray(options.paths)) {
-      for (const [pattern, targets] of Object.entries(options.paths as Record<string, unknown>)) {
-        if (!Array.isArray(targets)) continue;
-        own[pattern] = targets.filter((target): target is string => typeof target === 'string');
-      }
-    }
-    paths = own;
-    pathsDir = dir;
-  } else {
-    paths = inherited?.paths ?? {};
-    pathsDir = inherited?.pathsDir;
-  }
-  return { dir, ...(baseUrl === undefined ? {} : { baseUrl }), paths, ...(pathsDir === undefined ? {} : { pathsDir }) };
-}
-
-/**
- * Every tsconfig the repository holds, by its path, with the options it inherits through `extends`: a base config's
- * base and aliases are already resolved against the folders that declared them, so an inheriting config keeps them.
- */
-export function readTsconfigs(files: readonly string[], texts: ReadonlyMap<string, string>): Map<string, Tsconfig> {
-  const configs = new Map<string, Tsconfig>();
-  const reading = new Set<string>();
-  const read = (path: string): Tsconfig | undefined => {
-    const known = configs.get(path);
-    if (known !== undefined) return known;
-    if (reading.has(path)) return undefined;
-    const text = texts.get(path);
-    if (text === undefined) return undefined;
-    reading.add(path);
-    try {
-      let body: { extends?: unknown; compilerOptions?: { baseUrl?: unknown } };
-      try {
-        body = parseJsonc(text) as typeof body;
+        const body = JSON.parse(text) as { type?: unknown };
+        return body.type === 'module' ? 'esm' : 'commonjs';
       } catch {
-        // A config the reader cannot parse states no alias: the relative rules still answer, and nothing is guessed.
-        return undefined;
+        return 'commonjs';
       }
-      const dir = folderOf(path);
-      let base: Tsconfig | undefined;
-      if (typeof body.extends === 'string' && (body.extends.startsWith('.') || !body.extends.includes('/') || body.extends.startsWith('/'))) {
-        const extended = normalizePath(`${dir}/${body.extends}`);
-        const candidate = texts.has(extended) ? extended : texts.has(`${extended}.json`) ? `${extended}.json` : undefined;
-        if (candidate !== undefined) base = read(candidate);
-      }
-      const config = optionsOf(text, dir, base);
-      configs.set(path, config);
-      return config;
-    } finally {
-      reading.delete(path);
     }
+    if (dir === '') return 'commonjs';
+  }
+}
+
+/** Where a repository-relative path stands in the compiler's file system. */
+function compilerPathOf(path: string): string {
+  return path === '' ? COMPILER_ROOT : `${COMPILER_ROOT}/${path}`;
+}
+
+/** The repository-relative path a compiler path names, or undefined when it leaves the repository. */
+function repositoryPathOf(path: string): string | undefined {
+  const normalized = normalizePath(path);
+  const root = COMPILER_ROOT.slice(1);
+  if (normalized === root) return '';
+  return normalized.startsWith(`${root}/`) ? normalized.slice(root.length + 1) : undefined;
+}
+
+/** The pinned view of one repository: the paths the graph lists, and the texts of the files the fill read. */
+interface PinnedFiles {
+  readonly known: FileLookup;
+  readonly texts: ReadonlyMap<string, string>;
+}
+
+/**
+ * What a host does with a path the pinned map cannot answer: the discovering pass records it in its probe, and a config
+ * read names it so the caller can fetch that text from the graph's own blob.
+ */
+type Missing = (path: string) => void;
+
+/**
+ * The host the compiler asks, answered from the pinned map alone: a path outside the repository never exists, a
+ * directory stands unless the map holds a file there, and the options a config states are read from its pinned text.
+ * A text the map lacks is a path the compiler would read, so the map is asked about it and `missing` hears it — the
+ * discovering pass records it in its probe, and the config read collects it for the caller to fetch. The repository
+ * root itself is a folder and no file of the graph, so it is never put to the map.
+ */
+function hostOf(pinned: PinnedFiles, unreadable: (diagnostic: ts.Diagnostic) => void, missing: Missing = () => {}): ts.ParseConfigFileHost {
+  /** Asks the map about a path whose answer nobody reads: a probe records it, a plain list only answers. */
+  const note = (path: string): void => {
+    pinned.known.has(path);
   };
-  for (const path of [...files].filter((one) => one === 'tsconfig.json' || one.endsWith('/tsconfig.json')).sort()) read(path);
+  return {
+    fileExists: (file) => {
+      const path = repositoryPathOf(file);
+      return path === undefined || path === '' ? false : pinned.known.has(path);
+    },
+    readFile: (file) => {
+      const path = repositoryPathOf(file);
+      if (path === undefined || path === '') return undefined;
+      const text = pinned.texts.get(path);
+      if (text !== undefined) return text;
+      // The file stands and its text is not in the map: the caller can fetch it, and the probe records it as a candidate.
+      note(path);
+      missing(path);
+      return undefined;
+    },
+    directoryExists: (folder) => {
+      const path = repositoryPathOf(folder);
+      if (path === undefined) return false;
+      return path === '' || !pinned.known.has(path);
+    },
+    useCaseSensitiveFileNames: true,
+    getCurrentDirectory: () => COMPILER_ROOT,
+    readDirectory: () => [],
+    onUnRecoverableConfigFileDiagnostic: unreadable,
+  };
+}
+
+/** The text of a file the pinned set could not answer: the caller fetches it from the graph, by its blob. */
+export type TextLoader = (paths: readonly string[]) => Promise<ReadonlyMap<string, string>>;
+
+/**
+ * The options one resolution runs with: the config's, with the two the plugin states itself — it reads the JavaScript
+ * sources beside the TypeScript ones and the JSON modules they import, whatever the repository's own build does. A
+ * config that states neither `module` nor `moduleResolution` gets the plugin's default, and one that states `module`
+ * alone gets the kind the compiler derives from it.
+ */
+function optionsOf(config: Tsconfig | undefined): ts.CompilerOptions {
+  const stated = config?.options ?? {};
+  const defaults = stated.module === undefined && stated.moduleResolution === undefined ? DEFAULT_OPTIONS : {};
+  return { ...defaults, ...stated, allowJs: true, resolveJsonModule: true };
+}
+
+/**
+ * The options one tsconfig states, as the compiler reads them: every `extends` of the chain (a string or an array)
+ * merged. A text the map lacks is named in `missing`, so the caller can fetch it and read the config again.
+ */
+function readConfig(path: string, pinned: PinnedFiles, missing: Set<string>): Tsconfig | undefined {
+  if (!pinned.texts.has(path)) return undefined;
+  const parsed = ts.getParsedCommandLineOfConfigFile(compilerPathOf(path), {}, hostOf(pinned, () => {}, (unread) => { missing.add(unread); }));
+  // A config the compiler cannot read at all states no option: the relative rules still answer, and nothing is guessed.
+  return parsed === undefined ? undefined : { dir: folderOf(path), options: parsed.options };
+}
+
+/**
+ * Every tsconfig the repository holds, by its path, read once with the compiler: an inheriting config's options are
+ * already the ones it inherits, so a file's own config (`tsconfigFor`) needs no further walk. The map is one
+ * repository's cache of parsed configs, and the reader asks it once per repository, never once per file.
+ *
+ * A config the compiler asks for and the pinned texts lack — a base named by `extends` that is not one of the
+ * `tsconfig*.json` files the reader read up front — is fetched through `load` and the configs are read again, so the
+ * chain is the compiler's answer rather than the reader's guess about which files matter. One round costs one config
+ * of the chain, and the loop stops when the loader brings nothing new.
+ */
+export async function readTsconfigs(files: readonly string[], texts: ReadonlyMap<string, string>, load?: TextLoader): Promise<Map<string, Tsconfig>> {
+  const roots = [...files].filter((one) => one === 'tsconfig.json' || one.endsWith('/tsconfig.json')).sort();
+  const known = new Set(files);
+  let held = new Map(texts);
+  let configs = new Map<string, Tsconfig>();
+  // Eight rounds outrun any chain a repository writes; the bound is a guard, not a rule.
+  for (let round = 0; round < 8; round += 1) {
+    const missing = new Set<string>();
+    configs = new Map<string, Tsconfig>();
+    for (const path of roots) {
+      const config = readConfig(path, { known, texts: held }, missing);
+      if (config !== undefined) configs.set(path, config);
+    }
+    if (load === undefined || missing.size === 0) return configs;
+    const loaded = await load([...missing].sort());
+    let grew = false;
+    for (const [path, text] of loaded) {
+      if (held.has(path)) continue;
+      held.set(path, text);
+      grew = true;
+    }
+    if (!grew) return configs;
+  }
   return configs;
 }
 
@@ -258,38 +273,73 @@ export function tsconfigFor(path: string, configs: ReadonlyMap<string, Tsconfig>
   }
 }
 
+/** The answers one run has already been given, by the configs it read and then by the file map it asked over. */
+const ANSWERS = new WeakMap<ReadonlyMap<string, Tsconfig>, WeakMap<FileLookup, Map<string, Resolution>>>();
+
+/** The repository path a relative specifier is written against; undefined for a bare one, which names a package. */
+function writtenPathOf(fromPath: string, specifier: string): string | undefined {
+  if (!isRelativeSpecifier(specifier)) return undefined;
+  return normalizePath(specifier.startsWith('/') ? specifier.slice(1) : `${folderOf(fromPath)}/${specifier}`);
+}
+
+/** Whether the written path leaves the repository: it climbs above the root and never comes back to it. */
+function leavesRepository(path: string): boolean {
+  return path === '..' || path.startsWith('../');
+}
+
 /**
- * Where one specifier leads, read as the repository's own resolution reads it: a relative path against the importing
- * file's folder, then a tsconfig alias or base, then the package the specifier names. A relative specifier no file
- * answers states the path it names, so the caller can record the unresolved reference where the import stands.
+ * The compiler's answer for one (config, importing folder, mode, specifier), asked once per (configs, file map) — a
+ * package named by a thousand files is resolved once, and a discovering pass and the pass that answers keep their own
+ * maps, so a file the graph was asked for afterwards is never hidden behind an answer given before it arrived. The
+ * mode is part of the key: an ECMAScript place and a CommonJS one ask different questions of the same specifier.
  */
-export function resolveSpecifier(fromPath: string, specifier: string, files: Pick<ReadonlySet<string>, 'has'>, texts: ReadonlyMap<string, string>, configs: ReadonlyMap<string, Tsconfig>): Resolution {
-  if (isRelativeSpecifier(specifier)) {
-    const base = specifier.startsWith('/')
-      ? specifier.slice(1)
-      : `${folderOf(fromPath)}/${specifier}`;
-    const path = normalizePath(base);
-    if (path === '..' || path.startsWith('../')) return { kind: 'none', path };
-    const resolved = resolveBase(path, files, texts);
-    return resolved === undefined ? { kind: 'none', path } : { kind: 'file', path: resolved };
+function resolveOnce(fromPath: string, specifier: string, files: FileLookup, texts: ReadonlyMap<string, string>, configs: ReadonlyMap<string, Tsconfig>, mode: ResolutionMode): Resolution {
+  let byFiles = ANSWERS.get(configs);
+  if (byFiles === undefined) {
+    byFiles = new WeakMap();
+    ANSWERS.set(configs, byFiles);
+  }
+  let answers = byFiles.get(files);
+  if (answers === undefined) {
+    answers = new Map();
+    byFiles.set(files, answers);
   }
   const config = tsconfigFor(fromPath, configs);
-  if (config !== undefined) {
-    const match = bestPathMatch(config.paths, specifier);
-    if (match !== undefined) {
-      // TypeScript anchors alias targets at the effective baseUrl — a child's own, or the one it inherits — and only at
-      // the declaring config's folder when no config states a base (utilities.ts `getPathsBasePath`, v5.9.3).
-      const anchor = config.baseUrl ?? config.pathsDir ?? config.dir;
-      for (const target of config.paths[match.pattern] ?? []) {
-        const resolved = resolveBase(normalizePath(`${anchor}/${target.replace('*', match.capture)}`), files, texts);
-        if (resolved !== undefined) return { kind: 'file', path: resolved };
-      }
-    }
-    // A config that declares no baseUrl does not resolve a bare name against the repository root.
-    if (config.baseUrl !== undefined) {
-      const resolved = resolveBase(config.baseUrl === '' ? specifier : `${config.baseUrl}/${specifier}`, files, texts);
-      if (resolved !== undefined) return { kind: 'file', path: resolved };
-    }
+  const key = `${config?.dir ?? ''}\u0000${folderOf(fromPath)}\u0000${mode}\u0000${specifier}`;
+  const known = answers.get(key);
+  if (known !== undefined) return known;
+  const answer = compilerAnswer(fromPath, specifier, files, texts, config, mode);
+  answers.set(key, answer);
+  return answer;
+}
+
+/** Where the compiler sends one specifier from one file, translated into this plugin's `Resolution`. */
+function compilerAnswer(fromPath: string, specifier: string, files: FileLookup, texts: ReadonlyMap<string, string>, config: Tsconfig | undefined, mode: ResolutionMode): Resolution {
+  const writtenPath = writtenPathOf(fromPath, specifier);
+  // A path that climbs out of the repository is answered here, before the compiler sees it: the root the compiler
+  // resolves in is a folder name like any other, and folding `..` through it would walk back inside the repository.
+  if (writtenPath !== undefined && leavesRepository(writtenPath)) return { kind: 'none', path: writtenPath };
+  // A specifier written from the repository's root is a path of the repository: the compiler sees it at the root it
+  // resolves in, and its `.js`-to-`.ts` and `index` rules answer it like any other path.
+  const written = specifier.startsWith('/') ? `${COMPILER_ROOT}${specifier}` : specifier;
+  const host = hostOf({ known: files, texts }, () => {});
+  const resolutionMode = mode === 'commonjs' ? ts.ModuleKind.CommonJS : ts.ModuleKind.ESNext;
+  const resolved = ts.resolveModuleName(written, compilerPathOf(fromPath), optionsOf(config), host, undefined, undefined, resolutionMode).resolvedModule;
+  if (resolved !== undefined) {
+    const path = repositoryPathOf(resolved.resolvedFileName);
+    if (path !== undefined) return { kind: 'file', path };
   }
+  if (writtenPath !== undefined) return { kind: 'none', path: writtenPath };
   return { kind: 'package', name: packageNameOf(specifier) };
+}
+
+/**
+ * Where one specifier leads, read by the compiler over the pinned files: a relative path against the importing file's
+ * folder, then the tsconfig nearest it, then the package the specifier names. `mode` is the mode of the place the
+ * specifier is written in (`impliedModeOf`, and CommonJS for `require`), because a `node16`/`nodeNext` resolution
+ * answers differently for each. A relative specifier no pinned file answers states the path it names, so the caller
+ * can record the unresolved reference where the import stands.
+ */
+export function resolveSpecifier(fromPath: string, specifier: string, files: FileLookup, texts: ReadonlyMap<string, string>, configs: ReadonlyMap<string, Tsconfig>, mode: ResolutionMode): Resolution {
+  return resolveOnce(fromPath, specifier, files, texts, configs, mode);
 }

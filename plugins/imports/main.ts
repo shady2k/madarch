@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
  * The files and their content are the graph's, which the host answers: the plugin reads no repository and walks no
  * folder (items 9 and 15). The parser is `@babel/parser` 7.29.13, the one the db-schema plugin already pins
  * (madarch-mwhd.3: no regular expression over source text, and it recovers from a file that is not valid as a whole), and
- * a specifier is resolved by the repository's own rules over the graph's file list and the tsconfig nearest the
+ * a specifier is resolved by the TypeScript compiler's API over the graph's file list and the tsconfig nearest the
  * importing file (`./resolve.js`), the package.json of a folder included. A relative specifier that names no file is
  * reported as a problem at the import's place. It never produces a dangling edge (0039 item 1). A file the parser refuses, or whose content the graph does
  * not hold, is a problem with its place in the unit's answer; the other files are still read, and the host records the
@@ -144,7 +144,36 @@ async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult>
       }
       return found;
     };
-    const read = await readRepository({ repository, files: paths, texts, blobs, ...(selectedPaths === undefined ? {} : { findFiles }) }, (done, total) => {
+    // The config a `tsconfig.json` extends may stand under any name, so it is not among the files read up front: the
+    // compiler names it, and its text comes from the graph by its pinned blob.
+    const readTexts = async (wanted: readonly string[]): Promise<ReadonlyMap<string, string>> => {
+      const found = new Map<string, string>();
+      for (let offset = 0; offset < wanted.length; offset += 256) {
+        context.signal.throwIfAborted();
+        const batch = wanted.slice(offset, offset + 256);
+        const vertices = (await context.graph.files('**/*', batch)).filter(file => locationOf(file).repository === repository);
+        const fileBlobs = await graphFileBlobs(context.graph, vertices);
+        for (const [index, file] of vertices.entries()) {
+          const { path } = locationOf(file);
+          const blob = fileBlobs[index];
+          try {
+            if (!blob) throw new Error('the graph states no blob');
+            const text = await context.read({ repository, blob });
+            if (text.binary) throw new Error('the config is binary');
+            known.set(path, file);
+            texts.set(path, text.text);
+            blobs.set(path, blob);
+            found.set(path, text.text);
+          } catch (error) {
+            context.signal.throwIfAborted();
+            unread = true;
+            problems.push({ repository, path, line: 1, message: `could not read the config it extends: ${error instanceof Error ? error.message : String(error)}` });
+          }
+        }
+      }
+      return found;
+    };
+    const read = await readRepository({ repository, files: paths, texts, blobs, readTexts, ...(selectedPaths === undefined ? {} : { findFiles }) }, (done, total) => {
       context.signal.throwIfAborted();
       if (done % 64 === 0 || done === total) context.progress(done, total, `parsing and resolving imports in ${repository}`);
     }, packageOutput ? 'packages' : 'edges');

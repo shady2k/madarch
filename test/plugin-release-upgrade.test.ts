@@ -1,9 +1,12 @@
 /**
- * The upgrade contract of a product's `plugins.lock` (decision 0035, item 4; ALX-1937; ALX-2067 finding 2; ALX-2113).
+ * The upgrade contract of a product's `plugins.lock` (decision 0035, item 4; ALX-1937; ALX-2067 finding 2; ALX-2113;
+ * madarch-imports-ts-compiler-api-iqwdq).
  *
- * The lock captured from a product initialized at 917462379 remains valid after replacing the engine. The same SDK bytes
- * preserve the unchanged plugin closures, and the release trusts the changed plugins' historical hashes.
- * A mismatched lock still fails before the trust list is consulted.
+ * The lock captured from a product initialized at 917462379 remains valid after replacing the engine wherever the release
+ * can still form its closure: the same SDK bytes preserve the unchanged plugin closures, and the release trusts the
+ * changed plugins' historical hashes. A plugin whose dependency closure changed is refused as `closure-lock` until the
+ * product takes the release's own sources and lock, which then run without a person's approval. A mismatched lock still
+ * fails before the trust list is consulted.
  */
 import { afterAll, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
@@ -15,7 +18,7 @@ import { ClosureRefusal, SDK_PACKAGE, closureHashOf, closureOf } from '../src/pl
 import { bundledClosureHashes } from '../src/plugin/bundled.js';
 import { closureTrustProblem, isReleaseClosure } from '../src/plugin/snapshot.js';
 import { RELEASE_CLOSURE_HASHES, SUPERSEDED_CLOSURE_HASHES } from '../src/plugin/release-closures.js';
-import { lockedClosureOf } from '../src/plugin/dependency-store.js';
+import { closureOptionsFor, lockedClosureOf } from '../src/plugin/dependency-store.js';
 import { parsePluginLock } from '../src/plugin/lock.js';
 import { seedStarterSet } from '../src/knowledge/seed.js';
 
@@ -135,7 +138,7 @@ test('the private build Git closure is trusted only for its exact bytes', () => 
   expect(refusalOf(() => lockedClosureOf(folder, { id: 'git', closure: hash }, undefined))?.code).toBe('closure-lock');
 });
 
-test('the existing extracted-glossary product opens the recorded baseline locks after an engine upgrade', () => {
+test('an existing extracted-glossary product opens its baseline locks, and the plugin whose packages changed needs the refresh', () => {
   const folder = mkdtempSync(join(tmpdir(), 'madarch-release-locked-product-'));
   roots.push(folder);
   // Restore the exact changed plugin sources and lock captured from the baseline release.
@@ -159,15 +162,33 @@ test('the existing extracted-glossary product opens the recorded baseline locks 
   const lock = parsePluginLock(readFileSync(lockFile, 'utf8'), lockFile);
   if (!lock.ok) throw new Error(lock.message);
   const store = join(folder, 'store');
-  for (const name of ['disk', 'git', 'glossary', 'imports']) {
+  // A plugin whose sources this release did not change opens the baseline lock: its bytes beside the dependencies the
+  // engine restores still hash to the recorded closure, and the release trusts that superseded closure by its hash.
+  for (const name of ['disk', 'git', 'glossary']) {
     const entry = lock.entries.find(plugin => plugin.id === name);
     expect(entry).toBeDefined();
     const location = join(folder, entry!.path);
     const closure = lockedClosureOf(location, entry!, store);
     expect(closure.hash).toBe(entry!.closure);
     expect(closureTrustProblem(closure, 'production', join(location, 'plugin.json'))).toBeUndefined();
-    expect(bundledClosureHashes().includes(closure.hash)).toBe(name === 'imports');
+    expect(bundledClosureHashes().includes(closure.hash)).toBe(false);
   }
+  // The imports plugin's dependency closure changed (madarch-imports-ts-compiler-api-iqwdq: the TypeScript compiler and
+  // the package its library requires), so a lock the previous release wrote names bytes this release does not carry. The
+  // fill refuses that entry as `closure-lock` until the product takes the new plugin sources and lock, exactly as the
+  // db-schema plugin's own packages did; the closure this release carries is one it trusts, so the refreshed lock runs
+  // with no person's approval.
+  const importsEntry = lock.entries.find(plugin => plugin.id === 'imports');
+  expect(importsEntry).toBeDefined();
+  const importsFolder = join(folder, importsEntry!.path);
+  const stale = refusalOf(() => lockedClosureOf(importsFolder, importsEntry!, store));
+  expect(stale?.code).toBe('closure-lock');
+  expect(stale?.message).toContain(importsEntry!.closure);
+  const currentImports = closureOf(importsFolder, closureOptionsFor(importsFolder, store));
+  expect(currentImports.hash).not.toBe(importsEntry!.closure);
+  expect(bundledClosureHashes()).toContain(currentImports.hash);
+  expect(lockedClosureOf(importsFolder, { id: 'imports', closure: currentImports.hash }, store).hash).toBe(currentImports.hash);
+  expect(closureTrustProblem(currentImports, 'production', join(importsFolder, 'plugin.json'))).toBeUndefined();
   expect(readFileSync(lockFile, 'utf8')).toBe(lockText);
   // The first partition increase also reached the stand. It changed only this constant in the plugin closure.
   writeFileSync(join(glossaryFolder, 'main.ts'), previousGlossary.replace('48 * 1024', '1024 * 1024'));
