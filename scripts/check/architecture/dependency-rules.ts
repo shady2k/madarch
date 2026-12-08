@@ -12,10 +12,11 @@
  * in the violation as `unresolvedTo`.
  */
 import { pathToFileURL } from 'node:url';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cruise, type ICruiseOptions, type IForbiddenRuleType } from 'dependency-cruiser';
 import { importStatementsOf } from './imports.js';
-import { moduleSet, repositoryRoot, type ModuleSet } from './sources.js';
+import { repositoryRoot } from './sources.js';
 import { orderedViolations, type ArchitectureRule, type ArchitectureViolation } from './violation.js';
 
 /** The committed dependency rules, as dependency-cruiser's configuration file holds them. */
@@ -23,6 +24,9 @@ interface DependencyRuleSet {
   readonly forbidden: readonly IForbiddenRuleType[];
   readonly options: ICruiseOptions;
 }
+
+/** The folders the dependency rules cruise: the product's modules, its programs, and the browser app's own sources. */
+export const DEPENDENCY_ROOTS: readonly string[] = ['src', 'scripts', 'wiki/app/src'];
 
 /** The rules this check knows how to name. A rule of another name is a defect of the configuration. */
 const RULE_NAMES: readonly ArchitectureRule[] = ['graph-single-writer', 'http-no-storage-owner', 'no-retired-surfaces', 'read-no-judgements', 'sql-only-in-storage-layer', 'storage-no-stage-registration'];
@@ -50,7 +54,6 @@ async function readDependencyRuleSet(): Promise<DependencyRuleSet> {
 export async function dependencyRuleViolations(
   root: string,
   rules: readonly ArchitectureRule[] = RULE_NAMES,
-  modules: ModuleSet = moduleSet(root),
 ): Promise<ArchitectureViolation[]> {
   const config = await readDependencyRuleSet();
   const forbidden = config.forbidden.filter((rule) => rules.includes(rule.name as ArchitectureRule));
@@ -60,7 +63,10 @@ export async function dependencyRuleViolations(
       throw new Error(`.dependency-cruiser.mjs:1: the rule ${JSON.stringify(rule.name)} has the severity ${JSON.stringify(rule.severity)}: a rule this check runs fails the build, so it is an error`);
     }
   }
-  const roots = [...new Set(modules.modules.map((file) => file.slice(0, file.indexOf('/'))))].filter((folder) => folder.length > 0);
+  // A folder this checkout does not hold is skipped: a fixture project holds only the folders its case needs, and
+  // dependency-cruiser refuses a root it cannot stat.
+  const roots = DEPENDENCY_ROOTS.filter((folder) => existsSync(resolve(root, folder)));
+  if (roots.length === 0) return [];
   const result = await cruise(roots, {
     ...config.options,
     // dependency-cruiser runs no rule at all unless it is asked to validate: the

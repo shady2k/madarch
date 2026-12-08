@@ -86,10 +86,9 @@ export async function architectureCheck(options: ArchitectureCheckOptions = {}):
   const found: ArchitectureViolation[] = [];
   if (rules.includes('graph-single-writer') || rules.includes('no-retired-surfaces') || rules.includes('read-no-judgements') || rules.includes('sql-only-in-storage-layer') ||
       rules.includes('http-no-storage-owner') || rules.includes('storage-no-stage-registration')) {
-    const modules = moduleSet(root);
-    found.push(...(await dependencyRuleViolations(root, rules, modules)));
+    found.push(...(await dependencyRuleViolations(root, rules)));
   }
-  if (rules.includes('import-cycles')) found.push(...importCycleViolations(root));
+  if (rules.includes('import-cycles')) found.push(...(await importCycleViolations(root)));
   if (rules.includes('no-test-file-imports')) found.push(...testFileImportViolations(root));
   if (rules.includes('one-fill-entry')) found.push(...fillEntryViolations(root));
   if (rules.includes('one-manifest-binding')) found.push(...manifestBindingViolations(root));
@@ -220,7 +219,7 @@ function describe(violation: ArchitectureViolation): string {
       if (violation.file === IMPORT_CYCLE_LIST && violation.symbol?.startsWith(`${IMPORT_CYCLE_LIST}:`) === true) return violation.symbol;
       return violation.file === IMPORT_CYCLE_LIST
         ? `${IMPORT_CYCLE_LIST} holds ${violation.symbol}, and no runtime cycle holds that edge any more: the list only shrinks, so an entry goes in the same change that broke its cycle`
-        : `${violation.file} imports ${violation.symbol ?? 'a module'}, and the two stand inside one runtime cycle that ${IMPORT_CYCLE_LIST} does not hold: break the edge, or record it in that list in a commit that states the decision this debt is`;
+        : `${violation.file} imports ${violation.symbol ?? 'a module'}, and the two stand inside one cycle that ${IMPORT_CYCLE_LIST} does not hold: break the edge — the list of accepted cycle edges only shrinks, and CI's base guard refuses the edge that would grow it`;
     case 'graph-single-writer':
       return `${violation.file} imports the graph's publication API ${violation.symbol}, which only the graph store (src/graph) and the storage layer (src/adapters) may import — every other module drafts and has its draft published`;
     case 'graph-writes-in-writer':

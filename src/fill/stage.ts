@@ -409,3 +409,14 @@ export interface FillStage {
   /** Runs one unit and returns its outcome; the draft writes went through the context. */
   execute(unit: StageUnit, context: StageContext): Promise<StageExecutionResult> | StageExecutionResult;
 }
+
+/**
+ * What a stage states about itself, apart from the body that plans and runs its units (madarch-56a80): every field a
+ * workflow's derivation and a validation of the product's configuration read, and no `plan` or `execute`. A declaration
+ * registry holds these, so a reader that names the stages a workflow may name cannot drive one: there is nothing to
+ * drive.
+ */
+export type StageDeclaration = Pick<
+  FillStage,
+  'id' | 'version' | 'consumes' | 'produces' | 'after' | 'finalizesDeferred' | 'configSchema' | 'defaults' | 'maxConcurrency' | 'usesTools'
+>;

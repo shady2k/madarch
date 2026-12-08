@@ -11,17 +11,7 @@
   },
   {
     "from": "src/graph/disputes.ts",
-    "to": "src/graph/manifest-publication.ts",
-    "kind": "runtime"
-  },
-  {
-    "from": "src/graph/disputes.ts",
     "to": "src/graph/producer-binding.ts",
-    "kind": "runtime"
-  },
-  {
-    "from": "src/graph/disputes.ts",
-    "to": "src/graph/write.ts",
     "kind": "runtime"
   },
   {
@@ -51,6 +41,11 @@
   },
   {
     "from": "src/graph/fill-orchestration.ts",
+    "to": "src/graph/records.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/fill-orchestration.ts",
     "to": "src/graph/write.ts",
     "kind": "runtime"
   },
@@ -71,6 +66,11 @@
   },
   {
     "from": "src/graph/fill-state.ts",
+    "to": "src/graph/records.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/fill-state.ts",
     "to": "src/graph/write.ts",
     "kind": "runtime"
   },
@@ -81,7 +81,7 @@
   },
   {
     "from": "src/graph/graph-writes.ts",
-    "to": "src/graph/write.ts",
+    "to": "src/graph/records.ts",
     "kind": "runtime"
   },
   {
@@ -97,6 +97,11 @@
   {
     "from": "src/graph/manifest-publication.ts",
     "to": "src/graph/disputes.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/manifest-publication.ts",
+    "to": "src/graph/records.ts",
     "kind": "runtime"
   },
   {
@@ -126,8 +131,8 @@
   },
   {
     "from": "src/graph/plugin-turns.ts",
-    "to": "src/graph/manifest-publication.ts",
-    "kind": "deferred"
+    "to": "src/graph/records.ts",
+    "kind": "runtime"
   },
   {
     "from": "src/graph/producer-binding.ts",
@@ -138,6 +143,16 @@
     "from": "src/graph/producer-outcomes.ts",
     "to": "src/graph/fill-state.ts",
     "kind": "runtime"
+  },
+  {
+    "from": "src/graph/records.ts",
+    "to": "src/graph/fill-state.ts",
+    "kind": "deferred"
+  },
+  {
+    "from": "src/graph/records.ts",
+    "to": "src/graph/manifest-publication.ts",
+    "kind": "deferred"
   },
   {
     "from": "src/graph/start-entity.ts",
@@ -156,6 +171,11 @@
   },
   {
     "from": "src/graph/start-entity.ts",
+    "to": "src/graph/records.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/start-entity.ts",
     "to": "src/graph/write.ts",
     "kind": "runtime"
   },
@@ -168,6 +188,16 @@
     "from": "src/graph/write.ts",
     "to": "src/graph/plugin-turns.ts",
     "kind": "runtime"
+  },
+  {
+    "from": "src/plugin/file-reads.ts",
+    "to": "src/plugin/host.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/plugin/host.ts",
+    "to": "src/plugin/file-reads.ts",
+    "kind": "deferred"
   },
   {
     "from": "src/plugin/sandbox-darwin.ts",

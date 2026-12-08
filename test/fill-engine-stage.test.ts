@@ -1,9 +1,11 @@
 import { expect, test } from 'bun:test';
 import { fillSteps } from '../src/fill/steps.js';
 import { createEngineStageRegistry } from '../src/fill/stages/engine.js';
-import { createStageRegistry } from '../src/fill/stages/index.js';
+import { createStageRegistry, registerDeclaredStages } from '../src/fill/stages/index.js';
+import { DECLARED_STAGES } from '../src/fill/stages/declarations.js';
 import { DEFAULT_ORCHESTRATOR_LIMITS } from '../src/fill/orchestrator.js';
-import { DEFAULT_SPLIT_BOUNDS } from '../src/fill/stage.js';
+import { DEFAULT_SPLIT_BOUNDS, DEFAULT_STAGE_DEFAULTS } from '../src/fill/stage.js';
+import { Type } from 'typebox';
 import { pluginTurnStageDeclaration } from '../src/fill/stages/plugin-turn-declaration.js';
 import { importStatementsOf } from '../scripts/check/architecture/imports.js';
 import { repositoryRoot } from '../scripts/check/architecture/sources.js';
@@ -55,4 +57,50 @@ test('the stage that runs reads its run configuration and never the orchestrator
   const statements = importStatementsOf(repositoryRoot(), 'src/fill/plugin-turns.ts').map((statement) => statement.specifier);
   expect(statements.filter((specifier) => specifier.endsWith('/orchestrator.js'))).toEqual([]);
   expect(statements).toContain('./stage.js');
+});
+
+test('one list of declared stages feeds the manifest check and the run, and a stage cannot declare one thing and run another', () => {
+  // A stage added to the engine's one list is a stage a workflow may name *and* a stage a run knows: the executable
+  // registry's bodies are keyed by the list's own ids, so the two cannot part company (madarch-56a80, ALX-3188).
+  const fixture = {
+    id: 'fixture-stage',
+    declare: () => ({
+      id: 'fixture-stage',
+      version: 1,
+      consumes: { required: [], optional: [] },
+      produces: [],
+      after: [],
+      configSchema: Type.Object({}),
+      defaults: { ...DEFAULT_STAGE_DEFAULTS },
+    }),
+  };
+  const declared = createEngineStageRegistry([...DECLARED_STAGES, fixture]);
+  expect(declared.all().map((stage) => stage.id)).toEqual(['fixture-stage', 'plugin-turns']);
+  // The declaration a validation holds has no body at all: a reader cannot drive a stage it only names.
+  expect('plan' in declared.all()[0]!).toBe(false);
+  expect('execute' in declared.all()[0]!).toBe(false);
+
+  const body = (id: string) => ({
+    id,
+    version: 1,
+    consumes: { required: [], optional: [] },
+    produces: [],
+    after: [],
+    configSchema: Type.Object({}),
+    defaults: { ...DEFAULT_STAGE_DEFAULTS },
+    plan: () => ({ units: [] }),
+    execute: () => { throw new Error('a declared fixture stage is never run'); },
+  });
+  const executable = registerDeclaredStages({}, [fixture], { 'fixture-stage': () => body('fixture-stage') });
+  expect(executable.all().map((stage) => stage.id)).toEqual(['fixture-stage']);
+
+  // The workflow check and the run read the same list: the stage is known to the one and present in the other.
+  const parsed = parseWorkflows('workflows:\n  first-fill:\n    status: implemented\n    stages: [fixture-stage]\n', '/product/madarch/workflows.yaml', declared);
+  expect(parsed.findings).toEqual([]);
+  expect(parsed.workflows.get('first-fill')?.stages).toEqual(['fixture-stage']);
+
+  // A body that registers another stage's id is refused rather than run.
+  expect(() => registerDeclaredStages({}, [fixture], { 'fixture-stage': () => body('other-stage') })).toThrow(
+    'the body registered for the declared stage "fixture-stage" builds the stage "other-stage"',
+  );
 });

@@ -31,7 +31,7 @@ import type { ProductFileRead } from '../../plugin/product-files.js';
 import { LineCounter, parseDocument } from 'yaml';
 import { byCodePoint } from '../../model/order.js';
 import { lineForPath } from '../../model/yaml-position.js';
-import { deriveStageGraphOver, type StageRegistry } from '../../fill/registry.js';
+import { deriveStageGraphOver, type StageDeclarations } from '../../fill/registry.js';
 import { STAGE_ID_PATTERN } from '../../fill/stage.js';
 import { createEngineStageRegistry } from '../../fill/stages/engine.js';
 import { STARTER_WORKFLOWS } from '../../knowledge/starter-workflows.js';
@@ -93,8 +93,8 @@ export function workflowDependenciesOf(stages: readonly string[]): readonly { re
 }
 
 /** The engine's stage registry, built once: stage declarations are pure data, so a read never drives a stage. */
-let engineStages: StageRegistry | undefined;
-function engineStageRegistry(): StageRegistry {
+let engineStages: StageDeclarations | undefined;
+function engineStageRegistry(): StageDeclarations {
   return (engineStages ??= createEngineStageRegistry());
 }
 
@@ -104,7 +104,7 @@ function engineStageRegistry(): StageRegistry {
  * engine's stage registry: the ids it names, the inputs of its stages, and
  * whether its stages order themselves in a cycle.
  */
-export function parseWorkflows(text: string, file: string, registry: StageRegistry = engineStageRegistry()): Omit<WorkflowsRead, 'present'> {
+export function parseWorkflows(text: string, file: string, registry: StageDeclarations = engineStageRegistry()): Omit<WorkflowsRead, 'present'> {
   const findings: WorkflowFinding[] = [];
   const lines = new LineCounter();
   const doc = parseDocument(text, { lineCounter: lines, uniqueKeys: true });
@@ -250,12 +250,12 @@ export type FirstFillRead =
  * The stages a fill runs, from the product repository's files as one source holds them: a pinned tree at a fill, the
  * working tree for a test's fixture. The checks are the reader's own.
  */
-export function firstFillStagesOfFiles(files: ProductFileRead, folder: string, registry: StageRegistry = engineStageRegistry()): FirstFillRead {
+export function firstFillStagesOfFiles(files: ProductFileRead, folder: string, registry: StageDeclarations = engineStageRegistry()): FirstFillRead {
   return firstFillOf(readWorkflowsFrom(files, folder, registry));
 }
 
 /** The workflows manifest as a source of the product repository's files holds it. */
-export function readWorkflowsFrom(files: ProductFileRead, folder: string, registry: StageRegistry = engineStageRegistry()): WorkflowsRead {
+export function readWorkflowsFrom(files: ProductFileRead, folder: string, registry: StageDeclarations = engineStageRegistry()): WorkflowsRead {
   const file = join(folder, WORKFLOWS_FILE);
   if (!files.has(WORKFLOWS_FILE)) return { file, present: false, workflows: new Map(), findings: [] };
   const text = files.text(WORKFLOWS_FILE);

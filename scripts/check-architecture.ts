@@ -95,10 +95,12 @@ async function main(argv: readonly string[]): Promise<number> {
   }
   if (options.updateImportCycles) {
     // Its own command, never a side effect of --update: the list only shrinks by hand, and a command that rewrote it
-    // while paying off debt would accept a new cycle without anyone reading the edge it added.
+    // while paying off debt would accept a new cycle without anyone reading the edge it added. CI's base guard reads
+    // the same list against the merge base, so a rewrite here never accepts a cycle the base did not hold.
     const path = resolve(IMPORT_CYCLE_LIST);
-    writeFileSync(path, renderCycleList(cycleEdgesOf(resolve('.'))));
-    console.log(`${IMPORT_CYCLE_LIST}: ${cycleEdgesOf(resolve('.')).length} edges written`);
+    const edges = await cycleEdgesOf(resolve('.'));
+    writeFileSync(path, renderCycleList(edges));
+    console.log(`${IMPORT_CYCLE_LIST}: ${edges.length} edges written`);
     return 0;
   }
   if (options.baseGuardOnly) {
@@ -112,6 +114,7 @@ async function main(argv: readonly string[]): Promise<number> {
     for (const line of problems) console.log(line);
     if (problems.length > 0) return 1;
     console.log(`architecture: the list gained no entry since ${report.base}${report.baseHasList ? '' : ' (which holds no list)'}`);
+    console.log(`architecture: the import-cycle list gained no edge since ${report.base}${report.baseHasCycleList ? '' : ' (which holds no list)'}`);
     console.log(nameGuardSummary(names));
     return 0;
   }

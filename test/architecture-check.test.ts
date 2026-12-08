@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { architectureCheck, architectureCheckPasses, architectureProblemLines, renderViolationListOf, VIOLATION_LIST } from '../scripts/check/architecture/check.js';
 import { baseGuard, baseGuardPasses, baseGuardProblemLines } from '../scripts/check/architecture/base-guard.js';
+import { IMPORT_CYCLE_LIST, renderCycleList } from '../scripts/check/architecture/import-cycles.js';
 import type { ArchitectureRule, ListedViolation } from '../scripts/check/architecture/violation.js';
 
 /**
@@ -555,6 +556,33 @@ describe('the architecture check', () => {
 
     rmSync(join(root, 'src', 'rogue-query.ts'));
     expect(architectureProblemLines(await architectureCheck({ root, rules: ['sql-only-in-storage-layer'] }))).toEqual([]);
+  });
+
+  test('the wiki app may not import the database owner, and a page that asks a store passes', async () => {
+    const root = fixtureProject();
+    await acceptWhatIsFound(root, ['http-no-storage-owner']);
+    expect(architectureProblemLines(await architectureCheck({ root, rules: ['http-no-storage-owner'] }))).toEqual([]);
+
+    const plant = [
+      '/**',
+      ' * A page that opens the process\'s one connection itself, planted by the test.',
+      ' */',
+      "import type { DatabaseOwner } from '../../../src/adapters/database-owner.js';",
+      '',
+      'export type Opened = DatabaseOwner;',
+    ];
+    writeModule(root, 'wiki/app/src/page.ts', plant);
+
+    const planted = await architectureCheck({ root, rules: ['http-no-storage-owner'] });
+    expect(planted.comparison.unlisted).toEqual([
+      { rule: 'http-no-storage-owner', file: 'wiki/app/src/page.ts', line: lineOf(plant, 'database-owner.js'), symbol: 'src/adapters/database-owner.ts' },
+    ]);
+    const problems = architectureProblemLines(planted);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toStartWith(`${join(root, 'wiki', 'app', 'src', 'page.ts')}:${lineOf(plant, 'database-owner.js')}: http-no-storage-owner: `);
+
+    rmSync(join(root, 'wiki', 'app', 'src', 'page.ts'));
+    expect(architectureProblemLines(await architectureCheck({ root, rules: ['http-no-storage-owner'] }))).toEqual([]);
   });
 
   test('a second fill entry point fails, and a module reading a producer from the same module is not an entry point', async () => {
@@ -1141,6 +1169,59 @@ describe('the base guard', () => {
     const introduced = baseGuard({ root: withoutList, base: before });
     expect(introduced.baseHasList).toBe(false);
     expect(introduced.added).toEqual([]);
+    expect(baseGuardPasses(introduced)).toBe(true);
+  });
+
+  test('an import-cycle edge the branch added fails, and no commit\'s owner decision accepts one', () => {
+    const root = repository();
+    mkdirSync(join(root, '.architecture'), { recursive: true });
+    writeFileSync(join(root, VIOLATION_LIST), '[]\n');
+    writeFileSync(join(root, IMPORT_CYCLE_LIST), renderCycleList([]));
+    commit(root, 'the lists start empty');
+    const base = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+
+    const edge = { from: 'src/graph/a.ts', to: 'src/graph/b.ts', kind: 'runtime' as const };
+    writeFileSync(join(root, IMPORT_CYCLE_LIST), renderCycleList([edge]));
+    commit(root, 'record a cycle\n\nOwner-decision: the owner accepts this cycle');
+
+    const refused = baseGuard({ root, base });
+    expect(refused.addedCycleEdges).toEqual([edge]);
+    expect(refused.baseHasCycleList).toBe(true);
+    expect(baseGuardPasses(refused)).toBe(false);
+    const problems = baseGuardProblemLines(refused);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toStartWith(`${join(root, IMPORT_CYCLE_LIST)}:1: import-cycles: `);
+    expect(problems[0]).toContain('src/graph/a.ts → src/graph/b.ts (runtime)');
+    expect(problems[0]).toContain('only shrinks');
+  });
+
+  test('an import-cycle list the branch only lost edges from passes, and a base without one is not compared', () => {
+    const root = repository();
+    mkdirSync(join(root, '.architecture'), { recursive: true });
+    writeFileSync(join(root, VIOLATION_LIST), '[]\n');
+    const kept = { from: 'src/graph/a.ts', to: 'src/graph/b.ts', kind: 'runtime' as const };
+    const broken = { from: 'src/graph/b.ts', to: 'src/graph/a.ts', kind: 'runtime' as const };
+    writeFileSync(join(root, IMPORT_CYCLE_LIST), renderCycleList([kept, broken]));
+    commit(root, 'the cycle list holds two edges');
+    const base = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+
+    writeFileSync(join(root, IMPORT_CYCLE_LIST), renderCycleList([kept]));
+    commit(root, 'break one of them');
+    const shrunk = baseGuard({ root, base });
+    expect(shrunk.addedCycleEdges).toEqual([]);
+    expect(baseGuardProblemLines(shrunk)).toEqual([]);
+    expect(baseGuardPasses(shrunk)).toBe(true);
+
+    const withoutList = repository();
+    writeFileSync(join(withoutList, 'README.md'), 'a repository whose base holds no cycle list\n');
+    commit(withoutList, 'a base without a cycle list');
+    const before = execFileSync('git', ['-C', withoutList, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    mkdirSync(join(withoutList, '.architecture'), { recursive: true });
+    writeFileSync(join(withoutList, IMPORT_CYCLE_LIST), renderCycleList([kept]));
+    commit(withoutList, 'introduce the cycle list');
+    const introduced = baseGuard({ root: withoutList, base: before });
+    expect(introduced.baseHasCycleList).toBe(false);
+    expect(introduced.addedCycleEdges).toEqual([]);
     expect(baseGuardPasses(introduced)).toBe(true);
   });
 

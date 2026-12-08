@@ -1,6 +1,6 @@
 import * as graphWriter from '../src/graph/write.js';
 import * as engineStageRegistry from '../src/fill/stages/engine.js';
-import { StageRegistry } from '../src/fill/registry.js';
+import { StageDeclarationRegistry } from '../src/fill/registry.js';
 import { createHash } from 'node:crypto';
 import { afterAll, expect, test, spyOn } from 'bun:test';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -777,7 +777,7 @@ test('repeat publication adds a workflow stage beside an already published stage
   registry.register({ ...registry.all()[0]!, id: 'fixture-second' });
   // The engine currently holds only plugin-turns; register a second declaration for this fixture.
   const stages = registry.all();
-  const reader = spyOn(StageRegistry.prototype, 'all').mockReturnValue(stages);
+  const reader = spyOn(StageDeclarationRegistry.prototype, 'all').mockReturnValue(stages);
   const owner = await createTestDatabaseOwner({ graphContract: withManifestContract(EMPTY_CONTRACT) });
   try {
     writeFileSync(join(folder, 'madarch', 'workflows.yaml'), 'workflows:\n  alpha: { status: planned, stages: [plugin-turns] }\n');

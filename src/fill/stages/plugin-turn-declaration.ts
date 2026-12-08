@@ -13,7 +13,7 @@
  * Nothing here imports another fill module except the stage contract itself: the declaration is data.
  */
 import { Type } from 'typebox';
-import { DEFAULT_STAGE_DEFAULTS, PRODUCT_FACT_SCOPE, type FillStage, type StageDefaults } from '../stage.js';
+import { DEFAULT_STAGE_DEFAULTS, PRODUCT_FACT_SCOPE, type StageDeclaration, type StageDefaults } from '../stage.js';
 
 /** The id the fill's one executable stage declares, and the id a product's workflow names it by. */
 export const PLUGIN_TURN_STAGE_ID = 'plugin-turns';
@@ -24,9 +24,8 @@ export const PLUGIN_TURN_STAGE_ID = 'plugin-turns';
  */
 export const FINALIZE_RETIREMENTS_UNIT = 'finalize-retirements';
 
-/** What a stage states about itself: every field a reader of the declaration needs, and no body. */
-export type StageDeclaration = Pick<FillStage,
-  'id' | 'version' | 'consumes' | 'produces' | 'after' | 'finalizesDeferred' | 'configSchema' | 'defaults'>;
+/** What a stage states about itself: the stage contract's own declaration type, stated once in `../stage.js`. */
+export type { StageDeclaration };
 
 /** The defaults the plugin turn declares: the stage default with the plugins' own concurrency beside it. */
 function pluginTurnDefaults(concurrency: number): StageDefaults {
