@@ -1015,8 +1015,13 @@ export function createHandler(dependencies: {
     }
   }
 
-  /** The routes the app offers, in the order they were registered; the framework's own read-back of its table. */
-  const registered = (): { method: string; path: string }[] => app.routes.map((held) => ({ method: held.method, path: held.path }));
+  /**
+   * The routes the app offers, in the order they were registered: the framework's own read-back of its table, without
+   * the `ALL` entries a `use(...)` registers, which carry no route of their own.
+   */
+  const registered = (): { method: string; path: string }[] => app.routes
+    .filter((held) => held.method !== 'ALL')
+    .map((held) => ({ method: held.method, path: held.path }));
 
   // A path the app has no route for, or a method a path does not offer: a
   // read first finds the static app files, then the named refusal.

@@ -92,5 +92,6 @@ test('the route and the refusal beside it judge one path, whatever its escapes',
   expect(refused.headers.get('allow')).toBe('GET');
   const unknown = await fetch(`${server!.url}/products/shop/api/%6eope`);
   expect(unknown.status).toBe(404);
-  expect(await unknown.text()).toContain('no such path "/api/nope"');
+  const refusedBody = await unknown.json() as { message?: string; error?: { message?: string } };
+  expect(refusedBody.message ?? refusedBody.error?.message ?? '').toContain('no such path "/api/nope"');
 }, 60_000);
