@@ -94,11 +94,21 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
     const url = started.stdout.match(/https?:\/\/\S+/)?.[0];
     address = url === undefined ? '' : `${url.replace(/\/$/, '')}/products/${encodeURIComponent(basename(folder))}/`;
     if (address === '') throw new Error(`madarch start printed no address; stdout was ${JSON.stringify(started.stdout)}`);
-    const until = Date.now() + 30_000;
+    // A fresh server answers its status before it has published the product's catalogue, and every read of the
+    // catalogue answers 503 until it has: the case waits for the state a page waits for, as the clean-install walk does.
+    const until = Date.now() + 120_000;
+    let published = false;
     while (Date.now() < until) {
-      try { if ((await fetch(`${address}api/status`)).ok) break; } catch { /* not listening yet */ }
+      try {
+        const status = await fetch(`${address}api/status`);
+        if (status.ok) {
+          const state = await status.json() as { publication?: string };
+          if (state.publication === 'done') { published = true; break; }
+        }
+      } catch { /* not listening yet */ }
       await Bun.sleep(100);
     }
+    if (!published) throw new Error(`the home's server published no catalogue at ${address} within 120 s`);
   });
   if (address === '') { expect(failures).toEqual([]); return; }
 
