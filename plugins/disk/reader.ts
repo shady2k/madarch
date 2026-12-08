@@ -1,3 +1,4 @@
+import { compilePatterns } from './glob.js';
 /** Repository interpretation belongs to this shipped plugin, not to the host. */
 import languages from './languages.json';
 import { gitStream, gitText, blobContents } from './git-bytes.js';
@@ -344,7 +345,8 @@ export async function readRepositoryTree(pin: RepositoryAt, options: { readonly 
   const inScope = (path: string): boolean => options.paths !== undefined
     ? options.paths.includes(path)
     : options.scope === undefined ? true : options.scope.some(prefix => path === prefix || path.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`));
-  const selectedEntries = entries.filter(entry => inScope(entry.path) && !excludedPath(entry.path, options.exclude ?? []));
+  const excluded = compilePatterns(options.exclude ?? []);
+  const selectedEntries = entries.filter(entry => inScope(entry.path) && !excluded(entry.path));
   // Git's own text-or-binary answer and its line count, in one call against the empty tree: the added count is the
   // file's own line count, and `-` is a blob git calls binary. The fill's paths or scope narrow that call too, and each
   // excluded path is named as an exclusion when the optional pathspec fits. Bound both UTF-8 bytes (including NULs)
@@ -360,7 +362,7 @@ export async function readRepositoryTree(pin: RepositoryAt, options: { readonly 
   if (countedSpec.length > 0 && fitsNumstat(['--', ...countedSpec])) numstatPathspec = ['--', ...countedSpec];
   const countedPathspec = [...numstatPathspec];
   for (const entry of entries) {
-    if (!inScope(entry.path) || !excludedPath(entry.path, options.exclude ?? [])) continue;
+    if (!inScope(entry.path) || !excluded(entry.path)) continue;
     const next = [...numstatPathspec, ...(numstatPathspec.length === 0 ? ['--'] : []), `:(exclude,literal)${entry.path}`];
     if (!fitsNumstat(next)) {
       numstatPathspec = countedPathspec;
@@ -463,32 +465,18 @@ export interface FileClassRule {
   readonly default?: boolean;
 }
 
-/** One catalogue pattern as a regular expression, with the manifest's own rules: `*` within a folder, `**` across. */
-function classPattern(pattern: string): RegExp {
-  let out = '';
-  for (let at = 0; at < pattern.length; at += 1) {
-    const char = pattern[at]!;
-    if (char === '*') {
-      if (pattern[at + 1] === '*') {
-        at += 1;
-        if (pattern[at + 1] === '/') { at += 1; out += '(?:.*/)?'; } else out += '.*';
-      } else out += '[^/]*';
-    } else if (char === '?') out += '[^/]';
-    else out += char.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-  }
-  return new RegExp(`^${out}$`);
+/** Compile the class rules once for all paths in an extraction. */
+export function classMatcher(rules: readonly FileClassRule[]): (path: string) => string | undefined {
+  const compiled = rules.map(rule => ({ rule, matches: compilePatterns(rule.paths ?? []) }));
+  const fallback = rules.find(rule => rule.default === true)?.name;
+  return path => compiled.find(({ matches }) => matches(path))?.rule.name ?? fallback;
 }
 
-/**
- * The class a path takes under the rules the catalogue declares: the first rule whose pattern matches, and otherwise
- * the rule that declares itself the default. No rules are no class: the plugin states nothing it was not given.
- */
 export function classOfPath(path: string, rules: readonly FileClassRule[]): string | undefined {
-  for (const rule of rules) if (rule.paths?.some((pattern) => classPattern(pattern).test(path)) === true) return rule.name;
-  return rules.find((rule) => rule.default === true)?.name;
+  return classMatcher(rules)(path);
 }
 
-/** Whether a path is one the product's kind declaration leaves out (`exclude:`), by the manifest's own patterns. */
+/** Whether a path is left out by the product's kind declaration. */
 export function excludedPath(path: string, patterns: readonly string[]): boolean {
-  return patterns.some((pattern) => classPattern(pattern).test(path));
+  return compilePatterns(patterns)(path);
 }
