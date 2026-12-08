@@ -23,7 +23,12 @@ and the branch's temporary git bundle with them:
   `scripts/check/architecture/fill-entry.ts` use it, and a retired command may not take a live
   module with it.
 - the `src/writer/` folder — the contracts already moved to `src/knowledge/{units,editorial,journal}.ts`
-  by the commit this change's branch merges, with their imports.
+  by the commit this change's branch merges, with their imports — and the gate that keeps a retired
+  surface retired: `no-retired-surfaces` (`.dependency-cruiser.mjs`) now forbids an import of
+  `src/writer` beside `src/extract`, `src/history` and `src/query`, and the removed commands are held
+  by the closed command list the architecture check already keeps (`one-command-list`, read from the
+  command registry in `src/product/cli.ts`, never from a word in the help): a command the line
+  answers and the list does not hold fails `bun run check`.
 - the built-in own wiki — the product repository a release binary used to carry and install on a
   first start: `own-wiki.lock`, `src/product/own-wiki.ts`, `MADARCH_OWN_WIKI` and
   `MADARCH_OWN_WIKI_REPOSITORY`, the bundle `scripts/build-binary.ts` staged and
@@ -46,8 +51,6 @@ Stories:
   they already describe the removed `madarch new`. A `no-behavior` change proposes no capability
   file and edits no current spec, so the replay is the closure's work (document gate, `close`
   phase), not this change's.
-- The gate that forbids a retired surface coming back (`no-retired-surfaces` for `src/writer` and
-  the removed commands). It is the rest of ALX-3153 and lands in the commit that follows this one.
 - A release build: no binary is built here, so the release itself stops carrying the pinned
   revision when it next runs; `scripts/build-binary.ts` no longer stages the bundle at all.
 - The UI aliases, `knip` and the reachability report (ALX-3183), and the MCP registry's own path
@@ -104,7 +107,11 @@ take their accepted entries with them), `check:ui`, `check:catalog`, `check:work
 and `bun run build` are clean. Targeted: `test/product-cli.test.ts` (109 cases),
 `test/protocol-literals.test.ts`, `test/prepared-server.test.ts`, `test/manifest-start.test.ts`,
 `test/daemon-cgroup-launcher.test.ts`, the two startup-trace files (35 and 35 cases) and the journal's
-tools (4 cases). The full suite is CI's work here.
+tools (4 cases). The gate is proved by `test/architecture-check.test.ts` (60 cases): a module that
+still imports `src/writer/journal.ts` is a `no-retired-surfaces` violation, a registry entry the
+closed list does not hold is a `one-command-list` violation naming `serve`, and the same help text
+that names the retired commands with a registry of the kept commands only is clean, so the check
+reads the registry and not a word.
 
 One file this branch may not push: `.github/workflows/single-file-timings.json`. A renamed test file
 owes a fresh timing there, and the delivery identity is a GitHub App without `workflows` permission,
@@ -112,6 +119,8 @@ so the two journal tests keep their names and that file is untouched by the bran
 6 100 ms and 5 800 ms.
 
 ## DONE WHEN
-`madarch serve`, `madarch demo` and `madarch fill-stages` are gone from the command line, its help,
-its dispatch and the documentation, `src/writer/` no longer exists, the live modules and the
-serving path they use still answer as before, and `bun run check` is clean on the branch.
+`madarch serve`, `madarch demo`, `madarch fill-stages`, the built-in own wiki and `src/writer/` are
+gone from the command line, its help, its dispatch, the release build, the server, the app and the
+documentation; the live modules and the paths that stay still answer as before; an import of
+`src/writer` or a command outside the closed list fails `bun run check`; and `bun run check` is
+clean on the branch.

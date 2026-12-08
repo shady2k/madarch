@@ -54,9 +54,9 @@ export default {
       name: 'no-retired-surfaces',
       severity: 'error',
       comment:
-        'Decision 0033, item 6: the extract driver (src/extract), the old fact store\'s history and query surfaces (src/history, src/query) are replaced and deleted, never left for later. No module imports them: the fill reads git through the record passes (src/fill/stages/repository-facts.ts) and publishes through the record store (src/graph/records.ts).',
+        'Decision 0033, item 6, and ALX-3153: the extract driver (src/extract), the old fact store\'s history and query surfaces (src/history, src/query) and the writer\'s contracts folder (src/writer, moved into src/knowledge) are replaced and deleted, never left for later and never imported again. No module imports them: the fill reads git through the record passes (src/fill/stages/repository-facts.ts), publishes through the record store (src/graph/records.ts), and the agent\'s journal and units are src/knowledge\'s. A command the engine no longer answers is guarded by the closed command list (one-command-list), not by this rule.',
       from: { pathNot: '^$' },
-      to: { path: '^(src/extract|src/history|src/query)(/|$)' },
+      to: { path: '^(src/extract|src/history|src/query|src/writer)(/|$)' },
     },
     {
       name: 'sql-only-in-storage-layer',

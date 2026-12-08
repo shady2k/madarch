@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { architectureCheck, architectureCheckPasses, architectureProblemLines, renderViolationListOf, VIOLATION_LIST } from '../scripts/check/architecture/check.js';
 import { pluginEntryViolations } from '../scripts/check/architecture/reachability.js';
 import { baseGuard, baseGuardPasses, baseGuardProblemLines } from '../scripts/check/architecture/base-guard.js';
+import { CLOSED_COMMANDS } from '../scripts/check/architecture/gates.js';
 import { IMPORT_CYCLE_LIST, renderCycleList } from '../scripts/check/architecture/import-cycles.js';
 import type { ArchitectureRule, ListedViolation } from '../scripts/check/architecture/violation.js';
 
@@ -828,8 +829,44 @@ describe('the architecture check', () => {
     expect(problems[0]).toContain(`${join(root, 'src', 'writer', 'view.ts')}:${lineOf(view, '../extract/driver/index.js')}: no-retired-surfaces:`);
     expect(problems[0]).toContain('retired surface');
 
+    // The writer's own folder is retired too: a module that still takes its contracts fails the same way. The fixture
+    // keeps one module there, because a rule about imports reads the edges a resolver can follow.
+    writeModule(root, 'src/writer/journal.ts', ['export const readRunJournal = (): string[] => [];']);
+    const reader = [
+      '/**',
+      ' * A reader that still takes the writer\'s units, planted by the test.',
+      ' */',
+      "import { readRunJournal } from '../writer/journal.js';",
+      '',
+      'export const journal = readRunJournal;',
+    ];
+    writeModule(root, 'src/knowledge/journal-reader.ts', reader);
+    const withWriter = await architectureCheck({ root, rules: ['no-retired-surfaces'] });
+    expect(withWriter.found.map((violation) => violation.symbol)).toContain('src/writer/journal.ts');
+    expect(architectureProblemLines(withWriter).some((line) => line.includes(`${join(root, 'src', 'knowledge', 'journal-reader.ts')}:${lineOf(reader, '../writer/journal.js')}: no-retired-surfaces:`))).toBe(true);
+    rmSync(join(root, 'src', 'knowledge', 'journal-reader.ts'));
+
     rmSync(join(root, 'src', 'writer', 'view.ts'));
     expect(architectureProblemLines(await architectureCheck({ root, rules: ['no-retired-surfaces'] }))).toEqual([]);
+  });
+
+  test('a command the closed list does not hold fails by the registry, and a help line naming it is no command', async () => {
+    const root = fixtureProject();
+    const entry = (command: string): string => `  ${JSON.stringify(command)}: { positionals: [], flags: { home: false } },`;
+    const help = "const SHORT_HELP = ['  serve     Open a product wiki', '  start     Start one background server for every product'];";
+    // The command line answers a command the closed list does not hold: the registry says so, and the help line is no
+    // second list to keep in step.
+    const planted = [help, 'export const COMMANDS: Record<string, unknown> = {', ...[...CLOSED_COMMANDS, 'serve'].map(entry), '};'];
+    writeModule(root, 'src/product/cli.ts', planted);
+    const report = await architectureCheck({ root, rules: ['one-command-list'] });
+    expect(report.found.map(({ rule, file, symbol }) => ({ rule, file, symbol }))).toEqual([{ rule: 'one-command-list', file: 'src/product/cli.ts', symbol: 'serve' }]);
+    expect(architectureProblemLines(report)[0]).toContain('the closed list does not hold');
+
+    // The same help, with the registry holding only the commands the list keeps: no violation, so a word in the help is
+    // not a command and the retired names in it forbid nothing by themselves.
+    const clean = [help, 'export const COMMANDS: Record<string, unknown> = {', ...CLOSED_COMMANDS.map(entry), '};'];
+    writeModule(root, 'src/product/cli.ts', clean);
+    expect(architectureProblemLines(await architectureCheck({ root, rules: ['one-command-list'] }))).toEqual([]);
   });
 
   test(
