@@ -119,17 +119,17 @@ test('the shared profile in both SDK transports reads the same published everyth
     }, contract);
     const content = ('🚀' + '\\'.repeat(2_000)).repeat(14);
     const language = manifest.language ?? 'en';
-    const put = async (keyValue: string, label: string) => {
-      await db!.transaction('write', async tx => {
-        await bindTestWriteCapability(tx, contract);
-        await publishGraphDrafts(tx, contract, {
-          vertices: [{ kind, key: { [name]: keyValue }, values: { default_branch: label }, producer: 'fixture', producerVersion: '1', lang: language }],
-          edges: [], removals: [],
-        });
-      });
-    };
+    const producer = { producer: 'fixture', producerVersion: '1' };
     const readRepository = (keyValue: string) => ({ kind, key: { [name]: keyValue } });
-    await put('fixture', 'First line\n' + content + '\n');
+    const repositoryVertex = (keyValue: string, label: string) => ({
+      ...readRepository(keyValue), values: { default_branch: label }, ...producer, lang: language,
+    });
+    await db.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, contract);
+      await publishGraphDrafts(tx, contract, {
+        vertices: [repositoryVertex('fixture', 'First line\n' + content + '\n')], edges: [], removals: [],
+      });
+    });
 
     server = startAgentGraphMcp({ owner: db, manifest, contract, folder }, { readProfile: 'shared', notice: () => 'Fixture wrap notice.' });
     await http.connect(new StreamableHTTPClientTransport(new URL(server.server.url), {
@@ -188,21 +188,24 @@ test('the shared profile in both SDK transports reads the same published everyth
     expect(cursor).toBeString();
     expect((await call(http, 'graph_overview', { limit: 1, cursor: cursor + 'x' })).error.code).toBe('CURSOR_INVALID');
     expect((await call(stdio, 'graph_overview', { limit: 1, cursor })).error.code).toBe('CURSOR_INVALID');
-    await put('new-fixture', 'Another file');
-    expect((await call(http, 'graph_overview', { limit: 1, cursor })).error.code).toBe('CURSOR_STALE');
-
-    const producer = { producer: 'fixture', producerVersion: '1' };
     const path = { path: 'README.md' };
     const sourceFile = (repository: string) => ({
       kind: file.name, key: path, keyEdges: { [role.role]: readRepository(repository) },
     });
+    const paths = Array.from({ length: 80 }, (_, index) => `fixture-${index}.txt`);
+    const files = paths.map(path => ({ ...sourceFile('fixture'), key: { path } }));
     await db.transaction('write', async tx => {
       await bindTestWriteCapability(tx, contract);
       await publishGraphDrafts(tx, contract, {
-        vertices: ['fixture', 'new-fixture'].map(repository => ({ ...sourceFile(repository), ...producer, values: { mode: '100644' } })),
+        vertices: [
+          repositoryVertex('new-fixture', 'Another file'),
+          ...[sourceFile('fixture'), sourceFile('new-fixture'), ...files]
+            .map(file => ({ ...file, ...producer, values: { mode: '100644' } })),
+        ],
         edges: [], removals: [],
       });
     });
+    expect((await call(http, 'graph_overview', { limit: 1, cursor })).error.code).toBe('CURSOR_STALE');
     const repeated = await call(http, 'get_entities', {
       targets: [{ kind: file.name, key: path }, sourceFile('fixture'), sourceFile('new-fixture')], include: [],
     });
@@ -210,15 +213,6 @@ test('the shared profile in both SDK transports reads the same published everyth
     expect(repeated.data.entities.map((entity: { index: number }) => entity.index)).toEqual([1, 2]);
     expect(repeated.data.entities[0].ref.uid).not.toBe(repeated.data.entities[1].ref.uid);
 
-    const paths = Array.from({ length: 160 }, (_, index) => `fixture-${index}.txt`);
-    const files = paths.map(path => ({ ...sourceFile('fixture'), key: { path } }));
-    await db.transaction('write', async tx => {
-      await bindTestWriteCapability(tx, contract);
-      await publishGraphDrafts(tx, contract, {
-        vertices: files.map(file => ({ ...file, ...producer, values: { mode: '100644' } })),
-        edges: [], removals: [],
-      });
-    });
     const bounded = sharedGraphRead({ owner: db, folder });
     const tally = countStatements(db);
     const include = ['edges', 'backlinks'];
