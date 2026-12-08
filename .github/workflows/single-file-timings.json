@@ -608,8 +608,6 @@
     "test/trace-otlp-export.test.ts": 5920,
     "test/wait-cause.test.ts": 8022,
     "test/shared-read-evidence.test.ts": 23430,
-    "test/e2e/script-arguments.test.ts": 17676,
-    "test/knowledge-agent-tools.test.ts": 3867,
-    "test/knowledge-journal.test.ts": 3584
+    "test/e2e/script-arguments.test.ts": 17676
   }
 }
