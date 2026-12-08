@@ -16,10 +16,8 @@ import { readAgentUsageRows } from '../adapters/agent-usage.js';
 import { AgentMeter, type AgentRunBudget, type AgentUsageStop } from './agent-meter.js';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { DEFAULT_ORCHESTRATOR_LIMITS } from './orchestrator.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Type } from 'typebox';
 import { byCodePoint } from '../model/order.js';
 import { semanticBinding } from '../knowledge/semantic-bindings.js';
 import { fileTextKind, homeKind, kindsInDependencyOrder, matchesAny, type KindDecl, type KindsManifest, type PluginDecl } from '../product/manifest/kinds.js';
@@ -43,7 +41,10 @@ import { validateUnitResult, canonicalKey, canonicalEntity, compareEdgePositions
 import { canonicalJson, canonicalJsonDigest } from '../model/canonical.js';
 import type { PluginLockEntry } from '../plugin/lock.js';
 import type { SnapshotSource } from '../plugin/repository-snapshot.js';
-import { DEFAULT_STAGE_DEFAULTS, type FillStage, type StageContext, type StageExecutionResult } from './stage.js';
+import { DEFAULT_SPLIT_BOUNDS, type FillStage, type StageContext, type StageExecutionResult } from './stage.js';
+// What the stage states about itself is data of its own module (madarch-56a80), so a registry that only names the
+// stage never pulls this one.
+import { FINALIZE_RETIREMENTS_UNIT, PLUGIN_TURN_STAGE_ID, pluginTurnStageDeclaration } from './stages/plugin-turn-declaration.js';
 import type { PluginAgentOptions, PluginAgentReport } from '../plugin/agent.js';
 import { startAgentGraphMcp } from './agent-graph.js';
 import type { AgentGraphReadSink } from './agent-exchange.js';
@@ -1679,17 +1680,7 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
   const declarationPlan = planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, true, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
   const refreshes = applicabilityRefreshes(wiring, declarationPlan);
   return {
-    id: PLUGIN_TURN_STAGE_ID,
-    // 12: a plugin turn and the fill agent read the product's linked repositories alone (ALX-1937); the input
-    // contract of every unit moved, so a run on an unchanged commit plans its units again instead of inheriting the
-    // publication of a turn that read the product's own checkout.
-    // 13: partitioned edge outputs can carry an earlier producer's edges without owning its file vertices.
-    // 14: Git commit leaves preserve their planned history positions and read only addressed objects.
-    // 15: applicability describes the whole kind and agent turns can wait for its deterministic producers.
-    // 16: the root keeps enumeration coverage after a split, and path selections are separate reuse inputs.
-    // 17: ordinary dependency reads see standing facts across incremental publications.
-    // 18: applicability is qualified by the pinned producer and its declaration.
-    version: 18,
+    ...pluginTurnStageDeclaration([...(wiring.manifest.plugins?.values() ?? [])].reduce((sum, plugin) => sum + (plugin.declaration?.concurrency ?? 1), 0)),
     unitScheduling(id, scope) {
       // The run's finalizing barrier stands on the roots its own plan recorded in its scope, and is never carried
       // into a later run: the retractions it finishes belong to the run that recorded them.
@@ -1703,12 +1694,6 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
       const afterSettled = refreshes.get(id)?.filter(dependency => !after.includes(dependency));
       return { after, ...(afterSettled?.length ? { afterSettled } : {}), group: unit.plugin.id, concurrency: plan.concurrency.get(unit.plugin.id) ?? 1 };
     },
-    consumes: { required: [], optional: [] },
-    produces: [{ kind: 'plugin-claim', schemaVersion: 1, scope: 'product' }],
-    after: [],
-    finalizesDeferred: FINALIZE_RETIREMENTS_UNIT,
-    configSchema: Type.Object({}),
-    defaults: { ...DEFAULT_STAGE_DEFAULTS, enabled: true, concurrency: [...(wiring.manifest.plugins?.values() ?? [])].reduce((sum, plugin) => sum + (plugin.declaration?.concurrency ?? 1), 0) || 1, config: {} },
     async plan() {
       const plan = declarationPlan;
       const units = await planPluginTurns(wiring);
@@ -1750,9 +1735,9 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
         executeOperation: context.executeOperation === undefined ? undefined : (_unit, key, request, apply, preconditions, agentSubmission) => context.executeOperation!(key, request, apply, preconditions, agentSubmission),
       };
       /** The fan-out one split of this run may seal: the run's own effective limit, never the stage's default. */
-      const fanout = context.split?.fanout ?? DEFAULT_ORCHESTRATOR_LIMITS.maxSplitChildren;
+      const fanout = context.split?.fanout ?? DEFAULT_SPLIT_BOUNDS.fanout;
       /** The depth this run allows a split to nest to: the run's own effective limit. */
-      const runDepth = context.split?.depth ?? DEFAULT_ORCHESTRATOR_LIMITS.maxSplitDepth;
+      const runDepth = context.split?.depth ?? DEFAULT_SPLIT_BOUNDS.depth;
       if (unit.id.startsWith(MISSING_KIND_UNIT)) {
         const kind = unit.id.slice(MISSING_KIND_UNIT.length);
         throw new Error(declarationPlan.errors.find((error) => error.kind === kind)?.message ?? `${wiring.manifest.file}:1: kind "${kind}" has no producer`);
@@ -1868,7 +1853,7 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
 }
 
 /** The stage's id, as a workflow may name it. */
-export const PLUGIN_TURN_STAGE_ID = 'plugin-turns';
+export { PLUGIN_TURN_STAGE_ID };
 
 /**
  * The run's finalizing barrier (decision 0027): finish what the units of this run deferred, in the order the reader
@@ -1913,7 +1898,7 @@ async function finalizeRetirements(wiring: PluginTurnWiring, context: StageConte
  * stage, never a plugin id and never a producer of facts. It waits for the roots one plan selected and
  * finishes what the units deferred.
  */
-export const FINALIZE_RETIREMENTS_UNIT = 'finalize-retirements';
+export { FINALIZE_RETIREMENTS_UNIT };
 
 /**
  * The canonical scope of the finalizing barrier: the sorted unique root unit ids the plan selected, the

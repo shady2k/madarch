@@ -5,6 +5,7 @@
  *
  *   bun scripts/check-architecture.ts                      the rules against the list
  *   bun scripts/check-architecture.ts --update             write the list of what the rules find now
+  bun scripts/check-architecture.ts --update-import-cycles   write the edges the import graph cycles over now
  *   bun scripts/check-architecture.ts --rules one-fill-entry[,graph-single-writer]   some rules only
  *   bun scripts/check-architecture.ts --base-guard [--base <rev>]   the list only shrinks, and the drawing names only grow by the owner's decision (CI)
  *
@@ -22,11 +23,13 @@ import {
   VIOLATION_LIST,
 } from './check/architecture/check.js';
 import { baseGuard, baseGuardProblemLines } from './check/architecture/base-guard.js';
+import { cycleEdgesOf, IMPORT_CYCLE_LIST, renderCycleList } from './check/architecture/import-cycles.js';
 import { nameGuard, nameGuardPasses, nameGuardProblemLines, nameGuardSummary } from './check/architecture/name-guard.js';
 import { ARCHITECTURE_RULES, type ArchitectureRule } from './check/architecture/violation.js';
 
 interface Options {
   readonly update: boolean;
+  readonly updateImportCycles: boolean;
   readonly baseGuardOnly: boolean;
   readonly base: string | undefined;
   readonly rules: readonly ArchitectureRule[];
@@ -54,6 +57,7 @@ function fail(message: string): never {
 
 function parse(argv: readonly string[]): Options {
   let update = false;
+  let updateImportCycles = false;
   let baseGuardOnly = false;
   let base: string | undefined;
   let rules: readonly ArchitectureRule[] = ARCHITECTURE_RULES;
@@ -61,6 +65,7 @@ function parse(argv: readonly string[]): Options {
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index]!;
     if (argument === '--update') update = true;
+    else if (argument === '--update-import-cycles') updateImportCycles = true;
     else if (argument === '--base-guard') baseGuardOnly = true;
     else if (argument === '--help' || argument === '-h') help = true;
     else if (argument === '--base') {
@@ -79,13 +84,21 @@ function parse(argv: readonly string[]): Options {
       index += 1;
     } else fail(`the argument ${JSON.stringify(argument)} is not one this command knows; --help lists them`);
   }
-  return { update, baseGuardOnly, base, rules, help };
+  return { update, updateImportCycles, baseGuardOnly, base, rules, help };
 }
 
 async function main(argv: readonly string[]): Promise<number> {
   const options = parse(argv);
   if (options.help) {
     console.log(USAGE);
+    return 0;
+  }
+  if (options.updateImportCycles) {
+    // Its own command, never a side effect of --update: the list only shrinks by hand, and a command that rewrote it
+    // while paying off debt would accept a new cycle without anyone reading the edge it added.
+    const path = resolve(IMPORT_CYCLE_LIST);
+    writeFileSync(path, renderCycleList(cycleEdgesOf(resolve('.'))));
+    console.log(`${IMPORT_CYCLE_LIST}: ${cycleEdgesOf(resolve('.')).length} edges written`);
     return 0;
   }
   if (options.baseGuardOnly) {

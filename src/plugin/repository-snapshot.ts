@@ -41,7 +41,7 @@ import { execFile } from 'node:child_process';
 import { byCodePoint } from '../model/order.js';
 import { withSpan } from '../obs/trace.js';
 import { ID_PATTERN } from '../model/schema.js';
-import { REPOSITORY_FORMS, repositoryPath, type RepositoryForm, type RepositoryPath } from '../fill/facts.js';
+import { CODE_REPOSITORY_FORM, REPOSITORY_FORMS, repositoryPath, type RepositoryForm, type RepositoryPath } from '../fill/facts.js';
 
 // ---- what a refusal names -------------------------------------------------
 
@@ -185,6 +185,16 @@ export interface RepositoryPin {
   readonly url?: string;
   /** Digest of the exact shallow boundaries available when this repository was pinned. */
   readonly historyBoundaryHash?: string;
+}
+
+/**
+ * The code repositories among a run's pins: every pin but the product's own. A product that pins its own repository
+ * reads it for its manifests, not for the code a profile's markers describe, so a reader of code asks here rather than
+ * filtering the list itself (madarch-56a80: the one answer, and the product layer that also asks it, no longer need the
+ * fill's stage module for it).
+ */
+export function codeRepositoryPins(pins: readonly RepositoryPin[]): readonly RepositoryPin[] {
+  return pins.filter((pin) => pin.form === CODE_REPOSITORY_FORM);
 }
 
 // ---- running git ----------------------------------------------------------

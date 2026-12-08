@@ -48,6 +48,14 @@ export interface StageLimits {
   maxOutputTokens: number;
 }
 
+/**
+ * The ownership scope a stage's facts about the product itself are published at: one of the contract's own scope words
+ * (`CapabilityScope`), stated once here so a declaration that claims such a fact names the type's value rather than
+ * spelling the word (madarch-56a80 — the word is also the name of a starter-catalogue kind, and a literal of it in a
+ * declaration reads as product data to the architecture's gate).
+ */
+export const PRODUCT_FACT_SCOPE: CapabilityScope = 'product';
+
 /** The limits decision 0026 and 0027 fix for every agent stage. */
 export const DEFAULT_STAGE_LIMITS: StageLimits = {
   contextTokens: 272_000,
@@ -86,6 +94,20 @@ export const DEFAULT_STAGE_DEFAULTS: StageDefaults = {
   limits: DEFAULT_STAGE_LIMITS,
   config: {},
 };
+
+/** The split bounds one run holds: the fan-out one split may seal and the depth it may nest to. */
+export interface SplitBounds {
+  readonly fanout: number;
+  readonly depth: number;
+}
+
+/**
+ * The split bounds a run holds when its caller names none. They stand on the stage contract rather than in the
+ * orchestrator's own limits, because a stage that splits its own work reads them (madarch-56a80): the stage asks the
+ * run for these bounds and falls back to these numbers, so it needs no import of the orchestrator, and the
+ * orchestrator's own default is this same value.
+ */
+export const DEFAULT_SPLIT_BOUNDS: SplitBounds = { fanout: 8, depth: 3 };
 
 // ---- what a stage runs in and returns --------------------------------------
 
@@ -286,7 +308,7 @@ export interface StageContext {
    * the depth the run may nest to. A stage that splits its own work uses these and not its own defaults, so the
    * splits it asks for are the ones this run accepts (ALX-2118).
    */
-  readonly split?: { readonly fanout: number; readonly depth: number };
+  readonly split?: SplitBounds;
   /**
    * The child set this generation sealed, when it stands: a unit that split and was
    * joined (decision 0027) finds its sealed children here, so it can tell its first

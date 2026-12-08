@@ -1,5 +1,5 @@
 import * as graphWriter from '../src/graph/write.js';
-import * as engineStageRegistry from '../src/fill/stages/index.js';
+import * as engineStageRegistry from '../src/fill/stages/engine.js';
 import { StageRegistry } from '../src/fill/registry.js';
 import { createHash } from 'node:crypto';
 import { afterAll, expect, test, spyOn } from 'bun:test';

@@ -35,7 +35,7 @@ import { extname, join } from 'node:path';
 import { MANIFEST_FILE } from '../manifest.js';
 import { KINDS_FILE, KINDS_FOLDER, readKindsFrom } from './kinds.js';
 import type { FirstFillRead } from './workflows.js';
-import { WORKFLOWS_FILE } from './workflows.js';
+import { WORKFLOWS_FILE } from './paths.js';
 import { PLUGINS_LOCK_FILE, parsePluginLock } from '../../plugin/lock.js';
 import { createGitSnapshotSource } from '../../plugin/repository-snapshot.js';
 import { headCommitOf } from '../fill-updates.js';

@@ -1,26 +1,17 @@
-/** The single registration point for ordinary declared plugin execution. */
+/**
+ * The single registration point for ordinary declared plugin execution (madarch-56a80): the executable registry a run
+ * takes its stages from.
+ *
+ * What the registry declares without being driven — the stage ids and capabilities a product's workflow may name — is
+ * `createEngineStageRegistry` in `./engine.ts`, so a reader of a manifest holds the declaration and never this module:
+ * this one imports the plugin turn's body, and with it the fill's planner, the agent's server and the graph's writer.
+ */
 import { StageRegistry } from '../registry.js';
-import { createPluginTurnStage, type GraphOwner, type PluginTurnWiring } from '../plugin-turns.js';
+import { createPluginTurnStage, type PluginTurnWiring } from '../plugin-turns.js';
 
+/** What the composition root hands the executable registry: the plugin turn's wiring, where the product runs one. */
 export interface FillStageWiring {
   readonly plugins?: PluginTurnWiring;
-}
-
-/** Pure declarations for workflow validation; this registry is never driven. */
-export function createEngineStageRegistry(): StageRegistry {
-  return createStageRegistry({
-    plugins: {
-      productFolder: '',
-      manifest: { file: '', roles: new Map(), properties: new Map(), kinds: new Map(), groups: new Map(), excludeDocuments: [], ignoreBlocks: [], findings: [] },
-      locks: new Map(),
-      owner: { transaction: async () => { throw new Error('the engine\'s stage registry opens no store: it names the stages a workflow may name, and no run takes its stages from it (src/fill/stages/index.ts)'); } } as unknown as GraphOwner,
-      snapshots: {
-        pins: async () => [],
-        open: async () => { throw new Error('the engine\'s stage registry reads no repository (src/fill/stages/index.ts)'); },
-      },
-      contract: { vertex: [], edge: [], dictionary: [] },
-    },
-  });
 }
 
 /** A run executes only the plugins its product declares. */

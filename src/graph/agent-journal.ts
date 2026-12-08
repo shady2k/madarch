@@ -17,23 +17,19 @@ import { SYSTEM_QUESTION } from './system-contract.js';
 import { withSpan } from '../obs/trace.js';
 import { referencesOf } from './plugin-turns.js';
 import { bindWriteCapability, bootstrapWriteIdentity, publishGraphDrafts, type GraphDrafts, type WriteCapability } from './write.js';
+// The journal's vocabulary is data of the contract layer (madarch-56a80): a module that reads a kind name or the
+// question text must not pull this writer, and through it the store and the planner, into its own initialization.
+import {
+  AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_ATTEMPT_OPERATION, AGENT_JOURNAL_ATTEMPT_UNIT, AGENT_JOURNAL_ENTRY,
+  AGENT_JOURNAL_ENTRY_ASSERTION, AGENT_JOURNAL_ENTRY_ATTEMPT, AGENT_JOURNAL_QUESTION_ATTEMPT,
+  AGENT_QUESTION_TEXT, type AgentQuestionReason,
+} from './agent-journal-contract.js';
 
-export const AGENT_JOURNAL_ATTEMPT = 'system.agent-journal-attempt';
-export const AGENT_JOURNAL_ENTRY = 'system.agent-journal-entry';
-export const AGENT_JOURNAL_ATTEMPT_UNIT = 'system.agent-journal-attempt-unit';
-/** From the operation to the attempt that wrote it: an operation is written by one attempt and no other. */
-export const AGENT_JOURNAL_ATTEMPT_OPERATION = 'system.agent-journal-operation-attempt';
-export const AGENT_JOURNAL_ENTRY_ATTEMPT = 'system.agent-journal-entry-attempt';
-export const AGENT_JOURNAL_ENTRY_ASSERTION = 'system.agent-journal-entry-assertion';
-
-export const AGENT_JOURNAL_QUESTION_ATTEMPT = 'system.agent-journal-question-attempt';
-
-export const AGENT_QUESTION_TEXT = {
-  confirm_fact: 'Can you confirm the fact about this entity?',
-  clarify_scope: 'Can you clarify the scope of this entity?',
-} as const;
-
-export type AgentQuestionReason = keyof typeof AGENT_QUESTION_TEXT;
+export {
+  AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_ATTEMPT_OPERATION, AGENT_JOURNAL_ATTEMPT_UNIT, AGENT_JOURNAL_ENTRY,
+  AGENT_JOURNAL_ENTRY_ASSERTION, AGENT_JOURNAL_ENTRY_ATTEMPT, AGENT_JOURNAL_QUESTION_ATTEMPT,
+  AGENT_QUESTION_TEXT, type AgentQuestionReason,
+};
 
 export interface AgentQuestionScope {
   readonly kind: string;
@@ -48,15 +44,6 @@ export function installsAgentQuestions(contract: GraphContract, targetKind: stri
   return question?.fields.some(field => field.name === textField && field.type === 'text') === true &&
     contract.edge.some(edge => edge.name === 'question-about' && edge.from.includes(SYSTEM_QUESTION) && endpointKindNames(edge.to, contract.vertex).includes(targetKind));
 }
-
-/**
- * What the host's own bookkeeping grant holds for the journal: the two protected kinds and every relation they state.
- * The writer checks an edge's kind as well as its vertices' fields, so a link left out here is a journal that silently
- * stops at the first entry.
- */
-export const AGENT_JOURNAL_PERMISSIONS = [AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_ENTRY, AGENT_JOURNAL_ATTEMPT_UNIT,
-  AGENT_JOURNAL_ATTEMPT_OPERATION, AGENT_JOURNAL_ENTRY_ATTEMPT, AGENT_JOURNAL_ENTRY_ASSERTION]
-  .map(kind => ({ kind, properties: ['*'], assert: true, retractOwn: true }));
 
 /** The kinds of record one attempt keeps: a step of its last plan, and a call the host confirmed. */
 export type AgentJournalEntryKind = 'plan-step' | 'tool-call';

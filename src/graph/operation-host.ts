@@ -1,6 +1,9 @@
 /** Immediate checked writes and graph receipts, decision 0039 item 24. */
 import { AGENT_USAGE, AGENT_USAGE_RUN, AGENT_USAGE_UNIT } from './system-contract.js';
-import { AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_ATTEMPT_OPERATION, publishAgentJournal, publishAgentJournalAttempt, publishAgentQuestion, installsAgentQuestions, AGENT_JOURNAL_PERMISSIONS, type AgentQuestionReason, type AgentQuestionScope, type AgentJournalEntry } from './agent-journal.js';
+import { publishAgentJournal, publishAgentJournalAttempt, publishAgentQuestion, installsAgentQuestions, type AgentQuestionReason, type AgentQuestionScope, type AgentJournalEntry } from './agent-journal.js';
+// The journal's kind names and grant are contract data (madarch-56a80): reading them at this module's own
+// initialization must not reach the journal's writer and the fill it pulls in.
+import { AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_ATTEMPT_OPERATION, AGENT_JOURNAL_PERMISSIONS } from './agent-journal-contract.js';
 import { publishAgentUsage, type AgentUsageRecord } from './agent-usage.js';
 import { assertOutcomeApplicability, type ApplicabilitySnapshot } from './applicability.js';
 import {withFillStateIn,readRunGraphUidIn,readUnitGraphUidIn,readUnitGenerationIn,edgeRowsIn,readNodeIdIn,readRecordsIn,fillStateSelection,type GraphWriteContext} from './fill-state.js';

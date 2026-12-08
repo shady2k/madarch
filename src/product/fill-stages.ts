@@ -25,7 +25,7 @@ import type { UnitRef } from '../fill/orchestrator.js';
 import {readConfirmedRoots,readOpenDeferred,readRunConfiguration,readRunPauseSetting,readSplitParents} from '../graph/fill-orchestration.js';
 import type { RunSnapshot } from '../graph/fill-orchestration.js';
 import type { StageRegistry } from '../fill/registry.js';
-import { createGitSnapshotSource, type RepositoryPin, type SnapshotSource } from '../plugin/repository-snapshot.js';
+import { codeRepositoryPins, createGitSnapshotSource, type RepositoryPin, type SnapshotSource } from '../plugin/repository-snapshot.js';
 import { createStageRegistry } from '../fill/stages/index.js';
 import { sameFolder } from './git.js';
 import { hashFillInput } from './fill-runtime.js';
@@ -423,9 +423,8 @@ export function pinsOf(identity: ProductIdentity, product: boolean): PinnedRepos
  * FR-006). The checkout stays pinned because the manifests are read from the commit a run stands on, and it reaches no
  * producer of code.
  */
-export function codeRepositoryPins(pins: readonly RepositoryPin[]): readonly RepositoryPin[] {
-  return pins.filter((pin) => pin.form !== 'product');
-}
+/** The code repositories among a run's pins: the snapshot reader's own answer (src/plugin/repository-snapshot.ts). */
+export { codeRepositoryPins };
 
 /** The product's own pin, when the run pinned it: its manifests and its own files are read from that commit. */
 export function productRepositoryPin(pins: readonly RepositoryPin[]): RepositoryPin | undefined {

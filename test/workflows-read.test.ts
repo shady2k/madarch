@@ -16,7 +16,7 @@ import { STARTER_FILES } from '../src/knowledge/seed.js';
 import { STARTER_WORKFLOWS } from '../src/knowledge/starter-workflows.js';
 import { parseWorkflows, readWorkflowsFrom, WORKFLOWS_FILE, type WorkflowsRead } from '../src/product/manifest/workflows.js';
 import { StageRegistry } from '../src/fill/registry.js';
-import { createEngineStageRegistry } from '../src/fill/stages/index.js';
+import { createEngineStageRegistry } from '../src/fill/stages/engine.js';
 import { DEFAULT_STAGE_DEFAULTS, type FillStage } from '../src/fill/stage.js';
 import { workingTreeFiles } from '../src/plugin/product-files.js';
 

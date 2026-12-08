@@ -1,0 +1,192 @@
+[
+  {
+    "from": "src/adapters/authored-import.ts",
+    "to": "src/graph/manual-operation.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/disputes.ts",
+    "to": "src/graph/manifest-publication.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/disputes.ts",
+    "to": "src/graph/manifest-publication.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/disputes.ts",
+    "to": "src/graph/producer-binding.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/disputes.ts",
+    "to": "src/graph/write.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/disputes.ts",
+    "to": "src/graph/write.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/fill-orchestration.ts",
+    "to": "src/graph/fill-state.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/fill-orchestration.ts",
+    "to": "src/graph/graph-writes.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/fill-orchestration.ts",
+    "to": "src/graph/manifest-publication.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/fill-orchestration.ts",
+    "to": "src/graph/producer-outcomes.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/fill-orchestration.ts",
+    "to": "src/graph/write.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/fill-state.ts",
+    "to": "src/graph/fill-orchestration.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/fill-state.ts",
+    "to": "src/graph/manifest-publication.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/fill-state.ts",
+    "to": "src/graph/producer-outcomes.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/fill-state.ts",
+    "to": "src/graph/write.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/graph-writes.ts",
+    "to": "src/graph/manifest-publication.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/graph-writes.ts",
+    "to": "src/graph/write.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/graph-writes.ts",
+    "to": "src/graph/write.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/manifest-contract.ts",
+    "to": "src/graph/system-contract.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/manifest-publication.ts",
+    "to": "src/graph/disputes.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/manifest-publication.ts",
+    "to": "src/graph/start-entity.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/manifest-publication.ts",
+    "to": "src/graph/write.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/manual-operation.ts",
+    "to": "src/adapters/authored-import.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/plugin-turns.ts",
+    "to": "src/graph/fill-state.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/plugin-turns.ts",
+    "to": "src/graph/manifest-publication.ts",
+    "kind": "deferred"
+  },
+  {
+    "from": "src/graph/plugin-turns.ts",
+    "to": "src/graph/manifest-publication.ts",
+    "kind": "deferred"
+  },
+  {
+    "from": "src/graph/producer-binding.ts",
+    "to": "src/graph/write.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/producer-outcomes.ts",
+    "to": "src/graph/fill-state.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/start-entity.ts",
+    "to": "src/graph/disputes.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/start-entity.ts",
+    "to": "src/graph/graph-writes.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/start-entity.ts",
+    "to": "src/graph/manifest-publication.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/start-entity.ts",
+    "to": "src/graph/write.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/system-contract.ts",
+    "to": "src/graph/manifest-contract.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/graph/write.ts",
+    "to": "src/graph/plugin-turns.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/plugin/sandbox-darwin.ts",
+    "to": "src/plugin/sandbox.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "src/plugin/sandbox.ts",
+    "to": "src/plugin/sandbox-darwin.ts",
+    "kind": "runtime"
+  },
+  {
+    "from": "wiki/app/src/components/provenance.tsx",
+    "to": "wiki/app/src/components/relations.tsx",
+    "kind": "runtime"
+  },
+  {
+    "from": "wiki/app/src/components/relations.tsx",
+    "to": "wiki/app/src/components/provenance.tsx",
+    "kind": "runtime"
+  }
+]

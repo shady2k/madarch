@@ -37,7 +37,9 @@ export const ARCHITECTURE_RULES = [
   'graph-single-writer',
   'graph-writes-in-writer',
   'graphql-only-reads',
+  'http-no-storage-owner',
   'i18n-text',
+  'import-cycles',
   'io-spans',
   'no-kind-names',
   'no-product-data',
@@ -56,6 +58,7 @@ export const ARCHITECTURE_RULES = [
   'schema-preparation-only',
   'sql-only-in-storage-layer',
   'starter-data-when-copying',
+  'storage-no-stage-registration',
   'ui-kit-only',
 ] as const;
 
@@ -67,7 +70,7 @@ export type ArchitectureRule = (typeof ARCHITECTURE_RULES)[number];
  * validation rule states is the one exception the owner may list as debt
  * (`no-kind-names`); a retired read route and dead code never are.
  */
-export const NO_BASELINE_RULES: readonly ArchitectureRule[] = ['graphql-only-reads', 'no-unreachable-code', 'one-command-list', 'read-no-judgements', 'schema-preparation-only', 'starter-data-when-copying'];
+export const NO_BASELINE_RULES: readonly ArchitectureRule[] = ['graphql-only-reads', 'import-cycles', 'no-unreachable-code', 'one-command-list', 'read-no-judgements', 'schema-preparation-only', 'starter-data-when-copying'];
 
 /**
  * One violation as a rule found it.

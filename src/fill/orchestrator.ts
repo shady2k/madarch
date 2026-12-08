@@ -1,6 +1,7 @@
 import { AttemptStaleError, fencedAttemptStart } from '../graph/operation-host.js';
 import { RUN_JOB_HEARTBEAT_SECONDS, UNIT_JOB_ATTEMPT_SECONDS } from './queue-limits.js';
 /** Queue-driven fill scheduling. Accepted graph operations commit immediately; terminal receipts settle claims. */
+import { DEFAULT_SPLIT_BOUNDS } from './stage.js';
 import type {StageContext,StageExecutionResult,StageGraphReader,StageUnitTools,ResolvedStageConfiguration,DeferredOperationRef,ReplayDeferredResult} from './stage.js';
 import { canonicalJsonDigest } from '../model/canonical.js';
 import { errorText } from '../model/error-text.js';
@@ -173,8 +174,8 @@ export const DEFAULT_ORCHESTRATOR_LIMITS: OrchestratorLimits = {
   retries: 2,
   retryDelayMs: 5_000,
   ageingStepMs: 60_000,
-  maxSplitDepth: 3,
-  maxSplitChildren: 8,
+  maxSplitDepth: DEFAULT_SPLIT_BOUNDS.depth,
+  maxSplitChildren: DEFAULT_SPLIT_BOUNDS.fanout,
   maxSplitWork: 200_000,
   failedChildPolicy: 'propagate',
 };
