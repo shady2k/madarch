@@ -37,11 +37,8 @@ import type { LifecycleOutcome, RepoConnectMode } from './lifecycle.js';
 import { readProduct } from './manifest.js';
 import { runGit } from './git.js';
 import { productsHome, type DraftEnv } from './home.js';
-import type { FinishedKnowledgeStore } from '../knowledge/fill-run.js';
-import type { FillOrchestratorService, FillRunResult } from '../fill/orchestrator-host.js';
 import { readSlowRequests, readTraceReport, renderTraceReport } from '../obs/trace-report.js';
 import { readFillProgress, type FillProgress } from '../obs/progress.js';
-import { byCodePoint } from '../model/order.js';
 
 /** The compact command list shown after context-aware first-run guidance. */
 const SHORT_HELP = [
@@ -59,7 +56,6 @@ const SHORT_HELP = [
   "  bootstrap Clone a product's code repositories",
   '  entity    Create, show, update, delete or list authored entities',
   '  fill      Fill this product wiki from its connected code repositories',
-  '  fill-stages  Run the eight deterministic stages over this product',
   '',
   'Server:',
   '  start     Start one background server for every product',
@@ -124,7 +120,7 @@ function commandHelp(command: string): string {
   if (spec.flags.run) flags.push('  --run <id>            The run to plan (one built from this moment by default)');
   if (spec.flags.workers) flags.push('  --workers <n>         Units the run holds in hand at once (16 by default, 1 through 64)');
   if (spec.flags.yes) flags.push('  --yes                 Confirm without prompting');
-  if (['init', 'list', 'fill', 'fill-stages'].includes(command)) flags.push('  --json                Print machine-readable facts');
+  if (['init', 'list', 'fill'].includes(command)) flags.push('  --json                Print machine-readable facts');
   const usage = `madarch ${command}${positionals}${command === 'repo' ? ' [--source <path>] [--mode <link|move|clone>] [--branch <name>] [--product <folder>]' : ''}`;
   return [`usage: ${usage}`, '', ...(flags.length ? ['Options:', ...flags] : []), '', `Example: ${usage.split(' [')[0]}`].join('\n');
 }
@@ -160,10 +156,6 @@ export const COMMANDS: Record<string, CommandSpec> = {
   stop: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false } },
   status: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false } },
   'daemon-serve': { positionals: [], flags: { home: true, product: false, port: true, open: false, branch: false, yes: false } },
-  // The deterministic fill (decision 0026's stages 0 to 7, started by madarch-tzte.21.8): it runs
-  // the eight stages over one product and prints what the graph holds afterwards. It serves nothing
-  // and takes no agent, so it carries no port and no open.
-  'fill-stages': { positionals: [], flags: { home: true, product: true, port: false, open: false, branch: false, yes: false, run: true, workers: true, steps: true } },
   // One product's knowledge store, filled by the one orchestrator (decision 0033, item 1): the same fill the
   // wiki's button starts, over the store the wiki reads. It serves nothing and takes no agent.
   fill: { positionals: [], flags: { home: true, product: true, port: false, open: false, branch: false, yes: false, workers: true, probe: true, agent: true, entity: true, vertex: true } },
@@ -711,18 +703,18 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
     return 0;
   }
   if (command.startsWith('--')) {
-    console.error(`unknown option "${command}" before the subcommand: the subcommands are "init", "start", "stop", "status", "list", "rename", "remote", "repo add", "bootstrap", "clone", "fill", "fill-stages", "trace", "plugin", "version" and "upgrade"`);
+    console.error(`unknown option "${command}" before the subcommand: the subcommands are "init", "start", "stop", "status", "list", "rename", "remote", "repo add", "bootstrap", "clone", "fill", "trace", "plugin", "version" and "upgrade"`);
     console.error('run madarch --help for help');
     return 2;
   }
   if (!(command in COMMANDS)) {
-    console.error(`unknown subcommand "${command}": the subcommands are "init", "start", "stop", "status", "list", "rename", "remote", "repo add", "bootstrap", "clone", "fill", "fill-stages", "trace", "plugin", "version" and "upgrade"`);
+    console.error(`unknown subcommand "${command}": the subcommands are "init", "start", "stop", "status", "list", "rename", "remote", "repo add", "bootstrap", "clone", "fill", "trace", "plugin", "version" and "upgrade"`);
     console.error('run madarch --help for help');
     return 2;
   }
 
   const spec = COMMANDS[command]!;
-  if (args.slice(1).includes('--json') && !['init', 'list', 'fill', 'fill-stages'].includes(command)) {
+  if (args.slice(1).includes('--json') && !['init', 'list', 'fill'].includes(command)) {
     console.error(`unknown option "--json" for ${command}: machine-readable output is not supported by this command`);
     console.error('run madarch --help for help');
     return 2;
@@ -764,7 +756,6 @@ function productHomeOf(named: string | undefined): string {
 
   if (command === 'fill') return await fillCommand(parsed, home);
   if (command === 'trace') return traceCommand(parsed, home);
-  if (command === 'fill-stages') return await fillStagesCommand(parsed, home);
   if (command === 'init') {
     const { initLife } = await import('./lifecycle.js');
     const language = await initLanguage(parsed);
@@ -811,94 +802,6 @@ function productHomeOf(named: string | undefined): string {
 
   // The remaining lifecycle subcommands do not serve: their own outcomes decide.
   return report(await runWrapper(command, parsed), parsed.json);
-}
-
-/**
- * `madarch fill-stages`: the deterministic fill of one product (decision 0026's
- * stages 0 to 7; madarch-tzte.21.8). It pins the product's repositories, runs
- * the eight stages through the orchestrator the process owns (decision 0027),
- * and prints what the run did — the units it planned, which of them it executed
- * and which it inherited from an earlier run — and the facts the graph holds
- * afterwards, by kind. No agent is involved and no page is written: the stages
- * write graph facts, and the pages come later (the agent stages of 0026).
- *
- * The run's own id is named by `--run`, or one built from this moment's clock so
- * two runs of one commit are two runs. The command stops the queue and closes
- * the database it opened before it returns, whether the run succeeded or not.
- */
-async function fillStagesCommand(parsed: Parsed, home: string | undefined): Promise<number> {
-  const { runFill } = await import('../fill/run.js');
-  const { finishKnowledgeStore } = await import('../knowledge/fill-run.js');
-  const { createDatabaseOwner } = await import('../adapters/database-owner.js');
-  const { graphKindCounts } = await import('../graph/index.js');
-  const folder = resolve(parsed.product ?? process.cwd());
-  const resolvedHome = resolve(productsHome(process.env as DraftEnv, home));
-  // The one store of this product, resolved by the function the button, `madarch fill`, the daemon and
-  // `madarch mcp` use: a command-line fill writes what the wiki and the MCP server read.
-  let storeFolder: string;
-  try {
-    storeFolder = productStoreFolder(folder, knowledgeRootOf(resolvedHome));
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    return 1;
-  }
-  // The milliseconds are kept: two runs asked for inside one second are two
-  // runs, and a run id that already stands is one this command may not plan.
-  const runId = parsed.run ?? `stages-${new Date().toISOString().replace(/[-:.]/gu, '').replace(/Z$/u, 'Z')}`;
-  // A store's cluster stands under its data directory, and the product's store may not stand yet (the host
-  // would make it; this command opens the owner itself).
-  const databasePath = storeDatabasePath(storeFolder);
-  await withSpan('fs.mkdir', { 'file.path': dirname(databasePath) }, async () => await mkdir(dirname(databasePath), { recursive: true }));
-  const { readPinnedGraphContract, readPinnedPluginInstallations } = await import('./preparation-contract.js');
-  const workers = parsed.workers ?? 16;
-  await requestStorePreparation(databasePath, await readPinnedGraphContract(folder), await readPinnedPluginInstallations(folder));
-  const owner = await createDatabaseOwner({ store: databasePath, connectOnly: true });
-  let service: FillOrchestratorService | undefined;
-  let exit = 0;
-  try {
-    const product = { name: basename(folder), folder };
-    // The deterministic stages' units are short and a pass is not free: the run
-    // holds sixteen in hand and claims sixteen per pass (`workers`), which is
-    // what makes a repository of a few thousand files minutes rather than hours
-    // (the walk measured one unit and 26.8 s of a 27.6 s unit in the admission of
-    // a single-slot run, and 1.7-3.4 s per read of the run's unit list). The
-    // stages' own concurrency (one unit each) still bounds what runs at once.
-    const started = Date.now();
-    // One fill, through the one runner (madarch-8bdc.2.5, item 6): the steps the caller named, or
-    // the whole one list in the order the stages' declarations derive.
-    const result = await runFill({
-      product: folder, database: owner, runId, home: storeFolder, store: storeFolder,
-      prepareContract: async (contract) => await requestStorePreparation(databasePath, contract, await readPinnedPluginInstallations(folder)),
-      limits: { maxInFlight: workers }, workers, maxPasses: 100_000,
-      ...(parsed.steps === undefined ? {} : { steps: parsed.steps }),
-      onService: (started) => { service = started; },
-    });
-    if (!result.ok) {
-      console.error(`${result.code}: ${result.reason}`);
-      exit = 1;
-    } else {
-      // The store is finished the way the button finishes it: the pins the run published. A run that did not succeed
-      // writes none.
-      const finished = result.settled && result.state === 'succeeded'
-        ? await finishKnowledgeStore(owner)
-        : undefined;
-      reportFillStages(product, storeFolder, result, Object.fromEntries((await graphKindCounts(owner)).map((entry) => [entry.kind, entry.count])), finished, Date.now() - started, parsed.json);
-      // A run that did not settle, or settled without its coverage, is not a
-      // fill a caller may treat as done: the exit code says so, and the line
-      // names what the run ended as.
-      if (!result.settled || result.state !== 'succeeded') {
-        console.error(`the fill run ${result.runId} ended ${result.settled ? result.state : 'without settling'}${result.settled ? '' : ` (${result.stoppedBecause ?? 'the driver stopped for an unnamed reason'})`}: a run that does not settle leaves the units it planned unworked`);
-        exit = 1;
-      }
-    }
-  } catch (error) {
-    console.error((error as Error).message);
-    exit = 1;
-  } finally {
-    try { await service?.stop(); } catch (error) { console.error(`the fill's queue could not be stopped: ${(error as Error).message}`); }
-    try { await owner.close(); } catch (error) { console.error(`the fill's database could not be closed: ${(error as Error).message}`); }
-  }
-  return exit;
 }
 
 /**
@@ -972,26 +875,6 @@ function renderFillProgress(progress: FillProgress): string {
   for (const [stage, counts] of Object.entries(progress.stages)) lines.push(`  ${stage}: ${held(counts, counts.planned)}`);
   if (progress.last !== null) lines.push(`  last: ${progress.last}`);
   return `${lines.join('\n')}\n`;
-}
-
-/** One run's facts, one per line: the store it wrote, the run, its units, the stages that found nothing, and the facts by kind. */
-function reportFillStages(product: { readonly name: string; readonly folder: string }, storeFolder: string, result: FillRunResult, counts: Readonly<Record<string, number>>, finished: FinishedKnowledgeStore | undefined, elapsedMs: number, json: boolean): void {
-  const inherited = new Set(result.reused);
-  const units = [...result.units].sort((left, right) => byCodePoint(left.unitId, right.unitId));
-  const executed = units.filter((unit) => !inherited.has(unit.unitId));
-  if (json) {
-    console.log(JSON.stringify({ product, store: storeFolder, runId: result.runId, state: result.state, settled: result.settled, passes: result.passes, work: result.work, stoppedBecause: result.stoppedBecause, retryWaitMs: result.retryWaitMs, units, inherited: [...inherited].sort(byCodePoint), foundNothing: [...result.foundNothing].sort(byCodePoint), counts, elapsedMs }));
-    return;
-  }
-  console.log(`Fill ${result.runId}: ${result.state}${result.settled ? '' : ', not settled'}${result.stoppedBecause === undefined ? '' : ` (${result.stoppedBecause})`}`);
-  console.log(`Product: ${product.name} in ${displayPath(product.folder)}`);
-  console.log(`Store: ${displayPath(storeFolder)}${finished === undefined ? ' (the run did not succeed: its pins were not written)' : ''}`);
-  console.log(`Units: ${String(units.length)} in the run, ${String(executed.length)} executed and ${String(inherited.size)} inherited`);
-  for (const unit of units) console.log(`${unit.unitId}\t${unit.state}\tgeneration ${String(unit.generation)}\t${inherited.has(unit.unitId) ? 'inherited' : 'executed'}`);
-  if (result.foundNothing.length > 0) console.log(`Stages that read their inputs and found nothing: ${[...result.foundNothing].sort(byCodePoint).join(', ')}`);
-  console.log(`Facts by kind: ${Object.keys(counts).length === 0 ? 'none' : ''}`);
-  for (const kind of Object.keys(counts).sort(byCodePoint)) console.log(`${kind}\t${String(counts[kind])}`);
-  console.log(`Time: ${String(Math.round(elapsedMs / 100) / 10)}s in ${String(result.passes)} passes, ${String(Math.round(result.retryWaitMs / 100) / 10)}s waiting for the run's own retries`);
 }
 
 /**
