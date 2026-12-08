@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { applyReset, planReset } from '../src/knowledge/reset.js';
+import { applyReset, keepAgentPages, planReset, restoreAgentPages } from '../src/knowledge/reset.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
 import { seedStarterSet } from '../src/knowledge/seed.js';
 import { FakeGraph } from './fake-graph.js';
@@ -157,4 +157,32 @@ test('a file changed while the store resets is kept rather than deleted', async 
     writeFileSync(join(f.product, f.file), changed);
   } })).rejects.toThrow(`${join(f.product, f.file)}:1:`);
   expect(readFileSync(join(f.product, f.file), 'utf8')).toBe(changed);
+});
+
+test('a kept copy puts the removed pages back byte for byte', async () => {
+  const f = await fixture();
+  const plan = await planReset(f.product, f.store, f.graph.reader(), f.manifest);
+  const kept = keepAgentPages(f.product, plan, join(f.store, 'rewrite-pages'));
+  await applyReset(f.product, plan);
+  expect(existsSync(join(f.product, f.file))).toBe(false);
+  restoreAgentPages(f.product, kept);
+  expect(readFileSync(join(f.product, f.file), 'utf8')).toBe('arbitrary bytes, never parsed');
+});
+
+test('a kept copy writes nothing over a page that still stands', async () => {
+  const f = await fixture();
+  const plan = await planReset(f.product, f.store, f.graph.reader(), f.manifest);
+  const kept = keepAgentPages(f.product, plan, join(f.store, 'rewrite-pages'));
+  const edited = 'a person rewrote this while the reset ran';
+  writeFileSync(join(f.product, f.file), edited);
+  restoreAgentPages(f.product, kept);
+  expect(readFileSync(join(f.product, f.file), 'utf8')).toBe(edited);
+});
+
+test('a page that left the product cannot be kept', async () => {
+  const f = await fixture();
+  const plan = await planReset(f.product, f.store, f.graph.reader(), f.manifest);
+  const outside = join(f.store, 'outside.md'); writeFileSync(outside, 'outside');
+  rmSync(join(f.product, f.file)); symlinkSync(outside, join(f.product, f.file));
+  expect(() => keepAgentPages(f.product, plan, join(f.store, 'rewrite-pages'))).toThrow('outside the product');
 });

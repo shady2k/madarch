@@ -5,8 +5,8 @@
  * preview is never deleted using that old preview.
  */
 import { withSpanSync } from '../obs/trace.js';
-import { lstatSync, realpathSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { copyFileSync, lstatSync, mkdirSync, realpathSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
 import { renderCorrection, renderQuestion } from '../loop/entities.js';
 import { graphQuestions, graphCorrections, type LoopGraph } from '../loop/graph.js';
 import { semanticBinding } from './semantic-bindings.js';
@@ -114,6 +114,75 @@ export async function planReset(productFolder: string, storeFolder: string, grap
   for (const paths of [plan.agentPages, plan.keptPages, plan.unansweredQuestions, plan.keptAnswers]) paths.sort(byCodePoint);
   prepared.set(plan, { graph, manifest, product: productFolder, storeFolder, storeRoot, files, edits, preview: JSON.stringify(plan) });
   return plan;
+}
+
+/**
+ * The pages of a rewrite kept aside until their fill is admitted (ALX-3181): a copy of every page the plan removes,
+ * standing beside the store rather than in the product, so the product shows nothing while the fill is asked.
+ */
+export interface KeptPages {
+  /** The folder the copies stand in, absolute. */
+  readonly folder: string;
+  /** The pages kept, relative to the product repository. */
+  readonly pages: readonly string[];
+}
+
+/** Where the pages of a rewrite wait for their fill: beside the store, never in the product the reader reads. */
+export function keptPagesFolder(storeFolder: string): string {
+  return join(resolve(storeFolder), 'rewrite-pages');
+}
+
+/**
+ * Copies every page a plan removes into `folder` before the removal (ALX-3181): «rewrite the pages» keeps them until a
+ * fill is admitted to write the pages again, and a fill that does not start puts the missing pages back from this copy.
+ * A page the plan refuses — one that left the product, say — refuses here too, before anything is removed.
+ */
+export function keepAgentPages(productFolder: string, plan: ResetPlan, folder: string): KeptPages {
+  const root = resolve(productFolder);
+  withSpanSync('reset.keep', { 'file.path': folder, 'reset.files': plan.agentPages.length }, () => {
+    // A folder an interrupted rewrite left behind belongs to nobody: the pages it held were never removed from the product.
+    rmSync(folder, { recursive: true, force: true });
+    for (const relative of plan.agentPages) {
+      const path = join(root, relative);
+      contained(root, path);
+      const copy = join(folder, relative);
+      try {
+        mkdirSync(dirname(copy), { recursive: true });
+        copyFileSync(path, copy);
+      } catch (error) {
+        throw failure(path, `the page cannot be kept before the rewrite: ${(error as Error).message}`);
+      }
+    }
+  });
+  return { folder: resolve(folder), pages: [...plan.agentPages] };
+}
+
+/**
+ * Puts back the pages of a kept copy that are gone, and writes nothing over a page that still stands: a page a person
+ * wrote while the reset ran is that person's, and a page put back reads byte for byte as it did.
+ */
+export function restoreAgentPages(productFolder: string, kept: KeptPages): void {
+  const root = resolve(productFolder);
+  withSpanSync('reset.restore', { 'file.path': kept.folder, 'reset.files': kept.pages.length }, () => {
+    for (const relative of kept.pages) {
+      const path = join(root, relative);
+      if (present(path)) continue;
+      const folder = dirname(path);
+      try { mkdirSync(folder, { recursive: true }); }
+      catch (error) { throw failure(folder, `the folder a kept page belongs in could not be made: ${(error as Error).message}`); }
+      // The folder stands again, so its real place can be read: a page is never written through a link out of the product.
+      contained(root, folder);
+      try { copyFileSync(join(kept.folder, relative), path); }
+      catch (error) { throw failure(path, `the page could not be put back: ${(error as Error).message}`); }
+    }
+  });
+}
+
+/** Drops the kept copy once the pages are back or a fill is writing them again: a copy nobody waits for is clutter. */
+export function forgetAgentPages(kept: KeptPages): void {
+  withSpanSync('reset.forget', { 'file.path': kept.folder, 'reset.files': kept.pages.length }, () => {
+    rmSync(kept.folder, { recursive: true, force: true });
+  });
 }
 
 /** Validate all inputs before any write/removal. A newer human answer requires a new preview. */

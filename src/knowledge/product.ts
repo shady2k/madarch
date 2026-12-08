@@ -48,7 +48,7 @@ import { MANIFESTS_GUIDE } from '../product/guides.js';
 import { productRepositoryId } from '../product/identity.js';
 import { resolveFileText, type FileTextRole } from './file-text-kind.js';
 import { KINDS_FILE, readKinds, readKindsFrom, setKindsLanguage, type KindsManifest } from '../product/manifest/kinds.js';
-import { applyReset, planReset, type ResetPlan } from './reset.js';
+import { applyReset, forgetAgentPages, keepAgentPages, keptPagesFolder, planReset, restoreAgentPages, type KeptPages, type ResetPlan } from './reset.js';
 import type { KnowledgeFillResult, KnowledgeFillRun } from './fill-run.js';
 import { enqueueFillRun, FILL_RUN_QUEUE, openFillRunQueue, openRunOwnership } from '../fill/run-jobs.js';
 import { declareFileTextQueue, readFileTextByBlob } from './file-texts.js';
@@ -2549,6 +2549,8 @@ export class KnowledgeProduct {
   /**
    * «Rewrite the pages»: removes the pages the agent wrote and keeps the graph, then runs a fill so the agent writes them
    * again. Nothing a person wrote is touched. Refused while a fill runs and when no agent is chosen (nothing could write them).
+   * The pages are kept aside until the fill is admitted (ALX-3181): a fill that does not start puts the missing pages back,
+   * so a refusal costs the reader nothing.
    */
   async rewritePages(): Promise<{ ok: true; plan: ResetPlan; fill: FillState } | { ok: false; message: string }> {
     if (this.running !== undefined) return { ok: false, message: 'a fill of this product is running; rewrite the pages after it ends' };
@@ -2564,16 +2566,35 @@ export class KnowledgeProduct {
     } catch (error) {
       return { ok: false, message: error instanceof Error ? error.message : String(error) };
     }
+    // A refusal after the removal would cost the reader the pages nothing has written again yet: a copy of them waits
+    // beside the store until a fill is admitted, and what the reset removed is put back when it is not (ALX-3181).
+    let kept: KeptPages;
+    try {
+      kept = keepAgentPages(product.folder, plan, keptPagesFolder(this.storeFolder()));
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : String(error) };
+    }
     this.resetting = true;
     try {
       await applyReset(product.folder, plan, { keepQuestions: true, keepStore: true });
       this.writer = { state: 'idle', agent: null, units: [] };
       this.notify();
+    } catch (error) {
+      // A reset that stopped part way may have removed some pages: what is gone is put back, and the reset's own words
+      // stay the answer a person reads.
+      try { restoreAgentPages(product.folder, kept); forgetAgentPages(kept); } catch { /* the reset's failure is the one that says what happened */ }
+      throw error;
     } finally {
       this.resetting = false;
     }
     const started = await this.startFill({ expectAgent: chosen.id });
-    if (!started.started) return { ok: false, message: `the pages were removed (${plan.agentPages.join(', ') || 'there were none'}) but the fill did not start: ${started.message}` };
+    if (!started.started) {
+      try { restoreAgentPages(product.folder, kept); forgetAgentPages(kept); }
+      catch (error) { return { ok: false, message: `the fill did not start (${started.message}), and the pages could not be put back: ${error instanceof Error ? error.message : String(error)}` }; }
+      if (plan.agentPages.length > 0) this.notify();
+      return { ok: false, message: `nothing was removed: the fill did not start: ${started.message}` };
+    }
+    try { forgetAgentPages(kept); } catch { /* a kept copy the fill no longer waits for is clutter, not the press's answer */ }
     return { ok: true, plan: { ...plan, store: [], unansweredQuestions: [] }, fill: started.fill };
   }
 
