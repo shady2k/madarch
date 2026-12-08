@@ -2323,27 +2323,23 @@ export function commandListViolations(root: string): ArchitectureViolation[] {
   return once(found);
 }
 
-/** Gate 6's other half: a route table entry names a route of the one address map, and never spells a path of its own. */
+/**
+ * Gate 6's other half: a route names a route of the one address map, and never spells a path of its own. The server
+ * registers every route through one `route(method, path, handler)` helper, so the paths it spells are the helper's
+ * second argument; a string literal there is a path outside the map.
+ */
 export function routeAliasViolations(root: string): ArchitectureViolation[] {
   const httpFile = 'src/server/http.ts';
   const http = parseModule(httpFile, readFileSync(resolve(root, ...httpFile.split('/')), 'utf8'), false);
   const found: ArchitectureViolation[] = [];
   for (const node of nodesOf(http.tree)) {
-    if (node['type'] !== 'ObjectExpression') continue;
-    const properties = node['properties'];
-    if (!Array.isArray(properties)) continue;
-    let method = false;
-    let alias: Node | undefined;
-    for (const property of properties as Node[]) {
-      const key = property['key'] as Node | undefined;
-      const name = key?.['type'] === 'Identifier' ? String(key['value']) : key?.['type'] === 'StringLiteral' ? String(key['value']) : undefined;
-      if (name === 'method') method = true;
-      if (name === 'path') {
-        const value = property['value'] as Node | undefined;
-        if (value?.['type'] === 'StringLiteral') alias = value;
-      }
-    }
-    if (!method || alias === undefined) continue;
+    if (node['type'] !== 'CallExpression') continue;
+    const callee = node['callee'] as Node | undefined;
+    if (callee?.['type'] !== 'Identifier' || callee['value'] !== 'route') continue;
+    // swc wraps a call's argument in an `Argument` node: the expression it holds is the argument.
+    const args = (Array.isArray(node['arguments']) ? (node['arguments'] as Node[]) : []).map((argument) => (argument['expression'] as Node | undefined) ?? argument);
+    const alias = args[1];
+    if (alias?.['type'] !== 'StringLiteral') continue;
     found.push({ rule: 'route-aliases', file: httpFile, line: http.lineAt(spanOf(alias)?.start ?? 1), symbol: String(alias['value']) });
   }
   return once(found);
