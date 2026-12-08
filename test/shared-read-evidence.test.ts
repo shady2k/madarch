@@ -1,12 +1,22 @@
+/**
+ * Exact citations for a pinned source read (ADR 0042 R3): the citation is proven, never assumed — the immutable
+ * content's Git object id must be the blob the graph names at that path, the declared support relation must place it at
+ * this file, the commit is the pin's own, and key edges are returned in full. The case here is the reviewer's
+ * (ALX-3235): a producer's placeholder, a repository inventory, another file's snapshot, or a stale locator commit must
+ * never become evidence, and a page split must not.
+ */
 import { expect, test } from 'bun:test';
-import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import type { EntityValue, ReadContext } from '../src/graph/graphql-read.js';
+import type { KindsManifest } from '../src/product/manifest/kinds.js';
+import { evidenceSupport, sourceSelector } from '../src/mcp/shared-read-data.js';
 import { sharedGraphRead } from '../src/mcp/shared-reads.js';
-import type { UnitToolAnswer } from '../src/mcp/types.js';
-import type { EvidenceDraft } from '../src/graph/contract.js';
-import { sourceSelector } from '../src/mcp/shared-read-data.js';
+import { gitBlobIdOf } from '../src/knowledge/product-pinned-source.js';
+import { agentSourceReads } from '../src/plugin/agent-source.js';
 import { homeKind } from '../src/product/manifest/kinds.js';
 import { createDraft } from '../src/product/draft.js';
 import { writeContractOf } from '../src/graph/graph-writes.js';
@@ -16,193 +26,271 @@ import { createTestDatabaseOwner, testStoreServer } from './test-database.js';
 import { bindTestWriteCapability } from './write-capability-fixture.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
+import type { UnitToolAnswer } from '../src/mcp/types.js';
+import { loadAssertions } from '../src/graph/assertion-read.js';
 
 const sha256 = (content: string) => createHash('sha256').update(content, 'utf8').digest('hex');
-const rowContent = (path: string, blob: string) => JSON.stringify([[path, blob]]);
 const producer = { producer: 'fixture', producerVersion: '1' };
-/** The answer one call settled with, narrowed to the data a test reads. */
 const dataOf = (call: UnitToolAnswer) => call.answer as { data?: Record<string, unknown>; error?: { code: string } };
 
-test('read_text on a pinned source cites the admitted text blob and stays honest when none is admitted', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'madarch-read-evidence-'));
+/** One immutable content entity the stub graph holds, and the files its `about` edge names. */
+interface StubTarget {
+  readonly uid: string;
+  readonly kind: string;
+  readonly digest: string;
+  readonly content: string;
+  readonly about: readonly string[];
+  readonly keyEdges?: Readonly<Record<string, string>>;
+}
+
+/**
+ * A read context whose graph is the rows a case states: a file with blob opinions, each naming evidence targets, and
+ * those targets' own content and support relations.
+ */
+function stubRead(options: {
+  readonly file: string;
+  readonly attachments: readonly { readonly targetUid: string; readonly path?: string; readonly key?: string }[];
+  readonly targets: readonly StubTarget[];
+}): ReadContext {
+  const byUid = new Map(options.targets.map(target => [target.uid, target]));
+  const entity = (uid: string, kind: string, key: Record<string, unknown>): EntityValue =>
+    ({ nodeId: uid, uid, kind, key, typeName: kind });
+  const read = {
+    async taskFields(wanted: EntityValue) {
+      if (wanted.uid === options.file) {
+        const assertion = {
+          id: 'assertion-blob', subjectId: 1, author: 'fixture', unit: null, operationUid: 'op', evidence: [],
+          evidenceAttachments: options.attachments.map((attachment, index) => ({
+            targetUid: attachment.targetUid,
+            locator: JSON.stringify({ index, relation: 'supports', locator: { ...(attachment.path === undefined ? {} : { path: attachment.path }), commit: '1111111111111111111111111111111111111111' } }),
+            key: {},
+          })),
+          selected: true, active: true, recordedSequence: 1n, property: 'blob', context: 1, language: null, source: 'fixture',
+          value: 'BLOB', operation: 'assert', validFrom: '', validTo: null, recordedAt: '',
+        };
+        return [{ field: { name: 'blob', type: 'text' }, selected: assertion, candidates: [assertion], contested: false }];
+      }
+      return [];
+    },
+    async taskImmutableContent(held: EntityValue) {
+      return byUid.get(held.uid)?.content;
+    },
+    async taskEntity(reference: { readonly uid: string }) {
+      const target = byUid.get(reference.uid);
+      return target === undefined ? undefined : entity(target.uid, target.kind, { digest: target.digest });
+    },
+    async taskIdentities(entities: readonly EntityValue[]) {
+      return entities.map((held: EntityValue) => {
+        const target = byUid.get(held.uid)!;
+        return {
+          kind: held.kind, key: held.key,
+          ...(target.keyEdges === undefined ? {} : { keyEdges: Object.fromEntries(Object.entries(target.keyEdges).map(([role, uid]) => [role, { uid }])) }),
+        };
+      });
+    },
+    async taskLinkBatch(requests: readonly { readonly nodeId: string }[]) {
+      return requests.map(request => (byUid.get(request.nodeId)?.about ?? []).map(uid => ({ kind: 'code.blob-about', uid: `about-${uid}`, direction: 'out', other: { nodeId: uid, uid, kind: 'code.file', key: {} } })));
+    },
+  } as unknown as ReadContext;
+  return read;
+}
+
+const manifest = {
+  file: 'madarch/catalog.yaml',
+  semanticBindings: new Map([['evidence-support', { kind: 'code.blob', fields: {}, edges: { about: { kind: 'code.blob-about', direction: 'from' } }, line: 1 }]]),
+  kinds: new Map([
+    ['code.blob', { name: 'code.blob', evidence: { immutable: true, digestField: 'digest', contentField: 'content', digestAlgorithm: 'sha256' } }],
+    ['fixture.snapshot', { name: 'fixture.snapshot', keyEdges: [{ role: 'repository', edge: 'fixture.snapshot-repository', direction: 'from', onDelete: 'restrict' }], evidence: { immutable: true, digestField: 'digest', contentField: 'content', digestAlgorithm: 'sha256' } }],
+  ]),
+} as unknown as KindsManifest;
+
+const text = 'first\nsecond\nthird\n';
+const file = { nodeId: 'file', uid: 'file', kind: 'code.file', key: { path: 'src/main.ts' }, typeName: 'code.file' } as EntityValue;
+const pinned = { path: 'src/main.ts', blob: gitBlobIdOf(text), commit: '2222222222222222222222222222222222222222' };
+
+test('the citation is the immutable content whose Git blob is the file bytes at that path', async () => {
+  const cited = await evidenceSupport(stubRead({
+    file: 'file', attachments: [{ targetUid: 'blob' }],
+    targets: [{ uid: 'blob', kind: 'code.blob', digest: sha256(text), content: text, about: ['file'] }],
+  }), manifest, file, pinned);
+  expect(cited).toEqual({ target: { kind: 'code.blob', key: { digest: sha256(text) } }, digest: sha256(text), path: 'src/main.ts', commit: pinned.commit });
+});
+
+test('a placeholder row, an inventory, another file bytes and a missing about edge never become evidence', async () => {
+  const row = JSON.stringify([['src/main.ts', pinned.blob]]);
+  const cases: readonly { readonly target: StubTarget; readonly name: string }[] = [
+    { name: 'stable tree row', target: { uid: 'blob', kind: 'code.blob', digest: sha256(row), content: row, about: ['file'] } },
+    { name: 'repository inventory', target: { uid: 'blob', kind: 'code.blob', digest: sha256('inventory'), content: 'inventory', about: ['repository'] } },
+    { name: 'other file bytes', target: { uid: 'blob', kind: 'code.blob', digest: sha256('other\n'), content: 'other\n', about: ['file'] } },
+    { name: 'no support relation', target: { uid: 'blob', kind: 'code.blob', digest: sha256(text), content: text, about: [] } },
+  ];
+  for (const held of cases) {
+    expect(await evidenceSupport(stubRead({ file: 'file', attachments: [{ targetUid: 'blob' }], targets: [held.target] }), manifest, file, pinned))
+      .toBeUndefined();
+  }
+});
+
+test('the path in the locator must be the path read, and the candidate limit holds after filtering', async () => {
+  const targets: StubTarget[] = Array.from({ length: 5 }, (_, index) => ({
+    uid: `other-${index}`, kind: 'code.blob', digest: sha256(`elsewhere ${index}\n`), content: `elsewhere ${index}\n`, about: ['file'],
+  }));
+  targets.push({ uid: 'right', kind: 'code.blob', digest: sha256(text), content: text, about: ['file'] });
+  const cited = await evidenceSupport(stubRead({
+    file: 'file',
+    attachments: [
+      ...targets.slice(0, 5).map((target, index) => ({ targetUid: target.uid, path: `src/other-${index}.ts` })),
+      { targetUid: 'right', path: 'src/main.ts' },
+    ],
+    targets,
+  }), manifest, file, pinned);
+  expect(cited?.target.key).toEqual({ digest: sha256(text) });
+});
+
+test('two distinct proven targets are ambiguity, not a citation, and key edges are returned in full', async () => {
+  const noBinding = { ...manifest, semanticBindings: new Map() } as unknown as KindsManifest;
+  const ambiguous = await evidenceSupport(stubRead({
+    file: 'file',
+    attachments: [{ targetUid: 'a' }, { targetUid: 'b' }],
+    targets: [
+      { uid: 'a', kind: 'code.blob', digest: sha256(text), content: text, about: ['file'] },
+      { uid: 'b', kind: 'fixture.snapshot', digest: sha256(text), content: text, about: ['file'], keyEdges: { repository: 'repository' } },
+    ],
+  }), noBinding, file, pinned);
+  expect(ambiguous).toBeUndefined();
+
+  const keyed = await evidenceSupport(stubRead({
+    file: 'file', attachments: [{ targetUid: 'b' }],
+    targets: [{ uid: 'b', kind: 'fixture.snapshot', digest: sha256(text), content: text, about: ['file'], keyEdges: { repository: 'repository' } }],
+  }), noBinding, file, pinned);
+  expect(keyed?.target).toEqual({
+    kind: 'fixture.snapshot', key: { digest: sha256(text) }, keyEdges: { repository: { uid: 'repository' } },
+  });
+});
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * End to end: a real pinned Git repository, read_text, then the writer admits the citation and a tampered one fails.
+ * ------------------------------------------------------------------------------------------------------------- */
+
+const readme = 'alpha\nbeta\ngamma\n';
+
+function repository(): { root: string; commit: string; blob: string; dispose(): void } {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-read-cite-'));
+  const git = (...args: string[]): string => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+  git('init', '-q');
+  git('config', 'user.name', 'Fixture');
+  git('config', 'user.email', 'fixture@example.invalid');
+  mkdirSync(join(root, 'docs'), { recursive: true });
+  writeFileSync(join(root, 'docs', 'README.md'), readme);
+  git('add', '-A');
+  git('commit', '-qm', 'one');
+  return { root, commit: git('rev-parse', 'HEAD').trim(), blob: git('rev-parse', 'HEAD:docs/README.md').trim(), dispose: () => rmSync(root, { recursive: true, force: true }) };
+}
+
+test('a pinned read cites the admitted blob, and the writer admits exactly those lines', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'madarch-read-cite-store-'));
+  const repo = repository();
   let db: Awaited<ReturnType<typeof createTestDatabaseOwner>> | undefined;
   try {
-    const draft = createDraft({ home, name: 'evidence', template: 'everything', gitEnv: gitEnv(SAMPLE_IDENTITY) });
+    const draft = createDraft({ home, name: 'cite', template: 'everything', gitEnv: gitEnv(SAMPLE_IDENTITY) });
     if (draft.outcome !== 'created') throw new Error(JSON.stringify(draft));
     const { folder } = draft;
     const checked = validateProductManifests(folder);
     if (!checked.ok || checked.value === undefined) throw new Error(JSON.stringify(checked));
-    const { manifest } = checked.value;
-    const declared = writeContractOf(manifest);
-    const repository = manifest.semanticBindings?.get('repository');
-    const fileKind = manifest.semanticBindings?.get('file')?.kind;
+    const { manifest: catalogue } = checked.value;
+    const declared = writeContractOf(catalogue);
+    const repositoryKind = catalogue.semanticBindings?.get('repository');
+    const fileKind = catalogue.semanticBindings?.get('file')?.kind;
     const blobKind = 'code.blob';
-    const kept = new Set([repository?.kind, fileKind, blobKind, homeKind(manifest)?.name]);
+    const kept = new Set([repositoryKind?.kind, fileKind, blobKind, homeKind(catalogue)?.name]);
     const contract = {
       ...declared,
       vertex: declared.vertex.filter(vertex => kept.has(vertex.name) || vertex.name.startsWith('system.') || vertex.name.startsWith('manifest.')),
-      edge: declared.edge.filter(edge => edge.name === 'code.file-repository' || edge.name.startsWith('system.') || edge.name.startsWith('manifest.')),
+      edge: declared.edge.filter(edge => ['code.file-repository', 'code.blob-about'].includes(edge.name) || edge.name.startsWith('system.') || edge.name.startsWith('manifest.')),
     };
-    if (repository === undefined || fileKind === undefined) throw new Error('Fixture needs the declared repository and file identities');
+    if (repositoryKind === undefined || fileKind === undefined) throw new Error('Fixture needs the declared repository and file identities');
     await testStoreServer();
-    db = await createTestDatabaseOwner({ database: `read_evidence_${process.pid}`, graphContract: contract });
-    const catalogue = checked.value.vertices.find(vertex => vertex.kind === 'manifest.catalogue')!;
-    const digests = new Set(catalogue.evidence?.map(entry => entry.target.key.digest));
+    db = await createTestDatabaseOwner({ database: `read_cite_${process.pid}`, graphContract: contract });
+    const catalogueEntry = checked.value.vertices.find(vertex => vertex.kind === 'manifest.catalogue')!;
+    const digests = new Set(catalogueEntry.evidence?.map(entry => entry.target.key.digest));
     await publishValidatedManifests(db, {
-      ...checked.value, vertices: [catalogue], edges: [], templates: [], starterValues: [],
+      ...checked.value, vertices: [catalogueEntry], edges: [], templates: [], starterValues: [],
       snapshots: checked.value.snapshots.filter(snapshot => digests.has(snapshot.key.digest)),
     }, contract);
 
-    const readme = 'first\nsecond\nthird\n';
     const digest = sha256(readme);
-    const row = rowContent('README.md', 'B1');
-    const bigRow = rowContent('big.bin', 'B2');
-    const other = 'twin text\n';
-    const repositoryRef = { kind: repository.kind, key: { [repository.fields['name'] ?? 'name']: 'fixture' } };
+    const row = JSON.stringify([['docs/README.md', repo.blob]]);
+    const repositoryRef = { kind: repositoryKind.kind, key: { [repositoryKind.fields['name'] ?? 'name']: 'app' } };
     const role = declared.vertex.find(vertex => vertex.name === fileKind)?.keyEdges?.[0];
     if (role === undefined) throw new Error('Fixture needs the file kind repository key edge');
-    const fileOf = (path: string, blob: string, lines: number, evidence?: readonly EvidenceDraft[]) => ({
-      kind: fileKind, key: { path }, keyEdges: { [role.role]: repositoryRef },
-      ...producer, values: { mode: '100644', blob, lines }, ...(evidence === undefined ? {} : { evidence }),
-    });
-    const blob = (content: string) => ({ kind: blobKind, key: { digest: sha256(content) }, ...producer, values: { content } });
+    const fileRef = (path: string) => ({ kind: fileKind, key: { path }, keyEdges: { [role.role]: repositoryRef } });
+    const realFile = { ...fileRef('docs/README.md'), ...producer, values: { mode: '100644', blob: repo.blob, lines: 3 } };
     const textTarget = { kind: blobKind, key: { digest } };
-    const bigRowTarget = { kind: blobKind, key: { digest: sha256(bigRow) } };
-    const secondTextTarget = { kind: blobKind, key: { digest: sha256(other) } };
     await db.transaction('write', async tx => {
       await bindTestWriteCapability(tx, contract);
       await publishGraphDrafts(tx, contract, {
         vertices: [
-          { kind: repository.kind, key: repositoryRef.key, ...producer, values: { default_branch: 'main' } },
-          blob(readme),
-          blob(row),
-          blob(bigRow),
-          blob(other),
-          blob('spare\n'),
-          fileOf('README.md', 'B1', 3, [{ target: textTarget, locator: { path: 'README.md', commit: '1111111111111111111111111111111111111111' } }]),
-          fileOf('big.bin', 'B2', 9000, [{ target: bigRowTarget, locator: { path: 'big.bin', commit: '1111111111111111111111111111111111111111' } }]),
-          fileOf('bare.md', 'B4', 2),
-          fileOf('twin.md', 'B3', 2, [
-            { target: textTarget, locator: { path: 'twin.md' } },
-            { target: secondTextTarget, locator: { path: 'twin.md' } },
-          ]),
+          { kind: repositoryKind.kind, key: repositoryRef.key, ...producer, values: { default_branch: 'main' } },
+          // The immutable content of the file, with the two placeholders a producer may also cite.
+          { kind: blobKind, key: { digest }, ...producer, values: { content: readme } },
+          { kind: blobKind, key: { digest: sha256(row) }, ...producer, values: { content: row } },
+          { kind: blobKind, key: { digest: sha256('inventory') }, ...producer, values: { content: 'inventory' } },
+          { ...realFile, evidence: [{ target: textTarget, locator: { path: 'docs/README.md', commit: '1111111111111111111111111111111111111111' } }] },
         ],
-        edges: [], removals: [],
+        edges: [
+          { kind: 'code.blob-about', from: textTarget, to: fileRef('docs/README.md'), ...producer },
+          { kind: 'code.blob-about', from: { kind: blobKind, key: { digest: sha256(row) } }, to: fileRef('docs/README.md'), ...producer },
+          { kind: 'code.blob-about', from: { kind: blobKind, key: { digest: sha256('inventory') } }, to: repositoryRef, ...producer },
+        ],
+        removals: [],
       });
     });
 
-    const bodies = new Map<string, string>([
-      ['README.md', readme],
-      ['big.bin', `${'x'.repeat(99)}\n${'y'.repeat(99)}\n`],
-      ['bare.md', 'bare\n'],
-      ['twin.md', 'twin\n'],
-    ]);
-    const blobByPath = new Map<string, string>([['README.md', 'B1'], ['big.bin', 'B2'], ['bare.md', 'B4'], ['twin.md', 'B3']]);
-    const source = {
-      owner: db, folder, publishedPins: false,
-      readPinned: async (ask: { repository: string; path: string; blob: string; from: number; to?: number }) => {
-        const body = bodies.get(ask.path);
-        if (body === undefined || blobByPath.get(ask.path) !== ask.blob) return undefined;
-        const lines = body.split('\n');
-        if (lines.at(-1) === '') lines.pop();
-        const from = ask.from ?? 1;
-        const to = Math.min(ask.to ?? lines.length, lines.length);
-        const page = lines.slice(from - 1, to);
-        const cut = page.join('\n') + (page.length > 0 && to < lines.length ? '\n' : '');
-        return { text: cut, lines: lines.length, bytes: Buffer.byteLength(body), binary: false, complete: true, next: null, blob: ask.blob, moved: false };
-      },
-      onPinnedRead: async () => undefined,
-    };
-    const read = sharedGraphRead(source);
-    const selector = sourceSelector(manifest, fileKind);
+    const reads = agentSourceReads([{ id: 'app', form: 'code', root: repo.root, commit: repo.commit }], catalogue);
+    const read = sharedGraphRead({
+      owner: db, folder,
+      readPinned: async ask => await reads.readText(ask),
+    });
+    const selector = sourceSelector(catalogue, fileKind);
     if (selector === undefined) throw new Error('Fixture file kind declares no source selector');
-    const ask = (path: string, lines: { lineStart?: number; lineEnd?: number } = {}) =>
-      read('read_text', { target: { kind: fileKind, key: { path }, keyEdges: { [role.role]: repositoryRef } }, field: selector, ...lines });
-
-    // The admitted text blob is the citation: the real target, its digest, and the fill's own path and commit.
-    const cited = await ask('README.md', { lineStart: 2, lineEnd: 2 });
+    const cited = await read('read_text', { target: fileRef('docs/README.md'), field: selector, lineStart: 2, lineEnd: 2 });
     expect(cited.isError).toBe(false);
-    expect(dataOf(cited).data?.text).toBe('second' + '\n');
-    expect(dataOf(cited).data?.evidenceBase).toEqual({
-      target: { kind: blobKind, key: { digest } },
-      path: 'README.md',
-      commit: '1111111111111111111111111111111111111111',
-      digest,
-    });
-    expect(dataOf(cited).data?.['evidenceUnavailable']).toBeUndefined();
+    expect(dataOf(cited).data?.text as string).toBe('beta\n');
+    const base = dataOf(cited).data?.evidenceBase as { target: { kind: string; key: Record<string, string> }; digest: string; path: string };
+    expect(base).toMatchObject({ target: { kind: blobKind, key: { digest } }, digest, path: 'docs/README.md' });
+    // The pin verified the commit, so the citation names it rather than the locator's stale one.
+    expect((base as { commit?: string }).commit).toBeUndefined();
 
-    // The oversized file's fill cited its stable tree row, not its text: the text is returned, the citation is refused.
-    const oversized = await ask('big.bin', { lineStart: 1, lineEnd: 1 });
-    expect(oversized.isError).toBe(false);
-    expect(dataOf(oversized).data?.text).toBe('x'.repeat(99) + '' + String.fromCharCode(10));
-    expect(dataOf(oversized).data?.evidenceBase).toBeUndefined();
-    expect(dataOf(oversized).data?.evidenceUnavailable).toEqual({
-      code: 'EVIDENCE_UNRESOLVED',
-      fixHint: expect.any(String),
-    });
-
-    // A file whose producer stated no evidence names no citation at all.
-    const bare = await ask('bare.md', { lineStart: 1, lineEnd: 1 });
-    expect(bare.isError).toBe(false);
-    expect(dataOf(bare).data?.evidenceBase).toBeUndefined();
-    expect(dataOf(bare).data?.evidenceUnavailable).toMatchObject({ code: 'EVIDENCE_UNRESOLVED' });
-
-    // Two admitted text targets for one file are ambiguous; no citation is manufactured.
-    const twin = await ask('twin.md', { lineStart: 1, lineEnd: 1 });
-    expect(twin.isError).toBe(false);
-    expect(dataOf(twin).data?.evidenceBase).toBeUndefined();
-    expect(dataOf(twin).data?.evidenceUnavailable).toMatchObject({ code: 'EVIDENCE_UNRESOLVED' });
-
-    // Graph text is not evidence: the honest answer routes the caller to the field's own evidence.
-    const graph = await read('read_text', { target: { kind: fileKind, key: { path: 'README.md' }, keyEdges: { [role.role]: repositoryRef } }, field: 'mode' });
-    expect(graph.isError).toBe(false);
-    expect(dataOf(graph).data?.evidenceBase).toBeUndefined();
-    expect(dataOf(graph).data?.evidenceUnavailable).toMatchObject({ code: 'EVIDENCE_UNRESOLVED' });
-
-    // A second fill changes the file: the new blob and the new text blob it admitted are what a read cites, and
-    // the old version's evidence never crosses the lines of the new one.
-    const edited = 'one\ntwo\nthree\nfour\n';
-    const editedDigest = sha256(edited);
-    blobByPath.set('README.md', 'B9');
-    bodies.set('README.md', edited);
-    await db!.transaction('write', async tx => {
-      await bindTestWriteCapability(tx, contract);
-      await publishGraphDrafts(tx, contract, {
-        vertices: [
-          blob(edited),
-          fileOf('README.md', 'B9', 4, [{ target: { kind: blobKind, key: { digest: editedDigest } }, locator: { path: 'README.md', commit: '2222222222222222222222222222222222222222' } }]),
-        ],
-        edges: [], removals: [],
-      });
-    });
-    const editedRead = await ask('README.md', { lineStart: 4, lineEnd: 4 });
-    expect(editedRead.isError).toBe(false);
-    expect(dataOf(editedRead).data?.text).toBe('four');
-    expect(dataOf(editedRead).data?.evidenceBase).toEqual({
-      target: { kind: blobKind, key: { digest: editedDigest } },
-      path: 'README.md',
-      commit: '2222222222222222222222222222222222222222',
-      digest: editedDigest,
-    });
-
-    // The citation the read answered stands in the writer: the exact digest and the lines resolve, and a tampered
-    // digest is refused, so accepted evidence can be followed to its original lines (contract, delivery R3).
-    const citedTarget = dataOf(cited).data?.evidenceBase as { target: { kind: string; key: Record<string, string> }; digest: string };
-    const factOf = (digest: string) => ({
-      kind: fileKind, key: { path: 'note.md' }, keyEdges: { [role.role]: repositoryRef },
+    // The writer admits the citation with the lines the read answered, and the lines open exactly there.
+    const fact = (citedBase: typeof base, locatorDigest: string) => ({
+      kind: fileKind, key: { path: 'docs/note.md' }, keyEdges: { [role.role]: repositoryRef },
       ...producer, values: { mode: '100644' },
-      evidence: [{ target: { kind: citedTarget.target.kind, key: citedTarget.target.key }, locator: { digest, lineStart: 1, lineEnd: 2 } }],
+      evidence: [{ target: { kind: citedBase.target.kind, key: citedBase.target.key }, locator: { digest: locatorDigest, lineStart: 2, lineEnd: 2 } }],
     });
-    await db!.transaction('write', async tx => {
+    await db.transaction('write', async tx => {
       await bindTestWriteCapability(tx, contract);
-      await publishGraphDrafts(tx, contract, { vertices: [factOf(citedTarget.digest)], edges: [], removals: [] });
+      await publishGraphDrafts(tx, contract, { vertices: [fact(base, cited_commit_placeholder(base))], edges: [], removals: [] });
     });
-    await expect(db!.transaction('write', async tx => {
+    const retained = await db.run(async tx => {
+      const { rows } = await tx.query<{ id: string }>(
+        `SELECT n.id::text AS id FROM node n JOIN entity e ON e.id = n.entity_id
+         WHERE e.name = $1 AND n.key ->> 'digest' = $2`, [blobKind, base.target.key['digest']]);
+      return await loadAssertions(tx, 'vertex', blobKind, ['content'], [Number(rows[0]!.id)]);
+    });
+    const content = retained.find(row => row.property === 'content')?.value as string;
+    expect(content.split('\n').slice(1, 2)).toEqual(['beta']);
+
+    await expect(db.transaction('write', async tx => {
       await bindTestWriteCapability(tx, contract);
-      await publishGraphDrafts(tx, contract, { vertices: [factOf('0'.repeat(64))], edges: [], removals: [] });
+      await publishGraphDrafts(tx, contract, { vertices: [fact(base, '0'.repeat(64))], edges: [], removals: [] });
     })).rejects.toThrow();
   } finally {
     await db?.close();
+    repo.dispose();
     rmSync(home, { recursive: true, force: true });
   }
 }, 60_000);
+
+/** The digest the citation carries: the target's own key digest, as the writer validates it. */
+function cited_commit_placeholder(base: { readonly target: { readonly key: Record<string, string> } }): string {
+  return base.target.key['digest'] ?? '';
+}

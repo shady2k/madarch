@@ -904,6 +904,20 @@ export class ReadContext {
     });
   }
 
+  /**
+   * The immutable content one target retains (ADR 0042 R3): the selected opinion of its declared content field, read from
+   * the graph's own assertions. A published catalogue hides that field from ordinary reads — its value is the content a
+   * citation stands on, not graph text a caller edits — so a proof of evidence reads it here, bounded to one target and
+   * one field, with no support chains walked.
+   */
+  async taskImmutableContent(target: EntityValue, contentField: string): Promise<string | undefined> {
+    const rows = await loadAssertions(this.tx, 'vertex', target.kind, [contentField], [Number(target.nodeId)],
+      { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, projectMergedSubjects: this.hasMerges, resolvedAssertionIds: this.resolutionAssertionIds });
+    const selection = this.selection(rows.filter(row => row.property === contentField));
+    return selection.contested || selection.selected === null || typeof selection.selected.value !== 'string'
+      ? undefined : selection.selected.value;
+  }
+
   async taskFields(entity: EntityValue, wanted?: readonly (string | undefined)[]) {
     const declared = this.published.kinds.find(kind => kind.name === entity.kind)?.fields ?? [];
     const fields = wanted === undefined ? declared : declared.filter(field => wanted.includes(field.name));
