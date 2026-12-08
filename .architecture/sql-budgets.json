@@ -57,8 +57,8 @@
     },
     {
       "counter": "source.read.one-file",
-      "statements": 4,
-      "note": "One lookup statement and three temporal-context statements in the same snapshot; the number does not grow with the repository size."
+      "statements": 3,
+      "note": "One lookup statement and two statements to prepare the temporal context in the same snapshot. The number does not grow with the repository size."
     },
     {
       "counter": "source.read.one-file.rows@1",
