@@ -461,7 +461,7 @@ export interface AgentExchangeView {
   readonly failure: string | null;
 }
 
-/** One producer unit's own answer (madarch-64o5.106): what it concluded, and the reason it stated. */
+/** One producer unit's own answer (madarch-64o5.106): what it concluded, the reason it stated, and how its turn ended. */
 export interface FillRunOutcome {
   readonly unitId: string;
   readonly generation: number;
@@ -471,8 +471,27 @@ export interface FillRunOutcome {
   readonly outcome: string;
   /** The facts the unit asserted. */
   readonly produced: number;
+  /** The turn's own terminal state: complete, partial (it published what it could read) or inapplicable. */
+  readonly end?: string;
+  /** The places the turn could not read: an answer with a problem is no clean answer. */
+  readonly problems?: number;
   readonly reason?: string;
 }
+
+/**
+ * What a blocked or skipped unit waits on (ADR 0042, U1): the unit the run's sentence names, the generation it checked (an
+ * older record names none), and that producer's own completion when the run still holds exactly that one.
+ */
+export interface FillRunWait {
+  /** A producer a dependant needs, a barrier's root, a failed child, or the unit whose failure left this one unstarted. */
+  readonly cause: 'producer' | 'root' | 'child' | 'failed-unit';
+  readonly unitId?: string;
+  readonly generation?: number;
+  readonly completion?: FillRunCompletion;
+}
+
+/** The completion of the producer a waiting unit waits on, from the same run (ADR 0042, U1). */
+export type FillRunCompletion = FillRunOutcome;
 
 /** What one producer group of a run wrote, in entities of the kind it fills (madarch-64o5.106). */
 export interface FillRunEntityCount {
@@ -525,7 +544,13 @@ export interface FillRunSummary extends FillRunHeader {
 
 /** `GET /api/fill-runs?run=<id>`: the run's units, journal, usage and agent exchanges. */
 export interface FillRunDetail extends FillRunHeader {
-  readonly units: readonly { readonly unitId: string; readonly stage: string; readonly scope: string; readonly status: string; readonly phase: string; readonly skippedBecause?: string; readonly generation: number; readonly attempts: number }[];
+  readonly units: readonly {
+    readonly unitId: string; readonly stage: string; readonly scope: string; readonly status: string; readonly phase: string; readonly skippedBecause?: string;
+    readonly blockedBecause?: string;
+    /** What this unit waits on (ADR 0042, U1), as the run recorded it. */
+    readonly wait?: FillRunWait;
+    readonly generation: number; readonly attempts: number;
+  }[];
   readonly events: readonly FillRunEvent[];
   readonly records: number;
   /** What each producer answered, and what the run wrote in entities: read for the run's own page, absent in a listing. */

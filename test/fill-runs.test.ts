@@ -8,7 +8,7 @@ import { useFixturePlugins } from './enabled-plugins-fixture.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
 import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test';
 import { createTestDatabaseOwner } from './test-database.js';
-import { openChainIn, advanceChainIn, createRun, readRun, readRuns, advanceRun, readRunUnits, readRunUnitHistory, putFillVertexIn, readUnitGraphUidIn, fillEdge, replaceStaleGenerationIn } from '../src/graph/fill-state.js';
+import { openChainIn, advanceChainIn, createRun, readRun, readRuns, advanceRun, readRunUnits, readRunUnitHistory, putFillVertexIn, readUnitGraphUidIn, readRunGraphUidIn, fillEdge, replaceStaleGenerationIn } from '../src/graph/fill-state.js';
 import { createUnit } from './fill-unit-fixture.js';
 import { createRecordOwner, recordGraph } from './assertion-record-fixture.js';
 import { newUid } from '../src/graph/uid.js';
@@ -664,3 +664,93 @@ test('the named run explains a skipped agent turn with zero facts and no agent s
     expect(connections).toBe(0);
   } finally { await graph.close(); }
 }, 60_000);
+
+/**
+ * A reader is told why a unit waits from the run's own records (ADR 0042, U1): a block names the producer and the
+ * generation dependency evaluation checked, and the producer's persisted completion of exactly that generation says how
+ * its turn ended. A later generation the run produced afterwards is never handed back as the cause of an earlier block.
+ */
+test('a blocked dependant is projected with the exact producer generation it checked and that generation\'s completion', async () => {
+  const { producerBlockReason } = await import('../src/fill/wait-cause.js');
+  await createRun(owner, { runId: 'waits', product: 'waits-product', at: 20_000 });
+  await advanceRun(owner, { runId: 'waits', event: { type: 'plan', at: 20_001, configuration: 'fixture' } });
+  await advanceRun(owner, { runId: 'waits', event: { type: 'start', at: 20_002, stages: 1 } });
+  await createUnit(owner, { unitId: 'plugin-turns/agent:B', product: 'waits-product', runId: 'waits', stageId: 'plugin-turns', scopeKey: 'B', inputsDigest: 'fixture', retries: 0, at: 20_003 });
+  await createUnit(owner, { unitId: 'plugin-turns/probe-agent:C', product: 'waits-product', runId: 'waits', stageId: 'plugin-turns', scopeKey: 'C', inputsDigest: 'fixture', retries: 0, at: 20_003 });
+  /** One generation of the producer, with the completion it recorded. */
+  const completion = async (generation: number, values: Record<string, unknown>) => {
+    await owner.transaction('write', async (tx) => {
+      const runUid = await readRunGraphUidIn(tx, 'waits');
+      const unitUid = generation === 1 ? await readUnitGraphUidIn(tx, 'plugin-turns/agent:B', 1) : newUid();
+      if (unitUid === undefined) throw new Error('fixture unit is absent');
+      await putFillVertexIn(tx, 'system.unit', unitUid, {
+        unit_name: 'plugin-turns/agent:B', generation, product_name: 'waits-product', stage_name: 'plugin-turns',
+        produced_kind: 'demo.beta', producer: 'agent-fill', state: 'published', published_at: 20_010 + generation, ...values,
+      }, generation === 1 ? [] : [fillEdge('system.unit-run', 'system.unit', unitUid, 'system.run', runUid!)]);
+    });
+  };
+  await completion(1, { outcome: 'completed', end_state: 'partial', produced: 4, reason: 'read docs/a.md, could not read docs/b.md' });
+  // The producer answered again after the dependant was blocked: this generation must not become the cause.
+  await completion(2, { outcome: 'abstained', produced: 0, reason: 'nothing in this partition' });
+  await owner.transaction('write', async (tx) => {
+    const dependant = await readUnitGraphUidIn(tx, 'plugin-turns/probe-agent:C', 1);
+    if (dependant === undefined) throw new Error('fixture unit is absent');
+    await putFillVertexIn(tx, 'system.unit', dependant, { state: 'blocked' });
+  });
+  const sentence = producerBlockReason('plugin-turns/agent:B', 1, 'abstained');
+  await appendProgress(owner, { runId: 'waits', at: 20_011, stage: 'plugin-turns', unitId: 'plugin-turns/probe-agent:C', generation: 1, kind: 'unit-blocked', summary: sentence });
+  const detail = await readFillRunDetail(owner, 'waits', { now: 20_020, detail: true }) as unknown as {
+    readonly outcomes: readonly Record<string, unknown>[];
+    readonly units: readonly Record<string, unknown>[];
+  };
+  // The completions' own decorations are projected: a partial turn that published facts is not a clean answer.
+  expect(detail.outcomes).toEqual(expect.arrayContaining([
+    expect.objectContaining({ unitId: 'plugin-turns/agent:B', generation: 1, outcome: 'completed', end: 'partial', produced: 4 }),
+    expect.objectContaining({ unitId: 'plugin-turns/agent:B', generation: 2, outcome: 'abstained', produced: 0 }),
+  ]));
+  const blocked = detail.units.find((unit) => unit.unitId === 'plugin-turns/probe-agent:C');
+  expect(blocked).toMatchObject({
+    status: 'blocked', blockedBecause: sentence,
+    wait: {
+      cause: 'producer', unitId: 'plugin-turns/agent:B', generation: 1,
+      completion: expect.objectContaining({ generation: 1, outcome: 'completed', end: 'partial', produced: 4, kind: 'demo.beta', plugin: 'agent-fill' }),
+    },
+  });
+});
+
+/**
+ * A block an older build wrote recorded no generation, and the run may hold several of that producer's answers. The
+ * projection then names the unit and leaves the completion out: a later generation's answer is never presented as the
+ * cause of the earlier block, and the reader still gets the unit and its rows.
+ */
+test('a historical block without a generation names the unit and borrows no other generation\'s answer', async () => {
+  await createRun(owner, { runId: 'waits-legacy', product: 'waits-legacy', at: 21_000 });
+  await advanceRun(owner, { runId: 'waits-legacy', event: { type: 'plan', at: 21_001, configuration: 'fixture' } });
+  await advanceRun(owner, { runId: 'waits-legacy', event: { type: 'start', at: 21_002, stages: 1 } });
+  await createUnit(owner, { unitId: 'plugin-turns/agent:legacy-B', product: 'waits-legacy', runId: 'waits-legacy', stageId: 'plugin-turns', scopeKey: 'B', inputsDigest: 'fixture', retries: 0, at: 21_003 });
+  await createUnit(owner, { unitId: 'plugin-turns/probe-agent:legacy-C', product: 'waits-legacy', runId: 'waits-legacy', stageId: 'plugin-turns', scopeKey: 'C', inputsDigest: 'fixture', retries: 0, at: 21_003 });
+  for (const generation of [1, 2]) {
+    await owner.transaction('write', async (tx) => {
+      const runUid = await readRunGraphUidIn(tx, 'waits-legacy');
+      const unitUid = generation === 1 ? await readUnitGraphUidIn(tx, 'plugin-turns/agent:legacy-B', 1) : newUid();
+      if (unitUid === undefined) throw new Error('fixture unit is absent');
+      await putFillVertexIn(tx, 'system.unit', unitUid, {
+        unit_name: 'plugin-turns/agent:legacy-B', generation, product_name: 'waits-legacy', stage_name: 'plugin-turns',
+        produced_kind: 'demo.beta', producer: 'agent-fill', state: 'published', published_at: 21_010 + generation,
+        outcome: generation === 1 ? 'failed' : 'completed', produced: generation === 1 ? 0 : 7,
+      }, generation === 1 ? [] : [fillEdge('system.unit-run', 'system.unit', unitUid, 'system.run', runUid!)]);
+    });
+  }
+  await owner.transaction('write', async (tx) => {
+    const dependant = await readUnitGraphUidIn(tx, 'plugin-turns/probe-agent:legacy-C', 1);
+    if (dependant === undefined) throw new Error('fixture unit is absent');
+    await putFillVertexIn(tx, 'system.unit', dependant, { state: 'blocked' });
+  });
+  // The sentence an older build wrote: it names the unit and no generation.
+  await appendProgress(owner, { runId: 'waits-legacy', at: 21_011, stage: 'plugin-turns', unitId: 'plugin-turns/probe-agent:legacy-C', generation: 1, kind: 'unit-blocked', summary: 'required producer plugin-turns/agent:legacy-B did not complete successfully (failed)' });
+  const detail = await readFillRunDetail(owner, 'waits-legacy', { now: 21_020, detail: true }) as unknown as { readonly units: readonly Record<string, unknown>[] };
+  const blocked = detail.units.find((unit) => unit.unitId === 'plugin-turns/probe-agent:legacy-C');
+  expect(blocked).toMatchObject({ status: 'blocked', wait: { cause: 'producer', unitId: 'plugin-turns/agent:legacy-B' } });
+  expect((blocked!.wait as Record<string, unknown>).completion).toBeUndefined();
+  expect((blocked!.wait as Record<string, unknown>).generation).toBeUndefined();
+});

@@ -505,7 +505,8 @@ test('a finished partial run shows its final state, not a remaining time, and na
     units: [
       { unitId: 'disk:demo.alpha', stage: 'disk:demo.alpha', scope: 'file', status: 'published', phase: 'done', generation: 1, attempts: 1 },
       { unitId: 'disk:demo.alpha', stage: 'disk:demo.alpha', scope: 'file:b', status: 'failed', phase: 'failed', generation: 1, attempts: 1 },
-      { unitId: 'disk:demo.alpha', stage: 'disk:demo.alpha', scope: 'file:c', status: 'skipped', phase: 'skipped', skippedBecause: 'unit disk:demo.alpha failed', generation: 1, attempts: 1 },
+      { unitId: 'disk:demo.alpha', stage: 'disk:demo.alpha', scope: 'file:c', status: 'skipped', phase: 'skipped', skippedBecause: 'unit disk:demo.alpha generation 1 failed', generation: 1, attempts: 1,
+        wait: { cause: 'failed-unit', unitId: 'disk:demo.alpha', generation: 1, completion: { unitId: 'disk:demo.alpha', generation: 1, kind: 'demo.alpha', plugin: 'disk', outcome: 'failed', produced: 0 } } },
     ],
   };
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
@@ -1698,4 +1699,267 @@ test('a preparation page shows the machine\'s isolation it was handed, and saves
     expect(after.container.querySelector('[data-testid="prepare-isolation-link"]')).not.toBeNull();
     expect(after.container.textContent).not.toContain('MADARCH_PLUGIN_SANDBOX');
   } finally { await after.close(); }
+});
+
+/**
+ * A run's stop is said in the reader's words from what its producers recorded (ADR 0042, U1): a partial answer with facts,
+ * a zero-fact abstention, an inapplicable search and a person's stop are four different ends, and the page states which one
+ * it is with the producer's own reason rather than with the words of an engine sentence.
+ */
+test('a partial run that published facts says so and quotes the producer\'s own reason', async () => {
+  planAnswer = { plan: AGENT_PLAN };
+  runAnswer = {
+    ...RUN, state: 'completed_partial', phase: 'partial', final: true, finishedAt: new Date().toISOString(), remainingMs: null, publishedUnits: 1, records: 3,
+    selected: ['demo.beta'], order: ['demo.beta'],
+    groups: [{ kind: 'demo.beta', group: 'docs', plugin: 'agent-fill', done: 1, total: 1, state: 'published', phase: 'done' }],
+    units: [{ unitId: 'agent-fill:demo.beta', stage: 'agent-fill:demo.beta', scope: 'demo.beta', status: 'published', phase: 'done', generation: 1, attempts: 1 }],
+    entities: [{ plugin: 'agent-fill', kind: 'demo.beta', created: 3, updated: 0 }], entityTotals: [{ kind: 'demo.beta', created: 3, updated: 0 }],
+    outcomes: [{ unitId: 'agent-fill:demo.beta', generation: 1, kind: 'demo.beta', plugin: 'agent-fill', outcome: 'completed', end: 'partial', produced: 3, reason: 'прочитал docs/a.md, но не смог открыть docs/b.md' }],
+    events: [],
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    expect(page.container.querySelector('[data-testid="fill-run-final"]')?.getAttribute('data-stop')).toBe('partial-facts');
+    expect(page.container.querySelector('[data-testid="fill-run-stop"]')?.textContent).toContain('Собрано то, что удалось прочитать');
+    // The producer's own words are quoted as text; the page never claims to have translated them.
+    expect(page.container.querySelector('[data-testid="fill-run-stop-reason"]')?.textContent).toContain('прочитал docs/a.md, но не смог открыть docs/b.md');
+    // The producer's rows are narrowed by the unit itself, section included: two partitions are two rows.
+    expect(page.container.querySelector('[data-testid="fill-run-stop-producer"]')?.getAttribute('href')).toContain('/p/logs?run=fill-run-1&q=agent-fill%3Ademo.beta');
+    // No unit is blocked here, so no engine sentence is offered as the cause.
+    expect(page.container.querySelector('[data-testid="fill-run-stop-technical"]')).toBeNull();
+  } finally { await page.close(); }
+});
+
+test('a zero-fact abstention is its own end and asks for data, never blames a cause to fix', async () => {
+  planAnswer = { plan: AGENT_PLAN };
+  runAnswer = {
+    ...RUN, state: 'completed_partial', phase: 'partial', final: true, finishedAt: new Date().toISOString(), remainingMs: null, publishedUnits: 1, records: 0,
+    selected: ['demo.beta'], order: ['demo.beta'],
+    groups: [{ kind: 'demo.beta', group: 'docs', plugin: 'agent-fill', done: 1, total: 1, state: 'published', phase: 'done' }],
+    units: [{ unitId: 'agent-fill:demo.beta', stage: 'agent-fill:demo.beta', scope: 'demo.beta', status: 'published', phase: 'done', generation: 1, attempts: 1 }],
+    entities: [], entityTotals: [],
+    outcomes: [{ unitId: 'agent-fill:demo.beta', generation: 1, kind: 'demo.beta', plugin: 'agent-fill', outcome: 'abstained', end: 'complete', produced: 0, reason: 'таких документов в продукте нет' }],
+    events: [],
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    const final = page.container.querySelector('[data-testid="fill-run-final"]');
+    expect(final?.getAttribute('data-stop')).toBe('abstained');
+    expect(final?.textContent).toContain('Ни один производитель не дал фактов');
+    expect(final?.textContent).toContain('Добавьте данные, которые читает вид');
+    expect(final?.textContent).not.toContain('Исправьте причину');
+    expect(page.container.querySelector('[data-testid="fill-run-stop-reason"]')?.textContent).toContain('таких документов в продукте нет');
+    expect(page.container.textContent).not.toContain('Собрано то, что удалось прочитать');
+  } finally { await page.close(); }
+});
+
+/**
+ * A run whose producers ended inapplicable, or published what they could read while their coverage was complete, still
+ * ends `succeeded` (ADR 0042, U1): the explanation is on the page for that run too, stated quietly because the run itself
+ * is not a problem.
+ */
+test('a successful run still explains an inapplicable search and a partial answer', async () => {
+  planAnswer = { plan: AGENT_PLAN };
+  runAnswer = {
+    ...RUN, state: 'succeeded', phase: 'succeeded', final: true, finishedAt: new Date().toISOString(), remainingMs: 0, publishedUnits: 1, records: 0,
+    selected: ['demo.beta'], order: ['demo.beta'],
+    groups: [{ kind: 'demo.beta', group: 'docs', plugin: 'agent-fill', done: 1, total: 1, state: 'published', phase: 'done' }],
+    units: [{ unitId: 'agent-fill:demo.beta', stage: 'agent-fill:demo.beta', scope: 'demo.beta', status: 'published', phase: 'done', generation: 1, attempts: 1 }],
+    entities: [], entityTotals: [],
+    outcomes: [{ unitId: 'agent-fill:demo.beta', generation: 1, kind: 'demo.beta', plugin: 'agent-fill', outcome: 'inapplicable', end: 'inapplicable', produced: 0, reason: 'в продукте нет таких документов' }],
+    events: [],
+  };
+  const inapplicable = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    expect(inapplicable.container.querySelector('[data-testid="fill-run-final"]')).toBeNull();
+    expect(inapplicable.container.querySelector('[data-testid="fill-run-note"]')?.getAttribute('data-stop')).toBe('inapplicable');
+    expect(inapplicable.container.querySelector('[data-testid="fill-run-note"]')?.textContent).toContain('Искать было нечего');
+    expect(inapplicable.container.querySelector('[data-testid="fill-run-stop-reason"]')?.textContent).toContain('в продукте нет таких документов');
+  } finally { await inapplicable.close(); }
+  runAnswer = {
+    ...RUN, state: 'succeeded', phase: 'succeeded', final: true, finishedAt: new Date().toISOString(), remainingMs: 0, publishedUnits: 1, records: 3,
+    selected: ['demo.beta'], order: ['demo.beta'],
+    groups: [{ kind: 'demo.beta', group: 'docs', plugin: 'agent-fill', done: 1, total: 1, state: 'published', phase: 'done' }],
+    units: [{ unitId: 'agent-fill:demo.beta', stage: 'agent-fill:demo.beta', scope: 'demo.beta', status: 'published', phase: 'done', generation: 1, attempts: 1 }],
+    entities: [{ plugin: 'agent-fill', kind: 'demo.beta', created: 3, updated: 0 }], entityTotals: [{ kind: 'demo.beta', created: 3, updated: 0 }],
+    outcomes: [{ unitId: 'agent-fill:demo.beta', generation: 1, kind: 'demo.beta', plugin: 'agent-fill', outcome: 'completed', end: 'partial', produced: 3, reason: 'открыл docs/a.md, docs/b.md не нашёл' }],
+    events: [],
+  };
+  const partial = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    expect(partial.container.querySelector('[data-testid="fill-run-final"]')).toBeNull();
+    expect(partial.container.querySelector('[data-testid="fill-run-note"]')?.getAttribute('data-stop')).toBe('partial-facts');
+    expect(partial.container.querySelector('[data-testid="fill-run-stop"]')?.textContent).toContain('Собрано то, что удалось прочитать');
+    expect(partial.container.querySelector('[data-testid="fill-run-stop-reason"]')?.textContent).toContain('docs/b.md не нашёл');
+  } finally { await partial.close(); }
+});
+
+/**
+ * In a mixed run the explanation names the producer that left the work incomplete (ADR 0042, U1): a clean answer with
+ * facts is not the cause, and an `unchanged` completion publishes nothing of its own whatever count it inherited.
+ */
+test('a mixed run names the producer that published nothing, never the one that answered with facts', async () => {
+  planAnswer = { plan: AGENT_PLAN };
+  runAnswer = {
+    ...RUN, state: 'completed_partial', phase: 'partial', final: true, finishedAt: new Date().toISOString(), remainingMs: null, publishedUnits: 2, records: 3,
+    selected: ['demo.beta', 'demo.gamma'], order: ['demo.beta', 'demo.gamma'],
+    groups: [
+      { kind: 'demo.beta', group: 'docs', plugin: 'agent-fill', done: 1, total: 1, state: 'published', phase: 'done' },
+      { kind: 'demo.gamma', group: 'docs', plugin: 'agent-fill', done: 1, total: 1, state: 'published', phase: 'done' },
+    ],
+    units: [
+      { unitId: 'agent-fill:demo.beta', stage: 'agent-fill:demo.beta', scope: 'demo.beta', status: 'published', phase: 'done', generation: 1, attempts: 1 },
+      { unitId: 'agent-fill:demo.gamma', stage: 'agent-fill:demo.gamma', scope: 'demo.gamma', status: 'published', phase: 'done', generation: 1, attempts: 1 },
+    ],
+    entities: [{ plugin: 'agent-fill', kind: 'demo.beta', created: 3, updated: 0 }], entityTotals: [{ kind: 'demo.beta', created: 3, updated: 0 }],
+    outcomes: [
+      { unitId: 'agent-fill:demo.beta', generation: 1, kind: 'demo.beta', plugin: 'agent-fill', outcome: 'completed', end: 'complete', produced: 3 },
+      { unitId: 'agent-fill:demo.gamma', generation: 1, kind: 'demo.gamma', plugin: 'agent-fill', outcome: 'abstained', end: 'complete', produced: 0, reason: 'сценариев в репозитории нет' },
+    ],
+    events: [],
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    const final = page.container.querySelector('[data-testid="fill-run-final"]');
+    expect(final?.getAttribute('data-stop')).toBe('abstained');
+    // The producer that published nothing is the one named, never the clean answer with facts beside it.
+    expect(page.container.querySelector('[data-testid="fill-run-stop-answer"]')?.textContent).toContain('Сценарии (Агент): фактов нет: данных не нашлось');
+    expect(page.container.querySelector('[data-testid="fill-run-stop-answer"]')?.textContent).not.toContain('Термины');
+    expect(final?.textContent).toContain('сценариев в репозитории нет');
+    expect(page.container.querySelector('[data-testid="fill-run-stop-reason"]')?.textContent).toContain('сценариев в репозитории нет');
+  } finally { await page.close(); }
+});
+
+test('a person\'s stop is its own end, quietly stated', async () => {
+  runAnswer = {
+    ...RUN, state: 'cancelled', phase: 'stopped', final: true, finishedAt: new Date().toISOString(), remainingMs: null, publishedUnits: 1, records: 2,
+    entities: [], entityTotals: [], outcomes: [], events: [],
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    expect(page.container.querySelector('[data-testid="fill-run-final"]')).toBeNull();
+    expect(page.container.querySelector('[data-testid="fill-run-note"]')?.getAttribute('data-stop')).toBe('stopped');
+    expect(page.container.querySelector('[data-testid="fill-run-stop"]')?.textContent).toContain('остановлен человеком');
+  } finally { await page.close(); }
+});
+
+/**
+ * A dependant waits on the producer the run recorded, and that producer's own completion says why (ADR 0042, U1): the kind
+ * and the plugin are named, the producer's answer is quoted, its rows are one press away, and the engine sentence stays in
+ * the secondary layer where a person who wants the machine's words opens it — never in the journal as the cause.
+ */
+test('a blocked dependant names the producer it waits on, its outcome and its own reason', async () => {
+  planAnswer = { plan: AGENT_PLAN };
+  runAnswer = {
+    ...RUN, state: 'failed', phase: 'failed', final: true, finishedAt: new Date().toISOString(), remainingMs: null, publishedUnits: 1, records: 0,
+    selected: ['demo.beta', 'demo.gamma'], order: ['demo.beta', 'demo.gamma'],
+    groups: [
+      { kind: 'demo.beta', group: 'docs', plugin: 'agent-fill', done: 1, total: 1, state: 'published', phase: 'done' },
+      { kind: 'demo.gamma', group: 'docs', plugin: 'agent-fill', done: 0, total: 1, state: 'published', phase: 'done' },
+    ],
+    units: [
+      { unitId: 'plugin-turns/agent-fill:demo.beta', stage: 'plugin-turns', scope: 'demo.beta', status: 'published', phase: 'done', generation: 1, attempts: 1 },
+      { unitId: 'plugin-turns/agent-fill:demo.gamma', stage: 'plugin-turns', scope: 'demo.gamma', status: 'blocked', phase: 'waiting', generation: 1, attempts: 0,
+        blockedBecause: 'required producer plugin-turns/agent-fill:demo.beta generation 1 did not complete successfully (abstained)',
+        wait: { cause: 'producer', unitId: 'plugin-turns/agent-fill:demo.beta', generation: 1, completion: { unitId: 'plugin-turns/agent-fill:demo.beta', generation: 1, kind: 'demo.beta', plugin: 'agent-fill', outcome: 'abstained', end: 'complete', produced: 0, reason: 'таких документов в продукте нет' } } },
+    ],
+    entities: [], entityTotals: [],
+    outcomes: [{ unitId: 'plugin-turns/agent-fill:demo.beta', generation: 1, kind: 'demo.beta', plugin: 'agent-fill', outcome: 'abstained', end: 'complete', produced: 0, reason: 'таких документов в продукте нет' }],
+    events: [],
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    expect(page.container.querySelector('[data-testid="fill-run-final"]')?.getAttribute('data-stop')).toBe('dependency-blocked');
+    const stop = page.container.querySelector('[data-testid="fill-run-stop"]')?.textContent ?? '';
+    expect(stop).toContain('Работа «Термины (Агент)» не завершилась');
+    expect(stop).toContain('фактов нет: данных не нашлось');
+    expect(page.container.querySelector('[data-testid="fill-run-stop-reason"]')?.textContent).toContain('таких документов в продукте нет');
+    // The waiting unit says the same thing beside the producer it waits on, and its rows are linked by the full unit id.
+    const waits = page.container.querySelector('[data-testid="fill-run-unit-waits"]')?.textContent ?? '';
+    expect(waits).toContain('Ждёт: Термины (Агент)');
+    expect(page.container.querySelector('[data-testid="fill-run-unit-producer"]')?.getAttribute('href')).toContain('q=plugin-turns%2Fagent-fill%3Ademo.beta');
+    // The next action matches the cause: a dependency, never a plugin to blame for a name that holds "plugin".
+    expect(page.container.querySelector('[data-testid="fill-run-final"]')?.textContent).toContain('Сначала заполните вид, который читает этот');
+    // The recorded engine sentence is the secondary layer, not the cause a reader is given — and the journal holds no copy.
+    expect(stop).not.toContain('required producer');
+    expect(page.container.querySelector('[data-testid="fill-run-journal"]')?.textContent).not.toContain('required producer');
+    const technical = page.container.querySelector('[data-testid="fill-run-stop-technical"]');
+    expect(technical?.textContent).toContain('required producer plugin-turns/agent-fill:demo.beta generation 1 did not complete successfully (abstained)');
+  } finally { await page.close(); }
+});
+
+/**
+ * A block an older build recorded names no generation, and the run may hold several answers of that producer: the page
+ * names the unit and its rows and never borrows another generation's answer (ADR 0042, U1).
+ */
+test('a wait without a recorded completion still names the unit and its rows', async () => {
+  planAnswer = { plan: AGENT_PLAN };
+  runAnswer = {
+    ...RUN, state: 'failed', phase: 'failed', final: true, finishedAt: new Date().toISOString(), remainingMs: null, publishedUnits: 1, records: 0,
+    selected: ['demo.beta'], order: ['demo.beta'],
+    groups: [{ kind: 'demo.gamma', group: 'docs', plugin: 'agent-fill', done: 0, total: 1, state: 'published', phase: 'done' }],
+    units: [
+      { unitId: 'plugin-turns/agent-fill:demo.gamma', stage: 'plugin-turns', scope: 'demo.gamma', status: 'blocked', phase: 'waiting', generation: 1, attempts: 0,
+        blockedBecause: 'required producer plugin-turns/agent-fill:demo.beta did not complete successfully (failed)',
+        wait: { cause: 'producer', unitId: 'plugin-turns/agent-fill:demo.beta' } },
+    ],
+    entities: [], entityTotals: [], outcomes: [], events: [],
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    expect(page.container.querySelector('[data-testid="fill-run-unit-waits"]')?.textContent).toContain('завершение этого производителя в запуске не записано');
+    expect(page.container.querySelector('[data-testid="fill-run-unit-producer"]')?.getAttribute('href')).toContain('q=plugin-turns%2Fagent-fill%3Ademo.beta');
+    // No completion is claimed, so no reason and no producer row are quoted as if one were known.
+    expect(page.container.querySelector('[data-testid="fill-run-unit-waits"]')?.textContent).not.toContain('Причина производителя');
+  } finally { await page.close(); }
+});
+
+/**
+ * A unit that lost its lease and spent its retries is failed with no producer completion (src/fill/orchestrator.ts): the
+ * page states that plainly and offers the logs, never a sentence missing the outcome it would interpolate.
+ */
+test('a failure without a producer completion says so, without a missing value', async () => {
+  runAnswer = {
+    ...RUN, state: 'failed', phase: 'failed', final: true, finishedAt: new Date().toISOString(), remainingMs: null, publishedUnits: 0, records: 0,
+    groups: [{ kind: 'demo.alpha', group: 'code', plugin: 'disk', done: 0, total: 1, state: 'failed', phase: 'failed' }],
+    units: [{ unitId: 'disk:demo.alpha', stage: 'disk:demo.alpha', scope: 'file', status: 'failed', phase: 'failed', generation: 1, attempts: 3 }],
+    entities: [], entityTotals: [], outcomes: [], events: [],
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    const final = page.container.querySelector('[data-testid="fill-run-final"]');
+    expect(final?.getAttribute('data-stop')).toBe('failed');
+    expect(final?.textContent).toContain('своего завершения производитель не записал');
+    expect(final?.textContent).toContain('Откройте подробные журналы этого запуска');
+    expect(page.container.querySelector('[data-testid="fill-run-retry"]')).not.toBeNull();
+  } finally { await page.close(); }
+});
+
+/**
+ * A record saved before the run projected its waits keeps a useful, localized fallback (ADR 0042, U1): the skip names the
+ * failed unit it waits on, and a skip that names no unit says the run itself ended.
+ */
+test('a skipped unit names the failed unit it waits on, and an older record keeps a localized fallback', async () => {
+  runAnswer = {
+    ...RUN, state: 'completed_partial', phase: 'partial', final: true, finishedAt: new Date().toISOString(), remainingMs: null, publishedUnits: 1, records: 1,
+    selected: ['demo.alpha'], order: ['demo.alpha'],
+    groups: [{ kind: 'demo.alpha', group: 'code', plugin: 'disk', done: 1, total: 2, state: 'failed', phase: 'failed' }],
+    units: [
+      { unitId: 'disk:demo.alpha', stage: 'disk:demo.alpha', scope: 'file', status: 'published', phase: 'done', generation: 1, attempts: 1 },
+      { unitId: 'disk:demo.alpha', stage: 'disk:demo.alpha', scope: 'file:c', status: 'skipped', phase: 'skipped', skippedBecause: 'unit disk:demo.alpha generation 1 failed', generation: 1, attempts: 1,
+        wait: { cause: 'failed-unit', unitId: 'disk:demo.alpha', generation: 1, completion: { unitId: 'disk:demo.alpha', generation: 1, kind: 'demo.alpha', plugin: 'disk', outcome: 'failed', produced: 0 } } },
+      { unitId: 'disk:demo.alpha', stage: 'disk:demo.alpha', scope: 'file:d', status: 'skipped', phase: 'skipped', skippedBecause: 'the run ended partially', generation: 1, attempts: 1 },
+    ],
+    entities: [], entityTotals: [],
+    outcomes: [{ unitId: 'disk:demo.alpha', generation: 1, kind: 'demo.alpha', plugin: 'disk', outcome: 'failed', produced: 0 }],
+    events: [],
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    const units = page.container.querySelector('[data-testid="fill-run-units"]')?.textContent ?? '';
+    expect(units).toContain('не удалось заполнить Файлы · disk');
+    expect(units).toContain('Пропущено: запуск завершился');
+    // The page reads no sentence of its own: the id comes from the projection, and no record is parsed here.
+    expect(units).not.toContain('generation 1 failed');
+  } finally { await page.close(); }
 });

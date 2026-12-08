@@ -8,6 +8,7 @@ import { byCodePoint } from '../model/order.js';
 import type { FillRunView } from './model.js';
 import { SKIPPED_UNIT_PHASE, type UnitState, isFinalRunPhase, isFinalUnitPhase, runPhaseOf, unitPhaseOf } from '../fill/fsm.js';
 import { engineDisplay } from '../server/engine-location.js';
+import { blockCauseOf, skipCauseOf } from '../fill/wait-cause.js';
 
 
 export interface FillRunDetailOptions {
@@ -166,20 +167,86 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
   // The journal uses the same display paths as the Logs page.
   const shown = engineDisplay(options.product);
   const blockedBecause = new Map<string, string>();
+  // The recorded sentence itself, for resolving which unit a block waits on; only the display copy above leaves this module.
+  const blockedSentences = new Map<string, string>();
   for (const event of events) {
     if (event.kind === 'unit-blocked' && event.unitId !== '' && event.generation !== null) {
       blockedBecause.set(`${event.unitId}@${event.generation}`, shown(event.summary));
+      blockedSentences.set(`${event.unitId}@${event.generation}`, event.summary);
     }
   }
   // A skipped generation keeps its last block cause. An unblocked and published generation has no block cause.
   const blockCause = (unit: { readonly unitId: string; readonly generation: number; readonly state: string }): string | undefined =>
     unit.state === 'blocked' || unit.state === 'skipped' ? blockedBecause.get(`${unit.unitId}@${unit.generation}`) : undefined;
+  const waitSentence = (unit: { readonly unitId: string; readonly generation: number; readonly state: string }): string | undefined =>
+    unit.state === 'blocked' || unit.state === 'skipped' ? blockedSentences.get(`${unit.unitId}@${unit.generation}`) : undefined;
+  // One pass over the completions the run already holds, indexed by unit and generation: a waiting unit then costs one
+  // lookup, never a scan of every completion in the run (ADR 0042, U1).
+  const completions = new Map<string, Map<number, (typeof outcomes)[number]>>();
+  for (const outcome of outcomes) {
+    const held = completions.get(outcome.unitId) ?? new Map<number, (typeof outcomes)[number]>();
+    held.set(outcome.generation, outcome);
+    completions.set(outcome.unitId, held);
+  }
+  /**
+   * The completion of exactly the unit and generation a wait names. A sentence an older build wrote recorded no
+   * generation, and it resolves only where this run holds one completion of that unit: a later generation's answer is
+   * never handed to a reader as the cause of an earlier block.
+   */
+  const completionOf = (unitId: string, generation: number | undefined) => {
+    const held = completions.get(unitId);
+    if (held === undefined) return undefined;
+    if (generation !== undefined) return held.get(generation);
+    return held.size === 1 ? [...held.values()][0] : undefined;
+  };
+  const producerView = (outcome: (typeof outcomes)[number]) => ({
+    unitId: outcome.unitId, generation: outcome.generation, kind: outcome.kind, plugin: outcome.plugin,
+    outcome: outcome.outcome, produced: outcome.produced,
+    ...(outcome.end === undefined ? {} : { end: outcome.end }),
+    ...(outcome.problems === undefined ? {} : { problems: outcome.problems }),
+    ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
+  });
+  /** What a blocked or a skipped unit waits on: the unit the sentence names, the generation it checked, and that answer. */
+  const waitOf = (unit: { readonly unitId: string; readonly generation: number; readonly state: string; readonly context: { readonly skippedBecause?: string | null } }) => {
+    if (unit.state !== 'blocked' && unit.state !== 'skipped') return undefined;
+    const sentence = waitSentence(unit);
+    if (sentence !== undefined) {
+      const cause = blockCauseOf(sentence);
+      if (cause.kind === 'child') return { cause: cause.kind };
+      if (cause.kind === 'producer' || cause.kind === 'root') {
+        const completion = completionOf(cause.unitId, cause.generation);
+        return {
+          cause: cause.kind, unitId: cause.unitId,
+          ...(cause.generation === undefined ? {} : { generation: cause.generation }),
+          ...(completion === undefined ? {} : { completion: producerView(completion) }),
+        };
+      }
+    }
+    // A generation the run left unstarted because another failed: the skip names that unit and the generation it was.
+    const skipped = unit.context.skippedBecause === undefined || unit.context.skippedBecause === null ? undefined : skipCauseOf(unit.context.skippedBecause);
+    if (skipped?.kind !== 'failed-unit') return undefined;
+    const completion = completionOf(skipped.unitId, skipped.generation);
+    return {
+      cause: skipped.kind, unitId: skipped.unitId,
+      ...(skipped.generation === undefined ? {} : { generation: skipped.generation }),
+      ...(completion === undefined ? {} : { completion: producerView(completion) }),
+    };
+  };
   return {
     ...summary,
-    units: facts.history.map((unit) => ({ unitId: unit.unitId, stage: unit.stageId, scope: unit.scopeKey, status: unit.state, phase: unitPhaseOf(unit.state), final: isFinalUnitPhase(unitPhaseOf(unit.state)), ...(unit.context.skippedBecause === undefined || unit.context.skippedBecause === null ? {} : { skippedBecause: unit.context.skippedBecause }), ...(blockCause(unit) === undefined ? {} : { blockedBecause: blockCause(unit)! }), generation: unit.generation, attempts: unit.context.attempt })),
+    units: facts.history.map((unit) => {
+      const wait = waitOf(unit);
+      return {
+        unitId: unit.unitId, stage: unit.stageId, scope: unit.scopeKey, status: unit.state, phase: unitPhaseOf(unit.state), final: isFinalUnitPhase(unitPhaseOf(unit.state)),
+        ...(unit.context.skippedBecause === undefined || unit.context.skippedBecause === null ? {} : { skippedBecause: unit.context.skippedBecause }),
+        ...(blockCause(unit) === undefined ? {} : { blockedBecause: blockCause(unit)! }),
+        ...(wait === undefined ? {} : { wait }),
+        generation: unit.generation, attempts: unit.context.attempt,
+      };
+    }),
     events: events.map((event) => ({ seq: event.seq, at: new Date(event.at).toISOString(), stage: event.stage, unitId: event.unitId, type: event.kind, summary: shown(event.summary) })),
     records: publications.facts,
-    outcomes: outcomes.map((outcome) => ({ unitId: outcome.unitId, generation: outcome.generation, kind: outcome.kind, plugin: outcome.plugin, outcome: outcome.outcome, produced: outcome.produced, ...(outcome.reason === undefined ? {} : { reason: outcome.reason }) })),
+    outcomes: outcomes.map(producerView),
     entities: counts.producers,
     entityTotals: counts.totals,
   };
