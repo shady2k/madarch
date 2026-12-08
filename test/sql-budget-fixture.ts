@@ -21,8 +21,8 @@ import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { publishValidatedManifests, startupBinding, validateProductManifests } from '../src/graph/manifest-publication.js';
-import { KnowledgeProduct } from '../src/knowledge/product.js';
-import { readKinds, type KindsManifest } from '../src/product/manifest/kinds.js';
+import { graphFileBlobIn } from './source-lookup-fixture.js';
+import { readKinds } from '../src/product/manifest/kinds.js';
 import { makeProduct } from './knowledge-fixture.js';
 import { writeFolderManifest } from './catalog-folder-fixture.js';
 import { createTestDatabaseOwner, prepareTestStore, type TestDatabaseOwner } from './test-database.js';
@@ -313,7 +313,7 @@ interface SourceFileDraft {
 
 /**
  * A store prepared for the two kinds the source read walks, with one repository holding `files`, and the source
- * view's own read on it. The read is `KnowledgeProduct.graphFileBlob` — the function decision 0037 reads a file's
+ * view's own read on it. The read is `ReadContext.fileBlob` — the function decision 0037 reads a file's
  * text through — with the reader's store opening answered by the case's owner, so no product store, cluster or
  * preparation service is opened for the number: what is measured is the read's own work.
  */
@@ -356,11 +356,7 @@ async function openSourceStore(root: string, name: string, files: readonly Sourc
       removals: [],
     });
   });
-  // The reader's own store opening is answered by the case's owner: `graphFileBlob` asks it for a snapshot and
-  // nothing else, so the read runs on this store and its work is counted here.
-  const probe = Object.create(KnowledgeProduct.prototype) as { open: () => Promise<DatabaseOwner>; graphFileBlob: (repository: string, path: string, manifest: KindsManifest) => Promise<string | null | undefined> };
-  probe.open = async () => owner;
-  return { owner, read: async (repositoryName, path) => await probe.graphFileBlob(repositoryName, path, kinds.manifest) };
+  return { owner, read: async (repositoryName, path) => await owner.transaction('snapshot', tx => graphFileBlobIn(tx, kinds.manifest, repositoryName, path)) };
 }
 
 /** One repository's files read through the product's own source read. */
@@ -369,7 +365,7 @@ export interface SourceReadFixture {
   readonly owner: DatabaseOwner;
   readonly repository: string;
   readonly path: string;
-  /** The source view's own read of one file: `KnowledgeProduct.graphFileBlob`, on the store this fixture published. */
+  /** The source view's own read of one file: `ReadContext.fileBlob`, on the store this fixture published. */
   read(): Promise<string | null | undefined>;
   close(): Promise<void>;
 }

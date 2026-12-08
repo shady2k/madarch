@@ -543,7 +543,7 @@ export function activeExistenceSql(sort: 'vertex' | 'edge', alias: string, kinds
     ORDER BY language,(uid=ANY(ARRAY[${(options.resolvedAssertionIds ?? []).map(quote).join(',')}]::uuid[])) DESC,valid_from DESC,recorded_sequence DESC,uid::text COLLATE "C" DESC) selected WHERE value=TRUE))`;
 }
 
-function vertexAssertionCandidatesSql(seeds: string): string {
+export function vertexAssertionCandidatesSql(seeds: string): string {
   return `WITH candidate_subjects AS (${mergePeersSql(seeds)})
     SELECT attachment.assertion_id FROM candidate_subjects near
     CROSS JOIN LATERAL (

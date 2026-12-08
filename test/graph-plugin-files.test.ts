@@ -11,7 +11,7 @@ import { parseKinds } from '../src/product/manifest/kinds.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
-import { graphFileBlobIn } from '../src/knowledge/product.js';
+import { graphFileBlobIn } from './source-lookup-fixture.js';
 import { GraphReader } from '../src/knowledge/graph-read.js';
 import { executeGraphql } from '../src/graph/graphql-execute.js';
 import { graphFiles } from '../src/graph/plugin-turns.js';

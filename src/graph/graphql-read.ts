@@ -21,12 +21,12 @@ import type { OuterTransaction } from '../adapters/database-owner.js';
 import { assertionValueTableName, type FieldType, type VertexContract } from '../graph/contract.js';
 import { activeExistenceSql, activeSubjectsSql, assertionRevision, assertionSelectionSql, loadAssertions, loadAssertionsBatch, type StoredAssertion } from './assertion-read.js';
 import type { DevelopmentLinkProof } from './door-contract.js';
-import { listDisputeSlots, loadResolutionAssertion, type DisputeSlot } from './dispute-read.js';
+import { listDisputeSlots, loadResolutionAssertion, scopedDisputeAnchorsSql, type DisputeSlot, type DisputeSlotScope } from './dispute-read.js';
 import { contextLayers } from './context.js';
 import { mergedEdgeCandidatesSql } from './merge-candidates.js';
 import { evidenceSupportRoles } from './evidence-support.js';
 import { readEvidenceStates, type EvidenceState } from './evidence-read.js';
-import { identityDisplayFields, PERSON_DISPLAY_LABEL_VERSION, SYSTEM_PROBLEM, SYSTEM_QUESTION, withAssertionContract, vertexKindPresentSql } from './system-contract.js';
+import { identityDisplayFields, PERSON_DISPLAY_LABEL_VERSION, SYSTEM_PROBLEM, SYSTEM_QUESTION, withAssertionContract, vertexKindPresentSql, edgeKindPresentSql } from './system-contract.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
 import { repositoryPath } from '../fill/facts.js';
 import { withSpan } from '../obs/trace.js';
@@ -380,6 +380,10 @@ export interface DiagramNeighbourhood {
   readonly truncated: boolean;
 }
 
+function resolvedAssertions(slots: readonly DisputeSlot[]): readonly string[] {
+  return slots.flatMap(slot => slot.dispute.selectedAssertionUid === null ? [] : [slot.dispute.selectedAssertionUid]);
+}
+
 /** The read one operation makes: the transaction, the manifest and the batches it queues. */
 export class ReadContext {
   static forDevelopment(tx: OuterTransaction, manifest: KindsManifest, published: PublishedManifest, folder: string, lang: string | undefined, at?: string): ReadContext {
@@ -404,6 +408,7 @@ export class ReadContext {
   private readonly structuralRelations: readonly string[];
   private contexts: readonly number[];
   private layersReady: Promise<void> | undefined;
+  private sourceLayersReady: Promise<void> | undefined;
   private disputeSlots: readonly DisputeSlot[] = [];
   private contextRecordedThrough: Readonly<Record<number, string | null>> = {};
   private static readonly scopes = new WeakMap<object, ReadContext>();
@@ -551,11 +556,13 @@ export class ReadContext {
           validAt: time('validAt'),
           recordedAt: time('recordedAt'),
         }, this.sourceProduct, this.readPinnedText, this.publication);
-        await selected.contextLayers();
+        if (info.fieldName !== 'source') await selected.contextLayers();
         return selected.scope(await read(selected));
       }
-      this.layersReady ??= this.contextLayers();
-      await this.layersReady;
+      if (info.fieldName !== 'source') {
+        this.layersReady ??= this.contextLayers();
+        await this.layersReady;
+      }
       value = await read(this);
     } else {
       const aggregate = aggregateOf(source);
@@ -731,17 +738,25 @@ export class ReadContext {
 
   private resolutionAssertionIds: readonly string[] = [];
   private hasMerges=false;
-  private async contextLayers(): Promise<void> {
-    return await withSpan('graph.context.layers', {}, async () => {
-      this.hasMerges=(await this.tx.query<{present:boolean}>(`SELECT ${vertexKindPresentSql('system.merge')} AS present`)).rows[0]!.present;
+  private async readContextLayers(): Promise<void> {
+    await withSpan('graph.context.layers', {}, async () => {
+      this.hasMerges = (await this.tx.query<{ present: boolean }>(`SELECT ${vertexKindPresentSql('system.merge')} AS present`)).rows[0]!.present;
       const layers = await contextLayers(this.tx, String(this.contexts[0]));
-      this.contexts = layers.map((layer) => Number(layer.id));
-      this.contextRecordedThrough = Object.fromEntries(layers.map((layer) => [Number(layer.id), layer.recordedThrough]));
-      this.disputeSlots = await listDisputeSlots(this.tx, this.readContract, {
-        validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough,
-      });
-      this.resolutionAssertionIds = this.disputeSlots.flatMap(slot => slot.dispute.selectedAssertionUid === null ? [] : [slot.dispute.selectedAssertionUid]);
+      this.contexts = layers.map(layer => Number(layer.id));
+      this.contextRecordedThrough = Object.fromEntries(layers.map(layer => [Number(layer.id), layer.recordedThrough]));
     });
+  }
+
+  private async contextLayers(): Promise<void> {
+    await this.prepareSourceRead();
+    this.disputeSlots = await this.readDisputeSlots();
+    this.resolutionAssertionIds = resolvedAssertions(this.disputeSlots);
+  }
+
+  private async readDisputeSlots(scope?: DisputeSlotScope): Promise<readonly DisputeSlot[]> {
+    return await listDisputeSlots(this.tx, this.readContract, {
+      validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough,
+    }, scope);
   }
 
   private effectiveEdges():string {
@@ -752,9 +767,9 @@ export class ReadContext {
     if(!this.hasMerges)return id;
     return `graph_merge_target(${id},${this.contexts[0]},'${this.validAt.replaceAll("'", "''")}'::timestamptz,'${this.recordedAt.replaceAll("'", "''")}'::timestamptz)`;
   }
-  private active(sort: 'vertex' | 'edge', alias: string, kinds?: ReadonlySet<string>): string {
+  private active(sort: 'vertex' | 'edge', alias: string, kinds?: ReadonlySet<string>, resolvedAssertionIds = this.resolutionAssertionIds): string {
     const names = this.readContract[sort].map(kind => kind.name).filter(name => kinds === undefined || kinds.has(name));
-    return (sort==='vertex'&&this.hasMerges?`${this.canonicalNode(alias+'.id')}=${alias}.id AND `:'')+activeExistenceSql(sort, alias, names, { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, resolvedAssertionIds: this.resolutionAssertionIds, projectMergedSubjects: this.hasMerges }, sort === 'edge' ? this.structuralRelations : []);
+    return (sort==='vertex'&&this.hasMerges?`${this.canonicalNode(alias+'.id')}=${alias}.id AND `:'')+activeExistenceSql(sort, alias, names, { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, resolvedAssertionIds, projectMergedSubjects: this.hasMerges }, sort === 'edge' ? this.structuralRelations : []);
   }
   /**
    * The same active subjects as one set (decision 0039, item 25): a whole kind's membership is decided in one pass
@@ -1300,12 +1315,12 @@ export class ReadContext {
     };
   }
 
-  private selection(rows: readonly StoredAssertion[]) {
+  private selection(rows: readonly StoredAssertion[], disputes = this.disputeSlots, resolutions = this.resolutionAssertionIds) {
     const selected = rows.find(row => row.selected) ?? null;
     const candidates = rows.filter(row => row.active);
     const ids = new Set(rows.map(row => row.id));
-    const contested = this.disputeSlots.some(slot => slot.dispute.state === 'OPEN' && slot.rows.some(row => ids.has(row.id)));
-    const resolved = candidates.find(row => this.resolutionAssertionIds.includes(row.id));
+    const contested = disputes.some(slot => slot.dispute.state === 'OPEN' && slot.rows.some(row => ids.has(row.id)));
+    const resolved = candidates.find(row => resolutions.includes(row.id));
     return { selected: resolved ?? selected, candidates, contested: resolved === undefined && contested };
   }
 
@@ -1656,7 +1671,7 @@ export class ReadContext {
   }
 
   /** Same typed stream selection as the field resolver, for filters, sorts and aggregates. */
-  private assertionExpr(sort: 'vertex' | 'edge', kind: string, field: PublishedField, alias: string, sql: Sql, lang: string | undefined): string {
+  private assertionExpr(sort: 'vertex' | 'edge', kind: string, field: PublishedField, alias: string, sql: Sql, lang: string | undefined, resolvedAssertionIds = this.resolutionAssertionIds): string {
     const table = assertionValueTableName(kind, sort, field.name);
     const attachment = sort === 'vertex'
       ? `JOIN assertion_vertex_subject av ON av.assertion_id = a.assertion_id JOIN edge se ON se.id = av.subject_edge_id`
@@ -1691,7 +1706,7 @@ export class ReadContext {
       ORDER BY original_subject, source, language, recorded_sequence DESC, uid::text COLLATE "C" DESC
     ), candidates AS (
       SELECT DISTINCT ON (language) * FROM streams WHERE operation = 'assert'
-      ORDER BY language,(uid = ANY(${sql.param(this.resolutionAssertionIds, '::uuid[]')})) DESC,valid_from DESC,recorded_sequence DESC,uid::text COLLATE "C" DESC
+      ORDER BY language,(uid = ANY(${sql.param(resolvedAssertionIds, '::uuid[]')})) DESC,valid_from DESC,recorded_sequence DESC,uid::text COLLATE "C" DESC
     ) SELECT value FROM candidates WHERE language_rank = (SELECT min(language_rank) FROM candidates)
       ORDER BY valid_from DESC, recorded_sequence DESC, uid::text COLLATE "C" DESC LIMIT 1)`;
   }
@@ -2031,16 +2046,97 @@ export class ReadContext {
     if (!linked) return null;
     const digestField = evidence.digestField;
     const contentField = evidence.contentField;
+    const disputes = await this.readDisputeSlots({ vertex: [Number(target.id)], hasMerges: this.hasMerges });
+    const resolutions = resolvedAssertions(disputes);
     const rows = await loadAssertions(this.tx, 'vertex', support.kind, [contentField, digestField].filter(field => !(field in target.key)), [Number(target.id)], { ...selector, currentValues: true }, 'values');
     const valueOf = (field: string) => {
       if (Object.hasOwn(target.key, field)) return target.key[field];
-      const value = this.selection(rows.filter(row => row.property === field));
+      const value = this.selection(rows.filter(row => row.property === field), disputes, resolutions);
       return value.contested ? null : value.selected?.value;
     };
     const digest = valueOf(digestField);
     const content = valueOf(contentField);
     if (typeof content !== 'string' || typeof digest !== 'string' || (range.blob !== undefined && range.blob !== digest)) return null;
     return { ...sourceTextOf(content, range, digest), fileId: target.fileUid, fileKind: roles.kind };
+  }
+
+  async prepareSourceRead(): Promise<void> {
+    this.sourceLayersReady ??= this.readContextLayers();
+    await this.sourceLayersReady;
+  }
+
+  /** Select one linked file in the current transaction and temporal scope. Null denies fallback. */
+  async fileBlob(repository: string, path: string): Promise<{ fileId?: string; blob?: string } | null> {
+    return await withSpan('graph.source.file', {}, async () => {
+      const roles = resolveFileText(this.manifest);
+      const { kind, parent } = roles;
+      const declaration = this.published.kinds.find(one => one.name === kind);
+      const blobField = declaration?.fields.find(one => one.name === roles.blob);
+      const pathField = declaration?.fields.find(one => one.name === roles.path);
+      if (roles.repositories.size === 0 || declaration === undefined || blobField === undefined || pathField === undefined || parent === undefined) return {};
+      await this.prepareSourceRead();
+      const modeField = declaration.fields.find(one => one.name === roles.mode);
+      const parentFile = parent.direction === 'from' ? 'from_node' : 'to_node';
+      const parentRepository = parent.direction === 'from' ? 'to_node' : 'from_node';
+      type Match = { uid: string | null; blob: unknown; mode: unknown; vertices?: string[]; edges?: string[] };
+
+      const lookup = async (resolutionIds?: readonly string[]) => {
+        const sql = new Sql();
+        const wantedPath = sql.param(path, '::text');
+        const narrow = pathField.type === 'text';
+        const pathSubject = narrow && this.hasMerges && !declaration.key.includes(pathField.name)
+          ? `graph_assertion_target(subject.to_node,path_opinion.assertion_id,${this.contexts[0]},${sql.param(this.validAt, '::timestamptz')},${sql.param(this.recordedAt, '::timestamptz')})`
+          : this.canonicalNode('subject.to_node');
+        const candidates = narrow ? `path_candidates AS MATERIALIZED (
+          SELECT DISTINCT ${pathSubject} AS id
+          FROM "${assertionValueTableName(kind, 'vertex', pathField.name)}" path_opinion
+          JOIN assertion_vertex_subject attachment USING (assertion_id) JOIN edge subject ON subject.id=attachment.subject_edge_id
+          WHERE path_opinion.value=${wantedPath}
+        ),` : '';
+        const pathValue = this.assertionExpr('vertex', kind, pathField, 'n', sql, undefined, resolutionIds ?? []);
+        const blobValue = this.assertionExpr('vertex', kind, blobField, 'n', sql, undefined, resolutionIds ?? []);
+        const modeValue = modeField === undefined ? 'NULL' : this.assertionExpr('vertex', kind, modeField, 'n', sql, undefined, resolutionIds ?? []);
+        const linked = `linked AS MATERIALIZED (
+          SELECT n.id AS file_id,e.id AS edge_id,repository.id AS repo_id
+          FROM node n JOIN entity k ON k.id=n.entity_id
+          ${narrow ? 'JOIN path_candidates ON path_candidates.id=n.id' : ''}
+          JOIN edge e ON e.${parentFile}=n.id JOIN entity ek ON ek.id=e.entity_id
+          JOIN node repository ON repository.id=e.${parentRepository} JOIN entity rk ON rk.id=repository.entity_id
+          WHERE k.name=${sql.param(kind, '::text')} AND ek.name=${sql.param(parent.edge, '::text')}
+            AND repository.key->>(${sql.param(JSON.stringify(Object.fromEntries(roles.repositories)), '::jsonb')}->>rk.name)=${sql.param(repository, '::text')}
+        )`;
+        const found = `SELECT n.uid::text AS uid, ${blobValue} AS blob, ${modeValue} AS mode
+          FROM linked JOIN node n ON n.id=linked.file_id JOIN node repository ON repository.id=linked.repo_id
+          JOIN edge e ON e.id=linked.edge_id
+          WHERE ${pathValue}=${wantedPath}
+            AND ${this.active('vertex', 'n', new Set([kind]), resolutionIds ?? [])}
+            AND ${this.active('vertex', 'repository', new Set(roles.repositories.keys()), resolutionIds ?? [])}
+            AND ${this.active('edge', 'e', new Set([parent.edge]), resolutionIds ?? [])} LIMIT 2`;
+        if (resolutionIds !== undefined) return (await this.tx.query<Match>(`WITH ${candidates} ${linked} ${found}`, sql.params)).rows;
+
+        // A resolution can change membership as well as the blob. Probe anchors before applying path or activity
+        // selection, starting at the linked candidates. The usual lookup still returns just the matching file row.
+        const vertices = 'SELECT file_id AS id FROM linked UNION SELECT repo_id AS id FROM linked';
+        const edges = 'SELECT DISTINCT edge_id AS id FROM linked';
+        const anchors = scopedDisputeAnchorsSql(vertices, edges, this.hasMerges);
+        return (await this.tx.query<Match>(`WITH ${candidates} ${linked}, disputed AS MATERIALIZED (
+          SELECT ARRAY(${vertices}) AS vertices, ARRAY(${edges}) AS edges
+          WHERE CASE WHEN ${edgeKindPresentSql('system.dispute-anchor')} THEN EXISTS (${anchors}) ELSE FALSE END
+        ), found AS (${found})
+        SELECT found.*, NULL::bigint[] AS vertices, NULL::bigint[] AS edges FROM found WHERE NOT EXISTS (SELECT 1 FROM disputed)
+        UNION ALL SELECT NULL, NULL, NULL, vertices, edges FROM disputed`, sql.params)).rows;
+      };
+
+      let matches = await lookup();
+      const disputed = matches[0];
+      if (disputed?.uid === null && disputed.vertices !== undefined && disputed.edges !== undefined) {
+        const slots = await this.readDisputeSlots({ vertex: disputed.vertices.map(Number), edge: disputed.edges.map(Number), hasMerges: this.hasMerges });
+        matches = await lookup(resolvedAssertions(slots));
+      }
+      if (matches.length > 1 || ['120000', '160000'].includes(String(matches[0]?.mode))) return null;
+      const candidate = matches[0]?.blob;
+      return { fileId: matches[0]?.uid ?? undefined, blob: typeof candidate === 'string' && candidate !== '' ? candidate : undefined };
+    });
   }
 
   /**
@@ -2053,7 +2149,7 @@ export class ReadContext {
       const path = typeof args['path'] === 'string' ? args['path'] : '';
       if (repository === '' || path === '') return null;
       const roles = resolveFileText(this.manifest);
-      const { kind, parent, exclusions } = roles;
+      const { kind, exclusions } = roles;
       const declaration = this.published.kinds.find(one => one.name === kind);
       const own = this.sourceProduct?.own === repository;
       if (!own && !this.sourceProduct?.linked.includes(repository) && this.sourceProduct !== undefined) return null;
@@ -2069,43 +2165,13 @@ export class ReadContext {
         if (typeof snapshot !== 'string' || !z.uuid().safeParse(snapshot).success
           || (args['from'] != null && from === undefined) || (args['to'] != null && to === undefined)
           || (args['fromColumn'] != null && fromColumn === undefined) || (to !== undefined && to < (from ?? 1))) return null;
+        await this.prepareSourceRead();
         return await this.retainedSourceOf(snapshot, repository, path, declaration, roles, range);
       }
       if (this.readText === undefined) return null;
-      const blobField = declaration?.fields.find(one => one.name === roles.blob);
-      const pathField = declaration?.fields.find(one => one.name === roles.path);
-      let fileId: string | undefined;
-      let blob: string | undefined;
-      if (!own && roles.repositories.size > 0 && declaration !== undefined && blobField !== undefined && pathField !== undefined && parent !== undefined) {
-        const sql = new Sql();
-        const wantedPath = sql.param(path, '::text');
-        const narrow = !this.hasMerges && pathField.type === 'text';
-        const candidates = !narrow ? '' : `WITH candidates AS MATERIALIZED (
-          SELECT DISTINCT subject.to_node AS id
-          FROM "${assertionValueTableName(kind, 'vertex', pathField.name)}" path_opinion
-          JOIN assertion_vertex_subject attachment USING (assertion_id) JOIN edge subject ON subject.id=attachment.subject_edge_id
-          WHERE path_opinion.value=${wantedPath}
-        )`;
-        const pathValue = this.fieldExpr(declaration, pathField, 'n', sql, undefined);
-        const blobValue = this.fieldExpr(declaration, blobField, 'n', sql, undefined);
-        const modeField = declaration.fields.find(one => one.name === roles.mode);
-        const modeValue = modeField === undefined ? 'NULL' : this.fieldExpr(declaration, modeField, 'n', sql, undefined);
-        const found = await this.tx.query<{ uid: string; blob: unknown; mode: unknown }>(
-          `${candidates}
-           SELECT n.uid::text AS uid, ${blobValue} AS blob, ${modeValue} AS mode FROM node n JOIN entity k ON k.id=n.entity_id
-           ${narrow ? 'JOIN candidates ON candidates.id=n.id' : ''}
-           JOIN edge e ON e.${parent.direction === 'from' ? 'from_node' : 'to_node'}=n.id JOIN entity ek ON ek.id=e.entity_id
-           JOIN node repository ON repository.id=e.${parent.direction === 'from' ? 'to_node' : 'from_node'}
-           JOIN entity rk ON rk.id=repository.entity_id
-           WHERE k.name=${sql.param(kind, '::text')} AND ek.name=${sql.param(parent.edge, '::text')}
-             AND repository.key->>(${sql.param(JSON.stringify(Object.fromEntries(roles.repositories)), '::jsonb')}->>rk.name)=${sql.param(repository, '::text')} AND ${pathValue}=${wantedPath}
-             AND ${this.active('vertex', 'n', new Set([kind]))} AND ${this.active('vertex', 'repository')}
-             AND ${this.active('edge', 'e', new Set([parent.edge]))} LIMIT 2`, sql.params);
-        if (found.rows.length > 1 || ['120000', '160000'].includes(String(found.rows[0]?.mode))) return null;
-        fileId = found.rows[0]?.uid;
-        const candidate = found.rows[0]?.blob;
-        if (typeof candidate === 'string' && candidate !== '') blob = candidate;
-      }
+      const selected = own ? { fileId: undefined, blob: undefined } : await this.fileBlob(repository, path);
+      if (selected === null) return null;
+      const { fileId, blob } = selected;
       if (blob === undefined) {
         if (own) {
           const stored = await publishedSourceText(this.tx, this.manifest, path);

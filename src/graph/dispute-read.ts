@@ -2,7 +2,7 @@
 import type { SqlExecutor } from '../sql-driver.js';
 import type { GraphContract } from './contract.js';
 import { withAssertionContract, isDisputableProperty, edgeKindPresentSql } from './system-contract.js';
-import { loadAssertions, loadAssertionsBatch, type AssertionReadRequest, type StoredAssertion, type AssertionRow, type AssertionSqlSelector } from './assertion-read.js';
+import { loadAssertions, loadAssertionsBatch, vertexAssertionCandidatesSql, type AssertionReadRequest, type StoredAssertion, type AssertionRow, type AssertionSqlSelector } from './assertion-read.js';
 import { withSpan } from '../obs/trace.js';
 type Selectors = AssertionSqlSelector;
 export interface DisputeView {
@@ -61,7 +61,7 @@ export interface DisputeSlot {
  * The slots a caller may disturb, optionally narrowed to the subjects it reads: `scope.vertex` and `scope.edge` are the
  * subject ids of one read, and a scoped read touches neither the anchors nor the question lineage of any other subject.
  */
-export interface DisputeSlotScope {readonly vertex?:readonly number[];readonly edge?:readonly number[]}
+export interface DisputeSlotScope {readonly vertex?:readonly number[];readonly edge?:readonly number[];readonly hasMerges?:boolean}
 /** One anchored slot: its question ids are the lineage a scoped snapshot needs, and nothing beyond them. */
 type AnchorRow={sort:'vertex'|'edge';kind:string;subject_id:number;property:string;language:string|null;question_ids:readonly number[]};
 /** Every anchored slot of the store, for a read that asks for all subjects. */
@@ -80,18 +80,24 @@ const anchoredSlotsSql=`WITH anchors AS MATERIALIZED (
  * (madarch-47vw.8). The attachments are exactly the rows the read loads, so its subject ids are the read's subjects; a
  * merge allocation still projects the slot the way `graph_assertion_target` judges the rows themselves.
  */
-const scopedSlotsSql=`WITH anchors AS MATERIALIZED (
-   SELECT 'vertex'::text AS sort,asked.to_node AS subject_id,own.assertion_id,anchor.from_node AS question_id
-    FROM unnest($4::bigint[]) wanted(id)
+export function scopedDisputeAnchorsSql(vertexIds: string, edgeIds: string, hasMerges: boolean): string {
+ const vertexAssertions=hasMerges ? vertexAssertionCandidatesSql(vertexIds) : `SELECT own.assertion_id
+    FROM (${vertexIds}) wanted
     JOIN edge asked ON asked.to_node=wanted.id AND asked.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
-    JOIN assertion_vertex_subject own ON own.subject_edge_id=asked.id
-    JOIN edge anchor ON anchor.to_node=own.assertion_id AND anchor.entity_id=(SELECT id FROM entity WHERE name='system.dispute-anchor')
-    WHERE ${edgeKindPresentSql('system.dispute-anchor')}
+    CROSS JOIN LATERAL (SELECT assertion_id FROM assertion_vertex_subject WHERE subject_edge_id=asked.id OFFSET 0) own`;
+ return `SELECT 'vertex'::text AS sort,subject.to_node AS subject_id,own.assertion_id,anchor.from_node AS question_id
+    FROM (${vertexAssertions}) own
+    JOIN assertion_vertex_subject attachment USING (assertion_id) JOIN edge subject ON subject.id=attachment.subject_edge_id
+    CROSS JOIN LATERAL (SELECT from_node FROM edge WHERE to_node=own.assertion_id AND entity_id=(SELECT id FROM entity WHERE name='system.dispute-anchor') OFFSET 0) anchor
    UNION ALL
    SELECT 'edge'::text AS sort,wanted.id AS subject_id,own.assertion_id,anchor.from_node AS question_id
-    FROM unnest($5::bigint[]) wanted(id)
-    JOIN assertion_edge_subject own ON own.edge_id=wanted.id
-    JOIN edge anchor ON anchor.to_node=own.assertion_id AND anchor.entity_id=(SELECT id FROM entity WHERE name='system.dispute-anchor')
+    FROM (${edgeIds}) wanted
+    CROSS JOIN LATERAL (SELECT assertion_id FROM assertion_edge_subject WHERE edge_id=wanted.id OFFSET 0) own
+    CROSS JOIN LATERAL (SELECT from_node FROM edge WHERE to_node=own.assertion_id AND entity_id=(SELECT id FROM entity WHERE name='system.dispute-anchor') OFFSET 0) anchor`;
+}
+
+const scopedSlotsSql=(hasMerges:boolean)=>`WITH anchors AS MATERIALIZED (
+    SELECT * FROM (${scopedDisputeAnchorsSql('SELECT unnest($4::bigint[]) AS id','SELECT unnest($5::bigint[]) AS id',hasMerges)}) scoped
     WHERE ${edgeKindPresentSql('system.dispute-anchor')}
   ), slots AS (
    SELECT anchors.sort,k.name AS kind,graph_assertion_target(n.id,a.assertion_id,$1::bigint,$2::timestamptz,$3::timestamptz) AS subject_id,a.property,a.language,anchors.question_id
@@ -104,10 +110,11 @@ const scopedSlotsSql=`WITH anchors AS MATERIALIZED (
 export async function listDisputeSlots(tx:SqlExecutor,declared:GraphContract,selectors:Selectors,scope?:DisputeSlotScope):Promise<readonly DisputeSlot[]> {
  return await withSpan('graph.dispute.slots',{},async()=>{
   const contract=withAssertionContract(declared);const result:DisputeSlot[]=[];
-  const anchored=(await tx.query<AnchorRow>(scope===undefined?anchoredSlotsSql:scopedSlotsSql,
+  const anchored=(await tx.query<AnchorRow>(scope===undefined?anchoredSlotsSql:scopedSlotsSql(scope.hasMerges??false),
    scope===undefined?[selectors.contexts?.[0]??1,selectors.validAt,selectors.recordedAt]:[selectors.contexts?.[0]??1,selectors.validAt,selectors.recordedAt,scope.vertex??[],scope.edge??[]])).rows.map(row=>({...row,subject_id:Number(row.subject_id),question_ids:row.question_ids.map(Number)}));
   const groups=new Map<string,{sort:'vertex'|'edge';kind:string;properties:Set<string>;subjects:Set<number>;slots:typeof anchored}>();
   for(const anchor of anchored){
+   if(scope?.hasMerges && anchor.sort==='vertex' && !scope.vertex?.includes(anchor.subject_id))continue;
    const definition=contract[anchor.sort].find(kind=>kind.name===anchor.kind);
    if(!definition||!isDisputableProperty(anchor.sort,anchor.kind,anchor.property)||('key'in definition&&definition.key.includes(anchor.property)))continue;
    const key=JSON.stringify([anchor.sort,anchor.kind]);let group=groups.get(key);

@@ -6,14 +6,19 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
-import type { GraphContract } from '../src/graph/contract.js';
+import { assertionValueTableName, type GraphContract } from '../src/graph/contract.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
-import { graphFileBlobIn } from '../src/knowledge/product.js';
+import { loadAssertions } from '../src/graph/assertion-read.js';
+import { reconcileDisputes } from '../src/graph/disputes.js';
+import { ReadContext } from '../src/graph/graphql-read.js';
+import { publishedManifestOf } from '../src/graphql/manifest.js';
+import { templatesOf } from '../src/graph/product-templates.js';
 import type { KindsManifest } from '../src/product/manifest/kinds.js';
 import type { SqlExecutor } from '../src/sql-driver.js';
+import type { OuterTransaction } from '../src/adapters/database-owner.js';
 import { repositoryContract, repositoryManifest } from './repository-contract-fixture.js';
 import { createTestDatabaseOwner, type TestDatabaseOwner } from './test-database.js';
-import { bindTestWriteCapability } from './write-capability-fixture.js';
+import { bindTestWriteCapability, TEST_SOURCE_UID } from './write-capability-fixture.js';
 
 const FILE = 'code.file';
 const REPOSITORY = 'code.repository';
@@ -28,7 +33,7 @@ interface Cost { statements: number; rows: number }
  * The read's executor, counting what crosses the store's boundary: the statements it sends and the rows it is answered
  * with. Rows are counted as they arrive rather than from the server's statistics, so the count is the read's own.
  */
-function counted(tx: SqlExecutor, cost: Cost): SqlExecutor {
+function counted(tx: OuterTransaction, cost: Cost): OuterTransaction {
   return {
     query: async <Row extends object>(sql: string, values?: readonly unknown[]): Promise<{ rows: Row[] }> => {
       cost.statements += 1;
@@ -84,11 +89,43 @@ async function store(contract: GraphContract, files: readonly FileDraft[], then?
 }
 
 /** The graph's answer to one file, with what the read cost. */
-async function answer(owner: TestDatabaseOwner, manifest: KindsManifest, repository: string, path: string): Promise<{ blob: string | null | undefined; cost: Cost }> {
+async function answer(owner: TestDatabaseOwner, manifest: KindsManifest, repository: string, path: string): Promise<{ blob: string | null | undefined; cost: Cost; total: Cost; pathReads: number }> {
   const cost: Cost = { statements: 0, rows: 0 };
-  const blob = await owner.transaction('snapshot', async tx => await graphFileBlobIn(counted(tx, cost), manifest, repository, path));
-  return { blob, cost };
+  let setup: Cost;
+  let pathReads = 0;
+  const blob = await owner.transaction('snapshot', async tx => {
+    const executor = counted(tx, cost);
+    const measured: OuterTransaction = { query: async <Row extends object>(sql: string, values?: readonly unknown[]) => {
+      if (path === MISSING && sql.includes('AS blob')) {
+        const plan = await tx.query<{ 'QUERY PLAN': { Plan: PlanNode }[] }>(`EXPLAIN (ANALYZE, FORMAT JSON) ${sql}`, values);
+        pathReads += pathValueReads(plan.rows[0]!['QUERY PLAN'][0]!.Plan);
+      }
+      return await executor.query<Row>(sql, values);
+    } };
+    const context = new ReadContext(measured, manifest, publishedManifestOf(manifest), '', undefined, '', templatesOf([], new Map()));
+    await context.prepareSourceRead();
+    setup = { ...cost };
+    cost.statements = 0;
+    cost.rows = 0;
+    const result = await context.fileBlob(repository, path);
+    return result === null ? null : result.blob;
+  });
+  return { blob, cost, total: { statements: cost.statements + setup!.statements, rows: cost.rows + setup!.rows }, pathReads };
 }
+
+interface PlanNode {
+  readonly Alias?: string;
+  readonly 'Relation Name'?: string;
+  readonly 'Actual Loops': number;
+  readonly Plans?: readonly PlanNode[];
+}
+
+function pathValueReads(plan: PlanNode): number {
+  const own = plan.Alias !== 'path_opinion' && plan['Relation Name'] === assertionValueTableName(FILE, 'vertex', 'path') ? plan['Actual Loops'] : 0;
+  return own + (plan.Plans ?? []).reduce((sum, child) => sum + pathValueReads(child), 0);
+}
+
+const MISSING = 'src/missing.ts';
 
 /** Two hundred more files of the repository the answer names: the parent's own edge set, which the read must not walk. */
 const MANY: readonly FileDraft[] = Array.from({ length: 200 }, (_, index) => ({
@@ -105,6 +142,71 @@ const DECLARED = { manifest: repositoryManifest as KindsManifest, contract: repo
 const BY_PATH_AND_BLOB = keyedByFile(['path', 'blob']);
 /** A kind whose key does not name the path at all: the path's own value table names the file. */
 const BY_BLOB = keyedByFile(['blob']);
+const FILE_A = { repository: OWNER, path: PATH, blob: 'BLOB-A' };
+const provenance = { producer: 'fixture', producerVersion: '1' };
+
+async function addRepositoryMerge(tx: SqlExecutor): Promise<void> {
+  const main = { kind: REPOSITORY, key: { name: OWNER } };
+  const alias = { kind: REPOSITORY, key: { name: 'alias' } };
+  const merge = { kind: 'system.merge', key: {}, uid: crypto.randomUUID() };
+  await publishGraphDrafts(tx, DECLARED.contract, {
+    removals: [],
+    vertices: [{ ...alias, ...provenance }, { ...merge, ...provenance, values: { state: 'ACTIVE', reason: 'Same repository' } }],
+    edges: [
+      ...[main, alias].map(to => ({ kind: 'system.merge-member', from: merge, to, discriminator: to.key.name, ...provenance })),
+      { kind: 'system.merge-survivor', from: merge, to: main, discriminator: OWNER, ...provenance },
+    ],
+  });
+}
+
+async function openOtherFileDisputes(tx: SqlExecutor): Promise<void> {
+  await bindTestWriteCapability(tx, DECLARED.contract, '019a0000-0000-7000-8000-000000000003');
+  await build(tx, DECLARED.contract, MANY.map(file => ({ ...file, blob: file.blob + '-different' })));
+  await bindTestWriteCapability(tx, DECLARED.contract, TEST_SOURCE_UID);
+  const paths = await loadAssertions(tx, 'vertex', FILE, ['path']);
+  const ids = new Set(paths.filter(row => typeof row.value === 'string' && row.value.startsWith('src/other-')).map(row => row.subjectId));
+  await reconcileDisputes(tx, DECLARED.contract, [...ids].map(subjectId => ({
+    sort: 'vertex', kind: FILE, subjectId, property: 'blob', language: null,
+  })), false);
+}
+
+test('reading one file has the same SQL cost beside two hundred unrelated disputes', async () => {
+  const owner = await store(DECLARED.contract, [FILE_A, ...MANY]);
+  try {
+    const before = await answer(owner, DECLARED.manifest, OWNER, PATH);
+    await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, DECLARED.contract);
+      await openOtherFileDisputes(tx);
+    });
+    const questions = await owner.transaction('snapshot', tx => loadAssertions(tx, 'vertex', 'system.dispute-question', ['state'], undefined, {}));
+    expect(questions.filter(row => row.selected && row.value === 'OPEN')).toHaveLength(MANY.length);
+    const after = await answer(owner, DECLARED.manifest, OWNER, PATH);
+    console.log('Source SQL without and with 200 unrelated disputes', JSON.stringify({ before, after }));
+    expect(after).toEqual(before);
+    expect(after.cost).toEqual({ statements: 1, rows: 1 });
+    // The same graph still follows the ordinary selection for a file whose blob is disputed.
+    expect((await answer(owner, DECLARED.manifest, OWNER, MANY[0]!.path)).blob).toBe(MANY[0]!.blob + '-different');
+  } finally { await owner.close(); }
+}, 120_000);
+
+test('a merge leaves missing path reads bounded by the path even as the repository grows', async () => {
+  const owner = await store(DECLARED.contract, [FILE_A], addRepositoryMerge);
+  try {
+    const merges = await owner.transaction('snapshot', tx => loadAssertions(tx, 'vertex', 'system.merge', ['state'], undefined, {}));
+    expect(merges.some(row => row.selected && row.value === 'ACTIVE')).toBe(true);
+    const before = await answer(owner, DECLARED.manifest, OWNER, MISSING);
+    await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, DECLARED.contract);
+      await build(tx, DECLARED.contract, MANY);
+    });
+    const after = await answer(owner, DECLARED.manifest, OWNER, MISSING);
+    console.log('Source SQL for a missing path beside a merge, with 1 and 201 files', JSON.stringify({ before, after }));
+    expect(after).toEqual(before);
+    expect(after.blob).toBeUndefined();
+    expect(after.cost).toEqual({ statements: 1, rows: 0 });
+    expect(after.pathReads).toBe(0);
+  } finally { await owner.close(); }
+}, 120_000);
 
 describe('the graph answers one file', () => {
   let one: TestDatabaseOwner;
@@ -162,6 +264,7 @@ describe('the graph answers one file', () => {
     expect(beside.blob).toBe(alone.blob);
     // Two hundred more files of the same repository change neither what the read sends nor what it is answered with.
     expect(beside.cost).toEqual(alone.cost);
+    expect(alone.cost).toEqual({ statements: 1, rows: 1 });
   }, 60_000);
 
   test('one path in two repositories answers each repository its own file, and is no ambiguity', async () => {

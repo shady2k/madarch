@@ -1,6 +1,7 @@
 import { sharedGraphRead } from '../mcp/shared-reads.js';
+import { templatesOf } from '../graph/product-templates.js';
 import { readRunAgentExchanges } from '../fill/agent-exchange.js';
-import { readFileBlobIn, repositoryCounts, repositoryPins } from '../graph/records.js';
+import { repositoryCounts, repositoryPins } from '../graph/records.js';
 import { authoredImportHost } from '../adapters/authored-import.js';
 import { withSpanSync } from '../obs/trace.js';
 /**
@@ -47,7 +48,7 @@ import { byCodePoint } from '../model/order.js';
 import { readProduct, type ProductIdentity } from '../product/manifest.js';
 import { MANIFESTS_GUIDE } from '../product/guides.js';
 import { productRepositoryId } from '../product/identity.js';
-import { resolveFileText, type FileTextRole } from './file-text-kind.js';
+import { resolveFileText } from './file-text-kind.js';
 import { KINDS_FILE, readKinds, readKindsFrom, setKindsLanguage, type KindsManifest } from '../product/manifest/kinds.js';
 import { applyReset, planReset, type ResetPlan } from './reset.js';
 import type { KnowledgeFillResult, KnowledgeFillRun } from './fill-run.js';
@@ -300,25 +301,6 @@ function requestsSource(document: DocumentNode, name: string | null | undefined)
     }
   }
   return false;
-}
-
-/**
- * The blob a path names in a repository (decision 0037): the graph's answer to one file, `null` when the graph refuses
- * it — two files of one path in one repository, or a link — and `undefined` when the graph holds no such file, which
- * leaves the answer to the repository's pinned commit. The record layer makes the read and this module runs no statement
- * of its own: the executor below is the one that read takes.
- */
-export async function graphFileBlobIn(tx: Parameters<typeof readFileBlobIn>[0], manifest: KindsManifest, repository: string, path: string, resolved?: FileTextRole): Promise<string | null | undefined> {
-  const roles = resolved ?? resolveFileText(manifest);
-  const parent = roles.parent;
-  if (parent === undefined || roles.repositories.size === 0) return undefined;
-  const contract = withAssertionContract(withManifestContract(graphContractOf(manifest)));
-  if (!contract.edge.some(edge => edge.name === parent.edge)) return undefined;
-  const keys = new Map(Array.from(roles.repositories, ([kind, address]) => [kind, { [address]: repository }]));
-  const fields = { path: roles.path, blob: roles.blob, ...(roles.mode === undefined ? {} : { mode: roles.mode }) };
-  return await withSpan('graph.source.file', {}, async () => await readFileBlobIn(tx, {
-    kind: roles.kind, path, fields, parent: { edge: parent.edge, direction: parent.direction, keys },
-  }, { contract, currentValues: true, includeEvidence: false }));
 }
 
 /** A plain service query names only a built-in scalar field, independent of the product's generated types. */
@@ -3341,18 +3323,27 @@ export class KnowledgeProduct {
     await this.followStoreFill();
     const product = this.product();
     if ('message' in product) throw new WikiReadError(product.message);
-    const read = await this.manifestRead(product.folder);
-    if (!read.present) return undefined;
     const own = productRepositoryId(product);
     const named = repository ?? own;
     if (named !== own && !product.repos.some(repo => repo.name === named)) return undefined;
-    const roles = resolveFileText(read.manifest);
-    if (!visibleSourcePath(path, roles.exclusions)) return undefined;
-    if (named === own) {
-      const stored = await (await this.open()).run(tx => publishedSourceText(tx, read.manifest, path));
-      if (stored !== undefined) return { ...sourceTextOf(stored, options), repository: named, path, commit: null };
-    }
-    const graphBlob = named === own ? undefined : await this.graphFileBlob(named, path, read.manifest, roles);
+    // The visibility policy, published product text and graph lookup share one snapshot.
+    const selected = await (await this.open()).transaction('snapshot', async tx => {
+      const published = await readPublishedManifestWithRevision(tx, {}, this.publishedManifests);
+      if (published === undefined) return undefined;
+      const manifest = published.manifest;
+      const roles = resolveFileText(manifest);
+      if (!visibleSourcePath(path, roles.exclusions)) return undefined;
+      if (named === own) {
+        const stored = await publishedSourceText(tx, manifest, path);
+        return { roles, stored, graphBlob: undefined };
+      }
+      const context = new ReadContext(tx, manifest, publishedManifestOf(manifest), product.folder, undefined, '', templatesOf([], new Map()), [], new Map(), [], undefined, undefined, { validAt: this.validAt() });
+      const result = await context.fileBlob(named, path);
+      return { roles, stored: undefined, graphBlob: result === null ? null : result.blob };
+    });
+    if (selected === undefined) return undefined;
+    const { roles, stored, graphBlob } = selected;
+    if (stored !== undefined) return { ...sourceTextOf(stored, options), repository: named, path, commit: null };
     if (graphBlob === null) return undefined;
     const held = graphBlob === undefined ? await (await this.pinnedSources(product))(named, path, roles.exclusions) : undefined;
     const blob = graphBlob ?? held?.blob;
@@ -3362,11 +3353,6 @@ export class KnowledgeProduct {
     const range = sourceRange(blob, options);
     const result = await this.readPinnedBlob(pin, blob, range);
     return { ...result, blob, from: range.from, repository: named, path, commit, ...(range.moved ? { moved: true } : {}) };
-  }
-
-  private async graphFileBlob(repository: string, path: string, manifest: KindsManifest, roles: FileTextRole): Promise<string | null | undefined> {
-    const owner = await this.open();
-    return await owner.transaction('snapshot', async tx => await graphFileBlobIn(tx, manifest, repository, path, roles));
   }
 
   /** The store's read queue: the one fill queue, declared for reads too, and closed with the product. */

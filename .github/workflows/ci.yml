@@ -302,7 +302,7 @@ jobs:
           - { file: test/imports-path.test.ts, cases: 6 }
           - { file: test/roles-two-and-two.test.ts, cases: 1 }
           - { file: test/status-work.test.ts, cases: 4 }
-          - { file: test/source-follows-fill.test.ts, cases: 4 }
+          - { file: test/source-follows-fill.test.ts, cases: 10 }
           - { file: test/product-catalogue-code-boundary.test.ts, cases: 5 }
           - { file: test/fill-run-recovery.test.ts, cases: 14 }
           - { file: test/fill-role-service.test.ts, cases: 1 }
