@@ -78,12 +78,12 @@ import { agentNeedMessage, planManifestFill } from '../plugin/fill-declarations.
 import { readFillTargets } from './fill-targets.js';
 import { fillPlanView, type FillPlanView } from './fill-plan.js';
 import { configuredPluginAgent, pluginAgentOptions, adapterOf, readAgentSettings, installAdapter, offers, queryAgentChoices, WRITER_AGENTS, WRITER_BOUNDS } from './agents.js';
-import { DEFAULT_EDITORIAL_REQUESTS_PER_PAGE, MAX_EDITORIAL_REQUESTS } from '../writer/editorial.js';
+import { DEFAULT_EDITORIAL_REQUESTS_PER_PAGE, MAX_EDITORIAL_REQUESTS } from '../knowledge/editorial.js';
 import { isModelRole, modelPair, resolveModelRoles, type ModelAssignments, type ModelPair, type ModelRole, type ModelRoleView } from './model-roles.js';
 import type { AgentChoices, AgentPreferences } from '../fill/acp-choices.js';
-import { journalFolder, journalOfUnit, NO_COUNTERS, readJournalFile, type Journal, type PageJournal } from '../writer/journal.js';
-import { PRODUCT_PATH, type UnitAgent } from '../writer/units.js';
-import { CONTENT_LANGUAGES } from '../writer/units.js';
+import { journalFolder, journalOfUnit, NO_COUNTERS, readJournalFile, type Journal, type PageJournal } from '../knowledge/journal.js';
+import { PRODUCT_PATH, type UnitAgent } from '../knowledge/units.js';
+import { CONTENT_LANGUAGES } from '../knowledge/units.js';
 import type { DraftEnv } from '../product/home.js';
 import { groupViews } from './catalog-view.js';
 import { ACTIVE_FILL_FILE, CHANGED_PAGES_FILE, invalidateInterruptedRun, readChangedPages } from './changed-pages.js';

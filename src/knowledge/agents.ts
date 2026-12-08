@@ -19,14 +19,14 @@ import { installAcpAdapter } from '../fill/acp-install.js';
 import { resolveExecutable } from '../fill/acp.js';
 import { DEFAULT_STAGE_LIMITS } from '../fill/stage.js';
 import { homeFromEnv, type DraftEnv } from '../product/home.js';
-import { DEFAULT_UNIT_BOUNDS, MAX_DOMAINS } from '../writer/units.js';
-import { DEFAULT_EDITORIAL_REQUESTS_PER_PAGE } from '../writer/editorial.js';
+import { DEFAULT_UNIT_BOUNDS, MAX_DOMAINS } from '../knowledge/units.js';
+import { DEFAULT_EDITORIAL_REQUESTS_PER_PAGE } from '../knowledge/editorial.js';
 import { connectAcpAgent } from '../fill/acp.js';
 import { choicesOf, type AgentChoices, type AgentPreferences } from '../fill/acp-choices.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import type { UnitAgent } from '../writer/units.js';
-import type { Journal } from '../writer/journal.js';
+import type { UnitAgent } from '../knowledge/units.js';
+import type { Journal } from '../knowledge/journal.js';
 import type { AgentOffer, WriterBounds } from './model.js';
 import type { PluginAgentOptions } from '../plugin/agent.js';
 

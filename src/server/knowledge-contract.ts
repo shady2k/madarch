@@ -1,6 +1,6 @@
 /** Closed HTTP command envelopes. Validation happens before a command can change state. */
 import { z } from 'zod';
-import { MAX_EDITORIAL_REQUESTS } from '../writer/editorial.js';
+import { MAX_EDITORIAL_REQUESTS } from '../knowledge/editorial.js';
 
 const text = z.string().trim().min(1);
 const choice = z.string().nullable().optional();

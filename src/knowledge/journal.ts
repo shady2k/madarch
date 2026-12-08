@@ -194,7 +194,7 @@ function journalRuns(folder: string): string[] {
     return withSpanSync('fs.readdir', { 'file.path': folder }, (span) => { const result = readdirSync(folder); span.setAttribute('file.entries', result.length); return result; }).filter((name) => /^run-[A-Za-z0-9-]+\.jsonl$/.test(name)).map((name) => name.slice(0, -'.jsonl'.length)).sort(byCodePoint);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw new Error(`src/writer/journal.ts: the journal folder ${folder} cannot be read: ${(error as Error).message}`);
+    throw new Error(`src/knowledge/journal.ts: the journal folder ${folder} cannot be read: ${(error as Error).message}`);
   }
 }
 
