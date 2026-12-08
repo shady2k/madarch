@@ -240,6 +240,16 @@ async function stagePinnedText(owner: DatabaseOwner, publication: PinnedTextPubl
         [domain, pins, revision],
       );
       if (held.rows[0]?.state !== 'staging') throw new Error(`the source revision ${revision} is sealed: a rebuilt snapshot seals a new revision`);
+      const conflicts = await transaction.query<{ uid: string }>(
+        `SELECT r.uid FROM jsonb_to_recordset($2::jsonb) AS r(uid text, repository_uid text, commit_id text, path text,
+          blob_id text, object_format text, index_format text, omission text)
+         JOIN pinned_text_snapshot_member m ON m.source_revision = $1 AND m.uid = r.uid
+         WHERE (m.repository_uid, m.commit_id, m.path, m.blob_id, m.object_format, m.index_format, m.omission)
+           IS DISTINCT FROM (r.repository_uid, r.commit_id, r.path, r.blob_id, r.object_format, r.index_format, r.omission)
+         LIMIT 1`,
+        [revision, JSON.stringify(rows)],
+      );
+      if (conflicts.rows.length > 0) throw new Error(`conflicting pinned text membership for uid ${conflicts.rows[0]!.uid} in revision ${revision}`);
       // One INSERT for the snapshot, as the payload plan above already reads its keys: a rewrite of a 2 000-file snapshot
       // is one statement, not 2 000 round trips under the revision's lock.
       await transaction.query(

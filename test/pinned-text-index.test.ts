@@ -108,6 +108,25 @@ test('an unchanged blob is read once: the payload plan and staging are idempoten
   } finally { await owner.close(); }
 }, 60_000);
 
+test('replaying a staged file with different membership refuses the entire batch', async () => {
+  const owner = await createTestDatabaseOwner();
+  try {
+    const key = publication('revision-conflict');
+    const original = blobKey('blob-original');
+    await putPinnedTextPayload(owner, original, { content: 'original' });
+    await stagePinnedText(owner, key, [file('file-1', 'old.md', original)]);
+    await expect(stagePinnedText(owner, key, [
+      file('file-2', 'new.md', original),
+      file('file-1', 'renamed.md', original),
+    ])).rejects.toThrow('conflicting pinned text membership');
+    const rows = await owner.run(tx => tx.query<{ uid: string; path: string }>(
+      'SELECT uid, path FROM pinned_text_snapshot_member WHERE source_revision = $1 ORDER BY uid',
+      [key.sourceRevision],
+    ));
+    expect(rows.rows).toEqual([{ uid: 'file-1', path: 'old.md' }]);
+  } finally { await owner.close(); }
+}, 60_000);
+
 test('a sealed revision gains no member, and a ready publication is immutable', async () => {
   const owner = await createTestDatabaseOwner();
   try {
