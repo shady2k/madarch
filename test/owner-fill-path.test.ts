@@ -6,7 +6,7 @@
 import { afterAll, expect, test } from 'bun:test';
 import { createServer } from 'node:net';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,16 +72,17 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
   writeFileSync(join(app, 'package.json'), JSON.stringify({ name: 'app', private: true, scripts: { build: 'true' } }));
   mkdirSync(home, { recursive: true });
 
-  await step('1 init makes a fresh product in the home, and the code repository is its declared source', async () => {
-    const made = run(['init', '--template', 'everything', '--no-open', '--json', '--port', String(await freePort())]);
+  await step('1 init makes the code repository a fresh product of the home', async () => {
+    // The one server serves the products of its home, so the product this case follows stands in the home: the code
+    // checkout is copied there and becomes the product's own repository (ALX-3153; `serve --product` is gone).
+    const checkout = join(home, 'code');
+    cpSync(code, checkout, { recursive: true });
+    const made = run(['init', checkout, '--template', 'everything', '--no-open', '--json', '--port', String(await freePort())]);
     if (made.status !== 0) throw new Error(`init exited ${String(made.status)}: ${made.stderr || made.stdout}`);
     const facts = JSON.parse(made.stdout.trim().split('\n').at(-1)!) as { folder?: string; url?: string };
     if (facts.folder === undefined) throw new Error(`init printed no folder: ${made.stdout}`);
     folder = facts.folder;
-    // A product lives in the products home, whose server is the one server (ALX-3153): the code repository is declared
-    // in its manifest and linked under repos/, not the product folder itself.
-    const added = run(['repo', 'add', 'code', code, '--product', folder, '--mode', 'link']);
-    if (added.status !== 0) throw new Error(`repo add exited ${String(added.status)}: ${added.stderr || added.stdout}`);
+    if (folder !== checkout) throw new Error(`init made the product at ${folder}, not at the checkout ${checkout}`);
   });
   if (folder === '') { expect(failures).toEqual([]); return; }
 
