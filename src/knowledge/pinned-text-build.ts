@@ -18,7 +18,7 @@
  * last attempt).
  */
 import type { DatabaseOwner, OuterTransaction } from '../adapters/database-owner.js';
-import { pinnedTextIndex, type PinnedTextBlobKey, type PinnedTextMember, type PinnedTextPayload, type PinnedTextPublication } from '../adapters/pinned-text-index.js';
+import { payloadKeyOf, pinnedTextIndex, type PinnedTextBlobKey, type PinnedTextMember, type PinnedTextPayload, type PinnedTextPublication } from '../adapters/pinned-text-index.js';
 import type { ClaimedJob, QueueService } from '../fill/queue.js';
 import { readPublishedManifest } from '../graph/manifest-publication.js';
 import { resolveFileText } from './file-text-kind.js';
@@ -178,7 +178,7 @@ function stagedMembers(
     if ('omission' in file) {
       return { uid: file.uid, commit: file.commit, path: file.path, repository: file.repository, omission: file.omission };
     }
-    const outcome = outcomes.get(`${file.repository}\u0000${file.blob}`);
+    const outcome = outcomes.get(payloadKeyOf(blobKeyOf(file.repository, file.blob)));
     if (outcome === undefined) throw new Error(`${WHERE}:1: the file ${file.path} of ${file.repository} has no payload of ${file.blob} to stage`);
     if (outcome !== 'indexed') return { uid: file.uid, commit: file.commit, path: file.path, repository: file.repository, omission: outcome };
     return { uid: file.uid, commit: file.commit, path: file.path, blob: blobKeyOf(file.repository, file.blob) };
@@ -211,7 +211,7 @@ export async function buildPinnedTextRevision(
 
   const files = job.files.filter((file): file is Extract<PinnedTextJobFile, { readonly blob: string }> => 'blob' in file);
   const keys = new Map<string, PinnedTextBlobKey>();
-  for (const file of files) keys.set(`${file.repository}\u0000${file.blob}`, blobKeyOf(file.repository, file.blob));
+  for (const file of files) keys.set(payloadKeyOf(blobKeyOf(file.repository, file.blob)), blobKeyOf(file.repository, file.blob));
   const missing = await pinnedTextIndex.missingPayloads(owner, [...keys.values()]);
   const batchSize = options.batchSize ?? PINNED_TEXT_READ_BATCH;
   for (let start = 0; start < missing.length; start += batchSize) {

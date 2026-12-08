@@ -163,7 +163,7 @@ function blobKeyOf(member: Extract<PinnedTextMember, { readonly blob: PinnedText
 }
 
 /** The composite identity of a payload, as one string: the key two inputs of a plan are deduplicated by. */
-function payloadKeyOf(blob: PinnedTextBlobKey): string {
+export function payloadKeyOf(blob: PinnedTextBlobKey): string {
   return [blob.repository, blob.blob, blob.objectFormat, blob.indexFormat].join('\u0000');
 }
 
