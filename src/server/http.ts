@@ -34,7 +34,7 @@ export function watchdogBound(env: Readonly<Record<string, string | undefined>>)
  */
 import { requestHistoryPreparation, requestHistoryRename } from '../product/store-preparation.js';
 import { existsSync, statSync } from 'node:fs';
-import { closeTrace, openTrace, runInTrace, withSpan, type TraceRun, withSpanSync } from '../obs/trace.js';
+import { closeTrace, flushTraceExport, openTrace, runInTrace, withSpan, type TraceRun, withSpanSync } from '../obs/trace.js';
 import { watchRequest } from './watchdog.js';
 import { requestStage } from './stage.js';
 import { log as logEvent } from '../obs/log.js';
@@ -656,7 +656,12 @@ const notServed = (message: string): Response => Response.json({ message }, { st
       try { await sources?.close(); } catch (error) { failure ??= error; }
       try { await options.orchestrator?.stop(); } catch (error) { failure ??= error; }
       try { await knowledgeHost.close(); } catch (error) { failure ??= error; }
-      if (obsTrace !== undefined) closeTrace(obsTrace);
+      if (obsTrace !== undefined) {
+        closeTrace(obsTrace);
+        // A stopping process exits as soon as its stop answers (`src/product-wiki/serve.ts`): what the run handed its
+        // collector reaches it here, or the bound named in `flushTraceExport` gives it up.
+        await flushTraceExport(obsTrace);
+      }
       if (failure !== undefined) throw failure;
     },
   };

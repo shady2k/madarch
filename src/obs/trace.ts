@@ -15,6 +15,14 @@
  * One run's trace is one file. Runs may nest (a server's session around a fill),
  * so the run a span belongs to is kept with the span when it starts, not read
  * again when it ends.
+ *
+ * Beside that offline sink stands OpenTelemetry's own exporter (ALX-3198): when
+ * the environment names a collector — `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or
+ * `OTEL_EXPORTER_OTLP_ENDPOINT`, the standard variables its exporter reads — the
+ * run's spans are also posted there by the SDK's `BatchSpanProcessor`. The sink
+ * stays what the run's evidence is, written whatever the collector does: it is
+ * the record a person reads offline, and its lines keep the fields
+ * `src/obs/trace-report.ts` and `src/knowledge/logs.ts` read.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
@@ -23,7 +31,8 @@ import { errorText } from '../model/error-text.js';
 import { DEFAULT_RAW_DAYS, forgetSideBytes, holdTraceWriter, isSweeping, releaseTraceWriter, sideBytesSinceWeigh, sweepRawTelemetry, type RawRetention } from './retention.js';
 import { dirname, join, resolve } from 'node:path';
 import { ROOT_CONTEXT, SpanKind, SpanStatusCode, trace, type Attributes, type AttributeValue, type Span } from '@opentelemetry/api';
-import { BasicTracerProvider, type ReadableSpan, type SpanProcessor } from '@opentelemetry/sdk-trace-base';
+import { BasicTracerProvider, BatchSpanProcessor, type ReadableSpan, type SpanProcessor } from '@opentelemetry/sdk-trace-base';
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 
 /** What a span may record about itself: counts, sizes, names and paths, never a value or a text it moved. */
 export type SpanAttributes = Readonly<Record<string, AttributeValue>>;
@@ -85,6 +94,10 @@ export interface TraceRun {
   openBytes: number;
   /** The pending batch flush, so a burst of spans costs one write rather than one per span (see `pushLine`). */
   flushSoon?: ReturnType<typeof setTimeout>;
+  /** The standard OTLP exporter of this run, when the environment names a collector (`OTEL_EXPORTER_OTLP_ENDPOINT`). */
+  network?: BatchSpanProcessor;
+  /** What this run's close handed its collector, so a stop can wait for it: it never rejects, and its wait is bounded. */
+  exportPending?: Promise<void>;
 }
 
 /**
@@ -426,6 +439,9 @@ class JsonlSpanProcessor implements SpanProcessor {
     if (isSweeping()) return;
     const run = spanRuns.get(span as unknown as object) ?? runStorage.getStore() ?? latest;
     if (run === undefined || run.closed) return;
+    // The standard export is independent of the store's bounds: a collector states what a run did, not what the
+    // machine kept, so it is fed before the sink decides whether it has room for the line.
+    try { run.network?.onEnd(span); } catch { /* the collector is not the work */ }
     // Only the accounting record may pass the bound while a run closes: its summary line, and no span beside it.
     if (run.final && span.name !== 'trace.summary') return;
     if (span.name === 'db.statement') run.statements += 1;
@@ -451,6 +467,29 @@ class JsonlSpanProcessor implements SpanProcessor {
     if (latest !== undefined) flushRun(latest);
     return Promise.resolve();
   }
+}
+
+/**
+ * The collector the environment names, if it names one: OpenTelemetry's own variables, read by its own exporter, so a
+ * deployment points madarch at its collector with no madarch-specific setting. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`
+ * states the traces route itself; `OTEL_EXPORTER_OTLP_ENDPOINT` is the base every signal is sent under.
+ */
+function otlpConfigured(): boolean {
+  for (const name of ['OTEL_EXPORTER_OTLP_TRACES_ENDPOINT', 'OTEL_EXPORTER_OTLP_ENDPOINT']) {
+    const value = process.env[name];
+    if (value !== undefined && value !== '') return true;
+  }
+  return false;
+}
+
+/**
+ * One run's standard OTLP export: the SDK's own batching exporter, beside the offline evidence sink rather than in
+ * place of it. A span is posted to the collector while the run writes its line to the store; a collector that is down
+ * or slow costs the run nothing, since the sink is what the run's record is.
+ */
+function networkExporter(): BatchSpanProcessor | undefined {
+  if (!enabled || !otlpConfigured()) return undefined;
+  try { return new BatchSpanProcessor(new OTLPTraceExporter()); } catch { return undefined; }
 }
 
 let provider: BasicTracerProvider | undefined;
@@ -539,12 +578,14 @@ export function openTrace(options: { readonly store: string; readonly runId: str
       mirror = undefined;
     }
   }
+  const network = networkExporter();
   const run: TraceRun = {
     runId: options.runId, store: options.store, file, logFile, startedAt: Date.now(), console: options.console === true,
     retention, buffer: [], lines: 0, closed: !enabled, samples: [], statements: 0,
     bytesWritten: 0, bytesDropped: 0, bytesSinceSweep: 0, budgetBase, sweeps: 0, aggregates: new Map(), final: false, openBytes,
     detailed: detailed(),
     ...(outputFile === undefined ? {} : { outputFile, outputLogFile }),
+    ...(network === undefined ? {} : { network }),
   };
   if (!enabled) { closeTraceFile(local); releaseTraceWriter(file); }
   else {
@@ -607,7 +648,38 @@ export function closeTrace(run: TraceRun): void {
     if (writer.mirror !== undefined) closeTraceFile(writer.mirror);
   }
   releaseTraceWriter(run.file);
+  // The collector receives what the run batched: the SDK exporter flushes and closes its own queue. A collector that
+  // refuses the batch rejects that promise — an `OTLPExporterError` on an HTTP 400 — and telemetry never changes what
+  // the work answered, nor a process's exit code: the rejection is taken here, and what a stop may still wait for is
+  // kept as an answer that never fails (ALX-3198).
+  if (run.network !== undefined) {
+    const network = run.network;
+    run.exportPending = Promise.resolve().then(() => network.shutdown()).then(() => undefined, () => undefined);
+  }
   if (latest === run) latest = undefined;
+}
+
+/**
+ * How long a close waits for a run's spans to reach its collector: one request on a local network answers in
+ * milliseconds, and a collector that is down must never hold a stopping process open. A span still queued when the
+ * bound elapses is dropped from the network copy — the run's sink holds it, and that is the record the run owes.
+ */
+const TRACE_EXPORT_FLUSH_MS = 2_000;
+
+/**
+ * Waits, at most `boundMs`, for what a closed run's collector export still owes. A process that stops and then calls
+ * `process.exit` (`src/product-wiki/serve.ts`, after `Server.stop`) ends with the batch still in the socket unless its
+ * stop waits here first; the bound is what keeps a down collector from holding the stop.
+ */
+export async function flushTraceExport(run: TraceRun | undefined, boundMs: number = TRACE_EXPORT_FLUSH_MS): Promise<void> {
+  const pending = run?.exportPending;
+  if (pending === undefined) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const bound = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, boundMs);
+    timer.unref?.();
+  });
+  try { await Promise.race([pending, bound]); } finally { if (timer !== undefined) clearTimeout(timer); }
 }
 
 /** The trace open in this piece of work, when one is. */
