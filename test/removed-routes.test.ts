@@ -26,7 +26,6 @@ const REMOVED: readonly string[] = [
   '/api/neighborhood?id=product:shop',
   '/api/view?view=er',
   '/api/view-frame?view=er',
-  '/api/rewrite-pages',
   '/api/glossary',
   '/api/documents',
   '/api/document?path=docs/product.md',
@@ -78,6 +77,11 @@ test('every read route section 8 deletes answers 404', async () => {
     expect({ path, status: response.status }).toEqual({ path, status: 404 });
   }
 }, 60_000);
+
+test('the removed rewrite command answers 404 to its former POST client', async () => {
+  const response = await fetch(`${server!.url}/products/shop/api/rewrite-pages`, { method: 'POST' });
+  expect(response.status).toBe(404);
+});
 
 test('a path whose writes are kept answers no read: GET is method not allowed', async () => {
   for (const path of WRITE_ONLY) {

@@ -35,12 +35,18 @@ it on the run's completion could not tell «the page was written again» from «
 skipped». The routes that do work — refresh and start from scratch — already cover the useful
 intents, so deleting the surface removes a data-loss path rather than a capability.
 
-`no-behavior`: no capability requirement names the action, and the requirements behind refresh and
-the reset are unchanged.
+Owner decision ALX-3219, variant 1, explicitly withdraws the rewrite action previously required by
+`docs/changes/madarch-m38l.11/capabilities/product-settings.md` (dangerous actions and
+`rewrite-pages-only`) and `docs/changes/madarch-64o5.136/capabilities/product-wiki.md`
+(settings dangerous actions). These historical proposals remain intact; neither requirement is in
+the current capability baseline. The requirements behind refresh and start from scratch are unchanged.
+
+`no-behavior` describes the delta against the current capability baseline, not the absence of a
+user-visible change.
 
 ## Preserved contracts
 
-- product-wiki/pages: «Начать с нуля» still removes the agent's pages and starts a fresh fill, and «Обновить» still refreshes the graph and the pages its producers write
+- product-wiki/pages: product documents remain readable as wiki pages; removing the rewrite command does not change page reading
 
 ## Coverage
 
