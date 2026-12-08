@@ -539,8 +539,12 @@ export function deadHttpViolations(root: string): ArchitectureViolation[] {
   return orderedViolations(found);
 }
 
-/** Short-lived internal servers do not expose a second product API. */
-const INTERNAL_SERVERS = new Set(['src/server/http.ts', 'src/adapters/store-preparation-owner.ts', 'src/fill/agent-graph.ts', 'src/product-wiki/serve.ts']);
+/**
+ * The servers that are surfaces of their own rather than a second product API: the product server, the store's
+ * preparation owner, a fill unit's graph server, the wiki's own standalone serve, and the MCP server, whose HTTP
+ * transport answers the Model Context Protocol and no product page or API of this server (decision 0036, ALX-3151).
+ */
+const INTERNAL_SERVERS = new Set(['src/server/http.ts', 'src/adapters/store-preparation-owner.ts', 'src/fill/agent-graph.ts', 'src/product-wiki/serve.ts', 'src/mcp/server.ts']);
 export function singleHttpServerViolations(root: string): ArchitectureViolation[] {
   const found: ArchitectureViolation[] = [];
   for (const file of moduleSet(root, ['src']).modules) {
