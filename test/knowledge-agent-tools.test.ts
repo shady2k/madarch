@@ -3,7 +3,7 @@
  * section 2): the counters a record holds, how two of them add, and the totals a page's journal reads.
  */
 import { describe, expect, test } from 'bun:test';
-import { addCounters, countersOf, journalOfUnit, NO_COUNTERS } from '../src/writer/journal.js';
+import { addCounters, countersOf, journalOfUnit, NO_COUNTERS } from '../src/knowledge/journal.js';
 
 describe('the journal counts what a call did, not only that it was made', () => {
   test('a line without counters reads as none, and a partial line fills every missing field with none', () => {

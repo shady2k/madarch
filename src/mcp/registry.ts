@@ -17,7 +17,7 @@ import { instructionsOf } from './registry/instructions.js';
 import { productTools, TOOL_DESCRIPTIONS } from './registry/product.js';
 import type { GraphContract } from '../graph/contract.js';
 import type { McpProfileName, McpToolDefinition, UnitToolAnswer } from './types.js';
-import type { ToolClient } from '../writer/units.js';
+import type { ToolClient } from '../knowledge/units.js';
 import { VERDICT_TOOL } from './verdicts.js';
 
 export { requiredEntityRelations, type FillCommandPort } from './registry/fill-commands.js';

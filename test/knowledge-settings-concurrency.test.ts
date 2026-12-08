@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { MANIFEST_FILE, PRODUCT_SCHEMA_VERSION } from '../src/product/manifest.js';
-import { DEFAULT_EDITORIAL_REQUESTS_PER_PAGE, MAX_EDITORIAL_REQUESTS } from '../src/writer/editorial.js';
+import { DEFAULT_EDITORIAL_REQUESTS_PER_PAGE, MAX_EDITORIAL_REQUESTS } from '../src/knowledge/editorial.js';
 import type { ChangeNotice } from '../src/knowledge/model.js';
 
 /**

@@ -11,7 +11,7 @@ import { pageOpinionKinds } from '../knowledge/markdown.js';
 import { declaredKindReads } from '../fill/stages/plugin-contract.js';
 import { KINDS_FILE, type FindingKind, type KindsManifest } from '../product/manifest/kinds.js';
 import { entityAddress, sourceAddress, type BrokenWhy, type Resolution } from '../knowledge/resolve.js';
-import { DOMAINS_FOLDER, PRODUCT_PATH } from '../writer/units.js';
+import { DOMAINS_FOLDER, PRODUCT_PATH } from '../knowledge/units.js';
 import type { Author } from './entities.js';
 import type { LoopGraph } from './graph.js';
 import type { ProblemText, ProblemTextCode } from '../problems/types.js';

@@ -23,7 +23,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { byCodePoint } from '../model/order.js';
 import { changedGrounds, graphKnowledgePages, type GroundChange, type IndexedPage } from '../knowledge/index/index.js';
-import { DOMAINS_FOLDER, PRODUCT_PATH } from '../writer/units.js';
+import { DOMAINS_FOLDER, PRODUCT_PATH } from '../knowledge/units.js';
 import { parseStatementRef, type Correction, type Question } from './entities.js';
 
 import { graphQuestions, graphCorrections, type LoopGraph } from './graph.js';

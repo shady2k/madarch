@@ -7,7 +7,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { journalOfUnit, NO_COUNTERS, readJournalFile } from '../src/writer/journal.js';
+import { journalOfUnit, NO_COUNTERS, readJournalFile } from '../src/knowledge/journal.js';
 
 const folders: string[] = [];
 

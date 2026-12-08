@@ -25,7 +25,7 @@ import { choosableRoles, readSettings, writePluginsUnconfined, writeRole } from 
 import { probePluginSandbox } from '../plugin/sandbox-probe.js';
 import { readKinds } from '../product/manifest/kinds.js';
 import { readFillTargets } from '../knowledge/fill-targets.js';
-import { MAX_EDITORIAL_REQUESTS } from '../writer/editorial.js';
+import { MAX_EDITORIAL_REQUESTS } from '../knowledge/editorial.js';
 import type { DraftEnv } from '../product/home.js';
 import { manifestPublicationState } from '../product/manifest-publication-state.js';
 import { renderDiagram, type DiagramRequest } from '../render/diagram-render.js';
