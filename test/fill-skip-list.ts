@@ -47,7 +47,7 @@ const SKIPPED_FILL_SUITES: readonly SkippedFillSuite[] = [
   { file: 'test/fill-resolution-graph.test.ts', brings: 'resolution and its static stages', because: 'it reads the calls, references and inheritance edges the resolution stage publishes' },
   // The wiki's pages are drawn from the temporal graph the static stages publish; this step's fill publishes the
   // tree and the history records, and the pages return with those stages' steps. The reader itself works: it opens
-  // the store and reads its pins (test/fill-one-store.test.ts, test/wiki-readers.test.ts).
+  // the store and reads its pins (test/daemon-one-store.test.ts, test/wiki-readers.test.ts).
   { file: 'test/knowledge-home-page.test.ts', brings: 'the history and static stages that publish the temporal graph', because: 'its page blocks read the commits and files those stages publish' },
   { file: 'test/knowledge-diagrams.test.ts', brings: 'the static stages that publish the temporal graph', because: 'its diagrams are drawn from the graph\'s symbols, operations and tables' },
   { file: 'test/writer-journal.test.ts', brings: 'the static stages that publish the temporal graph', because: 'its journal is read per page the graph holds' },

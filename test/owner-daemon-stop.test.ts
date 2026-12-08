@@ -36,6 +36,11 @@ for (const restart of ['daemon', 'foreground'] as const) test(`live daemon stop 
       // The home's server in the foreground, the way `madarch start` runs it: one entry, one server (ALX-3153).
       const port = await freePort();
       standalone = Bun.spawn(['bun', CLI, 'daemon-serve', '--home', home, '--port', String(port)], { env: { ...env, MADARCH_APP_DIST: join(app, 'dist') }, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
+      // Read beside the process, never by awaiting its stream: a live child's stderr closes only when it ends.
+      let said = '';
+      const stderrReader = (standalone.stderr as ReadableStream<Uint8Array>).getReader();
+      void (async () => { for (;;) { const next = await stderrReader.read(); if (next.done) return; said += new TextDecoder().decode(next.value); } })();
+      const explain = (): string => said;
       const url = `http://127.0.0.1:${port}/products/shop`;
       const deadline = Date.now() + 30_000;
       while (Date.now() < deadline) {
@@ -46,7 +51,7 @@ for (const restart of ['daemon', 'foreground'] as const) test(`live daemon stop 
         } catch { /* not listening yet */ }
         await Bun.sleep(100);
       }
-      throw new Error(`the foreground server published the catalogue within 30000 ms: no address answered; stderr was ${await new Response(standalone.stderr).text()}`);
+      throw new Error(`the foreground server published the catalogue within 30000 ms: no address answered; stderr was ${explain()}`);
     }
     const answer = await ensureDaemon({ home, port: 0, appFolder: app, env, print: () => {} });
     if (!answer.ok) throw new Error(answer.message);

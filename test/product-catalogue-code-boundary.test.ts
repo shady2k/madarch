@@ -36,18 +36,16 @@ import { manifestWithRepo } from '../src/product/manifest.js';
 import { createDraft } from '../src/product/draft.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import type { StartedServer } from '../src/server/http.js';
-import { prepareTestProduct, startPreparedServer } from './prepared-server.js';
+import { startPreparedServer } from './prepared-server.js';
 import { useFixturePlugins } from './enabled-plugins-fixture.js';
 import { commitProduct, SAMPLE_IDENTITY } from './knowledge-fixture.js';
 import { gitEnv } from './git-env.js';
 
 const folders: string[] = [];
 const servers: StartedServer[] = [];
-const closers: (() => Promise<void>)[] = [];
 
 afterEach(async () => {
   for (const server of servers.splice(0)) await server.stop();
-  for (const close of closers.splice(0)) await close();
   for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
 
@@ -171,7 +169,6 @@ const CODE_KINDS = ['code.repository', 'code.directory', 'code.file', 'code.gitl
 test('a fresh start publishes the catalogue before any fill, and the product links one repository', async () => {
   const base = scratch();
   const productFolder = product(base, 'catalogue-start', sourceRepository(base));
-  closers.push(await prepareTestProduct(productFolder, base));
   const served = await startPreparedServer({ productFolder, knowledgeRoot: knowledgeRootOf(base), appFolder: join(builtApp(base), 'dist'), port: 0 });
   servers.push(served);
   // The app's first read: the catalogue is the manifest's, so it stands before any fill and without an agent.
@@ -216,7 +213,6 @@ test('a fill with a linked repository publishes code entities of that repository
 test('a product that links no repository has its catalogue and no code entity at all', async () => {
   const base = scratch();
   const productFolder = product(base, 'catalogue-empty');
-  closers.push(await prepareTestProduct(productFolder, base));
   const served = await startPreparedServer({ productFolder, knowledgeRoot: knowledgeRootOf(base), appFolder: join(builtApp(base), 'dist'), port: 0 });
   servers.push(served);
   expect((await fetch(`${served.url}/api/status`)).status).toBe(200);
@@ -401,7 +397,6 @@ for (const linked of [true, false]) test(`the managed press gives its agent the 
   const oldPath = process.env['PATH'];
   process.env['PATH'] = `${bin}:${oldPath ?? ''}`;
   try {
-    closers.push(await prepareTestProduct(productFolder, base));
     const served = await serveReady(productFolder, base);
     await fillWithAgent(served.url, ['domain']);
   } finally {

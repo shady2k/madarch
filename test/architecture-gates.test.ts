@@ -703,7 +703,7 @@ describe('gate 6: one command list and one route list', () => {
     ].join('\n') });
     const found = commandListViolations(home);
     expect(found.some((violation) => violation.symbol === 'alias')).toBe(true);
-    expect(found.some((violation) => violation.symbol === 'declared serve')).toBe(true);
+    expect(found.some((violation) => violation.symbol === 'declared bootstrap')).toBe(true);
   });
 
   test('a route table entry that spells its path is an alias and is refused', async () => {

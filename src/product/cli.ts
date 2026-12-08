@@ -149,7 +149,7 @@ interface CommandSpec {
   /** The positional words it takes, in order; a trailing ? marks an optional word. */
   positionals: readonly string[];
   /** The flags it takes, beside the ones they both share. */
-  flags: { home: boolean; product: boolean; port: boolean; open: boolean; branch: boolean; yes: boolean; source?: boolean; mode?: boolean; host?: boolean; run?: boolean; workers?: boolean; steps?: boolean; store?: boolean; probe?: boolean; agent?: boolean; entity?: boolean; vertex?: boolean; template?: boolean; slow?: boolean; maxUnits?: boolean; retries?: boolean };
+  flags: { home: boolean; product: boolean; port: boolean; open: boolean; branch: boolean; yes: boolean; source?: boolean; mode?: boolean; host?: boolean; run?: boolean; workers?: boolean; store?: boolean; probe?: boolean; agent?: boolean; entity?: boolean; vertex?: boolean; template?: boolean; slow?: boolean; maxUnits?: boolean; retries?: boolean };
 }
 
 /** The specs the subcommands answer to, whole. */
@@ -190,7 +190,6 @@ interface Parsed {
   host: string | undefined;
   run: string | undefined;
   workers: number | undefined;
-  steps: readonly string[] | undefined;
   store: string | undefined;
   probe: boolean;
   agent: string | undefined;
@@ -222,7 +221,6 @@ function flagNamesFor(flags: CommandSpec['flags']): readonly string[] {
     ...(flags.mode ? ['--mode'] : []),
     ...(flags.run ? ['--run'] : []),
     ...(flags.workers ? ['--workers'] : []),
-    ...(flags.steps ? ['--steps'] : []),
     ...(flags.store ? ['--store'] : []),
     ...(flags.probe ? ['--probe-acp'] : []),
     ...(flags.agent ? ['--agent'] : []),
@@ -244,7 +242,7 @@ function flagNamesFor(flags: CommandSpec['flags']): readonly string[] {
  * Returns the parse, or the number of the exit a refusal needs.
  */
 function parse(spec: CommandSpec, given: readonly string[]): Parsed | number {
-  const parsed: Parsed = { words: [], home: undefined, product: undefined, port: undefined, open: true, branch: undefined, yes: false, source: undefined, mode: undefined, host: undefined, run: undefined, workers: undefined, steps: undefined, store: undefined, probe: false, agent: undefined, template: undefined, slow: undefined, json: false };
+  const parsed: Parsed = { words: [], home: undefined, product: undefined, port: undefined, open: true, branch: undefined, yes: false, source: undefined, mode: undefined, host: undefined, run: undefined, workers: undefined, store: undefined, probe: false, agent: undefined, template: undefined, slow: undefined, json: false };
   const seen = new Set<string>();
   const flags = flagNamesFor(spec.flags).map((name) => `${name}${name === '--no-open' ? '' : ' <value>'}`).join(', ');
   for (let i = 0; i < given.length; i++) {
@@ -421,14 +419,6 @@ function parse(spec: CommandSpec, given: readonly string[]): Parsed | number {
       const problem = valueProblem('--vertex', value);
       if (problem !== undefined) { console.error(problem); console.error('run madarch --help for help'); return 2; }
       parsed.vertex = value!.trim();
-      continue;
-    }
-    if (name === '--steps') {
-      if (!spec.flags.steps) return unknownOption(arg, flags);
-      const value = flagValue();
-      const problem = valueProblem('--steps', value);
-      if (problem !== undefined) { console.error(problem); console.error('run madarch --help for help'); return 2; }
-      parsed.steps = value!.split(',').map((step) => step.trim()).filter((step) => step !== '');
       continue;
     }
     if (name === '--port') {
