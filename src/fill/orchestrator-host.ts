@@ -280,6 +280,7 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
   }
 
   const orchestrators = new Map<string, FillOrchestrator>();
+  const activeRuns = new Map<string, FillOrchestrator>();
 
   /**
    * The orchestrator for one product under one set of limits (madarch-huq3.2): a run pressed with bounds of its own drives over
@@ -320,7 +321,7 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
       limits: runLimits,
       ...(options.log === undefined ? {} : { log: options.log }),
     });
-    orchestrators.set(product.name, built);
+    orchestrators.set(key, built);
     return built;
   }
 
@@ -348,7 +349,7 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
     },
     async control(request: { readonly productFolder: string; readonly runId: string; readonly action: FillRunControl; readonly product?: string; readonly eligible?: RunControlEligibility }): Promise<FillRunControlAnswer | null> {
       const product: FillProduct = { name: request.product ?? productNameOf(request.productFolder), folder: request.productFolder };
-      const built = await orchestratorFor(product);
+      const built = activeRuns.get(request.runId) ?? await orchestratorFor(product);
       if ('ok' in built) return { ok: false, code: built.code, reason: built.reason };
       const status = await runStatus(built, request.runId);
       if (status === null) return null;
@@ -373,6 +374,7 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
       const built = await withSpan('fill.ready', { 'madarch.product': request.product.name }, async () => await orchestratorFor(request.product, request.limits));
       if ('ok' in built) return built;
       const orchestrator = built;
+      activeRuns.set(request.runId, orchestrator);
       beginRunHeartbeat(orchestrator, request.runId, request.claim);
       // The claim's heartbeat lasts as long as this attempt drives the run: an attempt that returned — settled,
       // refused or given up — leaves a claim that is no longer this process's to keep alive (ALX-2024).
@@ -426,7 +428,10 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
       } catch (error) {
         if (runControlClaimLapsed(error) === undefined) throw error;
         return { ok: false, code: 'fill-orchestrator/claim-lapsed', reason: String(error) };
-      } finally { stopHeartbeat(orchestrator); }
+      } finally {
+        if (activeRuns.get(request.runId) === orchestrator) activeRuns.delete(request.runId);
+        stopHeartbeat(orchestrator);
+      }
     },
     async status(request: { readonly product: FillProduct; readonly runId: string }): Promise<RunStatus | null> {
       const built = await orchestratorFor(request.product);
@@ -438,6 +443,7 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
       stopped = true;
       for (const orchestrator of orchestrators.values()) stopHeartbeat(orchestrator);
       orchestrators.clear();
+      activeRuns.clear();
       if (opening === undefined) return;
       const opened = await opening;
       let failure: unknown;

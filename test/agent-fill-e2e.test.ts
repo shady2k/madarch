@@ -364,7 +364,7 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
     });
     const pressed = await fetch(`${originalUrl}/api/fill-selected`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ selected: ['doc.decision'], agent: 'opencode', tokenCap: 1_000 }),
+      body: JSON.stringify({ selected: ['doc.decision'], agent: 'opencode', tokenCap: 1_000, maxUnits: 1000, retries: 0 }),
     });
     const body = await pressed.json() as { runId?: string };
     if (pressed.status !== 202 || body.runId === undefined) {
