@@ -602,6 +602,7 @@
     "test/import-cycle-fresh-process.test.ts": 21421,
     "test/mcp-registry.test.ts": 12576,
     "test/architecture-mcp-registry.test.ts": 9978,
-    "test/glob-parity.test.ts": 4501
+    "test/glob-parity.test.ts": 4501,
+    "test/completed-snapshot-read.test.ts": 22151
   }
 }

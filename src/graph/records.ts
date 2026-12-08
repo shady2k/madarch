@@ -27,6 +27,12 @@ export interface AssertionRecordRequest {
   readonly subjectUids?: readonly string[];
   readonly subjectIds?: readonly number[];
   readonly subjectKeys?: readonly Readonly<Record<string, unknown>>[];
+  /**
+   * The subjects a declared field's own value table names: one that ever stated one of these values on the field is a
+   * candidate, and the caller keeps the ones that state it now (madarch-khdwz). The walk is the lookup
+   * `readKindSubjectsByValue` makes, so the rows are the subjects that stated a value and never the kind's own size.
+   */
+  readonly subjectValues?: readonly { readonly field: string; readonly values: readonly unknown[] }[];
   readonly edgeEndpoints?: { readonly direction: 'from' | 'to'; readonly ids: readonly number[] };
   readonly identities?: readonly { id: number; uid: string; key: Record<string, unknown> }[];
 }
@@ -117,6 +123,17 @@ export async function readKindsAssertions(tx: SqlExecutor, requests: readonly As
       } else if (request.sort === 'edge' && hasMerges) from = `graph_effective_edges(${context()},${valid()},${recorded()})`;
       if (request.subjectIds !== undefined) { const subjects = param(request.subjectIds); where.push(request.sort === 'vertex' && hasMerges ? `n.id IN (SELECT ${canonical('requested.id')} FROM unnest(${subjects}::bigint[]) requested(id))` : `n.id=ANY(${subjects}::bigint[])`); }
       if (request.subjectUids !== undefined) { const subjects = param(request.subjectUids); where.push(request.sort === 'vertex' && hasMerges ? `n.id IN (SELECT ${canonical('requested.id')} FROM node requested WHERE requested.uid=ANY(${subjects}::uuid[]))` : `n.uid=ANY(${subjects}::uuid[])`); }
+      if (request.sort === 'vertex' && request.subjectValues !== undefined) {
+        // One value table walk per declared field, OR-ed: a field whose values name nobody is no clause, so a request
+        // that names no value of any field narrows nothing (a caller that asks for no subject asks for none).
+        const clauses = request.subjectValues.filter(named => named.values.length > 0).map(named => {
+          const table = assertionValueTableName(request.kind, 'vertex', named.field);
+          const values = param(named.values);
+          const walked = `SELECT nv.id FROM "${table}" v JOIN assertion_vertex_subject s ON s.assertion_id=v.assertion_id JOIN edge e ON e.id=s.subject_edge_id JOIN node nv ON nv.id=e.to_node WHERE v.value=ANY(${values})`;
+          return hasMerges ? `n.id IN (SELECT ${canonical('walked.id')} FROM (${walked}) walked)` : `n.id IN (${walked})`;
+        });
+        if (clauses.length > 0) where.push(`(${clauses.join(' OR ')})`);
+      }
       if (request.sort === 'vertex' && request.subjectKeys !== undefined) {
         const keyFields = selector.contract?.vertex.find(kind => kind.name === request.kind)?.key ?? [];
         const exact = request.subjectKeys.filter(key => Object.keys(key).length === keyFields.length && keyFields.every(field => Object.hasOwn(key, field)));
@@ -187,8 +204,8 @@ export async function readKindsAssertions(tx: SqlExecutor, requests: readonly As
 }
 
 /** Internal numeric joins never become public identities. */
-export async function readKindAssertions(tx: SqlExecutor, sort: 'vertex' | 'edge', kind: string, fields: readonly string[], selector: AssertionRecordSelector & Pick<AssertionRecordRequest, 'subjectUids' | 'subjectIds' | 'identities' | 'repositoryKinds' | 'subjectKeys' | 'edgeEndpoints'> = {}): Promise<AssertionRecord[]> {
-  return await withSpan('graph.records.kind', { 'graph.kind': kind }, async () => (await readKindsAssertions(tx, [{ sort, kind, fields, ...(selector.repositoryKinds === undefined ? {} : { repositoryKinds: selector.repositoryKinds }), ...(selector.identities === undefined ? {} : { identities: selector.identities }), ...(selector.subjectUids === undefined ? {} : { subjectUids: selector.subjectUids }), ...(selector.subjectIds === undefined ? {} : { subjectIds: selector.subjectIds }), ...(selector.subjectKeys === undefined ? {} : { subjectKeys: selector.subjectKeys }), ...(selector.edgeEndpoints === undefined ? {} : { edgeEndpoints: selector.edgeEndpoints }) }], selector))[0]!);
+export async function readKindAssertions(tx: SqlExecutor, sort: 'vertex' | 'edge', kind: string, fields: readonly string[], selector: AssertionRecordSelector & Pick<AssertionRecordRequest, 'subjectUids' | 'subjectIds' | 'identities' | 'repositoryKinds' | 'subjectKeys' | 'subjectValues' | 'edgeEndpoints'> = {}): Promise<AssertionRecord[]> {
+  return await withSpan('graph.records.kind', { 'graph.kind': kind }, async () => (await readKindsAssertions(tx, [{ sort, kind, fields, ...(selector.repositoryKinds === undefined ? {} : { repositoryKinds: selector.repositoryKinds }), ...(selector.identities === undefined ? {} : { identities: selector.identities }), ...(selector.subjectUids === undefined ? {} : { subjectUids: selector.subjectUids }), ...(selector.subjectIds === undefined ? {} : { subjectIds: selector.subjectIds }), ...(selector.subjectKeys === undefined ? {} : { subjectKeys: selector.subjectKeys }), ...(selector.subjectValues === undefined ? {} : { subjectValues: selector.subjectValues }), ...(selector.edgeEndpoints === undefined ? {} : { edgeEndpoints: selector.edgeEndpoints }) }], selector))[0]!);
 }
 
 /** A subject one declared field's value names: its node, its uid and its own key. */

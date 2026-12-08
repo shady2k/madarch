@@ -17,7 +17,7 @@ import { bindTestWriteCapability } from './write-capability-fixture.js';
 import { readProgress } from '../src/graph/fill-orchestration.js';
 import { readKindAssertions } from '../src/graph/records.js';
 import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
-import { successfulPluginSnapshot, pluginSnapshotVertices } from '../src/graph/plugin-turns.js';
+import { successfulPluginSnapshots, pluginSnapshotVertices } from '../src/graph/plugin-turns.js';
 
 const roots: string[] = [];
 afterAll(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }); });
@@ -135,7 +135,7 @@ test('a named successful snapshot keeps every earlier partition after a later pu
   const { f, owner, run, rows } = await open();
   try {
     expect((await run('snapshot-first')).state).toBe('succeeded');
-    const snapshot = await successfulPluginSnapshot(owner, 'snapshot-first', 'partitions:Items');
+    const snapshot = (await successfulPluginSnapshots(owner, 'snapshot-first', ['partitions:Items'])).get('partitions:Items')!;
     expect(snapshot.unitUid).toMatch(/^[0-9a-f-]{36}$/);
     expect(Object.keys(snapshot).sort()).toEqual(['recordedAt', 'unitUid', 'validAt']);
     expect(Number.isFinite(Date.parse(snapshot.recordedAt))).toBe(true);
