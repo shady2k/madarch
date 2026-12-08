@@ -904,6 +904,20 @@ export class ReadContext {
     });
   }
 
+  /**
+   * The immutable content one target retains (ADR 0042 R3): the selected opinion of its declared content field, read from
+   * the graph's own assertions. A published catalogue hides that field from ordinary reads — its value is the content a
+   * citation stands on, not graph text a caller edits — so a proof of evidence reads it here, bounded to one target and
+   * one field, with no support chains walked.
+   */
+  async taskImmutableContent(target: EntityValue, contentField: string): Promise<string | undefined> {
+    const rows = await loadAssertions(this.tx, 'vertex', target.kind, [contentField], [Number(target.nodeId)],
+      { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, projectMergedSubjects: this.hasMerges, resolvedAssertionIds: this.resolutionAssertionIds });
+    const selection = this.selection(rows.filter(row => row.property === contentField));
+    return selection.contested || selection.selected === null || typeof selection.selected.value !== 'string'
+      ? undefined : selection.selected.value;
+  }
+
   async taskFields(entity: EntityValue, wanted?: readonly (string | undefined)[]) {
     const declared = this.published.kinds.find(kind => kind.name === entity.kind)?.fields ?? [];
     const fields = wanted === undefined ? declared : declared.filter(field => wanted.includes(field.name));
@@ -980,10 +994,12 @@ export class ReadContext {
         OFFSET CASE WHEN requested.position=1 THEN $2::int ELSE 0 END LIMIT $3::int
       ) linked ORDER BY requested.position, linked.discriminator COLLATE "C", linked.edge LIMIT $3::int`,
     [assertions.map(row => row.id), skip, limit]));
-    const evidence = rows.map(row => ({
-      index: Number(row.position) - 1, uid: row.uid,
-      ...JSON.parse(row.discriminator) as { relation: string; locator: Record<string, unknown> },
-    }));
+    const evidence = rows.map(row => {
+      // The position the caller asked by is this window's own: the discriminator's index is the write's evidence
+      // entry number, and spreading it here let a second entry answer for a candidate the window never held.
+      const { relation, locator } = JSON.parse(row.discriminator) as { relation: string; locator: Record<string, unknown> };
+      return { index: Number(row.position) - 1, uid: row.uid, relation, locator };
+    });
     const states = await readEvidenceStates(this.tx, this.readContract, evidence.map(link => ({
       targetUid: link.uid, locator: link.locator, assertion: assertions[link.index]!,
     })), { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough },

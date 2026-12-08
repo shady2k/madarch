@@ -48,9 +48,17 @@ export function sourceRange(blob: string, options: SourceRange) {
   };
 }
 
+/**
+ * The Git object id of one blob's content, by Git's own rule (`sha1("blob <bytes>\\0" + content)`): the id a tree entry
+ * for exactly these bytes carries. One owner for the rule, so content and blob id are never compared by guesswork.
+ */
+export function gitBlobIdOf(content: string): string {
+  return createHash('sha1').update(`blob ${Buffer.byteLength(content)}\0`).update(content).digest('hex');
+}
+
 export function sourceTextOf(content: string, options: SourceRange, retainedDigest?: string) {
   const bytes = Buffer.byteLength(content);
-  const blob = retainedDigest ?? createHash('sha1').update(`blob ${bytes}\0`).update(content).digest('hex');
+  const blob = retainedDigest ?? gitBlobIdOf(content);
   const { from, fromColumn = 1, to, moved } = sourceRange(blob, options);
   const lines = content.split('\n');
   if (lines.at(-1) === '') lines.pop();

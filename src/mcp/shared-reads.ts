@@ -7,7 +7,7 @@ import type { KindsManifest } from '../product/manifest/kinds.js';
 import type { AgentSourceReads } from '../plugin/agent-source.js';
 import { sharedReadRequests, type SharedReadInput, type SharedReadTool } from './read-arguments.js';
 import { ReadPage, ReadRefusal, READ_BYTES, READ_NOTE_BYTES, readCursorSecret, readError, readFailure } from './read-response.js';
-import { entities, graphText, overview, search, sourceSelector, targetError } from './shared-read-data.js';
+import { entities, evidenceSupport, graphText, overview, search, sourceSelector, targetError, type EvidenceSupport } from './shared-read-data.js';
 import type { UnitToolAnswer } from './types.js';
 
 type PinnedRequest = Parameters<AgentSourceReads['readText']>[0] & { readonly commit?: string };
@@ -65,6 +65,7 @@ function graphChunk(value: string, from: number, column: number, to: number, req
 
 function textPage(
   page: ReadPage, uid: string, field: string, chunk: TextChunk, from: number, column: number, requestedEnd: number | undefined, to: number,
+  support?: EvidenceSupport, pinnedSource?: boolean,
 ): UnitToolAnswer {
   const { lines } = chunk;
   if (from > lines || (requestedEnd !== undefined && requestedEnd > lines)) return rangeInvalid(lines);
@@ -72,7 +73,18 @@ function textPage(
     ref: { uid }, field, text,
     range: { lineStart: from, lineEnd: end, ...(column === 1 ? {} : { startsMidLine: true }), ...(endsMidLine ? { endsMidLine: true } : {}) },
     lines,
-    evidenceUnavailable: { code: 'EVIDENCE_INVALID', fixHint: 'This read did not resolve an immutable evidence target.' },
+    ...(support === undefined
+      ? { evidenceUnavailable: {
+          code: 'EVIDENCE_UNRESOLVED',
+          fixHint: pinnedSource === true
+            ? 'This read resolved no admitted immutable content target for the file; cite evidence only from an admitted blob entity.'
+            : 'Graph text is not immutable evidence; cite the field\'s own evidence through get_entities with include [\'evidence\'].',
+        } }
+      : { evidenceBase: {
+          target: support.target, path: support.path,
+          ...(support.commit === undefined ? {} : { commit: support.commit }),
+          digest: support.digest,
+        } }),
   });
   const end = Math.min(to, lines);
   const following = chunk.next ?? (end < (requestedEnd ?? lines) ? { line: end + 1, column: 1 } : null);
@@ -113,21 +125,26 @@ async function prepareText(
   const from = page.position.offset || start;
   const column = page.position.column ?? 1;
   const to = Math.min(args.lineEnd ?? Number.MAX_SAFE_INTEGER, from + (column === 1 ? 199 : 0));
-  const finish = (chunk: TextChunk) => textPage(page, held.uid, args.field, chunk, from, column, args.lineEnd, to);
+  const finish = (chunk: TextChunk, support?: EvidenceSupport, pinnedSource?: boolean) =>
+    textPage(page, held.uid, args.field, chunk, from, column, args.lineEnd, to, support, pinnedSource);
   if (args.field !== sourceSelector(manifest, held.kind)) {
     const value = await graphText(read, held, args.field);
     if (value === undefined) return readFailure(readError('INVALID_ARGUMENT', 'The kind does not declare that text selector.', 'Use graph_overview to find declared text fields.', '/field'));
     if (value.contested) return readFailure(readError('TEXT_CONFLICT', 'The text has disputed opinions.', "Call get_entities with include ['opinions','evidence'].", '/field'));
-    return typeof value.selected?.value === 'string' ? finish(graphChunk(value.selected.value, from, column, to, args.lineEnd)) : sourceUnavailable();
+    return typeof value.selected?.value === 'string'
+      ? finish(graphChunk(value.selected.value, from, column, to, args.lineEnd), undefined, false)
+      : sourceUnavailable();
   }
   const pinned = await read.taskFile(held, source.publishedPins === true);
   if (pinned === undefined || source.readPinned === undefined) return sourceUnavailable();
+  // The citation is resolved in the read's own snapshot, before the pinned bytes are asked for.
+  const support = await evidenceSupport(read, manifest, held, pinned);
   const ask = { ...pinned, moved: false, from, to, ...(column === 1 ? {} : { fromColumn: column }) };
   return async () => {
     const found = await source.readPinned!(ask);
     if (found === undefined || found.binary === true || found.blob !== pinned.blob || found.moved === true ||
       typeof found.text !== 'string' || typeof found.lines !== 'number') return sourceUnavailable();
-    const result = finish({ text: found.text, lines: found.lines, next: (found.next ?? null) as TextChunk['next'] });
+    const result = finish({ text: found.text, lines: found.lines, next: (found.next ?? null) as TextChunk['next'] }, support, true);
     if (!result.isError) await source.onPinnedRead?.(ask);
     return result;
   };

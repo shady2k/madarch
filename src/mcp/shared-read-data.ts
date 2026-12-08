@@ -1,6 +1,9 @@
 import { fieldNameOf, kindTypeNameOf, typeNameOf } from '../graphql/names.js';
 import { byCodePoint } from '../model/order.js';
 import { declaredKindFields, fileTextKind, type KindsManifest } from '../product/manifest/kinds.js';
+import { resolveFileText } from '../knowledge/file-text-kind.js';
+import { evidenceSupportRoles } from '../graph/evidence-support.js';
+import { gitBlobIdOf } from '../knowledge/product-pinned-source.js';
 import type { GraphContract } from '../graph/contract.js';
 import type { EntityValue, ReadContext } from '../graph/graphql-read.js';
 import type { SharedReadInput } from './read-arguments.js';
@@ -87,6 +90,93 @@ export async function overview(
   }, { group: row => row.header.kind, limit: args.limit ?? 50, extra, fixHint: 'Request the catalogue without kind details, or narrow kinds.' });
 }
 
+/** The immutable content entity the fill admitted for this exact content, named completely (key edges included). */
+export interface EvidenceSupportRef {
+  readonly kind: string;
+  readonly key: Readonly<Record<string, unknown>>;
+  readonly keyEdges?: Readonly<Record<string, { readonly uid: string }>>;
+}
+
+/** The citation one pinned source read stands on: the immutable content entity, proven to be this file's bytes. */
+export interface EvidenceSupport {
+  readonly target: EvidenceSupportRef;
+  /** The content digest the target's own key holds: what the citation says the bytes were. */
+  readonly digest: string;
+  /** The path inside the pinned repository the fill read the content at. */
+  readonly path: string;
+  /** The commit the pinned tree was verified at, when the adapter names one. */
+  readonly commit?: string;
+}
+
+/** The locator one evidence attachment states, as the writer wrote it (`{index, relation, locator}`). */
+function locatedPath(discriminator: string): string | undefined {
+  try {
+    const held = JSON.parse(discriminator) as { readonly locator?: { readonly path?: unknown } };
+    return typeof held?.locator?.path === 'string' ? held.locator.path : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The immutable content target one pinned source read stands on (ADR 0042 R3), proven rather than assumed.
+ *
+ * The file's own evidence names the content entity its fill admitted; this resolver accepts it only when the proof is
+ * positive on all four coordinates the contract names: the repository and path are the ones the pinned tree answered,
+ * the commit is the pin's own (never a locator's stale one), and the immutable content **is exactly the file's bytes**
+ * — its Git object id equals the blob the graph names at that path. That last check is the one that cannot be fooled by
+ * a producer's placeholder format: a repository inventory, a stable tree row, or another file's snapshot has another id.
+ * The declared support relation (`evidence-support` → its `about` edge) must also hold for the file, so the citation is
+ * one the reader opens at the source lines; `keyEdges` are returned in full so a kind that names a parent is cited, not
+ * dropped.
+ *
+ * Zero or several distinct proven targets answer `undefined` (the caller answers `evidenceUnavailable`): a citation is
+ * never manufactured, and a file whose fill cited only a placeholder still reads its text.
+ */
+export async function evidenceSupport(
+  read: ReadContext, manifest: KindsManifest, file: EntityValue, pinned: { readonly path: string; readonly blob: string; readonly commit?: string },
+): Promise<EvidenceSupport | undefined> {
+  const roles = resolveFileText(manifest);
+  const values = await read.taskFields(file, [roles.blob]);
+  const held = values.find(({ field }) => field.name === roles.blob);
+  if (held === undefined) return undefined;
+  const support = evidenceSupportRoles(manifest.semanticBindings);
+  const proven = new Map<string, EvidenceSupport>();
+  // Every active opinion of the file's blob may carry the fill's citation; each is proven or dropped on its own.
+  for (const assertion of held.candidates) {
+    for (const attachment of assertion.evidenceAttachments) {
+      const path = locatedPath(attachment.locator);
+      if (path !== undefined && path !== pinned.path) continue;
+      const target = await read.taskEntity({ uid: attachment.targetUid });
+      if (target === undefined || typeof target === 'string') continue;
+      const declared = manifest.kinds.get(target.kind)?.evidence;
+      if (declared?.immutable !== true || declared.digestField === undefined || declared.contentField === undefined) continue;
+      if (support !== undefined && (target.kind !== support.kind || !await relatesToFile(read, target, file, support))) continue;
+      const content = await read.taskImmutableContent(target, declared.contentField);
+      if (content === undefined) continue;
+      // The positive proof: the immutable content is the file's own bytes at the verified blob.
+      if (gitBlobIdOf(content) !== pinned.blob) continue;
+      const [identity] = await read.taskIdentities([target]);
+      const digest = identity?.key[declared.digestField];
+      if (identity === undefined || typeof digest !== 'string') continue;
+      proven.set(target.uid, {
+        target: identity, digest, path: pinned.path,
+        ...(pinned.commit === undefined ? {} : { commit: pinned.commit }),
+      });
+    }
+  }
+  return proven.size === 1 ? [...proven.values()][0] : undefined;
+}
+
+/** Whether the declared support relation places this content entity at this file, in the read's snapshot. */
+async function relatesToFile(
+  read: ReadContext, target: EntityValue, file: EntityValue,
+  support: { readonly edgeKind: string; readonly direction: 'from' | 'to' },
+): Promise<boolean> {
+  const [links] = await read.taskLinkBatch([{ nodeId: target.nodeId, side: support.direction, kinds: [support.edgeKind], limit: 16 }]);
+  return (links ?? []).some(link => link.other.uid === file.uid);
+}
+
 function clip(text: string): string {
   return Array.from(text.slice(0, 482)).slice(0, 240).join('');
 }
@@ -136,7 +226,8 @@ function textFields(values: Awaited<ReturnType<ReadContext['taskFields']>>, mani
       lines: !contested && typeof selected?.value === 'string' ? countLines(selected.value) : undefined,
       citeable: false,
     })),
-    ...(source === undefined ? [] : [{ field: source, source: 'pinned' as const, lines: undefined, citeable: false }]),
+    // A pinned source is not judged here: whether a read can cite it is decided when the text is read.
+    ...(source === undefined ? [] : [{ field: source, source: 'pinned' as const, lines: undefined }]),
   ];
 }
 
