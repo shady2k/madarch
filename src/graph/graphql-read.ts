@@ -2061,9 +2061,9 @@ export class ReadContext {
       if (roles.repositories.size > 0 && declaration !== undefined && blobField !== undefined && pathField !== undefined && parent !== undefined) {
         const sql = new Sql();
         const wantedPath = sql.param(path, '::text');
-        const narrow = !this.hasMerges && pathField.type === 'text';
+        const narrow = pathField.type === 'text';
         const candidates = !narrow ? '' : `WITH candidates AS MATERIALIZED (
-          SELECT DISTINCT subject.to_node AS id
+          SELECT DISTINCT ${this.hasMerges && !declaration.key.includes(pathField.name) ? `graph_assertion_target(subject.to_node,path_opinion.assertion_id,${this.contexts[0]},'${this.validAt.replaceAll("'", "''")}'::timestamptz,'${this.recordedAt.replaceAll("'", "''")}'::timestamptz)` : this.hasMerges ? this.canonicalNode('subject.to_node') : 'subject.to_node'} AS id
           FROM "${assertionValueTableName(kind, 'vertex', pathField.name)}" path_opinion
           JOIN assertion_vertex_subject attachment USING (assertion_id) JOIN edge subject ON subject.id=attachment.subject_edge_id
           WHERE path_opinion.value=${wantedPath}
