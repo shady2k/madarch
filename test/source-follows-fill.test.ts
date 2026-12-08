@@ -26,6 +26,7 @@ import { publishValidatedManifests, validateProductManifests } from '../src/grap
 import { bindTestWriteCapability } from './write-capability-fixture.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
+import { manifestWithRepo } from '../src/product/manifest.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
 import { fillInProcess } from './fill-inline.js';
 import { activateTestProduct, startPreparedServer, retainTestStorePreparationOwner } from './prepared-server.js';
@@ -65,8 +66,13 @@ fields:
   type: text
   producers:
   - person
+- name: variant
+  type: text
+  producers:
+  - person
 key:
 - path
+- variant
 key-edges:
 - role: source-repository
   edge: source-repository
@@ -101,7 +107,7 @@ const headOf = (): string => git(repository, 'rev-parse', 'HEAD');
 const blobOf = (path: string): string => git(repository, 'rev-parse', `HEAD:${path}`);
 
 /** One file's blob, as a fill states it: the text of a file is read by the blob the graph names (decision 0037). */
-async function publishBlob(path: string, blob: string, previousCommit?: string): Promise<void> {
+async function publishBlob(path: string, blob: string, previousCommit?: string, target = { repo: 'code', variant: 'primary' }): Promise<void> {
   const read = readKinds(folder);
   if (!read.present) throw new Error('the fixture manifest is absent');
   const contract = graphContractOf(read.manifest);
@@ -109,12 +115,12 @@ async function publishBlob(path: string, blob: string, previousCommit?: string):
   try {
     await owner.transaction('write', async (tx) => {
       await bindTestWriteCapability(tx, contract);
-      const repository = { kind: 'code.repository', key: { name: 'code' } };
-      const source = { kind: 'fixture-text', key: { path }, keyEdges: { 'source-repository': repository } };
-      const revision = { kind: 'code.commit', key: { hash: headOf() } };
+      const parent = { kind: 'code.repository', key: { name: target.repo } };
+      const source = { kind: 'fixture-text', key: { path, variant: target.variant }, keyEdges: { 'source-repository': parent } };
+      const revision = { kind: 'code.commit', key: { hash: git(join(folder, 'repos', target.repo), 'rev-parse', 'HEAD') } };
       const provenance = { producer: 'fixture', producerVersion: '1' };
-      await publishGraphDrafts(tx, contract, { vertices: [{ ...source, ...provenance, values: { blob } }, { ...revision, ...provenance }], removals: [], edges: [
-        { kind: 'source-repository', from: source, to: repository, ...provenance },
+      await publishGraphDrafts(tx, contract, { vertices: [{ ...parent, ...provenance }, { ...source, ...provenance, values: { blob } }, { ...revision, ...provenance }], removals: [], edges: [
+        { kind: 'source-repository', from: source, to: parent, ...provenance },
         { kind: 'source-commit', from: source, to: revision, ...provenance },
       ], edgeRemovals: previousCommit === undefined ? [] : [
         { kind: 'source-commit', from: source, to: { kind: 'code.commit', key: { hash: previousCommit } }, producer: provenance.producer },
@@ -447,6 +453,57 @@ test('source-shared-linked-path: pinned and wiki reads honor a renamed published
       excluded: null, excludedDot: null,
     } });
   } finally { await api.close(); }
+}, 60_000);
+
+test('both source endpoints select a linked repository and refuse an ambiguous path before Git can answer', async () => {
+  const path = 'src/a.ts';
+  const linked = join(work, 'second-code');
+  mkdirSync(join(linked, 'src'), { recursive: true });
+  git(linked, 'init', '-q', '-b', 'main');
+  writeFileSync(join(linked, path), 'export const second = 1;\n');
+  git(linked, 'add', '-A');
+  git(linked, 'commit', '-qm', 'second repository');
+  const otherText = 'export const second = 2;\n';
+  const publishedOtherBlob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: linked, input: otherText, encoding: 'utf8' }).trim();
+  expect(publishedOtherBlob).not.toBe(git(linked, 'rev-parse', `HEAD:${path}`));
+
+  const manifest = join(folder, 'workspace.yaml');
+  const original = readFileSync(manifest, 'utf8');
+  writeFileSync(manifest, manifestWithRepo(original, { name: 'second', linked: true }));
+  symlinkSync(linked, join(folder, 'repos', 'second'));
+  const appFolder = join(work, 'two-repositories-app');
+  mkdirSync(appFolder);
+  writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Source</title>');
+  // The graph deliberately names blobs distinct from the linked repositories' HEAD files.
+  const codeText = 'export const graphCode = 3;\n';
+  const codeBlob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: repository, input: codeText, encoding: 'utf8' }).trim();
+  await publishBlob(path, codeBlob);
+  await publishBlob(path, publishedOtherBlob, undefined, { repo: 'second', variant: 'primary' });
+
+  const server = await startPreparedServer({ productFolder: folder, knowledgeRoot: knowledgeRootOf(home), appFolder, port: 0 });
+  const rest = (repo: string) => fetch(`${server.url}/api/source?${new URLSearchParams({ repo, path })}`);
+  const graphql = async () => {
+    const response = await fetch(`${server.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      query: '{ first: source(repository: "code", path: "src/a.ts") { text blob } second: source(repository: "second", path: "src/a.ts") { text blob } }',
+    }) });
+    expect(response.status).toBe(200);
+    return await response.json();
+  };
+  try {
+    const first = { text: codeText, blob: codeBlob };
+    const second = { text: otherText, blob: publishedOtherBlob };
+    expect(await (await rest('code')).json()).toMatchObject(first);
+    expect(await (await rest('second')).json()).toMatchObject(second);
+    expect(await graphql()).toEqual({ data: { first, second } });
+
+    // The existing filled Git pin contains this regular file. A fallback would turn the refusal into a successful read.
+    await publishBlob(path, blobOf(path), undefined, { repo: 'code', variant: 'duplicate' });
+    const [denied, graph] = await Promise.all([rest('code'), graphql()]);
+    expect({ status: denied.status, graph }).toEqual({ status: 404, graph: { data: { first: null, second } } });
+  } finally {
+    await server.stop();
+    writeFileSync(manifest, original);
+  }
 }, 60_000);
 
 test('retained-proof-after-support-withdrawal: exact digest and bounded historical text remain readable', async () => {

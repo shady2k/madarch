@@ -3338,7 +3338,6 @@ export class KnowledgeProduct {
         return { roles, stored, graphBlob: undefined };
       }
       const context = new ReadContext(tx, manifest, publishedManifestOf(manifest), product.folder, undefined, '', templatesOf([], new Map()), [], new Map(), [], undefined, undefined, { validAt: this.validAt() });
-      await context.prepareSourceRead();
       const result = await context.fileBlob(named, path);
       return { roles, stored: undefined, graphBlob: result === null ? null : result.blob };
     });
