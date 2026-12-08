@@ -87,8 +87,10 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
   if (folder === '') { expect(failures).toEqual([]); return; }
 
   await step('2 madarch start answers', async () => {
+    // One home, named one way: `MADARCH_HOME` is the madarch home whose `products` folder holds the products, and
+    // `--home` names the products home itself — passing both here read two different folders (ALX-3301).
     run(['stop']);
-    const started = run(['start', '--home', home, '--port', String(await freePort())]);
+    const started = run(['start', '--port', String(await freePort())]);
     const url = started.stdout.match(/https?:\/\/\S+/)?.[0];
     address = url === undefined ? '' : `${url.replace(/\/$/, '')}/products/${encodeURIComponent(basename(folder))}/`;
     if (address === '') throw new Error(`madarch start printed no address; stdout was ${JSON.stringify(started.stdout)}`);
