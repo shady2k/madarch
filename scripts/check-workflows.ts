@@ -18,6 +18,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 import { seedStarterSet } from '../src/knowledge/seed.js';
 import { readWorkflowsFrom, WORKFLOWS_FILE, type WorkflowStatus } from '../src/product/manifest/workflows.js';
 import { workingTreeFiles } from '../src/plugin/product-files.js';
@@ -31,17 +32,24 @@ function fail(message: string): never {
 
 /** The folder named after `--folder`, or a temporary product holding the starter set. */
 function folderOf(argv: readonly string[]): { folder: string; temporary: boolean } {
+  const { tokens } = parseArgs({
+    args: [...argv],
+    options: { folder: { type: 'string' }, help: { type: 'boolean', short: 'h' } },
+    allowPositionals: true,
+    strict: false,
+    tokens: true,
+  });
   let named: string | undefined;
-  for (let index = 0; index < argv.length; index += 1) {
-    const argument = argv[index]!;
-    if (argument === '--folder') {
-      named = argv[index + 1];
-      if (named === undefined || named.startsWith('--')) fail('--folder names the product folder to check, and none was given');
-      index += 1;
-    } else if (argument === '--help' || argument === '-h') {
+  for (const token of tokens) {
+    if (token.kind === 'positional' || token.kind === 'option-terminator') fail(`the argument ${JSON.stringify(token.kind === 'positional' ? token.value : '--')} is not one this command knows; --help lists them`);
+    if (token.name === 'help') {
       console.log(USAGE);
       process.exit(0);
-    } else fail(`the argument ${JSON.stringify(argument)} is not one this command knows; --help lists them`);
+    }
+    // The refusal names the word the caller wrote, `--typo=value` whole: a token carries the option's name, not the word.
+    if (token.name !== 'folder') fail(`the argument ${JSON.stringify(argv[token.index])} is not one this command knows; --help lists them`);
+    if (typeof token.value !== 'string' || token.value.startsWith('--')) fail('--folder names the product folder to check, and none was given');
+    named = token.value;
   }
   if (named !== undefined) return { folder: resolve(named), temporary: false };
   const folder = mkdtempSync(join(tmpdir(), 'madarch-workflows-'));

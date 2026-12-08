@@ -14,6 +14,7 @@
  */
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 import {
   architectureCheck,
   architectureCheckPasses,
@@ -55,6 +56,16 @@ function fail(message: string): never {
   process.exit(2);
 }
 
+/** The flags this command takes, read by `node:util`'s `parseArgs`; the words below stay its own. */
+const FLAGS = {
+  update: { type: 'boolean' },
+  'update-import-cycles': { type: 'boolean' },
+  'base-guard': { type: 'boolean' },
+  base: { type: 'string' },
+  rules: { type: 'string' },
+  help: { type: 'boolean', short: 'h' },
+} as const;
+
 function parse(argv: readonly string[]): Options {
   let update = false;
   let updateImportCycles = false;
@@ -62,27 +73,29 @@ function parse(argv: readonly string[]): Options {
   let base: string | undefined;
   let rules: readonly ArchitectureRule[] = ARCHITECTURE_RULES;
   let help = false;
-  for (let index = 0; index < argv.length; index += 1) {
-    const argument = argv[index]!;
-    if (argument === '--update') update = true;
-    else if (argument === '--update-import-cycles') updateImportCycles = true;
-    else if (argument === '--base-guard') baseGuardOnly = true;
-    else if (argument === '--help' || argument === '-h') help = true;
-    else if (argument === '--base') {
-      const value = argv[index + 1];
+  // The tokens come in the order the caller wrote them, and an option the command does not know is still one token
+  // rather than a positional: the refusal below names it the way the caller wrote it.
+  const { tokens } = parseArgs({ args: [...argv], options: FLAGS, allowPositionals: true, strict: false, tokens: true });
+  for (const token of tokens) {
+    if (token.kind === 'positional') fail(`the argument ${JSON.stringify(token.value)} is not one this command knows; --help lists them`);
+    // The refusal names the word the caller wrote, `--typo=value` whole: a token carries the option's name, not the word.
+    if (!(token.kind === 'option' && token.name in FLAGS)) fail(`the argument ${JSON.stringify(argv[token.index])} is not one this command knows; --help lists them`);
+    const value = typeof token.value === 'string' ? token.value : undefined;
+    if (token.name === 'update') update = true;
+    else if (token.name === 'update-import-cycles') updateImportCycles = true;
+    else if (token.name === 'base-guard') baseGuardOnly = true;
+    else if (token.name === 'help') help = true;
+    else if (token.name === 'base') {
       if (value === undefined) fail('--base names the commit the guard compares against, and none was given');
       base = value;
-      index += 1;
-    } else if (argument === '--rules') {
-      const value = argv[index + 1];
+    } else if (token.name === 'rules') {
       if (value === undefined) fail(`--rules names the rules to run (${ARCHITECTURE_RULES.join(', ')}), and none was given`);
       rules = value.split(',').map((name) => {
         const trimmed = name.trim() as ArchitectureRule;
         if (!ARCHITECTURE_RULES.includes(trimmed)) fail(`--rules names ${JSON.stringify(name)}, which is not one of ${ARCHITECTURE_RULES.join(', ')}`);
         return trimmed;
       });
-      index += 1;
-    } else fail(`the argument ${JSON.stringify(argument)} is not one this command knows; --help lists them`);
+    }
   }
   return { update, updateImportCycles, baseGuardOnly, base, rules, help };
 }

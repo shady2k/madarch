@@ -21,11 +21,14 @@
  * source checkout never matched it anyway, so the source runs keep their
  * argv as `bun scripts/madarch.ts …` laid it.
  */
+import { roleWordOf } from '../src/product/role-word.js';
+
 process.argv[1] = process.execPath;
 
 // The plugin host runs a plugin on the Bun inside this binary (decision 0035, item 7): a compiled binary has no
 // separate interpreter to start, so it starts itself with the entry as its first word and runs that module, and the
-// sandbox gives it no other way in. The word is internal: the command line below never sees it.
+// sandbox gives it no other way in. The word is internal and stands only first: it is not a flag of the command line,
+// so `madarch --help --plugin-entry` is the help the command line answers.
 if (process.argv[2] === '--plugin-entry') {
   delete process.env.MADARCH_STARTUP_CONTEXT;
   const entry = process.argv[3];
@@ -36,8 +39,9 @@ if (process.argv[2] === '--plugin-entry') {
   await import(entry);
 } else {
   const { startupEntry, startupBegin } = await import('../src/obs/log.js');
-  const roleAt = process.argv.indexOf('--role');
-  const role = roleAt === -1 ? (process.argv[2] === 'daemon-serve' ? 'daemon' : 'cli') : process.argv[roleAt + 1] === 'fill' ? 'fill' : 'api';
+  // The role this start-up is labelled with is the dispatcher's own word, read by the one reader both use.
+  const roleWord = roleWordOf(process.argv.slice(2));
+  const role = roleWord === undefined ? (process.argv[2] === 'daemon-serve' ? 'daemon' : 'cli') : roleWord.role === 'fill' ? 'fill' : 'api';
   startupEntry(role);
   const commandPhase = process.argv[2] === 'stop' ? 'command.stop' : process.argv[2] === 'serve' ? 'command.serve' : 'command.other';
   const terminal = startupBegin(role === 'cli' ? commandPhase : `role.${role}`);

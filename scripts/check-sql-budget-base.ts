@@ -11,6 +11,7 @@
  * exits 1. A branch that lowers a budget, or adds a counter, exits 0.
  */
 import { resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 import { sqlBudgetBaseGuard, sqlBudgetBasePasses, sqlBudgetBaseProblemLines } from './check/sql-budget/base.js';
 import { SQL_BUDGET_FILE } from './check/sql-budget/budget.js';
 import { repositoryRoot } from './check/architecture/sources.js';
@@ -23,18 +24,20 @@ const USAGE = [
 ].join('\n');
 
 function main(argv: readonly string[]): number {
+  const { tokens } = parseArgs({
+    args: [...argv],
+    options: { base: { type: 'string' }, help: { type: 'boolean', short: 'h' } },
+    allowPositionals: true,
+    strict: false,
+    tokens: true,
+  });
   let base: string | undefined;
-  for (let index = 0; index < argv.length; index += 1) {
-    const argument = argv[index]!;
-    if (argument === '--help' || argument === '-h') { console.log(USAGE); return 0; }
-    if (argument === '--base') {
-      base = argv[index + 1];
-      if (base === undefined) { console.log(USAGE); return 2; }
-      index += 1;
-      continue;
-    }
-    console.log(USAGE);
-    return 2;
+  for (const token of tokens) {
+    if (token.kind === 'positional' || token.kind === 'option-terminator') { console.log(USAGE); return 2; }
+    if (token.name === 'help') { console.log(USAGE); return 0; }
+    if (token.name !== 'base') { console.log(USAGE); return 2; }
+    if (typeof token.value !== 'string') { console.log(USAGE); return 2; }
+    base = token.value;
   }
   const report = sqlBudgetBaseGuard(base === undefined ? {} : { base });
   const problems = sqlBudgetBaseProblemLines(report);

@@ -29,6 +29,7 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
+import { parseArgs } from 'node:util';
 import { spawnSync } from 'node:child_process';
 import { jsonArrayLocations } from './json-lines.js';
 
@@ -138,26 +139,47 @@ export function bunArguments(files: readonly string[], forwarded: readonly strin
 
 function main(): void {
   const argv = process.argv.slice(2);
+  // `parseArgs` reads the runner's own flags; every other word — bun's flags, and the words a test file is named by —
+  // is forwarded to `bun test` exactly as the caller wrote it. The word comes from `argv` by the token's own index and
+  // not from the token: `parseArgs` reads `-t=Smoke` as the short flags `t`, `=`, `S`, `m`, `o`, `k`, `e`, one token
+  // each for one written word, and a forwarded token would reach `bun test` as `-S`. One copy per written word, in the
+  // order the caller wrote it.
+  const { tokens } = parseArgs({
+    args: argv,
+    options: { slow: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, only: { type: 'string', multiple: true }, help: { type: 'boolean', short: 'h' } },
+    allowPositionals: true,
+    strict: false,
+    tokens: true,
+  });
   let mode: 'default' | 'slow' = 'default';
   let dryRun = false;
   const only: string[] = [];
   const forwarded: string[] = [];
-  for (let index = 0; index < argv.length; index += 1) {
-    const argument = argv[index]!;
-    if (argument === '--slow') mode = 'slow';
-    else if (argument === '--dry-run') dryRun = true;
-    else if (argument === '--only') {
-      const path = argv[index + 1];
-      if (path === undefined || path.startsWith('--')) {
+  const written = new Set<number>();
+  const forward = (index: number): void => {
+    if (written.has(index)) return;
+    written.add(index);
+    forwarded.push(argv[index]!);
+  };
+  for (const token of tokens) {
+    if (token.kind !== 'option') { forward(token.index); continue; }
+    // `--only` names a file and takes a value however it is written, `--only <path>` or `--only=<path>`. The three
+    // control words take no value at all: `--dry-run=false` is not a dry run and `--slow=1` is not the slow run, and
+    // both go to `bun test` exactly as the caller wrote them, which is what this runner did before `parseArgs`.
+    const own = ['slow', 'dry-run', 'only', 'help'].includes(token.name) && (token.inlineValue !== true || token.name === 'only');
+    if (!own) { forward(token.index); continue; }
+    if (token.name === 'slow') mode = 'slow';
+    else if (token.name === 'dry-run') dryRun = true;
+    else if (token.name === 'only') {
+      if (typeof token.value !== 'string' || token.value.startsWith('--')) {
         console.error('run-tests: --only names one test file, and none was given');
         process.exit(2);
       }
-      only.push(path);
-      index += 1;
-    } else if (argument === '--help' || argument === '-h') {
+      only.push(token.value);
+    } else if (token.name === 'help') {
       console.log(USAGE);
       return;
-    } else forwarded.push(argument);
+    }
   }
 
   const root = process.cwd();

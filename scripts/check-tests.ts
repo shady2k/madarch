@@ -8,6 +8,7 @@
  * exits 0. Arguments it does not understand exit 2.
  */
 import { resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 import { TEST_RULES, testsCheck, testsCheckPasses, testProblemLines } from './check/tests/check.js';
 
 const USAGE = [
@@ -26,7 +27,10 @@ function fail(message: string): never {
 }
 
 async function main(argv: readonly string[]): Promise<number> {
-  if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h')) {
+  // The command takes no flags but `--help`: `parseArgs` reads that one, and every other word is refused below.
+  const { tokens } = parseArgs({ args: [...argv], options: { help: { type: 'boolean', short: 'h' } }, allowPositionals: true, strict: false, tokens: true });
+  const helpOnly = tokens.length === 1 && tokens[0]!.kind === 'option' && tokens[0]!.name === 'help' && tokens[0]!.inlineValue !== true;
+  if (helpOnly) {
     console.log(USAGE);
     return 0;
   }

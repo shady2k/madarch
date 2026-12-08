@@ -29,19 +29,49 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { parseArgs } from 'node:util';
 import { compareUiDebt, debtKey, readUiBaseline, renderUiBaseline, scanUi, UI_BASELINE, UI_NO_BASELINE_RULES } from './check/architecture/ui.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const listPath = resolve(root, UI_BASELINE);
+const USAGE = 'usage: check-ui-architecture.ts [--prune | --base-guard [--base <revision>]]';
 try {
-  const args = process.argv.slice(2);
-  const valid = args.length === 0 || (args.length === 1 && ['--prune', '--base-guard'].includes(args[0]!)) ||
-    (args.length === 3 && args[0] === '--base-guard' && args[1] === '--base' && !args[2]!.startsWith('-'));
-  if (!valid) throw new Error('usage: check-ui-architecture.ts [--prune | --base-guard [--base <revision>]]');
+  // The flags are read with `parseArgs`; the shape of a run — none, `--prune`, or the guard with its revision — is the
+  // command's own rule, and anything else is refused with this usage.
+  const { tokens } = parseArgs({
+    args: process.argv.slice(2),
+    options: { prune: { type: 'boolean' }, 'base-guard': { type: 'boolean' }, base: { type: 'string' }, help: { type: 'boolean', short: 'h' } },
+    allowPositionals: true,
+    strict: false,
+    tokens: true,
+  });
+  const shape: string[] = [];
+  let revision: string | undefined;
+  for (const token of tokens) {
+    if (token.kind === 'option' && token.name !== 'base') {
+      if (token.name === 'help' || token.name === 'prune' || token.name === 'base-guard') {
+        shape.push(token.name);
+        continue;
+      }
+    }
+    if (token.kind === 'option' && token.name === 'base') {
+      if (typeof token.value !== 'string') throw new Error(USAGE);
+      revision = token.value;
+      shape.push('base', token.value);
+      continue;
+    }
+    throw new Error(USAGE);
+  }
+  if (shape.length === 1 && shape[0] === 'help') {
+    console.log(USAGE);
+    process.exit(0);
+  }
+  const valid = shape.length === 0 || (shape.length === 1 && ['prune', 'base-guard'].includes(shape[0]!)) ||
+    (shape.length === 3 && shape[0] === 'base-guard' && shape[1] === 'base' && !shape[2]!.startsWith('-'));
+  if (!valid) throw new Error(USAGE);
   const listed = readUiBaseline(readFileSync(listPath, 'utf8'));
-  if (args.includes('--base-guard')) {
-    const index = args.indexOf('--base');
-    const base = index < 0 ? execFileSync('git', ['merge-base', 'HEAD', 'origin/main'], { cwd: root, encoding: 'utf8' }).trim() : args[index + 1];
+  if (shape.includes('base-guard')) {
+    const base = revision ?? execFileSync('git', ['merge-base', 'HEAD', 'origin/main'], { cwd: root, encoding: 'utf8' }).trim();
     if (!base) throw new Error('--base requires a revision');
     const paths = execFileSync('git', ['ls-tree', '--name-only', base, '--', UI_BASELINE], { cwd: root, encoding: 'utf8' }).trim();
     // The adoption commit introduces the frozen list; later commits may only shrink it.
@@ -64,7 +94,7 @@ try {
       console.error(advice);
     }
     for (const entry of comparison.duplicated) console.error(`${listPath}:1: duplicate ${debtKey(entry)}`);
-    if (args.includes('--prune') && comparison.added.length === 0 && comparison.duplicated.length === 0) {
+    if (shape.includes('prune') && comparison.added.length === 0 && comparison.duplicated.length === 0) {
       writeFileSync(listPath, renderUiBaseline(found));
       console.log(`UI architecture: removed ${comparison.stale.length} resolved entries; ${found.length} remain`);
     } else {

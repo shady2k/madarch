@@ -23,8 +23,10 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const WHERE = 'scripts/plugin-deps.ts';
+const USAGE = 'usage: bun scripts/plugin-deps.ts [--check]';
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Every plugin folder that declares its own packages, in code point order of its name. */
@@ -71,7 +73,34 @@ export function installPluginDeps(folder: string): void {
 }
 
 if (import.meta.main) {
-  const check = process.argv.includes('--check');
+  // The one flag this script takes is read with `parseArgs`, and any other word is refused: before this read a word it
+  // did not know fell through to the install, and `--help` installed packages instead of naming them.
+  const argv = process.argv.slice(2);
+  const { tokens } = parseArgs({
+    args: argv,
+    options: { check: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
+    allowPositionals: true,
+    strict: false,
+    tokens: true,
+  });
+  let check = false;
+  let help = false;
+  for (const token of tokens) {
+    if (token.kind === 'positional' || token.kind === 'option-terminator') {
+      console.error(`${WHERE}:1: the argument ${JSON.stringify(token.kind === 'positional' ? token.value : '--')} is not one this script knows; --help lists them`);
+      process.exit(2);
+    }
+    if (token.name === 'check') check = true;
+    else if (token.name === 'help') help = true;
+    else {
+      console.error(`${WHERE}:1: the argument ${JSON.stringify(argv[token.index])} is not one this script knows; --help lists them`);
+      process.exit(2);
+    }
+  }
+  if (help) {
+    console.log(USAGE);
+    process.exit(0);
+  }
   const folders = pluginFolders();
   const notReady = folders.filter((folder) => !pluginDepsReady(folder));
   if (check) {

@@ -36,11 +36,12 @@ import { createServer as netServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import { ensureBuilt } from '../src/product-wiki/app.js';
 import { GIT_LEAKS } from '../src/product/git.js';
 import { createHash } from 'node:crypto';
 
-const USAGE = 'usage: bun scripts/build-binary.ts --version <x.y.z> [--os linux|darwin|windows] [--arch x64|arm64] [--out <folder>]';
+const USAGE = 'usage: bun scripts/build-binary.ts --version <x.y.z> [--os linux|darwin|windows] [--arch x64|arm64] [--out <folder>] [--help]';
 
 interface BuildOptions {
   version: string;
@@ -57,40 +58,28 @@ export function createBuildScratch(temporaryBase: string = tmpdir()): string {
   return realpathSync(mkdtempSync(join(temporaryBase, 'madarch-build-binary-')));
 }
 
-function parseArgs(argv: readonly string[]): BuildOptions | number {
+function buildOptions(argv: readonly string[]): BuildOptions | number {
   const parsed: BuildOptions = { version: '', os: '', arch: '', out: 'dist' };
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]!;
-    const takes = (name: string): string | undefined => {
-      if (arg === `--${name}`) return argv[i + 1] ?? '';
-      if (arg.startsWith(`--${name}=`)) return arg.slice(name.length + 3);
-      return undefined;
-    };
-    const version = takes('version');
-    if (version !== undefined) {
-      parsed.version = version;
-      if (arg === '--version') i++;
+  const { tokens } = parseArgs({
+    args: [...argv],
+    options: { version: { type: 'string' }, os: { type: 'string' }, arch: { type: 'string' }, out: { type: 'string' }, help: { type: 'boolean', short: 'h' } },
+    allowPositionals: true,
+    strict: false,
+    tokens: true,
+  });
+  for (const token of tokens) {
+    if (token.kind === 'option' && token.name === 'help') {
+      console.log(USAGE);
+      return 0;
+    }
+    if (token.kind === 'option' && ['version', 'os', 'arch', 'out'].includes(token.name)) {
+      // A flag with no word after it names the empty value, which the checks below refuse: `--version` alone is no
+      // release version, and `--out` alone is the checkout's own folder.
+      parsed[token.name as 'version' | 'os' | 'arch' | 'out'] = typeof token.value === 'string' ? token.value : '';
       continue;
     }
-    const os = takes('os');
-    if (os !== undefined) {
-      parsed.os = os;
-      if (arg === '--os') i++;
-      continue;
-    }
-    const arch = takes('arch');
-    if (arch !== undefined) {
-      parsed.arch = arch;
-      if (arg === '--arch') i++;
-      continue;
-    }
-    const out = takes('out');
-    if (out !== undefined) {
-      parsed.out = out;
-      if (arg === '--out') i++;
-      continue;
-    }
-    console.error(`unknown option "${arg}"`);
+    const word = token.kind === 'positional' ? token.value : token.kind === 'option-terminator' ? '--' : token.inlineValue === true ? `${token.rawName}=${typeof token.value === 'string' ? token.value : ''}` : token.rawName;
+    console.error(`unknown option ${JSON.stringify(word)}`);
     console.error(USAGE);
     return 2;
   }
@@ -371,7 +360,7 @@ function stopsTheServer(outfile: string, products: string): string | undefined {
 }
 
 async function main(argv: readonly string[]): Promise<number> {
-  const options = parseArgs(argv);
+  const options = buildOptions(argv);
   if (typeof options === 'number') return options;
   const stage = createBuildScratch();
   try {

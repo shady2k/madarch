@@ -14,6 +14,7 @@ import { startupBegin, withStartupRole } from '../obs/log.js';
  */
 import { withSpan, withSpanSync } from '../obs/trace.js';
 import { withDaemonStorePreparation, publishStoreOwner, requestStorePreparation, withStorePreparationOwner } from './store-preparation.js';
+import { roleWordOf } from './role-word.js';
 import { selfCommand } from './self-command.js';
 import { MANIFESTS_GUIDE } from './guides.js';
 import { commandLanguage, rememberedLanguage, type CommandLanguage } from './command-language.js';
@@ -723,11 +724,12 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
     return await pluginCommand(args.slice(1));
   }
   // The role of this process (madarch-8bdc.9): `--role fill` runs the fill role and nothing else, and `--role api` is the
-  // api role alone — the server that answers pages and presses, which reads the store and never fills it.
-  const roleAt = args.indexOf('--role');
-  if (roleAt !== -1) {
-    const role = args[roleAt + 1];
-    const rest = args.filter((_, index) => index !== roleAt && index !== roleAt + 1);
+  // api role alone — the server that answers pages and presses, which reads the store and never fills it. The word is
+  // read by the one reader the entry labels the start-up with too (`./role-word.ts`), so a role can never be labelled
+  // here and taken for another word there.
+  const invocation = roleWordOf(args);
+  if (invocation !== undefined) {
+    const { role, rest } = invocation;
     if (role === 'fill') { process.env.MADARCH_ROLE = 'fill'; return await fillRoleCommand(rest); }
     if (role === 'api') {
       // The api role is every command as it stands, with this process's own role named in the environment: the server
