@@ -146,7 +146,7 @@ export async function collectProblems(input: CollectInput): Promise<ProblemListi
   // A rule whose predicate no section implements is said once, whatever section it names (madarch-8bdc.13).
   notes.push(...unimplementedRuleNotes(input.settings));
   const listing = await listProblems({
-    productFolder: input.productFolder, owner: input.owner, graph: input.graph, manifest: input.manifest, resolve: input.resolve, findings: input.findings,
+    productFolder: input.productFolder, graph: input.graph, manifest: input.manifest, resolve: input.resolve, findings: input.findings,
     settings: input.settings,
     ...(input.repository === undefined ? {} : { repository: input.repository }),
     ...(input.unplaced === undefined ? {} : { unplaced: input.unplaced }),

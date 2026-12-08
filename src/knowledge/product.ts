@@ -3674,9 +3674,8 @@ export class KnowledgeProduct {
     const wanted = language ?? current;
     const written = this.pagesLanguage();
     const changed = written !== undefined ? written !== wanted : language !== undefined && language !== current;
-    const owner: DatabaseOwner = await this.open();
     const { graph } = await this.graphAndManifest();
-    const planned = await planRefresh({ owner, graph, manifest: read.manifest, productFolder: this.options.productFolder, repository, commit: repository.commit, language: { from: written ?? current, to: wanted, changed } });
+    const planned = await planRefresh({ graph, manifest: read.manifest, productFolder: this.options.productFolder, repository, commit: repository.commit, language: { from: written ?? current, to: wanted, changed } });
     let commitsNotRead: number | null = null;
     try {
       const { stdout } = await execFileAsync('git', ['rev-list', '--count', `${repository.commit}..HEAD`], { cwd: repository.path, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } });

@@ -5,7 +5,6 @@
  * no stage writes the statements of a page — so every answer is empty and says
  * so by being empty, never by reading a second graph.
  */
-import type { DatabaseOwner } from '../../adapters/database-owner.js';
 type DigestMethod = 'section' | 'span' | 'object' | 'none';
 
 export type GroundStatus = 'changed' | 'unchanged' | 'removed' | 'unknown';
@@ -29,6 +28,6 @@ export interface NowState {
 }
 
 /** The grounds that changed: no stage writes a statement, so there is no ground to compare. */
-export async function changedGrounds(_owner: DatabaseOwner, _now: NowState, _options: { page?: string } = {}): Promise<GroundChange[]> {
+export async function changedGrounds(_now: NowState, _options: { page?: string } = {}): Promise<GroundChange[]> {
   return [];
 }
