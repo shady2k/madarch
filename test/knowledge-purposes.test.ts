@@ -42,7 +42,7 @@ test('starter kind purposes reference the vocabulary without replacing standards
   const metadata = parse(files['catalog.yaml']!) as { purposes: Record<string, unknown> };
   expect(Object.keys(metadata.purposes).length).toBe(5);
   for (const [path, text] of Object.entries(files)) {
-    if (path === 'catalog.yaml' || path.startsWith('templates/')) continue;
+    if (path === 'catalog.yaml' || path.startsWith('templates/') || path.startsWith('policies/')) continue;
     const kind = parse(text) as { purpose: string; audience: string[] };
     expect(Object.hasOwn(metadata.purposes, kind.purpose)).toBe(true);
     expect(kind.audience.length).toBeGreaterThan(0);

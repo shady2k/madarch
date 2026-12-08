@@ -31,14 +31,14 @@ import { graphContractOf } from '../fill/stages/plugin-contract.js';
 import { repositoryPath } from '../fill/facts.js';
 import { withSpan } from '../obs/trace.js';
 import { byCodePoint } from '../model/order.js';
-import { fileTextKind, homeKind, isPersonAuthored, synonymFieldOf, type KindsManifest } from '../product/manifest/kinds.js';
+import { homeKind, isPersonAuthored, synonymFieldOf, type KindsManifest } from '../product/manifest/kinds.js';
 import { OWNED_LINK_COUNT_FIELD, RELATION_COUNT_FIELD, entityTypeNameOf, fieldNameOf, kindTypeNameOf, typeNameOf } from '../graphql/names.js';
 import { COCHANGE_ROWS, MAX_TRAIL_ROWS, RANKED_ROWS, SEARCH_GROUP_ROWS } from '../graphql/read-limits.js';
 import { publishedRelationWords, type PublishedEdge, type PublishedField, type PublishedKind, type PublishedManifest } from '../graphql/manifest.js';
 import { templatesOf, type ProductTemplates } from './product-templates.js';
 import { withManifestContract, MANIFEST_DEPENDS_ON, MANIFEST_RELATION_EDGE } from './manifest-contract.js';
 import { join } from 'node:path';
-import { catalogueFileTextRole, fileTextExclusions } from '../knowledge/file-text-kind.js';
+import { resolveFileText, type FileTextRole } from '../knowledge/file-text-kind.js';
 import { sourceRange, sourceTextOf, visibleSourcePath, type SourceRange } from '../knowledge/product-pinned-source.js';
 import { publishedSourceText } from './manifest-publication.js';
 import { checkProductTemplates } from './template-check.js';
@@ -1715,26 +1715,26 @@ export class ReadContext {
   // ---- roots -------------------------------------------------------------------------------------------------
 
   /** A retained snapshot is readable only through a file it was published about in this graph. */
-  private async retainedSourceOf(uid: string, repository: string, path: string, file: PublishedKind | undefined, roles: { path: string | undefined; repository: string | undefined }, range: SourceRange): Promise<unknown> {
+  private async retainedSourceOf(uid: string, repository: string, path: string, file: PublishedKind | undefined, roles: FileTextRole, range: SourceRange): Promise<unknown> {
     const support = evidenceSupportRoles(this.manifest.semanticBindings);
-    if (support === undefined || file === undefined || roles.path === undefined || !file.key.includes(roles.path)) return null;
-    const parent = this.manifest.kinds.get(file.name)?.keyEdges?.find(one => one.role === roles.repository);
+    if (support === undefined || file === undefined || !file.key.includes(roles.path)) return null;
+    const parent = roles.parent;
     const evidence = this.declaredContract.vertex.find(one => one.name === support.kind)?.evidence;
-    if (parent === undefined || evidence?.digestAlgorithm !== 'sha256' || evidence.contentField === undefined || evidence.digestField === undefined) return null;
+    if (parent === undefined || roles.repositories.size === 0 || evidence?.digestAlgorithm !== 'sha256' || evidence.contentField === undefined || evidence.digestField === undefined) return null;
     const aboutEnd = support.direction === 'from' ? 'from_node' : 'to_node';
     const aboutFile = support.direction === 'from' ? 'to_node' : 'from_node';
     const parentFile = parent.direction === 'from' ? 'from_node' : 'to_node';
     const parentEnd = parent.direction === 'from' ? 'to_node' : 'from_node';
-    const matches = await withSpan('graph.source.retained.lookup', {}, () => this.tx.query<{ id: string; link: string; key: Record<string, unknown> }>(
-      `SELECT s.id::text, s.key, about.id::text AS link
+    const matches = await withSpan('graph.source.retained.lookup', {}, () => this.tx.query<{ id: string; fileUid: string; link: string; key: Record<string, unknown> }>(
+      `SELECT s.id::text, s.key, f.uid::text AS "fileUid", about.id::text AS link
        FROM node s JOIN entity sk ON sk.id=s.entity_id
        JOIN edge about ON about.${aboutEnd}=s.id JOIN entity ak ON ak.id=about.entity_id
        JOIN node f ON f.id=about.${aboutFile} JOIN entity fk ON fk.id=f.entity_id
        JOIN edge parent ON parent.${parentFile}=f.id JOIN entity pk ON pk.id=parent.entity_id
-       JOIN node r ON r.id=parent.${parentEnd}
+       JOIN node r ON r.id=parent.${parentEnd} JOIN entity rk ON rk.id=r.entity_id
        WHERE s.uid=$1::uuid AND sk.name=$2 AND ak.name=$3 AND fk.name=$4 AND pk.name=$5
-         AND f.key->>$6=$7 AND r.key->>'name'=$8`,
-      [uid, support.kind, support.edgeKind, file.name, parent.edge, roles.path, repositoryPath(path), repository],
+         AND f.key->>$6=$7 AND r.key->>($9::jsonb->>rk.name)=$8`,
+      [uid, support.kind, support.edgeKind, file.name, parent.edge, roles.path, repositoryPath(path), repository, JSON.stringify(Object.fromEntries(roles.repositories))],
     ));
     const target = matches.rows[0];
     if (target === undefined) return null;
@@ -1757,7 +1757,7 @@ export class ReadContext {
     const digest = valueOf(digestField);
     const content = valueOf(contentField);
     if (typeof content !== 'string' || typeof digest !== 'string' || (range.blob !== undefined && range.blob !== digest)) return null;
-    return sourceTextOf(content, range, digest);
+    return { ...sourceTextOf(content, range, digest), fileId: target.fileUid, fileKind: roles.kind };
   }
 
   /**
@@ -1769,13 +1769,11 @@ export class ReadContext {
       const repository = typeof args['repository'] === 'string' ? args['repository'] : '';
       const path = typeof args['path'] === 'string' ? args['path'] : '';
       if (repository === '' || path === '') return null;
-      const declared = fileTextKind(this.manifest);
-      const roles = declared?.fileText ?? catalogueFileTextRole();
-      const kind = declared?.name ?? roles.kind;
+      const roles = resolveFileText(this.manifest);
+      const { kind, parent, exclusions } = roles;
       const declaration = this.published.kinds.find(one => one.name === kind);
       const own = this.sourceProduct?.own === repository;
       if (!own && !this.sourceProduct?.linked.includes(repository) && this.sourceProduct !== undefined) return null;
-      const exclusions = declared?.exclude ?? fileTextExclusions(this.manifest);
       if (!visibleSourcePath(path, exclusions)) return null;
       const held = typeof args['blob'] === 'string' ? args['blob'] : undefined;
       const integer = (value: unknown): number | undefined => typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : undefined;
@@ -1788,14 +1786,14 @@ export class ReadContext {
         if (typeof snapshot !== 'string' || !z.uuid().safeParse(snapshot).success
           || (args['from'] != null && from === undefined) || (args['to'] != null && to === undefined)
           || (args['fromColumn'] != null && fromColumn === undefined) || (to !== undefined && to < (from ?? 1))) return null;
-        return await this.retainedSourceOf(snapshot, repository, path, declaration, { path: roles.path, repository: roles.repository }, range);
+        return await this.retainedSourceOf(snapshot, repository, path, declaration, roles, range);
       }
       if (this.readText === undefined) return null;
       const blobField = declaration?.fields.find(one => one.name === roles.blob);
       const pathField = declaration?.fields.find(one => one.name === roles.path);
-      const parent = kind === undefined ? undefined : this.manifest.kinds.get(kind)?.keyEdges?.find(one => one.role === roles.repository);
+      let fileId: string | undefined;
       let blob: string | undefined;
-      if (!own && kind !== undefined && declaration !== undefined && blobField !== undefined && pathField !== undefined && parent !== undefined) {
+      if (!own && roles.repositories.size > 0 && declaration !== undefined && blobField !== undefined && pathField !== undefined && parent !== undefined) {
         const sql = new Sql();
         const wantedPath = sql.param(path, '::text');
         const narrow = !this.hasMerges && pathField.type === 'text';
@@ -1807,19 +1805,21 @@ export class ReadContext {
         )`;
         const pathValue = this.fieldExpr(declaration, pathField, 'n', sql, undefined);
         const blobValue = this.fieldExpr(declaration, blobField, 'n', sql, undefined);
-        const modeField = declaration.fields.find(one => one.name === 'mode');
+        const modeField = declaration.fields.find(one => one.name === roles.mode);
         const modeValue = modeField === undefined ? 'NULL' : this.fieldExpr(declaration, modeField, 'n', sql, undefined);
-        const found = await this.tx.query<{ blob: unknown; mode: unknown }>(
+        const found = await this.tx.query<{ uid: string; blob: unknown; mode: unknown }>(
           `${candidates}
-           SELECT ${blobValue} AS blob, ${modeValue} AS mode FROM node n JOIN entity k ON k.id=n.entity_id
+           SELECT n.uid::text AS uid, ${blobValue} AS blob, ${modeValue} AS mode FROM node n JOIN entity k ON k.id=n.entity_id
            ${narrow ? 'JOIN candidates ON candidates.id=n.id' : ''}
            JOIN edge e ON e.${parent.direction === 'from' ? 'from_node' : 'to_node'}=n.id JOIN entity ek ON ek.id=e.entity_id
            JOIN node repository ON repository.id=e.${parent.direction === 'from' ? 'to_node' : 'from_node'}
+           JOIN entity rk ON rk.id=repository.entity_id
            WHERE k.name=${sql.param(kind, '::text')} AND ek.name=${sql.param(parent.edge, '::text')}
-             AND repository.key->>'name'=${sql.param(repository, '::text')} AND ${pathValue}=${wantedPath}
+             AND repository.key->>(${sql.param(JSON.stringify(Object.fromEntries(roles.repositories)), '::jsonb')}->>rk.name)=${sql.param(repository, '::text')} AND ${pathValue}=${wantedPath}
              AND ${this.active('vertex', 'n', new Set([kind]))} AND ${this.active('vertex', 'repository')}
              AND ${this.active('edge', 'e', new Set([parent.edge]))} LIMIT 2`, sql.params);
         if (found.rows.length > 1 || ['120000', '160000'].includes(String(found.rows[0]?.mode))) return null;
+        fileId = found.rows[0]?.uid;
         const candidate = found.rows[0]?.blob;
         if (typeof candidate === 'string' && candidate !== '') blob = candidate;
       }
@@ -1828,11 +1828,12 @@ export class ReadContext {
           const stored = await publishedSourceText(this.tx, this.manifest, path);
           if (stored !== undefined) return sourceTextOf(stored, range);
         }
-        return await this.readPinnedText?.(repository, path, exclusions, range) ?? null;
+        const answer = await this.readPinnedText?.(repository, path, exclusions, range);
+        return answer == null ? null : { ...answer, fileId, fileKind: fileId === undefined ? undefined : kind };
       }
       const { moved, ...lines } = sourceRange(blob, range);
       const answer = await this.readText({ repository, path, blob, moved, ...lines });
-      return answer ?? null;
+      return answer == null ? null : { ...answer, fileId, fileKind: kind };
     });
   }
 
@@ -1903,13 +1904,9 @@ export class ReadContext {
     const kind = page === undefined ? undefined : this.kindByType.get(page.typeName);
     if (page === undefined || kind === undefined) return null;
 
-    const declaredFile = fileTextKind(this.manifest);
-    const fileRole = declaredFile?.fileText ?? catalogueFileTextRole();
-    const fileKind = this.published.kinds.find(one => one.name === (declaredFile?.name ?? fileRole.kind));
-    // Git preserves removed files as historical entities. Older catalogues declare the timestamp without a role.
-    const removalField = declaredFile?.fileText?.['removed-at'] ?? 'removed_at';
-    const removedAt = fileKind?.fields.find(field => field.name === removalField && field.type === 'timestamp')?.name;
-    const exclusions = declaredFile?.exclude ?? fileTextExclusions(this.manifest);
+    const fileRole = resolveFileText(this.manifest);
+    const fileKind = this.published.kinds.find(one => one.name === fileRole.kind);
+    const removedAt = fileKind?.fields.find(field => field.name === fileRole.removedAt && field.type === 'timestamp')?.name;
     const binding = this.manifest.semanticBindings?.get(SYSTEM_QUESTION);
     const questionText = binding?.fields['questionText'];
     const question = binding === undefined || questionText === undefined ||
@@ -1930,7 +1927,7 @@ export class ReadContext {
       activeQuestionEdge: question === undefined ? 'FALSE' : this.active('edge', 'e', new Set(['question-about'])),
       author: async id => await this.root('entity', { id, lang }),
       file: fileKind === undefined || !fileKind.fields.some(field => field.name === fileRole.path) ? undefined : {
-        kind: fileKind, blob: fileRole.blob, path: fileRole.path, removedAt, exclusions,
+        kind: fileKind, blob: fileRole.blob, path: fileRole.path, removedAt, exclusions: fileRole.exclusions,
       },
     }, Number(page.nodeId), kind, run, [...new Set([lang ?? this.lang, this.fallbackLang, null])]);
   }

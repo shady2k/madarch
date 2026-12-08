@@ -107,7 +107,7 @@ export const CATALOG_GROUPS: readonly CatalogGroupData[] = Object.entries(metada
 const kindFiles: Record<string, string> = {};
 export const CATALOG_RAW_KINDS: Record<string, Record<string, unknown>> = {};
 for (const path of Object.keys(CATALOG_FILES).sort(byCodePoint)) {
-  if (path === 'catalog.yaml' || path.startsWith('templates/')) continue;
+  if (path === 'catalog.yaml' || path.startsWith('templates/') || path.startsWith('policies/')) continue;
   const parts = path.split('/');
   if (parts.length !== 3) throw new Error(`${import.meta.dir}/../../catalog/${path}:1: a kind declaration belongs in <group>/<subgroup>/<kind>.yaml`);
   const [parent, subgroup, leaf] = parts as [string, string, string];

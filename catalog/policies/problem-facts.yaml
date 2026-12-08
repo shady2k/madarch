@@ -1,0 +1,12 @@
+# Starter catalogue facts read by the built-in code problem rules.
+symbol: code.symbol
+package: code.package
+envVar: code.env-var
+envDefinition: code.env-definition
+input: code.input
+sqlBuild: code.sql-build
+sqlSink: code.sql-sink
+flowsInto: code.flows-into
+serves: code.serves
+defines: code.defines
+usesDependency: code.uses-dependency

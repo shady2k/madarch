@@ -11,6 +11,9 @@ import { parseKinds } from '../src/product/manifest/kinds.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
+import { graphFileBlobIn } from '../src/knowledge/product.js';
+import { GraphReader } from '../src/knowledge/graph-read.js';
+import { executeGraphql } from '../src/graph/graphql-execute.js';
 import { graphFiles } from '../src/graph/plugin-turns.js';
 import { answerPluginGraphQuery, pluginGraphAnswerer, recordedRepositoryOf } from '../src/fill/plugin-turns.js';
 import { closeTrace, currentSpan, openTrace, runInTrace } from '../src/obs/trace.js';
@@ -27,27 +30,29 @@ const encode = (value: unknown): unknown => value instanceof Map
   : value !== null && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, held]) => [key, encode(held)]))
   : value;
 
-const manifestOf = (pathField = 'path'): ReturnType<typeof parseKinds> => {
+const manifestOf = (pathField = 'path', explicit = false): ReturnType<typeof parseKinds> => {
   const manifest = parseKinds({ root: {
     kinds: {
       'fixture.file': {
-        source: 'graph', key: ['path'], 'key-edges': [{ role: 'repository', edge: 'fixture.owner', side: 'from' }],
-        fields: [...new Set(['path', pathField])].map(name => ({ name, type: 'text', producers: ['fixture'] })),
+        source: 'graph', key: [explicit ? 'document_id' : 'path'], 'key-edges': [{ role: explicit ? 'parent' : 'repository', edge: 'fixture.owner', side: 'from' }],
+        ...(explicit ? { 'file-text': { repository: 'parent', path: pathField, blob: 'revision' }, exclude: ['local-only/**'] } : {}),
+        fields: [...new Set(['path', pathField, ...(explicit ? ['document_id', 'revision'] : [])])].map(name => ({ name, type: 'text', producers: ['fixture'] })),
       },
-      'fixture.repository': { source: 'graph', key: ['name'], fields: [{ name: 'name', type: 'text', producers: ['fixture'] }] },
+      'fixture.repository': { source: 'graph', key: [explicit ? 'slug' : 'name'], fields: [{ name: explicit ? 'slug' : 'name', type: 'text', producers: ['fixture'] }] },
+      ...(explicit ? { 'fixture.archive': { source: 'graph', key: ['code'], fields: [{ name: 'code', type: 'text', producers: ['fixture'] }] } } : {}),
       'fixture.other': { source: 'graph', key: ['name'], fields: [{ name: 'name', type: 'text', producers: ['fixture'] }] },
     },
     edges: [
       { name: 'fixture.contains', from: ['fixture.file'], to: ['fixture.repository', 'fixture.other'],
         cardinality: { from: { min: 0, max: null }, to: { min: 0, max: null } },
         labels: { en: { out: 'contains', in: 'contains' }, ru: { out: 'содержит', in: 'содержит' } } },
-      { name: 'fixture.owner', from: ['fixture.file'], to: ['fixture.repository'], 'on-parent-delete': 'restrict',
+      { name: 'fixture.owner', from: ['fixture.file'], to: explicit ? ['fixture.repository', 'fixture.archive'] : ['fixture.repository'], 'on-parent-delete': 'restrict',
         cardinality: { from: { min: 1, max: 1 }, to: { min: 0, max: null } },
         labels: { en: { out: 'belongs to', in: 'holds' }, ru: { out: 'принадлежит', in: 'держит' } } },
     ],
     'semantic-bindings': {
       file: { kind: 'fixture.file', fields: { path: pathField }, edges: { repository: { kind: 'fixture.contains', direction: 'from' } } },
-      repository: { kind: 'fixture.repository', fields: { name: 'name' } },
+      repository: { kind: 'fixture.repository', fields: { name: explicit ? 'slug' : 'name' } },
     },
   }, at: () => 1 }, '/fixture/catalog.yaml', '/fixture');
   expect(manifest.findings).toEqual([]);
@@ -172,10 +177,10 @@ test('file listing returns the same rows in the same order', async () => {
       membership('b.ts', 'zeta'), membership('z.ts', 'alpha'), membership('a.ts', 'zeta'), membership('a.ts', 'alpha'),
     ] });
     const expected = [
-      { repository: 'alpha', path: 'a.ts', keyEdges: { repository: { kind: 'fixture.repository', key: { name: 'alpha' } } } },
-      { repository: 'alpha', path: 'z.ts', keyEdges: { repository: { kind: 'fixture.repository', key: { name: 'alpha' } } } },
-      { repository: 'zeta', path: 'a.ts', keyEdges: { repository: { kind: 'fixture.repository', key: { name: 'zeta' } } } },
-      { repository: 'zeta', path: 'b.ts', keyEdges: { repository: { kind: 'fixture.repository', key: { name: 'zeta' } } } },
+      { repository: 'alpha', path: 'a.ts', reference: { kind: 'fixture.file', key: { path: 'a.ts' }, keyEdges: { repository: repository('alpha') } } },
+      { repository: 'alpha', path: 'z.ts', reference: { kind: 'fixture.file', key: { path: 'z.ts' }, keyEdges: { repository: repository('alpha') } } },
+      { repository: 'zeta', path: 'a.ts', reference: { kind: 'fixture.file', key: { path: 'a.ts' }, keyEdges: { repository: repository('zeta') } } },
+      { repository: 'zeta', path: 'b.ts', reference: { kind: 'fixture.file', key: { path: 'b.ts' }, keyEdges: { repository: repository('zeta') } } },
     ];
     const rows = await graphFiles(owner, contract);
     expect(rows).toEqual(expected);
@@ -238,7 +243,9 @@ test('a plugin glob uses the semantic path when the path is an asserted value', 
     });
     const answerer = pluginGraphAnswerer({ owner, contract, manifest, sourceUid: TEST_SOURCE_UID });
     const rows = await answerer.files('src/**/*.ts');
-    expect(rows.map(canonicalRow)).toEqual(['repo/src/schema.ts']);
+    expect(rows.map(canonicalRow)).toEqual(['repo/schema-id']);
+    const [row] = rows;
+    expect(await answerer.value(row!.kind, row!.key, 'source_path', row!.keyEdges)).toBe('src/schema.ts');
   } finally { await owner.close(); }
 }, 60_000);
 
@@ -286,7 +293,7 @@ test('file listing skips a file without membership whose key edge parent is gone
     await publish({ vertices: [], removals: [], edges: [membership('normal.ts', 'orphan-live')] });
     await deleteRepositoryNode(owner, 'orphan-key');
     expect(await graphFiles(owner, contract)).toEqual([
-      { repository: 'orphan-live', path: 'normal.ts', keyEdges: { repository: { kind: 'fixture.repository', key: { name: 'orphan-live' } } } },
+      { repository: 'orphan-live', path: 'normal.ts', reference: { kind: 'fixture.file', key: { path: 'normal.ts' }, keyEdges: { repository: repository('orphan-live') } } },
     ]);
   } finally { await owner.close(); }
 }, 60_000);
@@ -312,7 +319,7 @@ test('the run\'s code pins decide which files a plugin reads, through the plugin
       (await answerPluginGraphQuery(answerer(pinned), JSON.stringify({ read: 'plugin', method: 'files', args: ['**'] })))[0];
     // The pinned run reads the file of its own repository alone, and never the same path under the old one.
     expect(await asked(['repo-new'])).toEqual([
-      { kind: 'code.file', key: { path: 'src/main.ts' }, keyEdges: { repository: { kind: 'fixture.repository', key: { name: 'repo-new' } } } },
+      { kind: 'fixture.file', key: { path: 'src/main.ts' }, keyEdges: { repository: { kind: 'fixture.repository', key: { name: 'repo-new' } } } },
     ]);
     // An unpinned read lists every active file: a conformance probe and a stage fixture ask it that way.
     expect((await asked(undefined) as readonly unknown[]).map((row) => canonicalRow(row))).toEqual([
@@ -323,6 +330,7 @@ test('the run\'s code pins decide which files a plugin reads, through the plugin
     const recorded = (name: string) => ({ repository: { kind: 'fixture.repository', key: { name } } });
     expect(recordedRepositoryOf(manifest, recorded('repo-new'))).toBe('repo-new');
     expect(recordedRepositoryOf(manifest, recorded('repo-old'))).toBe('repo-old');
+    expect(recordedRepositoryOf(manifest, { directoryOwner: repository('repo-old') })).toBe('repo-old');
     expect(new Set(['repo-new']).has(recordedRepositoryOf(manifest, recorded('repo-old')) ?? '')).toBe(false);
   } finally { await owner.close(); }
 }, 60_000);
@@ -344,5 +352,71 @@ test('membership errors are reported for every file before any key edge error', 
       membership('mixed-b.ts', 'mixed-b-live', repository('mixed-b-other')),
     ] });
     await expect(graphFiles(owner, contract)).rejects.toThrow(/\/fixture\/catalog\.yaml:1: file .* has ambiguous repository membership$/);
+  } finally { await owner.close(); }
+}, 60_000);
+
+
+test('published file-text roles select source identity and inventory, and exclude the same paths', async () => {
+  const manifest = manifestOf('location', true);
+  const { owner, contract, publish } = await fixture(manifest);
+  try {
+    const primary = { kind: 'fixture.repository', key: { slug: 'repo' } };
+    const archive = { kind: 'fixture.archive', key: { code: 'archive' } };
+    const revision = 'a'.repeat(40);
+    const olderRevision = 'b'.repeat(40);
+    const producer = { producer: 'fixture', producerVersion: '1' };
+    const ref = (id: string, parent: typeof primary | typeof archive) => ({
+      kind: 'fixture.file', key: { document_id: id }, keyEdges: { parent },
+    });
+    const visible = ref('a', primary);
+    const archived = ref('archived', archive);
+    await publish({
+      vertices: [
+        { ...primary, ...producer }, { ...archive, ...producer },
+        { ...visible, ...producer, values: { location: 'src/a.ts', revision } },
+        { ...archived, ...producer, values: { location: 'src/a.ts', revision: olderRevision } },
+        { ...ref('private', primary), ...producer, values: { location: 'local-only/private.ts', revision } },
+      ],
+      removals: [],
+    });
+    const answerer = pluginGraphAnswerer({ owner, contract, manifest, sourceUid: TEST_SOURCE_UID, pinnedRepositories: ['repo'] });
+    const at = await owner.transaction('snapshot', async tx => (await tx.query<{ at: string }>(
+      'SELECT clock_timestamp()::text AS at',
+    )).rows[0]!.at);
+    const captured = { unitUid: TEST_SOURCE_UID, validAt: at, recordedAt: at, standing: true } as const;
+    for (const snapshot of [undefined, captured]) {
+      const [listed] = await answerer.files('**', snapshot);
+      expect(listed).toMatchObject(visible);
+      expect(await answerer.value(listed!.kind, listed!.key, 'revision', listed!.keyEdges, snapshot)).toBe(revision);
+      expect(await answerer.files('**', snapshot, ['local-only/private.ts'])).toEqual([]);
+    }
+    const blobAt = (repository: string) => owner.transaction('snapshot', tx => graphFileBlobIn(tx, manifest, repository, 'src/a.ts'));
+    expect(await blobAt('repo')).toBe(revision);
+    expect(await blobAt('archive')).toBe(olderRevision);
+    expect(await blobAt('missing')).toBeUndefined();
+    const read: string[] = [];
+    const answer = await executeGraphql(owner, {
+      folder: '/fixture', manifest, sourceProduct: { own: '', linked: ['repo'] },
+      readText: async ask => {
+        read.push(ask.path);
+        expect(ask.blob).toBe(revision);
+        return { text: 'visible' };
+      },
+    }, { query: `{
+      shown: source(repository: "repo", path: "src/a.ts") { text fileId fileKind }
+      excluded: source(repository: "repo", path: "local-only/private.ts") { text }
+    }` });
+    expect(answer.body).toEqual({ data: {
+      shown: { text: 'visible', fileId: expect.any(String), fileKind: 'fixture.file' },
+      excluded: null,
+    } });
+    expect(read).toEqual(['src/a.ts']);
+    const reader = new GraphReader(owner, () => new Date().toISOString(), undefined, undefined, undefined,
+      new Map([['fixture.file', { kind: 'fixture.file', table: 'fixture_file', key: ['document_id'], keyEdges: manifest.kinds.get('fixture.file')?.keyEdges, columns: ['location'], types: {} }]]),
+      undefined, contract, manifest);
+    expect(await reader.fileFacts('', 10)).toEqual({ total: 2, rows: expect.arrayContaining([
+      expect.objectContaining({ path: 'src/a.ts', repository: 'repo', scope: expect.any(String) }),
+      expect.objectContaining({ path: 'src/a.ts', repository: 'archive', scope: expect.any(String) }),
+    ]) });
   } finally { await owner.close(); }
 }, 60_000);

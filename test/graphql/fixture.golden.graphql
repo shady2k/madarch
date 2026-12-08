@@ -2614,6 +2614,8 @@ type SourceText {
   complete: Boolean!
   language: String
   moved: Boolean
+  fileId: ID
+  fileKind: String
   next: SourceTextNext
 }
 

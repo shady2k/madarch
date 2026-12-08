@@ -10,6 +10,9 @@ import { assertionReadSql } from '../graph/assertion-read.js';
 import { withSpan } from '../obs/trace.js';
 import { entityAddress } from './addresses.js';
 
+import { resolveFileText } from './file-text-kind.js';
+import { visibleSourcePath } from './product-pinned-source.js';
+
 export interface SourceSpan {
   path: string;
   lineStart: number;
@@ -213,9 +216,11 @@ export class GraphReader {
     return `${decl.kind}:${keyValues.length === 0 || (decl.keyEdges?.length ?? 0) > 0 ? uid : keyValues.join('/')}`;
   }
 
-  private async records(tx: OuterTransaction, sort: 'vertex' | 'edge', kind: string, fields: readonly string[], subjectIds?: readonly number[], options?: Pick<AssertionRecordSelector, 'includeEvidence' | 'matchIdentity' | 'currentValues'>): Promise<import('../graph/records.js').AssertionRecord[]> {
+  private async records(tx: OuterTransaction, sort: 'vertex' | 'edge', kind: string, fields: readonly string[], subjectIds?: readonly number[], options?: Pick<AssertionRecordSelector, 'includeEvidence' | 'matchIdentity' | 'currentValues'> & {
+    readonly repositoryKinds?: readonly import('../graph/assertion-read.js').RepositoryRelation[];
+  }): Promise<import('../graph/records.js').AssertionRecord[]> {
     const contract = this.contract;
-    return await readKindAssertions(tx, sort, kind, fields, { ...options, validAt: await this.validAt(), ...(contract === undefined ? {} : { contract }), ...(subjectIds === undefined ? {} : { subjectIds }), ...(sort === 'vertex' ? { repositoryKinds: this.repositoryKinds(kind) } : {}) });
+    return await readKindAssertions(tx, sort, kind, fields, { ...options, validAt: await this.validAt(), ...(contract === undefined ? {} : { contract }), ...(subjectIds === undefined ? {} : { subjectIds }), ...(sort === 'vertex' ? { repositoryKinds: options?.repositoryKinds ?? this.repositoryKinds(kind) } : {}) });
   }
 
   private async run<T>(work: (tx: OuterTransaction) => Promise<T>): Promise<T> {
@@ -526,21 +531,27 @@ export class GraphReader {
     const decl=this.generatedKind(kind);if(decl===undefined)return {total:0,rows:[]};
     return await this.run(async tx=>{const all=(await this.generatedOfKinds(tx,[decl])).filter(e=>e.key.startsWith(prefix)).sort((a,b)=>byCodePoint(a.key,b.key));return {total:all.length,rows:all.filter(e=>after===undefined||byCodePoint(e.key,after)>0).slice(0,limit)};});
   }
-  async fileFacts(prefix: string, limit: number): Promise<{ total: number; rows: readonly FileFactRow[] }> {
-    const decl = this.generatedKind(GIT_KINDS.file);
+  async fileFacts(prefix: string, limit: number, file = resolveFileText(this.manifest)): Promise<{ total: number; rows: readonly FileFactRow[] }> {
+    const decl = this.generatedKind(file.kind);
     if (decl === undefined) return { total: 0, rows: [] };
-    const fields = decl.columns.filter(field => ['path', 'repositoryName', 'class', 'lines'].includes(field) && !decl.key.includes(field));
+    const relevant = new Set([file.path, 'repositoryName', 'class', 'lines']);
+    const repositoryKeys = new Set(file.repositories.values());
+    const repositoryKinds = file.parent !== undefined && file.repositories.size > 0
+      ? [{ ...file.parent, kinds: [...file.repositories.keys()] }] : undefined;
+    const fields = decl.columns.filter(field => relevant.has(field) && !decl.key.includes(field));
     return await this.run(async tx => {
-      const records = await this.records(tx, 'vertex', decl.kind, fields, undefined, { includeEvidence: false, currentValues: true });
+      const records = await this.records(tx, 'vertex', decl.kind, fields, undefined, { includeEvidence: false, currentValues: true, repositoryKinds });
       const rows = records.flatMap(record => {
         const properties = { ...record.key, ...record.values };
-        const path = String(properties['path']);
-        if (!path.startsWith(prefix)) return [];
+        const path = properties[file.path];
+        if (typeof path !== 'string' || !path.startsWith(prefix) || !visibleSourcePath(path, file.exclusions)) return [];
         const repository = record.assertions[0]?.repositoryTargets[0];
         const key = this.recordKey(decl, record.uid, decl.key.map(field => String(record.key[field] ?? '')));
+        const names = repository === undefined ? [] : repositoryKeys.size === 0 ? Object.values(repository.key)
+          : [...repositoryKeys].map(field => repository.key[field]).filter(name => typeof name === 'string');
         return [{
           key, node: record.uid, path,
-          repository: String((repository === undefined ? properties['repositoryName'] : repository.key['name']) ?? ''),
+          repository: String((names.length === 1 ? names[0] : undefined) ?? properties['repositoryName'] ?? ''),
           scope: repository?.uid ?? '',
           class: typeof properties['class'] === 'string' ? properties['class'] : 'unknown',
           lines: properties['lines'] == null ? null : Number(properties['lines']),

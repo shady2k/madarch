@@ -23,7 +23,7 @@ export interface AssertionRecordRequest {
   readonly sort: 'vertex' | 'edge';
   readonly kind: string;
   readonly fields: readonly string[];
-  readonly repositoryKinds?: readonly string[];
+  readonly repositoryKinds?: readonly (string | import('./assertion-read.js').RepositoryRelation)[];
   readonly subjectUids?: readonly string[];
   readonly subjectIds?: readonly number[];
   readonly subjectKeys?: readonly Readonly<Record<string, unknown>>[];
@@ -235,13 +235,11 @@ export async function readKindSubjectsByValue(tx: SqlExecutor, kind: string, fie
 
 /** A parent a read narrows one kind's subjects by: the declared edge, the child's own side, and the parent's key. */
 export interface KindParentSelection {
-  /** The kinds the declared edge names on its parent side (0039: an endpoint is declared, never guessed). */
-  readonly kinds: readonly string[];
+  /** Each eligible kind and the natural key that addresses it. */
+  readonly keys: ReadonlyMap<string, Readonly<Record<string, unknown>>>;
   readonly edge: string;
   /** The side the child stands on, as the kind's key edge declares it. */
   readonly direction: 'from' | 'to';
-  /** The parent's natural key, one value per key field. */
-  readonly key: Readonly<Record<string, unknown>>;
 }
 
 /** One kind's records, named by a declared field's value and by the declared parent that holds them. */
@@ -273,7 +271,7 @@ export async function readKindRecordsOfParentByValue(tx: SqlExecutor, request: K
       keyed
         ? { sort: 'vertex' as const, kind: request.kind, fields: request.fields, subjectKeys: [{ [request.field]: request.value }] }
         : { sort: 'vertex' as const, kind: request.kind, fields: request.fields, subjectIds: subjects!.map(subject => subject.id) },
-      ...request.parent.kinds.map(kind => ({ sort: 'vertex' as const, kind, fields: [], subjectKeys: [request.parent.key] })),
+      ...Array.from(request.parent.keys, ([kind, key]) => ({ sort: 'vertex' as const, kind, fields: [], subjectKeys: [key] })),
     ], selector);
     const matching = held.filter(record => record.values[request.field] === request.value);
     const parents = parentBatches.flat();

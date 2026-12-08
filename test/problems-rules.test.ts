@@ -29,6 +29,7 @@ const edge = (from: string, to: string): RelationEdge => ({
   properties: {},
 });
 const empty = (): CodeSnapshot => ({
+  fileKind: 'code.file',
   files: [], symbols: [], cycles: [], routes: [], operations: [], dependencies: [], packages: [],
   envVars: [], envDefinitions: [], inputs: [], builds: [], sinks: [], debts: [],
   flows: [], serves: [], defines: [], usesDependency: [], notes: [],

@@ -14,7 +14,7 @@ import { sourceRange, sourceTextOf, visibleSourcePath, type SourceRange } from '
 import { byCodePoint } from '../model/order.js';
 import { CODE_REPOSITORY_FORM } from '../fill/facts.js';
 import { createGitSnapshotSource, type RepositoryPin, type SnapshotReader } from './repository-snapshot.js';
-import { fileTextExclusions } from '../knowledge/file-text-kind.js';
+import { resolveFileText } from '../knowledge/file-text-kind.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 
 /** What the agent's executor reads a file's text through: the pinned blobs of the product's linked repositories. */
@@ -56,7 +56,7 @@ export function agentSourceReads(pins: readonly RepositoryPin[], manifest: Kinds
   const linked = pins.filter((pin) => pin.form === CODE_REPOSITORY_FORM);
   const byId = new Map(linked.map((pin) => [pin.id, pin]));
   const snapshots = createGitSnapshotSource(() => linked);
-  const excluded = fileTextExclusions(manifest);
+  const excluded = resolveFileText(manifest).exclusions;
   const readOf = async (repository: string, path: string, blob: string, range: SourceRange): Promise<Record<string, unknown> | undefined> => {
     if (byId.get(repository) === undefined) return undefined;
     if (!visibleSourcePath(path, excluded)) return undefined;

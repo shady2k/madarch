@@ -1360,6 +1360,33 @@ describe('the reads and names of decision 0036, section 8', () => {
     expect(architectureProblemLines(await architectureCheck({ root, rules: ['no-kind-names'] }))).toEqual([]);
   });
 
+  test('GraphQL document literals reject catalogue kinds and key-edge roles at each site', async () => {
+    const root = readFixture();
+    writeModule(root, 'catalog/code/structure/code.file.yaml', ['id: code.file', 'key-edges:', '  - role: owning-repository']);
+    writeModule(root, 'wiki/app/src/probe.tsx', [
+      'const staticQuery = `query Probe {',
+      '  files: entities(kind: "code.file") { total }',
+      '  reused: entities(kind: "code.file") { total }',
+      '  parent: entity(id: "1") { related(edge: "owning-repository") { total } }',
+      '}`;',
+      'const dynamicQuery = `query Resolved($kind: String!, $edge: String!) {',
+      '  entities(kind: $kind) { total }',
+      '  entity(id: "1") { related(edge: $edge) { total } }',
+      '}`;',
+      'const fragment = `fragment File on KindCodeFile { id }`;',
+      'const defaulted = `query Default($value: String! = "code.file") { entities(kind: $value) { total } }`;',
+    ]);
+    const found = architectureProblemLines(await architectureCheck({ root, rules: ['no-kind-names'] }));
+    expect(found).toHaveLength(5);
+    for (const line of [2, 3, 4, 10, 11]) expect(found.some(problem => problem.startsWith(`${join(root, 'wiki/app/src/probe.tsx')}:${line}: no-kind-names: `))).toBe(true);
+    writeModule(root, 'wiki/app/src/probe.tsx', [
+      'const resolved = `query ($kind: String!) { entities(kind: $kind) { total } }`;',
+      'const generated = `query { entities(kind: ${JSON.stringify(kind)}) { total } }`;',
+      'const prose = `The code.file kind is only mentioned in prose.`;',
+    ]);
+    expect(architectureProblemLines(await architectureCheck({ root, rules: ['no-kind-names'] }))).toEqual([]);
+  });
+
   test('the kind name is refused in the remaining knowledge modules and in the app too', async () => {
     const root = readFixture();
     writeModule(root, 'catalog/code/structure/code.file.yaml', ['id: code.file', '']);

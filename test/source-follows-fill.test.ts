@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { createDatabaseOwner, type DatabaseOwner } from '../src/adapters/database-owner.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
+import { publishValidatedManifests, validateProductManifests } from '../src/graph/manifest-publication.js';
 import { bindTestWriteCapability } from './write-capability-fixture.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
@@ -118,6 +119,8 @@ beforeAll(async () => {
   mkdirSync(join(repository, 'src'), { recursive: true });
   git(repository, 'init', '-q', '-b', 'main');
   writeFileSync(join(repository, 'src', 'a.ts'), 'export const a = 1;\n');
+  mkdirSync(join(repository, 'local-only'));
+  writeFileSync(join(repository, 'local-only', 'hidden.ts'), 'export {};\n');
   git(repository, 'add', '-A');
   git(repository, 'commit', '-qm', 'first');
   folder = makeProduct(home, 'code', repository, 'code');
@@ -130,6 +133,7 @@ beforeAll(async () => {
   mkdirSync(join(folder, 'madarch/kinds/common/attachment'), { recursive: true });
   writeFileSync(join(folder, 'madarch/kinds/common/attachment/fixture-text.yaml'), SOURCE_KIND);
   const declaration = parse(readFolderManifestText(folder));
+  declaration.kinds['code.file'].exclude.push('local-only/**');
   declaration['semantic-bindings'].source = { kind: 'fixture-text', fields: { path: 'path', blob: 'blob' }, edges: {
     repository: { kind: 'source-repository', direction: 'from' }, commit: { kind: 'source-commit', direction: 'from' },
   } };
@@ -342,3 +346,35 @@ test('a source read reports the commit of a fill another process published, with
     expect(await api.source('code', 'src/a.ts')).toEqual({ text: 'export const a = 2;\n', commit: second });
   } finally { await api.close(); }
 }, 180_000);
+
+test('pinned and wiki source reads honor a renamed published file-text role', async () => {
+  const expected = 'export const archived = 19;\n';
+  const graphBlob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: repository, input: expected, encoding: 'utf8' }).trim();
+  expect(graphBlob).not.toBe(blobOf('src/a.ts'));
+  await publishBlob('src/a.ts', graphBlob);
+  await publishBlob('local-only/hidden.ts', blobOf('local-only/hidden.ts'));
+  // Publish a catalogue revision after the bundled producers have filled their own declarations.
+  const declaration = parse(readFolderManifestText(folder));
+  delete declaration.kinds['code.file']['file-text'];
+  declaration.kinds['code.file'].exclude = declaration.kinds['code.file'].exclude.filter((pattern: string) => pattern !== 'local-only/**');
+  declaration.kinds['fixture-text']['file-text'] = { repository: 'source-repository', path: 'path', blob: 'blob' };
+  declaration.kinds['fixture-text'].exclude = ['local-only/**'];
+  writeFolderManifest(folder, stringify(declaration));
+  const validation = validateProductManifests(folder);
+  if (!validation.ok || validation.value === undefined) throw new Error(`${folder}:1: the renamed fixture catalogue did not validate: ${JSON.stringify(validation)}`);
+  await publishValidatedManifests(readOwner!, validation.value);
+
+  const api = new KnowledgeProduct({ productFolder: folder, storeRoot: knowledgeRootOf(home) });
+  try {
+    expect(await api.fileText('code', 'src/a.ts')).toMatchObject({ text: expected });
+    expect(await api.fileText('code', 'local-only/hidden.ts')).toBeUndefined();
+    const answer = await api.graphql({ query: `{
+      source(repository: "code", path: "src/a.ts") { text fileKind fileId }
+      excluded: source(repository: "code", path: "local-only/hidden.ts") { text }
+    }` });
+    expect(answer.body).toEqual({ data: {
+      source: { text: expected, fileKind: 'fixture-text', fileId: expect.any(String) },
+      excluded: null,
+    } });
+  } finally { await api.close(); }
+}, 60_000);
