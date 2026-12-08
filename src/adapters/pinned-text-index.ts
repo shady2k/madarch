@@ -373,7 +373,7 @@ async function sweepPinnedText(owner: DatabaseOwner, options: { readonly retainS
 /** The distinct terminal reasons one revision's members recorded, as a read of the same snapshot sees them. */
 async function memberOmissionsIn(transaction: OuterTransaction, revision: string): Promise<readonly string[]> {
   const held = await transaction.query<{ omission: string }>(
-    'SELECT DISTINCT omission FROM pinned_text_snapshot_member WHERE source_revision = $1::text AND omission IS NOT NULL ORDER BY omission COLLATE "C"',
+    'SELECT DISTINCT omission COLLATE "C" AS omission FROM pinned_text_snapshot_member WHERE source_revision = $1::text AND omission IS NOT NULL ORDER BY omission',
     [requireText(revision, 'source revision')],
   );
   return held.rows.map(row => row.omission);
