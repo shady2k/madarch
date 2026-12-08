@@ -797,7 +797,7 @@ export async function planRun(orchestrator: FillOrchestrator, options: { readonl
     // without one.
     const stageEvent = await writeOrchestration(database, async tx => {
       await lockFillScope(tx, run.runId);
-      await recordRunStagePlannedIn(tx, { runId: run.runId, stageId, units: stage.units.length, publications: publishedByNow, at });
+      await recordRunStagePlannedIn(tx, { runId: run.runId, stageId, units: stage.units.length + stage.leftOut, publications: publishedByNow, at });
       return await appendProgressIn(tx, {
       runId: run.runId, at, stage: stageId, unitId: '', generation: null, kind: 'stage-planned',
       summary: `stage ${stageId} planned ${stage.units.length} ${stage.units.length === 1 ? 'unit' : 'units'}${stage.reused.length > 0 ? ` and inherited ${stage.reused.length}` : ''}`,
@@ -831,8 +831,9 @@ async function recordBounds(
     // The numbers are the run's, not a delta: a planning epoch that replaced the plan writes what the run now holds, so a
     // resumed run never counts its units twice and the units a stage's plan left out are counted once.
     const bounds: RunBounds = { maxUnits: options.maxUnits, retries: options.retries, plannedUnits: options.plannedUnits, leftOutUnits: options.leftOutUnits };
+    const previous = await readRunBoundsIn(tx, options.runId);
     await recordRunBoundsIn(tx, { runId: options.runId, ...bounds });
-    if (bounds.leftOutUnits === 0) return undefined;
+    if (bounds.leftOutUnits === previous.leftOutUnits || bounds.leftOutUnits === 0) return undefined;
     return await appendProgressIn(tx, {
       runId: options.runId, at: options.at, stage: '', unitId: '', generation: null, kind: 'run-plan-bounded',
       summary: `the run planned ${bounds.plannedUnits} of the units its stages name: its bound of ${bounds.maxUnits ?? '?'} units left ${bounds.leftOutUnits} out`,
@@ -1191,10 +1192,11 @@ async function replanAfterPublications(orchestrator: FillOrchestrator, options: 
   // The run's remaining room under its own unit bound (madarch-huq3.2): a re-planning may not plan past it either, and what
   // it leaves out is recorded with the bound.
   const bound = orchestrator.limits.maxUnits;
-  const heldBounds = bound === undefined ? undefined : await readRunBounds(database, run.runId);
+  const heldBounds = await readRunBounds(database, run.runId);
+  let leftOut = heldBounds.leftOutUnits;
   let remaining = bound === undefined ? Number.POSITIVE_INFINITY : Math.max(0, bound - (heldBounds?.plannedUnits ?? 0));
   for (const { stageId, stagePosition } of due) {
-    const stage = await planStageUnits(orchestrator, { run: reopened.record, graph, stageId, stagePosition, at, ...(bound === undefined ? {} : { remaining }), countLeftOut: false });
+    const stage = await planStageUnits(orchestrator, { run: reopened.record, graph, stageId, stagePosition, at, ...(bound === undefined ? {} : { remaining }) });
     if (stage.refusal !== undefined) {
       await emit(orchestrator, { runId: run.runId, at, stage: stageId, unitId: '', generation: null, kind: 'run-refused', summary: `the run's re-planning was refused: ${stage.refusal.reason}` });
       return { outcome: 'refused', run: reopened.record, code: stage.refusal.code, reason: stage.refusal.reason };
@@ -1202,10 +1204,11 @@ async function replanAfterPublications(orchestrator: FillOrchestrator, options: 
     units.push(...stage.units);
     reused.push(...stage.reused);
     if (stage.foundNothing) foundNothing.push(stageId);
+    leftOut += stage.leftOut;
     if (bound !== undefined) remaining = Math.max(0, remaining - stage.units.length - stage.reused.length);
     const stageEvent = await writeOrchestration(database, async tx => {
       await lockFillScope(tx, run.runId);
-      await recordRunStagePlannedIn(tx, { runId: run.runId, stageId, units: stage.units.length, publications, at });
+      await recordRunStagePlannedIn(tx, { runId: run.runId, stageId, units: stage.units.length + stage.leftOut, publications, at });
       return await appendProgressIn(tx, {
       runId: run.runId, at, stage: stageId, unitId: '', generation: null, kind: 'stage-planned',
       summary: `stage ${stageId} planned ${stage.units.length} ${stage.units.length === 1 ? 'unit' : 'units'}${stage.reused.length > 0 ? ` and inherited ${stage.reused.length}` : ''} once its producers published`,
@@ -1221,7 +1224,7 @@ async function replanAfterPublications(orchestrator: FillOrchestrator, options: 
       : `the run started ${graph.order.length} stages: ${graph.order.join(', ')}`,
   });
   if (!started.ok) return { outcome: 'refused', run: reopened.record, code: started.refusal.code, reason: started.refusal.reason };
-  const bounded = await recordBounds(orchestrator, { runId: run.runId, at, maxUnits: bound ?? null, retries: orchestrator.limits.retries, plannedUnits: (heldBounds?.plannedUnits ?? 0) + units.length + reused.length, leftOutUnits: heldBounds?.leftOutUnits ?? 0 });
+  const bounded = await recordBounds(orchestrator, { runId: run.runId, at, maxUnits: bound ?? null, retries: orchestrator.limits.retries, plannedUnits: (heldBounds?.plannedUnits ?? 0) + units.length + reused.length, leftOutUnits: leftOut });
   if (bounded !== undefined) await orchestrator.sink?.(bounded);
   return { outcome: 'planned', planned: true, run: started.record, units, reused, foundNothing };
 }
@@ -3031,7 +3034,7 @@ async function settleRun(orchestrator: RunControlContext, options: { readonly ru
     let summary: string;
     let outcome: 'succeeded' | 'completed-partial' | 'paused' | 'cancelled' | 'blocked' | 'failed' | 'waiting' | 'unchanged';
     if (run.state === 'running' && nothingOutstanding) {
-      const published = (await readRunUnitsIn(tx, run.runId)).some(unit => unit.state === 'published');
+      const published = (await readRunUnitsIn(tx, run.runId)).some(unit => unit.state === 'published') || (await readRunInheritedUnitsIn(tx, run.runId)).length > 0;
       // A run whose plan stopped at its own unit bound is never a whole success (madarch-huq3.2): the units the bound left
       // out are uncovered work, and the reason names the bound, the units it took and the ones it left.
       const bounds = await readRunBoundsIn(tx, run.runId);

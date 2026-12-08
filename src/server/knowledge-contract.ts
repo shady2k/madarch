@@ -9,7 +9,7 @@ const plan = z.strictObject({ store: z.array(z.string()), agentPages: z.array(z.
 const selection = z.strictObject({ selected: z.array(text), agent: choice, model: choice, reasoning: choice, tokenCap: z.int().min(1).nullable().optional(), maxUnits: z.int().min(1).nullable().optional(), retries: z.int().min(0).nullable().optional(), pluginsOnly: z.boolean().optional() });
 const id = z.strictObject({ id: text });
 export const commandRequests: Readonly<Record<string, z.ZodType>> = {
-  'start the fill': z.strictObject({ agent: choice, language: language.optional() }),
+  'start the fill': z.strictObject({ agent: choice, language: language.optional(), maxUnits: z.int().min(1).nullable().optional(), retries: z.int().min(0).nullable().optional() }),
   'plan the fill': selection,
   'fill the selected entities': selection,
   'pause the fill': z.strictObject({}),

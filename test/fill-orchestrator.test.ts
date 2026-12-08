@@ -506,6 +506,34 @@ describe('planning from the registry', () => {
 });
 
 describe('the bounds a press puts on a run (madarch-huq3.2)', () => {
+  test('replanning records newly omitted dependent units and the whole plan', async () => {
+    let published = false;
+    const producer = writingStage('snapshot', { units: ['src', 'docs'], produces: ['file-facts'], beforeWrite: () => { published = true; } });
+    const consumer = { ...writingStage('modules', { units: ['a', 'b', 'c'], consumes: ['file-facts'], produces: ['module-facts'] }),
+      plan: () => ({ units: published ? ['a', 'b', 'c'].map(id => ({ id, scope: id })) : [], coverage: 'planned' as const }) };
+    const { world: opened, runId } = await plannedWorld({ registry: new StageRegistry().register(producer).register(consumer), limits: { maxUnits: 3 } });
+    const driven = await driveRun(opened.orchestrator, { runId, workers: 2 });
+    expect(driven.run.state).toBe('completed_partial');
+    expect(await readRunBounds(opened.owner, runId)).toMatchObject({ plannedUnits: 3, leftOutUnits: 2 });
+  });
+
+  test('a bounded run with only inherited units ends partial', async () => {
+    const names = { values: ['src', 'docs'] };
+    const stage = { ...writingStage('snapshot', { units: ['src', 'docs'], produces: ['file-facts'] }), plan: () => ({ units: names.values.map(id => ({ id, scope: id })), coverage: 'planned' as const }) };
+    const opened = await world({ registry: new StageRegistry().register(stage), limits: { maxUnits: 2 } });
+    await startRun(opened.orchestrator, { runId: 'first' });
+    await planRun(opened.orchestrator, { runId: 'first' });
+    await driveRun(opened.orchestrator, { runId: 'first', workers: 2 });
+    names.values = ['src', 'docs', 'new'];
+    await startRun(opened.orchestrator, { runId: 'second' });
+    const plan = await planRun(opened.orchestrator, { runId: 'second' });
+    expect(plan.outcome).toBe('planned');
+    if (plan.outcome !== 'planned') throw new Error('expected plan');
+    expect(plan.reused).toHaveLength(2);
+    const driven = await driveRun(opened.orchestrator, { runId: 'second', workers: 2 });
+    expect(driven.run.state).toBe('completed_partial');
+  });
+
   test('a unit bound takes a prefix of the plan across stages and records what it left out', async () => {
     const { world: opened, runId, plan } = await plannedWorld({ registry: basicRegistry(), limits: { maxUnits: 2 } });
     // `snapshot` plans src and docs, `modules` core, `overview` product: the bound takes the first two of the plan's order.

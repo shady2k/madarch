@@ -8,8 +8,8 @@ import { join } from 'node:path';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { readPinnedGraphContract } from '../src/product/fill-stages.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
-import { writeOrchestration, readFillEnd, recordRunConfigurationIn } from '../src/graph/fill-orchestration.js';
-import { createRun } from '../src/graph/fill-state.js';
+import { writeOrchestration, readFillEnd, recordRunConfigurationIn, recordRunBoundsIn } from '../src/graph/fill-orchestration.js';
+import { createRun, advanceRun, lockFillScope } from '../src/graph/fill-state.js';
 import { checkCgroupDelegation, cgroupParent } from '../src/plugin/cgroup.js';
 import { createDraft } from '../src/product/draft.js';
 import { manifestWithRepo } from '../src/product/manifest.js';
@@ -103,6 +103,15 @@ describe('fill request settings', () => {
       expect((await answer.response.json()).error).toMatchObject({ field });
     });
   }
+
+  test('the full fill press passes its bounds through', async () => {
+    let options: unknown;
+    const product = { folder: '/fixture', startFill: async (input: unknown) => { options = input; return { started: true, fill: { state: 'running' } }; } } as unknown as KnowledgeProduct;
+    const routes = createKnowledgePart({ json: (status, body) => Response.json(body, { status }), refused: (status, error) => ({ response: Response.json({ error }, { status }) }), errorLog: () => undefined }, product, () => []);
+    const response = await routes.fill(new Request('http://wiki.test/api/fill', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ maxUnits: 2, retries: 0 }) }));
+    expect(response.response.status).toBe(202);
+    expect(options).toMatchObject({ maxUnits: 2, retries: 0 });
+  });
 
   // The press's own bounds (madarch-huq3.2): a unit bound or an attempt count it cannot honour is refused by the field's
   // name and the requirement, before any run claims the product.
@@ -272,7 +281,10 @@ describe.skipIf(sandboxProblem !== undefined)('the fill page request', () => {
         expect(await reopened.runView()).toMatchObject({ runId: 'newer-without-trace', state: 'created', selection: newest.body.run.selection });
         expect((await reopened.status()).fill.run?.runId).toBe('newer-without-trace');
       } finally { await reopened.close(); }
+      await writeOrchestration(newerOwner, async tx => { await lockFillScope(tx, 'newer-without-trace'); await recordRunBoundsIn(tx, { runId: 'newer-without-trace', maxUnits: 2, retries: 0, plannedUnits: 2, leftOutUnits: 1 }); });
+      await advanceRun(newerOwner, { runId: 'newer-without-trace', event: { type: 'fail', at: Date.now(), cause: 'initialization-failed', detail: 'fixture finished' } });
       const newestStatus = await call('/api/status');
+      expect(newestStatus.body.fill.limits).toEqual({ maxUnits: 2, retries: 0 });
       expect(newestStatus.body.fill.run.runId).toBe('newer-without-trace');
       expect(newestStatus.body.fill.run.finishedAt).toBeUndefined();
       await createRun(newerOwner, { runId: 'failed-before-configuration', product, at: createdAt + 2 });

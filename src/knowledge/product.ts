@@ -2813,7 +2813,8 @@ export class KnowledgeProduct {
     const run = sameRun && fields.run !== null ? { run: fields.run } : {};
     // The bounds the run's record holds (madarch-huq3.2): a run this process adopted from the store says what its press
     // limited it to, and what its planning made of that limit.
-    const stored = activeRunId === undefined ? undefined : memo?.bounds.get(activeRunId);
+    const boundsRunId = activeRunId ?? fields.run?.runId;
+    const stored = boundsRunId === undefined ? undefined : memo?.bounds.get(boundsRunId);
     const limits = stored === undefined || (stored.maxUnits === null && stored.retries === null)
       ? undefined : { maxUnits: stored.maxUnits, retries: stored.retries };
     if (this.fill.state === 'running') {
@@ -2821,6 +2822,7 @@ export class KnowledgeProduct {
     }
     const extras = {
       ...(fields.counts === undefined ? {} : { counts: fields.counts }),
+      ...(limits === undefined ? {} : { limits }),
       ...(sameRun && fields.outcomes !== undefined ? { outcomes: fields.outcomes } : {}),
       ...(this.fill.state === 'failed' && this.fill.message !== undefined ? { error: this.errorOf(this.fill.message) } : {}),
       ...run,

@@ -204,6 +204,17 @@ export function createKnowledgePart(
  * the manifest declares — a name the manifest does not hold is refused by name with the kinds it does, never dropped —
  * the agent is a string or null, and the cap is a whole number of tokens, 1 or more, or null for no cap.
  */
+  function validateBounds(asked: { maxUnits?: unknown; retries?: unknown }): Handled | undefined {
+  // The press's own bounds (madarch-huq3.2): the units this run plans, every stage together, and the attempts one generation
+  // gets. A value the run cannot honour is refused by its field's name and what that field is, as the token cap is.
+  if (asked.maxUnits !== undefined && asked.maxUnits !== null && (typeof asked.maxUnits !== 'number' || !Number.isInteger(asked.maxUnits) || asked.maxUnits < 1)) {
+    return refused(400, { field: 'maxUnits', message: `${product.folder}/madarch/catalog.yaml:1: max units must be a positive integer` });
+  }
+  if (asked.retries !== undefined && asked.retries !== null && (typeof asked.retries !== 'number' || !Number.isInteger(asked.retries) || asked.retries < 0)) {
+    return refused(400, { field: 'retries', message: `${product.folder}/madarch/catalog.yaml:1: retries must be a whole number, 0 or more` });
+  }
+    return undefined;
+  }
   async function selectionBody(request: Request): Promise<
     | { readonly selection: { readonly selected: readonly string[]; readonly agent: string | null; readonly model: string | null; readonly reasoning: string | null; readonly tokenCap: number | null; readonly maxUnits: number | null; readonly retries: number | null; readonly pluginsOnly: boolean } }
   | { readonly bad: Handled }
@@ -230,14 +241,8 @@ export function createKnowledgePart(
   if (asked.tokenCap !== undefined && asked.tokenCap !== null && (typeof asked.tokenCap !== 'number' || !Number.isInteger(asked.tokenCap) || asked.tokenCap < 1)) {
     return { bad: refused(400, { field: 'tokenCap', message: `${product.folder}/madarch/catalog.yaml:1: token cap must be a positive integer` }) };
   }
-  // The press's own bounds (madarch-huq3.2): the units this run plans, every stage together, and the attempts one generation
-  // gets. A value the run cannot honour is refused by its field's name and what that field is, as the token cap is.
-  if (asked.maxUnits !== undefined && asked.maxUnits !== null && (typeof asked.maxUnits !== 'number' || !Number.isInteger(asked.maxUnits) || asked.maxUnits < 1)) {
-    return { bad: refused(400, { field: 'maxUnits', message: `${product.folder}/madarch/catalog.yaml:1: max units must be a positive integer` }) };
-  }
-  if (asked.retries !== undefined && asked.retries !== null && (typeof asked.retries !== 'number' || !Number.isInteger(asked.retries) || asked.retries < 0)) {
-    return { bad: refused(400, { field: 'retries', message: `${product.folder}/madarch/catalog.yaml:1: retries must be a whole number, 0 or more` }) };
-  }
+  const boundsError = validateBounds(asked);
+  if (boundsError !== undefined) return { bad: boundsError };
   if (asked.pluginsOnly !== undefined && typeof asked.pluginsOnly !== 'boolean') {
     return { bad: refused(400, { field: 'pluginsOnly', message: `${here()}: "pluginsOnly" is true to run the deterministic plugins only, leaving the agent's fields unfilled` }) };
   }
@@ -427,9 +432,16 @@ function fillRefusalCode(message: string): string | undefined {
       // The press names the agent it was made for, so a choice saved from another tab meanwhile is not run under this press's consent.
       let expectAgent: string | null | undefined;
       let language: string | undefined;
+      let maxUnits: number | undefined;
+      let retries: number | undefined;
       if (request.headers.get('content-type')?.includes('application/json')) {
         let body: unknown;
         try { body = await request.json(); } catch (error) { return refused(400, { message: `the request body is not JSON: ${(error as Error).message}` }); }
+        const bounds = (body ?? {}) as { maxUnits?: unknown; retries?: unknown };
+        const boundsError = validateBounds(bounds);
+        if (boundsError !== undefined) return boundsError;
+        maxUnits = typeof bounds.maxUnits === 'number' ? bounds.maxUnits : undefined;
+        retries = typeof bounds.retries === 'number' ? bounds.retries : undefined;
         const asked = (body as { agent?: unknown } | null)?.agent;
         if (asked !== undefined && asked !== null && typeof asked !== 'string') return refused(400, { field: 'agent', message: '"agent" is the id of the agent the press was made for, or null for none' });
         expectAgent = asked as string | null | undefined;
@@ -437,7 +449,7 @@ function fillRefusalCode(message: string): string | undefined {
         if (chosenLanguage !== undefined && typeof chosenLanguage !== 'string') return refused(400, { field: 'language', message: '"language" is the language the pages are written in: en or ru' });
         language = chosenLanguage as string | undefined;
       }
-      const started = await product.startFill({ ...(expectAgent === undefined ? {} : { expectAgent }), ...(language === undefined ? {} : { language }) });
+      const started = await product.startFill({ ...(expectAgent === undefined ? {} : { expectAgent }), ...(language === undefined ? {} : { language }), ...(maxUnits === undefined ? {} : { maxUnits }), ...(retries === undefined ? {} : { retries }) });
       if (!started.started) return refused(409, { message: started.message });
       return { response: json(202, { fill: started.fill }) };
     }, true, true),
