@@ -3323,23 +3323,28 @@ export class KnowledgeProduct {
     await this.followStoreFill();
     const product = this.product();
     if ('message' in product) throw new WikiReadError(product.message);
-    const read = await this.manifestRead(product.folder);
-    if (!read.present) return undefined;
     const own = productRepositoryId(product);
     const named = repository ?? own;
     if (named !== own && !product.repos.some(repo => repo.name === named)) return undefined;
-    const roles = resolveFileText(read.manifest);
-    if (!visibleSourcePath(path, roles.exclusions)) return undefined;
-    if (named === own) {
-      const stored = await (await this.open()).run(tx => publishedSourceText(tx, read.manifest, path));
-      if (stored !== undefined) return { ...sourceTextOf(stored, options), repository: named, path, commit: null };
-    }
-    const graphBlob = named === own ? undefined : await (await this.open()).transaction('snapshot', async tx => {
-      const context = new ReadContext(tx, read.manifest, publishedManifestOf(read.manifest), product.folder, undefined, '', templatesOf([], new Map()), [], new Map(), [], undefined, undefined, { validAt: this.validAt() });
+    // The visibility policy, published product text and graph lookup share one snapshot.
+    const selected = await (await this.open()).transaction('snapshot', async tx => {
+      const published = await readPublishedManifestWithRevision(tx, {}, this.publishedManifests);
+      if (published === undefined) return undefined;
+      const manifest = published.manifest;
+      const roles = resolveFileText(manifest);
+      if (!visibleSourcePath(path, roles.exclusions)) return undefined;
+      if (named === own) {
+        const stored = await publishedSourceText(tx, manifest, path);
+        return { roles, stored, graphBlob: undefined };
+      }
+      const context = new ReadContext(tx, manifest, publishedManifestOf(manifest), product.folder, undefined, '', templatesOf([], new Map()), [], new Map(), [], undefined, undefined, { validAt: this.validAt() });
       await context.prepareSourceRead();
       const result = await context.fileBlob(named, path);
-      return result === null ? null : result.blob;
+      return { roles, stored: undefined, graphBlob: result === null ? null : result.blob };
     });
+    if (selected === undefined) return undefined;
+    const { roles, stored, graphBlob } = selected;
+    if (stored !== undefined) return { ...sourceTextOf(stored, options), repository: named, path, commit: null };
     if (graphBlob === null) return undefined;
     const held = graphBlob === undefined ? await (await this.pinnedSources(product))(named, path, roles.exclusions) : undefined;
     const blob = graphBlob ?? held?.blob;
