@@ -9,6 +9,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { homeKind } from '../src/product/manifest/kinds.js';
 import { createDraft } from '../src/product/draft.js';
 import { startAgentGraphMcp } from '../src/fill/agent-graph.js';
 import { writeContractOf } from '../src/graph/graph-writes.js';
@@ -77,10 +78,11 @@ test('the shared profile in both SDK transports reads the same published everyth
     }
     // Discovery uses the full built catalogue. Only the two fixture kinds need
     // physical rows and their value tables in this test.
+    const homeKindName = homeKind(manifest)?.name;
     const contract = {
       ...declared,
-      vertex: declared.vertex.filter(vertex => vertex.name === kind || vertex.name === fileKind || vertex.name.startsWith('system.')),
-      edge: declared.edge.filter(edge => edge.name === role.edge || edge.name.startsWith('system.')),
+      vertex: declared.vertex.filter(vertex => vertex.name === kind || vertex.name === fileKind || vertex.name === homeKindName || vertex.name.startsWith('system.') || vertex.name.startsWith('manifest.')),
+      edge: declared.edge.filter(edge => edge.name === role.edge || edge.name.startsWith('system.') || edge.name.startsWith('manifest.')),
     };
     const database = `shared_mcp_${process.pid}`;
     const endpoint = await testStoreServer();
