@@ -277,15 +277,20 @@ export async function resolveEntityRefs(executor:SqlExecutor,declared:GraphContr
 }
 
 interface RemovalEndpoint extends Record<string, unknown> {id:string;uid:string;kind:string;active:boolean}
+/**
+ * The subjects a batch of references names, resolved in one locked read: one answer per reference, **in its own
+ * position**. A reference the writer refuses an identity for keeps its place too, so the caller pairs every answer with
+ * the draft it asked about and reads the first refusal exactly where it stands (ALX-3169).
+ */
 async function readEndpoints(executor:SqlExecutor,contract:GraphContract,refs:readonly EntityRefDraft[],context:number):Promise<(RemovalEndpoint|{error:unknown})[]>{
-  const requested:{kind:string;uid:string}[]=[];
-  let validationFailure: {error: unknown} | undefined;
+  const named:({kind:string;uid:string}|{error:unknown})[]=[];
   for(const ref of refs){
    try {
     const resolved=await storedReference(executor,contract,ref);
-    requested.push({kind:ref.kind,uid:await refUid(executor,contract,resolved,context)});
-   } catch(error) { validationFailure={error}; break; }
+    named.push({kind:ref.kind,uid:await refUid(executor,contract,resolved,context)});
+   } catch(error) { named.push({error}); }
   }
+  const requested=named.filter((one):one is {kind:string;uid:string}=>!('error' in one));
   const rows=requested.length===0?[]:(await withSpan('graph.write.endpointBatch',{'db.system':'postgres'},()=>executor.query<RemovalEndpoint&{requested:string}>(`WITH locked AS MATERIALIZED (
    SELECT n.id,n.uid,k.name AS kind FROM node n JOIN entity k ON k.id=n.entity_id
    WHERE n.uid IN (SELECT value::uuid FROM unnest($1::text[]) input(value)) ORDER BY n.id FOR UPDATE OF n
@@ -299,13 +304,47 @@ async function readEndpoints(executor:SqlExecutor,contract:GraphContract,refs:re
   ) SELECT locked.id::text,uid::text,input.value AS requested,kind,active.id IS NOT NULL AS active
     FROM locked JOIN unnest($1::text[]) input(value) ON locked.uid=input.value::uuid LEFT JOIN active USING(id)`,[[...new Set(requested.map(ref=>ref.uid))],context]))).rows;
   const held=new Map(rows.map(row=>[row.requested,row]));
-  const resolved:(RemovalEndpoint|{error:unknown})[]=requested.map(ref=>{
-   const row=held.get(ref.uid);
-   if(!row||row.kind!==ref.kind)return {error:new Error(`${WHERE}:73: MISSING_ENDPOINT ${ref.kind} ${ref.uid}`)};
-   return {id:row.id,uid:ref.uid,kind:row.kind,active:row.active};
+  return named.map(one=>{
+   if('error' in one)return one;
+   const row=held.get(one.uid);
+   if(!row||row.kind!==one.kind)return {error:new Error(`${WHERE}:73: MISSING_ENDPOINT ${one.kind} ${one.uid}`)};
+   return {id:row.id,uid:one.uid,kind:row.kind,active:row.active};
   });
-  if(validationFailure!==undefined)resolved.push(validationFailure);
-  return resolved;
+}
+/**
+ * The edges a group's removals name, from one locked read of their ends and one lookup of the edges (ALX-3169): a
+ * group's removals are one structural question, so the statements do not follow the number of edges. A fill-control end
+ * keeps its own read, because its activity is the fill's current state rather than the graph's. A reference the writer
+ * refuses keeps its draft's place, so the first refusal is the one the one-at-a-time path named.
+ */
+async function resolveEdgeRemovals(executor:SqlExecutor,contract:GraphContract,removals:readonly EdgeRemovalDraft[],context:number):Promise<({id:string}|undefined)[]>{
+ const plain:{draft:number;side:'from'|'to';position:number}[]=[];
+ const batch:EntityRefDraft[]=[];
+ for(const [index,draft] of removals.entries())for(const side of ['from','to'] as const){
+  if(isFillControlEndpoint(draft.kind,draft[side].kind))continue;
+  plain.push({draft:index,side,position:batch.length});batch.push(draft[side]);
+ }
+ const resolved=batch.length===0?[]:await readEndpoints(executor,contract,batch,context);
+ const ends=new Map<number,{id:string}>();
+ for(const [position,answer] of resolved.entries()){
+  if('error' in answer)throw answer.error;
+  if(!answer.active)throw new Error(`${WHERE}:73: MISSING_ENDPOINT ${answer.kind} ${answer.uid}`);
+  ends.set(position,{id:answer.id});
+ }
+ const endOf=async(index:number,side:'from'|'to'):Promise<{id:string}>=>{
+  const draft=removals[index]!;
+  const held=plain.find(one=>one.draft===index&&one.side===side);
+  return held===undefined?await endpoint(executor,contract,draft[side],context,isFillControlEndpoint(draft.kind,draft[side].kind)):ends.get(held.position)!;
+ };
+ const wanted:{ord:number;kind:string;f:string;t:string;discriminator:string}[]=[];
+ for(const [index,draft] of removals.entries()){
+  const from=await endOf(index,'from');const to=await endOf(index,'to');
+  wanted.push({ord:index,kind:draft.kind,f:from.id,t:to.id,discriminator:draft.discriminator??''});
+ }
+ if(wanted.length===0)return [];
+ const found=(await withSpan('graph.write.edgeRemovalBatch',{'db.system':'postgres'},()=>executor.query<{ord:number;id:string}>(`SELECT wanted.ord,e.id::text AS id FROM jsonb_to_recordset($1::jsonb) wanted(ord int,kind text,f bigint,t bigint,discriminator text) JOIN entity k ON k.name=wanted.kind AND k.sort='edge' JOIN edge e ON e.entity_id=k.id AND e.from_node=wanted.f AND e.to_node=wanted.t AND e.discriminator=wanted.discriminator AND e.context_id=$2::bigint`,[JSON.stringify(wanted),context]))).rows;
+ const byOrd=new Map(found.map(row=>[Number(row.ord),{id:row.id}]));
+ return removals.map((_draft,index)=>byOrd.get(index));
 }
 export async function ensureVertex(executor:SqlExecutor,declared:GraphContract,draft:Pick<VertexDraft,'kind'|'key'|'keyEdges'|'uid'>,context=1):Promise<{nodeId:string;uid:string;created:boolean;revived:boolean}>{
  const prepared=preparePublicationContract(declared);
@@ -862,7 +901,7 @@ async function publishDrafts(executor:SqlExecutor,declared:GraphContract,drafts:
  for(const draft of drafts.edges??[]){const kind=contract.edge.find(kind=>kind.name===draft.kind);if(!kind)throw new Error(`${WHERE}:198: UNKNOWN_EDGE ${draft.kind}`);checkRef(draft.from);checkRef(draft.to);checkFields(kind,draft.values??{});}
  let written=await publishBatch(executor,prepared,drafts,context,startup);
  if(drafts.removals.length)written+=await removeEntities(executor,contract,drafts.removals,context);
- for(const draft of drafts.edgeRemovals??[]){const from=await endpoint(executor,contract,draft.from,context,isFillControlEndpoint(draft.kind,draft.from.kind));const to=await endpoint(executor,contract,draft.to,context,isFillControlEndpoint(draft.kind,draft.to.kind));const edge=(await executor.query<{id:string}>(`SELECT e.id::text AS id FROM edge e JOIN entity k ON k.id=e.entity_id WHERE k.name=$1 AND e.from_node=$2::bigint AND e.to_node=$3::bigint AND e.discriminator=$4 AND e.context_id=$5`,[draft.kind,from.id,to.id,draft.discriminator??'',context])).rows[0];if(edge&&await withdrawEdge(executor,contract,draft.kind,edge.id,context,draft.evidence))written++;}
+ if(drafts.edgeRemovals?.length){const named=await resolveEdgeRemovals(executor,contract,drafts.edgeRemovals,context);for(const [index,draft] of drafts.edgeRemovals.entries()){const edge=named[index];if(edge?.id!==undefined&&await withdrawEdge(executor,contract,draft.kind,edge.id,context,draft.evidence))written++;}}
  // The one writer raises the wake for the publication it keeps (ALX-2181): inside this transaction, so PostgreSQL
  // delivers it on commit and discards it on rollback, and a page that hears it reads what actually landed.
  if(written>0)await announceGraphChange(executor,[...drafts.vertices.map(draft=>draft.kind),...(drafts.removals.map(draft=>draft.kind)),...(drafts.edges??[]).map(draft=>draft.kind),...(drafts.edgeRemovals??[]).map(draft=>draft.kind)]);
@@ -1023,12 +1062,33 @@ async function retireVertex(executor:SqlExecutor,contract:GraphContract,binding:
 
 async function removeSingleEntity(executor:SqlExecutor,contract:GraphContract,binding:WriteCapability,draft:VertexRemovalDraft,context:number):Promise<void>{
  if(draft.withdrawAll)throw new Error(`${WHERE}:190: GLOBAL_REMOVAL_REQUIRES_AUTHORIZED_OPERATION`);
+ if(draft.selectedFields!==undefined){await removeSelectedFields(executor,contract,[draft],context);return;}
  const subject=await endpoint(executor,contract,draft,context);
- if(draft.selectedFields!==undefined){
-  for(const property of draft.selectedFields)await writeAssertion(executor,contract,{sort:'vertex',kind:draft.kind,subjectId:subject.id,property,operation:'retract',evidence:draft.evidence},context);
- }else{
-  await retireVertex(executor,contract,binding,draft.kind,subject.id,context,draft.evidence,new Set(),{vertices:new Set(),edges:new Set()});
+ await retireVertex(executor,contract,binding,draft.kind,subject.id,context,draft.evidence,new Set(),{vertices:new Set(),edges:new Set()});
+}
+
+/**
+ * Withdraw the selected fields of several subjects as one write (ALX-3169): one locked read of every subject the group
+ * names, one admission of every retraction. The audit's final reconcile handed the writer a group whose removals each
+ * withdrew several properties, and the writer opened a whole admission per property; the statements now follow neither
+ * the number of subjects nor the number of their fields. The refusals are the ones the one-at-a-time path gave: an
+ * endpoint the graph does not hold (or does not hold active) is `MISSING_ENDPOINT`, and a field outside the
+ * authenticated scope is `SOURCE_FORBIDDEN` from the same admission.
+ *
+ * A draft that withdraws `$exists` keeps its own admission: a later draft's endpoint is then read after this one, and a
+ * batch read before it would answer an activity the group has already changed.
+ */
+async function removeSelectedFields(executor:SqlExecutor,contract:GraphContract,drafts:readonly VertexRemovalDraft[],context:number):Promise<void>{
+ if(drafts.length===0)return;
+ const endpoints=await readEndpoints(executor,contract,drafts,context);
+ const inputs:AssertionInput[]=[];
+ for(const [index,found] of endpoints.entries()){
+  const draft=drafts[index]!;
+  if('error' in found)throw found.error;
+  if(!found.active)throw new Error(`${WHERE}:73: MISSING_ENDPOINT ${found.kind} ${found.uid}`);
+  for(const property of draft.selectedFields??[])inputs.push({sort:'vertex',kind:draft.kind,subjectId:found.id,property,operation:'retract',evidence:draft.evidence});
  }
+ if(inputs.length>0)await writeAssertions(executor,contract,inputs,context);
 }
 
 /** Batch adjacent drafts whose vertex and incident edges can be retired from the same graph state. */
@@ -1357,14 +1417,23 @@ async function foreignIncidentEdges(executor:SqlExecutor,edgeIds:readonly string
 
 async function removeEntities(executor:SqlExecutor,contract:GraphContract,drafts:readonly VertexRemovalDraft[],context:number):Promise<number>{
  const binding=requireWriteCapability(executor);
- let start=0;
- for(const [index,draft] of drafts.entries()){
-  if(binding.scope===binding.productUid&&!draft.withdrawAll&&draft.selectedFields===undefined)continue;
-  if(start<index)await removeIndependentEntities(executor,contract,binding,drafts.slice(start,index),context);
-  await removeSingleEntity(executor,contract,binding,draft,context);
-  start=index+1;
+ // The batch is written in its own order, and only neighbours of the same kind share one pass (ALX-3169): adjacent
+ // whole retirenders retire together, adjacent selected-field withdrawals share one admission, and anything else — a
+ // person's own withdrawal, or a withdrawal that names `$exists` — keeps a pass of its own because a later draft's
+ // endpoint is then read after it.
+ const segments:{mode:'independent'|'selected'|'single';drafts:VertexRemovalDraft[]}[]=[];
+ for(const draft of drafts){
+  const mode=binding.scope===binding.productUid&&!draft.withdrawAll&&draft.selectedFields===undefined?'independent'
+   :draft.withdrawAll!==true&&draft.selectedFields!==undefined&&!draft.selectedFields.includes('$exists')?'selected':'single';
+  const last=segments[segments.length-1];
+  if(last!==undefined&&last.mode===mode)last.drafts.push(draft);
+  else segments.push({mode,drafts:[draft]});
  }
- if(start<drafts.length)await removeIndependentEntities(executor,contract,binding,drafts.slice(start),context);
+ for(const segment of segments){
+  if(segment.mode==='independent')await removeIndependentEntities(executor,contract,binding,segment.drafts,context);
+  else if(segment.mode==='selected')await removeSelectedFields(executor,contract,segment.drafts,context);
+  else for(const draft of segment.drafts)await removeSingleEntity(executor,contract,binding,draft,context);
+ }
  return drafts.length;
 }
 

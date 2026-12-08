@@ -79,6 +79,13 @@ export interface OperationWriteContext extends GraphWriteContext { readonly bind
    * stale read fails the revision check before it can apply or be deferred.
    */
   checkPreconditions(preconditions: readonly OperationPrecondition[]): Promise<void>;
+  /**
+   * The terms of a whole final batch, read once (ALX-3169): the final variants of an operation ask every group at
+   * once, so one read answers them and only a group whose subject an earlier group wrote is re-read. The answers and
+   * refusals are exactly the ones `checkPreconditions` gives group by group. Each check rebinds the producer's own
+   * grant, as `checkPreconditions` does.
+   */
+  beginPreconditions(groups: readonly (readonly OperationPrecondition[])[]): Promise<PreconditionBatch>;
 }
 export interface OperationHost {
   fail(reason:string,apply?:(tx:OuterTransaction,context:OperationWriteContext)=>Promise<void>):Promise<boolean>;
@@ -314,13 +321,15 @@ async function heldSubjects(tx:OuterTransaction,uids:readonly string[]):Promise<
 }
 
 /**
- * Refuse an operation whose read is stale (0039 item 24). A uid precondition names a subject's whole graph revision, as
- * a person's read states it; a subject precondition names this source's stream position for a subject a plugin's
- * reconcile addressed by identity, so another source's statement on the same subject never makes it stale.
+ * A group's terms, as its own conditions name them: the subjects a uid precondition states and the subjects this
+ * source's stream is asked about. Naming them derives identities and reads nothing.
  */
-async function checkPreconditions(tx:OuterTransaction,options:OperationHostOptions,preconditions:readonly OperationPrecondition[],context:number):Promise<void>{
- if(preconditions.length===0)return;
- // Identity is derived from the authenticated capability, and the operation's own bind follows this check.
+interface NamedPreconditions {
+  readonly stated: Map<string, string>;
+  readonly own: Map<string, { subject: WriteSubject; expected: string | undefined }>;
+}
+async function namePreconditions(tx:OuterTransaction,options:OperationHostOptions,preconditions:readonly OperationPrecondition[],context:number):Promise<NamedPreconditions>{
+ // Identity is derived from the authenticated capability, and the operation's own bind follows every check.
  bindWriteCapability(tx,options.capability);
  const stated=new Map<string,string>(),own=new Map<string,{subject:WriteSubject;expected:string|undefined}>();
  for(const condition of preconditions){
@@ -329,20 +338,82 @@ async function checkPreconditions(tx:OuterTransaction,options:OperationHostOptio
   if(own.has(uid))throw new Error(`${WHERE}:92: MALFORMED_PRECONDITION repeated subject ${uid}`);
   own.set(uid,{subject:condition.subject,expected:condition.recordedSequence});
  }
- const held=await heldSubjects(tx,[...stated.keys(),...own.keys()]);
- if(stated.size>0){
-  const revisions=await subjectStreamRevisions(tx,[...stated.keys()]);
-  for(const [uid,expected] of stated){
-   if(!held.nodes.has(uid)&&!held.edges.has(uid))throw new Error(`${WHERE}:92: TARGET_MISSING revision ${uid}`);
-   if((revisions.get(uid)??'0')!==expected)throw new RevisionConflictError(`${WHERE}:92: REVISION_CONFLICT ${uid}`);
-  }
+ return {stated,own};
+}
+/** The revision state one read answers, held against a group's named subjects in the order the group states them. */
+interface PreconditionState {
+  readonly held: { nodes: Set<string>; edges: Set<string> };
+  readonly stated: ReadonlyMap<string, string>;
+  readonly own: ReadonlyMap<string, string>;
+}
+function verifyPreconditions(named:NamedPreconditions,state:PreconditionState):void{
+ for(const [uid,expected] of named.stated){
+  if(!state.held.nodes.has(uid)&&!state.held.edges.has(uid))throw new Error(`${WHERE}:92: TARGET_MISSING revision ${uid}`);
+  if((state.stated.get(uid)??'0')!==expected)throw new RevisionConflictError(`${WHERE}:92: REVISION_CONFLICT ${uid}`);
  }
- if(own.size>0){
-  const revisions=await subjectStreamRevisions(tx,[...own.keys()],options.capability.sourceUid);
-  for(const [uid,{subject,expected}] of own){
-   if((revisions.get(uid)??'0')!==(expected??'0'))throw new RevisionConflictError(`${WHERE}:92: REVISION_CONFLICT ${subject.kind} ${uid}`);
-  }
+ for(const [uid,{subject,expected}] of named.own){
+  if((state.own.get(uid)??'0')!==(expected??'0'))throw new RevisionConflictError(`${WHERE}:92: REVISION_CONFLICT ${subject.kind} ${uid}`);
  }
+}
+/**
+ * Refuse an operation whose read is stale (0039 item 24). A uid precondition names a subject's whole graph revision, as
+ * a person's read states it; a subject precondition names this source's stream position for a subject a plugin's
+ * reconcile addressed by identity, so another source's statement on the same subject never makes it stale.
+ */
+async function checkPreconditions(tx:OuterTransaction,options:OperationHostOptions,preconditions:readonly OperationPrecondition[],context:number):Promise<void>{
+ if(preconditions.length===0)return;
+ const named=await namePreconditions(tx,options,preconditions,context);
+ const state=await readPreconditionState(tx,options,named);
+ verifyPreconditions(named,state);
+}
+/** One locked read of every subject the named terms ask about, in this snapshot. */
+async function readPreconditionState(tx:OuterTransaction,options:OperationHostOptions,named:Readonly<NamedPreconditions>):Promise<PreconditionState>{
+ const stated=[...named.stated.keys()],own=[...named.own.keys()];
+ if(stated.length===0&&own.length===0)return {held:{nodes:new Set(),edges:new Set()},stated:new Map(),own:new Map()};
+ const held=await heldSubjects(tx,[...new Set([...stated,...own])]);
+ return {
+  held,
+  stated: stated.length===0?new Map():await subjectStreamRevisions(tx,stated),
+  own: own.length===0?new Map():await subjectStreamRevisions(tx,own,options.capability.sourceUid),
+ };
+}
+/**
+ * The terms of a whole final batch, read once (ALX-3169).
+ *
+ * A final reconcile hands the writer every group of the batch at once, and the groups it will write are independent:
+ * a group whose terms a person's read decided names subjects no other group of the batch states. Reading those terms
+ * group by group sent the same three statements per group. This batch answers them from one read of every subject the
+ * batch names, and re-reads a group of its own when an earlier group wrote one of its subjects — which is what asking
+ * group by group after each write answers, and the reason a later group decided from a stale read still refuses.
+ */
+export interface PreconditionBatch {
+  /** Answers one group's terms, from the batch read or — when an earlier group wrote one of its subjects — from its own. */
+  check(preconditions: readonly OperationPrecondition[]): Promise<void>;
+  /** What an applied group wrote, so a later group naming one of these subjects is re-read. */
+  wrote(subjects: Iterable<string>): void;
+  /** A group whose writes could not be named: every later group is re-read, so no term is answered from a guess. */
+  wroteUnnamed(): void;
+}
+async function preconditionBatch(tx:OuterTransaction,options:OperationHostOptions,groups:readonly (readonly OperationPrecondition[])[],context:number):Promise<PreconditionBatch>{
+ const named=await Promise.all(groups.map(group=>namePreconditions(tx,options,group,context)));
+ const answered=new Map<readonly OperationPrecondition[],NamedPreconditions>(groups.map((group,index)=>[group,named[index]!]));
+ const state=await readPreconditionState(tx,options,{
+  stated:new Map(named.flatMap(one=>[...one.stated])),
+  own:new Map(named.flatMap(one=>[...one.own])),
+ });
+ const written=new Set<string>();
+ let unnamed=false;
+ return {
+  check:async(preconditions)=>{
+   if(preconditions.length===0)return;
+   const own=answered.get(preconditions)??await namePreconditions(tx,options,preconditions,context);
+   const subjects=[...own.stated.keys(),...own.own.keys()];
+   if(unnamed||subjects.some(uid=>written.has(uid))){await checkPreconditions(tx,options,preconditions,context);return;}
+   verifyPreconditions(own,state);
+  },
+  wrote:(subjects)=>{for(const uid of subjects)written.add(uid);},
+  wroteUnnamed:()=>{unnamed=true;},
+ };
 }
 async function operationPreflight(tx:OuterTransaction,options:OperationHostOptions):Promise<OperationPreflight>{
   return await withSpan('graph.operation.preflight',{},async()=>{
@@ -369,6 +440,15 @@ function writeContext(tx:OuterTransaction,options:OperationHostOptions,operation
     checkPreconditions:async(preconditions)=>{
       await checkPreconditions(tx,options,preconditions,context);
       bindWriteCapability(tx,trusted(options.capability,operationUid,options.unitUid));
+    },
+    beginPreconditions:async(groups)=>{
+      const batch=await preconditionBatch(tx,options,groups,context);
+      bindWriteCapability(tx,trusted(options.capability,operationUid,options.unitUid));
+      return {
+        check:async(preconditions)=>{await batch.check(preconditions);bindWriteCapability(tx,trusted(options.capability,operationUid,options.unitUid));},
+        wrote:batch.wrote,
+        wroteUnnamed:batch.wroteUnnamed,
+      };
     }};
 }
 
