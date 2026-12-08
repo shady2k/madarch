@@ -302,7 +302,6 @@ function requestsSource(document: DocumentNode, name: string | null | undefined)
   return false;
 }
 
-/** A plain service query names only a built-in scalar field, independent of the product's generated types. */
 /**
  * The blob a path names in a repository (decision 0037): the graph's answer to one file, `null` when the graph refuses
  * it — two files of one path in one repository, or a link — and `undefined` when the graph holds no such file, which
@@ -327,12 +326,16 @@ export async function graphFileBlobIn(tx: Parameters<typeof readFileBlobIn>[0], 
   const parentKinds = endpointKindNames(parent.direction === 'from' ? edge.to : edge.from, contract.vertex);
   const parentKeyFields = parentKinds.length === 1 ? contract.vertex.find(vertex => vertex.name === parentKinds[0])?.key ?? [] : [];
   const parentKey = parentKeyFields.length === 1 ? { [parentKeyFields[0]!]: repository } : { name: repository };
+  // The mode is the kind's own declaration, as the GraphQL source read takes it: a kind that declares none states no
+  // link, and the read asks for no field the kind does not declare.
+  const mode = contract.vertex.find(vertex => vertex.name === kindName)?.fields.some(field => field.name === 'mode') === true ? 'mode' : undefined;
   return await withSpan('graph.source.file', {}, async () => await readFileBlobIn(tx, {
-    kind: kindName, path, fields: { path: roles.path, blob: roles.blob, mode: 'mode' },
+    kind: kindName, path, fields: { path: roles.path, blob: roles.blob, ...(mode === undefined ? {} : { mode }) },
     parent: { kinds: parentKinds, edge: parent.edge, direction: parent.direction, key: parentKey },
-  }, { contract }));
+  }, { contract, currentValues: true, includeEvidence: false }));
 }
 
+/** A plain service query names only a built-in scalar field, independent of the product's generated types. */
 function isPlainServiceQuery(document: DocumentNode, name: string | null | undefined): boolean {
   if (document.definitions.length !== 1) return false;
   const operation = getOperationAST(document, name);

@@ -22,11 +22,11 @@ This change is the same answer as a targeted read, and nothing else:
   in one repository and a link or submodule are refused exactly as before.
 
 ## Rationale
-Audit P1, item 4 of ALX-3156 (`/home/dev/OpenBot/Shared/madarch-architecture-audit.md`): one file lookup
-hydrated the entire file kind and its entire parent edge set and filtered in the process, so a one-file response
-grew with the catalogue. Measured on the same fixture, the read sent 11 statements and received 1412 rows for a
-product of 201 files and 101 repositories; after the change it sends 10 statements and receives 13 rows. On one
-file of one repository the two are 11 and 10 statements, 12 and 13 rows.
+Audit P1, item 4 of ALX-3156: one file lookup hydrated the entire file kind and its entire parent edge set
+and filtered in the process, so a one-file response grew with the catalogue. Measured once on the same fixture
+by replaying the removed sequence in one snapshot, the read sent 11 statements and received 1412 rows for a
+repository of 201 files; after the change it sends 10 statements and receives 13 rows, the same as for a
+repository of one file. On one file of one repository the two are 11 and 10 statements, 12 and 13 rows.
 
 `no-behavior`: every answer, refusal and fallback is unchanged; only the statements and rows that produce it move.
 
@@ -64,12 +64,16 @@ request from the manifest (kind, roles, parent edge, direction), so the engine s
 own. The product's `fileText` keeps the transaction and the pinned fallback and calls the composition.
 
 ## Acceptance evidence
-`bun run check` clean in box `alx3151-t0`; `MADARCH_SKIP_PERF=1 bun test --timeout 60000` over the 14 affected
-files: 99 pass, 0 fail; `test/file-text-bound.test.ts` 4 pass with the plugin sandbox off (the box delegates no
-cgroup controller, which GitHub CI does). The new `test/file-text-blob.test.ts` replays the removed sequence in
-one snapshot and holds the before/after statement and row numbers above, on one file and on a catalogue of 201
-files and 101 repositories. Per the owner's acceptance rule of 2026-12-08 no full suite and no shard run was made
-in a box: CI runs both on the pull request.
+`bun run check` clean in box `alx3151-t0`; `MADARCH_SKIP_PERF=1 bun test --timeout 60000` over the affected
+files: 104 pass, 0 fail; `test/file-text-bound.test.ts` 4 pass with the plugin sandbox off (the box delegates no
+cgroup controller, which GitHub CI does). The new `test/file-text-blob.test.ts` holds the cost assertion: the
+same read of one file, in a repository of one file and in a repository of 201 files, sends the same statements
+and is answered with the same rows, and the file the answer names is the same. It also pins the answers beside
+it: one path in two repositories answers each repository its own file and is no ambiguity, two files of one path
+in one repository are refused, a link and a submodule are refused, and a file the graph does not hold answers
+nothing. The before/after numbers above come from a one-off replay of the removed sequence in the same store,
+not from the committed test. Per the owner's acceptance rule of 2026-12-08 no full suite and no shard run was
+made in a box: CI runs both on the pull request.
 
 ## DONE WHEN
 One file's read sends one bounded query shaped by the declared identity, path and parent instead of hydrating the

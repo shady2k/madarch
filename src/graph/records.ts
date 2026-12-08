@@ -262,16 +262,25 @@ export async function readKindRecordsOfParentByValue(tx: SqlExecutor, request: K
     const parents = parentBatches.flat();
     if (matching.length === 0 || parents.length === 0) return [];
     const childSide = request.parent.direction;
-    const edges = await readKindAssertions(tx, 'edge', request.parent.edge, [], { ...selector, edgeEndpoints: { direction: childSide === 'from' ? 'to' : 'from', ids: parents.map(row => row.id) } });
-    const children = new Set(edges.map(edge => Number(childSide === 'from' ? edge.from! : edge.to!)));
+    const parentIds = new Set(parents.map(row => row.id));
+    // The edges are asked for from the children's side (madarch-8x7nc review): a parent stands at the head of an edge
+    // for every child it holds, so its side answers the whole of its own edge set, while a child states the edges that
+    // attach it and no others. The opposite end is then narrowed to the parents the key named.
+    const edges = await readKindAssertions(tx, 'edge', request.parent.edge, [], { ...selector, edgeEndpoints: { direction: childSide, ids: matching.map(record => record.id) } });
+    const children = new Set(edges
+      .filter(edge => parentIds.has(Number(childSide === 'from' ? edge.to! : edge.from!)))
+      .map(edge => Number(childSide === 'from' ? edge.from! : edge.to!)));
     return matching.filter(record => children.has(record.id));
   });
 }
 
-/** The declared fields a file is read by: its path names it, and its blob and mode answer for it. */
+/**
+ * The declared fields a file is read by: its path names it, its blob answers for it, and its mode, where the kind
+ * declares one, says whether the entry is a link or a submodule.
+ */
 export interface FileReadRequest {
   readonly kind: string;
-  readonly fields: { readonly path: string; readonly blob: string; readonly mode: string };
+  readonly fields: { readonly path: string; readonly blob: string; readonly mode?: string };
   readonly path: string;
   readonly parent: KindParentSelection;
 }
@@ -285,11 +294,13 @@ const LINK_MODES = ['120000', '160000'] as const;
  * answer to the repository's pinned commit.
  */
 export async function readFileBlobIn(tx: SqlExecutor, request: FileReadRequest, selector: AssertionRecordSelector = {}): Promise<string | null | undefined> {
+  const mode = request.fields.mode;
   const records = await readKindRecordsOfParentByValue(tx, {
-    kind: request.kind, fields: [request.fields.path, request.fields.blob, request.fields.mode],
+    kind: request.kind, fields: mode === undefined ? [request.fields.path, request.fields.blob] : [request.fields.path, request.fields.blob, mode],
     field: request.fields.path, value: request.path, parent: request.parent,
   }, selector);
-  if (records.length > 1 || LINK_MODES.includes(String(records[0]?.values[request.fields.mode]) as typeof LINK_MODES[number])) return null;
+  // A kind that declares no mode states no link: nothing it holds is refused for being one.
+  if (records.length > 1 || (mode !== undefined && LINK_MODES.includes(String(records[0]?.values[mode]) as typeof LINK_MODES[number]))) return null;
   const blob: unknown = records[0]?.values[request.fields.blob];
   return typeof blob === 'string' && blob !== '' ? blob : undefined;
 }

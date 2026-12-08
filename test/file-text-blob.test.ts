@@ -1,8 +1,8 @@
 /**
  * The graph's answer to one repository file (madarch-8x7nc): the source view asks for the blob a path names in a
  * repository, and what that read costs is the path and the repository, never the catalogue's size. Store E holds a
- * repository with one file; store F is the same graph beside a hundred more repositories of the same kinds and two
- * hundred more files.
+ * repository with one file; store F holds that same file beside two hundred more files of the same repository, so a
+ * read that walks the repository's own edges pays for them there and this one does not.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
@@ -90,12 +90,15 @@ async function answer(owner: TestDatabaseOwner, manifest: KindsManifest, reposit
   return { blob, cost };
 }
 
-/** Two hundred files of a hundred repositories beside the one file the fixture's answer names. */
+/** Two hundred more files of the repository the answer names: the parent's own edge set, which the read must not walk. */
 const MANY: readonly FileDraft[] = Array.from({ length: 200 }, (_, index) => ({
-  repository: `repo-${String(index % 100)}`,
+  repository: OWNER,
   path: `src/other-${String(index)}.ts`,
   blob: `BLOB-${String(index)}`,
 }));
+
+/** A path two repositories hold: the parent names the file, and one path in two repositories is no ambiguity. */
+const SHARED_PATH = 'README.md';
 
 const DECLARED = { manifest: repositoryManifest as KindsManifest, contract: repositoryContract };
 /** A kind whose key names the path and the blob: two files of one path can stand beside each other. */
@@ -110,6 +113,7 @@ describe('the graph answers one file', () => {
   let shared: TestDatabaseOwner;
   let named: TestDatabaseOwner;
   let unkeyed: TestDatabaseOwner;
+  let twoRepositories: TestDatabaseOwner;
   beforeAll(async () => {
     one = await store(DECLARED.contract, [{ repository: OWNER, path: PATH, blob: 'BLOB-A' }]);
     many = await store(DECLARED.contract, [{ repository: OWNER, path: PATH, blob: 'BLOB-A' }, ...MANY]);
@@ -127,6 +131,11 @@ describe('the graph answers one file', () => {
       { repository: OWNER, path: PATH, blob: 'BLOB-A' },
       { repository: OWNER, path: PATH, blob: 'BLOB-B' },
     ]);
+    // One path in two repositories: the key cannot name the path alone, and the parent decides which file answers.
+    twoRepositories = await store(BY_PATH_AND_BLOB.contract, [
+      { repository: OWNER, path: SHARED_PATH, blob: 'BLOB-OWN' },
+      { repository: 'elsewhere', path: SHARED_PATH, blob: 'BLOB-THEIRS' },
+    ]);
   }, 240_000);
   afterAll(async () => {
     await one?.close();
@@ -135,6 +144,7 @@ describe('the graph answers one file', () => {
     await shared?.close();
     await named?.close();
     await unkeyed?.close();
+    await twoRepositories?.close();
   });
 
   test('a path in a repository answers its blob, and what the graph does not hold answers nothing', async () => {
@@ -146,11 +156,17 @@ describe('the graph answers one file', () => {
     expect((await answer(named, BY_BLOB.manifest, 'elsewhere', PATH)).blob).toBeUndefined();
   }, 60_000);
 
-  test('the read costs the path and the repository, not the catalogue', async () => {
+  test('the read costs the path and the repository, not the repository\'s files', async () => {
     const alone = await answer(one, DECLARED.manifest, OWNER, PATH);
     const beside = await answer(many, DECLARED.manifest, OWNER, PATH);
     expect(beside.blob).toBe(alone.blob);
+    // Two hundred more files of the same repository change neither what the read sends nor what it is answered with.
     expect(beside.cost).toEqual(alone.cost);
+  }, 60_000);
+
+  test('one path in two repositories answers each repository its own file, and is no ambiguity', async () => {
+    expect((await answer(twoRepositories, BY_PATH_AND_BLOB.manifest, OWNER, SHARED_PATH)).blob).toBe('BLOB-OWN');
+    expect((await answer(twoRepositories, BY_PATH_AND_BLOB.manifest, 'elsewhere', SHARED_PATH)).blob).toBe('BLOB-THEIRS');
   }, 60_000);
 
   test('two files of one path in one repository refuse the answer, as an ambiguous lookup did before', async () => {
