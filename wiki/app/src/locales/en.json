@@ -315,7 +315,9 @@
       "stopped": "A person stopped the run. Everything it already wrote stays in the graph.",
       "dependency-blocked": "The work of {{producer}} did not finish, so the kind that depends on it stayed unfilled: {{outcome}}.",
       "failed": "The work on this kind did not finish: {{outcome}}.",
-      "unknown": "The run did not end completely, and it recorded no cause."
+      "unknown": "The run did not end completely, and it recorded no cause.",
+      "dependency-blocked-unnamed": "The dependant kind waits for a producer that did not finish; this run holds no recorded completion of it.",
+      "failed-no-completion": "The work on this kind did not finish, and its producer recorded no completion: the cause is in the detailed log."
     },
     "completion": {
       "completed": "its work is complete",
@@ -327,10 +329,15 @@
       "failed": "its work failed"
     },
     "producer": "{{kind}} ({{plugin}})",
+    "stopAnswer": "{{producer}}: {{outcome}}.",
     "stopReason": "The producer's own reason: “{{reason}}”",
     "stopProducerLink": "The producer's own rows: {{kind}} · {{plugin}}",
+    "unitWaitsChild": "Waits for child work that did not finish.",
+    "unitWaitsRoot": "Waits for the root unit {{unit}}; this run recorded no completion of it.",
+    "unitWaitsUnknown": "Waits for {{unit}}; this run recorded no completion of that producer.",
+    "generation": "generation {{generation}}",
+    "unitRows": "This unit's rows: {{unit}}",
     "unitWaits": "Waits for {{producer}} — {{outcome}}.",
-    "unitWaitOther": "Waits for related work that did not finish; its cause is in the detailed log.",
     "technical": "Technical details",
     "next": {
       "retry": "Fix the cause, then retry the fill.",
@@ -341,7 +348,12 @@
       "cap": "Raise the run's token cap, or fill fewer kinds at once.",
       "dependency": "Fill the kind this one reads first; the other units still run.",
       "timeout": "Open the detailed logs of this run, and check the machine's load before pressing again.",
-      "unknown": "Open the detailed logs of this run for the cause."
+      "unknown": "Open the detailed logs of this run for the cause.",
+      "failed": "Open this run's detailed logs: they name the failure and the place it happened.",
+      "partialFacts": "Continue the fill to read what is left.",
+      "abstained": "Add the data the kind reads, then fill again.",
+      "inapplicable": "This is not a failure: there is nothing to fill.",
+      "stopped": "Start a new fill when it is needed."
     },
     "status": {
       "queued": "Running",

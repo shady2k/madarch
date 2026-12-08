@@ -180,12 +180,24 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
     unit.state === 'blocked' || unit.state === 'skipped' ? blockedBecause.get(`${unit.unitId}@${unit.generation}`) : undefined;
   const waitSentence = (unit: { readonly unitId: string; readonly generation: number; readonly state: string }): string | undefined =>
     unit.state === 'blocked' || unit.state === 'skipped' ? blockedSentences.get(`${unit.unitId}@${unit.generation}`) : undefined;
-  // The completion a waiting unit waits on, from this run: the generation that stands for its producer is the latest the
-  // run recorded, which is the one a dependency evaluation read (ADR 0042, U1).
-  const completionOf = (unitId: string) => {
-    let held: (typeof outcomes)[number] | undefined;
-    for (const outcome of outcomes) if (outcome.unitId === unitId && (held === undefined || outcome.generation > held.generation)) held = outcome;
-    return held;
+  // One pass over the completions the run already holds, indexed by unit and generation: a waiting unit then costs one
+  // lookup, never a scan of every completion in the run (ADR 0042, U1).
+  const completions = new Map<string, Map<number, (typeof outcomes)[number]>>();
+  for (const outcome of outcomes) {
+    const held = completions.get(outcome.unitId) ?? new Map<number, (typeof outcomes)[number]>();
+    held.set(outcome.generation, outcome);
+    completions.set(outcome.unitId, held);
+  }
+  /**
+   * The completion of exactly the unit and generation a wait names. A sentence an older build wrote recorded no
+   * generation, and it resolves only where this run holds one completion of that unit: a later generation's answer is
+   * never handed to a reader as the cause of an earlier block.
+   */
+  const completionOf = (unitId: string, generation: number | undefined) => {
+    const held = completions.get(unitId);
+    if (held === undefined) return undefined;
+    if (generation !== undefined) return held.get(generation);
+    return held.size === 1 ? [...held.values()][0] : undefined;
   };
   const producerView = (outcome: (typeof outcomes)[number]) => ({
     unitId: outcome.unitId, generation: outcome.generation, kind: outcome.kind, plugin: outcome.plugin,
@@ -194,21 +206,41 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
     ...(outcome.problems === undefined ? {} : { problems: outcome.problems }),
     ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
   });
+  /** What a blocked or a skipped unit waits on: the unit the sentence names, the generation it checked, and that answer. */
+  const waitOf = (unit: { readonly unitId: string; readonly generation: number; readonly state: string; readonly context: { readonly skippedBecause?: string | null } }) => {
+    if (unit.state !== 'blocked' && unit.state !== 'skipped') return undefined;
+    const sentence = waitSentence(unit);
+    if (sentence !== undefined) {
+      const cause = blockCauseOf(sentence);
+      if (cause.kind === 'child') return { cause: cause.kind };
+      if (cause.kind === 'producer' || cause.kind === 'root') {
+        const completion = completionOf(cause.unitId, cause.generation);
+        return {
+          cause: cause.kind, unitId: cause.unitId,
+          ...(cause.generation === undefined ? {} : { generation: cause.generation }),
+          ...(completion === undefined ? {} : { completion: producerView(completion) }),
+        };
+      }
+    }
+    // A generation the run left unstarted because another failed: the skip names that unit and the generation it was.
+    const skipped = unit.context.skippedBecause === undefined || unit.context.skippedBecause === null ? undefined : skipCauseOf(unit.context.skippedBecause);
+    if (skipped?.kind !== 'failed-unit') return undefined;
+    const completion = completionOf(skipped.unitId, skipped.generation);
+    return {
+      cause: skipped.kind, unitId: skipped.unitId,
+      ...(skipped.generation === undefined ? {} : { generation: skipped.generation }),
+      ...(completion === undefined ? {} : { completion: producerView(completion) }),
+    };
+  };
   return {
     ...summary,
     units: facts.history.map((unit) => {
-      const sentence = waitSentence(unit);
-      const cause = sentence === undefined ? undefined : blockCauseOf(sentence);
-      const failed = unit.context.skippedBecause === undefined || unit.context.skippedBecause === null ? undefined : skipCauseOf(unit.context.skippedBecause);
-      const causalUnitId = cause?.kind === 'producer' ? cause.unitId : failed?.kind === 'failed-unit' ? failed.unitId : undefined;
-      const completion = causalUnitId === undefined ? undefined : completionOf(causalUnitId);
+      const wait = waitOf(unit);
       return {
         unitId: unit.unitId, stage: unit.stageId, scope: unit.scopeKey, status: unit.state, phase: unitPhaseOf(unit.state), final: isFinalUnitPhase(unitPhaseOf(unit.state)),
         ...(unit.context.skippedBecause === undefined || unit.context.skippedBecause === null ? {} : { skippedBecause: unit.context.skippedBecause }),
         ...(blockCause(unit) === undefined ? {} : { blockedBecause: blockCause(unit)! }),
-        ...(cause === undefined || cause.kind === 'other' ? {} : { waitCause: cause.kind }),
-        ...(failed === undefined || failed.kind === 'other' ? {} : { skipCause: failed.kind }),
-        ...(completion === undefined ? {} : { waitsFor: producerView(completion) }),
+        ...(wait === undefined ? {} : { wait }),
         generation: unit.generation, attempts: unit.context.attempt,
       };
     }),

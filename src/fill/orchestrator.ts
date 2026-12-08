@@ -1422,7 +1422,9 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
             // Planned units cannot block directly: admit without enqueueing, then take the ordinary block step.
             const admitted = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'admit', at, generation: unit.generation } });
             if (!admitted.ok) return { admitted: false as const, why: 'refused' as const, refusal: admitted.refusal };
-            const reason = producerBlockReason(dependencyId, latest?.outcome ?? state ?? 'unknown');
+            // The sentence names the generation dependency evaluation checked: a later generation of the same producer
+            // must never be read back as the cause of this block (ADR 0042, U1).
+            const reason = producerBlockReason(dependencyId, generation, latest?.outcome ?? state ?? 'unknown');
             const blocked = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'block', at, generation: unit.generation, fence: unit.context.fence, reason } });
             if (!blocked.ok) return { admitted: false as const, why: 'refused' as const, refusal: blocked.refusal };
             admissionEvent = await appendProgressIn(executor, { runId: run.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-blocked', summary: reason });
@@ -2920,7 +2922,7 @@ async function skipOutstandingUnits(orchestrator: RunCleanupContext, run: RunRec
   const candidates = units.filter(unit => !isFinalUnitState(unit.state));
   if (candidates.length === 0) return [];
   const failed = units.find(unit => unit.state === 'failed');
-  const cause = failed ? failedUnitSkipCause(failed.unitId) : reason;
+  const cause = failed ? failedUnitSkipCause(failed.unitId, failed.generation) : reason;
   const skipped: string[] = [];
   await controlWrite(orchestrator, run.runId, async (tx, events) => {
     const currentRun = await readRunIn(tx, run.runId);
