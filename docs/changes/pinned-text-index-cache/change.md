@@ -25,7 +25,10 @@ sweep that keeps the projection from growing. Building, publishing and searching
 ## Rationale
 Decision 0042 authorises the cache and the owner's conditions recorded on ALX-3236 fix its shape: an immutable source
 revision, an unchanged `(repo_uid, blob_id)` never read twice, a sweep that removes interrupted and superseded revisions
-and every orphaned payload, and a build that is lazy. This change lands the storage those conditions are made of, so
+and every orphaned payload, and a build that is lazy. A retention window keeps a cursor alive, and each row's window runs
+from the moment it became collectable — a staging row from its birth, a superseded publication from the seal that
+superseded it, an orphaned payload from its own write — so a long-lived publication is not deleted two seconds after it
+was replaced and a payload written before its staging is not taken for an orphan. This change lands the storage those conditions are made of, so
 step 2 composes a cache that already holds its invariants rather than introducing them beside a reader.
 
 ## Out of scope
@@ -53,7 +56,8 @@ Reason: no reader is connected in this step; the behaviour is the store's schema
 1. Prepare a store and read `pg_tables` and `pg_indexes`: the three cache relations and the trigram index stand.
 2. Search, stage, seal and sweep through the adapter: an unchanged blob is not read twice, a sealed revision gains no
    member, a ready publication is immutable, and the sweep deletes a superseded revision's members and every payload
-   no remaining member references.
+   no remaining member references — including after a pin moves or a repository is unlinked, when the domain's new pin
+   set retires the publication of the old one.
 3. Run `bun run check:architecture`: the three tables pass as the owner decision's named exception, and a fourth table
    in that module is still refused.
 

@@ -37,6 +37,9 @@ const SCHEMA = [
     outcome text NOT NULL CHECK (outcome IN ('indexed', 'excluded')),
     content text,
     reason text,
+    -- When the payload was put down: an orphan is dropped only once it is older than the retention window, so a sweep
+    -- that runs between a payload write and the staging that names it does not delete a build in flight.
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (repository_uid, blob_id, object_format, index_format),
     CONSTRAINT pinned_text_payload_outcome_content CHECK ((outcome = 'indexed') = (content IS NOT NULL)),
     -- The bound the adapter names as PINNED_TEXT_MAX_CONTENT_BYTES: 1 MiB, written out so this statement stays one SQL text.
@@ -66,18 +69,36 @@ const SCHEMA = [
     FOREIGN KEY (repository_uid, blob_id, object_format, index_format)
       REFERENCES pinned_text_payload (repository_uid, blob_id, object_format, index_format) ON DELETE RESTRICT,
     CONSTRAINT pinned_text_member_in_one_form CHECK ((omission IS NULL) = (blob_id IS NOT NULL)),
-    CONSTRAINT pinned_text_member_payload_key CHECK ((blob_id IS NULL) = (object_format IS NULL AND index_format IS NULL)),
+    -- All three parts of the payload key or none: a partial NULL is a row no FK with MATCH SIMPLE checks, so the key
+    -- is one form or the other and never "blob without a format".
+    CONSTRAINT pinned_text_member_payload_key CHECK ((blob_id IS NULL AND object_format IS NULL AND index_format IS NULL)
+      OR (blob_id IS NOT NULL AND object_format IS NOT NULL AND index_format IS NOT NULL)),
     CONSTRAINT pinned_text_member_omission_known CHECK (omission IS NULL OR omission <> '')
   )`,
+  // The sweep's `NOT EXISTS` on a payload, the foreign key's own check and a payload deletion all look a member up by
+  // its payload key: without this index each of them scans the membership. The rows that name a payload are the only
+  // ones the key has, hence the partial predicate.
+  `CREATE INDEX IF NOT EXISTS pinned_text_member_payload
+    ON pinned_text_snapshot_member (repository_uid, blob_id, object_format, index_format) WHERE blob_id IS NOT NULL`,
   `CREATE OR REPLACE FUNCTION pinned_text_member_unsealed() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-    IF EXISTS (SELECT 1 FROM pinned_text_publication p
-                WHERE p.source_revision = NEW.source_revision AND p.state = 'ready') THEN
-      RAISE EXCEPTION 'the source revision % is sealed: a rebuilt snapshot seals a new revision', NEW.source_revision;
+    -- A sealed revision is immutable from both sides: a row that leaves it (OLD) is as much an extension of what it
+    -- was as a row that joins it (NEW). The sweep deletes the publication before its members, so GC still passes.
+    IF TG_OP IN ('UPDATE', 'DELETE') THEN
+      IF EXISTS (SELECT 1 FROM pinned_text_publication p
+                  WHERE p.source_revision = OLD.source_revision AND p.state = 'ready') THEN
+        RAISE EXCEPTION 'the source revision % is sealed: a rebuilt snapshot seals a new revision', OLD.source_revision;
+      END IF;
     END IF;
-    RETURN NEW;
+    IF TG_OP IN ('INSERT', 'UPDATE') THEN
+      IF EXISTS (SELECT 1 FROM pinned_text_publication p
+                  WHERE p.source_revision = NEW.source_revision AND p.state = 'ready') THEN
+        RAISE EXCEPTION 'the source revision % is sealed: a rebuilt snapshot seals a new revision', NEW.source_revision;
+      END IF;
+    END IF;
+    RETURN COALESCE(NEW, OLD);
   END $$`,
   `DROP TRIGGER IF EXISTS pinned_text_member_unsealed ON pinned_text_snapshot_member`,
-  `CREATE TRIGGER pinned_text_member_unsealed BEFORE INSERT OR UPDATE ON pinned_text_snapshot_member
+  `CREATE TRIGGER pinned_text_member_unsealed BEFORE INSERT OR UPDATE OR DELETE ON pinned_text_snapshot_member
     FOR EACH ROW EXECUTE FUNCTION pinned_text_member_unsealed()`,
   `CREATE TABLE IF NOT EXISTS pinned_text_publication (
     domain text NOT NULL,
