@@ -357,16 +357,15 @@ export async function storedApplicability(owner: import('../adapters/database-ow
 }
 
 /**
- * A positive observation cites the immutable existence assertion, not a mutable entity. The turn names the
- * subjects it accepted, so the lookup follows those names instead of scanning the rows of the whole kind
- * (madarch-59r08); no accepted subject of the kind is nothing the turn found, and states no mark.
+ * A positive observation cites the immutable existence assertion, not a mutable entity. The choice of
+ * assertion is unchanged by madarch-59r08: the first existence assertion this source states for the kind,
+ * whatever pass wrote it.
  */
-export async function assertProducedApplicability(tx: SqlExecutor, contract: GraphContract, kind: string, snapshot: ApplicabilitySnapshot, producer: string, subjects: readonly Readonly<Record<string, unknown>>[]): Promise<void> {
+export async function assertProducedApplicability(tx: SqlExecutor, contract: GraphContract, kind: string, snapshot: ApplicabilitySnapshot, producer: string): Promise<void> {
   await withSpan('graph.applicability.instances',{},async () => {
-    if (subjects.length === 0) return;
     const now = (await tx.query<{now:string}>('SELECT clock_timestamp()::text AS now')).rows[0]!.now;
     const source = requireWriteCapability(tx).sourceUid;
-    const records = await readKindAssertions(tx,'vertex',kind,['$exists'],{contract,validAt:now,recordedAt:now,subjectKeys:subjects});
+    const records = await readKindAssertions(tx,'vertex',kind,[],{contract,validAt:now,recordedAt:now});
     const assertion = records.flatMap(record => record.selectedAssertions).find(row => row.property === '$exists' && row.source === source && row.value === true);
     if (assertion !== undefined) await assertApplicability(tx,contract,kind,'applicable','Producer found instances',[{target:{kind:'system.assertion',key:{},uid:assertion.id}}],snapshot,producer);
   });

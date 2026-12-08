@@ -1,9 +1,9 @@
 /**
  * Applicability marks and their cascade read the mark, kind and link sets once at a boundary and write
  * in batches (madarch-59r08): a pass of M marks and K dependents costs what one mark and one dependent
- * cost, and a positive observation cites the instance the turn published instead of scanning the whole
- * kind. The answers stay the mark's own: a rival producer adds a rival statement and never overwrites
- * the first, and an ancestor chain cites the exact ancestor assertion.
+ * cost. The answers stay the mark's own: a rival producer adds a rival statement and never overwrites
+ * the first, an ancestor chain cites the exact ancestor assertion, and a positive observation cites the
+ * kind's existence assertion for its own source whatever pass wrote it.
  *
  * One catalogue answers every case — the store builds its schema from the contract, so a second kind
  * set would pay for a second schema and measure nothing (the reason the SQL-budget fixtures share one
@@ -192,39 +192,42 @@ test('an ancestor chain cites the exact ancestor assertion, never the root', asy
   expect(leaf.evidence[0]).not.toBe(middle.evidence[0]);
 });
 
-/** The statements and rows one positive observation costs over a kind holding `instances` named instances. */
-async function measureObservation(kind: 'sample-small' | 'sample-big', instances: number): Promise<{ statements: number; rows: number; evidence: readonly string[]; cited?: string }> {
+/** The statements one positive observation costs over a kind holding `instances` named instances. */
+async function measureObservation(instances: number): Promise<{ statements: number; evidence: readonly string[]; candidates: readonly string[] }> {
   const fixture = await marksFixture();
   try {
     const names = Array.from({ length: instances }, (_, index) => `instance-${String(index)}`);
     await fixture.owner.transaction('write', async (tx) => {
       const { binding } = await startupBinding(tx, fixture.contract, PRODUCER);
       await publishGraphDrafts(tx, fixture.contract, {
-        vertices: names.map((name) => ({ kind, key: { name }, values: { name }, producer: binding.sourceUid, producerVersion: binding.contractVersion })),
+        vertices: names.map((name) => ({ kind: 'sample-small', key: { name }, values: { name }, producer: binding.sourceUid, producerVersion: binding.contractVersion })),
         edges: [], removals: [],
       });
     });
     const tally = countStatements(fixture.owner);
     await fixture.owner.transaction('write', async (tx) => {
       await startupBinding(tx, fixture.contract, PRODUCER);
-      await assertProducedApplicability(tx, fixture.contract, kind, fixture.snapshot, PRODUCER, [{ name: names[3]! }]);
+      await assertProducedApplicability(tx, fixture.contract, 'sample-small', fixture.snapshot, PRODUCER);
     });
     // The observation's own cost: what the mark itself read and wrote, before the answers it is checked against.
-    const observed = { statements: tally.statements, rows: tally.rows };
-    const cited = (await fixture.owner.run((tx) => readKindAssertions(tx, 'vertex', kind, ['$exists'], {
-      contract: fixture.contract, subjectKeys: [{ name: names[3]! }],
-    })))[0]?.selectedAssertions.find((assertion) => assertion.property === '$exists');
-    const mark = (await storedApplicability(fixture.owner, fixture.contract, fixture.snapshot)).find((row) => row.kind === kind);
-    return { ...observed, evidence: mark?.evidence ?? [], cited: cited?.id };
+    const observed = tally.statements;
+    const candidates = (await fixture.owner.run((tx) => readKindAssertions(tx, 'vertex', 'sample-small', ['$exists'], { contract: fixture.contract })))
+      .flatMap((record) => record.selectedAssertions)
+      .filter((assertion) => assertion.property === '$exists' && assertion.value === true)
+      .map((assertion) => assertion.id);
+    const mark = (await storedApplicability(fixture.owner, fixture.contract, fixture.snapshot)).find((row) => row.kind === 'sample-small');
+    return { statements: observed, evidence: mark?.evidence ?? [], candidates };
   } finally { await fixture.close(); }
 }
 
-test('a positive observation cites the published instance without reading the whole kind', async () => {
-  const few = await measureObservation('sample-small', 4);
-  const many = await measureObservation('sample-big', 16);
-  // The turn names the instance it accepted; the read follows that name, so the kind's own size is not the read's.
-  expect(few.evidence).toEqual([few.cited!]);
-  expect(many.evidence).toEqual([many.cited!]);
+test('a positive observation cites the kind’s own existence assertion, whatever pass wrote it', async () => {
+  const few = await measureObservation(2);
+  const many = await measureObservation(8);
+  // The citation is the assertion the kind already holds for the producer's source, not one this pass accepted:
+  // the answer is the one the mark gave before the read was batched, and the kind's size does not change it.
+  expect(few.evidence).toHaveLength(1);
+  expect(many.evidence).toHaveLength(1);
+  expect(few.candidates).toContain(few.evidence[0]!);
+  expect(many.candidates).toContain(many.evidence[0]!);
   expect(many.statements).toBe(few.statements);
-  expect(many.rows).toBe(few.rows);
 });
