@@ -62,7 +62,7 @@ describe('the wiki\u2019s words', () => {
     try {
       await setWikiLanguage('ru');
       expect(i18n.t('navigation.catalogue')).toBe('Каталог сущностей');
-      expect(i18n.t('knowledge.rebuilding')).toContain('перестраивается');
+      expect(i18n.t('knowledge.noSuchPage')).toContain('страницы');
       if (typeof globalThis.localStorage !== 'undefined') expect(globalThis.localStorage.getItem(languageStorageKey)).toBe('ru');
       await setWikiLanguage('en');
       expect(i18n.t('navigation.catalogue')).toBe('Entity catalogue');

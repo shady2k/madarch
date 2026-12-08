@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { excludedPath } from '../plugins/disk/reader.js';
+import { compilePatterns } from '../plugins/disk/glob.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
 
 const CLI = fileURLToPath(new URL('../scripts/madarch.ts', import.meta.url));
@@ -170,7 +170,7 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
     const declared = readKinds(folder);
     if (!declared.present) throw new Error('the product holds no manifest');
     const patterns = [...new Set([...(declared.manifest.kinds.get('code.file')?.exclude ?? []), ...(declared.manifest.kinds.get('code.directory')?.exclude ?? [])])];
-    const listed = (repo: string): string[] => git(repo, ['ls-files']).split('\n').filter(Boolean).filter((path) => !excludedPath(path, patterns));
+    const listed = (repo: string): string[] => git(repo, ['ls-files']).split('\n').filter(Boolean).filter((path) => !compilePatterns(patterns)(path));
     const files = listed(code);
     // Every folder a file lies in, and every folder above it: the plugin makes one directory entity for each.
     const directories = new Set<string>();

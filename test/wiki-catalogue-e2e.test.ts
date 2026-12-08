@@ -11,8 +11,10 @@ import { startPreparedServer } from './prepared-server.js';
 import { makeProduct } from './knowledge-fixture.js';
 
 /**
- * Reader acceptance for the entity catalogue's current row (madarch-u3vw.10): the active row of the sidebar draws its
- * outline whole inside the column at 1150 and 390 px in both themes. Run with MADARCH_WIKI_E2E=1 after building wiki/app.
+ * Reader acceptance in the built app over a real server and Chromium: the entity catalogue's current row draws its outline
+ * whole inside the column at 1150 and 390 px in both themes, its selection address types without a page load, and the
+ * template Problems and Logs pages stand where the frame's hand-written fallbacks used to (ALX-3183). Run with
+ * MADARCH_WIKI_E2E=1 after building wiki/app.
  */
 const ROOT = new URL('..', import.meta.url).pathname;
 const APP = join(ROOT, 'wiki', 'app', 'dist');
@@ -95,7 +97,7 @@ runDescribe('the catalogue in the built app (real server and Chromium)', () => {
     await page.setViewport({ width, height, deviceScaleFactor: 1 });
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
     await page.evaluateOnNewDocument(() => localStorage.setItem('madarch-wiki-language', 'ru'));
-    await page.goto(`${server!.url}/catalogue`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${server!.url}/p/catalogue`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('[data-testid=catalogue-page]', { timeout: 30_000 });
     return page;
   }
@@ -184,12 +186,12 @@ runDescribe('the catalogue in the built app (real server and Chromium)', () => {
     }
   }, 120_000);
 
-  test('the old fill address types a search without a page load, and keeps its own path (ALX-3122)', async () => {
+  test('the catalogue’s selection address types a search without a page load, and keeps its own path (ALX-3122)', async () => {
     const page = await browser!.newPage();
     await page.setViewport({ width: 1150, height: 900, deviceScaleFactor: 1 });
     await page.evaluateOnNewDocument(() => localStorage.setItem('madarch-wiki-language', 'ru'));
     try {
-      await page.goto(`${server!.url}/p/fill`, { waitUntil: 'domcontentloaded' });
+      await page.goto(`${server!.url}/p/catalogue?select=1`, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('[data-testid="catalogue-page"]', { timeout: 30_000 });
       let reads = 0;
       page.on('request', (request) => { if (request.url().includes('/graphql')) reads += 1; });
@@ -203,7 +205,7 @@ runDescribe('the catalogue in the built app (real server and Chromium)', () => {
         value: (document.querySelector('[data-testid="catalogue-search"]') as HTMLInputElement).value,
       }));
       expect(held.keep).toBe('kept');
-      expect(held.path).toBe('/p/fill');
+      expect(held.path).toBe('/p/catalogue');
       expect(held.value).toBe('Файл');
       expect(reads).toBe(0);
     } finally {
@@ -243,5 +245,33 @@ runDescribe('the catalogue in the built app (real server and Chromium)', () => {
       }, 60_000);
     }
   }
+  // The pages the product's own templates draw (ALX-3183): with the frame's hand-written fallbacks gone, the `problems`
+  // and `logs` templates of the product must answer in the built app — at their addresses and through the sidebar.
+  test('the template Problems and Logs pages stand in the built app, and the sidebar walks to Problems', async () => {
+    const page = await browser!.newPage();
+    await page.setViewport({ width: 1150, height: 900, deviceScaleFactor: 1 });
+    await page.evaluateOnNewDocument(() => localStorage.setItem('madarch-wiki-language', 'en'));
+    const failures: string[] = [];
+    page.on('pageerror', (error) => { failures.push(String(error)); });
+    page.on('console', (message) => { if (message.type() === 'error') failures.push(message.text()); });
+    try {
+      await page.goto(`${server!.url}/`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('[data-testid="nav-problems"]', { timeout: 30_000 });
+      await page.click('[data-testid="nav-problems"]');
+      await page.waitForSelector('[data-testid="problems-page"]', { timeout: 30_000 });
+      expect(new URL(page.url()).pathname).toBe('/p/problems');
+      // The template's own header and listing: the frame writes no findings page beside it.
+      expect(await page.$eval('[data-testid="page-title"]', (one) => one.textContent)).toBe('Problems');
+      expect(await page.$('[data-testid="wiki-error"]')).toBeNull();
+      // The Logs template answers at its own address, drawn by the kit's log viewer.
+      await page.goto(`${server!.url}/p/logs`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('[data-testid="logs-page"]', { timeout: 30_000 });
+      expect(await page.$eval('[data-testid="page-title"]', (one) => one.textContent)).toBe('Logs');
+      expect(await page.$('[data-testid="wiki-error"]')).toBeNull();
+      expect(failures).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 120_000);
 
 });

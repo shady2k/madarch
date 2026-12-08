@@ -207,9 +207,3 @@ export function LogsSection({ context }: { readonly context: SectionContext }): 
   const bound = context.variables['run'];
   return <LogsView base={context.base} initialRun={typeof bound === 'string' ? bound : askedOf().run} open={context.open} locale={languageOf(context.language, i18n.resolvedLanguage)} title={false} />;
 }
-
-/** The Logs page as the frame's own page, for a product whose files hold no `logs` template yet. */
-export function LogsPage({ base }: { readonly base: string }): ReactElement {
-  const { i18n } = useTranslation();
-  return <LogsView base={base} initialRun={askedOf().run} locale={languageOf(undefined, i18n.resolvedLanguage)} title />;
-}

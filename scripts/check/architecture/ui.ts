@@ -78,6 +78,151 @@ export interface UiViolation extends UiDebt {
   readonly line: number;
 }
 export const UI_BASELINE = '.architecture/ui-violations.json';
+
+/**
+ * The frame's page slot (ALX-3183): `app.tsx` chooses what a page is in one place, and the choice is the product's template
+ * answer. A page written in the app beside it is a second surface the templates already draw — the ratchet below counts them,
+ * and the count only shrinks.
+ */
+export const TEMPLATE_PAGE_FILE = 'wiki/app/src/app.tsx';
+
+/** The ratchet's frozen count of pages the app writes beside the templates (ALX-3183). */
+export const TEMPLATE_PAGE_BASELINE = '.architecture/ui-template-pages.json';
+
+/**
+ * The one page the frame draws itself: the kit's review surface (decision 0020). It reviews the components, not the
+ * product's kinds, so no template holds it.
+ */
+export const TEMPLATE_PAGE_ALLOWED: readonly string[] = ['KitPage'];
+
+/**
+ * The frame's own parts that may stand in the container the page slot is drawn in (ALX-3183, review finding 1): the
+ * breadcrumb, the loading shape the page slot shows while an answer walks, and the template view that draws it. Every other
+ * component beside `{page}` there is a page the app writes beside the templates, whether it is put in the slot or beside it.
+ */
+export const TEMPLATE_PAGE_CONTEXT_ALLOWED: readonly string[] = ['PageBreadcrumb', 'PageLoading', 'PageView'];
+
+/** A page component `app.tsx` writes in its page slot, where the product's templates answer. */
+export interface TemplatePage {
+  readonly component: string;
+  readonly line: number;
+}
+
+/**
+ * The pages `app.tsx` draws beside the product's templates (ALX-3183). The frame's page slot is the variable `page` its body
+ * renders, and a page reaches the reader in one of two ways: a component the slot draws, followed through the module's own
+ * variables to what they hold (`const manual = <ProblemsPage />; const page = manual`), or a component standing beside
+ * `{page}` in the container it is drawn in (`<Stack>{page}<ProblemsPage /></Stack>`). Both are counted; the kit's review
+ * surface and the frame's own parts of that container are allowed. A component that stands anywhere else, and that neither
+ * the slot nor its container reaches, is no page of the slot.
+ */
+export function templatePages(source: string, file = TEMPLATE_PAGE_FILE): TemplatePage[] {
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const constants = new Map<string, ts.Expression>();
+  const collect = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer !== undefined) constants.set(node.name.text, node.initializer);
+    ts.forEachChild(node, collect);
+  };
+  collect(tree);
+  if (!constants.has('page')) return [];
+  const found = new Map<string, TemplatePage>();
+  const lineOf = (node: ts.Node): number => tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1;
+  const record = (node: ts.Node, component: string): void => {
+    if (TEMPLATE_PAGE_ALLOWED.includes(component)) return;
+    const line = lineOf(node);
+    found.set(`${String(line)}\u0000${component}`, { component, line });
+  };
+  const componentTag = (node: ts.Node): ts.Identifier | undefined => {
+    const tag = ts.isJsxElement(node) ? node.openingElement.tagName : ts.isJsxSelfClosingElement(node) ? node.tagName : undefined;
+    return tag !== undefined && ts.isIdentifier(tag) && /^[A-Z]/.test(tag.text) ? tag : undefined;
+  };
+  /** Every component an expression draws, following the module's own variables to the initializer each holds. */
+  const drawn = (expression: ts.Expression, seen: ReadonlySet<string>, depth: number): void => {
+    if (depth > 8) return;
+    const follow = (name: string): boolean => {
+      const target = constants.get(name);
+      if (target === undefined || seen.has(name)) return false;
+      drawn(target, new Set([...seen, name]), depth + 1);
+      return true;
+    };
+    if (ts.isIdentifier(expression)) {
+      follow(expression.text);
+      return;
+    }
+    // The branches a page is chosen in are the slot's own: a variable there is the page it holds.
+    if (ts.isConditionalExpression(expression)) {
+      drawn(expression.whenTrue, seen, depth + 1);
+      drawn(expression.whenFalse, seen, depth + 1);
+      return;
+    }
+    if (ts.isBinaryExpression(expression) &&
+      [ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(expression.operatorToken.kind)) {
+      drawn(expression.left, seen, depth + 1);
+      drawn(expression.right, seen, depth + 1);
+      return;
+    }
+    if (ts.isParenthesizedExpression(expression) || ts.isAsExpression(expression) || ts.isSatisfiesExpression(expression) || ts.isNonNullExpression(expression)) {
+      drawn(expression.expression, seen, depth + 1);
+      return;
+    }
+    // A value the slot hands its element (`{manual}`) is the page that element draws.
+    if (ts.isJsxExpression(expression) && expression.expression !== undefined) {
+      drawn(expression.expression, seen, depth + 1);
+      return;
+    }
+    const visit = (node: ts.Node): void => {
+      const tag = componentTag(node);
+      if (tag !== undefined) {
+        // A page's own children are that page's content, not pages of the slot.
+        record(node, tag.text);
+        return;
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(expression);
+  };
+  // The slot's own pages: the `page` initializer and every variable it hands the page to.
+  drawn(constants.get('page')!, new Set(['page']), 0);
+  // The pages beside the slot: the components of the container `{page}` is drawn in, the frame's own parts aside.
+  const beside = (node: ts.Node): void => {
+    if (ts.isJsxExpression(node) && node.expression !== undefined && ts.isIdentifier(node.expression) && node.expression.text === 'page' &&
+      node.parent !== undefined && (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))) {
+      for (const child of node.parent.children) {
+        if (child === node) continue;
+        const visit = (inner: ts.Node): void => {
+          const tag = componentTag(inner);
+          if (tag !== undefined && !TEMPLATE_PAGE_CONTEXT_ALLOWED.includes(tag.text)) record(inner, tag.text);
+          ts.forEachChild(inner, visit);
+        };
+        visit(child);
+      }
+    }
+    ts.forEachChild(node, beside);
+  };
+  beside(tree);
+  return [...found.values()].sort((left, right) => left.line - right.line || compare(left.component, right.component));
+}
+
+/** The frozen count, read from the ratchet's file: a whole number, never negative. */
+export function readTemplatePageBudget(text: string): number {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`expected a JSON object of one whole count ({"pages": 0}): ${(error as Error).message}`);
+  }
+  if (value === null || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).sort().join(',') !== 'pages') {
+    throw new Error('expected a JSON object of one whole count ({"pages": 0})');
+  }
+  const pages = (value as { pages: unknown }).pages;
+  if (typeof pages !== 'number' || !Number.isInteger(pages) || pages < 0) throw new Error('the count must be a whole number, never negative');
+  return pages;
+}
+
+/** The ratchet's file for a count, as the check writes it. */
+export function renderTemplatePageBudget(count: number): string {
+  return `${JSON.stringify({ pages: count }, null, 2)}\n`;
+}
 const compare = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
 export const debtKey = (entry: UiDebt): string => JSON.stringify([entry.rule, entry.file, entry.subject]);
 

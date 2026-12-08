@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { readKinds } from '../src/product/manifest/kinds.js';
 import { parse } from 'yaml';
-import { excludedPath } from '../plugins/disk/reader.js';
+import { compilePatterns } from '../plugins/disk/glob.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
 
@@ -85,11 +85,11 @@ test('a malformed exclude list is refused, naming the field', () => {
 
 test('a declared pattern leaves a dependency tree and a build output out, and keeps the product', () => {
   const patterns = ['**/node_modules/**', '**/dist/**'];
-  expect(excludedPath('plugins/disk/node_modules/lodash/index.js', patterns)).toBe(true);
-  expect(excludedPath('node_modules/react/index.js', patterns)).toBe(true);
-  expect(excludedPath('wiki/app/dist/app.js', patterns)).toBe(true);
-  expect(excludedPath('src/knowledge/product.ts', patterns)).toBe(false);
-  expect(excludedPath('docs/decisions/0020.md', patterns)).toBe(false);
+  expect(compilePatterns(patterns)('plugins/disk/node_modules/lodash/index.js')).toBe(true);
+  expect(compilePatterns(patterns)('node_modules/react/index.js')).toBe(true);
+  expect(compilePatterns(patterns)('wiki/app/dist/app.js')).toBe(true);
+  expect(compilePatterns(patterns)('src/knowledge/product.ts')).toBe(false);
+  expect(compilePatterns(patterns)('docs/decisions/0020.md')).toBe(false);
 });
 
 test('the starter leaves out only what is never a person\'s source, so a tracked build output stays (madarch-64o5.83)', () => {

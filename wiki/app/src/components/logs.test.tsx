@@ -11,12 +11,12 @@ GlobalRegistrator.register({ url: 'http://localhost/p/logs' });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
-const { LogsPage } = await import('./logs.js');
+const { LogsSection } = await import('./logs.js');
+import type { SectionContext } from './types.js';
 const { KitPage } = await import('../kit-page.js');
 const { TooltipProvider } = await import('./ui/tooltip.js');
 const { LogViewer } = await import('./ui/log-viewer.js');
-const { setWikiLanguage } = await import('../i18n.js');
-await import('../i18n.js');
+const { setWikiLanguage, i18n } = await import('../i18n.js');
 afterAll(() => { GlobalRegistrator.unregister(); });
 
 /** One page of the route's answer: a server record, a plugin's error line, an agent's step and a run's span. */
@@ -40,6 +40,16 @@ const requests: string[] = [];
 /** The variables each `/graphql` operation carried. */
 const variables: Record<string, unknown>[] = [];
 
+/** The minimal context the Logs section reads: the page's template binds its `run` variable and the frame its address. */
+function context(): SectionContext {
+  return {
+    section: { id: 'logs', alias: 'logs', component: 'logs', on: 'root', params: {}, replace: false, line: 1 },
+    data: null, language: (i18n.resolvedLanguage ?? 'en').startsWith('ru') ? 'ru' : 'en', base: '', busy: false, variables: {},
+    reload: () => undefined, open: () => undefined,
+    renderSection: () => null, product: 'Sample', navigation: { product: 'Sample', groups: [], purposes: [], kinds: [] }, pageName: 'logs',
+  };
+}
+
 /** Renders the Logs page with the route's answer; `empty` answers a page with no entry. */
 async function render(options: { empty?: boolean; answer?: unknown } = {}): Promise<{ container: HTMLElement; close: () => Promise<void> }> {
   requests.length = 0;
@@ -57,7 +67,7 @@ async function render(options: { empty?: boolean; answer?: unknown } = {}): Prom
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
-  await act(async () => { root.render(createElement(LogsPage, { base: '' })); });
+  await act(async () => { root.render(createElement(LogsSection, { context: context() })); });
   await settle(10);
   return { container, close: async () => { await act(async () => { root.unmount(); }); container.remove(); } };
 }

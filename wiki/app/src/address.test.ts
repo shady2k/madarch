@@ -28,12 +28,10 @@ test('a template bound to no entity is its own address, and its query parameters
   expect(page.unknown).toBe(false);
 });
 
-test('the old fill address opens the catalogue in selection mode', () => {
+test('the old fill address is no page of the app any more', () => {
   const section = parseAddress('/p/fill', '', '');
   expect(section.frame).toBeNull();
-  expect(section.page.template).toBe('catalogue');
-  expect(section.page.params).toEqual({ select: '1' });
-  expect(section.unknown).toBe(false);
+  expect(section.page.template).toBe('fill');
 });
 
 test('a product template answers at its own name, and the kit stays a frame page', () => {
@@ -88,9 +86,9 @@ test('a page is composed for its route, never for the catalogue\'s own filter sl
 });
 
 test('a filter press writes over the address in front, keeping the path and every parameter the slice does not own (ALX-3122)', () => {
-  // The old fill entry point is the same page in selection mode: a press keeps its path, and its route does not move.
-  expect(withCatalogueSlice('/p/fill', { select: true, q: 'A' })).toBe('/p/fill?select=1&q=A');
-  expect(routeOf('/p/fill')).toBe(routeOf('/p/fill?select=1&q=A'));
+  // The catalogue's selection mode is a slice of the page: a press keeps its path, and its route does not move.
+  expect(withCatalogueSlice('/p/catalogue?select=1', { select: true, q: 'A' })).toBe('/p/catalogue?select=1&q=A');
+  expect(routeOf('/p/catalogue?select=1')).toBe(routeOf('/p/catalogue?select=1&q=A'));
   // A reader's own parameters stay: a filter is no reason to drop the language of the page a reader stands on.
   expect(withCatalogueSlice('/p/catalogue?lang=ru&role=analyst', { q: 'A' })).toBe('/p/catalogue?lang=ru&role=analyst&q=A');
   // The slice's own parameters are replaced, never doubled.

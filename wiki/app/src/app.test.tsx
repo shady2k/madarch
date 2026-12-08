@@ -1011,10 +1011,9 @@ test('a catalogue being published says so in the reader\'s words, and the page c
   }
 }, 10_000);
 
-test('a filter stands on the path it was pressed at, keeps the reader parameters, and types on the old fill address without a load (ALX-3122)', async () => {
+test('a filter stands on the path it was pressed at and keeps the reader parameters (ALX-3122)', async () => {
   cataloguePage = 'graph';
-  // The address a reader arrived at: a language of their own, on the old fill entry point, which is the same page in
-  // selection mode.
+  // The address a reader arrived at: a language of their own, on the catalogue in selection mode.
   window.history.pushState({}, '', '/p/catalogue?lang=ru');
   const page = await render();
   const type = async (search: HTMLInputElement, value: string): Promise<void> => {
@@ -1038,23 +1037,6 @@ test('a filter stands on the path it was pressed at, keeps the reader parameters
     expect(pageReads()).toHaveLength(asked);
   } finally {
     await page.close();
-  }
-  // The old fill address keeps its own path and mode, and typing on it is no page load either.
-  window.history.pushState({}, '', '/p/fill');
-  const again = await render();
-  try {
-    const asked = pageReads().length;
-    const search = again.container.querySelector<HTMLInputElement>('[data-testid="catalogue-search"]');
-    expect(search).not.toBeNull();
-    await act(async () => { search!.focus(); });
-    await type(search!, 'A');
-    expect(window.location.pathname).toBe('/p/fill');
-    expect(new URLSearchParams(window.location.search).get('q')).toBe('A');
-    expect(document.activeElement).toBe(search);
-    expect(pageReads()).toHaveLength(asked);
-  } finally {
-    await again.close();
-    window.history.pushState({}, '', '/');
   }
 });
 

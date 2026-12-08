@@ -30,7 +30,7 @@ import { SearchContainer, SearchResults } from './components/ui/search-results.j
 import { askSearch, GroupsOf, rowsOf, type SearchGroup } from './components/search.js';
 import { Sheet, SheetTrigger } from './components/ui/sheet.js';
 import { FillControl, type LiveRun } from './components/run-indicator.js';
-import { PageHeader, PageTitle, Paragraph, TextLink } from './components/ui/typography.js';
+import { Paragraph, TextLink } from './components/ui/typography.js';
 import { EVERY_ROLE } from '../../../src/page-contract/index.js';
 import { kindRecordsAddress, PAGE_ADDRESSES, RUNS_PAGE, type FramePage, type OpenPage } from './address.js';
 import type { Navigation, NavigationGroup as NavGroup, NavigationKind, NavigationPurpose, ProductChoice } from './client.js';
@@ -514,16 +514,5 @@ export function PhoneNavigation({ open, onOpenChange, children }: { readonly ope
         {children}
       </ShellNavigationSheet>
     </Sheet>
-  );
-}
-
-/** A section of the frame whose page is not rebuilt yet: the frame is back, the page follows in its own step. */
-export function RebuildingPage({ word: name }: { readonly word: string }): ReactElement {
-  const { t } = useTranslation();
-  return (
-    <PageHeader>
-      <PageTitle data-testid="frame-title">{name}</PageTitle>
-      <Paragraph data-testid="frame-rebuilding">{t('knowledge.rebuilding')}</Paragraph>
-    </PageHeader>
   );
 }

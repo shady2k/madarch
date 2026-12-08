@@ -29,10 +29,6 @@ interface Usage {
   count: number;
 }
 
-export function byUsagePlace(left: Usage, right: Usage): number {
-  return compare(left.repository, right.repository) || compare(left.path, right.path) || left.lineStart - right.lineStart;
-}
-
 export function usageMatcher(term: { name: string; synonyms: readonly string[]; code: readonly string[] }): (source: UsageSource) => Iterable<Usage> {
   // Longer alternatives win, so a synonym containing the term counts as one mention, not two.
   const names = [...new Set([term.name, ...term.synonyms, ...term.code].filter((name) => name !== '' && !name.includes('\n')))]

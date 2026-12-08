@@ -4,7 +4,13 @@ import { extract, planOutput } from '../plugins/glossary/main.js';
 import type { EntityRef, ExtractContext } from '../src/plugin-sdk.js';
 import { canonicalJson } from '../src/model/canonical.js';
 import { edgeInPartitionRange } from '../src/plugin/results.js';
-import { byUsagePlace, lineStartsOf, usageMatcher } from '../plugins/glossary/usages.js';
+import { lineStartsOf, usageMatcher } from '../plugins/glossary/usages.js';
+
+/** Usage rows in code point order of their repository and path, then their line: the order the plugin's scan answers in. */
+function byCodePointPlace(left: { repository: string; path: string; lineStart: number }, right: { repository: string; path: string; lineStart: number }): number {
+  const order = (one: string, other: string): number => one < other ? -1 : one > other ? 1 : 0;
+  return order(left.repository, right.repository) || order(left.path, right.path) || left.lineStart - right.lineStart;
+}
 
 test('glossary mentions keep line counts, Unicode boundaries and definition exclusions', () => {
   const term = { name: 'Graph', synonyms: ['graph contract', 'across\nlines'], code: ['GraphReader'] };
@@ -15,7 +21,7 @@ test('glossary mentions keep line counts, Unicode boundaries and definition excl
     source('a.md', 'Graph definition\nA graph contract uses GRAPH.\n', [{ lineStart: 1, lineEnd: 1 }]),
   ];
   const match = usageMatcher(term);
-  expect(files.flatMap(file => [...match(file)]).sort(byUsagePlace)).toEqual([
+  expect(files.flatMap(file => [...match(file)]).sort(byCodePointPlace)).toEqual([
     { repository: 'repo', path: 'a.md', lineStart: 2, lineEnd: 2, count: 2 },
     { repository: 'repo', path: 'z.md', lineStart: 1, lineEnd: 1, count: 3 },
     { repository: 'repo', path: 'z.md', lineStart: 5, lineEnd: 5, count: 1 },

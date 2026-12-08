@@ -15,14 +15,12 @@ import { ConnectionBanner } from './components/connection-banner.js';
 import { readProblemsCount, readProduct, readReaderSettings, saveReaderRole, useChangeStream, useCommandRead, type ChangeNotice, type ChangeScope, type ProblemsCount, type ReaderSettingsAnswer } from './components/command.js';
 import { MissingManifest } from './components/missing-manifest.js';
 import { adoptProductLanguage, normalizeLanguage, setWikiLanguage } from './i18n.js';
-import { frameWord, FrameNavigation, FrameToolbar, PhoneNavigation, RebuildingPage } from './frame.js';
+import { frameWord, FrameNavigation, FrameToolbar, PhoneNavigation } from './frame.js';
 import { pageTitleOf } from './components/header.js';
 import { PageTabs } from './components/page-tabs.js';
 import { pendingByKind, useLiveRun } from './components/run-indicator.js';
 import { activateTab, activeAddress, addressInTab, closeTab, followWindow, openPage, recallTabs, rememberTabs, sessionStorageOrNull, titleTab, type TabsState } from './tabs.js';
 import { KitPage } from './kit-page.js';
-import { ProblemsPage } from './problems.js';
-import { LogsPage } from './components/logs.js';
 import { ADDRESS_EVENT, parseAddress, routeOf, type FramePage } from './address.js';
 import { withSpan } from './trace.js';
 import { PageView, type PageRuntime } from './page.js';
@@ -346,15 +344,8 @@ export function App(): ReactElement {
       setLoaded(null);
       return;
     }
-    // A section of the frame whose page is not rebuilt yet says so, and asks the graph for nothing.
+    // The kit is the frame's own page: it draws its review surface and asks the graph for nothing.
     if (address.frame !== null) {
-      setFailure(null);
-      setLoaded(null);
-      return;
-    }
-    // An older product may have no `problems` template: its Problems page is the frame's template-findings page, not a
-    // composition finding. A product with the template draws its own listing.
-    if ((address.page.template === 'problems' || address.page.template === 'logs') && !bootstrap.templates.some((one) => one.name === address.page.template)) {
       setFailure(null);
       setLoaded(null);
       return;
@@ -536,16 +527,9 @@ export function App(): ReactElement {
       </Stack>
     );
   }
-  // The kit and template findings have frame pages; other sections wait for their pages. A product without a
-  // `problems` template still has the frame's template-findings page at the same address, and a product created before
-  // the logs template existed opens the frame's Logs page — the machine's logs are not the product's files.
-  const page = section !== null
-    ? section === 'kit' ? <KitPage /> : <RebuildingPage word={frameWord(section, t)} />
-    : address.page.template === 'problems' && !bootstrap.templates.some((one) => one.name === 'problems')
-      ? <ProblemsPage base={base} />
-      : address.page.template === 'logs' && !bootstrap.templates.some((one) => one.name === 'logs')
-        ? <LogsPage base={base} />
-        : null;
+  // Every page is the product's answer: the templates it holds compose it (decision 0036, sections 6 and 7). The kit
+  // alone is the frame's own page — its review surface (decision 0020) — and no second page is written here.
+  const page = section === null ? null : <KitPage />;
   return (
     <TooltipProvider delayDuration={200} skipDelayDuration={100}>
       <RoleFirstVisit base={base} onChosen={applyRole} />
