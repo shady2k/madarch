@@ -6,10 +6,11 @@ const text = z.string().trim().min(1);
 const choice = z.string().nullable().optional();
 const language = z.enum(['en', 'ru']);
 const plan = z.strictObject({ store: z.array(z.string()), agentPages: z.array(z.string()), keptPages: z.array(z.string()), unansweredQuestions: z.array(z.string()), keptAnswers: z.array(z.string()) });
-const selection = z.strictObject({ selected: z.array(text), agent: choice, model: choice, reasoning: choice, tokenCap: z.int().min(1).nullable().optional(), pluginsOnly: z.boolean().optional() });
+const fillBounds = { maxUnits: z.int().min(1).nullable().optional(), retries: z.int().min(0).nullable().optional() };
+const selection = z.strictObject({ selected: z.array(text), agent: choice, model: choice, reasoning: choice, tokenCap: z.int().min(1).nullable().optional(), ...fillBounds, pluginsOnly: z.boolean().optional() });
 const id = z.strictObject({ id: text });
 export const commandRequests: Readonly<Record<string, z.ZodType>> = {
-  'start the fill': z.strictObject({ agent: choice, language: language.optional() }),
+  'start the fill': z.strictObject({ agent: choice, language: language.optional(), ...fillBounds }),
   'plan the fill': selection,
   'fill the selected entities': selection,
   'pause the fill': z.strictObject({}),

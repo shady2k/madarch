@@ -116,6 +116,11 @@ export interface FillState {
   message?: string;
   /** What kind of failure it was (`store`, `worker-start`, `worker-exit`, `fill`): the app words it in the reader's language. */
   code?: string;
+  /**
+   * The bounds this run was pressed with (madarch-huq3.2): the most units it plans, every stage together, and the attempts one
+   * generation of a unit gets. Absent for a run that recorded none; `maxUnits` null is a press that named no unit bound.
+   */
+  limits?: { readonly maxUnits: number | null; readonly retries: number | null };
   gaps?: number;
   /**
    * The pages this run changed: the pages of the facts it recorded or ended and the Markdown pages whose file it wrote.

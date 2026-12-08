@@ -320,7 +320,7 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
   }, 300_000);
 });
 
-async function replaceApiDuringAgentTurn(action: 'complete' | 'stop'): Promise<void> {
+async function replaceApiDuringAgentTurn(action: 'complete' | 'stop', bounded = false): Promise<void> {
   const f = fixture();
   const gate = join(f.root, 'finish-prompt');
   const binary = join(f.root, 'opencode');
@@ -364,7 +364,7 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
     });
     const pressed = await fetch(`${originalUrl}/api/fill-selected`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ selected: ['doc.decision'], agent: 'opencode', tokenCap: 1_000 }),
+      body: JSON.stringify({ selected: ['doc.decision'], agent: 'opencode', tokenCap: 1_000, ...(bounded ? { maxUnits: 1000, retries: 0 } : {}) }),
     });
     const body = await pressed.json() as { runId?: string };
     if (pressed.status !== 202 || body.runId === undefined) {
@@ -437,3 +437,6 @@ for (const action of ['complete', 'stop'] as const) {
   test.skipIf(sandboxProblem !== undefined || process.platform === 'win32')(`the replacement API can ${action} the original worker's queued agent turn`,
     () => replaceApiDuringAgentTurn(action), 60_000);
 }
+
+test.skipIf(sandboxProblem !== undefined || process.platform === 'win32')('the replacement API can stop a bounded agent turn',
+  () => replaceApiDuringAgentTurn('stop', true), 60_000);

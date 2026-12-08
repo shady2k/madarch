@@ -445,6 +445,9 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
       },
       ...(data.agent === undefined ? {} : { pluginAgent: data.agent === null ? null : pluginAgentOptions(data.agent, process.env, join(held.storeFolder, 'agent-runs'), { ...(data.model === undefined ? {} : { model: data.model }), ...(data.reasoning === undefined ? {} : { reasoning: data.reasoning }) }) }),
       ...(data.tokenCap === undefined ? {} : { tokenCap: data.tokenCap }),
+      // The press's own bounds (madarch-huq3.2): the units this run may plan and the attempts one generation gets.
+      ...(data.maxUnits === undefined ? {} : { maxUnits: data.maxUnits }),
+      ...(data.retries === undefined ? {} : { retries: data.retries }),
       database: owner,
       prepareContract: async (contract) => await requestStorePreparation(join(held.storeFolder, 'graph'), contract, await readPinnedPluginInstallations(productFolder)),
       // The language the press named, as `madarch fill --language` names it: a run that asks for another language

@@ -100,7 +100,36 @@ describe('fill request settings', () => {
         body: JSON.stringify({ selected: ['doc.term'], [field]: value }),
       }));
       expect(answer.response.status).toBe(400);
-      expect((await answer.response.json()).error).toMatchObject({ field });
+      expect((await answer.response.json()).error).toMatchObject({ path: `/${field}` });
+    });
+  }
+
+  test('the full fill press passes its bounds through', async () => {
+    let options: unknown;
+    const product = { folder: '/fixture', startFill: async (input: unknown) => { options = input; return { started: true, fill: { state: 'running' } }; } } as unknown as KnowledgeProduct;
+    const routes = createKnowledgePart({ json: (status, body) => Response.json(body, { status }), refused: (status, error) => ({ response: Response.json({ error }, { status }) }), errorLog: () => undefined }, product, () => []);
+    for (const asked of [{ maxUnits: 2, retries: 0 }, {}]) {
+      const { response } = await routes.fill(new Request('http://wiki.test/api/fill', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(asked),
+      }));
+      expect(response.status).toBe(202);
+      expect(options).toEqual(asked);
+    }
+  });
+
+  // The press's own bounds (madarch-huq3.2): a unit bound or an attempt count it cannot honour is refused by the field's
+  // name and the requirement, before any run claims the product.
+  for (const [field, value] of [['maxUnits', 0], ['maxUnits', 1.5], ['maxUnits', ''], ['retries', -1], ['retries', 'two']] as const) {
+    test(`refuses ${field} = ${JSON.stringify(value)} by its field's name`, async () => {
+      for (const route of ['fill', 'fillSelected'] as const) {
+        const path = route === 'fill' ? 'fill' : 'fill-selected';
+        const body = route === 'fill' ? { [field]: value } : { selected: ['doc.term'], [field]: value };
+        const answer = await part[route](new Request(`http://wiki.test/api/${path}`, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+        }));
+        expect(answer.response.status).toBe(400);
+        expect((await answer.response.json()).error).toMatchObject({ path: `/${field}`, expected: expect.any(String) });
+      }
     });
   }
 });

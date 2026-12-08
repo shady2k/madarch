@@ -24,7 +24,7 @@ import { fillIsolation } from '../plugin/sandbox-probe.js';
 import type { PluginAgentOptions } from '../plugin/agent.js';
 import { configuredPluginAgent } from './agents.js';
 import type { DraftEnv } from '../product/home.js';
-import { failRequestedFill, readProgress, readRunPauseSetting, writeFillEndIfPausedOrAbsent } from '../graph/fill-orchestration.js';
+import { failRequestedFill, readProgress, readRunBounds, readRunPauseSetting, writeFillEndIfPausedOrAbsent } from '../graph/fill-orchestration.js';
 import type { FillOrchestratorService, RefusedFillRun } from '../fill/orchestrator-host.js';
 import { advanceRun, createRun, readChain, readRun } from '../graph/fill-state.js';
 import { failAndSettleRun, lastRunActivityAt, RUN_ORPHAN_AFTER_MS, TERMINAL_RUN_STATES, type RunCleanupContext, type RunClaim } from '../fill/orchestrator.js';
@@ -108,6 +108,13 @@ export interface KnowledgeFillOptions {
   readonly onAgentTurn?: () => void;
   /** Maximum reported tokens shared by every plugin agent in this run. */
   readonly tokenCap?: number;
+  /**
+   * The most units this run plans, every stage together (madarch-huq3.2): a plan that stops at this bound records what it left
+   * out, and the run ends `completed_partial` naming the bound rather than passing a smaller result for a whole one.
+   */
+  readonly maxUnits?: number;
+  /** The attempts one generation of a unit gets (madarch-huq3.2); absent, the orchestrator's own default. */
+  readonly retries?: number;
   /** The optional soft pause of this run, when the run's own record names none (owner's decision, 2026-11-30). */
   readonly pauseAfterTokens?: number;
   /**
@@ -333,6 +340,12 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
           ...(options.targets === undefined ? {} : { targets: options.targets }),
           ...(pluginAgent === undefined ? {} : { pluginAgent: options.onAgentTurn === undefined ? pluginAgent : { ...pluginAgent, onTurnStarted: options.onAgentTurn } }),
           ...(options.tokenCap === undefined ? {} : { tokenCap: options.tokenCap }),
+          ...(options.maxUnits === undefined && options.retries === undefined ? {} : {
+            limits: {
+              ...(options.maxUnits === undefined ? {} : { maxUnits: options.maxUnits }),
+              ...(options.retries === undefined ? {} : { retries: options.retries }),
+            },
+          }),
           ...(pauseSetting.afterTokens === null ? {} : { pauseAfterTokens: pauseSetting.afterTokens }),
           ...(options.resume === undefined ? {} : { resume: options.resume }),
           ...(isolation.unconfined ? { unconfined: true } : {}),
@@ -396,10 +409,16 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
           return { ok: false, state: result.state, message, units: result.units.length, ...(lost ? { code: 'fill-orchestrator/claim-lapsed' as const } : {}) };
         }
         if (result.state !== 'succeeded') {
+          // A plan that stopped at the run's own unit bound says so in the run's end (madarch-huq3.2): the bound, the units
+          // it took and the ones it left out are the reason the result is smaller than the stages named.
+          const bounds = await readRunBounds(owner, result.runId).catch(() => null);
+          const bounded = bounds !== null && bounds.leftOutUnits > 0
+            ? `; its plan stopped at the bound of ${bounds.maxUnits ?? bounds.plannedUnits + bounds.leftOutUnits} units: ${bounds.plannedUnits} planned, ${bounds.leftOutUnits} left out`
+            : '';
           return {
             ok: false,
             state: result.state,
-            message: `the fill ended ${result.state}${result.stoppedBecause === undefined ? '' : `: ${result.stoppedBecause}`}${why === '' ? '' : `; ${why}`}`,
+            message: `the fill ended ${result.state}${result.stoppedBecause === undefined ? '' : `: ${result.stoppedBecause}`}${why === '' ? '' : `; ${why}`}${bounded}`,
             units: result.units.length,
           };
         }
