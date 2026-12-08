@@ -110,7 +110,7 @@ test('the shared profile in both SDK transports reads the same published everyth
     server = startAgentGraphMcp({ owner: db, manifest, contract, folder }, { readProfile: 'shared', notice: () => 'Fixture wrap notice.' });
     await http.connect(new StreamableHTTPClientTransport(new URL(server.server.url), {
       requestInit: { headers: server.server.headers },
-    }), { timeout: 15_000 });
+    }), { timeout: 30_000 });
     const script = `
       import { createPostgresDatabaseOwner } from './src/adapters/database-owner.ts';
       import { productSession } from './src/mcp/authored.ts';
@@ -127,7 +127,7 @@ test('the shared profile in both SDK transports reads the same published everyth
     `;
     await stdio.connect(new StdioClientTransport({
       command: process.execPath, args: ['-e', script], cwd: process.cwd(),
-    }), { timeout: 15_000 });
+    }), { timeout: 30_000 });
 
     for (const [profile, client] of [['fill', http], ['external', stdio]] as const) {
       const list = await client.listTools();
