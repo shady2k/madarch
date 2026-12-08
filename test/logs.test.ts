@@ -11,6 +11,7 @@ import { AgentExchangeRecorder } from '../src/fill/agent-exchange.js';
 import { agentExchangeFolder, recordFileName } from '../src/fill/run-records.js';
 import { DEFAULT_LOG_SOURCES, LOG_SOURCES, MAX_ENTRIES, engineEventOf, logRuns, readLogs } from '../src/knowledge/logs.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
+import { byCodePoint } from '../src/model/order.js';
 import { createKnowledgePart } from '../src/server/knowledge.js';
 
 const roots: string[] = [];
@@ -43,6 +44,19 @@ function fixture(): { store: string; knowledgeRoot: string } {
   exchange.finish();
   writeFileSync(join(traces, 'fill-a.jsonl'), `${JSON.stringify({ name: 'plugin.unit', startTimeUnixNano: '1763199661000000000', endTimeUnixNano: '1763199661500000000', status: { code: 'STATUS_CODE_UNSET' }, attributes: [{ key: 'madarch.plugin.unit', value: { stringValue: 'disk:code.file' } }, { key: 'api_key', value: { stringValue: 'secret-key' } }] })}\n`, 'utf8');
   writeFileSync(join(store, 'postgres.log'), 'database system is ready to accept connections\n', 'utf8');
+  return { store, knowledgeRoot };
+}
+
+/** The fixture's store with a second run's plugin and agent logs beside the first run's. */
+function twoRuns(): { store: string; knowledgeRoot: string } {
+  const { store, knowledgeRoot } = fixture();
+  const traces = join(store, 'traces');
+  mkdirSync(join(traces, 'fill-b.plugins'), { recursive: true });
+  writeFileSync(join(traces, 'fill-b.plugins', recordFileName('disk:code.file', 'log')), 'the other run read src/b.ts\n', 'utf8');
+  const exchange = new AgentExchangeRecorder({ folder: agentExchangeFolder(traces, 'fill-b'), run: 'fill-b', unit: 'agent-fill:doc.term', agent: 'fixture' });
+  exchange.setGiven({ prompt: 'Fill the term from another run.', task: { kind: 'doc.term' }, files: [] });
+  exchange.answer('{"vertices":[],"end":{"state":"complete"}}', 'end_turn');
+  exchange.finish();
   return { store, knowledgeRoot };
 }
 
@@ -131,6 +145,44 @@ describe('every log in one read', () => {
       [boundary + 1000, `${run}:${file}:${quota}`],
       [boundary + 2000, `${run}:${file}:3`],
     ]);
+  });
+
+  test('a run\'s units answer its filter: the plugin and agent logs under `<run>.plugins` and `<run>.agents` name the run itself', () => {
+    const { store, knowledgeRoot } = twoRuns();
+    // The plugin's own lines are the run's, and the other run's line stays out of this one's answer.
+    const plugins = readLogs({ store, knowledgeRoot }, { sources: ['plugin'], run: 'fill-a' });
+    expect(plugins.entries.map((entry) => entry.message)).toEqual(['reading src/index.ts', 'could not parse line 4']);
+    expect(plugins.entries.every((entry) => entry.run === 'fill-a')).toBe(true);
+    expect(plugins.scanned).toBe(2);
+    const otherPlugins = readLogs({ store, knowledgeRoot }, { sources: ['plugin'], run: 'fill-b' });
+    expect(otherPlugins.entries.map((entry) => entry.message)).toEqual(['the other run read src/b.ts']);
+    expect(otherPlugins.entries.every((entry) => entry.run === 'fill-b')).toBe(true);
+    // The agent's exchange is the run's the same way, read through the same rule.
+    const agents = readLogs({ store, knowledgeRoot }, { sources: ['agent'], run: 'fill-a' });
+    expect(agents.entries.length).toBeGreaterThan(0);
+    expect(agents.entries.every((entry) => entry.run === 'fill-a')).toBe(true);
+    expect(agents.entries.some((entry) => entry.detail === 'Fill the term from its documents.')).toBe(true);
+    const otherAgents = readLogs({ store, knowledgeRoot }, { sources: ['agent'], run: 'fill-b' });
+    expect(otherAgents.entries.length).toBeGreaterThan(0);
+    expect(otherAgents.entries.every((entry) => entry.run === 'fill-b')).toBe(true);
+    expect(otherAgents.entries.some((entry) => entry.detail === 'Fill the term from its documents.')).toBe(false);
+  });
+
+  test('the runs the filter offers are bare ids, sorted, without duplicates and without an empty one', () => {
+    const { store, knowledgeRoot } = twoRuns();
+    const traces = join(store, 'traces');
+    // A folder that names no run holds no run's logs: it is attributed to none, and offered to no reader.
+    mkdirSync(join(traces, '.plugins'), { recursive: true });
+    writeFileSync(join(traces, '.plugins', recordFileName('disk:code.file', 'log')), 'no run wrote this\n', 'utf8');
+    const runs = logRuns(store);
+    expect(runs).toContain('fill-a');
+    expect(runs).toContain('fill-b');
+    expect(runs.filter((run) => run === 'fill-a')).toHaveLength(1);
+    expect(runs).not.toContain('');
+    expect(runs.some((run) => run.endsWith('.plugins') || run.endsWith('.agents'))).toBe(false);
+    expect(runs).toEqual([...runs].sort(byCodePoint).reverse());
+    const orphan = readLogs({ store, knowledgeRoot }, { sources: ['plugin'] }).entries.find((entry) => entry.message === 'no run wrote this');
+    expect(orphan?.run).toBeNull();
   });
 
   test('the route answers one page, and refuses a source or a level it does not know', async () => {
