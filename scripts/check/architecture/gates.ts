@@ -2311,7 +2311,7 @@ export function extractionViolations(root: string, modules: Map<string, GateModu
 
 /** The commands `madarch` answers to, whole: a new command is added here on purpose, in the commit that adds it. */
 export const CLOSED_COMMANDS: readonly string[] = [
-  'bootstrap', 'clone', 'daemon-serve', 'fill', 'fill-stages', 'init', 'list', 'remote', 'rename', 'repo',
+  'bootstrap', 'clone', 'daemon-serve', 'fill', 'init', 'list', 'remote', 'rename', 'repo',
   'reset', 'start', 'status', 'stop', 'trace', 'upgrade', 'version',
 ];
 

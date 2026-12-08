@@ -169,16 +169,6 @@
       "exit": "Rewrite test/fill-entities.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
     },
     {
-      "path": "test/fill-one-store.test.ts",
-      "seconds": 57.6,
-      "reason": "red-defect",
-      "result": "red",
-      "owner": "madarch-x9a7",
-      "defect": "The fill-stages case exits one for a missing product producer, leaving the expected store empty so MCP and wiki store-equality assertions compare a real path against an empty string.",
-      "replacement": "Fill a complete fixture successfully, capture its resolved store independently, and assert the command, MCP and wiki use that same store and the published run pins.",
-      "exit": "Rewrite test/fill-one-store.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
-    },
-    {
       "path": "test/fill-orchestrator.test.ts",
       "seconds": 567.6,
       "reason": "red-defect",
