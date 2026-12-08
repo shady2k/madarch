@@ -763,8 +763,8 @@ const runSnapshots = new WeakMap<PluginTurnWiring['snapshots'], {
 
 /**
  * The predecessor snapshots one turn reads, from one snapshot of the run (madarch-khdwz): every scope the turn names is
- * captured in one read, and the answers prime the run's cache, so a later turn of the same run asks the store nothing
- * for a scope an earlier turn already captured.
+ * captured in one read, the unfinished read stands in the run's cache before it is awaited, so turns of one run that ask
+ * for the same scope share that answer, and a later turn asks the store nothing for a scope an earlier one captured.
  */
 export async function captureRunSnapshots(wiring: Pick<PluginTurnWiring, 'owner' | 'snapshots'>, runId: string, scopes: readonly string[]): Promise<ReadonlyMap<string, PluginSnapshot>> {
   let run = runSnapshots.get(wiring.snapshots);
@@ -776,8 +776,21 @@ export async function captureRunSnapshots(wiring: Pick<PluginTurnWiring, 'owner'
   const wanted = [...new Set(scopes)];
   const missing = wanted.filter(scope => !captures.has(scope));
   if (missing.length > 0) {
-    const captured = await successfulPluginSnapshots(wiring.owner, runId, missing);
-    for (const [scope, snapshot] of captured) captures.set(scope, Promise.resolve(snapshot));
+    // The unfinished read is registered before it is awaited (madarch-khdwz review): a turn that asks for the same
+    // scope while this one is in flight joins this snapshot instead of opening a second one, so the boundary a later
+    // turn reads is the answer this run already gave.
+    const pending = successfulPluginSnapshots(wiring.owner, runId, missing);
+    for (const scope of missing) {
+      captures.set(scope, pending.then(captured => {
+        const snapshot = captured.get(scope);
+        if (snapshot === undefined) throw new Error(`${import.meta.path}:1: the snapshot read answered no scope ${scope}`);
+        return snapshot;
+      }, (error: unknown) => {
+        // A read that failed is no answer: the failure reaches the callers waiting on it and is not kept for later turns.
+        captures.delete(scope);
+        throw error;
+      }));
+    }
   }
   const answers = new Map<string, PluginSnapshot>();
   for (const scope of wanted) answers.set(scope, await captures.get(scope)!);

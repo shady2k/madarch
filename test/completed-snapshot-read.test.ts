@@ -15,7 +15,9 @@ import { createTestDatabaseOwner, type TestDatabaseOwner } from './test-database
 import { countStatements } from './sql-statements.js';
 import { createRunIn, fillEdge, putFillVertexIn, readRunGraphUidIn } from '../src/graph/fill-state.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
-import { successfulPluginSnapshots } from '../src/graph/plugin-turns.js';
+import { successfulPluginSnapshots, type PluginSnapshot } from '../src/graph/plugin-turns.js';
+import { captureRunSnapshots } from '../src/fill/plugin-turns.js';
+import type { SnapshotSource } from '../src/plugin/repository-snapshot.js';
 import { EMPTY_CONTRACT } from '../src/graph/contract.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
@@ -96,6 +98,14 @@ async function inherit(runId: string, unit: UnitShape): Promise<string> {
   return unit.scope;
 }
 
+/** A source of snapshots a turn's cache hangs on: one object is one run's cache, so every case makes its own. */
+function source(): SnapshotSource {
+  return {
+    pins: async () => [],
+    open: async () => { throw new Error(`${import.meta.path}:1: this read opens no repository`); },
+  };
+}
+
 /** Counts the statements and rows one read sends, on the owner the product is given. */
 function counter(): (work: () => Promise<unknown>) => Promise<{ statements: number; rows: number }> {
   const tally = countStatements(database());
@@ -123,6 +133,49 @@ test('one snapshot answers several predecessor scopes, and three scopes cost wha
   expect((await successfulPluginSnapshots(owner!, run, ['a'])).get('a')!.unitUid).toBe(several.get('a')!.unitUid);
   // The boundary is the one transaction's: every scope of one read reports the same instant.
   expect(new Set([...several.values()].map(answer => answer.validAt)).size).toBe(1);
+}, 60_000);
+
+test('a scope read in flight is one snapshot, and a scope already answered needs no store', async () => {
+  const measure = counter();
+  // What one uncached read of one scope costs, on a run and a cache of its own.
+  const cold = await runOf('probe-cold', [{ scope: 'shared' }]);
+  const one = await measure(async () => await captureRunSnapshots({ owner: database(), snapshots: source() }, cold, ['shared']));
+  // Two turns waiting on the same unpublished answer share it: the unfinished read is in the cache before it is awaited.
+  const run = await runOf('probe-cached', [{ scope: 'shared' }]);
+  const snapshots = source();
+  let pair: readonly [ReadonlyMap<string, PluginSnapshot>, ReadonlyMap<string, PluginSnapshot>] = [new Map(), new Map()];
+  const both = await measure(async () => {
+    pair = await Promise.all([
+      captureRunSnapshots({ owner: database(), snapshots }, run, ['shared']),
+      captureRunSnapshots({ owner: database(), snapshots }, run, ['shared']),
+    ]);
+  });
+  expect(both.statements).toBe(one.statements);
+  // One answer and one boundary: the second turn reads the snapshot the first one opened, never a second one.
+  expect(pair[1].get('shared')).toBe(pair[0].get('shared'));
+  // A turn after the read finished asks the store nothing at all.
+  let late: ReadonlyMap<string, PluginSnapshot> = new Map();
+  const later = await measure(async () => { late = await captureRunSnapshots({ owner: database(), snapshots }, run, ['shared']); });
+  expect(later.statements).toBe(0);
+  expect(later.rows).toBe(0);
+  expect(late.get('shared')).toBe(pair[0].get('shared'));
+}, 60_000);
+
+test('the units a read does not name cost their membership and no property of their own', async () => {
+  const measure = counter();
+  const narrow = await runOf('probe-narrow', [{ scope: 'wanted' }, { scope: 'other' }]);
+  const wide = await runOf('probe-wide', [
+    { scope: 'wanted' }, { scope: 'other' },
+    ...Array.from({ length: 20 }, (_, index) => ({ scope: `quiet-${String(index)}` })),
+  ]);
+  const small = await measure(async () => await successfulPluginSnapshots(owner!, narrow, ['wanted']));
+  const large = await measure(async () => await successfulPluginSnapshots(owner!, wide, ['wanted']));
+  const answer = await successfulPluginSnapshots(owner!, wide, ['wanted']);
+  expect(answer.get('wanted')!.unitUid).toMatch(/^[0-9a-f-]{36}$/);
+  expect([...answer.keys()]).toEqual(['wanted']);
+  // Twenty units the read does not name cost their twenty membership edges and not one of their properties.
+  expect(large.statements).toBe(small.statements);
+  expect(large.rows - small.rows).toBeLessThanOrEqual(22);
 }, 60_000);
 
 test('an inherited unit answers as a member of the run, and a published unit the run does not hold does not answer', async () => {

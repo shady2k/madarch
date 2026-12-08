@@ -1,7 +1,7 @@
 # A fill turn reads its predecessors' completed units from one snapshot of its run, not one snapshot per distinct scope
 
 Change: madarch-khdwz
-Base: 373d0e51458df48147d8472c24850a520c00d542
+Base: 64cf044e240eeaa7ecbbbc660c58e73951a74bad
 Tasks: madarch-khdwz
 Kind: no-behavior
 
@@ -18,16 +18,23 @@ This change reads the requested units by run and scope in one snapshot of the ru
 
 - `completedSnapshotsIn` (`src/graph/plugin-turns.ts`) answers every request a turn names — a
   stage scope, or a unit's name and generation for a partition reference — from one read: the run,
-  its own and inherited membership, the properties a unit is selected by (`state`, and `scope` or
-  `unit_name`, plus `generation` when a request names one) for the run's units, and then only the
-  snapshot properties (`outcome`, `end_state`, `problems`) of the units the requests matched.
+  its own and inherited membership, then the units the requests name, and only their snapshot
+  properties (`outcome`, `end_state`, `problems`). The store itself narrows the candidates: the
+  value table of the field a request is named by (`scope`, `unit_name`) names the units that ever
+  stated a requested value, and the run's membership keeps them to this run, so a read of three
+  scopes no longer returns the run's whole unit set. One pass groups the candidates by the value
+  each request asks for, so a request is a lookup in that map and never a walk of the run.
 - `successfulPluginSnapshots` answers a set of scopes from that one snapshot and names the refusal
-  per scope in the order the caller asked; `successfulPluginSnapshot` is the same read for one
-  scope, so the two cannot drift.
+  per scope in the order the caller asked — the map it answers is in that order, not the store's —
+  and `successfulPluginSnapshot` is the same read for one scope, so the two cannot drift.
 - `captureRunSnapshots` (`src/fill/plugin-turns.ts`) plans every scope a turn reads before the
   first capture, asks for them in one call and primes the run's scope cache with the answers, so a
   turn of several distinct predecessor scopes costs one snapshot of the run and a later turn of
-  the same run asks the store nothing for a scope an earlier turn already captured.
+  the same run asks the store nothing for a scope an earlier turn already captured. The unfinished
+  read stands in that cache before it is awaited, so two turns of one run that wait for the same
+  published scope share one snapshot instead of opening a second one, and the boundary a later
+  turn reads is the first answer's. A read that fails is not kept: its failure reaches the turns
+  waiting on it and the next turn asks the store again.
 
 ## Rationale
 The audit (ALX-3156, item 4, row 1) named the multiplier: `captureRunSnapshot` captured one
@@ -41,9 +48,10 @@ same `expected one completed graph unit, found N` refusal, the same generation f
 snapshot the read runs in — and no requirement moves.
 
 ## Out of scope
-- Selecting the run's units by an indexed lookup on `scope`: the system kind's `scope` field
-  carries no lookup index, so the selection reads the run's units' properties instead of scanning
-  a value table. Making `scope` a lookup field is a schema change of its own.
+- An index on the `scope` value table: only a kind's declared lookup fields get one, and `scope`
+  is not a lookup field, so the store walks that table for the requested values instead of
+  seeking. Declaring it a lookup is a schema change of its own; the rows the read returns are the
+  requested units already.
 - The other four reads of the audit: the single-file read (ALX-3165), applicability marks and
   cascades (ALX-3168), structural resolution and retractions (ALX-3169), and the budget gate
   itself (ALX-3166), which landed as PR #536.
@@ -78,12 +86,23 @@ field reads before capturing (the same predecessor resolution, the same refusals
 order) and answers them from one call; the plan is a pure computation over the declaration plan, so
 planning before capturing changes no answer.
 
-The selection reads the run's units' `state` and `scope` and not the snapshot properties: a
-snapshot's properties are read for the units the selection matched, in the same snapshot. A run of
-N units therefore still pays N selection rows, which is what the run's membership costs, but pays
-the snapshot properties of the requested units only. The row counters hold the difference: 90 rows
-for three scopes of the twelve-unit run where one snapshot per scope returned 402, and 270 for the
-forty-eight-unit run where it returned 1 482.
+The candidates are named by the store, not filtered in the process: a request carries the values it
+asks for (`subjectValues` in `src/graph/records.ts`), and the identity statement of the batch joins
+the field's value table, so the units the read returns are the ones that stated a requested scope or
+name and are members of the run. A run of N units pays its membership edges — which are the run's
+own size and no read's choice — and the properties of the requested units alone. The row counters
+hold it: 54 rows for three scopes of the twelve-unit run and 90 for the forty-eight-unit run, where
+the whole-run selection returned 90 and 270 and the hydration before ALX-3167 returned 402 and
+1 482. The statement count is the same 13 on both runs, because the walk is a clause of the
+identity statement the batch already sends.
+
+The answer is ordered as the caller asked it: the map is built in the order of the requests, not in
+the order the store returned the rows, so a caller that walks it — and a test that asserts its
+composition — reads a deterministic order.
+
+The cache of a run's scopes merges unfinished reads: `captureRunSnapshots` registers the promise of
+the read it is about to await, so a turn that asks for the same scope while that read is in flight
+joins it instead of opening another snapshot of the same run at a second instant.
 
 The refusal is raised before the snapshot properties are read, in the caller's order, so a scope
 that names no completed unit or two of them still answers
@@ -93,14 +112,20 @@ that names no completed unit or two of them still answers
 `bun run check` in box `alx3151-t0`: exit 0 — tsc clean, architecture findings all listed,
 `check:sql-budget` green with the lowered entries. 
 Measured on the budget's fixed fixtures, three consecutive runs, the same counts every time: three
-predecessor captures on the twelve-unit run 13 statements and 90 rows (was 30 and 402), on the
-forty-eight-unit run 13 statements and 270 rows (was 30 and 1 482); every other counter unchanged.
+predecessor captures on the twelve-unit run 13 statements and 54 rows (was 30 and 402 at the base,
+90 before the store-side narrowing), on the forty-eight-unit run 13 statements and 90 rows (was 30
+and 1 482, then 270); every other counter unchanged. The counter measures `captureRunSnapshots`,
+the capture a turn makes, so a turn that stopped batching its scopes raises it.
 
 Each changed test file ran alone in the box with `--timeout 60000` and `MADARCH_SKIP_PERF=1`, as the
 owner's acceptance rule of 2026-12-08 asks (the full suite is CI's, not a box's): green are
-`test/completed-snapshot-read.test.ts` (4 cases, the new read), `test/plugin-fill-access.test.ts` (18,
+`test/completed-snapshot-read.test.ts` (6 cases: the read of several scopes, two turns sharing one
+in-flight read and a later turn reading nothing, the units a read does not name, the inherited unit,
+the partial and failed predecessor, the ambiguity refusal), `test/plugin-fill-access.test.ts` (18,
 the refusals and the inherited unit), `test/plugin-snapshot-time.test.ts` (4),
-`test/fill-state-subject-reads.test.ts` (3) and `test/sql-budget.test.ts` (7).
+`test/fill-state-subject-reads.test.ts` (3) and `test/sql-budget.test.ts` (7). The single-file
+timing of the new file is in `.github/workflows/single-file-timings.json` (the median of three
+runs, taken with the gate's own command).
 `test/plugin-output-partitions.test.ts` is red here and was red before this change, for the reason
 `test/slow-files.json` keeps for it: its own row read asks for disputable properties without a graph
 contract (`src/graph/records.ts:72`). The same case on the untouched base `373d0e5145` fails with

@@ -353,9 +353,10 @@ function completedUnitName(request: CompletedUnitRequest): string {
 /**
  * The completed units this run holds for these requests, read in one snapshot (madarch-khdwz).
  *
- * The run, its own and its inherited membership, the properties a unit is selected by — for the run's units — and then
- * the properties a snapshot is made of, for the units the requests named: a read of one scope no longer hydrates every
- * unit of the run with every property, and a read of several scopes is one snapshot instead of one per scope.
+ * The run, its own and its inherited membership, and then the units the requests name: the value table of the field a
+ * request is named by selects the candidates in the store, so the rows are the units that stated a requested scope (or
+ * name) and never the run's whole membership with every property, and a read of several scopes is one snapshot instead
+ * of one per scope.
  */
 async function completedSnapshotsIn(tx: SqlExecutor, runId: string, requests: readonly CompletedUnitRequest[]): Promise<ReadonlyMap<string, PluginSnapshot>> {
   const wanted = new Map(requests.map(request => [completedUnitName(request), request]));
@@ -365,19 +366,40 @@ async function completedSnapshotsIn(tx: SqlExecutor, runId: string, requests: re
   const relations = await edgeRowsIn(tx, 'system.unit-run', 'to', [run.id]);
   const inherited = await edgeRowsIn(tx, 'system.run-inherited-unit', 'from', [run.id]);
   const members = [...new Set([...relations.map(edge => edge.from), ...inherited.map(edge => edge.to)])];
-  // The selection reads the one property a request is named by and the state and generation the caller filters by —
-  // for the run's units, whose number the run decides, and for no property of the snapshot itself.
+  // The selection reads the one property a request is named by and the state and generation the caller filters by, and
+  // the store narrows it to the values the requests state: the run's membership keeps the candidates to this run, and
+  // the value tables keep them to the units that ever stated a requested scope or name (madarch-khdwz review).
   const selection = [...new Set(['state',
     ...(requests.some(request => request.generation !== undefined) ? ['generation'] : []),
     ...(requests.some(request => request.scope !== undefined) ? ['scope'] : []),
     ...(requests.some(request => request.unitName !== undefined) ? ['unit_name'] : [])])];
-  const candidates = members.length === 0 ? [] : await readKindAssertions(tx, 'vertex', 'system.unit', selection, { subjectIds: members, currentValues: true });
+  const scopes = [...new Set(requests.flatMap(request => request.scope === undefined ? [] : [request.scope]))];
+  const names = [...new Set(requests.flatMap(request => request.unitName === undefined ? [] : [request.unitName]))];
+  const subjectValues = [
+    ...(scopes.length === 0 ? [] : [{ field: 'scope', values: scopes }]),
+    ...(names.length === 0 ? [] : [{ field: 'unit_name', values: names }]),
+  ];
+  const candidates = members.length === 0 ? [] : await readKindAssertions(tx, 'vertex', 'system.unit', selection, { subjectIds: members, subjectValues, currentValues: true });
+  // One pass names the candidates by the value each request asks for, so a request is a lookup and never a walk of the
+  // whole set: a turn of S scopes reads the run's units once, whatever S is.
+  const byScope = new Map<string, AssertionRecord[]>();
+  const byName = new Map<string, AssertionRecord[]>();
+  const name = (held: Map<string, AssertionRecord[]>, value: unknown, unit: AssertionRecord): void => {
+    if (typeof value !== 'string') return;
+    const named = held.get(value);
+    if (named === undefined) held.set(value, [unit]);
+    else named.push(unit);
+  };
+  for (const unit of candidates) {
+    name(byScope, unit.values['scope'], unit);
+    name(byName, unit.values['unit_name'], unit);
+  }
   const matched = new Map<string, AssertionRecord>();
   for (const [key, request] of wanted) {
-    const found = candidates.filter(unit =>
-      (request.scope === undefined ? unit.values['unit_name'] === request.unitName : unit.values['scope'] === request.scope)
-      && (request.generation === undefined || unit.values['generation'] === request.generation)
-      && unit.values['state'] === 'published');
+    const pool = (request.scope === undefined ? byName.get(request.unitName ?? '') : byScope.get(request.scope)) ?? [];
+    const found = request.scope === undefined
+      ? pool.filter(unit => (request.generation === undefined || unit.values['generation'] === request.generation) && unit.values['state'] === 'published')
+      : pool.filter(unit => unit.values['state'] === 'published');
     if (found.length !== 1) throw new Error(`${import.meta.path}:141: expected one completed graph unit ${runId}/${completedUnitName(request)}, found ${found.length}`);
     matched.set(key, found[0]!);
   }
@@ -392,13 +414,19 @@ async function completedSnapshotsIn(tx: SqlExecutor, runId: string, requests: re
   const clock = await withSpan('graph.plugin-turns.completedSnapshot', { 'db.system': 'postgres' }, async () => await tx.query<{ now: string }>('SELECT transaction_timestamp()::text AS now'));
   const now = clock.rows[0]!.now;
   const snapshots = new Map<string, PluginSnapshot>();
+  const answered = new Map<string, PluginSnapshot>();
   for (const record of values) {
     const snapshot: PluginSnapshot = { unitUid: record.uid, recordedAt: now, validAt: now,
       ...(record.values['outcome'] === undefined ? {} : { outcome: String(record.values['outcome']) as ProducerOutcome }),
       ...(record.values['end_state'] === undefined ? {} : { end: String(record.values['end_state']) as ProducerEnd }),
       ...(record.values['problems'] === undefined ? {} : { problems: Number(record.values['problems']) }),
     };
-    for (const key of requestsByUnit.get(record.id) ?? []) snapshots.set(key, snapshot);
+    for (const key of requestsByUnit.get(record.id) ?? []) answered.set(key, snapshot);
+  }
+  // The answer is in the caller's order, not the store's: a map a caller walks reads in the order it asked.
+  for (const key of wanted.keys()) {
+    const snapshot = answered.get(key);
+    if (snapshot !== undefined) snapshots.set(key, snapshot);
   }
   return snapshots;
 }
