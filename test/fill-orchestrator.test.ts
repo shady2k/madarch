@@ -515,22 +515,31 @@ describe('the bounds a press puts on a run (madarch-huq3.2)', () => {
     const driven = await driveRun(opened.orchestrator, { runId, workers: 2 });
     expect(driven.run.state).toBe('completed_partial');
     expect(await readRunBounds(opened.owner, runId)).toMatchObject({ plannedUnits: 3, leftOutUnits: 2 });
+    expect((await readProgress(opened.owner, runId)).filter(event => event.kind === 'run-plan-bounded')).toHaveLength(1);
   });
 
   test('a bounded run with only inherited units ends partial', async () => {
-    const names = { values: ['src', 'docs'] };
-    const stage = { ...writingStage('snapshot', { units: ['src', 'docs'], produces: ['file-facts'] }), plan: () => ({ units: names.values.map(id => ({ id, scope: id })), coverage: 'planned' as const }) };
-    const opened = await world({ registry: new StageRegistry().register(stage), limits: { maxUnits: 2 } });
-    await startRun(opened.orchestrator, { runId: 'first' });
-    await planRun(opened.orchestrator, { runId: 'first' });
-    await driveRun(opened.orchestrator, { runId: 'first', workers: 2 });
-    names.values = ['src', 'docs', 'new'];
-    await startRun(opened.orchestrator, { runId: 'second' });
+    let scopes = ['src', 'docs'];
+    const stage = fakeStage('snapshot', {
+      produces: [{ kind: 'file-facts', schemaVersion: 1, scope: 'repository' }],
+      plan: () => ({ units: scopes.map(scope => ({ id: scope, scope })), coverage: 'planned' }),
+      // Leave the generation's scope intact for the next run's identity and cache lookup.
+      execute: () => ({ outcome: 'draft' }),
+    });
+    const { world: opened } = await plannedWorld({ registry: new StageRegistry().register(stage), limits: { maxUnits: 2 } }, 'first');
+    const first = await driveRun(opened.orchestrator, { runId: 'first' });
+    expect(first.run.state).toBe('succeeded');
+    expect((await readRunUnits(opened.owner, 'first')).map(unit => unit.state)).toEqual(['published', 'published']);
+
+    opened.clock.advance(1000);
+    scopes = ['src', 'docs', 'new'];
+    expect((await startRun(opened.orchestrator, { runId: 'second' })).ok).toBe(true);
     const plan = await planRun(opened.orchestrator, { runId: 'second' });
-    expect(plan.outcome).toBe('planned');
-    if (plan.outcome !== 'planned') throw new Error('expected plan');
-    expect(plan.reused).toHaveLength(2);
-    const driven = await driveRun(opened.orchestrator, { runId: 'second', workers: 2 });
+    if (plan.outcome !== 'planned') throw new Error(JSON.stringify(plan));
+    expect(plan.reused).toEqual(['snapshot/src', 'snapshot/docs']);
+    expect(plan.units).toEqual([]);
+    expect(plan.leftOut).toBe(1);
+    const driven = await driveRun(opened.orchestrator, { runId: 'second' });
     expect(driven.run.state).toBe('completed_partial');
   });
 

@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDraft } from '../src/product/draft.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
+import { createKnowledgePart } from '../src/server/knowledge.js';
 import { createDatabaseOwner, type DatabaseOwner } from '../src/adapters/database-owner.js';
-import { createRun, advanceRun, putFillVertexIn, readUnitGraphUidIn } from '../src/graph/fill-state.js';
+import { createRun, advanceRun, lockFillScope, putFillVertexIn, readUnitGraphUidIn } from '../src/graph/fill-state.js';
 import { createUnit } from './fill-unit-fixture.js';
-import { appendProgress, writeFillEnd } from '../src/graph/fill-orchestration.js';
+import { appendProgress, recordRunBoundsIn, writeFillEnd, writeOrchestration } from '../src/graph/fill-orchestration.js';
 import { publishValidatedManifests, validateProductManifests, readPublishedManifest } from '../src/graph/manifest-publication.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { AGENT_USAGE, withAssertionContract } from '../src/graph/system-contract.js';
@@ -145,16 +146,33 @@ test('a failed usage query keeps the current run and retries at the same store s
 }, 60_000);
 
 for (const terminal of ['completed_partial', 'blocked'] as const) {
-  test(`status follows another process's ${terminal} end`, async () => {
+  test(`HTTP status follows another process's ${terminal} end and keeps the run's limits`, async () => {
+    const routes = createKnowledgePart({
+      json: (status, body) => Response.json(body, { status }),
+      refused: (status, error) => ({ response: Response.json({ error }, { status }) }),
+      errorLog: () => undefined,
+    }, reader, () => []);
+    const status = async () => {
+      const { response } = await routes.status(new Request('http://wiki.test/api/status'));
+      expect(response.status).toBe(200);
+      return (await response.json()).fill;
+    };
     await createRun(database, { runId: terminal, product: 'poll', at: terminal === 'completed_partial' ? 300 : 400 });
     await advanceRun(database, { runId: terminal, event: { type: 'plan', at: 401, configuration: 'fixture' } });
     await advanceRun(database, { runId: terminal, event: { type: 'start', at: 402, stages: 1 } });
-    expect((await reader.status()).fill.state).toBe('running');
+    const limits = { maxUnits: 2, retries: 0 };
+    await writeOrchestration(database, async tx => {
+      await lockFillScope(tx, terminal);
+      await recordRunBoundsIn(tx, { runId: terminal, ...limits, plannedUnits: 2, leftOutUnits: 1 });
+    });
+    expect(await status()).toMatchObject({ state: 'running', run: { runId: terminal }, limits });
     await advanceRun(database, { runId: terminal, event: terminal === 'completed_partial'
       ? { type: 'complete-partial', at: 403, evidence: { runnable: 0, inFlight: 0, waiting: 0, coverageMet: false } }
       : { type: 'block', at: 403, starvationPath: 'consumer → capability → producer' } });
     await writeFillEnd(database, { runId: terminal, state: terminal });
-    expect((await reader.status()).fill).toMatchObject({ state: 'failed', runPhase: terminal === 'completed_partial' ? 'partial' : 'failed' });
+    expect(await status()).toMatchObject({
+      state: 'failed', runPhase: terminal === 'completed_partial' ? 'partial' : 'failed', run: { runId: terminal, state: terminal }, limits,
+    });
   }, 60_000);
 }
 

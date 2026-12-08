@@ -791,13 +791,11 @@ export async function planRun(orchestrator: FillOrchestrator, options: { readonl
     if (stage.foundNothing) foundNothing.push(stageId);
     leftOut += stage.leftOut;
     if (bound !== undefined) remaining = Math.max(0, remaining - stage.units.length - stage.reused.length);
-    // The stage's attempt is what a re-planning of the run reads (madarch-tzte.26.3):
-    // a stage that planned no unit may be planned again once the run has published
-    // past its attempt what a producer of its inputs makes, and never twice
-    // without one.
+    // Record every unit the stage named, including inherited and omitted units. Only a stage that
+    // named none can run again after its producers publish (madarch-tzte.26.3).
     const stageEvent = await writeOrchestration(database, async tx => {
       await lockFillScope(tx, run.runId);
-      await recordRunStagePlannedIn(tx, { runId: run.runId, stageId, units: stage.units.length + stage.leftOut, publications: publishedByNow, at });
+      await recordRunStagePlannedIn(tx, { runId: run.runId, stageId, units: stage.units.length + stage.reused.length + stage.leftOut, publications: publishedByNow, at });
       return await appendProgressIn(tx, {
       runId: run.runId, at, stage: stageId, unitId: '', generation: null, kind: 'stage-planned',
       summary: `stage ${stageId} planned ${stage.units.length} ${stage.units.length === 1 ? 'unit' : 'units'}${stage.reused.length > 0 ? ` and inherited ${stage.reused.length}` : ''}`,
@@ -867,7 +865,7 @@ interface PlanRefusal {
  */
 async function planStageUnits(
   orchestrator: FillOrchestrator,
-  options: { readonly run: RunRecord; readonly graph: DerivedStageGraph; readonly stageId: string; readonly stagePosition: number; readonly at: number; readonly remaining?: number; readonly countLeftOut?: boolean },
+  options: { readonly run: RunRecord; readonly graph: DerivedStageGraph; readonly stageId: string; readonly stagePosition: number; readonly at: number; readonly remaining?: number },
 ): Promise<StagePlanOutcome & { readonly refusal?: PlanRefusal }> {
   // One step of the fill is one span: the stage's plan and every unit it recorded, under the step's name.
   return await withSpan('fill.step', { 'madarch.step': options.stageId, 'madarch.run': options.run.runId }, async (span) => {
@@ -884,7 +882,7 @@ async function planStageUnits(
 /** One stage's planning wave, with the step's span already around it. */
 async function planStageUnitsSpanned(
   orchestrator: FillOrchestrator,
-  options: { readonly run: RunRecord; readonly graph: DerivedStageGraph; readonly stageId: string; readonly stagePosition: number; readonly at: number; readonly remaining?: number; readonly countLeftOut?: boolean },
+  options: { readonly run: RunRecord; readonly graph: DerivedStageGraph; readonly stageId: string; readonly stagePosition: number; readonly at: number; readonly remaining?: number },
 ): Promise<StagePlanOutcome & { readonly refusal?: PlanRefusal }> {
   const database = orchestrator.database;
   const { run, stageId, stagePosition, at } = options;
@@ -895,9 +893,7 @@ async function planStageUnitsSpanned(
   // The run's bound takes a prefix of the stage's plan in its own order (madarch-huq3.2): the units past it are counted as
   // left out, and neither their inputs nor their cache keys are read, because the run is not going to work them.
   const taken = options.remaining === undefined ? plan.units.length : Math.max(0, Math.min(plan.units.length, options.remaining));
-  // A re-planning of a stage the first planning already counted leaves out nothing new: the run's record keeps the count the
-  // whole plan gave, once (madarch-huq3.2).
-  const leftOut = options.countLeftOut === false ? 0 : plan.units.length - taken;
+  const leftOut = plan.units.length - taken;
   const foundNothing = plan.coverage === 'nothing-found' && leftOut === 0;
   // What the stage's standing publications settled is read ONCE for the whole wave, not once per unit a run might
   // inherit: a wave of twenty candidates costs one batched settlement read (ALX-2113). A stage without a finalizing
@@ -1194,7 +1190,7 @@ async function replanAfterPublications(orchestrator: FillOrchestrator, options: 
   const bound = orchestrator.limits.maxUnits;
   const heldBounds = await readRunBounds(database, run.runId);
   let leftOut = heldBounds.leftOutUnits;
-  let remaining = bound === undefined ? Number.POSITIVE_INFINITY : Math.max(0, bound - (heldBounds?.plannedUnits ?? 0));
+  let remaining = bound === undefined ? Number.POSITIVE_INFINITY : Math.max(0, bound - heldBounds.plannedUnits);
   for (const { stageId, stagePosition } of due) {
     const stage = await planStageUnits(orchestrator, { run: reopened.record, graph, stageId, stagePosition, at, ...(bound === undefined ? {} : { remaining }) });
     if (stage.refusal !== undefined) {
@@ -1208,7 +1204,7 @@ async function replanAfterPublications(orchestrator: FillOrchestrator, options: 
     if (bound !== undefined) remaining = Math.max(0, remaining - stage.units.length - stage.reused.length);
     const stageEvent = await writeOrchestration(database, async tx => {
       await lockFillScope(tx, run.runId);
-      await recordRunStagePlannedIn(tx, { runId: run.runId, stageId, units: stage.units.length + stage.leftOut, publications, at });
+      await recordRunStagePlannedIn(tx, { runId: run.runId, stageId, units: stage.units.length + stage.reused.length + stage.leftOut, publications, at });
       return await appendProgressIn(tx, {
       runId: run.runId, at, stage: stageId, unitId: '', generation: null, kind: 'stage-planned',
       summary: `stage ${stageId} planned ${stage.units.length} ${stage.units.length === 1 ? 'unit' : 'units'}${stage.reused.length > 0 ? ` and inherited ${stage.reused.length}` : ''} once its producers published`,
@@ -1224,7 +1220,7 @@ async function replanAfterPublications(orchestrator: FillOrchestrator, options: 
       : `the run started ${graph.order.length} stages: ${graph.order.join(', ')}`,
   });
   if (!started.ok) return { outcome: 'refused', run: reopened.record, code: started.refusal.code, reason: started.refusal.reason };
-  const bounded = await recordBounds(orchestrator, { runId: run.runId, at, maxUnits: bound ?? null, retries: orchestrator.limits.retries, plannedUnits: (heldBounds?.plannedUnits ?? 0) + units.length + reused.length, leftOutUnits: leftOut });
+  const bounded = await recordBounds(orchestrator, { runId: run.runId, at, maxUnits: bound ?? null, retries: orchestrator.limits.retries, plannedUnits: heldBounds.plannedUnits + units.length + reused.length, leftOutUnits: leftOut });
   if (bounded !== undefined) await orchestrator.sink?.(bounded);
   return { outcome: 'planned', planned: true, run: started.record, units, reused, foundNothing };
 }
@@ -3034,7 +3030,6 @@ async function settleRun(orchestrator: RunControlContext, options: { readonly ru
     let summary: string;
     let outcome: 'succeeded' | 'completed-partial' | 'paused' | 'cancelled' | 'blocked' | 'failed' | 'waiting' | 'unchanged';
     if (run.state === 'running' && nothingOutstanding) {
-      const published = (await readRunUnitsIn(tx, run.runId)).some(unit => unit.state === 'published') || (await readRunInheritedUnitsIn(tx, run.runId)).length > 0;
       // A run whose plan stopped at its own unit bound is never a whole success (madarch-huq3.2): the units the bound left
       // out are uncovered work, and the reason names the bound, the units it took and the ones it left.
       const bounds = await readRunBoundsIn(tx, run.runId);
@@ -3043,7 +3038,9 @@ async function settleRun(orchestrator: RunControlContext, options: { readonly ru
       // The run machine's own guard reads the evidence: a plan that stopped at its bound is uncovered work.
       const settled = covered ? evidence : { ...evidence, coverageMet: false };
       const boundWords = `its plan stopped at the bound of ${bounds.maxUnits ?? bounds.plannedUnits + bounds.leftOutUnits} units: ${bounds.plannedUnits} planned, ${bounds.leftOutUnits} left out`;
-      const noPublished = !covered && !published;
+      const noPublished = !covered
+        && !(await readRunUnitsIn(tx, run.runId)).some(unit => unit.state === 'published')
+        && !(await readRunInheritedUnitsIn(tx, run.runId)).some(unit => unit.state === 'published');
       event = covered ? { type: 'complete', at, evidence: settled } : noPublished ? { type: 'fail', at, cause: 'no-units-published', detail: 'the run published no unit' } : { type: 'complete-partial', at, evidence: settled };
       kind = covered ? 'run-completed' : noPublished ? 'run-failed' : 'run-completed-partial';
       summary = covered ? 'the run succeeded with its required coverage met' : noPublished ? 'the run failed: no unit published' : `the run completed partially: ${bounded ? boundWords : 'some planned work is not covered'}`;
