@@ -387,26 +387,37 @@ export async function writeAssertion(executor:SqlExecutor,declared:GraphContract
 }
 /** A reference the caller names by its uid alone: the identity is the uid the caller already holds. */
 function namedByUid(ref:EntityRefDraft):boolean{return ref.uid!==undefined&&Object.keys(ref.key).length===0&&ref.keyEdges===undefined}
+/** Whether a reference named by its uid alone still needs its key-edge parents read before the writer can judge it. */
+function namedByUidOnly(ref:EntityRefDraft,declared:{readonly keyEdges?:readonly unknown[]}|undefined):boolean{return namedByUid(ref)&&(declared?.keyEdges?.length??0)===0}
 async function admitAssertionInputs(executor:SqlExecutor,declared:GraphContract,inputs:AssertionInput[],context:number):Promise<string[]>{
  return await withSpan('graph.write.admitAssertionInputs',{},async()=>{
  const prepared=preparePublicationContract(declared);const {contract,version}=prepared;const binding=requireWriteCapability(executor);checkBindingRevision(binding,version,context);
  await acquireGraphWriteLock(executor);
  const {entities,instant,accepted}=await immutableCatalogue(executor,contract);
  const references=new Map<EvidenceDraft,string>();
+ // A target named by its uid alone takes no read of its own: the batch read below resolves every reference in one
+ // statement, and its kind and key then decide the identity and the writer's scope exactly as `refUid` would
+ // (madarch-59r08; ALX-3203 kept the check, not only the statement).
+ const byUidOnly:EvidenceDraft[]=[];
  for(const input of inputs)for(const evidence of input.evidence??[]){
   validateEvidenceLocator(evidence.locator??{});
-  if(!contract.vertex.find(kind=>kind.name===evidence.target.kind)?.evidence?.immutable)throw new Error(`${WHERE}:151: EVIDENCE_INVALID target must declare immutable evidence support`);
-  // A target named by its uid alone needs no resolution of its own: the batch read below resolves every reference
-  // in one statement and refuses one that is absent or of another kind (madarch-59r08, the same rule as `collect`).
-  references.set(evidence, namedByUid(evidence.target)
-   ? evidence.target.uid!
-   : await refUid(executor,contract,await storedReference(executor,contract,evidence.target),context));
+  const declared=contract.vertex.find(kind=>kind.name===evidence.target.kind);
+  if(!declared?.evidence?.immutable)throw new Error(`${WHERE}:151: EVIDENCE_INVALID target must declare immutable evidence support`);
+  if(namedByUidOnly(evidence.target,declared)){references.set(evidence,evidence.target.uid!);byUidOnly.push(evidence);}
+  else references.set(evidence,await refUid(executor,contract,await storedReference(executor,contract,evidence.target),context));
  }
  const scannedMentions=(input:AssertionInput):ReturnType<typeof scanMentions>=>input.operation==='assert'&&fieldScansMentions(contract[input.sort].find(kind=>kind.name===input.kind),input.property)?scanMentions(input.value,`/values/${input.property}`):[];
  const mentions=inputs.flatMap(input=>scannedMentions(input));
  const requested=[binding.sourceUid,binding.principalUid,binding.operationUid,...(binding.unitUid?[binding.unitUid]:[]),...mentions.map(mention=>mention.uid),...references.values()];
  const held=(await executor.query<BatchNode>(`SELECT n.id::text,n.uid::text,k.name AS kind,n.key,n.identity_scope::text AS scope FROM node n JOIN entity k ON k.id=n.entity_id WHERE n.uid=ANY($1::uuid[]) OR n.id=ANY($2::bigint[]) ORDER BY n.id FOR UPDATE OF n`,[requested,inputs.filter(input=>input.sort==='vertex').map(input=>input.subjectId)])).rows;
  const nodes=new Map(held.map(node=>[node.uid,{...node,parents:[]}]));
+ // The reference the batch read just resolved still stands `refUid`: a uid that is not the identity of its kind and
+ // key is refused (UID_IDENTITY_CONFLICT), and so is a target outside the authenticated scope (SOURCE_FORBIDDEN).
+ // The absent target is the endpoint phase's own refusal, below.
+ for(const evidence of byUidOnly){
+  const node=nodes.get(evidence.target.uid!);
+  if(node!==undefined)references.set(evidence,await refUid(executor,contract,{kind:node.kind,key:node.key as EntityRefDraft['key'],uid:evidence.target.uid},context));
+ }
  const nodesById=new Map(held.map(node=>[node.id,node]));
  const edgeSubjects=(await executor.query<{id:string;kind:string;from:string;to:string}>(`SELECT e.id::text,k.name AS kind,e.from_node::text AS "from",e.to_node::text AS "to" FROM edge e JOIN entity k ON k.id=e.entity_id WHERE e.id=ANY($1::bigint[]) ORDER BY e.id FOR UPDATE OF e`,[inputs.filter(input=>input.sort==='edge').map(input=>input.subjectId)])).rows;
  const edgesById=new Map(edgeSubjects.map(edge=>[edge.id,edge]));

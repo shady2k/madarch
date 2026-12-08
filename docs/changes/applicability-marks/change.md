@@ -1,40 +1,48 @@
 # Applicability marks and their cascade read the sets once and write in batches
 
 Change: applicability-marks
-Base: 64cf044e240eeaa7ecbbbc660c58e73951a74bad
+Base: f5487003e2a51de711e35aded3a9fdbbb7b6d766
 Tasks: madarch-59r08
 Kind: no-behavior
 
 ## Intent
-Marks and the cascade re-read the whole mark, kind and link sets, the cascade re-entered the whole mark
-path once per dependent, and the writer resolved an evidence target it already held by uid with a statement
-of its own. The answers were right; their cost grew with the number of marks and dependents rather than with
-the pass.
+Marks and the cascade re-read the whole mark, kind and link sets, the cascade read them again after publishing every
+dependency level, the writer resolved an evidence target it already held by uid with a statement of its own, and a
+positive observation loaded every record of its output kind to pick one assertion. The answers were right; their cost
+grew with the number of marks, dependents, levels and instances rather than with the pass.
 
-This change reads and indexes those sets once at a boundary (`MarkSets` in `src/graph/applicability.ts`),
-states every mark of a pass in one call of the existing multi-input writer (`writeAssertions`), writes the
-derived marks of one dependency level together instead of one at a time, and lets the writer's batch read
-resolve a target named by its uid alone, as `publishBatch`'s `collect` already did.
+This change reads and indexes the sets once per boundary (`MarkSets` in `src/graph/applicability.ts`), states every
+mark of a pass in one call of the existing multi-input writer (`writeAssertions`), refreshes a cascade level's own
+marks after publishing that level instead of reading the whole set again, lets the writer's batch read resolve a
+reference named by its uid alone — while keeping the identity and the writer's scope check that `refUid` makes, so a
+scoped author cannot cite evidence outside its scope — and seeks a positive observation's confirmation with one
+targeted statement instead of hydrating the kind (`readSourceExistenceIn` in `src/graph/records.ts`).
 
-`no-behavior`: every mark, its evidence, its lineage, its freshness and the absence it propagates are the
-ones the previous code answered; only the statements and rows that produce them move.
+`no-behavior`: every mark, its evidence, its lineage, its freshness and the absence it propagates are the ones the
+previous code answered — including which existence assertion a positive observation cites — and a reference outside
+the writer's scope is refused with `SOURCE_FORBIDDEN` exactly as before; only the statements and rows that produce
+them move.
 
 ## Rationale
-Audit P1, item 4, row 2 of ALX-3156. Measured on one fixture of a small catalogue with the statement counter
-of `test/sql-statements.ts` (before → after, statements):
+Audit P1, item 4, row 2 of ALX-3156, and the review ALX-3203. Measured on one fixture of a small catalogue with the
+statement counter of `test/sql-statements.ts` (before → after):
 
-- a batch of M marks with its cascade: M = 1 → 122 → 110, M = 5 → 274 → 110;
-- a cascade over K dependents: K = 1 → 122 → 109, K = 6 → 287 → 132, K = 8 over two levels → 132.
+- a batch of M marks with its cascade: M = 1, 122 → 110 statements; M = 5, 274 → 110;
+- a cascade over K dependents: K = 1, 122 → 109; K = 6, 287 → 132; K = 8 over two levels → 132;
+- a cascade of a seven-level chain: 265 → 279 statements and 1216 → 446 rows — the six extra levels cost 162 rows
+  instead of 840, because a level refreshes only its own marks (about 27 rows a level), while the statements of a
+  level are the writer's own publication and admission of that level's mark;
+- a positive observation on a kind of 2 and of 8 instances: 52 statements in both, and rows that no longer follow the
+  kind's size — the store answers the one chosen record, the same one the kind read chose.
 
-A per-mark read and mark path cost about 38 statements a mark, a per-dependent one about 33 a dependent. What
-remains under the cascade is the writer's own admission of each derived mark's vertex and one state
-assertion (about 3 statements a derived mark), not a read of the sets: five more marks in the same pass cost
-no statement at all.
+A per-mark read and mark path cost about 38 statements a mark, a per-dependent one about 33 a dependent. No budget
+entry changed: `fill.applicability.read` still measures 6.
 
 ## Out of scope
 - The choice of the existence assertion a positive observation cites: it stays the first one the producer's
-  source states for the kind, whatever pass wrote it, so the answer is unchanged. A cheaper lookup that
-  narrows that choice is a behaviour change and needs its own task and the owner's decision.
+  source states for the kind, whatever pass wrote it; this change only asks the store for it instead of the kind's
+  records. A lookup that narrowed that choice would be a behaviour change and needs its own task and the owner's
+  decision.
 - Structural resolution and compatible retractions inside the writer (audit item 4, row 3; ALX-3169).
 - The fill's completed-unit snapshot read (audit item 4, row 1; ALX-3167).
 

@@ -43,14 +43,16 @@ function producedKind(name: string): string {
 }
 
 /**
- * The one catalogue every case reads: a root with six dependents and a two-level chain below it, five
- * kinds the profile marks in one batch, and two kinds the fixture's producer fills.
+ * The one catalogue every case reads: a root with six dependents and a two-level chain below it, a seven-level
+ * chain of its own, five kinds the profile marks in one batch, and two kinds the fixture's producer fills.
  */
 const CATALOGUE = `kinds:
 ${markedKind('root')}
 ${Array.from({ length: 6 }, (_, index) => markedKind(`dependent-${String(index)}`, ['root'])).join('\n')}
 ${markedKind('middle', ['root'])}
 ${markedKind('leaf', ['middle'])}
+${markedKind('deep-0')}
+${Array.from({ length: 7 }, (_, index) => markedKind(`deep-${String(index + 1)}`, [`deep-${String(index)}`])).join('\n')}
 ${Array.from({ length: 5 }, (_, index) => markedKind(`marker-${String(index)}`)).join('\n')}
 ${producedKind('sample-small')}
 ${producedKind('sample-big')}
@@ -152,6 +154,38 @@ test('a pass reads and writes its marks and derived marks once, not once per mar
   expect(rootOne.statements - middleOne.statements).toBeLessThanOrEqual(8 * 4);
 });
 
+/**
+ * One cascade from the top of the deep chain (`deep-0`, seven levels) or from its sixth kind (`deep-6`, one level).
+ * The marks of every level cite the level above, so the levels are written one after another.
+ */
+async function measureChain(from: string): Promise<{ statements: number; rows: number; marks: readonly KindApplicability[] }> {
+  const fixture = await marksFixture();
+  try {
+    const tally = countStatements(fixture.owner);
+    await fixture.owner.transaction('write', async (tx) => {
+      await startupBinding(tx, fixture.contract, 'profile-markers');
+      await assertApplicability(tx, fixture.contract, from, 'inapplicable', `Searched all pinned files for **/*.ts; no marker found in ${from}`, fixture.evidence, fixture.snapshot, 'profile-markers');
+      await cascadeApplicability(tx, fixture.contract, fixture.snapshot);
+    });
+    return { statements: tally.statements, rows: tally.rows, marks: await storedApplicability(fixture.owner, fixture.contract, fixture.snapshot) };
+  } finally { await fixture.close(); }
+}
+
+test('a cascade of seven levels reads its own marks a level at a time, not the whole set per level', async () => {
+  const one = await measureChain('deep-6');
+  const seven = await measureChain('deep-0');
+  expect(one.marks.filter((mark) => mark.ancestor !== undefined).map((mark) => mark.kind)).toEqual(['deep-7']);
+  expect(seven.marks.filter((mark) => mark.ancestor !== undefined).length).toBe(7);
+  expect(seven.marks.find((mark) => mark.kind === 'deep-7')).toMatchObject({ ancestor: 'deep-6' });
+  // Each level refreshes the index for the marks it has just published: six more levels read their own marks, not the
+  // product's whole mark set. Measured on this box 2026-12-08: the level's own marks and links cost about 27 rows a
+  // level, where reading the whole set per level cost 140 (840 rows over the six levels of this chain).
+  expect(seven.rows - one.rows).toBeLessThanOrEqual(6 * 40);
+  // The statements of a level are the writer's own publication and admission of that level's mark; the read is the
+  // two targeted requests below, not the six statements of a whole-set read.
+  expect(seven.statements - one.statements).toBeLessThanOrEqual(6 * 35);
+});
+
 /** One store for the answers that read a mark's own history: no statement count, so the two may share it. */
 let shared: MarksFixture;
 beforeAll(async () => { shared = await marksFixture(); });
@@ -193,7 +227,7 @@ test('an ancestor chain cites the exact ancestor assertion, never the root', asy
 });
 
 /** The statements one positive observation costs over a kind holding `instances` named instances. */
-async function measureObservation(instances: number): Promise<{ statements: number; evidence: readonly string[]; candidates: readonly string[] }> {
+async function measureObservation(instances: number): Promise<{ statements: number; rows: number; evidence: readonly string[]; candidates: readonly string[] }> {
   const fixture = await marksFixture();
   try {
     const names = Array.from({ length: instances }, (_, index) => `instance-${String(index)}`);
@@ -210,13 +244,13 @@ async function measureObservation(instances: number): Promise<{ statements: numb
       await assertProducedApplicability(tx, fixture.contract, 'sample-small', fixture.snapshot, PRODUCER);
     });
     // The observation's own cost: what the mark itself read and wrote, before the answers it is checked against.
-    const observed = tally.statements;
+    const observed = { statements: tally.statements, rows: tally.rows };
     const candidates = (await fixture.owner.run((tx) => readKindAssertions(tx, 'vertex', 'sample-small', ['$exists'], { contract: fixture.contract })))
       .flatMap((record) => record.selectedAssertions)
       .filter((assertion) => assertion.property === '$exists' && assertion.value === true)
       .map((assertion) => assertion.id);
     const mark = (await storedApplicability(fixture.owner, fixture.contract, fixture.snapshot)).find((row) => row.kind === 'sample-small');
-    return { statements: observed, evidence: mark?.evidence ?? [], candidates };
+    return { ...observed, evidence: mark?.evidence ?? [], candidates };
   } finally { await fixture.close(); }
 }
 
@@ -229,5 +263,7 @@ test('a positive observation cites the kind’s own existence assertion, whateve
   expect(many.evidence).toHaveLength(1);
   expect(few.candidates).toContain(few.evidence[0]!);
   expect(many.candidates).toContain(many.evidence[0]!);
+  // The store seeks the one assertion of the source, so neither the statements nor the rows follow the kind's size.
   expect(many.statements).toBe(few.statements);
+  expect(many.rows).toBe(few.rows);
 });

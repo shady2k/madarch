@@ -6,7 +6,7 @@ import type { PluginLockEntry } from '../plugin/lock.js';
 import { byCodePoint } from '../model/order.js';
 import { canonicalJson, canonicalJsonDigest } from '../model/canonical.js';
 import { withSpan } from '../obs/trace.js';
-import { readKindAssertions, readKindsAssertions, type AssertionRecord } from './records.js';
+import { readKindAssertions, readKindsAssertions, readSourceExistenceIn, type AssertionRecord } from './records.js';
 import { bindWriteCapability, publishGraphDrafts, requireWriteCapability, writeAssertion, writeAssertions } from './write.js';
 import { selectAssertions } from './assertion-selection.js';
 import { producerClean } from '../fill/producer-outcomes.js';
@@ -113,18 +113,7 @@ async function readMarkSets(tx: SqlExecutor, contract: GraphContract, snapshot: 
   for (const mark of marks) {
     const kind = markKinds.get(mark.id);
     if (kind === undefined || !snapshot.manifest.kinds.has(kind)) continue;
-    const ownStates: StoredAssertion[] = [];
-    const ownReasons = new Map<string, StoredAssertion[]>();
-    for (const assertion of mark.assertions) {
-      if (assertion.property === 'state') ownStates.push(assertion);
-      else if (assertion.property === 'reason') {
-        const stated = ownReasons.get(assertion.source) ?? [];
-        stated.push(assertion);
-        ownReasons.set(assertion.source, stated);
-      }
-    }
-    states.set(mark.id, ownStates);
-    reasons.set(mark.id, ownReasons);
+    indexMark(mark, {states, reasons});
   }
   return {
     selectors, marks, kindIds, kindNames, markIds, markKinds, states, reasons,
@@ -221,13 +210,8 @@ export async function readApplicability(tx: SqlExecutor, contract: GraphContract
         ({kind,state,reason,evidence,contested,...(ancestor === undefined ? {} : {ancestor})})));
 }
 
-/**
- * Publishes the marks of one pass and states all of them in one batch of the writer. The index is read
- * after the publication, so a state that repeats its value after a new reason appends its own lineage
- * instead of reusing the assertion an earlier observation made (madarch-59r08).
- */
-async function writeObservations(tx: SqlExecutor, contract: GraphContract, snapshot: ApplicabilitySnapshot, observations: readonly MarkObservation[]): Promise<string[]> {
-  if (observations.length === 0) return [];
+/** Publishes the mark vertices of one pass: the reason each mark states stands beside its state. */
+async function publishMarkVertices(tx: SqlExecutor, contract: GraphContract, observations: readonly MarkObservation[]): Promise<void> {
   const binding = requireWriteCapability(tx);
   const product: EntityRefDraft = { kind:'system.product',uid:binding.productUid,key:{} };
   await publishGraphDrafts(tx,contract,{
@@ -237,8 +221,15 @@ async function writeObservations(tx: SqlExecutor, contract: GraphContract, snaps
     })),
     edges:[],removals:[],
   });
-  // The marks as this statement sees them: the reason each one has just stated stands, and the links name them.
-  const sets = await readMarkSets(tx, contract, snapshot);
+}
+
+/**
+ * States the marks of one pass from the index the caller holds, in one call of the writer. A state that repeats its
+ * value appends its own lineage when the reason or the proof is newer than the previous statement (madarch-59r08).
+ */
+async function writeMarkStates(tx: SqlExecutor, contract: GraphContract, sets: MarkSets, observations: readonly MarkObservation[]): Promise<string[]> {
+  if (observations.length === 0) return [];
+  const binding = requireWriteCapability(tx);
   const inputs = observations.map(observation => {
     const markId = sets.markIds.get(observation.kind);
     if (markId === undefined) throw new Error(`${import.meta.path}:46: TARGET_MISSING applicability ${observation.kind}`);
@@ -262,6 +253,66 @@ async function writeObservations(tx: SqlExecutor, contract: GraphContract, snaps
     };
   });
   return await writeAssertions(tx,contract,inputs);
+}
+
+/**
+ * Publishes the marks of one pass and states all of them in one batch of the writer. The index is read
+ * after the publication, so a state that repeats its value after a new reason appends its own lineage
+ * instead of reusing the assertion an earlier observation made (madarch-59r08).
+ */
+async function writeObservations(tx: SqlExecutor, contract: GraphContract, snapshot: ApplicabilitySnapshot, observations: readonly MarkObservation[]): Promise<string[]> {
+  if (observations.length === 0) return [];
+  await publishMarkVertices(tx, contract, observations);
+  return await writeMarkStates(tx, contract, await readMarkSets(tx, contract, snapshot), observations);
+}
+
+/** One mark record's own statements, indexed as the boundary's read indexes them. */
+function indexMark(record: AssertionRecord, sets: { readonly states: Map<number, readonly StoredAssertion[]>; readonly reasons: Map<number, ReadonlyMap<string, readonly StoredAssertion[]>> }): void {
+  const ownStates: StoredAssertion[] = [];
+  const ownReasons = new Map<string, StoredAssertion[]>();
+  for (const assertion of record.assertions) {
+    if (assertion.property === 'state') ownStates.push(assertion);
+    else if (assertion.property === 'reason') {
+      const stated = ownReasons.get(assertion.source) ?? [];
+      stated.push(assertion);
+      ownReasons.set(assertion.source, stated);
+    }
+  }
+  sets.states.set(record.id, ownStates);
+  sets.reasons.set(record.id, ownReasons);
+}
+
+/**
+ * Brings one pass's own boundary up to date for the marks it has just published: the links that name a mark the pass
+ * never carried, then only those marks' statements, read as the statement sees them so the new reason stands. A
+ * cascade of many levels therefore reads each level's marks, not the product's whole mark set, per level.
+ */
+async function refreshMarkSets(tx: SqlExecutor, contract: GraphContract, sets: MarkSets, kinds: readonly string[]): Promise<MarkSets> {
+  const index = {
+    ...sets,
+    markIds: new Map(sets.markIds),
+    markKinds: new Map(sets.markKinds),
+    states: new Map(sets.states),
+    reasons: new Map(sets.reasons),
+  };
+  const missing = kinds.filter(kind => !index.markIds.has(kind));
+  if (missing.length > 0) {
+    // A mark this pass has never carried: the link the publication has just made is the only name it has.
+    const targets = missing.flatMap(kind => { const id = sets.kindIds.get(kind); return id === undefined ? [] : [id]; });
+    const [links = []] = targets.length === 0 ? [[]] : await readKindsAssertions(tx, [
+      {sort:'edge',kind:'system.applicability-kind',fields:[],edgeEndpoints:{direction:'to',ids:targets}},
+    ], {contract,currentStatement:true,contexts:sets.selectors.contexts});
+    for (const link of links) {
+      const kind = link.to === undefined ? undefined : sets.kindNames.get(link.to);
+      if (kind === undefined || link.from === undefined || index.markIds.has(kind) || !missing.includes(kind)) continue;
+      index.markIds.set(kind, link.from);
+      index.markKinds.set(link.from, kind);
+    }
+  }
+  const ids = kinds.flatMap(kind => { const id = index.markIds.get(kind); return id === undefined ? [] : [id]; });
+  if (ids.length === 0) return index;
+  for (const record of await readKindAssertions(tx,'vertex',KIND,['state','reason'],{contract,currentStatement:true,subjectIds:ids})) indexMark(record, index);
+  return index;
 }
 
 /**
@@ -335,6 +386,9 @@ export async function cascadeApplicability(tx: SqlExecutor, contract: GraphContr
       groups.set(level, group);
     }
     const written = new Map<string, string>();
+    // One boundary for the pass: each level then refreshes the index for the marks it has just published, so a chain
+    // of levels reads its own marks a level at a time instead of the whole mark set per level (ALX-3203).
+    let index = sets;
     try {
       await startupBinding(tx, contract, CASCADE_SOURCE);
       for (const level of [...groups.keys()].sort((left, right) => left - right)) {
@@ -343,8 +397,10 @@ export async function cascadeApplicability(tx: SqlExecutor, contract: GraphContr
           kind:mark.kind, state:'inapplicable', reason:mark.reason,
           evidence:[{target:{kind:'system.assertion',uid:written.get(mark.derived!.kind) ?? marks.get(mark.derived!.kind)!.id,key:{}},locator:{path:ANCESTOR_PROOF}}],
         }));
-        const ids = await writeObservations(tx, contract, snapshot, observations);
-        for (const [index, mark] of group.entries()) written.set(mark.kind, ids[index]!);
+        await publishMarkVertices(tx, contract, observations);
+        index = await refreshMarkSets(tx, contract, index, observations.map(observation => observation.kind));
+        const ids = await writeMarkStates(tx, contract, index, observations);
+        for (const [position, mark] of group.entries()) written.set(mark.kind, ids[position]!);
       }
     } finally {
       bindWriteCapability(tx, binding);
@@ -357,17 +413,17 @@ export async function storedApplicability(owner: import('../adapters/database-ow
 }
 
 /**
- * A positive observation cites the immutable existence assertion, not a mutable entity. The choice of
- * assertion is unchanged by madarch-59r08: the first existence assertion this source states for the kind,
- * whatever pass wrote it.
+ * A positive observation cites the immutable existence assertion, not a mutable entity. The choice of assertion is
+ * unchanged by madarch-59r08: the first existence assertion this source states for the kind, whatever pass wrote it —
+ * the record the reader would choose first. The store seeks that one assertion instead of hydrating the kind's
+ * records, so a kind of ten thousand instances costs one subject's rows (ALX-3203).
  */
 export async function assertProducedApplicability(tx: SqlExecutor, contract: GraphContract, kind: string, snapshot: ApplicabilitySnapshot, producer: string): Promise<void> {
   await withSpan('graph.applicability.instances',{},async () => {
     const now = (await tx.query<{now:string}>('SELECT clock_timestamp()::text AS now')).rows[0]!.now;
     const source = requireWriteCapability(tx).sourceUid;
-    const records = await readKindAssertions(tx,'vertex',kind,[],{contract,validAt:now,recordedAt:now});
-    const assertion = records.flatMap(record => record.selectedAssertions).find(row => row.property === '$exists' && row.source === source && row.value === true);
-    if (assertion !== undefined) await assertApplicability(tx,contract,kind,'applicable','Producer found instances',[{target:{kind:'system.assertion',key:{},uid:assertion.id}}],snapshot,producer);
+    const existence = await readSourceExistenceIn(tx, kind, source, {validAt:now, recordedAt:now, contexts:[1]});
+    if (existence !== undefined) await assertApplicability(tx,contract,kind,'applicable','Producer found instances',[{target:{kind:'system.assertion',key:{},uid:existence.id}}],snapshot,producer);
   });
 }
 
