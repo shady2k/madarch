@@ -27,7 +27,7 @@ import type { GraphContract } from '../graph/contract.js';
 import { graphFiles, producerEdgeKeys, producerEntities, producerRepositoryEvidence, successfulPluginSnapshots, pluginSnapshotVertices, pluginGraphValue, pluginGraphValues, type GraphValueAnswer, pluginPartitionOutcome, sdkReference, type PluginSnapshot } from '../graph/plugin-turns.js';
 import { removedEdgeEnds, unevidencedAssertions, type EvidenceDeclaration } from '../graph/index.js';
 import { generatedTableName, graphContractVersion } from '../graph/contract.js';
-import { AGENT_RETIREMENTS_GROUP, admitRetirements, applyPluginFacts, blockedRetirementsByGroup, recordedOperationDrafts, wireEvidence, type RecordedOperationSource } from '../graph/graph-writes.js';
+import { AGENT_RETIREMENTS_GROUP, admitRetirements, applyPluginFacts, blockedRetirementsByGroup, recordedOperationDrafts, subjectUid, wireEvidence, type RecordedOperationSource, type WriteSubject } from '../graph/graph-writes.js';
 import { matchingEdgePair, producerFacts, reconciliationEndpoint, type OwnedEdgePair } from '../graph/producer-facts.js';
 import { pluginManifestLine, pluginRightsOf } from '../plugin/closure.js';
 import { lockedClosureOf } from '../plugin/dependency-store.js';
@@ -1169,9 +1169,22 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     ...(supportOutputs.size === 0 ? {} : { support: Object.fromEntries([...supportOutputs].map(([kind, fields]) => [kind, [...fields]])) }),
   };
   /** One operation's drafts, as the one writer admits them. */
-  const applyFacts = async (tx: import('../history-types.js').OuterTransaction, checked: { unit: CheckedOperation }, operation: import('../plugin/protocol.js').PluginFactsOperation): Promise<number> => await applyPluginFacts(tx, wiring.contract, recordedOperationDrafts({
+  const draftsOf = (checked: { unit: CheckedOperation }, operation: import('../plugin/protocol.js').PluginFactsOperation): ReturnType<typeof recordedOperationDrafts> => recordedOperationDrafts({
     vertices: [...checked.unit.vertices], edges: operation.edges, removals: operation.removals, edgeRemovals: operation.edgeRemovals,
-  }, recordedSource), 1, { author: `${unit.plugin.id}@${unit.lock.version}` });
+  }, recordedSource);
+  const applyFacts = async (tx: import('../history-types.js').OuterTransaction, checked: { unit: CheckedOperation }, operation: import('../plugin/protocol.js').PluginFactsOperation): Promise<number> => await applyPluginFacts(tx, wiring.contract, draftsOf(checked, operation), 1, { author: `${unit.plugin.id}@${unit.lock.version}` });
+  /**
+   * The subjects one group's drafts write, as their identities name them (ALX-3169): the answer a later group's terms
+   * are re-read for. Naming them derives identities and reads nothing.
+   */
+  const writtenSubjects = async (tx: import('../history-types.js').OuterTransaction, drafts: ReturnType<typeof draftsOf>): Promise<string[]> => {
+    const subjects: WriteSubject[] = [
+      ...drafts.vertices.map(vertex => ({ sort: 'vertex' as const, kind: vertex.kind, key: vertex.key, ...(vertex.keyEdges === undefined ? {} : { keyEdges: vertex.keyEdges }) })),
+      ...(drafts.edges ?? []).map(edge => ({ sort: 'edge' as const, kind: edge.kind, from: edge.from, to: edge.to, ...(edge.discriminator === undefined ? {} : { discriminator: edge.discriminator }) })),
+      ...(drafts.edgeRemovals ?? []).map(removal => ({ sort: 'edge' as const, kind: removal.kind, from: removal.from, to: removal.to, ...(removal.discriminator === undefined ? {} : { discriminator: removal.discriminator }) })),
+    ];
+    return await Promise.all(subjects.map(subject => subjectUid(tx, wiring.contract, subject, 1)));
+  };
   /** What one admitted operation stated: the counters its answer reports. */
   const countWrites = (checked: { unit: CheckedOperation }, operation: import('../plugin/protocol.js').PluginFactsOperation): void => {
     const edgeRemovals = operation.edgeRemovals?.length ?? 0;
@@ -1406,10 +1419,13 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           for (const { group } of checkedGroups) await admitRetirements(tx, wiring.contract, group.operation.removals ?? []);
           // One read of the whole batch, never one per group: the typed blockers of every group's retirements at once.
           const blockers = await blockedRetirementsByGroup(tx, wiring.contract, checkedGroups.map(({ group }) => ({ key: group.key, removals: group.operation.removals ?? [] })));
+          // The batch's terms are named once too (ALX-3169): the groups it writes are independent, so one read answers
+          // every group, and only a group whose subject an earlier group wrote is read again.
+          const terms = await context.beginPreconditions(checkedGroups.map(({ group }) => group.preconditions ?? []));
           for (const { group, checked } of checkedGroups) {
             // The group's terms, under this lock and before it may apply OR defer: a group decided from a stale read is
             // a revision conflict for the whole batch, and the SDK rereads and replans instead (ALX-2107).
-            await context.checkPreconditions(group.preconditions ?? []);
+            await terms.check(group.preconditions ?? []);
             const held = blockers.get(group.key) ?? [];
             if (held.length > 0) {
               // A group that also states a fact is never deferred: a downstream unit may depend on that fact, and this
@@ -1418,7 +1434,15 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
               answers.set(group.key, { key: group.key, status: 'deferred', blockers: held });
               continue;
             }
-            const written = await applyFacts(tx, checked, group.operation);
+            const drafts = draftsOf(checked, group.operation);
+            const written = await applyPluginFacts(tx, wiring.contract, drafts, 1, { author: `${unit.plugin.id}@${unit.lock.version}` });
+            // Retirement can withdraw incident edges and cascade to children. Publication can assert key edges.
+            // Neither set is fully named by the drafts, so later groups must read their terms again.
+            if (drafts.removals.length > 0 || drafts.vertices.some(vertex => Object.keys(vertex.keyEdges ?? {}).length > 0)) {
+              terms.wroteUnnamed();
+            } else {
+              try { terms.wrote(await writtenSubjects(tx, drafts)); } catch { terms.wroteUnnamed(); }
+            }
             applied.push({ group, checked });
             answers.set(group.key, { key: group.key, status: 'applied', written });
           }

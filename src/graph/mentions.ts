@@ -1,4 +1,6 @@
 /** Pure mention grammar and name hints, decision 0039 items 5 and 29. */
+import { isCanonicalUuid } from './uid.js';
+
 export interface MentionOccurrence {
   uid: string;
   path: string;
@@ -40,17 +42,6 @@ function visitStrings(value: unknown, path: string, visit: (text: string, path: 
   }
 }
 
-function isUuid(value: string): boolean {
-  if (value.length !== 36) return false;
-  for (let i = 0; i < value.length; i++) {
-    const char = value[i]!;
-    if (i === 8 || i === 13 || i === 18 || i === 23) {
-      if (char !== '-') return false;
-    } else if (!(char >= '0' && char <= '9') && !(char >= 'a' && char <= 'f')) return false;
-  }
-  return true;
-}
-
 interface StringScan { mentions: MentionOccurrence[]; reserved: {start: number; end: number}[] }
 function scanString(text: string, path: string): StringScan {
   if (!text.includes('[[uid') && !text.includes('\\[[')) return { mentions: [], reserved: [] };
@@ -77,7 +68,7 @@ function scanString(text: string, path: string): StringScan {
     end = Math.min(chars.length, end + 2);
     const token = chars.slice(start, end).join('');
     const uid = token.slice(6, -2);
-    if (!token.startsWith('[[uid:') || !token.endsWith(']]') || !isUuid(uid)) {
+    if (!token.startsWith('[[uid:') || !token.endsWith(']]') || !isCanonicalUuid(uid)) {
       throw new MentionSyntaxError(path, start, end, token);
     }
     mentions.push({ uid, path, start, end });

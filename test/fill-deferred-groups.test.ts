@@ -25,6 +25,7 @@ import { readKindAssertions } from '../src/graph/records.js';
 import { newUid } from '../src/graph/uid.js';
 import { assertUniqueGroupKeys, runPluginTurn, type PluginTurnWiring } from '../src/fill/plugin-turns.js';
 import { closureOf } from '../src/plugin/closure.js';
+import type { PluginFactsGroup } from '../src/plugin/protocol.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import type { ProducerOutcomeDraft } from '../src/fill/producer-outcomes.js';
 
@@ -89,7 +90,7 @@ interface World {
  * One plugin turn's world: a claimed queue attempt, a running run and unit in the store, the operation host that
  * writes under this attempt, and the plugin the turn runs — its answer is the case's picture of what it extracted.
  */
-async function world(produced: unknown, options: { readonly final?: boolean; readonly end?: unknown; readonly times?: number; readonly before?: () => Promise<void> } = {}): Promise<World> {
+async function world(produced: unknown, options: { readonly final?: boolean; readonly end?: unknown; readonly times?: number; readonly beforeFinal?: (groups: PluginFactsGroup[]) => Promise<void>; readonly onFinalRefusal?: (error: unknown) => Promise<void> } = {}): Promise<World> {
   const folder = mkdtempSync(join(tmpdir(), 'madarch-deferred-'));
   const owner = await createTestDatabaseOwner({ graphContract: storeContract });
   const queue = await createPgBossQueue({ owner, supervise: false });
@@ -122,8 +123,11 @@ await definePlugin({ name: '${PLUGIN}', version: '1.0.0', graph: true, graphRead
     executeOperation: (() => { let moved = false; return async (_unit: string, key: string, request: unknown, apply: (tx: import('../src/history-types.js').OuterTransaction) => Promise<unknown>, preconditions?: unknown) => {
       const request_ = { key, request, ...(preconditions === undefined ? {} : { preconditions }) } as never;
       // The graph may move between the reconciliation's read and its final batch: the hook runs there, once.
-      if (options.before !== undefined && (request as { reconciliation?: string }).reconciliation === 'final' && !moved) { moved = true; await options.before(); }
-      const first = await host.execute(request_, apply as never);
+      if (options.beforeFinal !== undefined && (request as { reconciliation?: string }).reconciliation === 'final' && !moved) { moved = true; await options.beforeFinal((request as { groups: PluginFactsGroup[] }).groups); }
+      const first = await host.execute(request_, apply as never).catch(async error => {
+        if ((request as { reconciliation?: string }).reconciliation === 'final') await options.onFinalRefusal?.(error);
+        throw error;
+      });
       if ((options.times ?? 1) > 1) return await host.execute(request_, apply as never);
       return first;
     }; })(),
@@ -399,3 +403,50 @@ test('a final batch that names one group key twice is refused at admission', () 
   expect(() => assertUniqueGroupKeys([{ key: 'group-a' }, { key: 'group-b' }, { key: 'group-a' }], 'src/fill/plugin-turns.ts:1')).toThrow(/DUPLICATE_GROUP_KEY the final batch names the group key group-a twice/u);
   expect(() => assertUniqueGroupKeys([{ key: 'group-a' }, { key: 'group-b' }], 'src/fill/plugin-turns.ts:1')).not.toThrow();
 });
+
+test('a final batch rolls back when a retirement changes a later group\'s incident-edge revision', async () => {
+  const refusals: unknown[] = [];
+  const afterRefusal: { vertex: boolean; edge: boolean[] }[] = [];
+  const opened = await world({ vertices: [], edges: [], end: { state: 'complete' } }, {
+    beforeFinal: async ([first, second]) => {
+      const retired = first!.operation.removals![0]!;
+      const position = await opened.owner.run(async tx => (await tx.query<{ sequence: string }>(`
+        SELECT max(a.recorded_sequence)::text AS sequence
+        FROM edge e JOIN entity kind ON kind.id=e.entity_id
+        JOIN node child ON child.id=e.from_node
+        JOIN assertion_edge_subject subject ON subject.edge_id=e.id
+        JOIN assertion a ON a.assertion_id=subject.assertion_id
+        WHERE kind.name='item-hub' AND child.key->>'name'=$1
+      `, [retired.key['name']])).rows[0]!.sequence);
+      // The real applyFinal callback sees the same group objects the host records. Add a term for an edge
+      // the first group changes implicitly, without naming it in its write drafts.
+      expect(first!.operation.edgeRemovals ?? []).toEqual([]);
+      second!.preconditions = [...(second!.preconditions ?? []), {
+        subject: { sort: 'edge', kind: 'item-hub', from: itemRef(String(retired.key['name']), 'main'), to: hubRef('main') },
+        recordedSequence: position,
+      }];
+    },
+    onFinalRefusal: async error => {
+      refusals.push(error);
+      // The SDK may replan and resubmit. Read the committed graph before it receives this refusal.
+      for (const name of ['first', 'second']) {
+        afterRefusal.push({
+          vertex: await active(opened.owner, 'item', { name }),
+          edge: await edgeActive(opened.owner, 'item-hub', { name }),
+        });
+      }
+    },
+  });
+  try {
+    await seed(opened, { vertices: [
+      { ...hubRef('main'), ...producer },
+      { ...itemRef('first', 'main'), values: { text: 'one' }, ...producer },
+      { ...itemRef('second', 'main'), values: { text: 'two' }, ...producer },
+    ] });
+    await runPluginTurn(opened.wiring, UNIT, () => undefined);
+    expect(refusals.map(error => (error as Error).message)).toEqual([expect.stringMatching(/REVISION_CONFLICT item-hub/u)]);
+    expect(afterRefusal).toEqual([{ vertex: true, edge: [true] }, { vertex: true, edge: [true] }]);
+  } finally {
+    await opened.close();
+  }
+}, 60_000);

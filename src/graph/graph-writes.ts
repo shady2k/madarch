@@ -427,7 +427,7 @@ export async function retractAssertion(tx: OuterTransaction, source: WriteSource
 }
 
 /** Semantic plugin facts enter the one physical writer only after trusted admission. */
-export { admitRetirements, blockedRetirementsByGroup } from './write.js';
+export { admitRetirements, blockedRetirementsByGroup, subjectUid, type WriteSubject } from './write.js';
 
 /** The evidence a plugin states, as the writer's own draft: one target and the place it was read from. */
 export function wireEvidence(evidence: import('../plugin/protocol.js').PluginEvidence | undefined): EvidenceDraft[] {

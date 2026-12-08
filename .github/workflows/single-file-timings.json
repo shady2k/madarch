@@ -605,6 +605,8 @@
     "test/glob-parity.test.ts": 4501,
     "test/completed-snapshot-read.test.ts": 22151,
     "test/log-contract.test.ts": 3487,
-    "test/trace-otlp-export.test.ts": 5920
+    "test/trace-otlp-export.test.ts": 5920,
+    "test/graph-retraction-batches.test.ts": 5087,
+    "test/operation-preconditions-batch.test.ts": 4314
   }
 }
