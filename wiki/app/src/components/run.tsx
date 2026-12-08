@@ -20,7 +20,7 @@ import { FieldLabel, ListItem, Metadata, Paragraph, PlainList, Stack, Text, Text
 import { TechnicalText } from './ui/technical-text.js';
 import {
   finishFillRunPartial, isOffline, pauseFillRun, planKindsOf, readFillPlan, readFillRun, resumeFillRun, stopFillRun, useChangeStream, useCommandRead,
-  type FillPlanView, type FillRunDetail, type FillRunGroup,
+  type FillPlanView, type FillRunCompletion, type FillRunDetail, type FillRunGroup,
 } from './command.js';
 import { Input } from './ui/input.js';
 import { logsAddress, RUNS_PAGE } from '../address.js';
@@ -212,6 +212,71 @@ export function runResultWords(run: FillRunDetail, agentOf: (plugin: string) => 
   return t('knowledge.fillRun.result.nothing');
 }
 
+/**
+ * How a run stopped, as the run itself recorded it (ADR 0042, U1): from the persisted producer completions and the block
+ * the run recorded, never from the words of an engine sentence. `partial-facts` published what it could read and left
+ * the rest out; `abstained` published nothing and found nothing; `inapplicable` had nothing to search; `stopped` is a
+ * person's stop; `dependency-blocked` waits on a producer whose own answer explains it; `failed` is an error.
+ */
+export type RunStopKind = 'partial-facts' | 'partial' | 'abstained' | 'inapplicable' | 'stopped' | 'dependency-blocked' | 'failed' | 'unknown';
+
+/** What the reader is told about a run that did not end complete, and the completion that explains it. */
+export interface RunStop {
+  readonly kind: RunStopKind;
+  /** The producer whose own completion explains the stop, when the run recorded one. */
+  readonly producer?: FillRunCompletion;
+  /** The unit that waits on that completion: the dependant a block names. */
+  readonly waiting?: string;
+}
+
+/** A run's stop, read from its own records: the phase, the completions its producers wrote, and the units that waited. */
+export function runStopOf(run: FillRunDetail): RunStop {
+  const outcomes = run.outcomes ?? [];
+  const completionOf = (unitId: string | undefined): FillRunCompletion | undefined =>
+    unitId === undefined ? undefined : outcomes.find((one) => one.unitId === unitId);
+  // A person's stop is the whole answer: the run did not fail, and nothing about its producers explains it.
+  if (run.phase === 'stopped') return { kind: 'stopped' };
+  // A dependant that waits on a producer states that producer's own completion, from this run.
+  const waiting = run.units.find((unit) => unit.waitCause === 'producer' && unit.waitsFor !== undefined);
+  if (waiting !== undefined) return { kind: 'dependency-blocked', producer: waiting.waitsFor, waiting: waiting.unitId };
+  if (run.phase === 'failed') {
+    const failed = run.units.find((unit) => unit.phase === 'failed');
+    const producer = completionOf(failed?.unitId);
+    return { kind: 'failed', ...(producer === undefined ? {} : { producer }) };
+  }
+  if (run.phase !== 'partial') return { kind: 'unknown' };
+  // Facts published are the difference between a partial answer and an empty search, and an empty search has two honest
+  // shapes of its own: a producer that abstained and a producer with nothing to search.
+  const withFacts = outcomes.filter((one) => one.produced > 0);
+  if (withFacts.length > 0) {
+    // The producer whose own turn states that it published what it could read speaks for the stop; a clean one stands in
+    // only where no producer recorded how its turn ended.
+    const producer = withFacts.find((one) => one.end === 'partial') ?? withFacts[0];
+    return { kind: 'partial-facts', ...(producer === undefined ? {} : { producer }) };
+  }
+  const abstained = outcomes.find((one) => one.outcome === 'abstained' || one.outcome === 'empty');
+  if (abstained !== undefined) return { kind: 'abstained', producer: abstained };
+  const inapplicable = outcomes.find((one) => one.outcome === 'inapplicable');
+  if (inapplicable !== undefined) return { kind: 'inapplicable', producer: inapplicable };
+  return { kind: 'partial' };
+}
+
+/** One producer completion in the reader's words: what that producer's own answer came to, never an engine state. */
+export function completionWords(completion: FillRunCompletion, t: TFunction): string {
+  if (completion.outcome === 'failed') return t('knowledge.fillRun.completion.failed');
+  if (completion.outcome === 'abstained' || completion.outcome === 'empty') return t('knowledge.fillRun.completion.abstained');
+  if (completion.outcome === 'inapplicable') return t('knowledge.fillRun.completion.inapplicable');
+  if (completion.outcome === 'unchanged') return t('knowledge.fillRun.completion.unchanged');
+  if (completion.end === 'partial') return t('knowledge.fillRun.completion.partialWithFacts');
+  if ((completion.problems ?? 0) > 0) return t('knowledge.fillRun.completion.withProblems');
+  return t('knowledge.fillRun.completion.completed');
+}
+
+/** The producer a completion belongs to, as one phrase: the kind it fills and the plugin or agent that filled it. */
+export function producerWords(completion: Pick<FillRunCompletion, 'kind' | 'plugin'>, labelOf: (kind: string) => string | undefined, pluginName: (name: string) => string | undefined, t: TFunction): string {
+  return t('knowledge.fillRun.producer', { kind: labelOf(completion.kind) ?? completion.kind, plugin: pluginName(completion.plugin) ?? completion.plugin });
+}
+
 /** A final run's ending as the reader reads it: day, month, hour and minute, never a second year line. */
 function shortMoment(iso: string, language: string): string {
   const date = new Date(iso);
@@ -356,6 +421,10 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
   const catalogue = context.navigation?.kinds ?? [];
   const groups = context.navigation?.groups ?? [];
   const cause = run === null ? undefined : failureCauseOf(run);
+  const stop = run === null ? null : runStopOf(run);
+  // The engine sentence a block recorded stays available, but only in the secondary layer: a reader's cause comes from the
+  // producer's own completion, and the technical row is what a person opens when they want the machine's words.
+  const waiting = run === null || stop === null || stop.waiting === undefined ? undefined : run.units.find((unit) => unit.unitId === stop.waiting);
   const pluginName = (name: string): string | undefined => {
     const labels = plan.data?.plan.plugins?.find((plugin) => plugin.name === name)?.labels;
     return labels?.[language] ?? labels?.['en'];
@@ -443,12 +512,34 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
             {finished === null ? null : <Text small muted data-testid="fill-run-ended">{finished}{t('common.separator')}{t('knowledge.fillRun.duration', { seconds: seconds(elapsed) })}</Text>}
           </Stack>
           <CardTitle data-testid="fill-run-result-title">{resultWords}</CardTitle>
-          {terminal && (run.phase === 'partial' || run.phase === 'failed') ? (
-            <Alert variant="problem" space={{ top: 2 }} data-testid="fill-run-final" data-phase={run.phase}>
+          {terminal && (run.phase === 'partial' || run.phase === 'failed' || run.phase === 'stopped') ? (
+            <Alert variant="problem" space={{ top: 2 }} data-testid="fill-run-final" data-phase={run.phase} data-stop={stop?.kind}>
               <AlertTitle data-testid="fill-run-final-title">{t('knowledge.fillRun.attention')}</AlertTitle>
               <AlertDescription>
-                <Paragraph>{cause === undefined ? t(`knowledge.fillRun.final.${run.phase}`) : t(`knowledge.fillRun.cause.${cause}`)}</Paragraph>
-                <Paragraph>{t('knowledge.fillRun.next.retry')}</Paragraph>
+                <Paragraph data-testid="fill-run-stop">
+                  {stop === null ? null : t(`knowledge.fillRun.stop.${stop.kind}`, {
+                    ...(stop.producer === undefined ? {} : { producer: producerWords(stop.producer, labelOf, pluginName, t), outcome: completionWords(stop.producer, t) }),
+                  })}
+                </Paragraph>
+                {stop?.producer?.reason === undefined || stop.producer.reason.trim() === '' ? null : (
+                  <Paragraph small tone="muted" data-testid="fill-run-stop-reason">{t('knowledge.fillRun.stopReason', { reason: stop.producer.reason })}</Paragraph>
+                )}
+                {stop?.producer === undefined ? null : (
+                  <Paragraph small space={{ top: 2 }}>
+                    <TextLink
+                      href={context.base + logsAddress(runId, { q: unitLabelOf(stop.producer.unitId) })}
+                      onClick={(event) => { event.preventDefault(); context.open(logsAddress(runId, { q: unitLabelOf(stop.producer!.unitId) })); }}
+                      data-testid="fill-run-stop-producer"
+                    >{t('knowledge.fillRun.stopProducerLink', { kind: labelOf(stop.producer.kind) ?? stop.producer.kind, plugin: pluginName(stop.producer.plugin) ?? stop.producer.plugin })}</TextLink>
+                  </Paragraph>
+                )}
+                <Paragraph>{t(`knowledge.fillRun.next.${cause ?? 'retry'}`)}</Paragraph>
+                {waiting?.blockedBecause === undefined ? null : (
+                  <Disclosure data-testid="fill-run-stop-technical">
+                    <DisclosureSummary>{t('knowledge.fillRun.technical')}</DisclosureSummary>
+                    <TechnicalText>{waiting.blockedBecause}</TechnicalText>
+                  </Disclosure>
+                )}
                 <Button variant="default" size="sm" space={{ top: 2 }} data-testid="fill-run-retry" onClick={() => context.open('/p/catalogue?select=1')}>{t('knowledge.fillRun.next.retryAction')}</Button>
               </AlertDescription>
             </Alert>
@@ -522,26 +613,56 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
               );
             })}
           </PlainList>
-          {terminal && liveRun.units.some((unit) => unit.phase === 'failed' || unit.phase === 'skipped') ? (
+          {terminal && liveRun.units.some((unit) => unit.phase === 'failed' || unit.phase === 'skipped' || unit.status === 'blocked') ? (
             <PlainList flush space={{ top: 3 }} data-testid="fill-run-units">
-              {liveRun.units.filter((unit) => unit.phase === 'failed' || unit.phase === 'skipped').map((unit) => {
+              {liveRun.units.filter((unit) => unit.phase === 'failed' || unit.phase === 'skipped' || unit.status === 'blocked').map((unit) => {
                 const group = groupOf(liveRun.groups, unit.unitId);
                 const unitKind = group === undefined ? undefined : labelOf(group.kind);
                 const unitPlugin = group === undefined ? undefined : pluginName(group.plugin) ?? group.plugin;
                 const words = unitKind === undefined ? undefined : `${unitKind}${unitPlugin === undefined ? '' : ` · ${unitPlugin}`}`;
-                const because = unit.skippedBecause?.startsWith('unit ') === true && unit.skippedBecause.endsWith(' failed')
-                  ? (() => {
-                    const failedId = unit.skippedBecause.slice('unit '.length, -' failed'.length);
-                    const failedGroup = groupOf(liveRun.groups, failedId);
-                    const failedKind = failedGroup === undefined ? undefined : labelOf(failedGroup.kind);
-                    const failedPlugin = failedGroup === undefined ? undefined : pluginName(failedGroup.plugin) ?? failedGroup.plugin;
-                    return failedKind === undefined ? t('knowledge.fillRun.phase.skippedBecauseRunEnded') : t('knowledge.fillRun.phase.skippedBecause', { unit: `${failedKind}${failedPlugin === undefined ? '' : ` · ${failedPlugin}`}` });
-                  })()
-                  : unit.phase === 'skipped' ? t('knowledge.fillRun.phase.skippedBecauseRunEnded') : null;
+                const failedUnit = unit.skipCause === 'failed-unit' && unit.waitsFor !== undefined
+                  ? `${labelOf(unit.waitsFor.kind) ?? unit.waitsFor.kind}${(pluginName(unit.waitsFor.plugin) ?? unit.waitsFor.plugin) === '' ? '' : ` · ${pluginName(unit.waitsFor.plugin) ?? unit.waitsFor.plugin}`}`
+                  // A record saved before the run projected the unit a skip names: its own sentence is read here, and only here.
+                  : unit.skippedBecause?.startsWith('unit ') === true && unit.skippedBecause.endsWith(' failed')
+                    ? (() => {
+                      const failedId = unit.skippedBecause.slice('unit '.length, -' failed'.length);
+                      const failedGroup = groupOf(liveRun.groups, failedId);
+                      const failedKind = failedGroup === undefined ? undefined : labelOf(failedGroup.kind);
+                      const failedPlugin = failedGroup === undefined ? undefined : pluginName(failedGroup.plugin) ?? failedGroup.plugin;
+                      return failedKind === undefined ? undefined : `${failedKind}${failedPlugin === undefined ? '' : ` · ${failedPlugin}`}`;
+                    })()
+                    : undefined;
+                const because = unit.phase === 'skipped'
+                  ? failedUnit === undefined ? t('knowledge.fillRun.phase.skippedBecauseRunEnded') : t('knowledge.fillRun.phase.skippedBecause', { unit: failedUnit })
+                  : null;
                 return (
-                  <ListItem key={`${unit.unitId}@${String(unit.generation)}:${unit.scope}`} small data-testid="fill-run-unit">
+                  <ListItem key={`${unit.unitId}@${String(unit.generation)}:${unit.scope}`} small data-testid="fill-run-unit" data-phase={unit.phase}>
                     {t(`knowledge.fillRun.phase.${unit.phase}`, { defaultValue: unit.phase })}{words === undefined ? null : ` · ${words}`}
                     {because === null ? null : ` — ${because}`}
+                    {unit.waitCause !== 'producer' || unit.waitsFor === undefined ? null : (
+                      <Paragraph small tone="muted" data-testid="fill-run-unit-waits">
+                        {t('knowledge.fillRun.unitWaits', { producer: producerWords(unit.waitsFor, labelOf, pluginName, t), outcome: completionWords(unit.waitsFor, t) })}
+                        {unit.waitsFor.reason === undefined || unit.waitsFor.reason.trim() === '' ? null : <> {t('knowledge.fillRun.stopReason', { reason: unit.waitsFor.reason })}</>}
+                      </Paragraph>
+                    )}
+                    {unit.waitCause !== 'producer' || unit.waitsFor === undefined ? null : (
+                      <Paragraph small>
+                        <TextLink
+                          href={context.base + logsAddress(runId, { q: unitLabelOf(unit.waitsFor.unitId) })}
+                          onClick={(event) => { event.preventDefault(); context.open(logsAddress(runId, { q: unitLabelOf(unit.waitsFor!.unitId) })); }}
+                          data-testid="fill-run-unit-producer"
+                        >{t('knowledge.fillRun.stopProducerLink', { kind: labelOf(unit.waitsFor.kind) ?? unit.waitsFor.kind, plugin: pluginName(unit.waitsFor.plugin) ?? unit.waitsFor.plugin })}</TextLink>
+                      </Paragraph>
+                    )}
+                    {unit.waitCause === undefined || unit.waitCause === 'producer' || unit.blockedBecause === undefined ? null : (
+                      <Paragraph small tone="muted" data-testid="fill-run-unit-wait">{t('knowledge.fillRun.unitWaitOther')}</Paragraph>
+                    )}
+                    {unit.blockedBecause === undefined ? null : (
+                      <Disclosure data-testid="fill-run-unit-technical">
+                        <DisclosureSummary>{t('knowledge.fillRun.technical')}</DisclosureSummary>
+                        <TechnicalText>{unit.blockedBecause}</TechnicalText>
+                      </Disclosure>
+                    )}
                   </ListItem>
                 );
               })}

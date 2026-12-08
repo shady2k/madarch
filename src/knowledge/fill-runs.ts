@@ -8,6 +8,7 @@ import { byCodePoint } from '../model/order.js';
 import type { FillRunView } from './model.js';
 import { SKIPPED_UNIT_PHASE, type UnitState, isFinalRunPhase, isFinalUnitPhase, runPhaseOf, unitPhaseOf } from '../fill/fsm.js';
 import { engineDisplay } from '../server/engine-location.js';
+import { blockCauseOf, skipCauseOf } from '../fill/wait-cause.js';
 
 
 export interface FillRunDetailOptions {
@@ -166,20 +167,54 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
   // The journal uses the same display paths as the Logs page.
   const shown = engineDisplay(options.product);
   const blockedBecause = new Map<string, string>();
+  // The recorded sentence itself, for resolving which unit a block waits on; only the display copy above leaves this module.
+  const blockedSentences = new Map<string, string>();
   for (const event of events) {
     if (event.kind === 'unit-blocked' && event.unitId !== '' && event.generation !== null) {
       blockedBecause.set(`${event.unitId}@${event.generation}`, shown(event.summary));
+      blockedSentences.set(`${event.unitId}@${event.generation}`, event.summary);
     }
   }
   // A skipped generation keeps its last block cause. An unblocked and published generation has no block cause.
   const blockCause = (unit: { readonly unitId: string; readonly generation: number; readonly state: string }): string | undefined =>
     unit.state === 'blocked' || unit.state === 'skipped' ? blockedBecause.get(`${unit.unitId}@${unit.generation}`) : undefined;
+  const waitSentence = (unit: { readonly unitId: string; readonly generation: number; readonly state: string }): string | undefined =>
+    unit.state === 'blocked' || unit.state === 'skipped' ? blockedSentences.get(`${unit.unitId}@${unit.generation}`) : undefined;
+  // The completion a waiting unit waits on, from this run: the generation that stands for its producer is the latest the
+  // run recorded, which is the one a dependency evaluation read (ADR 0042, U1).
+  const completionOf = (unitId: string) => {
+    let held: (typeof outcomes)[number] | undefined;
+    for (const outcome of outcomes) if (outcome.unitId === unitId && (held === undefined || outcome.generation > held.generation)) held = outcome;
+    return held;
+  };
+  const producerView = (outcome: (typeof outcomes)[number]) => ({
+    unitId: outcome.unitId, generation: outcome.generation, kind: outcome.kind, plugin: outcome.plugin,
+    outcome: outcome.outcome, produced: outcome.produced,
+    ...(outcome.end === undefined ? {} : { end: outcome.end }),
+    ...(outcome.problems === undefined ? {} : { problems: outcome.problems }),
+    ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
+  });
   return {
     ...summary,
-    units: facts.history.map((unit) => ({ unitId: unit.unitId, stage: unit.stageId, scope: unit.scopeKey, status: unit.state, phase: unitPhaseOf(unit.state), final: isFinalUnitPhase(unitPhaseOf(unit.state)), ...(unit.context.skippedBecause === undefined || unit.context.skippedBecause === null ? {} : { skippedBecause: unit.context.skippedBecause }), ...(blockCause(unit) === undefined ? {} : { blockedBecause: blockCause(unit)! }), generation: unit.generation, attempts: unit.context.attempt })),
+    units: facts.history.map((unit) => {
+      const sentence = waitSentence(unit);
+      const cause = sentence === undefined ? undefined : blockCauseOf(sentence);
+      const failed = unit.context.skippedBecause === undefined || unit.context.skippedBecause === null ? undefined : skipCauseOf(unit.context.skippedBecause);
+      const causalUnitId = cause?.kind === 'producer' ? cause.unitId : failed?.kind === 'failed-unit' ? failed.unitId : undefined;
+      const completion = causalUnitId === undefined ? undefined : completionOf(causalUnitId);
+      return {
+        unitId: unit.unitId, stage: unit.stageId, scope: unit.scopeKey, status: unit.state, phase: unitPhaseOf(unit.state), final: isFinalUnitPhase(unitPhaseOf(unit.state)),
+        ...(unit.context.skippedBecause === undefined || unit.context.skippedBecause === null ? {} : { skippedBecause: unit.context.skippedBecause }),
+        ...(blockCause(unit) === undefined ? {} : { blockedBecause: blockCause(unit)! }),
+        ...(cause === undefined || cause.kind === 'other' ? {} : { waitCause: cause.kind }),
+        ...(failed === undefined || failed.kind === 'other' ? {} : { skipCause: failed.kind }),
+        ...(completion === undefined ? {} : { waitsFor: producerView(completion) }),
+        generation: unit.generation, attempts: unit.context.attempt,
+      };
+    }),
     events: events.map((event) => ({ seq: event.seq, at: new Date(event.at).toISOString(), stage: event.stage, unitId: event.unitId, type: event.kind, summary: shown(event.summary) })),
     records: publications.facts,
-    outcomes: outcomes.map((outcome) => ({ unitId: outcome.unitId, generation: outcome.generation, kind: outcome.kind, plugin: outcome.plugin, outcome: outcome.outcome, produced: outcome.produced, ...(outcome.reason === undefined ? {} : { reason: outcome.reason }) })),
+    outcomes: outcomes.map(producerView),
     entities: counts.producers,
     entityTotals: counts.totals,
   };

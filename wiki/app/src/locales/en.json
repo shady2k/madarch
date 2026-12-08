@@ -307,6 +307,31 @@
       "failed": "The run ended with a failure.",
       "stopped": "The run was stopped."
     },
+    "stop": {
+      "partial-facts": "What could be read was collected: the published facts stay in the graph, and part of the kinds is still unfilled.",
+      "partial": "The run ended partly: part of the kinds is still unfilled.",
+      "abstained": "No producer gave any fact: that is its own answer that the data is absent, not a failure of the run.",
+      "inapplicable": "There was nothing to search: the selected kinds have no applicable place, and no fact is expected.",
+      "stopped": "A person stopped the run. Everything it already wrote stays in the graph.",
+      "dependency-blocked": "The work of {{producer}} did not finish, so the kind that depends on it stayed unfilled: {{outcome}}.",
+      "failed": "The work on this kind did not finish: {{outcome}}.",
+      "unknown": "The run did not end completely, and it recorded no cause."
+    },
+    "completion": {
+      "completed": "its work is complete",
+      "partialWithFacts": "it published facts and could not read everything",
+      "withProblems": "part of the places could not be read",
+      "abstained": "it found no facts: the data is absent",
+      "inapplicable": "there was nothing to search",
+      "unchanged": "everything was already recorded",
+      "failed": "its work failed"
+    },
+    "producer": "{{kind}} ({{plugin}})",
+    "stopReason": "The producer's own reason: “{{reason}}”",
+    "stopProducerLink": "The producer's own rows: {{kind}} · {{plugin}}",
+    "unitWaits": "Waits for {{producer}} — {{outcome}}.",
+    "unitWaitOther": "Waits for related work that did not finish; its cause is in the detailed log.",
+    "technical": "Technical details",
     "next": {
       "retry": "Fix the cause, then retry the fill.",
       "retryAction": "Retry the fill",

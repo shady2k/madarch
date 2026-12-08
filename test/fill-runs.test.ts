@@ -664,3 +664,45 @@ test('the named run explains a skipped agent turn with zero facts and no agent s
     expect(connections).toBe(0);
   } finally { await graph.close(); }
 }, 60_000);
+
+/**
+ * A reader is told why a unit waits from the run's own records (ADR 0042, U1): a block names the producer it waits on, and
+ * that producer's persisted completion says how its turn ended. The projection resolves the block through the module the
+ * fill writes it with, so the page reads a completion instead of parsing an engine sentence, and the recorded sentence
+ * stays the technical row for a person who wants it.
+ */
+test('a blocked dependant is projected with the producer it waits on and that producer\'s own completion', async () => {
+  const { producerBlockReason } = await import('../src/fill/wait-cause.js');
+  await createRun(owner, { runId: 'waits', product: 'waits-product', at: 20_000 });
+  await advanceRun(owner, { runId: 'waits', event: { type: 'plan', at: 20_001, configuration: 'fixture' } });
+  await advanceRun(owner, { runId: 'waits', event: { type: 'start', at: 20_002, stages: 1 } });
+  await createUnit(owner, { unitId: 'plugin-turns/agent:B', product: 'waits-product', runId: 'waits', stageId: 'plugin-turns', scopeKey: 'B', inputsDigest: 'fixture', retries: 0, at: 20_003 });
+  await createUnit(owner, { unitId: 'plugin-turns/probe-agent:C', product: 'waits-product', runId: 'waits', stageId: 'plugin-turns', scopeKey: 'C', inputsDigest: 'fixture', retries: 0, at: 20_003 });
+  await owner.transaction('write', async (tx) => {
+    const producer = await readUnitGraphUidIn(tx, 'plugin-turns/agent:B', 1);
+    if (producer === undefined) throw new Error('fixture unit is absent');
+    await putFillVertexIn(tx, 'system.unit', producer, {
+      state: 'published', published_at: 20_010, outcome: 'completed', end_state: 'partial', produced: 4,
+      produced_kind: 'demo.beta', producer: 'agent-fill', reason: 'read docs/a.md, could not read docs/b.md',
+    });
+    const dependant = await readUnitGraphUidIn(tx, 'plugin-turns/probe-agent:C', 1);
+    if (dependant === undefined) throw new Error('fixture unit is absent');
+    await putFillVertexIn(tx, 'system.unit', dependant, { state: 'blocked' });
+  });
+  const sentence = producerBlockReason('plugin-turns/agent:B', 'abstained');
+  await appendProgress(owner, { runId: 'waits', at: 20_011, stage: 'plugin-turns', unitId: 'plugin-turns/probe-agent:C', generation: 1, kind: 'unit-blocked', summary: sentence });
+  const detail = await readFillRunDetail(owner, 'waits', { now: 20_020, detail: true }) as {
+    readonly outcomes: readonly Record<string, unknown>[];
+    readonly units: readonly Record<string, unknown>[];
+  };
+  // The completion's own decorations are projected: a partial turn that published facts is not a clean answer, and how it
+  // ended is what tells that apart from an abstention that published nothing.
+  expect(detail.outcomes).toEqual([expect.objectContaining({
+    unitId: 'plugin-turns/agent:B', outcome: 'completed', end: 'partial', produced: 4, reason: 'read docs/a.md, could not read docs/b.md',
+  })]);
+  expect(detail.units).toEqual(expect.arrayContaining([expect.objectContaining({
+    unitId: 'plugin-turns/probe-agent:C', status: 'blocked', waitCause: 'producer',
+    blockedBecause: sentence,
+    waitsFor: expect.objectContaining({ unitId: 'plugin-turns/agent:B', kind: 'demo.beta', plugin: 'agent-fill', outcome: 'completed', end: 'partial', produced: 4 }),
+  })]));
+});

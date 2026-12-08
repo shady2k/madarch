@@ -6,6 +6,7 @@ import type {StageContext,StageExecutionResult,StageGraphReader,StageUnitTools,R
 import { canonicalJsonDigest } from '../model/canonical.js';
 import { errorText } from '../model/error-text.js';
 import { producerSucceeded, producerClean } from './producer-outcomes.js';
+import { failedUnitSkipCause, producerBlockReason } from './wait-cause.js';
 import { ClosureRefusal } from '../plugin/closure-refusal.js';
 import { ContractRefusal } from '../plugin/results.js';
 import { readProducerOutcomes, readProducerOutcomesIn } from '../graph/producer-outcomes.js';
@@ -1421,7 +1422,7 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
             // Planned units cannot block directly: admit without enqueueing, then take the ordinary block step.
             const admitted = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'admit', at, generation: unit.generation } });
             if (!admitted.ok) return { admitted: false as const, why: 'refused' as const, refusal: admitted.refusal };
-            const reason = `required producer ${dependencyId} did not complete successfully (${latest?.outcome ?? state})`;
+            const reason = producerBlockReason(dependencyId, latest?.outcome ?? state ?? 'unknown');
             const blocked = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'block', at, generation: unit.generation, fence: unit.context.fence, reason } });
             if (!blocked.ok) return { admitted: false as const, why: 'refused' as const, refusal: blocked.refusal };
             admissionEvent = await appendProgressIn(executor, { runId: run.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-blocked', summary: reason });
@@ -2919,7 +2920,7 @@ async function skipOutstandingUnits(orchestrator: RunCleanupContext, run: RunRec
   const candidates = units.filter(unit => !isFinalUnitState(unit.state));
   if (candidates.length === 0) return [];
   const failed = units.find(unit => unit.state === 'failed');
-  const cause = failed ? `unit ${failed.unitId} failed` : reason;
+  const cause = failed ? failedUnitSkipCause(failed.unitId) : reason;
   const skipped: string[] = [];
   await controlWrite(orchestrator, run.runId, async (tx, events) => {
     const currentRun = await readRunIn(tx, run.runId);
