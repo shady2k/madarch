@@ -599,6 +599,7 @@
     "test/page-contract-validation.test.ts": 4474,
     "test/architecture-import-cycles.test.ts": 9748,
     "test/agent-journal-contract.test.ts": 6983,
-    "test/import-cycle-fresh-process.test.ts": 21421
+    "test/import-cycle-fresh-process.test.ts": 21421,
+    "test/mcp-registry.test.ts": 12576
   }
 }
