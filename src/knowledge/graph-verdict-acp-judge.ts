@@ -56,7 +56,6 @@ const promptOf = (items: readonly GraphJudgeItem[], role: 'classification' | 'an
     }
     lines.push(`  properties: ${JSON.stringify(item.properties)}`);
   }
-  lines.push('', 'Call the verdicts tool exactly once. The reason is one line.');
   return lines.join('\n');
 };
 
@@ -123,7 +122,7 @@ export function acpGraphJudge(pair: ModelPair, role: 'classification' | 'analysi
       }));
       let status: UnitRunStatus | void;
       try {
-        status = await started().run({ id: `graph-verdicts-${role}-${items[0]?.id ?? 'none'}`, prompt: promptOf(items, role), tools: client });
+        status = await started().run({ id: `graph-verdicts-${role}-${items[0]?.id ?? 'none'}`, prompt: `${profile.instructions}\n\n${promptOf(items, role)}`, tools: client });
       } catch (error) {
         if (error instanceof JudgeExecutionError) throw error;
         throw new JudgeExecutionError(error instanceof Error ? error.message : String(error));

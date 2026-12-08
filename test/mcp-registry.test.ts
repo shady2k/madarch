@@ -113,6 +113,48 @@ test('the product profile the registry builds is the tool list `madarch mcp` pub
   ]);
 });
 
+test('pipelined stdio calls attribute the client before dispatch, with or without initialized', async () => {
+  for (const initialized of [true, false]) {
+    const seen: string[] = [];
+    let client = 'missing';
+    const session = productSession(contract, undefined, async () => { seen.push(client); return answered({}); });
+    const requests = [
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'pipelined-client', version: '1' } } },
+      ...(initialized ? [{ jsonrpc: '2.0', method: 'notifications/initialized' }] : []),
+      { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'graph_query', arguments: {} } },
+    ].map((message) => JSON.stringify(message)).join('\n') + '\n';
+    await session.serve({ info: { name: 'madarch', version: '1' }, onClientInfo: (info) => { client = info.name; }, streams: {
+      input: (async function* () { yield requests; })(), output: { write: () => {} },
+    } });
+    expect(seen).toEqual(['pipelined-client']);
+  }
+});
+
+test('internal failures retain diagnostics in the log but not the client response', async () => {
+  const output: string[] = [];
+  const logged: unknown[][] = [];
+  const original = console.error;
+  const failure = new Error('private diagnostic /secret/path');
+  console.error = (...args: unknown[]) => { logged.push(args); };
+  try {
+    const session = productSession(contract, undefined, async () => { throw failure; });
+    const requests = [
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fixture', version: '1' } } },
+      { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'graph_query', arguments: {} } },
+    ].map((message) => JSON.stringify(message)).join('\n') + '\n';
+    await session.serve({ info: { name: 'madarch', version: '1' }, streams: {
+      input: (async function* () { yield requests; })(), output: { write: (text) => { output.push(text); } },
+    } });
+    const response = output.join('');
+    const reference = /Reference: ([0-9a-f-]+)/u.exec(response)?.[1];
+    expect(reference).toBeDefined();
+    expect(response).not.toContain(failure.message);
+    expect(logged).toHaveLength(1);
+    expect(logged[0]![0]).toContain(reference!);
+    expect(logged[0]![1]).toBe(failure);
+  } finally { console.error = original; }
+});
+
 test('the verdicts profile holds one definition, and the judge calls that definition', async () => {
   const profile = verdictsProfile({ verdicts: () => answered({ accepted: true, count: 1 }) });
   expect(namesOf(profile.tools)).toEqual(['verdicts']);

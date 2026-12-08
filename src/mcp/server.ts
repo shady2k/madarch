@@ -24,10 +24,16 @@ function createServer(profile: McpProfile, options: ServerOptions) {
     capabilities: { tools: { listChanged: false } },
     instructions: profile.instructions,
   });
-  server.oninitialized = () => {
+  let clientReported = false;
+  const reportClient = (): void => {
+    if (clientReported) return;
     const client = server.getClientVersion();
-    if (client !== undefined) options.onClientInfo?.(client);
+    if (client !== undefined) {
+      clientReported = true;
+      options.onClientInfo?.(client);
+    }
   };
+  server.oninitialized = reportClient;
   const names = profile.definitions.map(({ name }) => name);
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [...profile.definitions] }));
 
@@ -36,6 +42,7 @@ function createServer(profile: McpProfile, options: ServerOptions) {
   server.setRequestHandler(CallToolRequestSchema, (request, { requestId, signal }) => {
     const answer = pending.then(async () => {
       signal.throwIfAborted();
+      reportClient();
       const { name, arguments: args } = request.params;
       if (!names.includes(name)) {
         options.onUnknownTool?.(name, args);
@@ -47,9 +54,9 @@ function createServer(profile: McpProfile, options: ServerOptions) {
         const content = [{ type: 'text' as const, text: JSON.stringify(result.answer) }];
         if (result.note !== undefined) content.push({ type: 'text', text: result.note });
         return { content, isError: result.isError };
-      } catch {
+      } catch (error) {
         const correlationId = randomUUID();
-        console.error(`MCP tool ${name} failed (reference ${correlationId})`);
+        console.error(`MCP tool ${name} failed (reference ${correlationId})`, error);
         return {
           content: [{ type: 'text' as const, text: JSON.stringify({
             error: { code: 'INTERNAL', message: `The tool failed. Reference: ${correlationId}` },

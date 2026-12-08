@@ -66,6 +66,9 @@ describe('the ACP graph judge', () => {
     ]);
     expect(requests).toHaveLength(1);
     expect(requests[0]!.id).toBe('graph-verdicts-classification-node:n1');
+    expect(requests[0]!.prompt).toContain('Madarch graph MCP for one verdict batch:');
+    expect(requests[0]!.prompt).toContain('Tools: verdicts.');
+    expect(requests[0]!.prompt).not.toContain('Call the verdicts tool exactly once.');
     expect(requests[0]!.prompt).toContain('[node:n1] node code.database: shop');
     expect(requests[0]!.prompt).toContain('evidence place: db/schema.sql:2-4');
     expect(requests[0]!.prompt).toContain('| -- database shop');

@@ -19,20 +19,18 @@ This change puts the definitions in `src/mcp/` — the registry — and makes a 
 `verdicts` (one batch tool, with no graph read, write, question or person decision beside it). A profile
 registers dispatch by tool name over capability ports, so a transport supplies what it answers and builds
 no list of its own, and `initialize.result.instructions` is generated from the same definitions, so a
-session cannot name a tool it does not list or hold one it does not mention.
+session cannot name a tool it does not list or hold one it does not mention. The official MCP SDK serves
+stdio and streamable HTTP through the registry; the handwritten parser and the fill's separate server are removed.
+An architecture check prevents a second engine MCP registry.
 
 ## Out of scope
 
-- The official `@modelcontextprotocol/sdk` and its transports, and the removal of the handwritten parser
-  and the second server (slices `madarch-q3ak.4` and later): this slice keeps today's transports.
-- `src/fill/unit-mcp.ts`: it is a transport and stays as it is.
-- The architecture check that refuses a second registry (its own slice).
+- Subsequent graph MCP capability slices in decision 0042.
 - Any change to a tool's name, description, input schema, answer, refusal or bound.
 
 ## Rationale
 
-The registry lands before the transport replacement so that the SDK work changes one thing at a time: the
-definitions move and nothing else does. Every tool keeps the bytes it had — the same name, description and
+The registry provides one source of definitions for the SDK transports and the verdict judge. Every tool keeps the bytes it had — the same name, description and
 JSON schema — and the judge keeps its own batch validation, duplicate-id refusal and retry semantics; what
 changes is who holds the definition and how a listed name reaches the code that answers it. The
 `instructions` field is the contract's own sentence (`docs/system/graph-mcp-contract.md`), generated from
