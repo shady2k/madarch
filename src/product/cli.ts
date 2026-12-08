@@ -89,7 +89,7 @@ function commandHelp(command: string): string {
     // The fill's own usage: the probe is part of it, and it takes no agent of its own (the product's fill runs the
     // stages its workflow names; an agent's choice belongs to the wiki's wizard).
     return [
-      'usage: madarch fill [--product <folder>] [--home <folder>] [--entity <kind>]... [--vertex <entity id>] [--workers <n>] [--agent <id>] [--token-cap <n>] [--json] [--probe-acp]',
+      'usage: madarch fill [--product <folder>] [--home <folder>] [--entity <kind>]... [--vertex <entity id>] [--workers <n>] [--agent <id>] [--token-cap <n>] [--max-units <n>] [--retries <n>] [--json] [--probe-acp]',
       '',
       'Options:',
       '  --home <folder>       Products home',
@@ -99,6 +99,8 @@ function commandHelp(command: string): string {
       '  --workers <n>         Units the run holds in hand at once (16 by default)',
       '  --agent <id>          Fill every field no plugin fills with this agent; a fill that needs one and has none stops before a unit runs',
       '  --token-cap <n>       Stop this smoke run hard at n tokens; a normal fill takes no cap (the wiki setting "pause after … tokens" is the soft one)',
+      '  --max-units <n>       Plan at most n units, every stage together; a plan that stops at the bound ends the run partial and names it',
+      '  --retries <n>         Attempts one generation of a unit gets (2 by default); 0 gives exactly one',
       '  --json                Print one object of machine-readable facts',
       '  --probe-acp           Report the agents on this machine that speak the Agent Client Protocol, and fill nothing',
       '',
@@ -155,7 +157,7 @@ interface CommandSpec {
   /** The positional words it takes, in order; a trailing ? marks an optional word. */
   positionals: readonly string[];
   /** The flags it takes, beside the ones they both share. */
-  flags: { home: boolean; product: boolean; port: boolean; open: boolean; branch: boolean; yes: boolean; source?: boolean; mode?: boolean; host?: boolean; run?: boolean; workers?: boolean; steps?: boolean; store?: boolean; probe?: boolean; agent?: boolean; entity?: boolean; vertex?: boolean; template?: boolean; slow?: boolean };
+  flags: { home: boolean; product: boolean; port: boolean; open: boolean; branch: boolean; yes: boolean; source?: boolean; mode?: boolean; host?: boolean; run?: boolean; workers?: boolean; steps?: boolean; store?: boolean; probe?: boolean; agent?: boolean; entity?: boolean; vertex?: boolean; template?: boolean; slow?: boolean; maxUnits?: boolean; retries?: boolean };
 }
 
 /** The specs the subcommands answer to, whole. */
@@ -170,7 +172,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   'fill-stages': { positionals: [], flags: { home: true, product: true, port: false, open: false, branch: false, yes: false, run: true, workers: true, steps: true } },
   // One product's knowledge store, filled by the one orchestrator (decision 0033, item 1): the same fill the
   // wiki's button starts, over the store the wiki reads. It serves nothing and takes no agent.
-  fill: { positionals: [], flags: { home: true, product: true, port: false, open: false, branch: false, yes: false, workers: true, probe: true, agent: true, entity: true, vertex: true } },
+  fill: { positionals: [], flags: { home: true, product: true, port: false, open: false, branch: false, yes: false, workers: true, probe: true, agent: true, entity: true, vertex: true, maxUnits: true, retries: true } },
   // Where the time went, read from a run's trace and nothing else (madarch-8bdc.2.5, item 2).
   trace: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false, store: true, run: true, slow: true } },
   demo: { positionals: [], flags: { home: true, product: false, port: true, open: true, branch: false, yes: false, host: true } },
@@ -207,6 +209,10 @@ interface Parsed {
   probe: boolean;
   agent: string | undefined;
   tokenCap?: number;
+  /** `--max-units`: the most units this run plans, every stage together (madarch-huq3.2). */
+  maxUnits?: number;
+  /** `--retries`: the attempts one generation of a unit gets; 0 gives exactly one (madarch-huq3.2). */
+  retries?: number;
   /** `--entity`, repeated: the kinds a selective fill was asked for (madarch-stm0.6). */
   entities?: readonly string[];
   /** `--vertex`: the one entity a vertex fill rewrites, as `<kind>:<key values>`. */
@@ -235,6 +241,8 @@ function flagNamesFor(flags: CommandSpec['flags']): readonly string[] {
     ...(flags.probe ? ['--probe-acp'] : []),
     ...(flags.agent ? ['--agent'] : []),
     ...(flags.entity ? ['--token-cap'] : []),
+    ...(flags.maxUnits ? ['--max-units'] : []),
+    ...(flags.retries ? ['--retries'] : []),
     ...(flags.entity ? ['--entity'] : []),
     ...(flags.vertex ? ['--vertex'] : []),
     ...(flags.template ? ['--template'] : []),
@@ -383,6 +391,20 @@ function parse(spec: CommandSpec, given: readonly string[]): Parsed | number {
         return 2;
       }
       parsed.tokenCap = Number(value);
+      continue;
+    }
+    if ((name === '--max-units' || name === '--retries') && spec === COMMANDS['fill']) {
+      const value = flagValue();
+      // The digits are read one by one: the engine parses with a syntax tree, never with a pattern (decision 0033, the
+      // `no-regex` rule), and `1.5`, `two` and `+1` are refused here rather than by `Number`'s own reading of them.
+      const digits = value !== undefined && value !== '' && [...value].every((character) => character >= '0' && character <= '9');
+      const number = digits ? Number(value) : Number.NaN;
+      const least = name === '--max-units' ? 1 : 0;
+      if (!Number.isSafeInteger(number) || number < least) {
+        console.error(`command line:1: ${name} must be ${least === 1 ? 'a positive integer' : 'a whole number, 0 or more'}`);
+        return 2;
+      }
+      if (name === '--max-units') parsed.maxUnits = number; else parsed.retries = number;
       continue;
     }
     if (name === '--agent') {
@@ -1127,7 +1149,7 @@ async function fillCommand(parsed: Parsed, home: string | undefined): Promise<nu
     await requestStorePreparation(storeDatabasePath(storeFolder), await readPinnedGraphContract(folder), await readPinnedPluginInstallations(folder));
     const { pluginAgentOptions } = await import('../knowledge/agents.js');
     const pluginAgent = parsed.agent === undefined ? undefined : pluginAgentOptions(parsed.agent, process.env as DraftEnv, join(storeFolder, 'agent-runs'));
-    run = await startKnowledgeFill({ ...(pluginAgent === undefined ? {} : { pluginAgent }), ...(parsed.tokenCap === undefined ? {} : { tokenCap: parsed.tokenCap }), productFolder: folder, storeFolder, runId, prepareContract: async (contract) => await requestStorePreparation(storeDatabasePath(storeFolder), contract, await readPinnedPluginInstallations(folder)), database: await createDatabaseOwner({ store: storeDatabasePath(storeFolder), connectOnly: true }), ...(targets === undefined ? {} : { targets }), ...(parsed.workers === undefined ? {} : { workers: parsed.workers }) });
+    run = await startKnowledgeFill({ ...(pluginAgent === undefined ? {} : { pluginAgent }), ...(parsed.tokenCap === undefined ? {} : { tokenCap: parsed.tokenCap }), ...(parsed.maxUnits === undefined ? {} : { maxUnits: parsed.maxUnits }), ...(parsed.retries === undefined ? {} : { retries: parsed.retries }), productFolder: folder, storeFolder, runId, prepareContract: async (contract) => await requestStorePreparation(storeDatabasePath(storeFolder), contract, await readPinnedPluginInstallations(folder)), database: await createDatabaseOwner({ store: storeDatabasePath(storeFolder), connectOnly: true }), ...(targets === undefined ? {} : { targets }), ...(parsed.workers === undefined ? {} : { workers: parsed.workers }) });
   } catch (error) {
     console.error((error as Error).message);
     return 1;

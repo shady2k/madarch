@@ -103,6 +103,20 @@ describe('fill request settings', () => {
       expect((await answer.response.json()).error).toMatchObject({ field });
     });
   }
+
+  // The press's own bounds (madarch-huq3.2): a unit bound or an attempt count it cannot honour is refused by the field's
+  // name and the requirement, before any run claims the product.
+  for (const [field, value] of [['maxUnits', 0], ['maxUnits', 1.5], ['maxUnits', ''], ['retries', -1], ['retries', 'two']] as const) {
+    test(`refuses ${field} = ${JSON.stringify(value)} by its field's name`, async () => {
+      const answer = await part.fillSelected(new Request('http://wiki.test/api/fill-selected', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ selected: ['doc.term'], [field]: value }),
+      }));
+      expect(answer.response.status).toBe(400);
+      const error = (await answer.response.json()).error;
+      expect(error.path === `/${field}` || error.field === field).toBe(true);
+    });
+  }
 });
 
 describe.skipIf(sandboxProblem !== undefined)('the fill page request', () => {

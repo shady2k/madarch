@@ -254,7 +254,7 @@ export interface FillProgressEvent {
 export type RunSnapshot = FillRun["productSnapshot"];
 const PROGRESS_KINDS = [
   'run-planned', 'run-started', 'run-blocked', 'run-paused', 'run-resumed', 'run-cancelling', 'run-cancelled',
-  'run-completed', 'run-completed-partial', 'run-failed', 'run-replanned', 'run-refused',
+  'run-completed', 'run-completed-partial', 'run-failed', 'run-replanned', 'run-refused', 'run-plan-bounded',
   'stage-found-nothing', 'stage-planned', 'kind-abstained',
   'unit-planned', 'unit-admitted', 'unit-leased', 'unit-started', 'unit-read', 'unit-progress', 'unit-drafted', 'unit-validating',
   'unit-published', 'unit-split', 'unit-joined', 'unit-blocked', 'unit-unblocked', 'unit-retried', 'unit-failed',
@@ -904,6 +904,42 @@ export async function readFillEnd(database:FillStateSnapshotDatabase,runId:strin
  const unread=(await related(tx,'system.unread','system.unread-run',uid)).map(row=>({repository:String(row.values.repository),path:String(row.values.path),reason:String(row.values.reason)}));
  return {runId,state:String(run.values.end_state),...(run.values.end_message?{message:String(run.values.end_message)}:{}),...(unread.length?{unread}:{})};
 });}
+/**
+ * The bounds one run was pressed with, and what its planning did with them (madarch-huq3.2): the press's own hard limit on
+ * the units the run plans and the attempts one generation of a unit gets. A run whose plan stopped at the bound records the
+ * units it left out, so no reader mistakes the smaller result for a whole one.
+ */
+export interface RunBounds {
+  /** The most units the run plans, every stage together; null when the press named none. */
+  readonly maxUnits: number | null;
+  /** The attempts one generation of a unit gets, as the run applied them; null for a run that recorded none. */
+  readonly retries: number | null;
+  /** The units the run planned, the ones it inherited included, across every planning epoch. */
+  readonly plannedUnits: number;
+  /** The units the plan stopped short of because of `maxUnits`: the record of what the bound left out. */
+  readonly leftOutUnits: number;
+}
+
+/** One run's bounds: what its press named and what its planning did with them. */
+export async function readRunBounds(database:FillStateSnapshotDatabase,runId:string):Promise<RunBounds>{
+ return await snapshotTransaction(database,async tx=>await readRunBoundsIn(tx,runId));
+}
+
+/** One run's bounds inside the caller's own transaction. */
+export async function readRunBoundsIn(tx:SqlExecutor,runId:string):Promise<RunBounds>{
+ const uid=await readRunGraphUidIn(tx,runId);
+ if(uid===undefined)return {maxUnits:null,retries:null,plannedUnits:0,leftOutUnits:0};
+ const [row]=await readKindAssertions(tx,'vertex','system.run',['max_units','retries_per_generation','planned_units','left_out_units'],[uid]);
+ const count=(value:unknown):number=>value==null?0:Number(value);
+ return {maxUnits:row?.values.max_units==null?null:Number(row.values.max_units),retries:row?.values.retries_per_generation==null?null:Number(row.values.retries_per_generation),plannedUnits:count(row?.values.planned_units),leftOutUnits:count(row?.values.left_out_units)};
+}
+
+/** Writes one run's bounds inside the caller's own transaction: the press's limit and what planning made of it. */
+export async function recordRunBoundsIn(tx:SqlExecutor,request:RunBounds & {readonly runId:string}):Promise<void>{
+ await locked(tx);const uid=await requiredRun(tx,request.runId);
+ await write(tx,'system.run',uid,{max_units:request.maxUnits,retries_per_generation:request.retries,planned_units:request.plannedUnits,left_out_units:request.leftOutUnits});
+}
+
 /** The optional pause a run takes after a spend, as the run's own record states it (owner's decision, 2026-11-30). */
 export interface RunPauseSetting {
   /** The spend the run pauses after, or null when it takes no pause. */

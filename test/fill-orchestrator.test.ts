@@ -25,7 +25,7 @@ import { StageRegistry } from '../src/fill/registry.js';
 import type { QueueService } from '../src/fill/queue.js';
 import { DEFAULT_QUEUE_SCHEMA } from '../src/adapters/pg-boss-queue.js';
 import { DEFAULT_ORCHESTRATOR_LIMITS, admissionOrder, admitUnits, cancelRun, createOrchestrator, driveRun, invalidateStaleUnits, planRun, recoverOrphanedRun, resumeRun, runEvidence, runStatus, schedulerPass, startRun, stopHeartbeat, sweepUnits, workOnce, type FillOrchestrator, type HumanEditGuard, type OrchestratorLimits, type PlanOutcome, type RunControlReader, type UnitGraphReader, type UnitRef } from '../src/fill/orchestrator.js';
-import { writeOrchestration, createOrchestratorSchema, readMembership, readProgress, appendProgress, appendProgresses, readUnitReads, readSealedChildren, recordUnitReads, type RunSnapshot } from '../src/graph/fill-orchestration.js';
+import { writeOrchestration, createOrchestratorSchema, readMembership, readProgress, appendProgress, appendProgresses, readUnitReads, readRunBounds, readSealedChildren, recordUnitReads, type RunSnapshot } from '../src/graph/fill-orchestration.js';
 import { GraphReadRefusal, readText, recordedReadText } from '../src/fill/read-record.js';
 import { createFillOrchestratorService, driveFor } from '../src/fill/orchestrator-host.js';
 import { daemonFills } from '../src/product/daemon-fills.js';
@@ -503,6 +503,108 @@ describe('planning from the registry', () => {
     expect(planned.graph.order).toEqual(['snapshot', 'modules']);
     expect(planned.units.map((unit) => unit.unitId)).toEqual(['snapshot/src']);
   });
+});
+
+describe('the bounds a press puts on a run (madarch-huq3.2)', () => {
+  test('a unit bound takes a prefix of the plan across stages and records what it left out', async () => {
+    const { world: opened, runId, plan } = await plannedWorld({ registry: basicRegistry(), limits: { maxUnits: 2 } });
+    // `snapshot` plans src and docs, `modules` core, `overview` product: the bound takes the first two of the plan's order.
+    expect(plan.units.map((unit) => unit.unitId)).toEqual(['snapshot/src', 'snapshot/docs']);
+    expect(plan.leftOut).toBe(2);
+    expect(await readRunBounds(opened.owner, runId)).toEqual({ maxUnits: 2, retries: DEFAULT_ORCHESTRATOR_LIMITS.retries, plannedUnits: 2, leftOutUnits: 2 });
+    const bounded = (await readProgress(opened.owner, runId)).find((event) => event.kind === 'run-plan-bounded');
+    expect(bounded?.summary).toBe('the run planned 2 of the units its stages name: its bound of 2 units left 2 out');
+    // The units past the bound were never planned, and no unit of a stage left out stands on the run.
+    await admitUnits(opened.orchestrator, { runId });
+    expect((await readRunUnits(opened.owner, runId)).map((unit) => unit.unitId).sort()).toEqual(['snapshot/docs', 'snapshot/src']);
+  });
+
+  test('a plan that stopped at the bound ends the run partial, and its reason names the bound', async () => {
+    const { world: opened, runId } = await plannedWorld({ registry: basicRegistry(), limits: { maxUnits: 2 } });
+    const driven = await driveRun(opened.orchestrator, { runId, workers: 2 });
+    expect(driven.settled).toBe(true);
+    expect(driven.run.state).toBe('completed_partial');
+    const partial = (await readProgress(opened.owner, runId)).find((event) => event.kind === 'run-completed-partial');
+    // A smaller result is never passed for a whole one: the reason names the bound, the units it took and the ones it left.
+    expect(partial?.summary).toContain('its plan stopped at the bound of 2 units: 2 planned, 2 left out');
+    expect(driven.run.state).not.toBe('succeeded');
+  });
+
+  test('a run pressed without a unit bound plans every stage and records no bound, as before', async () => {
+    const { world: opened, runId, plan } = await plannedWorld({ registry: basicRegistry() });
+    expect(plan.leftOut).toBe(0);
+    expect(await readRunBounds(opened.owner, runId)).toMatchObject({ maxUnits: null, leftOutUnits: 0 });
+    const driven = await driveRun(opened.orchestrator, { runId, workers: 2 });
+    expect(driven.run.state).toBe('succeeded');
+    expect((await readProgress(opened.owner, runId)).some((event) => event.kind === 'run-plan-bounded')).toBe(false);
+  });
+
+  test('a request\'s own bounds reach the orchestrator: zero retries gives a failing stage one attempt', async () => await withStorePreparationOwner(async () => {
+    const home = await mkdtemp(join(tmpdir(), 'madarch-fill-bounds-'));
+    const databasePath = join(home, 'store', 'graph');
+    try {
+      let attempts = 0;
+      const stage = fakeStage('snapshot', {
+        plan: () => ({ units: [{ id: 'src', scope: 'src' }], coverage: 'planned' }),
+        execute: () => { attempts += 1; throw new Error('the producer failed'); },
+      });
+      const service = trackedService({
+        databasePath,
+        registry: new StageRegistry().register(stage),
+        wiring: (_product, { owner }) => ({
+          graphContract: withAssertionContract(EMPTY_CONTRACT),
+          operations: fixtureOperations(owner),
+          snapshot: () => SNAPSHOT,
+          configuration: () => undefined,
+          graph: () => fakeGraph().reader,
+          inputs: () => ({ commit: 'a1b2c3d4' }),
+        }),
+      });
+      await requestStorePreparation(databasePath);
+      // The press's retries reach `OrchestratorLimits` through the service, not a second set of limits: with none, the
+      // orchestrator's default (two) would retry the failure and the stage would run three times.
+      const result = await service.run({ product: { name: 'fixture-product', folder: home }, runId: 'run-bounds-retries', limits: { retries: 0 } });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.state).toBe('failed');
+      expect(attempts).toBe(1);
+      await service.stop();
+      const reopened = await createTestDatabaseOwner({ store: databasePath, btreeGist: true });
+      try { expect((await readRunBounds(reopened, 'run-bounds-retries')).retries).toBe(0); } finally { await reopened.close(); }
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  }), 60_000);
+
+  test('a request\'s unit bound reaches the orchestrator: one unit planned, the run partial', async () => await withStorePreparationOwner(async () => {
+    const home = await mkdtemp(join(tmpdir(), 'madarch-fill-bounds-units-'));
+    const databasePath = join(home, 'store', 'graph');
+    try {
+      const service = trackedService({
+        databasePath,
+        registry: basicRegistry(),
+        wiring: (_product, { owner }) => ({
+          graphContract: withAssertionContract(EMPTY_CONTRACT),
+          operations: fixtureOperations(owner),
+          snapshot: () => SNAPSHOT,
+          configuration: () => undefined,
+          graph: () => fakeGraph().reader,
+          inputs: () => ({ commit: 'a1b2c3d4' }),
+        }),
+      });
+      await requestStorePreparation(databasePath);
+      const result = await service.run({ product: { name: 'fixture-product', folder: home }, runId: 'run-bounds-units', workers: 2, limits: { maxUnits: 1 } });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.units.map((unit) => unit.unitId)).toEqual(['snapshot/src']);
+      expect(result.state).toBe('completed_partial');
+      await service.stop();
+      const reopened = await createTestDatabaseOwner({ store: databasePath, btreeGist: true });
+      try { expect(await readRunBounds(reopened, 'run-bounds-units')).toMatchObject({ maxUnits: 1, plannedUnits: 1, leftOutUnits: 3 }); } finally { await reopened.close(); }
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  }), 60_000);
 });
 
 describe('admission within the slots, by priority', () => {

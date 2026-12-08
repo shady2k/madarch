@@ -33,6 +33,10 @@ export interface FillRunJob {
   readonly model?: string;
   readonly reasoning?: string;
   readonly tokenCap?: number;
+  /** The most units this run plans, every stage together (madarch-huq3.2); absent, the run plans whatever its stages name. */
+  readonly maxUnits?: number;
+  /** The attempts one generation of a unit gets (madarch-huq3.2); absent, the orchestrator's own default. */
+  readonly retries?: number;
   /** The task the press named, when it named one. */
   readonly task?: string;
   /**

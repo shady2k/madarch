@@ -205,15 +205,15 @@ export function createKnowledgePart(
  * the agent is a string or null, and the cap is a whole number of tokens, 1 or more, or null for no cap.
  */
   async function selectionBody(request: Request): Promise<
-    | { readonly selection: { readonly selected: readonly string[]; readonly agent: string | null; readonly model: string | null; readonly reasoning: string | null; readonly tokenCap: number | null; readonly pluginsOnly: boolean } }
+    | { readonly selection: { readonly selected: readonly string[]; readonly agent: string | null; readonly model: string | null; readonly reasoning: string | null; readonly tokenCap: number | null; readonly maxUnits: number | null; readonly retries: number | null; readonly pluginsOnly: boolean } }
   | { readonly bad: Handled }
 > {
   const plain = notJson(request);
   if (plain !== undefined) return { bad: refused(415, { message: `${here()}: ${plain}` }) };
   let body: unknown;
   try { body = await request.json(); } catch (error) { return { bad: refused(400, { message: `${here()}: the request body is not JSON: ${(error as Error).message}` }) }; }
-  const asked = body as { selected?: unknown; agent?: unknown; model?: unknown; reasoning?: unknown; tokenCap?: unknown; pluginsOnly?: unknown } | null;
-  if (asked === null || typeof asked !== 'object') return { bad: refused(400, { message: `${here()}: the body is { selected: [kind...], agent?, model?, reasoning?, tokenCap?, pluginsOnly? }` }) };
+  const asked = body as { selected?: unknown; agent?: unknown; model?: unknown; reasoning?: unknown; tokenCap?: unknown; maxUnits?: unknown; retries?: unknown; pluginsOnly?: unknown } | null;
+  if (asked === null || typeof asked !== 'object') return { bad: refused(400, { message: `${here()}: the body is { selected: [kind...], agent?, model?, reasoning?, tokenCap?, maxUnits?, retries?, pluginsOnly? }` }) };
   const selected = asked.selected;
   if (!Array.isArray(selected) || selected.some((kind) => typeof kind !== 'string' || kind.trim() === '')) {
     return { bad: refused(400, { field: 'selected', message: `${here()}: "selected" is the list of entity kinds the catalogue has checked, each a kind of the product's manifest` }) };
@@ -230,10 +230,18 @@ export function createKnowledgePart(
   if (asked.tokenCap !== undefined && asked.tokenCap !== null && (typeof asked.tokenCap !== 'number' || !Number.isInteger(asked.tokenCap) || asked.tokenCap < 1)) {
     return { bad: refused(400, { field: 'tokenCap', message: `${product.folder}/madarch/catalog.yaml:1: token cap must be a positive integer` }) };
   }
+  // The press's own bounds (madarch-huq3.2): the units this run plans, every stage together, and the attempts one generation
+  // gets. A value the run cannot honour is refused by its field's name and what that field is, as the token cap is.
+  if (asked.maxUnits !== undefined && asked.maxUnits !== null && (typeof asked.maxUnits !== 'number' || !Number.isInteger(asked.maxUnits) || asked.maxUnits < 1)) {
+    return { bad: refused(400, { field: 'maxUnits', message: `${product.folder}/madarch/catalog.yaml:1: max units must be a positive integer` }) };
+  }
+  if (asked.retries !== undefined && asked.retries !== null && (typeof asked.retries !== 'number' || !Number.isInteger(asked.retries) || asked.retries < 0)) {
+    return { bad: refused(400, { field: 'retries', message: `${product.folder}/madarch/catalog.yaml:1: retries must be a whole number, 0 or more` }) };
+  }
   if (asked.pluginsOnly !== undefined && typeof asked.pluginsOnly !== 'boolean') {
     return { bad: refused(400, { field: 'pluginsOnly', message: `${here()}: "pluginsOnly" is true to run the deterministic plugins only, leaving the agent's fields unfilled` }) };
   }
-  return { selection: { selected: (selected as string[]).map((kind) => kind.trim()), agent: (asked.agent as string | null | undefined) ?? null, model: (asked.model as string | null | undefined) ?? null, reasoning: (asked.reasoning as string | null | undefined) ?? null, tokenCap: (asked.tokenCap as number | null | undefined) ?? null, pluginsOnly: asked.pluginsOnly === true } };
+  return { selection: { selected: (selected as string[]).map((kind) => kind.trim()), agent: (asked.agent as string | null | undefined) ?? null, model: (asked.model as string | null | undefined) ?? null, reasoning: (asked.reasoning as string | null | undefined) ?? null, tokenCap: (asked.tokenCap as number | null | undefined) ?? null, maxUnits: (asked.maxUnits as number | null | undefined) ?? null, retries: (asked.retries as number | null | undefined) ?? null, pluginsOnly: asked.pluginsOnly === true } };
 }
 
 /** The code a fill press refusal carries, so a page can say it in the reader's language. */
@@ -500,7 +508,7 @@ function fillRefusalCode(message: string): string | undefined {
       // The press answers the plan it runs, which fields the agent fills included: a press that needs an agent and chose
       // none is refused with that plan, so the page can ask for one and name what waits for it (madarch-64o5.63).
       const plan = await product.fillPlan(asked.selection.selected, asked.selection.pluginsOnly, request.signal);
-      const started = await product.startFill({ selected: asked.selection.selected, agent: asked.selection.agent, ...(asked.selection.model === null ? {} : { model: asked.selection.model }), ...(asked.selection.reasoning === null ? {} : { reasoning: asked.selection.reasoning }), ...(asked.selection.tokenCap === null ? {} : { tokenCap: asked.selection.tokenCap }), pluginsOnly: asked.selection.pluginsOnly, targets: { kinds: targets.targets.order, requested: asked.selection.selected, ...(targets.targets.vertex === undefined ? {} : { vertex: targets.targets.vertex }), ...(asked.selection.pluginsOnly ? { pluginsOnly: true } : {}) } });
+      const started = await product.startFill({ selected: asked.selection.selected, agent: asked.selection.agent, ...(asked.selection.model === null ? {} : { model: asked.selection.model }), ...(asked.selection.reasoning === null ? {} : { reasoning: asked.selection.reasoning }), ...(asked.selection.tokenCap === null ? {} : { tokenCap: asked.selection.tokenCap }), ...(asked.selection.maxUnits === null ? {} : { maxUnits: asked.selection.maxUnits }), ...(asked.selection.retries === null ? {} : { retries: asked.selection.retries }), pluginsOnly: asked.selection.pluginsOnly, targets: { kinds: targets.targets.order, requested: asked.selection.selected, ...(targets.targets.vertex === undefined ? {} : { vertex: targets.targets.vertex }), ...(asked.selection.pluginsOnly ? { pluginsOnly: true } : {}) } });
       if (!started.started) return refused(409, { message: started.message, ...(fillRefusalCode(started.message) === undefined ? {} : { code: fillRefusalCode(started.message) }) });
       return { response: json(202, { runId: started.runId, fill: started.fill, order: targets.targets.order, plan }) };
     }, true, true),

@@ -26,7 +26,7 @@ import { setProductOperationRunState } from '../graph/operation-host.js';
 import { failRequestedFill } from './fill-run.js';
 import { KindCountsCache } from './kind-counts-cache.js';
 import { logsAnswer, type LogPage, type LogQuery } from './logs.js';
-import { cancelRun, failAndSettleRun, finishRunPartial, RUN_ORPHAN_AFTER_MS, type RunCleanupContext } from '../fill/orchestrator.js';
+import { cancelRun, DEFAULT_ORCHESTRATOR_LIMITS, failAndSettleRun, finishRunPartial, RUN_ORPHAN_AFTER_MS, type RunCleanupContext } from '../fill/orchestrator.js';
 import { createOneGraphSchema } from '../graph/one-graph.js';
 import { readPinnedGraphContract } from '../product/preparation-contract.js';
 import type { FillStateDatabase } from '../graph/fill-state.js';
@@ -58,7 +58,7 @@ import { startKnowledgeFill } from './fill-run.js';
 import { prepareFillRunListEntry, readFillRunDetail, usageReportOf } from './fill-runs.js';
 import { cappedTokensOf } from '../fill/agent-meter.js';
 import { FINAL_RUN_STATES, runPhaseOf, type RunState } from '../fill/fsm.js';
-import { askRunControl, askRunStop, readFillEnd, readProgressNotices, readRunConfiguration, readRunPauseSetting, readRunPublicationCount, recordRunPauseSetting, writeCancelledEndIfUnfinished, writeFillEndIfAbsent, writeFillEndIfPausedOrAbsent } from '../graph/fill-orchestration.js';
+import { askRunControl, askRunStop, readFillEnd, readProgressNotices, readRunBounds, readRunConfiguration, readRunPauseSetting, readRunPublicationCount, recordRunPauseSetting, type RunBounds, writeCancelledEndIfUnfinished, writeFillEndIfAbsent, writeFillEndIfPausedOrAbsent } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
 import { createRun, readActiveRunId, readProductFillState, readRuns, hasSuccessfulFill, readRun, readLiveRun, liveRunOf, readRunUnitsIn, readStoreFillRun, readStoreStamp, storeFillRunOf, type RunRecord } from '../graph/fill-state.js';
 import { fillWritesPages } from '../fill/steps.js';
@@ -373,6 +373,8 @@ export class KnowledgeProduct {
     usage: AgentUsageReport | null | undefined;
     outcomes: Map<string, Awaited<ReturnType<typeof readProducerOutcomes>>>;
     ends: Map<string, Awaited<ReturnType<typeof readFillEnd>>>;
+    /** The bounds the runs the answer names were pressed with and what their planning made of them (madarch-huq3.2). */
+    bounds: Map<string, RunBounds>;
     /** The live run's progress, read in the same snapshot: the status poll reads no byte of the run's raw trace. */
     progress?: { readonly runId: string; readonly view: FillProgressView };
   } | undefined;
@@ -424,6 +426,13 @@ export class KnowledgeProduct {
       for (const run of snapshot.runs.filter(run => FINAL_RUN_STATES.includes(run.state) && (run.runId === latest?.runId || run.runId === this.fillRunId || run.runId === snapshot.chain?.context.activeRunId))) {
         ends.set(run.runId, await readFillEnd(database, run.runId).catch(() => null));
       }
+      // The bounds of the runs this answer may name: a product whose press limited the units it plans says so in `/api/status`
+      // (madarch-huq3.2), read with the run records the same snapshot holds.
+      const bounds = new Map<string, RunBounds>();
+      for (const runId of new Set([latest?.runId, this.fillRunId, snapshot.chain?.context.activeRunId])) {
+        if (runId === undefined || runId === null) continue;
+        bounds.set(runId, await readRunBounds(database, runId).catch(() => ({ maxUnits: null, retries: null, plannedUnits: 0, leftOutUnits: 0 })));
+      }
       const outcomes = await withSpan('fill.producer-outcomes.snapshot', {}, async () => {
         const outcomes = new Map<string, Awaited<ReturnType<typeof readProducerOutcomes>>>();
         const runIds = new Set([latest?.runId, this.fillRunId, snapshot.chain?.context.activeRunId]);
@@ -454,7 +463,7 @@ export class KnowledgeProduct {
           await tx.query('RELEASE SAVEPOINT agent_usage');
         }
       }
-      return { owner, snapshot, configuration, usage, outcomes, ends, ...(progress === undefined ? {} : { progress }) };
+      return { owner, snapshot, configuration, usage, outcomes, ends, bounds, ...(progress === undefined ? {} : { progress }) };
     });
     const previous = this.fillStateMemo;
     if (previous?.owner === owner) {
@@ -1584,7 +1593,7 @@ export class KnowledgeProduct {
   }
 
   /** Starts the fill if none is running; the answer says whether it started and why not. */
-  async startFill(options: { selected?: readonly string[]; agent?: string | null; model?: string; reasoning?: string; tokenCap?: number; expectAgent?: string | null; language?: string; task?: string; taskPages?: readonly string[]; pluginsOnly?: boolean; targets?: { readonly kinds: readonly string[]; readonly vertex?: string; readonly requested?: readonly string[]; readonly pluginsOnly?: boolean } } = {}): Promise<{ started: true; runId: string; fill: FillState } | { started: false; message: string; fill: FillState }> {
+  async startFill(options: { selected?: readonly string[]; agent?: string | null; model?: string; reasoning?: string; tokenCap?: number; maxUnits?: number; retries?: number; expectAgent?: string | null; language?: string; task?: string; taskPages?: readonly string[]; pluginsOnly?: boolean; targets?: { readonly kinds: readonly string[]; readonly vertex?: string; readonly requested?: readonly string[]; readonly pluginsOnly?: boolean } } = {}): Promise<{ started: true; runId: string; fill: FillState } | { started: false; message: string; fill: FillState }> {
     // The model and the reasoning level this run asks of its agent (madarch-64o5.90): named by the press, written nowhere.
     const preferences: AgentPreferences = { ...(options.model === undefined ? {} : { model: options.model }), ...(options.reasoning === undefined ? {} : { reasoning: options.reasoning }) };
     if (this.running !== undefined) {
@@ -1607,9 +1616,15 @@ export class KnowledgeProduct {
     const pluginsOnly = options.pluginsOnly === true || options.targets?.pluginsOnly === true;
     // An explicit hard cap belongs to this press. The product's soft pause is recorded separately for agent runs.
     const tokenCap = options.tokenCap;
+    // The press's own bounds on what it asks for (madarch-huq3.2): the units the run plans and the attempts one generation
+    // gets. A bound it cannot honour is refused here, before the run claims its slot.
+    const maxUnits = options.maxUnits;
+    const retries = options.retries;
     let pauseAfterTokens: number | null;
     try {
       if (tokenCap !== undefined && (!Number.isInteger(tokenCap) || tokenCap < 1)) throw new Error(`${read.manifest.file}:1: token cap must be a positive integer`);
+      if (maxUnits !== undefined && (!Number.isInteger(maxUnits) || maxUnits < 1)) throw new Error(`${read.manifest.file}:1: max units must be a positive integer`);
+      if (retries !== undefined && (!Number.isInteger(retries) || retries < 0)) throw new Error(`${read.manifest.file}:1: retries must be a whole number, 0 or more`);
       const selectedAgent = pluginsOnly ? undefined : options.agent === undefined ? configuredPluginAgent(this.storeFolder(), this.env) : options.agent === null ? undefined : pluginAgentOptions(options.agent, this.env, join(this.storeFolder(), 'agent-runs'), preferences);
       pauseAfterTokens = selectedAgent === undefined ? null : this.pauseAfterTokens();
       const plan = planManifestFill(read.manifest, product.folder, options.targets?.kinds, true, options.targets?.requested, pluginsOnly);
@@ -1708,7 +1723,7 @@ export class KnowledgeProduct {
     // store that stands, never pays its own open on a page's thread (measured: the first answers after a press waited
     // 1.9 s for it on two cores, one of them busy).
     if (publication?.status !== 'pending') await this.open().catch(() => undefined);
-    const request = { ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.model === undefined ? {} : { model: options.model }), ...(options.reasoning === undefined ? {} : { reasoning: options.reasoning }), ...(tokenCap === undefined ? {} : { tokenCap }), ...(wanted === undefined ? {} : { language: wanted }), ...(task === undefined ? {} : { task }), ...(options.targets === undefined ? {} : { targets: { ...options.targets, ...(pluginsOnly ? { pluginsOnly: true } : {}) } }) };
+    const request = { ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.model === undefined ? {} : { model: options.model }), ...(options.reasoning === undefined ? {} : { reasoning: options.reasoning }), ...(tokenCap === undefined ? {} : { tokenCap }), ...(maxUnits === undefined ? {} : { maxUnits }), ...(retries === undefined ? {} : { retries }), ...(wanted === undefined ? {} : { language: wanted }), ...(task === undefined ? {} : { task }), ...(options.targets === undefined ? {} : { targets: { ...options.targets, ...(pluginsOnly ? { pluginsOnly: true } : {}) } }) };
     // The run's id names its trace, which the answer's progress is read from: it is the press's own moment, as every
     // reader of a run's trace finds it.
     const runId = `fill-${startedAt.replace(/[-:.]/gu, '').replace(/Z$/u, 'Z')}`;
@@ -1727,7 +1742,7 @@ export class KnowledgeProduct {
     // The repository the run reads, as the product declares it: the card says what it is reading
     // before the run's own trace has a unit to count.
     this.fillRunId = runId;
-    this.fill = { state: 'running', runPhase: 'running', startedAt, runId, commit: 0, commits: 0, gaps: 0, ...(repositories[0] === undefined ? {} : { repository: repositories[0].name }) };
+    this.fill = { state: 'running', runPhase: 'running', startedAt, runId, commit: 0, commits: 0, gaps: 0, ...(repositories[0] === undefined ? {} : { repository: repositories[0].name }), limits: { maxUnits: maxUnits ?? null, retries: retries ?? DEFAULT_ORCHESTRATOR_LIMITS.retries } };
     this.notify();
     this.running = (async () => {
       try {
@@ -1755,7 +1770,7 @@ export class KnowledgeProduct {
    * Fills the store in this process (madarch-8bdc.9): what `madarch fill`, a test that drives this class alone and every
    * caller that is not the api role does. The server's products ask a fill process instead (`runQueuedFill`).
    */
-  private async runInlineFill(product: ProductIdentity, runId: string, asked: { readonly agent?: string | null; readonly model?: string; readonly reasoning?: string; readonly tokenCap?: number; readonly language?: string; readonly task?: string; readonly selection?: import('../fill/fsm.js').RunSelection; readonly targets?: { readonly kinds: readonly string[]; readonly vertex?: string; readonly requested?: readonly string[]; readonly pluginsOnly?: boolean } } = {}): Promise<void> {
+  private async runInlineFill(product: ProductIdentity, runId: string, asked: { readonly agent?: string | null; readonly model?: string; readonly reasoning?: string; readonly tokenCap?: number; readonly maxUnits?: number; readonly retries?: number; readonly language?: string; readonly task?: string; readonly selection?: import('../fill/fsm.js').RunSelection; readonly targets?: { readonly kinds: readonly string[]; readonly vertex?: string; readonly requested?: readonly string[]; readonly pluginsOnly?: boolean } } = {}): Promise<void> {
     const storeFolder = this.storeFolder();
     this.fillRunId = runId;
     let result: KnowledgeFillResult | undefined;
@@ -1770,6 +1785,8 @@ export class KnowledgeProduct {
         env: this.env,
         ...(asked.agent === undefined ? {} : { pluginAgent: asked.agent === null ? null : pluginAgentOptions(asked.agent, this.env, join(storeFolder, 'agent-runs'), { ...(asked.model === undefined ? {} : { model: asked.model }), ...(asked.reasoning === undefined ? {} : { reasoning: asked.reasoning }) }) }),
         ...(asked.tokenCap === undefined ? {} : { tokenCap: asked.tokenCap }),
+        ...(asked.maxUnits === undefined ? {} : { maxUnits: asked.maxUnits }),
+        ...(asked.retries === undefined ? {} : { retries: asked.retries }),
         prepareContract: async (contract) => await requestStorePreparation(storeDatabasePath(storeFolder), contract),
         ...(asked.targets === undefined ? {} : { targets: asked.targets }),
         onPublish: () => { void this.published(undefined).catch(() => undefined); },
@@ -1814,7 +1831,7 @@ export class KnowledgeProduct {
    * api role never fills in the process that answers pages — a fill process of the same binary claims the job, reads git
    * and publishes into the store, and the pages read what it published. The two talk only through PostgreSQL.
    */
-  private async runQueuedFill(product: ProductIdentity, runId: string, asked: { readonly agent?: string | null; readonly model?: string; readonly reasoning?: string; readonly tokenCap?: number; readonly language?: string; readonly task?: string; readonly selection?: import('../fill/fsm.js').RunSelection; readonly targets?: { readonly kinds: readonly string[]; readonly vertex?: string; readonly requested?: readonly string[]; readonly pluginsOnly?: boolean } }): Promise<void> {
+  private async runQueuedFill(product: ProductIdentity, runId: string, asked: { readonly agent?: string | null; readonly model?: string; readonly reasoning?: string; readonly tokenCap?: number; readonly maxUnits?: number; readonly retries?: number; readonly language?: string; readonly task?: string; readonly selection?: import('../fill/fsm.js').RunSelection; readonly targets?: { readonly kinds: readonly string[]; readonly vertex?: string; readonly requested?: readonly string[]; readonly pluginsOnly?: boolean } }): Promise<void> {
     const storeFolder = this.storeFolder();
     this.fillRunId = runId;
     let state: string | undefined;
@@ -1825,7 +1842,7 @@ export class KnowledgeProduct {
       // One queue per product, opened with its store and closed with it: starting and stopping the queue's own scheduler
       // around every press cost more than the fill it asked for.
       this.fillQueue ??= await openFillRunQueue(owner);
-      const job = { product: product.folder, store: storeFolder, runId, ...(asked.agent === undefined ? {} : { agent: asked.agent }), ...(asked.model === undefined ? {} : { model: asked.model }), ...(asked.reasoning === undefined ? {} : { reasoning: asked.reasoning }), ...(asked.tokenCap === undefined ? {} : { tokenCap: asked.tokenCap }), ...(asked.language === undefined ? {} : { language: asked.language }), ...(asked.task === undefined ? {} : { task: asked.task }), ...(asked.targets === undefined ? {} : { targets: asked.targets }) };
+      const job = { product: product.folder, store: storeFolder, runId, ...(asked.agent === undefined ? {} : { agent: asked.agent }), ...(asked.model === undefined ? {} : { model: asked.model }), ...(asked.reasoning === undefined ? {} : { reasoning: asked.reasoning }), ...(asked.tokenCap === undefined ? {} : { tokenCap: asked.tokenCap }), ...(asked.maxUnits === undefined ? {} : { maxUnits: asked.maxUnits }), ...(asked.retries === undefined ? {} : { retries: asked.retries }), ...(asked.language === undefined ? {} : { language: asked.language }), ...(asked.task === undefined ? {} : { task: asked.task }), ...(asked.targets === undefined ? {} : { targets: asked.targets }) };
       let asked0 = await enqueueFillRun(this.fillQueue, job);
       if (!asked0.created) {
         // A job the queue still holds is one whose attempt ended without settling — a process that died — and the sweep
@@ -2794,8 +2811,13 @@ export class KnowledgeProduct {
       && memo?.progress?.runId === activeRunId ? memo.progress.view : undefined;
     const sameRun = activeRunId === this.fillRunId;
     const run = sameRun && fields.run !== null ? { run: fields.run } : {};
+    // The bounds the run's record holds (madarch-huq3.2): a run this process adopted from the store says what its press
+    // limited it to, and what its planning made of that limit.
+    const stored = activeRunId === undefined ? undefined : memo?.bounds.get(activeRunId);
+    const limits = stored === undefined || (stored.maxUnits === null && stored.retries === null)
+      ? undefined : { maxUnits: stored.maxUnits, retries: stored.retries };
     if (this.fill.state === 'running') {
-      return { ...this.fill, ...(this.fillRunId === undefined ? {} : { runId: this.fillRunId }), ...(sameRun && progress !== undefined ? { progress } : {}), ...run };
+      return { ...this.fill, ...(this.fillRunId === undefined ? {} : { runId: this.fillRunId }), ...(sameRun && progress !== undefined ? { progress } : {}), ...(limits === undefined ? {} : { limits }), ...run };
     }
     const extras = {
       ...(fields.counts === undefined ? {} : { counts: fields.counts }),

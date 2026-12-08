@@ -142,6 +142,10 @@ function narrowed(wiring: Awaited<ReturnType<typeof createStagesFill>>['wiring']
 export async function runFill(options: RunFillOptions): Promise<FillRunAnswer> {
   const product = resolve(options.product);
   if (options.tokenCap !== undefined && (!Number.isInteger(options.tokenCap) || options.tokenCap < 1)) throw new Error(`${resolve(product, 'madarch/catalog.yaml')}:1: token cap must be a positive integer`);
+  const maxUnits = options.limits?.maxUnits;
+  if (maxUnits !== undefined && (!Number.isInteger(maxUnits) || maxUnits < 1)) throw new Error(`${resolve(product, 'madarch/catalog.yaml')}:1: max units must be a positive integer`);
+  const retries = options.limits?.retries;
+  if (retries !== undefined && (!Number.isInteger(retries) || retries < 0)) throw new Error(`${resolve(product, 'madarch/catalog.yaml')}:1: retries must be a whole number, 0 or more`);
   const runId = options.runId ?? `fill-${String(Date.now())}`;
   const store = options.store ?? options.home ?? join(tmpdir(), 'madarch-fill-home');
   const traced = openTrace({ store, runId, append: options.claim !== undefined, retention: rawRetentionOf(process.env as Record<string, string | undefined>) });
@@ -208,7 +212,6 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
       registry: fill.registry,
       wiring: () => wiring,
       ...(options.clock === undefined ? {} : { clock: options.clock }),
-      ...(options.limits === undefined ? {} : { limits: options.limits }),
       ...(options.log === undefined ? {} : { log: options.log }),
       ...(options.sink === undefined ? {} : { sink: options.sink }),
       ...(options.workers === undefined ? {} : { workers: options.workers }),
@@ -218,6 +221,9 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
       options.onService?.(service);
       const result = await service.run({
         product: fill.product, runId, ...(options.claim === undefined ? {} : { claim: options.claim }),
+        // The run's own bounds (madarch-huq3.2): the press's unit limit and attempts, applied to this run alone over the one
+        // `OrchestratorLimits` the host builds its orchestrator from.
+        ...(options.limits === undefined ? {} : { limits: options.limits }),
         // The resume is the run's own state machine's step, taken by the process that drives it: the store's observed
         // spend is read here, where the store's owner stands, and the host applies the bound under the run's own fence.
         ...(options.resume === undefined ? {} : {

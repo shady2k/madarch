@@ -100,6 +100,11 @@ export interface FillRunRequest {
   };
   readonly workers?: number;
   readonly maxPasses?: number;
+  /**
+   * The bounds this run is pressed with, beside the service's own (madarch-huq3.2): the units it may plan and the attempts one
+   * generation gets. The service builds the run's orchestrator over one `OrchestratorLimits`, never over a second set.
+   */
+  readonly limits?: Partial<OrchestratorLimits>;
 }
 
 export interface FillRunResult {
@@ -276,17 +281,24 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
 
   const orchestrators = new Map<string, FillOrchestrator>();
 
-  async function orchestratorFor(product: FillProduct): Promise<FillOrchestrator | RefusedFillRun> {
-    const held = orchestrators.get(product.name);
+  /**
+   * The orchestrator for one product under one set of limits (madarch-huq3.2): a run pressed with bounds of its own drives over
+   * an orchestrator of those bounds, and every later run of the product without them drives over the service's. The
+   * limits are the orchestrator's own from its creation, so a run never moves another run's bounds.
+   */
+  async function orchestratorFor(product: FillProduct, override?: Partial<OrchestratorLimits>): Promise<FillOrchestrator | RefusedFillRun> {
+    const key = `${product.name}\u0000${override === undefined ? '' : JSON.stringify(Object.entries(override).sort(([left], [right]) => byCodePoint(left, right)))}`;
+    const held = orchestrators.get(key);
     if (held !== undefined) return held;
+    const runLimits = override === undefined ? limits : { ...limits, ...override };
     const wired = await wiringOf(product);
     if ('ok' in wired) return wired;
     const { wiring, registry } = wired;
     const { owner, queue } = await open();
     const attemptSeconds = wiring.pluginMaxMinutes === undefined
-      ? limits.attemptSeconds
-      : Math.max(limits.attemptSeconds, unitJobAttemptSeconds(wiring.pluginMaxMinutes));
-    await queue.declare({ name: queueName, leaseSeconds: attemptSeconds, heartbeatSeconds: limits.heartbeatSeconds, retries: 0, retryDelaySeconds: 0, retryBackoff: false, singletons: true });
+      ? runLimits.attemptSeconds
+      : Math.max(runLimits.attemptSeconds, unitJobAttemptSeconds(wiring.pluginMaxMinutes));
+    await queue.declare({ name: queueName, leaseSeconds: attemptSeconds, heartbeatSeconds: runLimits.heartbeatSeconds, retries: 0, retryDelaySeconds: 0, retryBackoff: false, singletons: true });
     const built = createOrchestrator({
       database: { transaction: owner.transaction.bind(owner), graphContract: wiring.graphContract },
       registry,
@@ -305,7 +317,7 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
         return await consumeFillControl(product.folder, runId);
       },
       ...(wiring.guard === undefined ? {} : { guard: wiring.guard }),
-      limits,
+      limits: runLimits,
       ...(options.log === undefined ? {} : { log: options.log }),
     });
     orchestrators.set(product.name, built);
@@ -358,7 +370,7 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
       if (options.wiring !== undefined && options.owner === undefined && databasePath === undefined) {
         return { ok: false, code: 'fill-orchestrator/no-store', reason: `fill-orchestrator: this service was given no store for ${JSON.stringify(request.product.name)}: name the product's owner or its database path (src/fill/orchestrator-host.ts)` };
       }
-      const built = await withSpan('fill.ready', { 'madarch.product': request.product.name }, async () => await orchestratorFor(request.product));
+      const built = await withSpan('fill.ready', { 'madarch.product': request.product.name }, async () => await orchestratorFor(request.product, request.limits));
       if ('ok' in built) return built;
       const orchestrator = built;
       beginRunHeartbeat(orchestrator, request.runId, request.claim);
