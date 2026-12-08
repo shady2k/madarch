@@ -463,7 +463,7 @@ describe('madarch init', () => {
     const startHelp = runCommand(['start', '--help'], {});
     expect(startHelp.status).toBe(0);
     expect(startHelp.stdout).toContain('--home'); expect(startHelp.stdout).toContain('--port');
-    expect(startHelp.stdout).not.toContain('--no-open'); expect(startHelp.stdout).not.toContain('--host');
+    expect(startHelp.stdout).not.toContain('--no-open'); expect(startHelp.stdout).toContain('--host');
     const home = scratchFolder();
     const refuse = runCommand(['start', '--no-open'], { MADARCH_HOME: home });
     expect(refuse.status).toBe(2);
@@ -476,16 +476,15 @@ describe('madarch init', () => {
     }
   });
 
-  test("a per-command --host is refused on the shared daemon's loopback path", () => {
+  test("start takes the bind address; init does not, since the home's server owns it", () => {
     const home = scratchFolder();
     const newRun = runCommand(['init', '--host', '10.0.0.5'], { MADARCH_HOME: home });
     expect(newRun.status).toBe(2);
     expect(newRun.stderr).toContain('--host');
     expect(newRun.stderr).toContain('unknown option');
-    const startRun = runCommand(['start', '--host', '10.0.0.5'], { MADARCH_HOME: home });
-    expect(startRun.status).toBe(2);
-    expect(startRun.stderr).toContain('--host');
-    expect(startRun.stderr).toContain('unknown option');
+    // `start` owns the address the one server binds: it takes the flag and reports where it answered.
+    const startRun = runCommand(['start', '--host', 'not-an-address'], { MADARCH_HOME: home });
+    expect(startRun.stderr).not.toContain('unknown option');
   });
 
   test('a missing option value exits 2 naming the flag', () => {

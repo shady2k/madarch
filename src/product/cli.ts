@@ -154,10 +154,10 @@ interface CommandSpec {
 
 /** The specs the subcommands answer to, whole. */
 export const COMMANDS: Record<string, CommandSpec> = {
-  start: { positionals: [], flags: { home: true, product: false, port: true, open: false, branch: false, yes: false } },
+  start: { positionals: [], flags: { home: true, product: false, port: true, open: false, branch: false, yes: false, host: true } },
   stop: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false } },
   status: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false } },
-  'daemon-serve': { positionals: [], flags: { home: true, product: false, port: true, open: false, branch: false, yes: false } },
+  'daemon-serve': { positionals: [], flags: { home: true, product: false, port: true, open: false, branch: false, yes: false, host: true } },
   // One product's knowledge store, filled by the one orchestrator (decision 0033, item 1): the same fill the
   // wiki's button starts, over the store the wiki reads. It serves nothing and takes no agent.
   fill: { positionals: [], flags: { home: true, product: true, port: false, open: false, branch: false, yes: false, workers: true, probe: true, agent: true, entity: true, vertex: true, maxUnits: true, retries: true } },
@@ -749,10 +749,10 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
   const { home, port } = parsed;
 
   if (command === 'list') return list(home, parsed.json);
-  if (command === 'start') return await startDaemon({ home, port });
+  if (command === 'start') return await startDaemon({ home, port, host: parsed.host });
   if (command === 'stop') return stopDaemon({ home });
   if (command === 'status') return daemonStatus({ home });
-  if (command === 'daemon-serve') return await serveDaemon({ home, port: port ?? 4180 });
+  if (command === 'daemon-serve') return await serveDaemon({ home, port: port ?? 4180, host: parsed.host });
 /** The fill role: this process takes the fills pressed for the products of the home and runs them (madarch-8bdc.9). */
 async function fillRoleCommand(rest: readonly string[]): Promise<number> {
   const { createDatabaseOwner } = await import('../adapters/database-owner.js');
