@@ -14,7 +14,6 @@ import { entityAddress, sourceAddress, type BrokenWhy, type Resolution } from '.
 import { DOMAINS_FOLDER, PRODUCT_PATH } from '../writer/units.js';
 import type { Author } from './entities.js';
 import type { LoopGraph } from './graph.js';
-import { type PlaceView, type TaskScope } from './tasks.js';
 import type { ProblemText, ProblemTextCode } from '../problems/types.js';
 import type { Unplaced } from './plan.js';
 import { ruleForKind } from '../problems/rules.js';
@@ -280,36 +279,3 @@ export async function listProblems(input: ProblemInput): Promise<ProblemListing>
 // ---- the scoped tasks of answers (madarch-m38l.14) ------------------------------------------
 
 /** One scope of a task, as it is stored and as a reader says it. */
-interface TaskScopeRow {
-  readonly scope: TaskScope;
-  readonly words: string;
-  /** The place as a reader says it: a heading and a title, each a link. */
-  readonly place: PlaceView;
-}
-
-/** How a task closed: by a commit of a repository, or by a person. */
-type TaskClosureView =
-  | { readonly repository: string; readonly commit: string; readonly at: string; readonly subject: string }
-  | { readonly person: true; readonly at: string | null };
-
-export interface TaskRow {
-  readonly id: string;
-  readonly slug: string;
-  readonly title: string;
-  readonly status: 'open' | 'closed';
-  readonly file: string;
-  readonly question: string;
-  readonly answer: string;
-  /** The problem this task was opened from, when it was (madarch-m38l.19). */
-  readonly problemId?: string;
-  readonly at: string;
-  readonly by: Author;
-  readonly grounds: readonly string[];
-  readonly scope: readonly TaskScopeRow[];
-  readonly closedBy: TaskClosureView | null;
-  /** What the change reaches through the graph: null when it could not be read, with the reason in `problem`. */
-  readonly impact: { readonly pages: number; readonly statements: number } | null;
-  /** Why the impact could not be read: a task whose impact is unknown says so, and never shows an empty list. */
-  readonly problem?: string;
-}
-

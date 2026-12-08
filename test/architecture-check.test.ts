@@ -113,6 +113,57 @@ function writeModule(root: string, file: string, lines: readonly string[]): void
 }
 
 /** The line a module writes a piece of text on, 1-based: what the check must name. */
+test('HTTP architecture refuses orphan addresses and extra servers', async () => {
+  const root = fixtureProject();
+  try {
+    writeModule(root, 'src/knowledge/addresses.ts', ["export const API = { orphan: '/api/orphan' } as const;"]);
+    writeModule(root, 'src/server/http.ts', ["route('POST', '/api/dead', () => new Response('', { status: 410 }));"]);
+    writeModule(root, 'src/extra-server.ts', ['Bun.serve({ port: 1234 });']);
+    const report = await architectureCheck({ root, rules: ['no-dead-http-routes', 'single-http-server'] });
+    expect(report.found.some(one => one.rule === 'no-dead-http-routes' && one.symbol?.includes('orphan'))).toBe(true);
+    expect(report.found.some(one => one.rule === 'no-dead-http-routes' && one.symbol?.includes('410'))).toBe(true);
+    expect(report.found.some(one => one.rule === 'single-http-server' && one.file === 'src/extra-server.ts')).toBe(true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('HTTP routes trace a delegated 410 and reject unreadable mounted apps', async () => {
+  const root = fixtureProject();
+  try {
+    writeModule(root, 'src/knowledge/addresses.ts', ["export const API = { live: '/api/live' } as const;"]);
+    writeModule(root, 'src/server/http.ts', ["route('POST', API.live, request => knowledge.retired(request));", "homeApp.route('/child', childApp);"]);
+    writeModule(root, 'src/server/knowledge.ts', ["export const handlers = { retired: request => product.retired(request) };"]);
+    writeModule(root, 'src/knowledge/product.ts', ["class Product { retired() { throw new LoopRefusal(410, 'gone'); } }"]);
+    const report = await architectureCheck({ root, rules: ['no-dead-http-routes'] });
+    expect(report.found.some(one => one.symbol?.includes('410'))).toBe(true);
+    expect(report.found.some(one => one.symbol?.includes('mount'))).toBe(true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('mounted Hono routes count their prefix and inspect their handlers', async () => {
+  const root = fixtureProject();
+  try {
+    writeModule(root, 'src/knowledge/addresses.ts', ["export const API = { live: '/prefix/live' } as const;"]);
+    writeModule(root, 'src/server/http.ts', ["const child = new Hono();", "child.get('/x', () => new Response('', { status: 410 }));", "child.get('/live', handler);", "app.route('/prefix', child);"]);
+    const report = await architectureCheck({ root, rules: ['no-dead-http-routes'] });
+    expect(report.found.some(one => one.symbol?.includes('410') && one.symbol.includes('/prefix/x'))).toBe(true);
+    expect(report.found.some(one => one.symbol?.includes('orphan live'))).toBe(false);
+    expect(report.found.some(one => one.symbol?.includes('unreadable mount'))).toBe(false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('imported mounted apps are followed recursively', async () => {
+  const root = fixtureProject();
+  try {
+    writeModule(root, 'src/knowledge/addresses.ts', ["export const API = { live: '/p/n/live' } as const;"]);
+    writeModule(root, 'src/server/http.ts', ["import { child as mounted } from './child.js';", "app.route('/p', mounted);"]);
+    writeModule(root, 'src/server/child.ts', ["export const child = new Hono();", "const nested = new Hono();", "nested.get('/live', handle);", "nested.get('/gone', () => new Response('', { status: 410 }));", "child.route('/n', nested);"]);
+    const report = await architectureCheck({ root, rules: ['no-dead-http-routes'] });
+    expect(report.found.some(one => one.symbol?.includes('/p/n/gone'))).toBe(true);
+    expect(report.found.some(one => one.symbol?.includes('orphan live'))).toBe(false);
+    expect(report.found.some(one => one.symbol?.includes('unreadable mount'))).toBe(false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 function lineOf(lines: readonly string[], text: string): number {
   const index = lines.findIndex((line) => line.includes(text));
   if (index < 0) throw new Error(`the fixture's case writes ${JSON.stringify(text)} on no line`);

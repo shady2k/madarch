@@ -11,7 +11,7 @@
 import { whoIsTheUser } from '../identity/identity.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import type { Author, Question, Correction } from './entities.js';
+import type { Author } from './entities.js';
 
 const run = promisify(execFile);
 
@@ -22,8 +22,6 @@ export class LoopRefusal extends Error {
   }
 }
 
-export interface Answered extends Committed { readonly question: Question; }
-export interface Corrected extends Committed { readonly correction: Correction; }
 
 export interface Committed {
   readonly committed: boolean;

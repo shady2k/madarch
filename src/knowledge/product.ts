@@ -91,14 +91,12 @@ import { GRAPH_VERDICT_VALIDATOR_VERSION, graphVerdictFingerprint, graphVerdictR
 import { documentOpinions } from './anchors.js';
 import { Resolver } from './resolve.js';
 import { graphProblemDismissals } from '../loop/graph.js';
-import { commitFiles, localIdentity, LoopRefusal, type Answered, type Corrected } from '../loop/answer.js';
-import { type PlannedTask } from '../loop/tasks.js';
-import { type TaskChoice, type TaskProposal } from '../loop/propose.js';
+import { commitFiles, localIdentity, LoopRefusal } from '../loop/answer.js';
 import { pinnedProductSources, sourceRange, sourceTextOf, visibleSourcePath } from './product-pinned-source.js';
 import type { RepositoryPin as PinnedRepositoryPin } from '../plugin/repository-snapshot.js';
 import type { FileTextResult } from './file-text-shape.js';
 import { planRefresh, type RefreshPlan } from '../loop/plan.js';
-import { type ProblemListing, type TaskRow } from '../loop/views.js';
+import { type ProblemListing } from '../loop/views.js';
 import { collectProblems, linkProblemTasks } from '../problems/index.js';
 import { defaultSettings } from '../problems/types.js';
 import { WikiReadError } from './read-error.js';
@@ -3368,31 +3366,6 @@ export class KnowledgeProduct {
     if (held === undefined || held.binary || !held.complete || (address?.blob !== undefined && held.blob !== address.blob)) return undefined;
     const commit = address?.commit ?? held.commit;
     return { text: held.text, repository: held.repository, ...(commit === null ? {} : { commit }) };
-  }
-
-  // ---- the loop of questions and corrections (madarch-m38l.7) ---------------------------------
-
-  /** A person's answer: written into the question's file and committed with the person as author. */
-  async answer(_slug: string, _text: string): Promise<Answered> {
-    throw new LoopRefusal(410, `${resolve(this.folder, 'madarch/catalog.yaml')}:1: authored entities now live in the database. Open the kind in the catalogue and use New or Edit, or use madarch entity. Lifecycle operations are not available on this path.`);
-  }
-
-  async proposeTask(_question: string, _choice: TaskChoice, _asked?: 'en' | 'ru'): Promise<TaskProposal> {
-    throw new LoopRefusal(410, `${join(this.folder, KINDS_FILE)}:1: create an authored entity from its kind instead. Task lifecycle commands are not available.`);
-  }
-
-  /** Closes a task by hand: the file says who and when, and the change is committed as the reader. */
-  async closeTask(_id: string): Promise<{ task: PlannedTask; state: 'closed'; committed: boolean; note?: string; commit?: string }> {
-    throw new LoopRefusal(410, `${resolve(this.folder, 'madarch/catalog.yaml')}:1: authored entities now live in the database. Open the kind in the catalogue and use New or Edit, or use madarch entity. Lifecycle operations are not available on this path.`);
-  }
-
-  async runTask(_id: string): Promise<{ ok: true; task: TaskRow; pages: readonly string[]; fill: FillState } | { ok: false; message: string }> {
-    return { ok: false, message: `${join(this.folder, KINDS_FILE)}:1: authored task lifecycle commands are not available. CRUD never starts an agent or fill.` };
-  }
-
-  /** A person's correction of a statement: a new file, committed with the person as author. */
-  async correct(_statement: string, _reason: string): Promise<Corrected> {
-    throw new LoopRefusal(410, `${resolve(this.folder, 'madarch/catalog.yaml')}:1: authored entities now live in the database. Open the kind in the catalogue and use New or Edit, or use madarch entity. Lifecycle operations are not available on this path.`);
   }
 
   async problems(signal?: AbortSignal, countOnly = false): Promise<ProblemListing> {

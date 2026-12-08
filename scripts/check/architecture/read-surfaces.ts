@@ -21,7 +21,7 @@ import { parse as parseYaml } from 'yaml';
 import { kindTypeNameOf, typeNameOf } from '../../../src/graphql/names.js';
 import { parseSync } from '@swc/core';
 import { existsSync } from 'node:fs';
-import { absolutePathOf, type ModuleSet } from './sources.js';
+import { absolutePathOf, moduleSet, type ModuleSet } from './sources.js';
 import { orderedViolations, type ArchitectureViolation } from './violation.js';
 
 /**
@@ -79,13 +79,8 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   { method: '*', path: '/api/graph-verdicts' },
   { method: '*', path: '/api/rewrite-pages' },
   { method: '*', path: '/api/start-fresh' },
-  { method: '*', path: '/api/answer' },
-  { method: '*', path: '/api/correction' },
   { method: '*', path: '/api/problem-dismiss' },
   { method: '*', path: '/api/problem-task' },
-  { method: '*', path: '/api/task-propose' },
-  { method: '*', path: '/api/task-close' },
-  { method: '*', path: '/api/task-run' },
   // The authored writes are commands section 8 keeps; the authored reads are GraphQL's.
   { method: 'POST', path: '/api/authored' },
   { method: 'PATCH', path: '/api/authored' },
@@ -421,6 +416,147 @@ export function routeViolations(root: string): ArchitectureViolation[] {
   }
   return orderedViolations(violations);
 }
+
+export function deadHttpViolations(root: string): ArchitectureViolation[] {
+  const file = ROUTE_MODULE;
+  const { ast, bytes } = parseModule(root, file);
+  const api = apiRoutesOf(root);
+  const constants = new Map([...stringConstantsOfModule(root, file), ...importedStringConstantsOf(root, file)]);
+  const found: ArchitectureViolation[] = [];
+  const paths = new Set<string>();
+  // Follow named handlers through the knowledge boundary and product methods. A visited set bounds recursion.
+  const definitions = new Map<string, Node[]>();
+  for (const source of ['src/server/knowledge.ts', 'src/knowledge/product.ts']) {
+    if (!existsSync(absolutePathOf(root, source))) continue;
+    const tree = parseModule(root, source).ast;
+    for (const node of nodesOf(tree)) {
+      if (!['KeyValueProperty', 'ClassMethod', 'FunctionDeclaration'].includes(String(node['type']))) continue;
+      const key = (node['key'] ?? node['identifier']) as Node | undefined;
+      if (key?.['type'] !== 'Identifier') continue;
+      const name = String(key['value']);
+      definitions.set(name, [...(definitions.get(name) ?? []), node]);
+    }
+  }
+  const containsGone = (node: Node | undefined, seen = new Set<string>()): boolean => {
+    for (const part of nodesOf(node)) {
+      if (part['type'] === 'NumericLiteral' && part['value'] === 410) return true;
+      if (part['type'] !== 'CallExpression') continue;
+      const callee = part['callee'] as Node | undefined;
+      const object = callee?.['object'] as Node | undefined;
+      const property = callee?.['property'] as Node | undefined;
+      if (callee?.['type'] !== 'MemberExpression' || object?.['type'] !== 'Identifier' || !['knowledge', 'product'].includes(String(object['value'])) || property?.['type'] !== 'Identifier') continue;
+      const name = String(property['value']);
+      if (seen.has(name)) continue;
+      seen.add(name);
+      if ((definitions.get(name) ?? []).some(definition => containsGone(definition, seen))) return true;
+    }
+    return false;
+  };
+  const walkMounted = (source: string, appName: string, prefix: string, visited: Set<string>): boolean => {
+    const identity = `${source}:${appName}`;
+    if (visited.has(identity)) return false;
+    visited.add(identity);
+    const parsed = parseModule(root, source);
+    const nodes = [...nodesOf(parsed.ast)];
+    const declared = nodes.some(node => {
+      if (node['type'] !== 'VariableDeclarator') return false;
+      const id = node['id'] as Node | undefined;
+      const init = node['init'] as Node | undefined;
+      const ctor = init?.['callee'] as Node | undefined;
+      return id?.['type'] === 'Identifier' && id['value'] === appName && init?.['type'] === 'NewExpression' && ctor?.['type'] === 'Identifier' && ctor['value'] === 'Hono';
+    });
+    if (!declared) {
+      for (const imp of nodes.filter(node => node['type'] === 'ImportDeclaration')) {
+        const specifier = String((imp['source'] as Node | undefined)?.['value'] ?? '');
+        if (!specifier.startsWith('.')) continue;
+        for (const binding of (imp['specifiers'] as Node[] | undefined) ?? []) {
+          const local = binding['local'] as Node | undefined;
+          if (local?.['value'] !== appName || binding['type'] !== 'ImportSpecifier') continue;
+          const imported = (binding['imported'] as Node | undefined)?.['value'] ?? appName;
+          const joined = resolveImport(dirnamePosix(source), specifier);
+          const base = joined.endsWith('.js') ? joined.slice(0, -3) : joined;
+          const target = [`${base}.ts`, `${base}.tsx`, joined].find(candidate => existsSync(absolutePathOf(root, candidate)));
+          return target !== undefined && walkMounted(target, String(imported), prefix, visited);
+        }
+      }
+      return false;
+    }
+    const localConstants = new Map([...stringConstantsOfModule(root, source), ...importedStringConstantsOf(root, source)]);
+    for (const node of nodes) {
+      if (node['type'] !== 'CallExpression') continue;
+      const callee = node['callee'] as Node | undefined;
+      const object = callee?.['object'] as Node | undefined;
+      const property = callee?.['property'] as Node | undefined;
+      if (callee?.['type'] !== 'MemberExpression' || object?.['type'] !== 'Identifier' || object['value'] !== appName || property?.['type'] !== 'Identifier') continue;
+      const method = String(property['value']);
+      if (![...HONO_METHODS, ...HONO_MOUNTS].includes(method)) continue;
+      const args = ((node['arguments'] as Node[] | undefined) ?? []).map(arg => (arg['expression'] as Node | undefined) ?? arg);
+      const routePath = pathOf(args[method === 'on' ? 1 : 0], localConstants, api);
+      const line = lineAt(parsed.bytes, (node['span'] as { start: number }).start);
+      if (routePath === undefined) {
+        found.push({ rule: 'no-dead-http-routes', file: source, line, symbol: `unreadable route on ${appName}` });
+        continue;
+      }
+      const fullPath = `${prefix.endsWith('/') ? prefix.slice(0, -1) : prefix}${routePath.startsWith('/') ? routePath : `/${routePath}`}`;
+      if (HONO_MOUNTS.includes(method)) {
+        const nested = args[1];
+        if (method !== 'route' || nested?.['type'] !== 'Identifier' || !walkMounted(source, String(nested['value']), fullPath, new Set(visited))) found.push({ rule: 'no-dead-http-routes', file: source, line, symbol: `unreadable mount ${method}` });
+      } else {
+        paths.add(fullPath);
+        if (containsGone(args.at(-1))) found.push({ rule: 'no-dead-http-routes', file: source, line, symbol: `410 route ${fullPath}` });
+      }
+    }
+    return true;
+  };
+  const calls = [...nodesOf(ast)].filter(node => {
+    if (node['type'] !== 'CallExpression') return false;
+    const callee = node['callee'] as Node | undefined;
+    if (callee?.['type'] === 'Identifier' && callee['value'] === 'route') return true;
+    const object = callee?.['object'] as Node | undefined;
+    const property = callee?.['property'] as Node | undefined;
+    return callee?.['type'] === 'MemberExpression' && object?.['type'] === 'Identifier' && ['app', 'homeApp'].includes(String(object['value'])) && property?.['type'] === 'Identifier' && [...HONO_METHODS, ...HONO_MOUNTS].includes(String(property['value']));
+  });
+  for (const call of calls) {
+    const callee = call['callee'] as Node;
+    const property = callee['property'] as Node | undefined;
+    const name = String(property?.['value'] ?? 'route');
+    const args = ((call['arguments'] as Node[] | undefined) ?? []).map(arg => (arg['expression'] as Node | undefined) ?? arg);
+    const path = pathOf(args[name === 'on' || callee['type'] === 'Identifier' ? 1 : 0], constants, api);
+    if (path !== undefined) paths.add(path);
+    const line = lineAt(bytes, (call['span'] as { start: number }).start);
+    if (callee['type'] === 'MemberExpression' && HONO_MOUNTS.includes(name)) {
+      const child = args[1];
+      if (name !== 'route' || path === undefined || child?.['type'] !== 'Identifier' || !walkMounted(file, String(child['value']), path, new Set())) {
+        found.push({ rule: 'no-dead-http-routes', file, line, symbol: `unreadable mount ${name}` });
+      }
+      continue;
+    }
+    if (containsGone(args.at(-1))) {
+      found.push({ rule: 'no-dead-http-routes', file, line, symbol: `410 route ${path ?? '<unknown>'}` });
+    }
+  }
+  for (const [key, path] of api) if (!paths.has(path)) found.push({ rule: 'no-dead-http-routes', file: 'src/knowledge/addresses.ts', line: 1, symbol: `orphan ${key}: ${path}` });
+  return orderedViolations(found);
+}
+
+/** Short-lived internal servers do not expose a second product API. */
+const INTERNAL_SERVERS = new Set(['src/server/http.ts', 'src/adapters/store-preparation-owner.ts', 'src/fill/agent-graph.ts', 'src/product-wiki/serve.ts']);
+export function singleHttpServerViolations(root: string): ArchitectureViolation[] {
+  const found: ArchitectureViolation[] = [];
+  for (const file of moduleSet(root, ['src']).modules) {
+    if (INTERNAL_SERVERS.has(file)) continue;
+    const { ast, bytes } = parseModule(root, file);
+    for (const node of nodesOf(ast)) {
+      const callee = node['callee'] as Node | undefined;
+      const object = callee?.['object'] as Node | undefined;
+      const property = callee?.['property'] as Node | undefined;
+      if (node['type'] === 'CallExpression' && callee?.['type'] === 'MemberExpression' && object?.['type'] === 'Identifier' && object['value'] === 'Bun' && property?.['type'] === 'Identifier' && property['value'] === 'serve') found.push({ rule: 'single-http-server', file, line: lineAt(bytes, (node['span'] as { start: number }).start), symbol: 'Bun.serve' });
+    }
+  }
+  return orderedViolations(found);
+}
+
+/** The kinds the starter catalogue declares as data: every `catalog/<area>/<subgroup>/<kind>.yaml` whose name is dotted. */
 
 /** The catalogue identifiers that are data in a GraphQL document. */
 function catalogueNames(root: string): { kinds: Set<string>; graphql: Set<string>; generated: Set<string> } {
