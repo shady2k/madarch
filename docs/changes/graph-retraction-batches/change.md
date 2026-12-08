@@ -24,12 +24,14 @@ A plugin's final reconciliation hands one writer call every group of the batch: 
 The same answers now cost the batch one read:
 
 - `removeSelectedFields` answers the selected-field withdrawals of a segment of one batch from one locked
-  endpoint read and one admission. `removeEntities` groups adjacent withdrawals of the same kind: a
+  endpoint read and one admission where field checks can share it. Scoped withdrawals and withdrawals with
+  evidence checks retain individual admissions in input order. `removeEntities` groups adjacent withdrawals of the same kind: a
   whole-retirement run keeps `removeIndependentEntities`, a selected-field run takes the new one, and a person's
   own withdrawal or one that names `$exists` keeps a pass of its own, because a later draft's endpoint is then
   read after it.
 - `resolveEdgeRemovals` resolves the ends of every removal in the batch with one locked read and the edges with
-  one lookup. A fill-control end keeps its own read, because its activity is the fill's current state rather than
+  one lookup. References named by UID share a read of their stored keys and parent identities before
+  identity and scope validation. A fill-control end keeps its own read, because its activity is the fill's current state rather than
   the graph's. Each edge's own stream is still withdrawn by `withdrawEdge` under its own permission and scope
   check.
 - `readEndpoints` answers one position per requested reference, a refused identity included, so every caller
@@ -37,9 +39,9 @@ The same answers now cost the batch one read:
 - `context.beginPreconditions` reads the terms of the whole batch once: every group's stated revisions and
   source-scoped stream positions, and one locked read of every subject they name. `terms.check` answers a group
   from that read; a group whose subject an earlier group of the batch wrote is asked again with its own read,
-  which is what asking group by group after each write answers. `src/fill/plugin-turns.ts` marks what an applied
-  group wrote, naming the subjects of its drafts, and marks the batch unnamed when those identities cannot be
-  derived, so no term is ever answered from a guess.
+  which is what asking group by group after each write answers. A group keeps its own validation error until it
+  is reached. After a vertex retirement or a publication with key edges, later groups re-read all their terms to
+  account for incident-edge, cascade and key-edge effects.
 
 ## Out of scope
 

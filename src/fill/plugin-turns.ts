@@ -1177,12 +1177,10 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
    * The subjects one group's drafts write, as their identities name them (ALX-3169): the answer a later group's terms
    * are re-read for. Naming them derives identities and reads nothing.
    */
-  const writtenSubjects = async (tx: import('../history-types.js').OuterTransaction, checked: { unit: CheckedOperation }, operation: import('../plugin/protocol.js').PluginFactsOperation): Promise<string[]> => {
-    const drafts = draftsOf(checked, operation);
+  const writtenSubjects = async (tx: import('../history-types.js').OuterTransaction, drafts: ReturnType<typeof draftsOf>): Promise<string[]> => {
     const subjects: WriteSubject[] = [
       ...drafts.vertices.map(vertex => ({ sort: 'vertex' as const, kind: vertex.kind, key: vertex.key, ...(vertex.keyEdges === undefined ? {} : { keyEdges: vertex.keyEdges }) })),
       ...(drafts.edges ?? []).map(edge => ({ sort: 'edge' as const, kind: edge.kind, from: edge.from, to: edge.to, ...(edge.discriminator === undefined ? {} : { discriminator: edge.discriminator }) })),
-      ...drafts.removals.map(removal => ({ sort: 'vertex' as const, kind: removal.kind, key: removal.key, ...(removal.keyEdges === undefined ? {} : { keyEdges: removal.keyEdges }) })),
       ...(drafts.edgeRemovals ?? []).map(removal => ({ sort: 'edge' as const, kind: removal.kind, from: removal.from, to: removal.to, ...(removal.discriminator === undefined ? {} : { discriminator: removal.discriminator }) })),
     ];
     return await Promise.all(subjects.map(subject => subjectUid(tx, wiring.contract, subject, 1)));
@@ -1436,10 +1434,15 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
               answers.set(group.key, { key: group.key, status: 'deferred', blockers: held });
               continue;
             }
-            const written = await applyFacts(tx, checked, group.operation);
-            // What this group wrote is what a later group's terms must be re-read for: a group the batch has already
-            // changed is never answered from the read every group shared.
-            try { terms.wrote(await writtenSubjects(tx, checked, group.operation)); } catch { terms.wroteUnnamed(); }
+            const drafts = draftsOf(checked, group.operation);
+            const written = await applyPluginFacts(tx, wiring.contract, drafts, 1, { author: `${unit.plugin.id}@${unit.lock.version}` });
+            // Retirement can withdraw incident edges and cascade to children. Publication can assert key edges.
+            // Neither set is fully named by the drafts, so later groups must read their terms again.
+            if (drafts.removals.length > 0 || drafts.vertices.some(vertex => Object.keys(vertex.keyEdges ?? {}).length > 0)) {
+              terms.wroteUnnamed();
+            } else {
+              try { terms.wrote(await writtenSubjects(tx, drafts)); } catch { terms.wroteUnnamed(); }
+            }
             applied.push({ group, checked });
             answers.set(group.key, { key: group.key, status: 'applied', written });
           }

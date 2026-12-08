@@ -153,3 +153,18 @@ test('a group whose subject an earlier group wrote is asked again, and refuses t
     expect(refusal).toContain('REVISION_CONFLICT');
   }
 }, 60_000);
+
+test('a stale first group is reported before a malformed later group', async () => {
+  const stale = [{ uid: fixture.unitUid, recordedSequence: '999999999' }];
+  const condition = subjectGroups(1)[0]![0]!;
+  const malformed = [condition, condition];
+  await expect(fixture.host.execute({ key: 'ordered-refusals', request: {} }, async (_tx, context) => {
+    const terms = await context.beginPreconditions([stale, malformed]);
+    await terms.check(stale);
+    await terms.check(malformed);
+  })).rejects.toThrow('REVISION_CONFLICT');
+  await expect(fixture.host.execute({ key: 'malformed-first', request: {} }, async (_tx, context) => {
+    const terms = await context.beginPreconditions([malformed, stale]);
+    await terms.check(malformed);
+  })).rejects.toThrow('MALFORMED_PRECONDITION');
+}, 60_000);

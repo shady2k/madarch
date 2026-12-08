@@ -153,3 +153,42 @@ test('a group\'s edge removals resolve their ends in one read, whatever the numb
     (await tx.query<{ uid: string }>(`SELECT e.uid::text AS uid FROM edge e JOIN entity k ON k.id=e.entity_id WHERE k.name='fixture.links' AND NOT graph_edge_active(e.id,k.name,1)`)).rows);
   expect(inactive).toHaveLength(3);
 });
+
+test('a denied field is reported before a later selected-field endpoint is missing', async () => {
+  await expect(owner.transaction('write', async tx => {
+    await bindTestWriteCapability(tx, graph);
+    const binding = requireWriteCapability(tx);
+    bindWriteCapability(tx, { ...binding, permissions: [
+      { kind: 'fixture.term', properties: ['note'], assert: true, retractOwn: true },
+    ] });
+    await publishGraphDrafts(tx, graph, { vertices: [], removals: [
+      { ...ref('t1'), producer: 'fixture', selectedFields: ['definition'] },
+      { ...ref('absent'), producer: 'fixture', selectedFields: ['note'] },
+    ] });
+  })).rejects.toThrow('FORBIDDEN_SOURCE: fixture.term.definition');
+});
+
+test('the complete structural UID lookup stays constant for one or three edges', async () => {
+  const resolved = await owner.run(tx => tx.query<{ uid: string; name: string }>(
+    "SELECT n.uid::text, n.key->>'name' AS name FROM node n JOIN entity k ON k.id=n.entity_id WHERE k.name='fixture.term'",
+  ));
+  const uids = new Map(resolved.rows.map(row => [row.name, row.uid]));
+  const refByUid = (name: string) => ({ kind: 'fixture.term', key: {}, uid: uids.get(name)! });
+  const drafts = {
+    vertices: [], removals: [],
+    edgeRemovals: [['t1', 't2'], ['t2', 't3'], ['t1', 't3']].map(([from, to]) => ({
+      kind: 'fixture.links', from: refByUid(from!), to: refByUid(to!), producer: 'fixture',
+    })),
+  };
+  // Withdraw the streams before measuring so the complete call includes only resolution and stream probes.
+  await measure(async tx => { await publishGraphDrafts(tx, graph, drafts); });
+  const one = (await measure(async tx => {
+    await publishGraphDrafts(tx, graph, { ...drafts, edgeRemovals: drafts.edgeRemovals.slice(0, 1) });
+  })).statements;
+  const three = (await measure(async tx => {
+    await publishGraphDrafts(tx, graph, drafts);
+  })).statements;
+  // Stored keys and parents, locked endpoints, and edge identities each cost one statement.
+  // The remaining statement per edge probes its stream.
+  expect([one, three]).toEqual([4, 6]);
+});

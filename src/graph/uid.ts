@@ -5,6 +5,18 @@ function uuid(bytes: Uint8Array): string {
   const hex=Buffer.from(bytes).toString('hex');
   return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20,32)}`;
 }
+/** The lowercase, hyphenated spelling used for graph UIDs. */
+export function isCanonicalUuid(value: string): boolean {
+  if (value.length !== 36) return false;
+  for (let i = 0; i < value.length; i++) {
+    const char = value[i]!;
+    if (i === 8 || i === 13 || i === 18 || i === 23) {
+      if (char !== '-') return false;
+    } else if (!(char >= '0' && char <= '9') && !(char >= 'a' && char <= 'f')) return false;
+  }
+  return true;
+}
+
 /** Length-delimited names cannot collide by moving separators between fields. */
 export function keyUid(kind: string, values: readonly string[]): string {
   const tuple=['madarch.identity.v1',kind,...values];

@@ -5,7 +5,7 @@ import type { SqlExecutor } from '../sql-driver.js';
 import { withSpan } from '../obs/trace.js';
 import { endpointKindNames, assertionValueTableName, graphContractVersion, type GraphContract, type EntityRefDraft, type KeyValueDraft, type VertexDraft, type VertexRemovalDraft, type EdgeDraft, type EdgeRemovalDraft, type EvidenceDraft, type FieldContract, type VertexContract } from './contract.js';
 import { withAssertionContract } from './system-contract.js';
-import { keyUid, newUid } from './uid.js';
+import { isCanonicalUuid, keyUid, newUid } from './uid.js';
 import {validateEvidenceLocator} from './evidence-locator.js';
 import { validateFieldValue,validateValueContracts } from './value-validation.js';
 import { scanMentions } from './mentions.js';
@@ -277,16 +277,64 @@ export async function resolveEntityRefs(executor:SqlExecutor,declared:GraphContr
 }
 
 interface RemovalEndpoint extends Record<string, unknown> {id:string;uid:string;kind:string;active:boolean}
+function storedKeyRoles(contract:GraphContract):{kind:string;edge:string;direction:string}[]{
+ return contract.vertex.flatMap(kind=>(kind.keyEdges??[]).map(role=>({kind:kind.name,edge:role.edge,direction:role.direction})));
+}
+
+/** Read the stored keys and their parent identities for all requested UIDs in one snapshot. */
+async function readStoredReferenceNodes(executor:SqlExecutor,uids:readonly string[],keyRoles:ReturnType<typeof storedKeyRoles>):Promise<BatchNode[]>{
+ return (await withSpan('graph.write.storedReferenceBatch',{'db.system':'postgres'},()=>executor.query<BatchNode>(`WITH RECURSIVE roles AS MATERIALIZED (
+  SELECT DISTINCT kind,edge,direction FROM jsonb_to_recordset($2::jsonb) role(kind text,edge text,direction text)
+ ), wanted(uid) AS (
+  SELECT unnest($1::uuid[]) UNION
+  SELECT parent.uid FROM wanted w CROSS JOIN LATERAL (SELECT child.* FROM node child WHERE child.uid=w.uid OFFSET 0) child JOIN entity ck ON ck.id=child.entity_id
+  JOIN roles role ON role.kind=ck.name
+  JOIN entity ek ON ek.name=role.edge AND ek.sort='edge'
+  CROSS JOIN LATERAL (
+   SELECT e.to_node AS id FROM edge e WHERE role.direction='from' AND e.entity_id=ek.id AND e.from_node=child.id
+   UNION ALL
+   SELECT e.from_node AS id FROM edge e WHERE role.direction='to' AND e.entity_id=ek.id AND e.to_node=child.id
+  ) link JOIN node parent ON parent.id=link.id
+ ) SELECT n.id::text,n.uid::text,k.name AS kind,n.key,n.identity_scope::text AS scope,
+ coalesce((SELECT jsonb_agg(jsonb_build_object('kind',pk.name,'uid',parent.uid,'edge',role.edge,'direction',role.direction))
+ FROM roles role
+ JOIN entity ek ON ek.name=role.edge AND ek.sort='edge'
+ CROSS JOIN LATERAL (
+  SELECT e.to_node AS id FROM edge e WHERE role.direction='from' AND e.entity_id=ek.id AND e.from_node=n.id
+  UNION ALL
+  SELECT e.from_node AS id FROM edge e WHERE role.direction='to' AND e.entity_id=ek.id AND e.to_node=n.id
+ ) link JOIN node parent ON parent.id=link.id JOIN entity pk ON pk.id=parent.entity_id
+ WHERE role.kind=k.name),'[]'::jsonb) AS parents
+ FROM wanted w CROSS JOIN LATERAL (SELECT n.* FROM node n WHERE n.uid=w.uid OFFSET 0) n JOIN entity k ON k.id=n.entity_id`,[uids,JSON.stringify(keyRoles)]))).rows;
+}
+
+function resolveStoredReference(contract:GraphContract,nodes:ReadonlyMap<string,BatchNode>,ref:EntityRefDraft,visited:readonly string[]=[]):EntityRefDraft{
+  if(!namedByUid(ref))return ref;
+  const uid=ref.uid!;
+  const kind=contract.vertex.find(vertex=>vertex.name===ref.kind);
+  if(!kind)throw new Error(`${WHERE}:74: UNKNOWN_KIND ${ref.kind}`);
+  if(visited.includes(uid))throw new Error(`${WHERE}:74: KEY_EDGE_CYCLE ${ref.kind}`);
+  const held=nodes.get(uid);if(!held||held.kind!==ref.kind)throw new Error(`${WHERE}:74: MISSING_ENDPOINT ${ref.kind} ${uid}`);
+  const keyEdges:Record<string,EntityRefDraft>={};
+  for(const role of kind.keyEdges??[]){const parents=held.parents.filter(parent=>parent.edge===role.edge&&parent.direction===role.direction);if(parents.length!==1)throw new Error(`${WHERE}:74: REQUIRED_PARENT ${ref.kind}.${role.role}`);const parent=parents[0]!;keyEdges[role.role]=resolveStoredReference(contract,nodes,{kind:parent.kind,uid:parent.uid,key:{}},[...visited,uid]);}
+  return {...ref,key:held.key as EntityRefDraft['key'],...(Object.keys(keyEdges).length?{keyEdges}:{})};
+}
+
 /**
  * The subjects a batch of references names, resolved in one locked read: one answer per reference, **in its own
  * position**. A reference the writer refuses an identity for keeps its place too, so the caller pairs every answer with
  * the draft it asked about and reads the first refusal exactly where it stands (ALX-3169).
  */
 async function readEndpoints(executor:SqlExecutor,contract:GraphContract,refs:readonly EntityRefDraft[],context:number):Promise<(RemovalEndpoint|{error:unknown})[]>{
+  // PostgreSQL also accepts noncanonical UUID spellings. Keep those on the individual path, where
+  // an invalid spelling cannot prevent an earlier draft from reporting its own refusal.
+  const batchable=(ref:EntityRefDraft)=>namedByUid(ref)&&isCanonicalUuid(ref.uid!);
+  const uids=[...new Set(refs.filter(batchable).map(ref=>ref.uid!))];
+  const nodes=new Map((uids.length===0?[]:await readStoredReferenceNodes(executor,uids,storedKeyRoles(contract))).map(node=>[node.uid,node]));
   const named:({kind:string;uid:string}|{error:unknown})[]=[];
   for(const ref of refs){
    try {
-    const resolved=await storedReference(executor,contract,ref);
+    const resolved=batchable(ref)?resolveStoredReference(contract,nodes,ref):await storedReference(executor,contract,ref);
     named.push({kind:ref.kind,uid:await refUid(executor,contract,resolved,context)});
    } catch(error) { named.push({error}); }
   }
@@ -318,23 +366,22 @@ async function readEndpoints(executor:SqlExecutor,contract:GraphContract,refs:re
  * refuses keeps its draft's place, so the first refusal is the one the one-at-a-time path named.
  */
 async function resolveEdgeRemovals(executor:SqlExecutor,contract:GraphContract,removals:readonly EdgeRemovalDraft[],context:number):Promise<({id:string}|undefined)[]>{
- const plain:{draft:number;side:'from'|'to';position:number}[]=[];
  const batch:EntityRefDraft[]=[];
- for(const [index,draft] of removals.entries())for(const side of ['from','to'] as const){
-  if(isFillControlEndpoint(draft.kind,draft[side].kind))continue;
-  plain.push({draft:index,side,position:batch.length});batch.push(draft[side]);
- }
- const resolved=batch.length===0?[]:await readEndpoints(executor,contract,batch,context);
- const ends=new Map<number,{id:string}>();
- for(const [position,answer] of resolved.entries()){
+ const positions=removals.map(draft=>{
+  const positionOf=(side:'from'|'to'):number|undefined=>{
+   if(isFillControlEndpoint(draft.kind,draft[side].kind))return undefined;
+   return batch.push(draft[side])-1;
+  };
+  return {from:positionOf('from'),to:positionOf('to')};
+ });
+ const resolved=await readEndpoints(executor,contract,batch,context);
+ const endOf=async(index:number,side:'from'|'to'):Promise<{id:string}>=>{
+  const position=positions[index]![side];
+  if(position===undefined)return await endpoint(executor,contract,removals[index]![side],context,true);
+  const answer=resolved[position]!;
   if('error' in answer)throw answer.error;
   if(!answer.active)throw new Error(`${WHERE}:73: MISSING_ENDPOINT ${answer.kind} ${answer.uid}`);
-  ends.set(position,{id:answer.id});
- }
- const endOf=async(index:number,side:'from'|'to'):Promise<{id:string}>=>{
-  const draft=removals[index]!;
-  const held=plain.find(one=>one.draft===index&&one.side===side);
-  return held===undefined?await endpoint(executor,contract,draft[side],context,isFillControlEndpoint(draft.kind,draft[side].kind)):ends.get(held.position)!;
+  return answer;
  };
  const wanted:{ord:number;kind:string;f:string;t:string;discriminator:string}[]=[];
  for(const [index,draft] of removals.entries()){
@@ -510,7 +557,6 @@ async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,draft
  for(const draft of drafts.vertices)permitted(binding,contract,draft.kind,'$exists');
  for(const uid of [binding.sourceUid,binding.principalUid,binding.operationUid,...(binding.unitUid?[binding.unitUid]:[])])requested.add(uid);
  const {entities,instant,accepted}=await immutableCatalogue(executor,contract);
- const keyRoles=contract.vertex.flatMap(kind=>(kind.keyEdges??[]).map(role=>({kind:kind.name,edge:role.edge,direction:role.direction})));
  const cache=await immutableLookups(executor);
  const complete=(uid:string,visited=new Set<string>()):boolean=>{
   if(visited.has(uid))return true;visited.add(uid);
@@ -519,27 +565,8 @@ async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,draft
  const missing=[...requested].filter(uid=>!complete(uid));
  // On a complete hit, verify the cached ids still exist without resolving
  // UIDs again. Keep the batch's fixed read shape for fresh and repeat writes.
- const existing=missing.length?(await executor.query<BatchNode>(`WITH RECURSIVE wanted(uid) AS (
-  SELECT unnest($1::uuid[]) UNION
-  SELECT parent.uid FROM wanted w CROSS JOIN LATERAL (SELECT child.* FROM node child WHERE child.uid=w.uid OFFSET 0) child JOIN entity ck ON ck.id=child.entity_id
-  JOIN jsonb_to_recordset($2::jsonb) role(kind text,edge text,direction text) ON role.kind=ck.name
-  JOIN entity ek ON ek.name=role.edge AND ek.sort='edge'
-  CROSS JOIN LATERAL (
-   SELECT e.to_node AS id FROM edge e WHERE role.direction='from' AND e.entity_id=ek.id AND e.from_node=child.id
-   UNION ALL
-   SELECT e.from_node AS id FROM edge e WHERE role.direction='to' AND e.entity_id=ek.id AND e.to_node=child.id
-  ) link JOIN node parent ON parent.id=link.id
- ) SELECT n.id::text,n.uid::text,k.name AS kind,n.key,n.identity_scope::text AS scope,
- coalesce((SELECT jsonb_agg(jsonb_build_object('kind',pk.name,'uid',parent.uid,'edge',role.edge,'direction',role.direction))
- FROM jsonb_to_recordset($2::jsonb) role(kind text,edge text,direction text)
- JOIN entity ek ON ek.name=role.edge AND ek.sort='edge'
- CROSS JOIN LATERAL (
-  SELECT e.to_node AS id FROM edge e WHERE role.direction='from' AND e.entity_id=ek.id AND e.from_node=n.id
-  UNION ALL
-  SELECT e.from_node AS id FROM edge e WHERE role.direction='to' AND e.entity_id=ek.id AND e.to_node=n.id
- ) link JOIN node parent ON parent.id=link.id JOIN entity pk ON pk.id=parent.entity_id
- WHERE role.kind=k.name),'[]'::jsonb) AS parents
- FROM wanted w CROSS JOIN LATERAL (SELECT n.* FROM node n WHERE n.uid=w.uid OFFSET 0) n JOIN entity k ON k.id=n.entity_id`,[missing,JSON.stringify(keyRoles)])).rows:(await executor.query<BatchNode>('SELECT id::text,uid::text FROM node WHERE id=ANY($1::bigint[])',[ [...requested].map(uid=>cache.vertices.get(uid)!.id) ])).rows;
+ const keyRoles=storedKeyRoles(contract);
+ const existing=missing.length?await readStoredReferenceNodes(executor,missing,keyRoles):(await executor.query<BatchNode>('SELECT id::text,uid::text FROM node WHERE id=ANY($1::bigint[])',[ [...requested].map(uid=>cache.vertices.get(uid)!.id) ])).rows;
  if(!missing.length){
   if(existing.length!==requested.size||existing.some(row=>!requested.has(row.uid)||cache.vertices.get(row.uid)?.id!==row.id)||new Set(existing.map(row=>row.uid)).size!==requested.size)throw new Error(`${WHERE}:320: UID_IDENTITY_CONFLICT cached batch identities`);
   for(let i=0;i<existing.length;i++)existing[i]=cache.vertices.get(existing[i]!.uid)!;
@@ -550,15 +577,7 @@ async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,draft
  for(const node of existing)nodes.set(node.uid,node);
  const includeParents=(node:ImmutableVertex):void=>{for(const parent of node.parents){if(nodes.has(parent.uid))continue;const held=cache.vertices.get(parent.uid);if(held){nodes.set(parent.uid,held);includeParents(held);}}};
  for(const node of nodes.values())includeParents(node);
- const resolvedRef=(ref:EntityRefDraft,visited:readonly string[]=[]):EntityRefDraft=>{
-  if(ref.uid===undefined||Object.keys(ref.key).length>0||ref.keyEdges!==undefined)return ref;
-  const held=nodes.get(ref.uid);if(!held||held.kind!==ref.kind)throw new Error(`${WHERE}:74: MISSING_ENDPOINT ${ref.kind} ${ref.uid}`);
-  if(visited.includes(ref.uid))throw new Error(`${WHERE}:74: KEY_EDGE_CYCLE ${ref.kind}`);
-  const keyEdges:Record<string,EntityRefDraft>={};
-  for(const role of kinds.get(ref.kind)?.keyEdges??[]){const parents=held.parents.filter(parent=>parent.edge===role.edge&&parent.direction===role.direction);if(parents.length!==1)throw new Error(`${WHERE}:74: REQUIRED_PARENT ${ref.kind}.${role.role}`);const parent=parents[0]!;keyEdges[role.role]=resolvedRef({kind:parent.kind,uid:parent.uid,key:{}},[...visited,ref.uid]);}
-  return {...ref,key:held.key as EntityRefDraft['key'],...(Object.keys(keyEdges).length?{keyEdges}:{})};
- };
- const referenceUid=async(ref:EntityRefDraft)=>refUid(executor,contract,resolvedRef(ref),context);
+ const referenceUid=async(ref:EntityRefDraft)=>refUid(executor,contract,resolveStoredReference(contract,nodes,ref),context);
  const births:{uid:string;kind:string;key:Record<string,unknown>;scope:string}[]=[];
  const birthByUid=new Map<string,(typeof births)[number]>();
  for(const [index,draft] of drafts.vertices.entries()){
@@ -1081,14 +1100,29 @@ async function removeSingleEntity(executor:SqlExecutor,contract:GraphContract,bi
 async function removeSelectedFields(executor:SqlExecutor,contract:GraphContract,drafts:readonly VertexRemovalDraft[],context:number):Promise<void>{
  if(drafts.length===0)return;
  const endpoints=await readEndpoints(executor,contract,drafts,context);
+ const binding=requireWriteCapability(executor);
  const inputs:AssertionInput[]=[];
+ const flush=async()=>{
+  if(inputs.length===0)return;
+  await writeAssertions(executor,contract,inputs,context);
+  inputs.length=0;
+ };
  for(const [index,found] of endpoints.entries()){
   const draft=drafts[index]!;
-  if('error' in found)throw found.error;
-  if(!found.active)throw new Error(`${WHERE}:73: MISSING_ENDPOINT ${found.kind} ${found.uid}`);
-  for(const property of draft.selectedFields??[])inputs.push({sort:'vertex',kind:draft.kind,subjectId:found.id,property,operation:'retract',evidence:draft.evidence});
+  // An earlier field's admission can refuse even when the endpoint read succeeded.
+  if('error' in found){await flush();throw found.error;}
+  if(!found.active){await flush();throw new Error(`${WHERE}:73: MISSING_ENDPOINT ${found.kind} ${found.uid}`);}
+  // These admissions perform additional checks in separate phases. Keep their original field order.
+  const ordered=binding.scope!==binding.productUid||!!draft.evidence?.length||
+   contract.vertex.some(kind=>kind.name===draft.kind&&kind.evidence?.immutable);
+  if(ordered)await flush();
+  for(const property of draft.selectedFields??[]){
+   const input:AssertionInput={sort:'vertex',kind:draft.kind,subjectId:found.id,property,operation:'retract',evidence:draft.evidence};
+   if(ordered)await writeAssertions(executor,contract,[input],context);
+   else inputs.push(input);
+  }
  }
- if(inputs.length>0)await writeAssertions(executor,contract,inputs,context);
+ await flush();
 }
 
 /** Batch adjacent drafts whose vertex and incident edges can be retired from the same graph state. */

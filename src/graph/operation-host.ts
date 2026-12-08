@@ -395,18 +395,24 @@ export interface PreconditionBatch {
   wroteUnnamed(): void;
 }
 async function preconditionBatch(tx:OuterTransaction,options:OperationHostOptions,groups:readonly (readonly OperationPrecondition[])[],context:number):Promise<PreconditionBatch>{
- const named=await Promise.all(groups.map(group=>namePreconditions(tx,options,group,context)));
- const answered=new Map<readonly OperationPrecondition[],NamedPreconditions>(groups.map((group,index)=>[group,named[index]!]));
- const state=await readPreconditionState(tx,options,{
-  stated:new Map(named.flatMap(one=>[...one.stated])),
-  own:new Map(named.flatMap(one=>[...one.own])),
- });
+ const named=await Promise.allSettled(groups.map(group=>namePreconditions(tx,options,group,context)));
+ const answered=new Map(groups.map((group,index)=>[group,named[index]!]));
+ const stated=new Map<string,string>(),own=new Map<string,{subject:WriteSubject;expected:string|undefined}>();
+ for(const result of named){
+  if(result.status==='rejected')continue;
+  for(const [uid,expected] of result.value.stated)stated.set(uid,expected);
+  for(const [uid,subject] of result.value.own)own.set(uid,subject);
+ }
+ const state=await readPreconditionState(tx,options,{stated,own});
  const written=new Set<string>();
  let unnamed=false;
  return {
   check:async(preconditions)=>{
    if(preconditions.length===0)return;
-   const own=answered.get(preconditions)??await namePreconditions(tx,options,preconditions,context);
+   const prepared=answered.get(preconditions);
+   if(prepared?.status==='rejected')throw prepared.reason;
+   if(prepared===undefined){await checkPreconditions(tx,options,preconditions,context);return;}
+   const own=prepared.value;
    const subjects=[...own.stated.keys(),...own.own.keys()];
    if(unnamed||subjects.some(uid=>written.has(uid))){await checkPreconditions(tx,options,preconditions,context);return;}
    verifyPreconditions(own,state);
