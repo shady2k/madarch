@@ -796,11 +796,20 @@ export class ReadContext {
     return row === null ? undefined : { id: String(row['node_id']), uid: String(row['uid']), kind: String(row['entity']) };
   }
 
+  private taskKindsPresent: Promise<Set<string>> | undefined;
+  private taskRelationsPresent: Promise<Set<string>> | undefined;
+
+  private taskKinds(): Promise<Set<string>> {
+    // A catalogue can have hundreds of empty kinds. Leave their assertion
+    // tables out of the UID and relation membership selectors.
+    return this.taskKindsPresent ??= this.kindsWithRecords(this.readContract.vertex.map(kind => kind.name));
+  }
+
   /** Resolve exact references using the same active identities as the reader. */
   async taskEntity(ref: ReadRef, depth = 0): Promise<EntityValue | 'invalid' | 'unknown' | 'ambiguous' | undefined> {
     await this.developmentSnapshot();
     if ('uid' in ref) {
-      const row = await this.metadataEntityRow(ref.uid);
+      const row = await this.metadataEntityRow(ref.uid, await this.taskKinds());
       return row === null || row['uid'] !== ref.uid ? undefined : this.taskEntityRow(row);
     }
     const kind = this.declaredContract.vertex.find(held => held.name === ref.kind);
@@ -811,6 +820,7 @@ export class ReadContext {
       Object.keys(ref.keyEdges ?? {}).length !== roles.length ||
       roles.some(role => !Object.hasOwn(ref.keyEdges ?? {}, role.role))) return 'invalid';
     if (kind.key.length === 0 && roles.length === 0) return 'invalid';
+    if (!(await this.taskKinds()).has(kind.name)) return undefined;
 
     const parents = await Promise.all(roles.map(role => this.taskEntity(ref.keyEdges![role.role]!, depth + 1)));
     for (const parent of parents) if (parent === undefined || typeof parent === 'string') return parent;
@@ -871,6 +881,11 @@ export class ReadContext {
 
   async taskLinks(entity: EntityValue, side: 'from' | 'to', kinds = this.visibleRelations) {
     await this.developmentSnapshot();
+    const [present, relations] = await Promise.all([
+      this.taskKinds(), this.taskRelationsPresent ??= this.kindsWithRecords(this.visibleRelations, 'edge'),
+    ]);
+    const selected = kinds.filter(kind => relations.has(kind));
+    if (selected.length === 0) return [];
     const near = side === 'from' ? 'from_node' : 'to_node';
     const far = side === 'from' ? 'to_node' : 'from_node';
     const { rows } = await withSpan('graph.task.links', {}, () => this.tx.query<{
@@ -879,9 +894,9 @@ export class ReadContext {
         FROM ${this.effectiveEdges()} e JOIN entity ek ON ek.id=e.entity_id
         JOIN node n ON n.id=e.${far} JOIN entity nk ON nk.id=n.entity_id
         WHERE e.${near}=$1::bigint AND ek.name=ANY($2::text[]) AND nk.name=ANY($3::text[])
-        AND ${this.active('edge', 'e', new Set(kinds))} AND ${this.active('vertex', 'n')}
+        AND ${this.active('edge', 'e', new Set(selected))} AND ${this.active('vertex', 'n', present)}
         ORDER BY ek.name COLLATE "C", e.uid`,
-      [entity.nodeId, kinds, this.published.kinds.map(kind => kind.name)]));
+      [entity.nodeId, selected, this.published.kinds.map(kind => kind.name)]));
     return rows.map(row => ({
       kind: row.kind, uid: row.edge, direction: side === 'from' ? 'out' : 'in',
       other: { uid: row.uid, kind: row.entity, key: row.key },
@@ -891,8 +906,9 @@ export class ReadContext {
 
   async taskEvidence(row: StoredAssertion) {
     const evidence = await this.assertionEvidence(row);
+    const present = await this.taskKinds();
     return await Promise.all(evidence.map(async link => {
-      const target = await this.metadataEntityRow(link.uid);
+      const target = await this.metadataEntityRow(link.uid, present);
       const { historicalValidity, currentApplicability, availability } = link.state;
       const state = { historicalValidity, currentApplicability, availability };
       return target?.['uid'] !== link.uid
@@ -996,7 +1012,7 @@ export class ReadContext {
     const folded = (value: string) => `casefold(${value} COLLATE pg_catalog.pg_unicode_fast)`;
     const position = (value: string) => `strpos(${folded(value)}, ${folded(needle)})`;
     const contains = (value: string) => `${position(value)} > 0`;
-    const present = page === undefined ? undefined : await this.kindsWithNodes(wanted ?? [...available.keys()]);
+    const present = page === undefined ? undefined : await this.kindsWithRecords(wanted ?? [...available.keys()]);
     const file = resolveFileText(this.manifest);
     const fields = [...new Set(wanted ?? available.keys())].flatMap(name => {
       const kind = available.get(name)!;
@@ -1254,7 +1270,7 @@ export class ReadContext {
   private readonly entityQueue = new Map<string, { resolve: (row: Record<string, unknown> | null) => void; reject: (error: unknown) => void }>();
   private entityFlush: Promise<void> | undefined;
 
-  private metadataEntityRow(uid: string): Promise<Record<string, unknown> | null> {
+  private metadataEntityRow(uid: string, kinds?: ReadonlySet<string>): Promise<Record<string, unknown> | null> {
     let pending = this.entityRows.get(uid);
     if (pending === undefined) {
       pending = new Promise((resolve, reject) => this.entityQueue.set(uid, { resolve, reject }));
@@ -1266,7 +1282,7 @@ export class ReadContext {
         try {
           const result = await withSpan('graph.entity.batch', {}, async () => await this.tx.query<Record<string, unknown>>(
             `SELECT alias.uid::text AS requested_uid,n.id::text AS node_id,n.uid::text AS uid,n.key,en.name AS entity
-             FROM node alias JOIN node n ON n.id=${this.canonicalNode('alias.id')} JOIN entity en ON en.id=n.entity_id WHERE alias.uid=ANY($1::uuid[]) AND ${this.active('vertex', 'n')}`, [[...queue.keys()]]));
+             FROM node alias JOIN node n ON n.id=${this.canonicalNode('alias.id')} JOIN entity en ON en.id=n.entity_id WHERE alias.uid=ANY($1::uuid[]) AND ${this.active('vertex', 'n', kinds)}`, [[...queue.keys()]]));
           const rows = new Map(result.rows.map(row => [String(row['requested_uid']), row]));
           for (const [id, pending] of queue) pending.resolve(rows.get(id) ?? null);
         } catch (error) {
@@ -2163,11 +2179,11 @@ export class ReadContext {
   }
 
   /** An identity absent from this SQL snapshot cannot contribute a visible fact at any graph time. */
-  private async kindsWithNodes(names: readonly string[]): Promise<Set<string>> {
+  private async kindsWithRecords(names: readonly string[], table: 'node' | 'edge' = 'node'): Promise<Set<string>> {
     const { rows } = await withSpan('db.query', { 'db.system': 'postgres' }, () => this.tx.query<{ name: string }>(
       `SELECT en.name
        FROM entity en
-       WHERE en.name = ANY($1::text[]) AND EXISTS (SELECT 1 FROM node WHERE entity_id = en.id)`,
+       WHERE en.name = ANY($1::text[]) AND EXISTS (SELECT 1 FROM ${table} WHERE entity_id = en.id)`,
       [names],
     ));
     return new Set(rows.map(({ name }) => name));
@@ -2182,7 +2198,7 @@ export class ReadContext {
     if (kinds.length === 0) return [];
     // An unfilled product declares many kinds without vertices. Exclude them before generating field expressions.
     // The probe checks stored identities. The search below still applies the read snapshot's visibility.
-    const present = await this.kindsWithNodes(kinds.map(({ name }) => name));
+    const present = await this.kindsWithRecords(kinds.map(({ name }) => name));
     const sql = new Sql();
     const pattern = sql.param(`%${text}%`, '::text');
     let prefix: string | undefined;
@@ -2461,7 +2477,7 @@ export class ReadContext {
     const published = new Set(this.published.kinds.map(kind => kind.name));
     const candidates = wanted.filter(kind => published.has(kind));
     if (candidates.length === 0) return new Map();
-    const present = await this.kindsWithNodes(candidates);
+    const present = await this.kindsWithRecords(candidates);
     const names = candidates.filter(kind => present.has(kind));
     if (names.length === 0) return new Map();
     const sql = new Sql();

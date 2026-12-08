@@ -65,22 +65,32 @@ test('the shared profile in both SDK transports reads the same published everyth
     const checked = validateProductManifests(folder);
     if (!checked.ok || checked.value === undefined) throw new Error(JSON.stringify(checked));
     const { manifest } = checked.value;
-    const contract = writeContractOf(manifest);
+    const declared = writeContractOf(manifest);
+    const repository = manifest.semanticBindings?.get('repository');
+    const kind = repository?.kind;
+    const name = repository?.fields['name'];
+    const fileKind = manifest.semanticBindings?.get('file')?.kind;
+    const file = declared.vertex.find(vertex => vertex.name === fileKind);
+    const role = file?.keyEdges?.[0];
+    if (kind === undefined || name === undefined || file === undefined || role === undefined) {
+      throw new Error('Fixture needs the declared repository and file identities');
+    }
+    // Discovery uses the full built catalogue. Only the two fixture kinds need
+    // physical rows and their value tables in this test.
+    const contract = {
+      ...declared,
+      vertex: declared.vertex.filter(vertex => vertex.name === kind || vertex.name === fileKind || vertex.name.startsWith('system.')),
+      edge: declared.edge.filter(edge => edge.name === role.edge || edge.name.startsWith('system.')),
+    };
     const database = `shared_mcp_${process.pid}`;
     const endpoint = await testStoreServer();
     db = await createTestDatabaseOwner({ database, graphContract: contract });
-    // The readers consume a published catalogue and selected graph facts.
-    // Templates and the standalone catalogue pages play no part in this fixture.
     const catalogue = checked.value.vertices.find(vertex => vertex.kind === 'manifest.catalogue')!;
     const digests = new Set(catalogue.evidence?.map(entry => entry.target.key.digest));
     await publishValidatedManifests(db, {
       ...checked.value, vertices: [catalogue], edges: [], templates: [], starterValues: [],
       snapshots: checked.value.snapshots.filter(snapshot => digests.has(snapshot.key.digest)),
     }, contract);
-    const repository = manifest.semanticBindings?.get('repository');
-    const kind = repository?.kind;
-    const name = repository?.fields['name'];
-    if (kind === undefined || name === undefined) throw new Error('Fixture does not declare a repository identity');
     const content = ('🚀' + '\\'.repeat(2_000)).repeat(30);
     const language = manifest.language ?? 'en';
     const put = async (keyValue: string, label: string) => {
@@ -121,7 +131,7 @@ test('the shared profile in both SDK transports reads the same published everyth
       const list = await client.listTools();
       const instructions = Buffer.byteLength(client.getInstructions() ?? '');
       const bytes = Buffer.byteLength(JSON.stringify(list));
-      console.info('everything discovery', { profile, kinds: contract.vertex.length, bytes, instructions });
+      console.info('everything discovery', { profile, kinds: declared.vertex.length, bytes, instructions });
       expect(bytes).toBeLessThanOrEqual(24_576);
       expect(instructions).toBeLessThanOrEqual(24_576);
     }
@@ -154,10 +164,6 @@ test('the shared profile in both SDK transports reads the same published everyth
     await put('new-fixture', 'Another file');
     expect((await call(http, 'graph_overview', { limit: 1, cursor })).error.code).toBe('CURSOR_STALE');
 
-    const fileKind = manifest.semanticBindings?.get('file')?.kind;
-    const file = contract.vertex.find(vertex => vertex.name === fileKind);
-    const role = file?.keyEdges?.[0];
-    if (file === undefined || role === undefined) throw new Error('Fixture does not declare file parents');
     const producer = { producer: 'fixture', producerVersion: '1' };
     const path = { path: 'README.md' };
     const sourceFile = (repository: string) => ({
