@@ -503,8 +503,11 @@ function list(home: string | undefined, json = false): number {
   if (json) console.log(JSON.stringify({ products: listed.products.map(({ folder, id, name }) => ({ folder, id, name })) }));
   else if (listed.products.length === 0) console.log(`No products found in the products home. Start one with: madarch init`);
   else {
+    // The hint is a command a person copies: it keeps the home this listing was read from, so the server it opens is
+    // the one that holds these products (madarch start's own default home is the account's).
+    const opens = home === undefined ? 'madarch start' : `madarch start --home ${displayPath(resolve(home))}`;
     console.log('Products:');
-    for (const product of listed.products) console.log(`  • ${product.name} (${product.id}) — ${displayPath(product.folder)} (open with: madarch start)`);
+    for (const product of listed.products) console.log(`  • ${product.name} (${product.id}) — ${displayPath(product.folder)} (open with: ${opens})`);
   }
   for (const unreadable of listed.unreadable) console.error(`${unreadable.file}:${unreadable.line}: ${unreadable.message}`);
   return 0;

@@ -764,7 +764,7 @@ describe('madarch list', () => {
     expect(stdout).toContain('hand-written');
     expect(stdout).toContain(`idea-${todayName()}`);
     expect(stdout).toContain('leftover-listings');
-    expect(stdout).toContain('open with: madarch start');
+    expect(stdout).toContain('open with: madarch start --home ');
     expect(at('hand-written')).toBeGreaterThan(-1);
     expect(at('leftover-listings')).toBeGreaterThan(at(`idea-${todayName()}`));
     expect(at(`idea-${todayName()}`)).toBeGreaterThan(at('hand-written'));
@@ -1605,7 +1605,7 @@ describe('madarch clone', () => {
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('folder: ');
     expect(run.stdout).toContain('id: ');
-    expect(run.stdout).toContain('wiki: madarch start');
+    expect(run.stdout).toContain('wiki: madarch start --home ');
     expect(statSync(join(other, 'fixture-origin', 'repos', 'library')).isDirectory()).toBe(true);
   });
 
