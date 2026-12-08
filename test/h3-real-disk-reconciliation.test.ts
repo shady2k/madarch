@@ -46,6 +46,7 @@ import diskContract from '../plugins/disk/contract.json';
    for(const file of ['main.ts','reader.ts','git-bytes.ts','partition.ts','languages.json','glob.ts'])copyFileSync(join(import.meta.dir,'../plugins/disk',file),join(plugin,file));
    // The reader's patterns are matched by the plugin's own locked packages, so the folder carries them beside its sources.
    cpSync(join(import.meta.dir,'../plugins/disk/node_modules'),join(plugin,'node_modules'),{recursive:true});
+   copyFileSync(join(import.meta.dir,'../plugins/disk/package.json'),join(plugin,'package.json'));
    writeFileSync(join(plugin,'entry.ts'),`import {definePlugin} from 'madarch-plugin-sdk';
 import {extract} from './main.ts';
 import {partitioned} from './partition.ts';

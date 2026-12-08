@@ -12,6 +12,13 @@ const cases: readonly [string, string, boolean][] = [
   ['*.{ts,js}', 'file.js', true],
   ['**/*', '.hidden/file', true],
   ['/src/*.ts', 'src/file.ts', true],
+  ['file?.ts', 'file12.ts', false],
+  ['file?.ts', 'file/.ts', false],
+  ['*.ts', 'file.TS', false],
+  ['src**/file.ts', 'src/deep/file.ts', true],
+  ['#draft.md', '#draft.md', true],
+  ['report[1].md', 'report[1].md', true],
+  ['report[1].md', 'report1.md', false],
 ];
 
 test('git and disk apply the same compiled path patterns', () => {

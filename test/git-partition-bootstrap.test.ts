@@ -52,6 +52,7 @@ for(const omitBootstrap of [false,true]) test(`repository-only bootstrap precede
    // The reader's patterns are matched by the plugin's own locked packages, so the folder carries them beside its sources
    // (`bun scripts/plugin-deps.ts` installed them in the plugin folder this fixture copies from).
    cpSync(join(import.meta.dir,'../plugins/git/node_modules'),join(plugin,'node_modules'),{recursive:true});
+   copyFileSync(join(import.meta.dir,'../plugins/git/package.json'),join(plugin,'package.json'));
    writeFileSync(join(plugin,'entry.ts'),`import {definePlugin} from 'madarch-plugin-sdk';
 import {extract} from './main.ts';
 import {partitioned} from './partition.ts';

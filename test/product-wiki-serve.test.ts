@@ -143,7 +143,7 @@ describe('serveWiki with a product or a manifestless directory', () => {
     // the text, read through the plugin host the fill role answers (the test serves that role here).
     rmSync(join(source, 'README.md'));
     const reader = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(product, knowledgeRootOf(base))), connectOnly: true });
-    const files = await startFileTextServer(reader);
+    const files = await startFileTextServer(reader, { store: productStoreFolder(product, knowledgeRootOf(base)) });
     try {
       const held = await fetch(`${result.url}/api/source?repo=source&path=README.md`);
       expect(held.status).toBe(200);

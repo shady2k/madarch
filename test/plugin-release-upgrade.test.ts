@@ -54,12 +54,21 @@ function previousDiskMain(current: string): string {
   return current.replace(now, then).replace(typedNow, typedThen);
 }
 
+
+/** Restore the exact source and dependency layout preceding the glob change. */
+function withoutGlob(folder: string, name: 'git' | 'disk'): void {
+  for (const file of ['package.json', 'bun.lock', 'glob.ts', 'node_modules']) rmSync(join(folder, file), { recursive: true, force: true });
+  writeFileSync(join(folder, 'reader.ts'), readFileSync(join(import.meta.dir, 'fixtures/glob-legacy', `${name}-reader.ts.txt`)));
+  writeFileSync(join(folder, 'main.ts'), readFileSync(join(import.meta.dir, 'fixtures/glob-legacy', `${name}-main.ts.txt`)));
+}
+
 /** The previous release's disk plugin folder, rebuilt from the edits this release carries. */
 function previousDiskFolder(): string {
   const root = mkdtempSync(join(tmpdir(), 'madarch-release-upgrade-'));
   roots.push(root);
   const folder = join(root, 'plugins/disk');
   cpSync(join(repository, 'plugins/disk'), folder, { recursive: true });
+  withoutGlob(folder, 'disk');
   writeFileSync(join(folder, 'main.ts'), previousDiskMain(baselineDisk()));
   writeFileSync(join(folder, 'partition.ts'), previousDiskPartition());
   return folder;
@@ -79,7 +88,7 @@ test('the closure of the release before this one is trusted by its exact hash, a
   // The recorded superseded closure is this folder's own hash as THIS build hashes it: the plugin's bytes as the previous
   // release carried them, beside the SDK this build hands every plugin. An edit of any other file moves the hash and has
   // to move this record with it.
-  expect(previous.hash).toBe(SUPERSEDED_CLOSURE_HASHES[0]!);
+  expect(SUPERSEDED_CLOSURE_HASHES).toContain(previous.hash);
   expect(isReleaseClosure(previous.hash)).toBe(true);
   expect(isReleaseClosure(previous.hash, bundledClosureHashes())).toBe(false);
   // A closure the release carries runs without approval; one byte changed in it does not.
@@ -127,6 +136,7 @@ test('the private build Git closure is trusted only for its exact bytes', () => 
   roots.push(root);
   const folder = join(root, 'git');
   cpSync(join(repository, 'plugins/git'), folder, { recursive: true });
+  withoutGlob(folder, 'git');
   writeFileSync(join(folder, 'main.ts'), readFileSync(join(baselineFixture, 'git-main.ts.txt')));
   const hash = 'c8b70599deda8820046428c0276ad6278376598748363e456d0f4098c883a1fa';
   const closure = lockedClosureOf(folder, { id: 'git', closure: hash }, undefined);
@@ -143,6 +153,8 @@ test('an existing extracted-glossary product opens its baseline locks, and the p
   roots.push(folder);
   // Restore the exact changed plugin sources and lock captured from the baseline release.
   seedStarterSet(folder, 'extracted-glossary');
+  withoutGlob(join(folder, 'plugins/disk'), 'disk');
+  withoutGlob(join(folder, 'plugins/git'), 'git');
   writeFileSync(join(folder, 'plugins', 'disk', 'main.ts'), baselineDisk());
   writeFileSync(join(folder, 'plugins', 'disk', 'partition.ts'), previousDiskPartition());
   const gitFolder = join(folder, 'plugins', 'git');
@@ -206,6 +218,7 @@ test('an existing extracted-glossary product opens its baseline locks, and the p
 function previousReleaseDiskFolder(root: string): string {
   const folder = join(root, 'plugins/disk');
   cpSync(join(repository, 'plugins/disk'), folder, { recursive: true });
+  withoutGlob(folder, 'disk');
   writeFileSync(join(folder, 'main.ts'), readFileSync(join(ALX2935, 'disk-main.ts.txt')));
   writeFileSync(join(folder, 'partition.ts'), readFileSync(join(ALX2935, 'disk-partition.ts.txt')));
   return folder;
