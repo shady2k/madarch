@@ -7,6 +7,8 @@ import { withAssertionContract } from '../graph/system-contract.js';
 import { validateValueContracts } from '../graph/value-validation.js';
 import { prepareGraphSchema } from './schemas/graph.js';
 import { historySchema } from './schemas/history.js';
+import { pinnedTextIndexSchema } from './schemas/pinned-text-index.js';
+import { pinnedTextIndex } from './pinned-text-index.js';
 import { prepareQueueSchema } from './schemas/queue.js';
 import { withManifestContract } from '../graph/manifest-contract.js';
 import { readPublishedManifest } from '../graph/manifest-publication.js';
@@ -51,6 +53,8 @@ export async function prepareStore(owner: DatabaseOwner, options: PrepareStoreOp
   await owner.transaction('write', async (tx) => {
     await withSpan('db.prepare-store.prepareStore', { 'db.system': 'postgres' }, async () => await tx.query(SCHEMA_LOCK_SQL, [storeSchemaLockKey()]));
     await withSpan('db.prepare-store.prepareStore', { 'db.system': 'postgres' }, async () => await tx.query('CREATE EXTENSION IF NOT EXISTS btree_gist'));
+    // The pinned-text cache's trigram index reads this extension (ADR 0042, "Store and match").
+    await withSpan('db.prepare-store.prepareStore', { 'db.system': 'postgres' }, async () => await tx.query('CREATE EXTENSION IF NOT EXISTS pg_trgm'));
   });
   if (options.historyOnly === true) {
     await historySchema.prepare(owner);
@@ -73,6 +77,10 @@ export async function prepareStore(owner: DatabaseOwner, options: PrepareStoreOp
     ? await prepareGraphSchema(owner, options.contract ?? graphState.contract ?? EMPTY_CONTRACT)
     : { reset: false };
   for (const schema of options.modules ?? []) await schema.prepare(owner);
+  await pinnedTextIndexSchema.prepare(owner);
+  // The cache is rebuildable: an abandoned staging build and a superseded publication expire here, before any role
+  // serves a page, so a store that stopped mid-build costs nothing until step 2 fills it again (ADR 0042).
+  await pinnedTextIndex.sweep(owner);
   await prepareQueueSchema(owner, options.queue);
   return graph;
 }
