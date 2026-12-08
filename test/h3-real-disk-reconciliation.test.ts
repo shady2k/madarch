@@ -1,6 +1,6 @@
 import {expect,test} from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stringify } from 'yaml';
@@ -43,7 +43,10 @@ import diskContract from '../plugins/disk/contract.json';
    const outputs={vertices:[{...fileContract,keyEdges:[]},blobContract],edges:[]};
    writeFileSync(join(plugin,'plugin.json'),JSON.stringify({name:'disk',version:'1.0.0',entry:'entry.ts',tier:'core',capabilities:['filesystem'],concurrency:2,runtime:{name:'bun',version:Bun.version},tools:[{name:'git',source:'system',minimumVersion:'2.31'}],produces:[{kind:'code.file',fields:'*',reads:[],partition:'key',support:{vertices:['code.blob'],edges:[]}}]}));
    writeFileSync(join(plugin,'contract.json'),JSON.stringify({id:'disk',version:'1.0.0',outputs,rights:diskContract.rights}));
-   for(const file of ['main.ts','reader.ts','git-bytes.ts','partition.ts','languages.json'])copyFileSync(join(import.meta.dir,'../plugins/disk',file),join(plugin,file));
+   for(const file of ['main.ts','reader.ts','git-bytes.ts','partition.ts','languages.json','glob.ts'])copyFileSync(join(import.meta.dir,'../plugins/disk',file),join(plugin,file));
+   // The reader's patterns are matched by the plugin's own locked packages, so the folder carries them beside its sources.
+   cpSync(join(import.meta.dir,'../plugins/disk/node_modules'),join(plugin,'node_modules'),{recursive:true});
+   copyFileSync(join(import.meta.dir,'../plugins/disk/package.json'),join(plugin,'package.json'));
    writeFileSync(join(plugin,'entry.ts'),`import {definePlugin} from 'madarch-plugin-sdk';
 import {extract} from './main.ts';
 import {partitioned} from './partition.ts';
@@ -55,7 +58,7 @@ async extract(unit,context){await new Promise(resolve=>setTimeout(resolve,2000))
    writeFolderManifest(product,stringify({language:'en',kinds:{
     'code.file':{source:'graph',key:['path'],fields:fileContract.fields.map(({name,type,...field})=>({name,type,...('schema' in field?{schema:field.schema}:{}),producers:['disk']}))},
     'code.blob':{source:'graph',key:['digest'],fields:blobContract.fields.map(({name,type})=>({name,type,producers:['disk']})),evidence:blobContract.evidence},
-   },'semantic-bindings':{file:{kind:'code.file',fields:{path:'path'}}},plugins:[{id:'disk',version:1,path:'plugins/disk',inputs:[],outputs:['code.file'],closure:['plugins/disk/plugin.json','plugins/disk/contract.json','plugins/disk/entry.ts','plugins/disk/main.ts','plugins/disk/reader.ts','plugins/disk/git-bytes.ts','plugins/disk/partition.ts','plugins/disk/languages.json','plugins/disk/scenario.js']}]}));
+   },'semantic-bindings':{file:{kind:'code.file',fields:{path:'path'}}},plugins:[{id:'disk',version:1,path:'plugins/disk',inputs:[],outputs:['code.file'],closure:['plugins/disk/plugin.json','plugins/disk/contract.json','plugins/disk/entry.ts','plugins/disk/main.ts','plugins/disk/reader.ts','plugins/disk/git-bytes.ts','plugins/disk/partition.ts','plugins/disk/languages.json','plugins/disk/glob.ts','plugins/disk/scenario.js']}]}));
    for(const [runIndex,single] of [false,true,true].entries()){
     const manifest=JSON.parse(readFileSync(join(plugin,'plugin.json'),'utf8'));
     manifest.produces=[{kind:'code.file',fields:'*',reads:[],partition:'key',support:{vertices:['code.blob'],edges:[]}}];

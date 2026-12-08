@@ -75,7 +75,7 @@ export function restoreBundledDependencies(store: string, plugin: BundledPlugin)
  * refusal then names the dependency the folder does not hold.
  */
 export function closureOptionsFor(pluginFolder: string, store: string | undefined): ClosureOptions {
-  if (store === undefined || existsSync(join(pluginFolder, 'node_modules'))) return {};
+  if (store === undefined || existsSync(join(pluginFolder, 'node_modules')) || !existsSync(join(pluginFolder, 'package.json'))) return {};
   let name: string;
   try { name = readPluginManifest(pluginFolder).name; } catch { return {}; }
   const plugin = bundledPluginById(name);

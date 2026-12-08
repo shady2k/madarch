@@ -1,6 +1,6 @@
 import {expect,test} from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stringify } from 'yaml';
@@ -45,7 +45,10 @@ import gitContract from '../plugins/git/contract.json';
    const outputs={vertices:[commitContract,repositoryContract],edges:[parentContract]};
    writeFileSync(join(plugin,'plugin.json'),JSON.stringify({name:'git',version:'1.0.0',entry:'entry.ts',tier:'core',capabilities:['git'],concurrency:2,runtime:{name:'bun',version:Bun.version},tools:[{name:'git',source:'system',minimumVersion:'2.31'}],produces:[{kind:'code.commit',fields:'*',reads:['code.file','code.repository'],partition:'key',support:{vertices:['code.commit'],edges:[]}}]}));
    writeFileSync(join(plugin,'contract.json'),JSON.stringify({id:'git',version:'1.0.0',outputs,rights:gitContract.rights}));
-   for(const file of ['main.ts','reader.ts','git-bytes.ts','partition.ts'])copyFileSync(join(import.meta.dir,'../plugins/git',file),join(plugin,file));
+   for(const file of ['main.ts','reader.ts','git-bytes.ts','partition.ts','glob.ts'])copyFileSync(join(import.meta.dir,'../plugins/git',file),join(plugin,file));
+   // The reader's patterns are matched by the plugin's own locked packages, so the folder carries them beside its sources.
+   cpSync(join(import.meta.dir,'../plugins/git/node_modules'),join(plugin,'node_modules'),{recursive:true});
+   copyFileSync(join(import.meta.dir,'../plugins/git/package.json'),join(plugin,'package.json'));
    writeFileSync(join(plugin,'entry.ts'),`import {definePlugin} from 'madarch-plugin-sdk';
 import {extract} from './main.ts';
 import {partitioned} from './partition.ts';
@@ -59,7 +62,7 @@ async extract(unit,context){await new Promise(resolve=>setTimeout(resolve,2000))
     'code.commit':{source:'graph','derives-from':['code.file','code.repository'],key:['hash'],fields:commitContract.fields.map(({name,type})=>({name,type,producers:['git']})),evidence:commitContract.evidence},
     'code.repository':{source:'graph',key:['name'],fields:[{name:'name',type:'text',producers:['person']},{name:'url',type:'text',producers:['person']},{name:'history_shallow',type:'boolean',producers:['git']}]},
     'code.file':{source:'graph',key:['path'],fields:[{name:'path',type:'text',producers:['person']}],'key-edges':[{role:'code.file-repository',edge:'code.file-repository',side:'from'}]},
-   },'semantic-bindings':{file:{kind:'code.file',fields:{path:'path'},edges:{repository:{kind:'code.file-repository',direction:'from'}}},repository:{kind:'code.repository',fields:{name:'name',url:'url'}}},edges:[{name:'code.parent',from:['code.commit'],to:['code.commit'],fields:parentContract.fields!.map(({name,type})=>({name,type,producers:['git']})),cardinality:{from:{min:0,max:null},to:{min:0,max:null}},labels:parentContract.labels},{name:'code.file-repository','on-parent-delete':'restrict',from:['code.file'],to:['code.repository'],cardinality:{from:{min:1,max:1},to:{min:0,max:null}},labels}],plugins:[{id:'git',version:1,path:'plugins/git',inputs:['code.file','code.repository'],outputs:['code.commit','code.repository'],closure:['plugins/git/plugin.json','plugins/git/contract.json','plugins/git/entry.ts','plugins/git/main.ts','plugins/git/reader.ts','plugins/git/git-bytes.ts','plugins/git/partition.ts','plugins/git/scenario.js']}]}));
+   },'semantic-bindings':{file:{kind:'code.file',fields:{path:'path'},edges:{repository:{kind:'code.file-repository',direction:'from'}}},repository:{kind:'code.repository',fields:{name:'name',url:'url'}}},edges:[{name:'code.parent',from:['code.commit'],to:['code.commit'],fields:parentContract.fields!.map(({name,type})=>({name,type,producers:['git']})),cardinality:{from:{min:0,max:null},to:{min:0,max:null}},labels:parentContract.labels},{name:'code.file-repository','on-parent-delete':'restrict',from:['code.file'],to:['code.repository'],cardinality:{from:{min:1,max:1},to:{min:0,max:null}},labels}],plugins:[{id:'git',version:1,path:'plugins/git',inputs:['code.file','code.repository'],outputs:['code.commit','code.repository'],closure:['plugins/git/plugin.json','plugins/git/contract.json','plugins/git/entry.ts','plugins/git/main.ts','plugins/git/reader.ts','plugins/git/git-bytes.ts','plugins/git/partition.ts','plugins/git/glob.ts','plugins/git/scenario.js']}]}));
    let groupedChildren=0;
    for(const [runIndex,single] of [false,false,false,true,true].entries()){
     // The immutable pin must already exist. Both setup runs use actual unpartitioned git extraction through the SDK.

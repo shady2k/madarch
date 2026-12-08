@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { ExtractContext, EntityRef, Unit, UnitResult, VertexResult, EdgeResult } from 'madarch-plugin-sdk';
-import { classOfPath, readRepositoryTree, type FileClassRule, type RepositoryAt } from './reader.js';
+import { classMatcher, readRepositoryTree, type FileClassRule, type RepositoryAt } from './reader.js';
 import { retainedFileFits } from './partition.js';
 
 /**
@@ -35,6 +35,7 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
     ).map(edge => [aboutKey(edge), edge])));
     return (await priorAbout).get(aboutKey({ ...edge, to: pruned(edge.to) }));
   };
+  const classify = classMatcher(inputs.classRules ?? []);
   for (const pin of inputs.repositories) {
     if (context.signal.aborted) throw new Error('disk extraction cancelled');
     // A partitioned key is the kind's own key: after 0039 the repository is the key edge, not a field of the key, so a
@@ -76,7 +77,7 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
       if (Date.now() - lastYield >= LOOP_YIELD_MS) { await yieldToLoop(); lastYield = Date.now(); }
       const entity = { kind: 'code.file', key: { path: file.path }, keyEdges: { 'code.file-repository': repository } };
       const parent = file.path.includes('/') ? { kind: 'code.directory', key: { path: file.path.slice(0, file.path.lastIndexOf('/')) }, keyEdges: { 'code.directory-repository': repository } } : repository;
-      const fileClass = classOfPath(file.path, inputs.classRules ?? []);
+      const fileClass = classify(file.path);
       // The facts one file publishes: its vertex and the edges that place it, each naming the evidence target the caller
       // chose. A file's text and its Git tree row both answer for the same pinned bytes, so the choice moves no fact.
       const factsOf = (target: EntityRef): { vertex: VertexResult; edges: EdgeResult[] } => {

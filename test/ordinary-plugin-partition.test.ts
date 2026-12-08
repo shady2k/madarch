@@ -138,6 +138,7 @@ for(const [name,partitioned] of [['disk',disk],['git',git]] as const){
    const home=join(root,'home');mkdirSync(home);
    const product=makeProduct(home,'regroup',repo,'repo');seedStarterSet(product);
    const plugin=join(product,'plugins/git');mkdirSync(plugin,{recursive:true});
+   rmSync(join(plugin,'package.json'),{force:true}); rmSync(join(plugin,'bun.lock'),{force:true}); rmSync(join(plugin,'glob.ts'),{force:true});
    const field=(name:string)=>({name,type:'text',meaning:name,example:name,required:true});
    const outputs={vertices:[{kind:'code.commit',key:['hash'],fields:['hash','message'].map(field),evidence:{immutable:true,digestField:'hash'}}],edges:[{kind:'code.parent',from:'code.commit',to:'code.commit',cardinality:{from:'many',to:'many'},labels:{en:{out:'parent',in:'child'},ru:{out:'parent',in:'child'}}}]};
    writeFileSync(join(plugin,'plugin.json'),JSON.stringify({name:'git',version:'1.0.0',entry:'main.ts',concurrency:2,runtime:{name:'bun',version:Bun.version},produces:[{kind:'code.commit',fields:'*',reads:[],partition:'key',support:{vertices:['code.commit'],edges:[]}}]}));

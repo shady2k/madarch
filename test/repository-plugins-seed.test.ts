@@ -1,16 +1,18 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 import { STARTER_FILES } from '../src/knowledge/seed.js';
+import { BUNDLED_PLUGINS } from '../src/plugin/bundled.js';
+import { lockedClosureOf } from '../src/plugin/dependency-store.js';
 import { planManifestFill } from '../src/plugin/fill-declarations.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
 import { seedRepositoryPlugins } from './enabled-plugins-fixture.js';
 import { restrictRepositoryDeclarations } from './repository-contract-fixture.js';
 import { readFolderManifestText } from './catalog-folder-fixture.js';
 
-test('repository-only fixture writes every disk/git closure byte and no unrelated plugin', () => {
+test('repository-only fixture writes sources and restores locked dependency closures', () => {
   const folder = mkdtempSync(join(tmpdir(), 'madarch-repository-plugins-'));
   try {
     seedRepositoryPlugins(folder);
@@ -30,7 +32,14 @@ test('repository-only fixture writes every disk/git closure byte and no unrelate
     const manifest = parse(readFolderManifestText(folder));
     expect(manifest.plugins.map((plugin: { id: string }) => plugin.id).sort()).toEqual(['disk', 'git']);
     for (const plugin of manifest.plugins) {
-      expect(plugin.closure.slice().sort()).toEqual(expected.filter(file => file.path.startsWith(`plugins/${plugin.id}/`)).map(file => file.path).sort());
+      const bundled = BUNDLED_PLUGINS.find(item => item.id === plugin.id)!;
+      const sources = expected.filter(file => file.path.startsWith(`plugins/${plugin.id}/`)).map(file => file.path);
+      const dependencies = bundled.dependencies.map(file => `${bundled.folder}/${file.path}`);
+      expect(plugin.closure.slice().sort()).toEqual([...sources, ...dependencies].sort());
+      expect(existsSync(join(folder, 'plugins', plugin.id, 'node_modules'))).toBe(false);
+      const entry = lock.plugins.find((item: { id: string }) => item.id === plugin.id);
+      expect(lockedClosureOf(join(folder, 'plugins', plugin.id), entry, join(folder, 'store')).hash).toBe(entry.closure);
+      expect(existsSync(join(folder, 'plugins', plugin.id, 'node_modules'))).toBe(false);
     }
   } finally {
     rmSync(folder, { recursive: true, force: true });

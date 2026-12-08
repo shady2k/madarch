@@ -28,7 +28,7 @@ function product(options: { readonly link?: string } = {}): { folder: string; re
   roots.push(folder);
   writeFileSync(join(folder, 'workspace.yaml'), 'schemaVersion: 1\nid: sample\nname: sample\n');
   const gitPlugin = join(folder, 'plugins', 'git');
-  cpSync(join(REPO, 'plugins', 'git'), gitPlugin, { recursive: true });
+  cpSync(join(REPO, 'plugins', 'git'), gitPlugin, { recursive: true, dereference: true });
   const repo = join(folder, 'repos', 'sample');
   if (options.link === undefined) {
     mkdirSync(repo, { recursive: true });
@@ -137,7 +137,7 @@ test.skipIf(!confinedReader)('a compiled host reads a declared linked worktree a
       } finally { await closeFileTextSessions(); }
     }
   `);
-  const built = Bun.spawnSync([process.execPath, 'build', '--compile', entry, '--outfile', executable], { cwd: REPO, stdout: 'pipe', stderr: 'pipe' });
+  const built = Bun.spawnSync([process.execPath, 'build', '--compile', '--compile-autoload-package-json', entry, '--outfile', executable], { cwd: REPO, stdout: 'pipe', stderr: 'pipe' });
   expect(built.exitCode, built.stderr.toString()).toBe(0);
   for (const kind of ['worktree', 'shared']) {
     const outside = join(work, kind);

@@ -27,6 +27,9 @@ import { bundledClosureHashes } from './bundled.js';
  * item 3, describes.
  */
 export const SUPERSEDED_CLOSURE_HASHES: readonly string[] = [
+  // Git and disk from the release before the minimatch dependency was introduced.
+  'd9a1b37567f611251318898e368fcfe42100d56c6625ecb11526bcc22ab005cf',
+  'e89de81a46c43afa7146e756ceda02a6fce0987fdff6972b20938933fb82e59e',
   // The disk plugin 1.0.0 before ALX-1937 dropped its `product.uses-repository` exception, as THIS build hashes that exact
   // folder (`test/plugin-release-upgrade.test.ts` rebuilds it from the folder this release carries).
   //

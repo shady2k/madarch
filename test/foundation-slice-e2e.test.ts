@@ -654,7 +654,7 @@ run('the foundation slice on a product the test builds itself', () => {
       // test/file-text-server.ts does, on the store the fill prepared. The reader runs unconfined like the fill (the
       // variable is passed as the host's environment, never set on this process). The owner stays open while the wiki
       // reads, and afterAll stops this server and closes the owner before the fixture's folder goes.
-      fileTexts = await startFileTextServer(owner, { env: { ...process.env, MADARCH_PLUGIN_SANDBOX: 'off' } });
+      fileTexts = await startFileTextServer(owner, { store, env: { ...process.env, MADARCH_PLUGIN_SANDBOX: 'off' } });
       if (existsSync(record)) turns = readFileSync(record, 'utf8').trim().split('\n').filter((line) => line !== '').map((line) => JSON.parse(line) as Turn);
       server = await startPreparedServer({ productFolder: folder, appFolder: APP, port: 0, log: () => undefined, errorLog: () => undefined });
       session = await mcpSession(home, folder);

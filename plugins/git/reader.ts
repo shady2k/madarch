@@ -1,3 +1,4 @@
+import { compilePatterns } from './glob.js';
 /** Git history parsing is owned by the git plugin. */
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
@@ -319,27 +320,8 @@ export async function historyHashes(pin: RepositoryAt): Promise<readonly string[
   return (await gitText(pin.root, ['log', '--format=%H', pin.commit])).trim().split('\n');
 }
 
-/** The manifest's own path patterns: `**` across folders, `*` within one. */
-function pathPattern(pattern: string): RegExp {
-  let out = '';
-  for (let at = 0; at < pattern.length; at += 1) {
-    const char = pattern[at]!;
-    if (char === '*') {
-      if (pattern[at + 1] === '*') {
-        at += 1;
-        if (pattern[at + 1] === '/') { at += 1; out += '(?:.*/)?'; } else out += '.*';
-      } else out += '[^/]*';
-    } else if (char === '?') out += '[^/]';
-    else out += char.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-  }
-  return new RegExp(`^${out}$`);
-}
-
-/** Whether a path is one the product's kind declaration leaves out (`exclude:`). */
-export function pathExclusion(patterns: readonly string[]): (path: string) => boolean {
-  const compiled = patterns.map(pathPattern);
-  return path => compiled.some(pattern => pattern.test(path));
-}
+/** Whether a path is left out by the product's kind declaration. */
+export const pathExclusion = compilePatterns;
 
 /**
  * The text of one blob, by the id the graph holds (madarch-u3vw.16, decision 0037): git's object store answers, never a

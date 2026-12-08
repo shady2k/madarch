@@ -4,6 +4,7 @@
  * commit it reports and the kinds it reads must be the store's too — the follow step the old page context ran.
  */
 import { parse, stringify } from 'yaml';
+import { closureOf } from '../src/plugin/closure.js';
 import { readFolderManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
 import { afterAll, beforeAll, expect, test, spyOn } from 'bun:test';
 import { Client } from 'pg';
@@ -138,6 +139,16 @@ beforeAll(async () => {
   }
   writeFolderManifest(folder, stringify(declaration));
   useFixturePlugins(folder, ['disk', 'git'], ['fixture-text']);
+  // Recreate the prior release's source-only plugins and their exact locks before the real fill and HTTP read.
+  const locks = parse(readFileSync(join(folder, 'madarch/plugins.lock'), 'utf8')) as { plugins: { id: string; closure: string }[] };
+  for (const name of ['git', 'disk'] as const) {
+    const plugin = join(folder, 'plugins', name);
+    for (const file of ['package.json', 'bun.lock', 'glob.ts', 'node_modules']) rmSync(join(plugin, file), { recursive: true, force: true });
+    for (const file of ['reader', 'main']) writeFileSync(join(plugin, `${file}.ts`), readFileSync(join(import.meta.dir, 'fixtures/glob-legacy', `${name}-${file}.ts.txt`)));
+    const entry = locks.plugins.find(item => item.id === name)!;
+    entry.closure = closureOf(plugin).hash;
+  }
+  writeFileSync(join(folder, 'madarch/plugins.lock'), stringify(locks));
   writeFileSync(join(folder, 'madarch', 'workflows.yaml'), 'workflows:\n  first-fill:\n    status: implemented\n    stages: [plugin-turns]\n');
   git(folder, 'add', '-A');
   git(folder, 'commit', '-qm', 'the product and its one repository');
@@ -159,7 +170,7 @@ beforeAll(async () => {
   await activateTestProduct(folder, home);
   // The api role waits on the store's read queue: the fill role answers it, and this test serves that side itself.
   const reader = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(folder, knowledgeRootOf(home))), connectOnly: true });
-  files = await startFileTextServer(reader);
+  files = await startFileTextServer(reader, { store: productStoreFolder(folder, knowledgeRootOf(home)) });
   readOwner = reader;
 }, 180_000);
 
