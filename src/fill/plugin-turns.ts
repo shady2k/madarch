@@ -354,10 +354,15 @@ export async function planPluginTurns(wiring: PluginTurnWiring): Promise<PluginT
     }
   }
   if (wiring.agent === undefined) {
-    const needs = plan.agentNeeds.filter(need => units.some(unit => unit.kind.name === need.kind &&
-      unit.plugin.declaration?.agent !== undefined && (edgeOnlyOutput(unit) !== undefined || refreshes.has(unit.id) ||
-        !applicability.some(mark => mark.kind === unit.kind.name && mark.state === 'inapplicable'))));
-    if (needs.length > 0) throw new Error(`${wiring.manifest.file}:1: ${agentNeedMessage(needs)}`);
+    const agentUnits = units.filter(unit => unit.plugin.declaration?.agent !== undefined);
+    const needs = plan.agentNeeds.filter(need => agentUnits.some(unit => unit.kind.name === need.kind));
+    if (needs.length > 0) {
+      const marks = applicability ?? await storedApplicability(wiring.owner,wiring.contract,wiring);
+      const required = needs.filter(need => agentUnits.some(unit => unit.kind.name === need.kind &&
+        (edgeOnlyOutput(unit) !== undefined || refreshes.has(unit.id) ||
+          !marks.some(mark => mark.kind === need.kind && mark.state === 'inapplicable'))));
+      if (required.length > 0) throw new Error(`${wiring.manifest.file}:1: ${agentNeedMessage(required)}`);
+    }
   }
   return units;
 }

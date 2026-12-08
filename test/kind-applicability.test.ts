@@ -28,6 +28,9 @@ for (const kubernetes of [false,true]) test(`0039.35: pinned fixture ${kubernete
   workload:
     source: graph
     applicability: {dependencies: [cluster], markers: []}
+  workload-detail:
+    source: graph
+    applicability: {dependencies: [workload], markers: []}
   structural:
     source: graph
     derives-from: [cluster]
@@ -68,6 +71,7 @@ edges:
   await expect(fillProductProfile(owner,contract,snapshot,createGitSnapshotSource([{id:'missing',root:join(folder,'missing'),form:'code',commit:'HEAD'}]))).rejects.toThrow();
   expect(await storedApplicability(owner,contract,snapshot)).toEqual([]);
   const marks=await fillProductProfile(owner,contract,snapshot,source);
+  if (marks === undefined) throw new Error(`${manifest.file}:1: expected a profile observation`);
   const profiles = await owner.run(tx=>readKindAssertions(tx,'vertex','profile',['languages'],{contract}));
   expect(profiles[0]?.values['languages']).toEqual(['main.ts']);
   expect(marks.find(mark=>mark.kind==='cluster')?.state).toBe(kubernetes?'applicable':'inapplicable');
@@ -85,10 +89,10 @@ edges:
   if(kubernetes){
    const excluded = createGitSnapshotSource([{id:'fixture',root:folder,form:'product',commit}]);
    const unread = await fillProductProfile(owner,contract,snapshot,excluded,1);
-   expect(unread.find(mark=>mark.kind==='cluster')?.state).toBe('applicable');
+   expect(unread?.find(mark=>mark.kind==='cluster')?.state).toBe('applicable');
    const empty = await fillProductProfile(owner,contract,snapshot,excluded,0);
-   expect(empty.find(mark=>mark.kind==='cluster')?.state).toBe('inapplicable');
-   expect(empty.find(mark=>mark.kind==='workload')?.state).toBe('inapplicable');
+   expect(empty?.find(mark=>mark.kind==='cluster')?.state).toBe('inapplicable');
+   expect(empty?.find(mark=>mark.kind==='workload')?.state).toBe('inapplicable');
    const cleared = await owner.run(tx=>readKindAssertions(tx,'vertex','profile',['languages'],{contract}));
    expect(cleared[0]?.values['languages']).toEqual([]);
   }
@@ -162,6 +166,44 @@ edges:
     await writeAssertion(tx,contract,{sort:'vertex',kind:'system.kind-applicability',subjectId:String(mark.id),property:'state',operation:'assert',value:'empty',evidence});
    });
    expect(await storedApplicability(owner,contract,revised)).toEqual(replaced);
+
+   const observe = async (producer: string, kind: string, state: 'applicable' | 'inapplicable', reason: string, snapshot = revised) =>
+    await owner.transaction('write',async tx=>{
+     await startupBinding(tx,contract,producer);
+     return await assertApplicability(tx,contract,kind,state,reason,evidence,snapshot,producer);
+    });
+   const clusterId = await observe('mock-agent','cluster','inapplicable','Cluster search found no instances');
+   await owner.transaction('write',async tx=>{
+    await startupBinding(tx,contract,'mock-agent');
+    await cascadeApplicability(tx,contract,revised);
+   });
+   const cascaded = await storedApplicability(owner,contract,revised);
+   expect(cascaded.find(mark=>mark.kind==='workload')).toMatchObject({state:'inapplicable',ancestor:'cluster',evidence:[clusterId]});
+   const detail = cascaded.find(mark=>mark.kind==='workload-detail')!;
+   expect(detail).toMatchObject({state:'inapplicable',ancestor:'workload'});
+   expect(detail.evidence).not.toContain(clusterId);
+
+   await observe('profile-markers','cluster','applicable','Cluster marker now present');
+   const restored = await storedApplicability(owner,contract,revised);
+   expect(restored.find(mark=>mark.kind==='cluster')).toMatchObject({state:'applicable',contested:true});
+   expect(restored.find(mark=>mark.kind==='workload')).toBeUndefined();
+   expect(restored.find(mark=>mark.kind==='workload-detail')).toBeUndefined();
+
+   const withIndependentWorkload = {
+    ...revised,
+    manifest: {...agentManifest,plugins:new Map(agentManifest.plugins).set('mock-agent',{
+     ...agentManifest.plugins.get('mock-agent')!,
+     declaration: {...declaration,produces:[...declaration.produces,{kind:'workload',fields:'*' as const}]},
+    })},
+   };
+   const workloadId = await observe('mock-agent','workload','inapplicable','Independent workload search',withIndependentWorkload);
+   const independentCascade = await storedApplicability(owner,contract,withIndependentWorkload);
+   expect(independentCascade.find(mark=>mark.kind==='workload')).toEqual({
+    kind:'workload',state:'inapplicable',reason:'Independent workload search',contested:false,evidence:[evidence[0]!.target.uid],
+   });
+   expect(independentCascade.find(mark=>mark.kind==='workload-detail')).toMatchObject({
+    state:'inapplicable',ancestor:'workload',evidence:[workloadId],
+   });
   }
 
  }finally{await owner.close();rmSync(folder,{recursive:true,force:true});}

@@ -12,10 +12,10 @@ import { reconcileDisputes } from './disputes.js';
 import { byCodePoint } from '../model/order.js';
 import { codeRepositoryPins } from '../product/fill-stages.js';
 
-export async function fillProductProfile(owner: DatabaseOwner, contract: GraphContract, snapshot: ApplicabilitySnapshot, snapshots: SnapshotSource, expectedCodeRepositories?: number): Promise<KindApplicability[]> {
+export async function fillProductProfile(owner: DatabaseOwner, contract: GraphContract, snapshot: ApplicabilitySnapshot, snapshots: SnapshotSource, expectedCodeRepositories?: number): Promise<KindApplicability[] | undefined> {
   return await withSpan('fill.product-profile',{},async () => {
     const {manifest} = snapshot;
-    if (![...manifest.kinds.values()].some(kind => kind.applicability !== undefined || kind.profileMarkers !== undefined || kind.profileTechnologies !== undefined)) return await storedApplicability(owner, contract, snapshot);
+    if (![...manifest.kinds.values()].some(kind => kind.applicability !== undefined || kind.profileMarkers !== undefined || kind.profileTechnologies !== undefined)) return undefined;
     const pins = codeRepositoryPins(await snapshots.pins());
     // An unreadable declared checkout is not evidence that a marker is absent.
     if ((expectedCodeRepositories === undefined && pins.length === 0) ||

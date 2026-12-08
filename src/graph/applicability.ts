@@ -1,7 +1,7 @@
 /** Per-product kind assertions and explicit absence propagation (0039 item 35). */
 import { SQL_TRANSACTION_KINDS, type SqlExecutor } from '../sql-driver.js';
 import type { GraphContract, EvidenceDraft, EntityRefDraft, VertexDraft } from './contract.js';
-import type { KindsManifest } from '../product/manifest/kinds.js';
+import { dependencyOrder, type KindsManifest } from '../product/manifest/kinds.js';
 import type { PluginLockEntry } from '../plugin/lock.js';
 import { byCodePoint } from '../model/order.js';
 import { canonicalJson, canonicalJsonDigest } from '../model/canonical.js';
@@ -69,8 +69,8 @@ async function currentMarks(tx: SqlExecutor, contract: GraphContract, snapshot: 
   const cascadeInstallation = installation(CASCADE_SOURCE);
   const names = new Map([...snapshot.locks.keys(), 'profile-markers'].map(name => [installation(name), name]));
   const producerOf = new Map(producers.map(row => [row.uid, row.values.installation]));
-  const live = new Map<string, { kind: string; state: StoredAssertion }>();
-  const derived = new Map<string, { kind: string; state: StoredAssertion; parent: string }>();
+  const direct = new Map<string, StoredAssertion[]>();
+  const derived = new Map<string, { state: StoredAssertion; parent: string }>();
   const rows = new Map<string, typeof marks[number]>();
   for (const mark of marks) {
     const kind = targetOf.get(mark.id);
@@ -82,69 +82,54 @@ async function currentMarks(tx: SqlExecutor, contract: GraphContract, snapshot: 
       const installed = producerOf.get(state.source);
       if (installed === cascadeInstallation) {
         const parent = proofTarget(state, ANCESTOR_PROOF)?.targetUid;
-        if (parent !== undefined && state.value === 'inapplicable') derived.set(id, {kind, state, parent});
+        if (parent !== undefined && state.value === 'inapplicable') derived.set(kind, {state, parent});
         continue;
       }
       const producer = typeof installed === 'string' ? names.get(installed) : undefined;
       if (producer === undefined) continue;
       const proof = fingerprint(snapshot, state.source, producer, kind);
       if (proof !== undefined && proofTarget(state, SOURCE_PROOF)?.key.digest === canonicalJsonDigest(proof)) {
-        live.set(id, {kind, state});
+        const candidates = direct.get(kind) ?? [];
+        candidates.push(state);
+        direct.set(kind, candidates);
       }
     }
   }
-  // A derived observation can stand only on its exact, still applicable absence evidence.
-  let added = true;
-  while (added) {
-    added = false;
-    for (const [id, entry] of derived) {
-      const parent = live.get(entry.parent);
-      if (parent?.state.value !== 'inapplicable' ||
-        !snapshot.manifest.kinds.get(entry.kind)?.applicability?.dependencies.includes(parent.kind)) continue;
-      live.set(id, entry);
-      derived.delete(id);
-      added = true;
-    }
-  }
-  const candidates = new Map<string, StoredAssertion[]>();
-  for (const {kind, state} of live.values()) {
-    const entries = candidates.get(kind) ?? [];
-    entries.push(state);
-    candidates.set(kind, entries);
-  }
+  const dependencies = new Map([...snapshot.manifest.kinds.keys()].sort(byCodePoint).map(kind => [
+    kind, [...(snapshot.manifest.kinds.get(kind)?.applicability?.dependencies ?? [])].sort(byCodePoint),
+  ]));
   const result = new Map<string, CurrentMark>();
-  for (const [kind, assertions] of candidates) {
-    const {selected, contested} = selectAssertions(assertions, selectors);
-    const state = assertions.find(row => row.id === selected?.id)!;
-    const reason = selectAssertions(rows.get(kind)!.assertions.filter(row => row.property === 'reason' && row.source === state.source), selectors).selected?.value;
-    const sourceProof = proofTarget(state, SOURCE_PROOF);
-    const parent = proofTarget(state, ANCESTOR_PROOF);
-    const ancestor = parent === undefined ? undefined : live.get(parent.targetUid)?.kind;
-    result.set(kind, {
-      id: state.id, kind, state: state.value === 'failed' ? 'unknown' : state.value as ApplicabilityState,
-      reason: String(reason ?? ''), evidence: state.evidence.filter(uid => uid !== sourceProof?.targetUid),
-      contested, ...(ancestor === undefined ? {} : {ancestor}),
+  // Resolve each parent before allowing its chosen assertion to support a dependent.
+  for (const kind of dependencyOrder(dependencies)) {
+    const parents = dependencies.get(kind);
+    if (parents === undefined) continue;
+    const persisted = derived.get(kind);
+    const ancestor = parents.find(name => {
+      const parent = result.get(name);
+      return parent?.state === 'inapplicable' && parent.derived === undefined && parent.id === persisted?.parent;
     });
-  }
-  // A changed catalogue can expose a different live path before another fill materializes that path.
-  const ordered = [...snapshot.manifest.kinds.values()].sort((a,b) => byCodePoint(a.name,b.name));
-  added = true;
-  while (added) {
-    added = false;
-    for (const kind of ordered) {
-      if (result.get(kind.name)?.state === 'inapplicable') continue;
-      const dependency = [...(kind.applicability?.dependencies ?? [])].sort(byCodePoint)
-        .find(name => result.get(name)?.state === 'inapplicable');
-      if (dependency === undefined) continue;
-      const parent = result.get(dependency)!;
-      const contested = result.delete(kind.name);
-      result.set(kind.name, {
-        id: parent.id, kind: kind.name, state: 'inapplicable', ancestor: dependency,
-        reason: `Inapplicable because ${dependency} is inapplicable: ${parent.reason}`,
-        evidence: [parent.id], contested, derived: { id: parent.id, kind: dependency },
+    const assertions = [...direct.get(kind) ?? [], ...(ancestor === undefined ? [] : [persisted!.state])];
+    const {selected, contested} = selectAssertions(assertions, selectors);
+    const state = assertions.find(row => row.id === selected?.id);
+    if (state !== undefined) {
+      const reason = selectAssertions(rows.get(kind)!.assertions.filter(row => row.property === 'reason' && row.source === state.source), selectors).selected?.value;
+      const sourceProof = proofTarget(state, SOURCE_PROOF);
+      result.set(kind, {
+        id: state.id, kind, state: state.value === 'failed' ? 'unknown' : state.value as ApplicabilityState,
+        reason: String(reason ?? ''), evidence: state.evidence.filter(uid => uid !== sourceProof?.targetUid),
+        contested, ...(ancestor === undefined || state !== persisted?.state ? {} : {ancestor}),
       });
-      added = true;
     }
+    if (ancestor !== undefined || state?.value === 'inapplicable') continue;
+    // A changed selection can expose another path before a fill materializes it.
+    const dependency = parents.find(name => result.get(name)?.state === 'inapplicable');
+    if (dependency === undefined) continue;
+    const parent = result.get(dependency)!;
+    result.set(kind, {
+      id: parent.id, kind, state:'inapplicable', ancestor:dependency,
+      reason:`Inapplicable because ${dependency} is inapplicable: ${parent.reason}`,
+      evidence:[parent.id], contested:state !== undefined, derived:{id:parent.id,kind:dependency},
+    });
   }
   return result;
 }

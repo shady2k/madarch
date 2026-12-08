@@ -81,7 +81,7 @@ describe('clean install platform contracts', () => {
       manifest: read.manifest, productFolder: product, locks: new Map(),
       // The plan reads the product's profile first. The fixture declares no pin and no applicability mark of its own, and
       // this check names that answer rather than opening a store for it.
-      snapshots: { pins: async () => [] }, owner: { run: async () => [] },
+      snapshots: { pins: async () => [] }, owner: { transaction: async () => [] },
     } as unknown as PluginTurnWiring);
     const planned = await stage.plan(undefined as never);
     expect(planned.units).toEqual([]);
