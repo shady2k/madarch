@@ -11,7 +11,7 @@ import { runningVersion } from '../product/version.js';
 import { AGENT_GRAPH_TOOLS, callAgentGraphTool, type AgentGraphSource } from '../graph/agent-reads.js';
 import { SUBMIT_RESULT_TOOL, SUBMISSION_MESSAGE_BYTES } from './agent-submit.js';
 import type { AcpMcpServer } from './acp.js';
-import { AGENT_QUESTION_TEXT, type AgentQuestionReason } from '../graph/agent-journal.js';
+import { AGENT_QUESTION_TEXT, type AgentQuestionReason } from '../graph/agent-journal-contract.js';
 import type { McpToolDefinition, UnitToolAnswer } from '../mcp/types.js';
 
 /**

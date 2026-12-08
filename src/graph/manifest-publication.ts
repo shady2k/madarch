@@ -18,7 +18,7 @@ import { canonicalJson } from '../model/canonical.js';
 import { headCommitOf } from '../product/fill-updates.js';
 import { KINDS_FILE, readKindsFrom, declarationContent, declarationText, type Finding, type KindsFileSource, type KindsManifest } from '../product/manifest/kinds.js';
 import { workingTreeFiles } from '../plugin/product-files.js';
-import { readWorkflowsFrom, WORKFLOWS_FILE } from '../product/manifest/workflows.js';
+import { readWorkflowsFrom, workflowDependenciesOf, WORKFLOWS_FILE } from '../product/manifest/workflows.js';
 import { pluginDeclarationFindings } from '../plugin/manifest-source.js';
 import { publishedManifestOf } from '../graphql/manifest.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
@@ -349,7 +349,7 @@ export function validateProductManifests(productFolder: string, files: KindsFile
       evidence: evidence(WORKFLOWS_FILE, entry.stageLines.get(stage) ?? entry.line), producer: 'manifest', producerVersion: '1',
     });
     // Dependencies are the same derivation a fill plans, not an order guessed by the reader.
-    const graph = workflowDependencies(entry.stages);
+    const graph = workflowDependenciesOf(entry.stages);
     for (const edge of graph) add('dependency', JSON.stringify(['workflow', name, edge.from, edge.to, edge.via]), { workflow: name, ...edge }, WORKFLOWS_FILE, entry.stageLines.get(edge.to) ?? entry.line);
   }
   vertices.sort((left, right) => byCodePoint(left.kind, right.kind) || byCodePoint(canonicalJson([left.keyEdges ?? {}, left.key]), canonicalJson([right.keyEdges ?? {}, right.key])));
@@ -407,13 +407,6 @@ export function validateProductManifests(productFolder: string, files: KindsFile
   return { ok: true, value: { folder, manifest, vertices, edges: combinedEdges, starterValues, templates, templatePaths, snapshots: [...snapshots.values()] } };
 }
 
-import { deriveStageGraphOver } from '../fill/registry.js';
-import { createEngineStageRegistry } from '../fill/stages/index.js';
-function workflowDependencies(stages: readonly string[]): readonly { from: string; to: string; via: string }[] {
-  const read = deriveStageGraphOver(createEngineStageRegistry(), stages);
-  if (!read.ok) throw new Error('the validated workflow no longer derives');
-  return read.graph.edges;
-}
 
 /** A borrowed view whose transactions share one cancellation lifetime; it never owns the pool. */
 export function publicationDatabaseOwner(owner: DatabaseOwner, signal: AbortSignal): DatabaseOwner {

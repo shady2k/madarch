@@ -31,13 +31,14 @@ import type { ProductFileRead } from '../../plugin/product-files.js';
 import { LineCounter, parseDocument } from 'yaml';
 import { byCodePoint } from '../../model/order.js';
 import { lineForPath } from '../../model/yaml-position.js';
-import { deriveStageGraphOver, type StageRegistry } from '../../fill/registry.js';
+import { deriveStageGraphOver, type StageDeclarations } from '../../fill/registry.js';
 import { STAGE_ID_PATTERN } from '../../fill/stage.js';
-import { createEngineStageRegistry } from '../../fill/stages/index.js';
+import { createEngineStageRegistry } from '../../fill/stages/engine.js';
 import { STARTER_WORKFLOWS } from '../../knowledge/starter-workflows.js';
+import { WORKFLOWS_FILE } from './paths.js';
 
 /** The manifest's place in the product repository. */
-export const WORKFLOWS_FILE = 'madarch/workflows.yaml';
+export { WORKFLOWS_FILE };
 
 /** The workflow a fill runs: the starter set declares `first-fill` implemented, and every product is written with it. */
 const FIRST_FILL_WORKFLOW = 'first-fill';
@@ -79,9 +80,21 @@ export interface WorkflowsRead {
   readonly findings: readonly WorkflowFinding[];
 }
 
+/**
+ * The dependency edges a workflow's stage list derives (decision 0033, item 2), in the code point order the derivation
+ * gives them: what the publication states as the workflow's own dependencies and a fill plans by. The derivation is the
+ * workflow reader's, so a publication that states the edges asks here rather than reaching into the fill's registry
+ * (madarch-56a80): the manifest layer owns the workflow, and the import graph stays open.
+ */
+export function workflowDependenciesOf(stages: readonly string[]): readonly { readonly from: string; readonly to: string; readonly via: string }[] {
+  const read = deriveStageGraphOver(engineStageRegistry(), stages);
+  if (!read.ok) throw new Error(`${WORKFLOWS_FILE}:1: the workflow ${JSON.stringify(stages)} passed its check and no longer derives`);
+  return read.graph.edges;
+}
+
 /** The engine's stage registry, built once: stage declarations are pure data, so a read never drives a stage. */
-let engineStages: StageRegistry | undefined;
-function engineStageRegistry(): StageRegistry {
+let engineStages: StageDeclarations | undefined;
+function engineStageRegistry(): StageDeclarations {
   return (engineStages ??= createEngineStageRegistry());
 }
 
@@ -91,7 +104,7 @@ function engineStageRegistry(): StageRegistry {
  * engine's stage registry: the ids it names, the inputs of its stages, and
  * whether its stages order themselves in a cycle.
  */
-export function parseWorkflows(text: string, file: string, registry: StageRegistry = engineStageRegistry()): Omit<WorkflowsRead, 'present'> {
+export function parseWorkflows(text: string, file: string, registry: StageDeclarations = engineStageRegistry()): Omit<WorkflowsRead, 'present'> {
   const findings: WorkflowFinding[] = [];
   const lines = new LineCounter();
   const doc = parseDocument(text, { lineCounter: lines, uniqueKeys: true });
@@ -237,12 +250,12 @@ export type FirstFillRead =
  * The stages a fill runs, from the product repository's files as one source holds them: a pinned tree at a fill, the
  * working tree for a test's fixture. The checks are the reader's own.
  */
-export function firstFillStagesOfFiles(files: ProductFileRead, folder: string, registry: StageRegistry = engineStageRegistry()): FirstFillRead {
+export function firstFillStagesOfFiles(files: ProductFileRead, folder: string, registry: StageDeclarations = engineStageRegistry()): FirstFillRead {
   return firstFillOf(readWorkflowsFrom(files, folder, registry));
 }
 
 /** The workflows manifest as a source of the product repository's files holds it. */
-export function readWorkflowsFrom(files: ProductFileRead, folder: string, registry: StageRegistry = engineStageRegistry()): WorkflowsRead {
+export function readWorkflowsFrom(files: ProductFileRead, folder: string, registry: StageDeclarations = engineStageRegistry()): WorkflowsRead {
   const file = join(folder, WORKFLOWS_FILE);
   if (!files.has(WORKFLOWS_FILE)) return { file, present: false, workflows: new Map(), findings: [] };
   const text = files.text(WORKFLOWS_FILE);

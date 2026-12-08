@@ -1305,6 +1305,14 @@ function engineTypeLiteral(module: GateModule, node: Node): boolean {
         && enclosing(module, entry).some(parent => parent['type'] === 'ExportDeclaration'));
   }
   if (module.file === 'src/fill/stage.ts') {
+    // A constant the module declares as one of its own scopes is the same vocabulary as the alias: a declaration that
+    // claims a fact about the product names the type's value instead of spelling a word the starter catalogue also
+    // uses as a kind name (madarch-56a80).
+    const declaredScope = enclosing(module, node).find(entry => entry['type'] === 'VariableDeclarator'
+      && entry['init'] === node
+      && nodesOf((entry['id'] ?? {}) as Node).some(id => id['typeAnnotation'] !== undefined
+        && nodesOf(id['typeAnnotation'] as Node).some(type => type['type'] === 'TsTypeReference' && named(type['typeName'], 'CapabilityScope'))));
+    if (declaredScope !== undefined) return true;
     const declaration = enclosing(module, node).find(entry => entry['type'] === 'TsTypeAliasDeclaration' && named(entry['id'], 'CapabilityScope'));
     if (declaration !== undefined) return nodesOf(module.tree).some(entry => entry['type'] === 'TsInterfaceDeclaration'
       && ['StageConsumes', 'StageProduces'].some(name => named(entry['id'], name))

@@ -35,13 +35,52 @@ import { jsonPointerToSegments, segmentsToPath, type PathSegment } from '../mode
 import { type FillConfigError, type FillStageConfigurationRead } from '../product/manifest/fill-config.js';
 import {
   DEFAULT_STAGE_LIMITS, STAGE_ID_PATTERN,
-  type FillStage, type FillStageConfigurationEntry, type ResolvedStageConfiguration, type StageLimitOverrides, type StageLimits,
+  type FillStage, type FillStageConfigurationEntry, type ResolvedStageConfiguration, type StageDeclaration,
+  type StageLimitOverrides, type StageLimits,
 } from './stage.js';
 
 // ---- the registry ----------------------------------------------------------
 
+/**
+ * What a reader of the declared stages holds (madarch-56a80): the stages' declarations, looked up by id, and no way to
+ * plan or run one. A reader that validates a manifest takes this, so the fill's body never stands in its import graph;
+ * the executable `StageRegistry` answers the same questions and is what a run holds.
+ */
+export interface StageDeclarations {
+  /** The declaration registered under the id, or `undefined` when none is. */
+  get(id: string): StageDeclaration | undefined;
+  /** Every registered declaration, in code point order of their ids. */
+  all(): readonly StageDeclaration[];
+}
+
+/** Holds declarations of stages, each registered once: what a reader names and never drives. */
+export class StageDeclarationRegistry implements StageDeclarations {
+  private readonly declarations = new Map<string, StageDeclaration>();
+
+  /** Registers one stage's declaration. A second declaration of one id and an id a product's configuration could never name are both defects of the module, refused where they are made. */
+  register(declaration: StageDeclaration): this {
+    if (!STAGE_ID_PATTERN.test(declaration.id)) {
+      throw new Error(`the stage id ${JSON.stringify(declaration.id)} is not a stage id: a stage id starts with a letter and carries letters, digits, ".", "_" or "-"`);
+    }
+    const held = this.declarations.get(declaration.id);
+    if (held !== undefined) {
+      throw new Error(`the stage "${declaration.id}" is declared twice (versions ${held.version} and ${declaration.version}): each stage is declared once`);
+    }
+    this.declarations.set(declaration.id, declaration);
+    return this;
+  }
+
+  get(id: string): StageDeclaration | undefined {
+    return this.declarations.get(id);
+  }
+
+  all(): readonly StageDeclaration[] {
+    return [...this.declarations.values()].sort((left, right) => byCodePoint(left.id, right.id));
+  }
+}
+
 /** Holds the declared stages of the fill, each registered once by its module. */
-export class StageRegistry {
+export class StageRegistry implements StageDeclarations {
   private readonly stages = new Map<string, FillStage>();
 
   /**
@@ -146,7 +185,7 @@ export type StageGraphRead =
  * product's fill configuration. Leaving the configuration out reads as a
  * product that configures no stage: every stage's own defaults hold.
  */
-export function deriveStageGraph(registry: StageRegistry, configuration?: FillStageConfigurationRead): StageGraphRead {
+export function deriveStageGraph(registry: StageDeclarations, configuration?: FillStageConfigurationRead): StageGraphRead {
   const configRead = configuration ?? { ok: true as const, file: '', stages: {}, lines: {} };
   const stages = registry.all();
 
@@ -294,7 +333,7 @@ export function deriveStageGraph(registry: StageRegistry, configuration?: FillSt
  * an id it does not hold is the caller's to refuse, and the derivation judges the
  * stages the registry holds.
  */
-export function deriveStageGraphOver(registry: StageRegistry, stages: Iterable<string>): StageGraphRead {
+export function deriveStageGraphOver(registry: StageDeclarations, stages: Iterable<string>): StageGraphRead {
   const named = new Set(stages);
   const configuration: FillStageConfigurationRead = {
     ok: true,
@@ -311,7 +350,7 @@ export function deriveStageGraphOver(registry: StageRegistry, stages: Iterable<s
  * is the product's whole where it wrote one — a written `null` included, which
  * its schema then refuses — and the stage's declared default otherwise.
  */
-export function resolveStageConfiguration(stage: FillStage, entry?: FillStageConfigurationEntry): ResolvedStageConfiguration {
+export function resolveStageConfiguration(stage: StageDeclaration, entry?: FillStageConfigurationEntry): ResolvedStageConfiguration {
   return {
     id: stage.id,
     version: stage.version,
@@ -402,7 +441,7 @@ interface StageEntryRead {
  * it does not know.
  */
 function readStageConfiguration(
-  stage: FillStage,
+  stage: StageDeclaration,
   raw: unknown,
   at: EntryPlace,
   problems: StageProblem[],
@@ -460,7 +499,7 @@ function readStageConfiguration(
  * where the product may replace that default.
  */
 function judgeOwnConfiguration(
-  stage: FillStage,
+  stage: StageDeclaration,
   read: StageEntryRead | undefined,
   at: EntryPlace | undefined,
   problems: StageProblem[],
@@ -565,7 +604,7 @@ function shown(value: unknown): string {
  * early, which no later check can notice. The fault names the stage and the
  * declared field: a declaration is a module, not a file of the product.
  */
-function declarationProblems(registry: StageRegistry, stage: FillStage): StageProblem[] {
+function declarationProblems(registry: StageDeclarations, stage: StageDeclaration): StageProblem[] {
   const problems: StageProblem[] = [];
   for (const problem of defaultsProblems(stage)) problems.push(problem);
   (stage.after ?? []).forEach((earlier, index) => {
@@ -595,7 +634,7 @@ function declarationProblems(registry: StageRegistry, stage: FillStage): StagePr
  * declared field, since no product's manifest can be blamed for a default the
  * stage brought itself.
  */
-function defaultsProblems(stage: FillStage): StageProblem[] {
+function defaultsProblems(stage: StageDeclaration): StageProblem[] {
   const problems: StageProblem[] = [];
   const claimed = (path: string, value: unknown, said: string): void => {
     problems.push({ stage: stage.id, path, message: `the stage "${stage.id}" declares ${path} as ${shown(value)}: it is ${said}` });
@@ -627,7 +666,7 @@ function defaultsProblems(stage: FillStage): StageProblem[] {
  * consume's `freshness` are judged where facts are published, not here: they
  * say what a publication replaces and what it rechecks.
  */
-function producedKindProblems(stages: readonly FillStage[]): StageProblem[] {
+function producedKindProblems(stages: readonly StageDeclaration[]): StageProblem[] {
   const versions = new Map<string, { stage: string; schemaVersion: number }[]>();
   for (const stage of stages) {
     for (const produced of stage.produces) {

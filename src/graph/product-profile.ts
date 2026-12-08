@@ -10,7 +10,7 @@ import { publishGraphDrafts } from './write.js';
 import { assertApplicability, cascadeApplicability, readApplicability, storedApplicability, type ApplicabilitySnapshot, type KindApplicability } from './applicability.js';
 import { reconcileDisputes } from './disputes.js';
 import { byCodePoint } from '../model/order.js';
-import { codeRepositoryPins } from '../product/fill-stages.js';
+import { codeRepositoryPins } from '../plugin/repository-snapshot.js';
 
 export async function fillProductProfile(owner: DatabaseOwner, contract: GraphContract, snapshot: ApplicabilitySnapshot, snapshots: SnapshotSource, expectedCodeRepositories?: number): Promise<KindApplicability[] | undefined> {
   return await withSpan('fill.product-profile',{},async () => {

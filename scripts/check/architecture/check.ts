@@ -13,6 +13,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { dependencyRuleViolations } from './dependency-rules.js';
 import { fillEntryViolations } from './fill-entry.js';
+import { IMPORT_CYCLE_LIST, importCycleViolations } from './import-cycles.js';
 import { manifestBindingViolations } from './manifest-binding.js';
 import { graphWriteViolations } from './graph-writes.js';
 import { schemaPreparationViolations } from './schema-preparation.js';
@@ -83,10 +84,11 @@ export async function architectureCheck(options: ArchitectureCheckOptions = {}):
   const rules = options.rules ?? ARCHITECTURE_RULES;
   const listPath = resolve(root, VIOLATION_LIST);
   const found: ArchitectureViolation[] = [];
-  if (rules.includes('graph-single-writer') || rules.includes('no-retired-surfaces') || rules.includes('read-no-judgements') || rules.includes('sql-only-in-storage-layer')) {
-    const modules = moduleSet(root);
-    found.push(...(await dependencyRuleViolations(root, rules, modules)));
+  if (rules.includes('graph-single-writer') || rules.includes('no-retired-surfaces') || rules.includes('read-no-judgements') || rules.includes('sql-only-in-storage-layer') ||
+      rules.includes('http-no-storage-owner') || rules.includes('storage-no-stage-registration')) {
+    found.push(...(await dependencyRuleViolations(root, rules)));
   }
+  if (rules.includes('import-cycles')) found.push(...(await importCycleViolations(root)));
   if (rules.includes('no-test-file-imports')) found.push(...testFileImportViolations(root));
   if (rules.includes('one-fill-entry')) found.push(...fillEntryViolations(root));
   if (rules.includes('one-manifest-binding')) found.push(...manifestBindingViolations(root));
@@ -213,6 +215,11 @@ function describe(violation: ArchitectureViolation): string {
       return `${violation.file} reaches schema preparation (${violation.symbol}): only the store preparation boundary may change a schema, and runtime consumers may not import it`;
     case 'read-no-judgements':
       return `${violation.file} imports writer judgement code ${violation.symbol}: readers apply only the per-stream and newest rules of decision 0039 item 25; disputes and assertion selection belong to write time`;
+    case 'import-cycles':
+      if (violation.file === IMPORT_CYCLE_LIST && violation.symbol?.startsWith(`${IMPORT_CYCLE_LIST}:`) === true) return violation.symbol;
+      return violation.file === IMPORT_CYCLE_LIST
+        ? `${IMPORT_CYCLE_LIST} holds ${violation.symbol}, and no runtime cycle holds that edge any more: the list only shrinks, so an entry goes in the same change that broke its cycle`
+        : `${violation.file} imports ${violation.symbol ?? 'a module'}, and the two stand inside one cycle that ${IMPORT_CYCLE_LIST} does not hold: break the edge — the list of accepted cycle edges only shrinks, and CI's base guard refuses the edge that would grow it`;
     case 'graph-single-writer':
       return `${violation.file} imports the graph's publication API ${violation.symbol}, which only the graph store (src/graph) and the storage layer (src/adapters) may import — every other module drafts and has its draft published`;
     case 'graph-writes-in-writer':
@@ -280,6 +287,10 @@ function describe(violation: ArchitectureViolation): string {
       return `${violation.file} imports the read command ${violation.symbol ?? '?'}, and a page's data is read through GraphQL: a bespoke read route is not a page's source`;
     case 'io-spans':
       return `${violation.file} calls ${violation.symbol ?? '?'} outside a span, and every function that reaches a file, the network, a database or a process runs inside withSpan`;
+    case 'storage-no-stage-registration':
+      return `${violation.file} imports the fill's stage registration ${violation.symbol}, and the store never reads a stage: a stage reads a manifest and writes through the store, and the store's own module reaching the fill's registration closes the import graph over the orchestrator, the agent's server and the writer (madarch-56a80)`;
+    case 'http-no-storage-owner':
+      return `${violation.file} imports the database owner, and the HTTP surface asks a store: only the graph store (src/graph) and the storage layer (src/adapters) open, own or close the process's one connection`;
     case 'one-state-machine':
       return `${violation.file} writes the ${violation.symbol ?? '?'} state itself, and the fill's run and unit states are written only by ${'src/fill/state-store.ts'}`;
   }

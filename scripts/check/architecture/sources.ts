@@ -2,10 +2,12 @@
  * What the architecture's rules look at, and how a module's path is written.
  *
  * The rules of decision 0033 (item 4) govern the product: the modules of `src/`
- * and the programs of `scripts/`. They do not govern `test/` — a test holds a
- * database and starts a fill to exercise the product, so it stands beside the
- * architecture, not in it — nor `.shady2k/` (the tracker's tooling) or
- * `wiki/app/` (the browser app, a package of its own); the dependency rules
+ * and the programs of `scripts/`. The browser app's own sources (`wiki/app/src`)
+ * are read by the dependency rules beside them (dependency-rules.ts), whose
+ * `http-no-storage-owner` rule governs the app's boundary with the storage layer.
+ * The rules do not govern `test/` — a test holds a database and starts a fill to
+ * exercise the product, so it stands beside the architecture, not in it — nor
+ * `.shady2k/` (the tracker's tooling); the dependency rules
  * (.dependency-cruiser.mjs) say the same in their own words, and knip covers all
  * of them for reachability, because dead code is waste wherever it lies.
  */
@@ -18,6 +20,11 @@ const RULE_ROOTS = ['src', 'scripts'] as const;
 
 /** The extensions this repository writes a module in, most specific first. */
 const MODULE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs'] as const;
+
+/** True when a path is a module this repository writes: one of the extensions above, and not the data beside it. */
+export function isModulePath(file: string): boolean {
+  return MODULE_EXTENSIONS.some((extension) => file.endsWith(extension));
+}
 
 /** Folders no rule reads: dependencies, build output, the tracker's own store, scratch runs. */
 const SKIPPED_FOLDERS: ReadonlySet<string> = new Set([

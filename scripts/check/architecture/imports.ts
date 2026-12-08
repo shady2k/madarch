@@ -33,6 +33,12 @@ export interface ImportStatement {
   /** True when every name the statement brings in is a type: `import type`, or every specifier written `type`. */
   readonly typeOnly: boolean;
   /**
+   * True when the statement loads the module later: an `import()` or a `require()` written with a literal,
+   * wherever it stands in the body. A reader that says what a module does at initialization reads the static
+   * statements only, and a reader of the import graph keeps this apart from them (madarch-56a80).
+   */
+  readonly deferred: boolean;
+  /**
    * True when the statement takes the module as a whole — `import * as store`,
    * `export * from`, a side-effect `import 'x'`, or `await import('x')` — so every
    * name the module exports is reachable through it.
@@ -118,7 +124,7 @@ function moduleNamesOfSource(source: string, file: string, path: string): Module
       }
       if (item.specifiers.length === 0) wholeModule = true;
       const typeOnly = item.typeOnly || (item.specifiers.length > 0 && item.specifiers.every((specifier) => specifier.type === 'ImportSpecifier' && specifier.isTypeOnly));
-      statements.push({ specifier: item.source.value, line: lineAt(bytes, item.span.start), names, bindings, reExport: false, typeOnly, wholeModule });
+      statements.push({ specifier: item.source.value, line: lineAt(bytes, item.span.start), names, bindings, reExport: false, typeOnly, deferred: false, wholeModule });
     } else if (item.type === 'ExportNamedDeclaration') {
       if (item.source === null || item.source === undefined) continue;
       const names = item.specifiers.flatMap((specifier) => (specifier.type === 'ExportSpecifier' ? [specifier.orig.value] : []));
@@ -126,13 +132,13 @@ function moduleNamesOfSource(source: string, file: string, path: string): Module
       statements.push({ specifier: item.source.value, line: lineAt(bytes, item.span.start), names, bindings: item.specifiers.flatMap((specifier) =>
         specifier.type === 'ExportSpecifier' && !specifier.isTypeOnly
           ? [{ local: specifier.exported?.value ?? specifier.orig.value, imported: specifier.orig.value }]
-          : []), reExport: true, typeOnly, wholeModule: false });
+          : []), reExport: true, typeOnly, deferred: false, wholeModule: false });
     } else if (item.type === 'ExportAllDeclaration') {
-      statements.push({ specifier: item.source.value, line: lineAt(bytes, item.span.start), names: [], bindings: [], reExport: true, typeOnly: 'typeOnly' in item && item.typeOnly === true, wholeModule: true });
+      statements.push({ specifier: item.source.value, line: lineAt(bytes, item.span.start), names: [], bindings: [], reExport: true, typeOnly: 'typeOnly' in item && item.typeOnly === true, deferred: false, wholeModule: true });
     }
   }
   for (const dynamic of moduleLoadsOf(module)) {
-    statements.push({ specifier: dynamic.specifier, line: lineAt(bytes, dynamic.start), names: [], bindings: dynamic.bindings, reExport: false, typeOnly: false, wholeModule: true });
+    statements.push({ specifier: dynamic.specifier, line: lineAt(bytes, dynamic.start), names: [], bindings: dynamic.bindings, reExport: false, typeOnly: false, deferred: true, wholeModule: true });
   }
   const calls = callsOf(module);
   const literalCalls = literalCallsOf(calls, bytes);

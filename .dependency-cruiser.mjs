@@ -16,11 +16,13 @@
  * transpilation.
  *
  * What the rules govern is the product: the modules of src/ and the programs of
- * scripts/. They do not govern test/ (a test holds a database and starts a fill
- * to exercise the product, so it stands beside the architecture, not in it),
- * .shady2k/ (the tracker's tooling) or wiki/app/ (the browser app, a package of
- * its own). Reachability (knip, src/check/architecture/reachability.ts) covers
- * all of them, because dead code is waste wherever it lies.
+ * scripts/, and the browser app's own sources (wiki/app/src) where a rule names
+ * them — the HTTP surface and the wiki app may not reach the storage layer's
+ * database owner, and the app is a second front end over the same stores. They do
+ * not govern test/ (a test holds a database and starts a fill to exercise the
+ * product, so it stands beside the architecture, not in it) or .shady2k/ (the
+ * tracker's tooling). Reachability (knip, src/check/architecture/reachability.ts)
+ * covers all of them, because dead code is waste wherever it lies.
  */
 export default {
   forbidden: [
@@ -65,6 +67,22 @@ export default {
       to: {
         path: '^(src/adapters/database-owner\.ts|src/sql-driver\.ts|pg|pg-boss)(/|$)',
       },
+    },
+    {
+      name: 'storage-no-stage-registration',
+      severity: 'error',
+      comment:
+        'madarch-56a80: the storage layer states the graph, and the fill\'s stages are the fill\'s own. A module of src/graph (or src/adapters) that imported the stage registration closed the import graph over the fill — the orchestrator, the agent\'s MCP server and the graph\'s writer — so a process importing a reader died on a binding the cycle had not initialized. A stage reads a manifest and writes through the store; the store never reads a stage. The contract a stage is described in (the manifest\'s own table contract, src/fill/stages/plugin-contract.ts) is not a registration and stays readable.',
+      from: { path: '^src/(graph|adapters)/' },
+      to: { path: '^src/fill/(stages/(engine|index|plugin-turn-declaration)|plugin-turns|orchestrator)\.ts$' },
+    },
+    {
+      name: 'http-no-storage-owner',
+      severity: 'error',
+      comment:
+        'Only the graph store and the storage layer hold a connection (decision 0033, item 3). The HTTP surface and the wiki app ask a store; neither opens, owns or closes the process\'s one database, and neither runs a statement of its own outside a store\'s transaction. The whole module boundary is the rule — every program of src/server and every source of the browser app — rather than a list of functions that would grow with every new route (madarch-56a80, ALX-3188).',
+      from: { path: '^(src/server/|wiki/app/src/)' },
+      to: { path: '^src/adapters/database-owner\.ts$' },
     },
   ],
   options: {

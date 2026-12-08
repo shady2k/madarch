@@ -1,5 +1,5 @@
 /** The fill's one stage list, shared by every caller of runFill. */
-import { createEngineStageRegistry } from './stages/index.js';
+import { createEngineStageRegistry } from './stages/engine.js';
 
 /** Ordinary declared plugins are the only fill execution stage. */
 const FILL_STEP_IDS = ['plugin-turns'] as const;
