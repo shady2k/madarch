@@ -3,10 +3,9 @@
  * component's parameters (section 7). One module holds both sides of the mechanism: the server validates a product's
  * templates against it before it serves, and the app reads the same declarations to compose a page and draw a section.
  *
- * A schema here is plain JSON Schema (draft 2020-12), limited to the keywords `validateAgainst` reads: `type`,
- * `required`, `properties`, `additionalProperties`, `items`, `enum`, `pattern`, `minItems`, `minProperties`,
- * `oneOf`. Kept to that set so a template's finding can name the line a YAML node stands on, the validator walks the
- * YAML document itself rather than the value it parses to.
+ * A schema here is plain JSON Schema (draft 2020-12). The validator compiles it with Ajv, which enforces every keyword
+ * of the dialect and names the failing `instancePath`, and the finding is drawn at the line of the YAML node that path
+ * stands on — so a schema may state `minimum` and any other keyword beside the ones it states today (ALX-3175).
  */
 
 /** A text a template states in the interface languages: `{ en: Facts, ru: Факты }`. */
@@ -361,10 +360,17 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
   sources: { parameters: {}, required: [] },
 };
 
-/** The parameters of one section, as a schema: the object the `params` node of a section is judged by. */
+/**
+ * The parameters of one section, as a schema: the object the `params` node of a section is judged by. One component has
+ * one schema object for the life of the process, so the validator compiles it once rather than once per document.
+ */
+const PARAMETER_SCHEMAS = new Map<ComponentName, Record<string, unknown>>();
+
 export function parametersSchema(component: ComponentName): Record<string, unknown> {
+  const built = PARAMETER_SCHEMAS.get(component);
+  if (built !== undefined) return built;
   const held = COMPONENT_SCHEMAS[component];
-  return {
+  const schema: Record<string, unknown> = {
     type: 'object',
     additionalProperties: false,
     required: [...held.required],
@@ -386,6 +392,8 @@ export function parametersSchema(component: ComponentName): Record<string, unkno
       ],
     } : {}),
   };
+  PARAMETER_SCHEMAS.set(component, schema);
+  return schema;
 }
 
 /** A template's declared variable (section 6): its GraphQL input type and whether an address must bind it. */

@@ -210,7 +210,7 @@ export function readTemplate(text: string, options: { readonly name: string; rea
     return { findings };
   }
   const root = document.contents as Node;
-  findings.push(...validateNode(text, root, TEMPLATE_SCHEMA, file));
+  findings.push(...validateNode(text, root, TEMPLATE_SCHEMA, file, document));
   // The declared template's name is the file's: two spellings of one template would serve two pages.
   const stated = childOf(root, 'template');
   if (isScalar(stated) && String(stated.value) !== options.name) {
@@ -255,7 +255,7 @@ export function readTemplate(text: string, options: { readonly name: string; rea
       // The component's own parameters, judged at the node that holds them: a key the component does not take is a finding on that key.
       const paramsNode = childOf(sectionNode, 'params');
       if (paramsNode !== undefined && schemaOf(component) !== undefined) {
-        findings.push(...validateNode(text, paramsNode, parametersSchema(component as ComponentName), file, `sections.${id === '' ? String(at) : id}.params`));
+        findings.push(...validateNode(text, paramsNode, parametersSchema(component as ComponentName), file, document, `sections.${id === '' ? String(at) : id}.params`));
       }
       // A section that states no params at all cannot answer a component that takes a required one, and the shape a
       // component insists on (`oneOf`) is nothing an empty parameter list satisfies (ALX-3037).

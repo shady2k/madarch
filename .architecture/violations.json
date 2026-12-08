@@ -1321,11 +1321,6 @@
   },
   {
     "rule": "no-regex",
-    "file": "src/page-contract/validate.ts",
-    "symbol": "new RegExp"
-  },
-  {
-    "rule": "no-regex",
     "file": "src/plugin/authored-import-source.ts",
     "symbol": "/\\r$/"
   },
