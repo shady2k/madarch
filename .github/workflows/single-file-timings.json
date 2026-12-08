@@ -472,6 +472,8 @@
     "test/source-follows-fill.test.ts": 171460,
     "test/source-response-contract.test.ts": 1730,
     "test/sources.test.ts": 5900,
+    "test/sql-budget-source.test.ts": 26660,
+    "test/sql-budget.test.ts": 26400,
     "test/starter-selection-roles.test.ts": 9400,
     "test/starter-value-sets.test.ts": 52300,
     "test/startup-binding-cache.test.ts": 12800,

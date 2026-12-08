@@ -14,9 +14,9 @@
  * does not hold the list at all is not a base to compare with — the list is being
  * introduced by this branch — and nothing is reported as gained from it.
  */
-import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { gitIn, resolveBaseCommit } from '../git-base.js';
 import {
   identityOf,
   NO_BASELINE_RULES,
@@ -42,32 +42,11 @@ export interface BaseGuardReport {
   readonly ownerDecision: string | null;
 }
 
-/** Runs a git command in the repository and answers its standard output, or throws with what git said. */
-function git(root: string, args: readonly string[]): string {
-  try {
-    return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  } catch (error) {
-    const stderr = (error as { stderr?: string | Buffer }).stderr;
-    const said = stderr === undefined ? '' : `: ${stderr.toString().trim()}`;
-    throw new Error(`git -C ${root} ${args.join(' ')} failed${said}`);
-  }
-}
-
-/** The commit a branch's list is compared against: the merge base with origin/main, or the one named. */
-function resolveBase(root: string, base?: string): string {
-  if (base !== undefined) return git(root, ['rev-parse', '--verify', `${base}^{commit}`]).trim();
-  try {
-    return git(root, ['merge-base', 'HEAD', 'origin/main']).trim();
-  } catch (error) {
-    throw new Error(`${(error as Error).message}\n  the guard compares the branch with origin/main and could not find its merge base: fetch origin/main (git fetch origin main) or name the base with --base <commit>`);
-  }
-}
-
 /** Reads the list at a commit, or answers `null` when that commit holds no list. */
 function listAtCommit(root: string, commit: string): readonly ListedViolation[] | null {
   let text: string;
   try {
-    text = git(root, ['show', `${commit}:${VIOLATION_LIST}`]);
+    text = gitIn(root, ['show', `${commit}:${VIOLATION_LIST}`]);
   } catch {
     return null;
   }
@@ -78,7 +57,7 @@ function listAtCommit(root: string, commit: string): readonly ListedViolation[] 
 
 /** The first owner's decision a commit of the range carries. */
 function ownerDecisionBetween(root: string, base: string): string | null {
-  const bodies = git(root, ['log', '--format=%B', `${base}..HEAD`]);
+  const bodies = gitIn(root, ['log', '--format=%B', `${base}..HEAD`]);
   for (const line of bodies.split('\n')) {
     const trimmed = line.trim();
     if (!trimmed.startsWith(OWNER_DECISION_PREFIX)) continue;
@@ -91,7 +70,7 @@ function ownerDecisionBetween(root: string, base: string): string | null {
 /** Compares the branch's list with the base's and reads the owner's decision, if any. */
 export function baseGuard(options: { readonly root?: string; readonly base?: string } = {}): BaseGuardReport {
   const root = resolve(options.root ?? repositoryRoot());
-  const base = resolveBase(root, options.base);
+  const base = resolveBaseCommit(root, options.base);
   const baseList = listAtCommit(root, base);
   const headPath = resolve(root, VIOLATION_LIST);
   const headRead = readViolationList(existsSync(headPath) ? readFileSync(headPath, 'utf8') : '[]', headPath);

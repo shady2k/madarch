@@ -24,7 +24,11 @@ Artifacts (documents, tasks, commit messages, code comments) are written in Engl
   `docs/system/plugin-sandbox.md`.
 
 - Checks: `bun run check`, `bun test`; `MADARCH_SKIP_PERF=1 bun test` skips the
-  performance tests (about 6 s instead of minutes). `bun run check` is `tsc
+  performance tests (about 6 s instead of minutes). `bun run check` also runs
+  `check:sql-budget`: the SQL-statement budgets of the fill's phases on a
+  twelve-unit and a forty-eight-unit fixture and of one source file read, held
+  against `.architecture/sql-budgets.json`, which only shrinks — see
+  `docs/system/sql-budgets.md`. `bun run check` is `tsc
   --noEmit` and then the architecture check of decision 0033 (item 4,
   `scripts/check-architecture.ts`): dependency-cruiser over the import graph
   (one writer for the graph, one storage layer), a name-level rule for the one
