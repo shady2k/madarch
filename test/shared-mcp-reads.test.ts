@@ -1,0 +1,201 @@
+import { expect, test } from 'bun:test';
+import { Buffer } from 'node:buffer';
+import { fillProfile, productProfile } from '../src/mcp/registry.js';
+import { EMPTY_CONTRACT } from '../src/graph/contract.js';
+
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createDraft } from '../src/product/draft.js';
+import { startAgentGraphMcp } from '../src/fill/agent-graph.js';
+import { writeContractOf } from '../src/graph/graph-writes.js';
+import { publishValidatedManifests, validateProductManifests } from '../src/graph/manifest-publication.js';
+import { publishGraphDrafts } from '../src/graph/write.js';
+import { createTestDatabaseOwner, testStoreServer } from './test-database.js';
+import { bindTestWriteCapability } from './write-capability-fixture.js';
+import { gitEnv } from './git-env.js';
+import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
+test('lean discovery shares the four read definitions without expanding per catalogue kind', () => {
+  const sharedRead = async () => ({ answer: {}, isError: false });
+  const contract = {
+    ...EMPTY_CONTRACT,
+    vertex: Array.from({ length: 504 }, (_, index) => ({
+      name: `example.kind${index}`, table: `kind_${index}`, key: ['name'], capability: 'fixture',
+      fields: [{ name: 'name', type: 'text' as const }],
+    })),
+  };
+  const fill = fillProfile({ graphRead: sharedRead, sharedRead });
+  const external = productProfile(contract, 'catalogue-504', { door: sharedRead, sharedRead }, 'shared');
+  const names = ['graph_overview', 'search_entities', 'get_entities', 'read_text'];
+  expect(fill.definitions.map(({ name }) => name)).toEqual(names);
+  expect(external.definitions.filter(({ name }) => names.includes(name))).toEqual([...fill.definitions]);
+  expect(external.definitions.map(({ name }) => name)).not.toContain('graph_query');
+  expect(external.definitions.map(({ name }) => name)).toContain('put_entity');
+  for (const profile of [fill, external]) {
+    const bytes = Buffer.byteLength(JSON.stringify({ tools: profile.definitions }));
+    const instructions = Buffer.byteLength(profile.instructions);
+    console.info('504-kind discovery', { profile: profile.name, bytes, instructions });
+    expect(bytes).toBeLessThanOrEqual(24_576);
+    expect(instructions).toBeLessThanOrEqual(24_576);
+  }
+});
+
+async function call(client: Client, name: string, args: Record<string, unknown>) {
+  const started = performance.now();
+  const response = await client.callTool({ name, arguments: args });
+  const content = response.content as { type: string; text: string }[];
+  expect(content[0]?.type).toBe('text');
+  expect(content.reduce((bytes, block) => bytes + Buffer.byteLength(block.text), 0)).toBeLessThanOrEqual(24_576);
+  return { ...JSON.parse(content[0]!.text), isError: response.isError, ms: Math.round(performance.now() - started) };
+}
+
+test('the shared profile in both SDK transports reads the same published everything catalogue', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'madarch-shared-mcp-'));
+  const http = new Client({ name: 'shared-fixture', version: '1' });
+  const stdio = new Client({ name: 'shared-fixture', version: '1' });
+  let server: ReturnType<typeof startAgentGraphMcp> | undefined;
+  let db: Awaited<ReturnType<typeof createTestDatabaseOwner>> | undefined;
+  try {
+    const draft = createDraft({ home, name: 'shared', template: 'everything', gitEnv: gitEnv(SAMPLE_IDENTITY) });
+    if (draft.outcome !== 'created') throw new Error(JSON.stringify(draft));
+    const { folder } = draft;
+    const checked = validateProductManifests(folder);
+    if (!checked.ok || checked.value === undefined) throw new Error(JSON.stringify(checked));
+    const { manifest } = checked.value;
+    const contract = writeContractOf(manifest);
+    const database = `shared_mcp_${process.pid}`;
+    const endpoint = await testStoreServer();
+    db = await createTestDatabaseOwner({ database, graphContract: contract });
+    // The readers consume a published catalogue and selected graph facts.
+    // Templates and the standalone catalogue pages play no part in this fixture.
+    const catalogue = checked.value.vertices.find(vertex => vertex.kind === 'manifest.catalogue')!;
+    const digests = new Set(catalogue.evidence?.map(entry => entry.target.key.digest));
+    await publishValidatedManifests(db, {
+      ...checked.value, vertices: [catalogue], edges: [], templates: [], starterValues: [],
+      snapshots: checked.value.snapshots.filter(snapshot => digests.has(snapshot.key.digest)),
+    }, contract);
+    const repository = manifest.semanticBindings?.get('repository');
+    const kind = repository?.kind;
+    const name = repository?.fields['name'];
+    if (kind === undefined || name === undefined) throw new Error('Fixture does not declare a repository identity');
+    const content = ('🚀' + '\\'.repeat(2_000)).repeat(30);
+    const language = manifest.language ?? 'en';
+    const put = async (keyValue: string, label: string) => {
+      await db!.transaction('write', async tx => {
+        await bindTestWriteCapability(tx, contract);
+        await publishGraphDrafts(tx, contract, {
+          vertices: [{ kind, key: { [name]: keyValue }, values: { default_branch: label }, producer: 'fixture', producerVersion: '1', lang: language }],
+          edges: [], removals: [],
+        });
+      });
+    };
+    const readRepository = (keyValue: string) => ({ kind, key: { [name]: keyValue } });
+    await put('fixture', 'First line\n' + content + '\n');
+
+    server = startAgentGraphMcp({ owner: db, manifest, contract, folder }, { readProfile: 'shared', notice: () => 'Fixture wrap notice.' });
+    await http.connect(new StreamableHTTPClientTransport(new URL(server.server.url), {
+      requestInit: { headers: server.server.headers },
+    }), { timeout: 15_000 });
+    const script = `
+      import { createPostgresDatabaseOwner } from './src/adapters/database-owner.ts';
+      import { productSession } from './src/mcp/authored.ts';
+      import { sharedGraphRead } from './src/mcp/shared-reads.ts';
+      import { readPublishedManifestWithRevision } from './src/graph/manifest-publication.ts';
+      import { writeContractOf } from './src/graph/graph-writes.ts';
+      const owner = await createPostgresDatabaseOwner(${JSON.stringify({ host: endpoint.socketDir, port: endpoint.port, user: endpoint.user, database })});
+      const read = sharedGraphRead({ owner, folder: ${JSON.stringify(folder)} });
+      const catalogue = await owner.transaction('snapshot', tx => readPublishedManifestWithRevision(tx));
+      const session = productSession(writeContractOf(catalogue.manifest), catalogue.revision,
+        async () => ({ answer: null, isError: true }), { profile: 'shared', read });
+      try { await session.serve({ info: { name: 'madarch', version: '1' }, streams: {} }); }
+      finally { await owner.close(); }
+    `;
+    await stdio.connect(new StdioClientTransport({
+      command: process.execPath, args: ['-e', script], cwd: process.cwd(),
+    }), { timeout: 15_000 });
+
+    for (const [profile, client] of [['fill', http], ['external', stdio]] as const) {
+      const list = await client.listTools();
+      const instructions = Buffer.byteLength(client.getInstructions() ?? '');
+      const bytes = Buffer.byteLength(JSON.stringify(list));
+      console.info('everything discovery', { profile, kinds: contract.vertex.length, bytes, instructions });
+      expect(bytes).toBeLessThanOrEqual(24_576);
+      expect(instructions).toBeLessThanOrEqual(24_576);
+    }
+    const argumentSets = [
+      ['graph_overview', { kinds: [kind, 'missing.kind'] }],
+      ['search_entities', { query: 'fixture', kinds: [kind] }],
+      ['get_entities', { targets: [readRepository('fixture'), readRepository('absent')], include: ['fields', 'edges', 'opinions'] }],
+      ['read_text', { target: readRepository('fixture'), field: 'default_branch', lineStart: 1, lineEnd: 1 }],
+    ] as const;
+    for (const [tool, args] of argumentSets) {
+      const { ms: fillMs, ...fill } = await call(http, tool, args);
+      const { ms: externalMs, ...external } = await call(stdio, tool, args);
+      console.info('everything read', { tool, fillMs, externalMs });
+      expect(fill.isError).toBe(false);
+      expect(fill).toEqual(external);
+      if (tool === 'graph_overview') expect(fill.data.kinds).toMatchObject([{ kind, count: 1 }]);
+      if (tool === 'search_entities') expect(fill.data).toMatchObject({ total: 1, coverage: { graph: 'complete', sourceText: 'unavailable' } });
+      if (tool === 'get_entities') expect(fill.data).toMatchObject({ entities: [{ index: 0 }], missing: [{ index: 1, error: { code: 'TARGET_UNAVAILABLE' } }] });
+      if (tool === 'read_text') expect(fill.data.text).toBe('First line');
+    }
+
+    const unknown = await call(http, 'search_entities', { query: 'fixture', kinds: ['missing.kind'] });
+    expect(unknown.data).toMatchObject({ hits: [], total: 0 });
+    expect(unknown._meta.ignored_arguments).toMatchObject([{ path: '/kinds/0', value: 'missing.kind' }]);
+    const first = await call(http, 'graph_overview', { limit: 1 });
+    const cursor = first._meta.nextCursor;
+    expect(cursor).toBeString();
+    expect((await call(http, 'graph_overview', { limit: 1, cursor: cursor + 'x' })).error.code).toBe('CURSOR_INVALID');
+    expect((await call(stdio, 'graph_overview', { limit: 1, cursor })).error.code).toBe('CURSOR_INVALID');
+    await put('new-fixture', 'Another file');
+    expect((await call(http, 'graph_overview', { limit: 1, cursor })).error.code).toBe('CURSOR_STALE');
+
+    const fileKind = manifest.semanticBindings?.get('file')?.kind;
+    const file = contract.vertex.find(vertex => vertex.name === fileKind);
+    const role = file?.keyEdges?.[0];
+    if (file === undefined || role === undefined) throw new Error('Fixture does not declare file parents');
+    const producer = { producer: 'fixture', producerVersion: '1' };
+    const path = { path: 'README.md' };
+    const sourceFile = (repository: string) => ({
+      kind: file.name, key: path, keyEdges: { [role.role]: readRepository(repository) },
+    });
+    await db.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, contract);
+      await publishGraphDrafts(tx, contract, {
+        vertices: ['fixture', 'new-fixture'].map(repository => ({ ...sourceFile(repository), ...producer, values: { mode: '100644' } })),
+        edges: [], removals: [],
+      });
+    });
+    const repeated = await call(http, 'get_entities', {
+      targets: [{ kind: file.name, key: path }, sourceFile('fixture'), sourceFile('new-fixture')], include: [],
+    });
+    expect(repeated.data.missing).toMatchObject([{ index: 0, error: { code: 'INVALID_ARGUMENT' } }]);
+    expect(repeated.data.entities.map((entity: { index: number }) => entity.index)).toEqual([1, 2]);
+    expect(repeated.data.entities[0].ref.uid).not.toBe(repeated.data.entities[1].ref.uid);
+
+    const textArgs = { target: readRepository('fixture'), field: 'default_branch', lineStart: 2, lineEnd: 2 };
+    let position: string | undefined;
+    let read = '';
+    for (let pages = 0; pages < 10; pages += 1) {
+      const part = await call(http, 'read_text', { ...textArgs, ...(position === undefined ? {} : { cursor: position }) });
+      expect(part.isError).toBe(false);
+      if (pages === 0) expect(part.data.range.endsMidLine).toBe(true);
+      else expect(part.data.range.startsMidLine).toBe(true);
+      read += part.data.text;
+      position = part._meta.nextCursor;
+      if (position === undefined) break;
+    }
+    expect(position).toBeUndefined();
+    expect(read).toBe(content);
+  } finally {
+    await stdio.close();
+    await http.close();
+    await server?.close();
+    await db?.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 60_000);

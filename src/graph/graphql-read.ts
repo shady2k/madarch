@@ -38,7 +38,8 @@ import { publishedRelationWords, type PublishedEdge, type PublishedField, type P
 import { templatesOf, type ProductTemplates } from './product-templates.js';
 import { withManifestContract, MANIFEST_DEPENDS_ON, MANIFEST_RELATION_EDGE } from './manifest-contract.js';
 import { join } from 'node:path';
-import { resolveFileText, type FileTextRole } from '../knowledge/file-text-kind.js';
+import type { ReadRef } from './read-reference.js';
+import { resolveFileText, fileRepositoryOf, type FileTextRole } from '../knowledge/file-text-kind.js';
 import { sourceRange, sourceTextOf, visibleSourcePath, type SourceRange } from '../knowledge/product-pinned-source.js';
 import { publishedSourceText } from './manifest-publication.js';
 import { checkProductTemplates } from './template-check.js';
@@ -373,8 +374,9 @@ export interface DiagramNeighbourhood {
 
 /** The read one operation makes: the transaction, the manifest and the batches it queues. */
 export class ReadContext {
-  static forDevelopment(tx: OuterTransaction, manifest: KindsManifest, published: PublishedManifest, folder: string, lang: string | undefined): ReadContext {
-    return new ReadContext(tx, manifest, published, folder, lang, '', templatesOf([], new Map()));
+  static forDevelopment(tx: OuterTransaction, manifest: KindsManifest, published: PublishedManifest, folder: string, lang: string | undefined, at?: string): ReadContext {
+    return new ReadContext(tx, manifest, published, folder, lang, '', templatesOf([], new Map()),
+      undefined, undefined, undefined, undefined, undefined, { validAt: at, recordedAt: at });
   }
 
   readonly published: PublishedManifest;
@@ -794,6 +796,133 @@ export class ReadContext {
     return row === null ? undefined : { id: String(row['node_id']), uid: String(row['uid']), kind: String(row['entity']) };
   }
 
+  /** Resolve exact references using the same active identities as the reader. */
+  async taskEntity(ref: ReadRef, depth = 0): Promise<EntityValue | 'invalid' | 'unknown' | 'ambiguous' | undefined> {
+    await this.developmentSnapshot();
+    if ('uid' in ref) {
+      const row = await this.metadataEntityRow(ref.uid);
+      return row === null || row['uid'] !== ref.uid ? undefined : this.taskEntityRow(row);
+    }
+    const kind = this.declaredContract.vertex.find(held => held.name === ref.kind);
+    if (kind === undefined) return 'unknown';
+    const roles = kind.keyEdges ?? [];
+    if (depth >= 32 || Object.keys(ref.key).length !== kind.key.length ||
+      kind.key.some(name => !Object.hasOwn(ref.key, name) || !fits(kind.fields.find(field => field.name === name)!, ref.key[name])) ||
+      Object.keys(ref.keyEdges ?? {}).length !== roles.length ||
+      roles.some(role => !Object.hasOwn(ref.keyEdges ?? {}, role.role))) return 'invalid';
+    if (kind.key.length === 0 && roles.length === 0) return 'invalid';
+
+    const parents = await Promise.all(roles.map(role => this.taskEntity(ref.keyEdges![role.role]!, depth + 1)));
+    for (const parent of parents) if (parent === undefined || typeof parent === 'string') return parent;
+    const sql = new Sql();
+    const filters = roles.map((role, index) => {
+      const parent = parents[index] as EntityValue;
+      const side = role.direction === 'from' ? 'from_node' : 'to_node';
+      const other = role.direction === 'from' ? 'to_node' : 'from_node';
+      return `EXISTS (SELECT 1 FROM edge e JOIN entity ek ON ek.id=e.entity_id
+        WHERE e.${side}=n.id AND e.${other}=${sql.param(parent.nodeId, '::bigint')}
+        AND ek.name=${sql.param(role.edge, '::text')} AND ${this.active('edge', 'e', new Set([role.edge]))})`;
+    });
+    const { rows } = await withSpan('graph.task.entity', {}, () => this.tx.query<Record<string, unknown>>(
+      `SELECT n.id::text AS node_id, n.uid::text AS uid, n.key, en.name AS entity FROM node n JOIN entity en ON en.id=n.entity_id
+       WHERE en.name=${sql.param(kind.name, '::text')} AND n.key=${sql.param(JSON.stringify(ref.key), '::jsonb')}
+       AND ${this.active('vertex', 'n', new Set([kind.name]))}${filters.map(filter => ` AND ${filter}`).join('')} LIMIT 2`, sql.params));
+    return rows.length > 1 ? 'ambiguous' : rows[0] === undefined ? undefined : this.taskEntityRow(rows[0]);
+  }
+
+  private async taskEntityRow(row: Record<string, unknown>): Promise<EntityValue | undefined> {
+    if (!this.published.kinds.some(kind => kind.name === row['entity'])) return undefined;
+    if (row['entity'] !== 'manifest.kind') return this.entityFromRow(row);
+    const entry = await this.catalogueEntry({
+      nodeId: String(row['node_id']), uid: String(row['uid']), name: String((row['key'] as { name: string }).name),
+    });
+    return { ...this.catalogueEntityValue(entry, undefined), kind: 'manifest.kind' };
+  }
+
+  async taskIdentity(entity: EntityValue) {
+    const roles = this.declaredContract.vertex.find(kind => kind.name === entity.kind)?.keyEdges ?? [];
+    const parents = await Promise.all(roles.map(async role => {
+      const edge = this.published.edges.find(edge => edge.name === role.edge);
+      const linked = edge === undefined ? [] : await this.taskLinks(entity, role.direction, [edge.name]);
+      const parent = linked[0]?.other;
+      return [role.role, parent] as const;
+    }));
+    return {
+      kind: entity.kind, key: entity.key,
+      ...(parents.length === 0 ? {} : { keyEdges: Object.fromEntries(parents.flatMap(([role, parent]) =>
+        parent === undefined ? [] : [[role, { uid: parent.uid }]])) }),
+    };
+  }
+
+  async taskFields(entity: EntityValue, wanted?: readonly (string | undefined)[]) {
+    const declared = this.published.kinds.find(kind => kind.name === entity.kind)?.fields ?? [];
+    const fields = wanted === undefined ? declared : declared.filter(field => wanted.includes(field.name));
+    if (fields.length === 0) return [];
+    await this.ensureFields(entity.kind, entity.nodeId, fields.map(field => field.name));
+    return [...fields].sort((a, b) => byCodePoint(a.name, b.name)).map(field => ({
+      field,
+      ...this.selection(this.chosenAssertions(entity.kind, entity.nodeId, field, entity.lang)),
+    }));
+  }
+
+  taskLabel(entity: EntityValue): Promise<string> {
+    return this.labelOf(entity);
+  }
+
+  async taskLinks(entity: EntityValue, side: 'from' | 'to', kinds = this.visibleRelations) {
+    await this.developmentSnapshot();
+    const near = side === 'from' ? 'from_node' : 'to_node';
+    const far = side === 'from' ? 'to_node' : 'from_node';
+    const { rows } = await withSpan('graph.task.links', {}, () => this.tx.query<{
+      edge: string; kind: string; discriminator: string; uid: string; entity: string; key: Record<string, unknown>;
+    }>(`SELECT e.uid::text AS edge, ek.name AS kind, e.discriminator, n.uid::text AS uid, nk.name AS entity, n.key
+        FROM ${this.effectiveEdges()} e JOIN entity ek ON ek.id=e.entity_id
+        JOIN node n ON n.id=e.${far} JOIN entity nk ON nk.id=n.entity_id
+        WHERE e.${near}=$1::bigint AND ek.name=ANY($2::text[]) AND nk.name=ANY($3::text[])
+        AND ${this.active('edge', 'e', new Set(kinds))} AND ${this.active('vertex', 'n')}
+        ORDER BY ek.name COLLATE "C", e.uid`,
+      [entity.nodeId, kinds, this.published.kinds.map(kind => kind.name)]));
+    return rows.map(row => ({
+      kind: row.kind, uid: row.edge, direction: side === 'from' ? 'out' : 'in',
+      other: { uid: row.uid, kind: row.entity, key: row.key },
+      ...(this.declaredContract.edge.some(edge => edge.name === row.kind && edge.repeats) ? { discriminator: row.discriminator } : {}),
+    }));
+  }
+
+  async taskEvidence(row: StoredAssertion) {
+    const evidence = await this.assertionEvidence(row);
+    return await Promise.all(evidence.map(async link => {
+      const target = await this.metadataEntityRow(link.uid);
+      const { historicalValidity, currentApplicability, availability } = link.state;
+      const state = { historicalValidity, currentApplicability, availability };
+      return target?.['uid'] !== link.uid
+        ? { relation: link.relation, state: { ...state, availability: 'unavailable' } }
+        : { target: { uid: link.uid }, relation: link.relation, locator: link.locator, state };
+    }));
+  }
+
+  /** Resolve pinned source coordinates in the snapshot, before the caller opens the Git object. */
+  async taskFile(entity: EntityValue) {
+    const roles = resolveFileText(this.manifest);
+    if (entity.kind !== roles.kind || roles.parent === undefined) return undefined;
+    const [fields, links] = await Promise.all([
+      this.taskFields(entity, [roles.path, roles.blob, roles.mode, roles.removedAt]), this.taskLinks(entity, roles.parent.direction, [roles.parent.edge]),
+    ]);
+    const field = (name: string | undefined) => fields.find(held => held.field.name === name);
+    const value = (name: string | undefined) => {
+      const held = field(name);
+      return held?.contested ? undefined : held?.selected?.value ?? entity.key[name ?? ''];
+    };
+    const path = value(roles.path);
+    const blob = value(roles.blob);
+    const parent = links.length === 1 ? links[0]?.other : undefined;
+    const repository = fileRepositoryOf(roles, parent === undefined ? {} : { [roles.parent.role]: parent });
+    if (repository === undefined || typeof path !== 'string' || typeof blob !== 'string' ||
+      !visibleSourcePath(path, roles.exclusions) || ['120000', '160000'].includes(String(value(roles.mode))) ||
+      value(roles.removedAt) != null) return undefined;
+    return { repository, path, blob };
+  }
+
   private async developmentSnapshot(): Promise<void> {
     this.layersReady ??= this.contextLayers();
     await this.layersReady;
@@ -856,7 +985,7 @@ export class ReadContext {
   }
 
   /** Filter and order visible names in SQL. Only the requested page and one overflow row leave PostgreSQL. */
-  async developmentMatches(text: string, wanted: readonly string[] | undefined, limit: number): Promise<readonly DevelopmentMatch[]> {
+  async developmentMatches(text: string, wanted: readonly string[] | undefined, limit: number, page?: { readonly offset: number }): Promise<readonly (DevelopmentMatch & { readonly total?: number; readonly line?: number })[]> {
     await this.developmentSnapshot();
     const available = new Map(this.published.kinds.map(kind => [kind.name, kind]));
     for (const [index, kind] of (wanted ?? []).entries()) {
@@ -864,14 +993,24 @@ export class ReadContext {
     }
     const sql = new Sql();
     const needle = sql.param(text, '::text');
-    const contains = (value: string) => `strpos(casefold(${value} COLLATE pg_catalog.pg_unicode_fast), casefold(${needle} COLLATE pg_catalog.pg_unicode_fast)) > 0`;
+    const folded = (value: string) => `casefold(${value} COLLATE pg_catalog.pg_unicode_fast)`;
+    const position = (value: string) => `strpos(${folded(value)}, ${folded(needle)})`;
+    const contains = (value: string) => `${position(value)} > 0`;
+    const present = page === undefined ? undefined : await this.kindsWithNodes(wanted ?? [...available.keys()]);
+    const file = resolveFileText(this.manifest);
     const fields = [...new Set(wanted ?? available.keys())].flatMap(name => {
       const kind = available.get(name)!;
-      const { labels, synonyms } = this.developmentNames(kind);
+      if (present !== undefined && !present.has(name)) return [];
+      const names = this.developmentNames(kind);
+      const path = page !== undefined && file.kind === name ? kind.fields.find(field => field.name === file.path) : undefined;
+      const labels = [...new Set([...names.labels, ...(path === undefined ? [] : [path])])];
+      const synonyms = names.synonyms;
       const fieldOf = (field: PublishedField, priority: number | null) => ({
         kind: name, property: field.name, priority, is_key: kind.key.includes(field.name), localized: field.type === 'text',
       });
-      return [...labels.map(fieldOf), ...(synonyms === undefined ? [] : [fieldOf(synonyms, null)])];
+      const body = page === undefined ? [] : kind.fields.filter(field => field.type === 'text' &&
+        !labels.includes(field) && field.name !== this.manifest.kinds.get(name)?.evidence?.contentField);
+      return [...labels.map(fieldOf), ...(synonyms === undefined ? [] : [fieldOf(synonyms, null)]), ...body.map(field => fieldOf(field, -1))];
     });
     if (fields.length === 0) return [];
     const names = new Set(fields.map(field => field.kind));
@@ -898,9 +1037,27 @@ export class ReadContext {
         WHERE p.kind=${sql.param(field.kind, '::text')} AND p.property=${sql.param(field.property, '::text')}`;
     });
     const bound = sql.param(limit, '::int');
+    const pageOffset = page === undefined ? '' : ` OFFSET ${sql.param(page.offset, '::int')}`;
+    const taskMatches = `SELECT subject_id, property, id, label AS value,
+        CASE WHEN priority = -1 THEN 4 WHEN ${folded('label')}=${folded(needle)} THEN 0
+          WHEN ${position('label')}=1 THEN 1 ELSE 2 END AS rank
+        FROM field_values WHERE label IS NOT NULL AND ${contains('label')}
+      UNION ALL
+      SELECT subject_id, property, id, value, 3 AS rank FROM aliases`;
+    const taskResult = `SELECT n.id::text, n.uid::text, n.kind, coalesce(l.label, n.uid::text) AS label, l.id AS label_assertion,
+        hit.id AS match_assertion, hit.property AS match_field,
+        left(split_part(hit.value, chr(10), 1 + length(prefix.text) - length(replace(prefix.text, chr(10), ''))), 240) AS match_value,
+        1 + length(prefix.text) - length(replace(prefix.text, chr(10), '')) AS match_line,
+        count(*) OVER()::int AS total
+      FROM active_vertices n JOIN (
+        SELECT DISTINCT ON(subject_id) * FROM (${taskMatches}) matches
+        ORDER BY subject_id, rank, property COLLATE "C", id COLLATE "C"
+      ) hit ON hit.subject_id=n.id LEFT JOIN labels l ON l.subject_id=n.id
+      CROSS JOIN LATERAL (SELECT left(${folded('hit.value')}, greatest(${position('hit.value')} - 1, 0)) AS text) prefix
+      ORDER BY hit.rank, n.kind COLLATE "C", n.uid LIMIT ${bound}${pageOffset}`;
     const { rows } = await withSpan('graph.development.search', {}, async () => await this.tx.query<{
       id: string; uid: string; kind: string; label: string; label_assertion: string | null;
-      match_assertion: string; match_field: string; match_value: string;
+      match_assertion: string; match_field: string; match_value: string; total?: number; match_line?: number;
     }>(`WITH active_vertices AS MATERIALIZED (
       SELECT n.id, n.uid, en.name AS kind FROM node n JOIN entity en ON en.id=n.entity_id
       JOIN (${this.activeSet('vertex', names)}) active ON active.subject_id=n.id
@@ -927,14 +1084,14 @@ export class ReadContext {
       ${values.join(' UNION ALL ')}
     ), labels AS (
       SELECT DISTINCT ON (subject_id) subject_id, original_subject_id, property, id, label, ${contains('label')} AS matches
-      FROM field_values WHERE label IS NOT NULL ORDER BY subject_id, priority
+      FROM field_values WHERE label IS NOT NULL AND priority>=0 ORDER BY subject_id, priority
     ), aliases AS (
       SELECT DISTINCT ON (v.subject_id) v.subject_id, v.property, v.id, s.value
       FROM field_values v
       CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(v.synonyms)='array' THEN v.synonyms END)
         WITH ORDINALITY s(value, position)
       WHERE ${contains('s.value')} ORDER BY v.subject_id, s.position
-    ), hits AS (
+    )${page === undefined ? `, hits AS (
       SELECT n.id, n.uid, n.kind, coalesce(l.label, n.uid::text) AS label, l.id AS label_assertion,
         CASE WHEN preferred_label THEN l.id ELSE s.id END AS match_assertion,
         CASE WHEN preferred_label THEN l.property ELSE s.property END AS match_field,
@@ -944,11 +1101,12 @@ export class ReadContext {
       WHERE l.matches OR s.id IS NOT NULL
     )
     SELECT id::text, uid::text, kind, label, label_assertion, match_assertion, match_field, match_value FROM hits
-    ORDER BY kind COLLATE "C", label COLLATE "C", uid LIMIT ${bound}`, sql.params));
+    ORDER BY kind COLLATE "C", label COLLATE "C", uid LIMIT ${bound}` : taskResult}`, sql.params));
     return rows.map(row => ({
       node: { id: row.id, uid: row.uid, kind: row.kind }, label: row.label,
       labelAssertion: row.label_assertion, matchAssertion: row.match_assertion,
       match: { field: row.match_field, value: row.match_value },
+      total: row.total, line: row.match_line,
     }));
   }
 

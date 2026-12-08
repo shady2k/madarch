@@ -1,3 +1,4 @@
+import { sharedGraphRead } from '../mcp/shared-reads.js';
 import { readRunAgentExchanges } from '../fill/agent-exchange.js';
 import { readFileBlobIn, repositoryCounts, repositoryPins } from '../graph/records.js';
 import { authoredImportHost } from '../adapters/authored-import.js';
@@ -1038,6 +1039,21 @@ export class KnowledgeProduct {
         if (published === undefined) throw new WriteRefusal('the graph holds no published catalogue', 'kind', 409);
         return { contract: writeContractOf(published.manifest), revision: published.revision };
       });
+    });
+  }
+
+  async sharedMcpRead() {
+    const owner = await this.open();
+    return sharedGraphRead({
+      owner,
+      folder: this.folder,
+      readPinned: async ask => {
+        const product = this.product();
+        if ('message' in product || !product.repos.some(repo => repo.name === ask.repository)) return undefined;
+        const pin = { id: ask.repository, root: join(product.folder, 'repos', ask.repository) };
+        const text = await this.readPinnedBlob(pin, ask.blob, ask);
+        return { ...text, blob: ask.blob };
+      },
     });
   }
 

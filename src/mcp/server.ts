@@ -63,7 +63,10 @@ function createServer(profile: McpProfile, options: ServerOptions) {
         console.error(`MCP tool ${name} failed (reference ${correlationId})`, error);
         return {
           content: [{ type: 'text' as const, text: JSON.stringify({
-            error: { code: 'INTERNAL', message: `The tool failed. Reference: ${correlationId}` },
+            error: {
+              code: 'INTERNAL', message: `The tool failed. Reference: ${correlationId}`,
+              fixHint: 'Give the reference to the host operator.', retryable: false,
+            },
           }) }],
           isError: true,
         };

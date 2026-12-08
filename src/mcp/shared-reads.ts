@@ -1,0 +1,169 @@
+import { sharedReadSnapshot, type GraphReadOwner } from '../graph/shared-read-snapshot.js';
+import type { ReadContext } from '../graph/graphql-read.js';
+import { boundFileText, type FileTextResult } from '../knowledge/file-text-shape.js';
+import { withSpan } from '../obs/trace.js';
+import { byCodePoint } from '../model/order.js';
+import type { KindsManifest } from '../product/manifest/kinds.js';
+import type { AgentSourceReads } from '../plugin/agent-source.js';
+import { sharedReadRequests, type SharedReadInput, type SharedReadTool } from './read-arguments.js';
+import { ReadPage, ReadRefusal, READ_BYTES, READ_NOTE_BYTES, readCursorSecret, readError, readFailure } from './read-response.js';
+import { entities, graphText, overview, search, sourceSelector, targetError } from './shared-read-data.js';
+import type { UnitToolAnswer } from './types.js';
+
+type ReadPinned = AgentSourceReads['readText'];
+type PinnedRequest = Parameters<ReadPinned>[0];
+
+interface SharedGraphSource {
+  readonly owner: GraphReadOwner;
+  readonly folder: string;
+  readonly scope?: unknown;
+  readonly note?: boolean;
+  readonly readPinned?: ReadPinned;
+  readonly onPinnedRead?: (ask: PinnedRequest) => Promise<void>;
+}
+
+function parsed<T extends SharedReadTool>(tool: T, input: unknown): SharedReadInput<T> {
+  const result = sharedReadRequests[tool].schema.safeParse(input === undefined ? {} : input);
+  if (result.success) return result.data as SharedReadInput<T>;
+  const issue = result.error.issues[0]!;
+  const parts = issue.code === 'unrecognized_keys' ? [...issue.path, issue.keys[0]!] : issue.path;
+  const path = parts.map(part => `/${String(part).replaceAll('~', '~0').replaceAll('/', '~1')}`).join('').slice(0, 512);
+  throw new ReadRefusal(readError('INVALID_ARGUMENT', 'The arguments do not match the tool schema.', 'Use tools/list for the required fields and bounds.', path));
+}
+
+function normalized(args: Omit<SharedReadInput<SharedReadTool>, 'cursor'>, tool: SharedReadTool) {
+  const selected = args as { include?: string[]; kinds?: string[]; limit?: number; lineStart?: number };
+  const defaults = { graph_overview: 50, search_entities: 20, get_entities: undefined, read_text: undefined };
+  return {
+    ...args, limit: selected.limit ?? defaults[tool],
+    ...(selected.kinds === undefined ? {} : { kinds: [...selected.kinds].sort(byCodePoint) }),
+    ...(tool !== 'read_text' ? {} : { lineStart: selected.lineStart ?? 1 }),
+    ...(tool !== 'get_entities' ? {} : { include: [...(selected.include ?? ['fields', 'edges'])].sort(byCodePoint) }),
+  };
+}
+
+const tooLarge = () => readFailure(readError('ITEM_TOO_LARGE', 'One item exceeds the response budget.', 'Use a narrower selector or a UID.'));
+const sourceUnavailable = () => readFailure(readError('SOURCE_UNAVAILABLE', 'The selected text is unavailable in this view.', 'Check the declared text selectors and use a visible pinned text source.'));
+const rangeInvalid = (lines?: number) => readFailure(readError('RANGE_INVALID',
+  lines === undefined ? 'The requested line range is reversed.' : `The text has ${lines} lines.`,
+  lines === undefined ? 'Set lineEnd at or after lineStart.' : `Use an inclusive range within lines 1–${lines}.`, '/lineEnd'));
+
+interface TextChunk {
+  readonly text: string;
+  readonly lines: number;
+  readonly next: FileTextResult['next'];
+}
+
+function graphChunk(value: string, from: number, column: number, to: number, requestedEnd: number | undefined): TextChunk {
+  const lines = value.split('\n');
+  const selected = lines.slice(from - 1, to);
+  if (selected[0] !== undefined) selected[0] = selected[0].slice(column - 1);
+  // Keep separators in the bytes so successive pages can be joined without inventing a newline.
+  const text = selected.join('\n') + (selected.length > 0 && to < Math.min(requestedEnd ?? lines.length, lines.length) ? '\n' : '');
+  return { text, lines: lines.length, next: null };
+}
+
+function textPage(
+  page: ReadPage, uid: string, field: string, chunk: TextChunk, from: number, column: number, requestedEnd: number | undefined, to: number,
+): UnitToolAnswer {
+  const { lines } = chunk;
+  if (from > lines || (requestedEnd !== undefined && requestedEnd > lines)) return rangeInvalid(lines);
+  const data = (text: string, end: number, endsMidLine: boolean) => ({
+    ref: { uid }, field, text,
+    range: { lineStart: from, lineEnd: end, ...(column === 1 ? {} : { startsMidLine: true }), ...(endsMidLine ? { endsMidLine: true } : {}) },
+    lines,
+    evidenceUnavailable: { code: 'EVIDENCE_INVALID', fixHint: 'This read did not resolve an immutable evidence target.' },
+  });
+  const end = Math.min(to, lines);
+  const following = chunk.next ?? (end < (requestedEnd ?? lines) ? { line: end + 1, column: 1 } : null);
+  function response(text: string, next: TextChunk['next']) {
+    const last = next === null ? end : next.column === 1 ? next.line - 1 : next.line;
+    return page.success(data(text, last, next !== null && next.column !== 1),
+      next === null ? undefined : { offset: next.line, column: next.column });
+  }
+  const initial = response(chunk.text, following);
+  if (page.fits(initial)) return initial;
+
+  // Fit against escaped JSON, even when every character expands. The file
+  // reader keeps whole lines when possible and otherwise supplies a column.
+  let low = 1;
+  let high = READ_BYTES;
+  let fitting: UnitToolAnswer | undefined;
+  while (low <= high) {
+    const bytes = Math.floor((low + high) / 2);
+    const cut = boundFileText(chunk.text, from, column, bytes);
+    const result = response(cut.text, cut.next ?? following);
+    if (page.fits(result)) {
+      if (cut.text.length > 0) fitting = result;
+      low = bytes + 1;
+    } else {
+      high = bytes - 1;
+    }
+  }
+  return fitting ?? tooLarge();
+}
+
+async function prepareText(
+  read: ReadContext, manifest: KindsManifest, args: SharedReadInput<'read_text'>, page: ReadPage, source: SharedGraphSource,
+): Promise<UnitToolAnswer | (() => Promise<UnitToolAnswer>)> {
+  const held = await read.taskEntity(args.target);
+  if (held === undefined || typeof held === 'string') return readFailure(targetError(held, '/target'));
+  const start = args.lineStart ?? 1;
+  if (args.lineEnd !== undefined && args.lineEnd < start) return rangeInvalid();
+  const from = page.position.offset || start;
+  const column = page.position.column ?? 1;
+  const to = Math.min(args.lineEnd ?? Number.MAX_SAFE_INTEGER, from + (column === 1 ? 199 : 0));
+  const finish = (chunk: TextChunk) => textPage(page, held.uid, args.field, chunk, from, column, args.lineEnd, to);
+  if (args.field !== sourceSelector(manifest, held.kind)) {
+    const value = await graphText(read, held, args.field);
+    if (value === undefined) return readFailure(readError('INVALID_ARGUMENT', 'The kind does not declare that text selector.', 'Use graph_overview to find declared text fields.', '/field'));
+    if (value.contested) return readFailure(readError('TEXT_CONFLICT', 'The text has disputed opinions.', "Call get_entities with include ['opinions','evidence'].", '/field'));
+    return typeof value.selected?.value === 'string' ? finish(graphChunk(value.selected.value, from, column, to, args.lineEnd)) : sourceUnavailable();
+  }
+  const pinned = await read.taskFile(held);
+  if (pinned === undefined || source.readPinned === undefined) return sourceUnavailable();
+  const ask = { ...pinned, moved: false, from, to, ...(column === 1 ? {} : { fromColumn: column }) };
+  return async () => {
+    const found = await source.readPinned!(ask);
+    if (found === undefined || found.binary === true || found.blob !== pinned.blob || found.moved === true ||
+      typeof found.text !== 'string' || typeof found.lines !== 'number') return sourceUnavailable();
+    const result = finish({ text: found.text, lines: found.lines, next: (found.next ?? null) as TextChunk['next'] });
+    if (!result.isError) await source.onPinnedRead?.(ask);
+    return result;
+  };
+}
+
+/** Both registry profiles receive the same read port, with a cursor key scoped to the host session. */
+export function sharedGraphRead(source: SharedGraphSource) {
+  const secret = readCursorSecret();
+  const manifests = new Map<string, KindsManifest>();
+  const dispatch = async (name: string, input: unknown): Promise<UnitToolAnswer> => {
+    try {
+      if (!Object.hasOwn(sharedReadRequests, name)) throw new Error('Registry dispatched an unknown read.');
+      const tool = name as SharedReadTool;
+      const { cursor, ...args } = parsed(tool, input);
+      const answer = await sharedReadSnapshot(source.owner, source.folder, manifests, async ({ catalogueRevision, revision, at, manifest, contract, countKinds, atTime }) => {
+        const page = new ReadPage(secret, catalogueRevision, `${catalogueRevision}:${revision}`, at,
+          [name, source.folder, source.scope], normalized(args, tool), cursor, source.note ? READ_NOTE_BYTES : 0);
+        if (tool === 'graph_overview') return await overview(manifest, contract, args as SharedReadInput<'graph_overview'>, page, countKinds);
+        const read = atTime(page.at);
+        if (tool === 'search_entities') return await search(read, manifest, contract, args as SharedReadInput<'search_entities'>, page);
+        if (tool === 'get_entities') return await entities(read, manifest, args as SharedReadInput<'get_entities'>, page);
+        return await prepareText(read, manifest, args as SharedReadInput<'read_text'>, page, source);
+      });
+      return typeof answer === 'function' ? await answer() : answer ?? sourceUnavailable();
+    } catch (error) {
+      if (error instanceof ReadRefusal) return readFailure(error.detail);
+      throw error;
+    }
+  };
+  return async (name: string, input: unknown): Promise<UnitToolAnswer> => await withSpan(
+    'mcp.sharedRead', { 'mcp.tool': name }, async span => {
+      const result = await dispatch(name, input);
+      const response = result.answer as { error?: { code: string }; _meta?: { truncated?: boolean } };
+      if (response.error !== undefined) span.setAttribute('mcp.error.code', response.error.code);
+      if (response._meta?.truncated === true) span.setAttribute('mcp.read.truncated', true);
+      return result;
+    },
+  );
+}
