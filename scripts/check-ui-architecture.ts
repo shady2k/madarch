@@ -156,17 +156,18 @@ try {
     const spent = Math.max(0, budget - pages.length);
     reportPages(pages.slice(budget));
     if (spent > 0) console.error(`${budgetPath}:1: ui-template-ratchet: the frozen count is ${String(budget)} and the app writes ${String(pages.length)}; record the smaller count with --prune`);
-    // Each way the app or the debt list breaks the ratchet is its own refusal: a smaller page count never pays for a new
-    // entry of the debt list, and a new entry never pays for a spent count.
-    const debtFailure = comparison.added.length + comparison.stale.length + comparison.duplicated.length > 0;
-    const pageFailure = grown > 0 || spent > 0;
-    if (shape.includes('prune') && !debtFailure && !pageFailure) {
+    // `--prune` is what writes a smaller list and a smaller count down; a new entry, a duplicate, or a page the frozen count
+    // does not hold is no reason to run it and no reason it may overwrite either file.
+    const blocked = comparison.added.length + comparison.duplicated.length > 0 || grown > 0;
+    if (shape.includes('prune') && !blocked) {
       writeFileSync(listPath, renderUiBaseline(found));
       writeFileSync(budgetPath, renderTemplatePageBudget(pages.length));
       console.log(`UI architecture: removed ${comparison.stale.length} resolved entries; ${found.length} remain; ${pages.length} pages written by the app`);
     } else {
       for (const entry of comparison.stale) console.error(`${listPath}:1: stale ${debtKey(entry)}; remove resolved debt with --prune`);
-      process.exitCode = debtFailure || pageFailure ? 1 : 0;
+      // Each way the app or the debt list breaks the ratchet is its own refusal: a smaller page count never pays for a new
+      // entry of the debt list, and a new entry never pays for a spent count.
+      process.exitCode = blocked || comparison.stale.length > 0 || spent > 0 ? 1 : 0;
       console.log(`UI architecture: ${found.length} violations found; ${listed.length} listed; ${pages.length} pages written by the app against a frozen ${budget}`);
     }
   }

@@ -1534,4 +1534,37 @@ describe('the reads and names of decision 0036, section 8', () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  test('a plugin module and an export only a test reaches are the product\'s dead code (ALX-3183, review finding 4)', async () => {
+    const root = fixtureProject();
+    try {
+      writeModule(root, 'plugins/disk/plugin.json', [JSON.stringify({ name: 'disk', entry: 'entry.ts' }, null, 2)]);
+      writeModule(root, 'plugins/disk/entry.ts', ["import { extract } from './main.js';", 'export const output = extract;']);
+      writeModule(root, 'plugins/disk/main.ts', ['export const extract = (): number => 1;', 'export const onlyTestsUse = (): number => 2;']);
+      writeModule(root, 'plugins/disk/helper.ts', ['export const onlyTestsRead = (): number => 3;']);
+      writeModule(root, 'test/uses-plugin.test.ts', [
+        "import { expect, test } from 'bun:test';",
+        "import { onlyTestsUse } from '../plugins/disk/main.js';",
+        "import { onlyTestsRead } from '../plugins/disk/helper.js';",
+        'test("one", () => { expect(onlyTestsUse() + onlyTestsRead()).toBe(5); });',
+        '',
+      ]);
+      // Both passes name the manifest's own entry, so the plugin entry binding holds and knip is the one that answers.
+      const config = (suffix: string): string => JSON.stringify({
+        bun: false,
+        entry: ['src/index.ts' + suffix, 'plugins/disk/entry.ts' + suffix],
+        project: ['src/**/*.ts' + suffix, 'plugins/**/*.ts' + suffix, 'test/**/*.ts' + suffix],
+        include: ['files', 'exports', 'nsExports', 'types', 'nsTypes', 'enumMembers'],
+      }, null, 2);
+      writeModule(root, 'knip.json', [config('')]);
+      writeModule(root, 'knip.production.json', [config('!')]);
+      const problems = architectureProblemLines(await architectureCheck({ root, rules: ['no-unreachable-code'] }));
+      // The export a test alone reaches, and the module a test alone reaches, are both dead in the product: a plugin is the
+      // product's code, and a test does not keep it alive.
+      expect(problems.some((one) => one.includes(join(root, 'plugins/disk/main.ts')) && one.includes('onlyTestsUse'))).toBe(true);
+      expect(problems.some((one) => one.includes(join(root, 'plugins/disk/helper.ts')))).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
 });

@@ -109,26 +109,37 @@ export interface TemplatePage {
 }
 
 /**
- * The pages `app.tsx` draws beside the product's templates (ALX-3183). The frame's page slot is the variable `page` its body
- * renders, and a page reaches the reader in one of two ways: a component the slot draws, followed through the module's own
- * variables to what they hold (`const manual = <ProblemsPage />; const page = manual`), or a component standing beside
- * `{page}` in the container it is drawn in (`<Stack>{page}<ProblemsPage /></Stack>`). Both are counted; the kit's review
- * surface and the frame's own parts of that container are allowed. A component that stands anywhere else, and that neither
- * the slot nor its container reaches, is no page of the slot.
+ * The pages `app.tsx` draws beside the product's templates (ALX-3183). The frame's page slot is the module's one variable
+ * `page` that its body renders, and a page reaches the reader in one of two ways: a component the slot draws — followed
+ * through the module's own variables to what they hold (`const manual = <ProblemsPage />; const page = manual`, and
+ * `const page = <>{manual}</>`), or a component standing beside `{page}` in the container it is drawn in
+ * (`<Stack>{page}{manual}</Stack>`). Both are counted, and a value handed in through `{...}` is followed as the variable it
+ * holds; the kit's review surface and the frame's own parts of that container are allowed. A component that stands anywhere
+ * else, and that neither the slot nor its container reaches, is no page of the slot.
+ *
+ * A module whose slot the gate cannot read is refused, never passed: no `page` variable at all, or more than one (a shadowed
+ * `page` lower in the module), means the count cannot be trusted, and a silent zero is not a gate.
  */
 export function templatePages(source: string, file = TEMPLATE_PAGE_FILE): TemplatePage[] {
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const constants = new Map<string, ts.Expression>();
+  const constants = new Map<string, ts.Expression[]>();
   const collect = (node: ts.Node): void => {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer !== undefined) constants.set(node.name.text, node.initializer);
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer !== undefined) {
+      const held = constants.get(node.name.text) ?? [];
+      held.push(node.initializer);
+      constants.set(node.name.text, held);
+    }
     ts.forEachChild(node, collect);
   };
   collect(tree);
-  if (!constants.has('page')) return [];
+  const slots = constants.get('page') ?? [];
+  if (slots.length !== 1) {
+    throw new Error(`${TEMPLATE_PAGE_FILE}:1: the page slot is the module's one \`page\` variable, and this module declares ${slots.length === 0 ? 'none' : String(slots.length)}; name it \`page\` — a slot the ratchet cannot read is not a pass`);
+  }
   const found = new Map<string, TemplatePage>();
   const lineOf = (node: ts.Node): number => tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1;
-  const record = (node: ts.Node, component: string): void => {
-    if (TEMPLATE_PAGE_ALLOWED.includes(component)) return;
+  const record = (node: ts.Node, component: string, allowed: readonly string[]): void => {
+    if (allowed.includes(component)) return;
     const line = lineOf(node);
     found.set(`${String(line)}\u0000${component}`, { component, line });
   };
@@ -136,65 +147,71 @@ export function templatePages(source: string, file = TEMPLATE_PAGE_FILE): Templa
     const tag = ts.isJsxElement(node) ? node.openingElement.tagName : ts.isJsxSelfClosingElement(node) ? node.tagName : undefined;
     return tag !== undefined && ts.isIdentifier(tag) && /^[A-Z]/.test(tag.text) ? tag : undefined;
   };
+  /** What an element's children draw: a component is a page and its children are its own content; a fragment or a plain
+   * element is a wrapper, and the value inside `{...}` is followed to the page it holds. */
+  const inside = (node: ts.Node, seen: ReadonlySet<string>, depth: number, allowed: readonly string[]): void => {
+    if (depth > 16) return;
+    const tag = componentTag(node);
+    if (tag !== undefined) {
+      record(node, tag.text, allowed);
+      return;
+    }
+    if (!ts.isJsxElement(node) && !ts.isJsxFragment(node)) return;
+    for (const child of node.children) {
+      if (ts.isJsxExpression(child)) {
+        if (child.expression !== undefined) drawn(child.expression, seen, depth + 1, allowed);
+      } else inside(child, seen, depth + 1, allowed);
+    }
+  };
   /** Every component an expression draws, following the module's own variables to the initializer each holds. */
-  const drawn = (expression: ts.Expression, seen: ReadonlySet<string>, depth: number): void => {
-    if (depth > 8) return;
-    const follow = (name: string): boolean => {
-      const target = constants.get(name);
-      if (target === undefined || seen.has(name)) return false;
-      drawn(target, new Set([...seen, name]), depth + 1);
-      return true;
-    };
+  const drawn = (expression: ts.Expression, seen: ReadonlySet<string>, depth: number, allowed: readonly string[]): void => {
+    if (depth > 16) return;
     if (ts.isIdentifier(expression)) {
-      follow(expression.text);
+      const targets = constants.get(expression.text) ?? [];
+      if (targets.length !== 1 || seen.has(expression.text)) return;
+      drawn(targets[0]!, new Set([...seen, expression.text]), depth + 1, allowed);
       return;
     }
     // The branches a page is chosen in are the slot's own: a variable there is the page it holds.
     if (ts.isConditionalExpression(expression)) {
-      drawn(expression.whenTrue, seen, depth + 1);
-      drawn(expression.whenFalse, seen, depth + 1);
+      drawn(expression.whenTrue, seen, depth + 1, allowed);
+      drawn(expression.whenFalse, seen, depth + 1, allowed);
       return;
     }
     if (ts.isBinaryExpression(expression) &&
       [ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(expression.operatorToken.kind)) {
-      drawn(expression.left, seen, depth + 1);
-      drawn(expression.right, seen, depth + 1);
+      drawn(expression.left, seen, depth + 1, allowed);
+      drawn(expression.right, seen, depth + 1, allowed);
       return;
     }
     if (ts.isParenthesizedExpression(expression) || ts.isAsExpression(expression) || ts.isSatisfiesExpression(expression) || ts.isNonNullExpression(expression)) {
-      drawn(expression.expression, seen, depth + 1);
+      drawn(expression.expression, seen, depth + 1, allowed);
       return;
     }
-    // A value the slot hands its element (`{manual}`) is the page that element draws.
-    if (ts.isJsxExpression(expression) && expression.expression !== undefined) {
-      drawn(expression.expression, seen, depth + 1);
+    if (ts.isJsxExpression(expression)) {
+      if (expression.expression !== undefined) drawn(expression.expression, seen, depth + 1, allowed);
       return;
     }
-    const visit = (node: ts.Node): void => {
-      const tag = componentTag(node);
-      if (tag !== undefined) {
-        // A page's own children are that page's content, not pages of the slot.
-        record(node, tag.text);
-        return;
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(expression);
+    if (ts.isJsxElement(expression) || ts.isJsxFragment(expression) || ts.isJsxSelfClosingElement(expression)) {
+      inside(expression, seen, depth, allowed);
+      return;
+    }
+    // An argument that hands the page in (a call, an array, a template) still reaches the reader: read what it holds.
+    ts.forEachChild(expression, (child) => {
+      if (ts.isJsxExpression(child) && child.expression !== undefined) drawn(child.expression, seen, depth + 1, allowed);
+    });
   };
   // The slot's own pages: the `page` initializer and every variable it hands the page to.
-  drawn(constants.get('page')!, new Set(['page']), 0);
-  // The pages beside the slot: the components of the container `{page}` is drawn in, the frame's own parts aside.
+  drawn(slots[0]!, new Set(['page']), 0, TEMPLATE_PAGE_ALLOWED);
+  // The pages beside the slot: everything the container renders beside `{page}`, the frame's own parts aside.
   const beside = (node: ts.Node): void => {
     if (ts.isJsxExpression(node) && node.expression !== undefined && ts.isIdentifier(node.expression) && node.expression.text === 'page' &&
       node.parent !== undefined && (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))) {
       for (const child of node.parent.children) {
         if (child === node) continue;
-        const visit = (inner: ts.Node): void => {
-          const tag = componentTag(inner);
-          if (tag !== undefined && !TEMPLATE_PAGE_CONTEXT_ALLOWED.includes(tag.text)) record(inner, tag.text);
-          ts.forEachChild(inner, visit);
-        };
-        visit(child);
+        if (ts.isJsxExpression(child)) {
+          if (child.expression !== undefined) drawn(child.expression, new Set(['page']), 1, TEMPLATE_PAGE_CONTEXT_ALLOWED);
+        } else inside(child, new Set(['page']), 1, TEMPLATE_PAGE_CONTEXT_ALLOWED);
       }
     }
     ts.forEachChild(node, beside);

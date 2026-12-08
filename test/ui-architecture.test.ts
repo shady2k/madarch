@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import {
@@ -239,6 +239,15 @@ describe('the app draws no picture of its own', () => {
     // The frame's own parts of that container are no page: the breadcrumb, the loading shape and the template view.
     expect(templatePages('const page = null; const view = <Stack>{page}<PageBreadcrumb /><PageLoading /><PageView /></Stack>;')).toEqual([]);
     expect(TEMPLATE_PAGE_CONTEXT_ALLOWED).toEqual(['PageBreadcrumb', 'PageLoading', 'PageView']);
+    // A variable handed to the slot (`{manual}` inside it) is the page it holds (ALX-3302, finding 1).
+    expect(templatePages('const manual = <ProblemsPage base={base} />; const page = <>{manual}</>;')).toEqual([{ component: 'ProblemsPage', line: 1 }]);
+    expect(templatePages('const manual = <ProblemsPage base={base} />; const page = <div>{manual}</div>;')).toEqual([{ component: 'ProblemsPage', line: 1 }]);
+    // A variable drawn beside `{page}` is a page beside the templates too, and so is one under a condition.
+    expect(templatePages('const manual = <ProblemsPage base={base} />; const page = null; const view = <Stack>{page}{manual}</Stack>;')).toEqual([{ component: 'ProblemsPage', line: 1 }]);
+    expect(templatePages('const manual = <ProblemsPage base={base} />; const page = null; const view = <Stack>{page}{ready && manual}</Stack>;')).toEqual([{ component: 'ProblemsPage', line: 1 }]);
+    // A slot the ratchet cannot read is refused, never counted as zero: no `page`, or a second, shadowed one.
+    expect(() => templatePages('const slot = <ProblemsPage />; const view = <Stack>{slot}</Stack>;')).toThrow(/page slot is the module's one `page` variable/);
+    expect(() => templatePages('const page = null; function lower() { const page = <ProblemsPage />; return page; }')).toThrow(/declares 2/);
     // The frozen count is the ratchet: a whole number, never negative, and the file it stands in is the check's own.
     expect(readTemplatePageBudget(renderTemplatePageBudget(0))).toBe(0);
     expect(readTemplatePageBudget(renderTemplatePageBudget(3))).toBe(3);
@@ -305,6 +314,29 @@ describe('the app draws no picture of its own', () => {
       expect(both.status).toBe(1);
       expect(both.err).toContain('record the smaller count with --prune');
       expect(both.err).toContain('new UI debt');
+      // `--prune` is what writes the smaller list and the smaller count down, and only that: a page the frozen count does
+      // not hold is no reason to raise it (ALX-3302, finding 2).
+      rmSync(join(root, 'wiki/app/src/fixture.tsx'));
+      write('.architecture/ui-violations.json', JSON.stringify([{ rule: 'raw-ui-element', file: 'wiki/app/src/old.tsx', subject: 'button#1' }]) + '\n');
+      const pruned = run(['--prune'], 2, clean);
+      expect(pruned.status).toBe(0);
+      expect(readFileSync(join(root, '.architecture/ui-violations.json'), 'utf8')).toBe('[]\n');
+      expect(readTemplatePageBudget(readFileSync(join(root, '.architecture/ui-template-pages.json'), 'utf8'))).toBe(0);
+      const refusedPrune = run(['--prune'], 0, manual);
+      expect(refusedPrune.status).toBe(1);
+      expect(readTemplatePageBudget(readFileSync(join(root, '.architecture/ui-template-pages.json'), 'utf8'))).toBe(0);
+      // A count that shrinks since the base does not pay for a new entry of the debt list in the guard either.
+      write('.architecture/ui-template-pages.json', `${JSON.stringify({ pages: 1 }, null, 2)}\n`);
+      write('.architecture/ui-violations.json', '[]\n');
+      write('wiki/app/src/app.tsx', clean);
+      git('add', '-A');
+      git('commit', '--quiet', '-m', 'one page frozen');
+      const shrinkBase = git('rev-parse', 'HEAD').trim();
+      write('.architecture/ui-template-pages.json', `${JSON.stringify({ pages: 0 }, null, 2)}\n`);
+      write('.architecture/ui-violations.json', JSON.stringify([{ rule: 'raw-ui-element', file: 'wiki/app/src/fixture.tsx', subject: 'button#1' }]) + '\n');
+      const shrinkAndDebt = run(['--base-guard', '--base', shrinkBase], 0, clean);
+      expect(shrinkAndDebt.status).toBe(1);
+      expect(shrinkAndDebt.err).toContain('baseline gained');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

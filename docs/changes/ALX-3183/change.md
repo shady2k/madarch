@@ -82,16 +82,25 @@ None.
 
 ## Design and decisions
 One place decides what a page is: the `page` slot of `App` in `wiki/app/src/app.tsx`. `templatePages` in
-`scripts/check/architecture/ui.ts` reads that slot as an AST — the variable `page` the frame's body reads, and the
-component elements its initializer holds — allows `KitPage`, and reports every other component at the line it is written
-on. `scripts/check-ui-architecture.ts` holds the count against `.architecture/ui-template-pages.json` and refuses a
-growth in both modes it runs in; the negative tests stand in `test/ui-architecture.test.ts` beside the existing UI rules,
-and a product whose files hold no `problems` or `logs` template no longer reaches a frame page, because none exists.
+`scripts/check/architecture/ui.ts` reads that slot as an AST and follows the page wherever the slot really draws it: the
+branches of its initializer (`cond ? null : manual`), the module's own variables to what they hold (`const manual =
+<ProblemsPage />; const page = manual`, and `const page = <>{manual}</>`), and every component in the container `{page}`
+stands in, a value handed in through `{manual}` followed as the variable it holds. `KitPage` and the frame's own parts of
+that container (`PageBreadcrumb`, `PageLoading`, `PageView`) are allowed; every other component is reported at its line. A
+module the gate cannot read — no `page` variable, or a second shadowed one — is refused rather than counted as zero, so a
+renamed slot cannot pass silently. `scripts/check-ui-architecture.ts` holds the count against
+`.architecture/ui-template-pages.json`: the adoption starts at zero, the debt list and the page count are independent
+refusals, and `--prune` is the one mode that writes a smaller list and a smaller count down. The negative tests stand in
+`test/ui-architecture.test.ts` beside the existing UI rules, including a fixture repository the guard and `--prune` run
+against; a product whose files hold no `problems` or `logs` template no longer reaches a frame page, because none exists.
 
-The plugins' entry points come from their manifests — `plugins/*/entry.ts` for the plugins the engine loads itself and
-`plugins/*/main.ts` for the ones an adapter starts — and both `knip.json` and `knip.production.json` name them as entries
-and hold `plugins/**/*.ts` as project files, so a plugin's unused export is a finding like any other module's.
-`scripts/check/architecture/reachability.ts` reads the same set.
+The plugins' entry points come from their manifests — the file each `plugins/*/plugin.json` names in `entry` (seven in this
+tree: `entry.ts` for four plugins, `main.ts` for three) — and both `knip.json` and `knip.production.json` name exactly
+those files as entries and hold `plugins/**/*.ts` as project files, so a plugin's unused export is a finding like any
+other module's; a glob that also made a helper an entry would hide its dead exports, because knip skips the export checks
+of an entry's own file. `scripts/check/architecture/reachability.ts` holds both passes to the manifests' `entry` fields
+before knip runs, counts `plugins/` as the product's code, and is tested end to end on a fixture whose plugin module and
+export only a test reaches.
 
 ## Acceptance evidence
 In the box (`alx3157-cli`), on this change's tree: `bun run check` green as a whole — `tsc --noEmit`, the architecture
