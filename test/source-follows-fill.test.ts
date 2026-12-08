@@ -403,7 +403,7 @@ test('source-shared-linked-path: pinned and wiki reads honor a renamed published
   const api = new KnowledgeProduct({ productFolder: folder, storeRoot: knowledgeRootOf(home) });
   try {
     expect(await api.fileText('code', 'src/a.ts')).toMatchObject({ text: expected });
-    const target = { kind: 'fixture-text', key: { path: 'src/a.ts' },
+    const target = { kind: 'fixture-text', key: { path: 'src/a.ts', variant: 'primary' },
       keyEdges: { 'source-repository': { kind: 'code.repository', key: { name: 'code' } } } };
     const mcp = new McpClient({ name: 'pinned-source-fixture', version: '1' });
     await mcp.connect(new StdioClientTransport({ command: process.execPath,
@@ -427,7 +427,7 @@ test('source-shared-linked-path: pinned and wiki reads honor a renamed published
       const lookup = await mcp.callTool({ name: 'get_entities', arguments: { targets: Object.values(target.keyEdges), include: [] } });
       const repositoryUid = JSON.parse((lookup.content as { text: string }[])[0]!.text).data.entities[0].ref.uid;
       const put = await mcp.callTool({ name: 'put_entity', arguments: {
-        kind: target.kind, key: { path: 'src/authored.ts' },
+        kind: target.kind, key: { ...target.key, path: 'src/authored.ts' },
         keyEdges: { 'source-repository': { kind: 'code.repository', uid: repositoryUid, key: {} } },
         values: { blob: actualBlob },
         evidence: [{ target: { kind: 'code.commit', key: { hash: headOf() } } }],
@@ -435,7 +435,7 @@ test('source-shared-linked-path: pinned and wiki reads honor a renamed published
       const written = JSON.parse((put.content as { text: string }[])[0]!.text);
       expect(written).toMatchObject({ kind: target.kind, uid: expect.any(String) });
       const proof = await mcp.callTool({ name: 'get_entities', arguments: {
-        targets: [{ ...target, key: { path: 'src/authored.ts' } }], include: ['evidence'],
+        targets: [{ ...target, key: { ...target.key, path: 'src/authored.ts' } }], include: ['evidence'],
       } });
       expect(JSON.parse((proof.content as { text: string }[])[0]!.text)).toMatchObject({
         data: { entities: [{ ref: { uid: written.uid }, evidence: expect.arrayContaining([expect.objectContaining({ target: { uid: expect.any(String) } })]) }] },
