@@ -48,7 +48,7 @@ own checkout. The product's own repository is still pinned, at the commit the
 run stands on, because that is where its manifests are read from.
 
 A product whose manifest does not read is not a product: `madarch init`,
-`madarch list` and `madarch serve` refuse it and name the file and the line.
+`madarch list` refuses it and names the file and the line, and `madarch start` reports it before the server binds.
 
 ## workspace.yaml
 

@@ -77,7 +77,7 @@ imported from.
 None.
 
 ## Preserved contracts
-- product-wiki/result: a start still answers served, opened or refused, with the reason it ended at, and the address it prints is still the one the machine's browser is asked to open
+- product-wiki/result: `init` still prints the product's address and asks the machine's browser to open it, an opener that fails is told so without failing the start, and a product that cannot be read or a command whose input cannot be read is still refused with its cause and exit 2
 - product-repository/list: `madarch list` still names every product the home holds, one fact per line, in code point order, and serves nothing
 - fill-stages/order: the stage graph and the order an `after` gives still come from the module the fill runs, which this change leaves in place
 
@@ -98,6 +98,8 @@ Place: `madarch --help`, its subcommands' help and each removed subcommand's own
 None.
 
 ## Acceptance evidence
+
+The address the one server binds is `start`'s own flag (ALX-3301, R4): `--host` names it, `127.0.0.1` by default, it reaches the daemon's child, the state the record keeps, the address the status prints and the refused reasons in the walk; the guide's "Open the wiki" tells a person how to reach the wiki from another machine.
 In box `alx3157-r3` (2 vCPU, 4 GiB, agent-linux-01), one check at a time because a second agent's
 `bun run check` in the same box made earlyoom stop `check:architecture` twice: `bunx tsc --noEmit`,
 `bun run check:architecture` (327 violations found, 327 listed — the writer move and the own wiki each
