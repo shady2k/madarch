@@ -48,6 +48,13 @@ test('real API early argument error closes its role pair without changing error 
  expect(parsed.records.some(r => r.phase === 'role.api' && r.edge === 'terminal' && r.outcome === 'error')).toBe(true);
 });
 
+test('the start-up role is the dispatcher\'s word: "--role=fill" names no role', async () => {
+ const f = fixture(); const run = await launch(f, ['--role=fill', 'version']).result();
+ expect(run.code).toBe(2); expect(run.stderr).toContain('unknown option "--role=fill"');
+ const parsed = collectStartup(run.stderr);
+ expect(parsed.records.some(r => r.role === 'fill')).toBe(false);
+ expect(parsed.records.some(r => r.role === 'cli')).toBe(true);
+}, 15_000);
 test('foreign UID is rejected independently of regular-file and private-mode validation', async () => {
  const f = fixture('foreign-uid'); const on = await launch(f, ['stop', '--home', f.home]).result();
  const off = await launch(f, ['stop', '--home', f.home], { ...f.env, MADARCH_TRACE: 'off' }).result();

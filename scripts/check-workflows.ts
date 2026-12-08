@@ -46,7 +46,8 @@ function folderOf(argv: readonly string[]): { folder: string; temporary: boolean
       console.log(USAGE);
       process.exit(0);
     }
-    if (token.name !== 'folder') fail(`the argument ${JSON.stringify(token.rawName)} is not one this command knows; --help lists them`);
+    // The refusal names the word the caller wrote, `--typo=value` whole: a token carries the option's name, not the word.
+    if (token.name !== 'folder') fail(`the argument ${JSON.stringify(argv[token.index])} is not one this command knows; --help lists them`);
     if (typeof token.value !== 'string' || token.value.startsWith('--')) fail('--folder names the product folder to check, and none was given');
     named = token.value;
   }

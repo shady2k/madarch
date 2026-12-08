@@ -98,7 +98,7 @@
     "test/draft-status.test.ts": 10100,
     "test/draft-templates.test.ts": 51544,
     "test/e2e/check-slow-tests.test.ts": 5883,
-    "test/e2e/run-tests.test.ts": 3838,
+    "test/e2e/run-tests.test.ts": 3930,
     "test/e2e/summarize-slow-tests.test.ts": 5303,
     "test/empty-publication-phases.test.ts": 1604,
     "test/enabled-plugins-fixture.test.ts": 26400,
@@ -482,7 +482,7 @@
     "test/startup-publication-batch.test.ts": 1638,
     "test/startup-trace-address.test.ts": 21683,
     "test/startup-trace-architecture.test.ts": 7350,
-    "test/startup-trace-boundaries.test.ts": 25538,
+    "test/startup-trace-boundaries.test.ts": 17762,
     "test/startup-trace-counts.test.ts": 6485,
     "test/startup-trace-enoent.test.ts": 21088,
     "test/startup-trace-handover.test.ts": 21389,
@@ -608,6 +608,6 @@
     "test/trace-otlp-export.test.ts": 5920,
     "test/wait-cause.test.ts": 8022,
     "test/shared-read-evidence.test.ts": 23430,
-    "test/e2e/script-arguments.test.ts": 12447
+    "test/e2e/script-arguments.test.ts": 17676
   }
 }

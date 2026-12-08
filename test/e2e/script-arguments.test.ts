@@ -116,3 +116,42 @@ test('the entry keeps its own two words: --plugin-entry names the module it runs
   expect(result.status).toBe(2);
   expect(result.stderr).toBe('madarch: --plugin-entry names the module to run, and none was given\n');
 });
+
+describe('the entry keeps its own two words apart from the public command line', () => {
+  test('--help before --plugin-entry is the help the command line answers', () => {
+    const result = run('madarch.ts', '--help', '--plugin-entry');
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Run madarch <command> --help for details.');
+    expect(result.stderr).toBe('');
+  });
+
+  test('a separate --role api hands the rest to the command line', () => {
+    const result = run('madarch.ts', '--role', 'api', 'version');
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(/^version: /);
+  });
+
+  test('--role=fill names no role, because the dispatcher asks for the word --role', () => {
+    const result = run('madarch.ts', '--role=fill', 'version');
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('unknown option "--role=fill"');
+  });
+});
+
+describe('an unknown word that carries a value is refused whole', () => {
+  const word = '--no-such-argument=value';
+  const refused: Readonly<Record<string, string>> = {
+    'check-architecture.ts': unknownArgument('check-architecture.ts', word),
+    'check-workflows.ts': unknownArgument('check-workflows.ts', word),
+    'check-catalog.ts': unknownArgument('check-catalog.ts', word),
+    'check-slow-tests.ts': unknownArgument('check-slow-tests.ts', word),
+    'plugin-deps.ts': `scripts/plugin-deps.ts:1: the argument ${JSON.stringify(word)} is not one this script knows; --help lists them\n`,
+  };
+  for (const [script, stderr] of Object.entries(refused)) {
+    test(`${script} ${word}`, () => {
+      const result = run(script, word);
+      expect(result.status).toBe(2);
+      expect(result.stderr).toBe(stderr);
+    });
+  }
+});

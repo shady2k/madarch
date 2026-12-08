@@ -56,6 +56,18 @@ function run(...args: string[]) {
   return { status: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString(), called };
 }
 
+/** The same runner with the machine's own bun, for the cases about what a real child receives. */
+function realRun(...args: string[]) {
+  rmSync(argsLog, { force: true });
+  const result = Bun.spawnSync([process.execPath, RUNNER, ...args], {
+    cwd: fixture,
+    env: { ...process.env, PATH: process.env['PATH'] ?? '', BUN_ARGS_LOG: argsLog },
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+  return { status: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
+}
+
 test('JSON locations ignore decoy keys, escaped strings and nested punctuation', () => {
   const source = `{
  "nested": {"files": [17]}, "note":"files [,] \\"x\\"",
@@ -255,6 +267,55 @@ describe('the test runner', () => {
     expect(result.status).toBe(0);
     const at = result.called.indexOf('--test-name-pattern');
     expect(result.called.slice(at, at + 3)).toEqual(['--test-name-pattern', 'a case', './test/b.test.ts']);
+  });
+
+  test('a short flag with its value written onto it reaches bun as one word', () => {
+    const result = run('-t=Smoke');
+    expect(result.status).toBe(0);
+    expect(result.called).toContain('-t=Smoke');
+    expect(result.called.filter((argument) => /^-[A-Za-z=]/.test(argument))).toEqual(['-t=Smoke']);
+  });
+
+  test('--only names its file however the value is written', () => {
+    const result = run('--only=test/b.test.ts');
+    expect(result.status).toBe(0);
+    expect(result.called).toEqual(['test', './test/b.test.ts', '--timeout=60000']);
+  });
+
+  test('a value written onto a control flag is not that control', () => {
+    for (const argument of ['--dry-run=false', '--slow=1']) {
+      const result = run(argument);
+      expect(result.status).toBe(0);
+      expect(result.called).toContain(argument);
+      expect(result.stdout).toBe('');
+    }
+  });
+
+  test('a real Bun runs the one case a short filter names', () => {
+    const file = join(fixture, 'test', 'smoke.test.ts');
+    writeFileSync(file, "import { test } from 'bun:test';\ntest('Smoke case', () => {});\ntest('other case', () => { throw new Error('the filter did not narrow the run'); });\n");
+    try {
+      const result = realRun('--only', 'test/smoke.test.ts', '-t=Smoke');
+      // Bun's reporter answers on the stream the runner handed it, which inside this run is the captured error stream.
+      const output = `${result.stdout}${result.stderr}`;
+      expect(result.status).toBe(0);
+      expect(output).toContain('1 pass');
+      expect(output).not.toContain('the filter did not narrow the run');
+    } finally {
+      rmSync(file, { force: true });
+    }
+  });
+
+  test('a real Bun still runs a failing case when a control flag carries a value', () => {
+    const file = join(fixture, 'test', 'red.test.ts');
+    writeFileSync(file, "import { test, expect } from 'bun:test';\ntest('a case that fails', () => { expect(1).toBe(2); });\n");
+    try {
+      const result = realRun('--only', 'test/red.test.ts', '--dry-run=false');
+      expect(result.status).toBe(1);
+      expect(`${result.stdout}${result.stderr}`).toContain('a case that fails');
+    } finally {
+      rmSync(file, { force: true });
+    }
   });
 
   test('--dry-run lists the selected files and runs none', () => {

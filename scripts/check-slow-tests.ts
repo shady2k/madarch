@@ -170,8 +170,9 @@ export function readShardTimings(folder: string): Timings {
 }
 
 function main(): void {
+  const argv = process.argv.slice(2);
   const { tokens } = parseArgs({
-    args: process.argv.slice(2),
+    args: argv,
     options: { measured: { type: 'string' }, growth: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
     allowPositionals: true,
     strict: false,
@@ -188,7 +189,7 @@ function main(): void {
     } else if (token.name === 'help') {
       console.log(USAGE);
       return;
-    } else fail(`the argument ${JSON.stringify(token.rawName)} is not one this command knows; --help lists them`);
+    } else fail(`the argument ${JSON.stringify(argv[token.index])} is not one this command knows; --help lists them`);
   }
 
   const root = process.cwd();

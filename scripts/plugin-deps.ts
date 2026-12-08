@@ -75,8 +75,9 @@ export function installPluginDeps(folder: string): void {
 if (import.meta.main) {
   // The one flag this script takes is read with `parseArgs`, and any other word is refused: before this read a word it
   // did not know fell through to the install, and `--help` installed packages instead of naming them.
+  const argv = process.argv.slice(2);
   const { tokens } = parseArgs({
-    args: process.argv.slice(2),
+    args: argv,
     options: { check: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
     allowPositionals: true,
     strict: false,
@@ -92,7 +93,7 @@ if (import.meta.main) {
     if (token.name === 'check') check = true;
     else if (token.name === 'help') help = true;
     else {
-      console.error(`${WHERE}:1: the argument ${JSON.stringify(token.rawName)} is not one this script knows; --help lists them`);
+      console.error(`${WHERE}:1: the argument ${JSON.stringify(argv[token.index])} is not one this script knows; --help lists them`);
       process.exit(2);
     }
   }

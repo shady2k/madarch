@@ -78,8 +78,8 @@ function parse(argv: readonly string[]): Options {
   const { tokens } = parseArgs({ args: [...argv], options: FLAGS, allowPositionals: true, strict: false, tokens: true });
   for (const token of tokens) {
     if (token.kind === 'positional') fail(`the argument ${JSON.stringify(token.value)} is not one this command knows; --help lists them`);
-    if (token.kind === 'option-terminator') fail(`the argument ${JSON.stringify('--')} is not one this command knows; --help lists them`);
-    if (!(token.name in FLAGS)) fail(`the argument ${JSON.stringify(token.rawName)} is not one this command knows; --help lists them`);
+    // The refusal names the word the caller wrote, `--typo=value` whole: a token carries the option's name, not the word.
+    if (!(token.kind === 'option' && token.name in FLAGS)) fail(`the argument ${JSON.stringify(argv[token.index])} is not one this command knows; --help lists them`);
     const value = typeof token.value === 'string' ? token.value : undefined;
     if (token.name === 'update') update = true;
     else if (token.name === 'update-import-cycles') updateImportCycles = true;
