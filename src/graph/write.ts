@@ -224,7 +224,14 @@ async function refUid(executor:SqlExecutor,contract:GraphContract,ref:EntityRefD
  const binding=requireWriteCapability(executor);const pairs:string[]=[];
  for(const name of Object.keys(ref.key))if(!kind.key.includes(name))throw new Error(`${WHERE}:62: UNKNOWN_KEY ${kind.name}.${name}`);
  for(const role of Object.keys(ref.keyEdges??{}))if(!kind.keyEdges?.some(edge=>edge.role===role))throw new Error(`${WHERE}:62: UNKNOWN_KEY_EDGE_ROLE ${kind.name}.${role}`);
- for(const role of kind.keyEdges??[]){const parent=ref.keyEdges?.[role.role];if(!parent)throw new Error(`${WHERE}:61: REQUIRED_PARENT ${kind.name}.${role.role}`);pairs.push(role.role,await refUid(executor,contract,parent,context,[...stack,kind.name]));}
+ for(const role of kind.keyEdges??[]){
+  const parent=ref.keyEdges?.[role.role];
+  if(!parent)throw new Error(`${WHERE}:61: REQUIRED_PARENT ${kind.name}.${role.role}`);
+  const parentKind=parent.uid===undefined?undefined:contract.vertex.find(vertex=>vertex.name===parent.kind);
+  const hasNaturalKey=parentKind!==undefined&&(parentKind.key.length>0||(parentKind.keyEdges?.length??0)>0);
+  const resolved=hasNaturalKey?await storedReference(executor,contract,parent):parent;
+  pairs.push(role.role,await refUid(executor,contract,resolved,context,[...stack,kind.name]));
+ }
  const values=kind.key.map(name=>{const field=kind.fields.find(f=>f.name===name);if(!field)throw new Error(`${WHERE}:63: INVALID_KEY ${kind.name}.${name}`);validateFieldValue(contract,field,ref.key[name]);validate(field,ref.key[name]);validateFieldValue(contract,field,ref.key[name]);return canonicalJson(ref.key[name]);});
  const scope=kind.identity?.namespace??(pairs.length===2?pairs[1]!:pairs.length?keyUid('madarch.parent-scope',pairs):binding.productUid);
  if(kind.identity&&(pairs.length>0||!sameValue(kind.identity.origin,kind.key)))throw new Error(`${WHERE}:67: INVALID_IDENTITY_SCOPE: shared origin must be exactly the declared root key`);

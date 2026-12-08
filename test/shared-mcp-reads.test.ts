@@ -19,6 +19,30 @@ import { createTestDatabaseOwner, testStoreServer } from './test-database.js';
 import { bindTestWriteCapability } from './write-capability-fixture.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
+import Ajv2020 from 'ajv/dist/2020.js';
+import addFormats from 'ajv-formats';
+import { sharedGraphRead } from '../src/mcp/shared-reads.js';
+import { countStatements } from './sql-statements.js';
+
+test('compact authored discovery distinguishes natural and UID parent references', () => {
+  const uid = '00000000-0000-7000-8000-000000000001';
+  const repository = { kind: 'code.repository', key: { name: 'fixture' } };
+  const operation = {
+    kind: 'code.file', key: { path: 'README.md' }, values: { mode: '100644' },
+    evidence: [{ target: repository }],
+  };
+  const inert = async () => ({ answer: {}, isError: false });
+  const profile = productProfile(EMPTY_CONTRACT, 'fixture', { door: inert, sharedRead: inert }, 'shared');
+  const advertised = profile.definitions.find(tool => tool.name === 'put_entity')!;
+  const validate = addFormats(new Ajv2020({ strict: false })).compile(advertised.inputSchema);
+  const parses = (parent: unknown) => validate({
+    ...operation, keyEdges: { repository: parent },
+  });
+  expect(parses(repository)).toBe(true);
+  expect(parses({ kind: repository.kind, uid, key: {} })).toBe(true);
+  expect(parses({ ...repository, uid })).toBe(false);
+  expect(parses({ ...repository, keyEdges: { nested: { ...repository, uid } } })).toBe(false);
+});
 test('lean discovery shares the four read definitions without expanding per catalogue kind', () => {
   const sharedRead = async () => ({ answer: {}, isError: false });
   const contract = {
@@ -185,6 +209,44 @@ test('the shared profile in both SDK transports reads the same published everyth
     expect(repeated.data.missing).toMatchObject([{ index: 0, error: { code: 'INVALID_ARGUMENT' } }]);
     expect(repeated.data.entities.map((entity: { index: number }) => entity.index)).toEqual([1, 2]);
     expect(repeated.data.entities[0].ref.uid).not.toBe(repeated.data.entities[1].ref.uid);
+
+    const paths = Array.from({ length: 160 }, (_, index) => `fixture-${index}.txt`);
+    const files = paths.map(path => ({ ...sourceFile('fixture'), key: { path } }));
+    await db.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, contract);
+      await publishGraphDrafts(tx, contract, {
+        vertices: files.map(file => ({ ...file, ...producer, values: { mode: '100644' } })),
+        edges: [], removals: [],
+      });
+    });
+    const bounded = sharedGraphRead({ owner: db, folder });
+    const tally = countStatements(db);
+    const include = ['edges', 'backlinks'];
+    const args = { targets: [readRepository('fixture'), ...files.slice(0, 19)], include };
+    const backlinks: string[] = [];
+    const seen = new Set<number>();
+    let linkCursor: string | undefined;
+    for (let index = 0; index < 8; index += 1) {
+      tally.reset();
+      const result = await bounded('get_entities', { ...args, cursor: linkCursor });
+      expect(result.isError).toBe(false);
+      const answer = JSON.parse(JSON.stringify(result.answer));
+      const observed = { page: index + 1, statements: tally.statements, rows: tally.rows };
+      console.info('get_entities SQL window', observed);
+      expect(tally.statements).toBeLessThanOrEqual(20);
+      expect(tally.rows).toBeLessThanOrEqual(190);
+      expect(Buffer.byteLength(JSON.stringify(answer))).toBeLessThanOrEqual(24_576);
+      const parent = answer.data.entities.find((entity: { index: number }) => entity.index === 0);
+      backlinks.push(...(parent?.backlinks ?? []).map((edge: { uid: string }) => edge.uid));
+      for (const entity of answer.data.entities) seen.add(entity.index);
+      if (index === 0) expect(backlinks).toHaveLength(64);
+      linkCursor = answer._meta.nextCursor;
+      if (linkCursor === undefined) break;
+    }
+    expect(linkCursor).toBeUndefined();
+    expect(backlinks).toHaveLength(paths.length + 1);
+    expect(backlinks).toEqual([...new Set(backlinks)].sort());
+    expect([...seen]).toEqual(args.targets.map((_, index) => index));
 
     const textArgs = { target: readRepository('fixture'), field: 'default_branch', lineStart: 2, lineEnd: 2 };
     let position: string | undefined;

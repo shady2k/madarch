@@ -153,37 +153,105 @@ export async function entities(read: ReadContext, manifest: KindsManifest, args:
     const missing = resolved.map((entity, index) => targetError(entity, `/targets/${index}`));
     return page.failure(missing[0]!, missing.map((error, index) => ({ section: `targets/${index}`, code: error.code })));
   }
-  const parts = await Promise.all(resolved.map(async (entity, index) => {
-    if (entity === undefined || typeof entity === 'string') return [{ index, error: targetError(entity, `/targets/${index}`) }];
-    const [identity, label, values] = await Promise.all([
-      read.taskIdentity(entity), read.taskLabel(entity), read.taskFields(entity),
-    ]);
-    const text = textFields(values, manifest, entity.kind);
-    const header = { index, ref: { uid: entity.uid }, identity, label: clip(label) };
-    const append = (section: string, items: readonly unknown[]) => items.map(item => ({ index, header, section, item }));
-    const opinions = values.flatMap(({ field, candidates, contested, selected }) =>
+  const active = resolved.flatMap((entity, index) =>
+    entity === undefined || typeof entity === 'string' || index < page.position.offset ? [] : [{ entity, index }]);
+  const [identities, details] = await Promise.all([
+    read.taskIdentities(active.map(({ entity }) => entity)),
+    Promise.all(active.map(async ({ entity, index }) => {
+      const [label, values] = await Promise.all([read.taskLabel(entity), read.taskFields(entity)]);
+      return { entity, index, label: clip(label), values };
+    })),
+  ]);
+  const sections = ['header', 'textFields', 'fields', 'edges', 'backlinks', 'opinions', 'evidence'] as const;
+  const linkWindow = 64;
+  const windows = active.flatMap(({ entity, index }) => (['edges', 'backlinks'] as const).flatMap(section => {
+    const position = sections.indexOf(section);
+    if (!include.includes(section) || (index === page.position.offset && position < (page.position.section ?? 0))) return [];
+    return [{ index, section, nodeId: entity.nodeId, side: section === 'edges' ? 'from' as const : 'to' as const,
+      limit: linkWindow + 1,
+      after: index === page.position.offset && position === page.position.section ? page.position.link : undefined }];
+  }));
+  const linkBatches = await read.taskLinkBatch(windows);
+  const links = new Map(windows.map(({ index, section }, batch) => [`${index}:${section}`, linkBatches[batch]!]));
+  const detailsByIndex = new Map(details.map(({ entity, index, label, values }, slot) => [index, {
+    entity, values, header: { index, ref: { uid: entity.uid }, identity: identities[slot]!, label },
+  }]));
+  type Header = NonNullable<ReturnType<typeof detailsByIndex.get>>['header'];
+  type Position = ReadPage['position'];
+  type Row = { index: number; next: Position } & (
+    { error: ReturnType<typeof targetError> } |
+    { header: Header; section: typeof sections[number]; item: unknown });
+  const rows: Row[] = [];
+  let more = false;
+  targets: for (let index = page.position.offset; index < resolved.length; index += 1) {
+    const held = detailsByIndex.get(index);
+    if (held === undefined) {
+      const entity = resolved[index];
+      rows.push({ index, error: targetError(typeof entity === 'string' ? entity : undefined, `/targets/${index}`), next: { offset: index + 1 } });
+      continue;
+    }
+    const { entity, header, values } = held;
+    const firstSection = index === page.position.offset ? page.position.section ?? 0 : 0;
+    const opinions = () => values.flatMap(({ field, candidates, contested, selected }) =>
       [...candidates].sort((a, b) => byCodePoint(a.id, b.id)).map(row => ({
         field: field.name, row, selected: !contested && selected?.id === row.id,
       })));
-    return [
-      { index, header, section: '', item: undefined },
-      ...append('textFields', text),
-      ...(include.includes('fields') ? append('fields', values.map(({ field, selected, contested }) => ({
-        field: field.name,
-        ...(contested ? { state: 'disputed' } : selected === null ? { state: 'unset' } : { state: 'resolved', value: preview(selected.value) }),
-      }))) : []),
-      ...(include.includes('edges') ? append('edges', (await read.taskLinks(entity, 'from')).map(({ other, ...link }) => ({ ...link, other: { uid: other.uid } }))) : []),
-      ...(include.includes('backlinks') ? append('backlinks', (await read.taskLinks(entity, 'to')).map(({ other, ...link }) => ({ ...link, other: { uid: other.uid } }))) : []),
-      ...(include.includes('opinions') ? append('opinions', opinions.map(({ field, row, selected }) => ({
-        field, assertionUid: row.id, producer: { uid: row.source }, selected, value: preview(row.value), language: row.language,
-      }))) : []),
-      ...(include.includes('evidence') ? append('evidence', (await Promise.all(opinions.map(async ({ field, row }) =>
-        (await read.taskEvidence(row)).map(evidence => ({
-          field, assertionUid: row.id, producer: { uid: row.source }, ...evidence,
-        })))).then(results => results.flat()))) : []),
-    ];
-  }));
-  return page.items(parts.flat().slice(page.position.offset), rows => {
+    for (let part = firstSection; part < sections.length; part += 1) {
+      const section = sections[part]!;
+      const start = index === page.position.offset && part === firstSection ? page.position.item ?? 0 : 0;
+      if (section === 'edges' || section === 'backlinks') {
+        const batch = links.get(`${index}:${section}`) ?? [];
+        for (const { other, ...link } of batch.slice(0, linkWindow)) {
+          rows.push({ index, header, section, item: { ...link, other: { uid: other.uid } },
+            next: { offset: index, section: part, link: { kind: link.kind, uid: link.uid } } });
+        }
+        if (batch.length > linkWindow) {
+          more = true;
+          break targets;
+        }
+        continue;
+      }
+      if (section === 'evidence') {
+        if (!include.includes(section)) continue;
+        const remaining = opinions().slice(start);
+        const skip = index === page.position.offset && part === firstSection ? page.position.column ?? 0 : 0;
+        const batch = await read.taskEvidenceWindow(remaining.map(({ row }) => row), skip, linkWindow + 1);
+        let assertion = 0;
+        let inAssertion = skip;
+        for (const { index: assertionIndex, item } of batch.slice(0, linkWindow)) {
+          if (assertion !== assertionIndex) {
+            assertion = assertionIndex;
+            inAssertion = 0;
+          }
+          const { field, row } = remaining[assertionIndex]!;
+          rows.push({ index, header, section, item: { field, assertionUid: row.id, producer: { uid: row.source }, ...item },
+            next: { offset: index, section: part, item: start + assertionIndex, column: ++inAssertion } });
+        }
+        if (batch.length > linkWindow) {
+          more = true;
+          break targets;
+        }
+        continue;
+      }
+      let items: readonly unknown[];
+      switch (section) {
+        case 'header': items = [undefined]; break;
+        case 'textFields': items = textFields(values, manifest, entity.kind); break;
+        case 'fields': items = !include.includes(section) ? [] : values.map(({ field, selected, contested }) => ({
+          field: field.name,
+          ...(contested ? { state: 'disputed' } : selected === null ? { state: 'unset' } : { state: 'resolved', value: preview(selected.value) }),
+        })); break;
+        case 'opinions': items = !include.includes(section) ? [] : opinions().map(({ field, row, selected }) => ({
+          field, assertionUid: row.id, producer: { uid: row.source }, selected, value: preview(row.value), language: row.language,
+        })); break;
+
+      }
+      for (let item = start; item < items.length; item += 1) {
+        rows.push({ index, header, section, item: items[item], next: { offset: index, section: part, item: item + 1 } });
+      }
+    }
+  }
+  return page.items(rows, rows => {
     const entities = new Map<number, Record<string, unknown>>();
     const missing = [];
     for (const row of rows) {
@@ -193,10 +261,10 @@ export async function entities(read: ReadContext, manifest: KindsManifest, args:
         held = { ...row.header, textFields: [], ...Object.fromEntries(include.map(section => [section, []])) };
         entities.set(row.index, held);
       }
-      if (row.section !== '') (held[row.section] as unknown[]).push(row.item);
+      if (row.section !== 'header') (held[row.section] as unknown[]).push(row.item);
     }
     return { entities: [...entities.values()], missing };
-  }, { fixHint: 'Request one UID with a narrower include list, or use read_text for a long field.' });
+  }, { next: more, positionOf: row => row.next, fixHint: 'Request one UID with a narrower include list, or use read_text for a long field.' });
 }
 
 export function graphText(read: ReadContext, entity: EntityValue, field: string) {

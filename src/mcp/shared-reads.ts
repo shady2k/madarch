@@ -10,15 +10,15 @@ import { ReadPage, ReadRefusal, READ_BYTES, READ_NOTE_BYTES, readCursorSecret, r
 import { entities, graphText, overview, search, sourceSelector, targetError } from './shared-read-data.js';
 import type { UnitToolAnswer } from './types.js';
 
-type ReadPinned = AgentSourceReads['readText'];
-type PinnedRequest = Parameters<ReadPinned>[0];
+type PinnedRequest = Parameters<AgentSourceReads['readText']>[0] & { readonly commit?: string };
 
 interface SharedGraphSource {
   readonly owner: GraphReadOwner;
   readonly folder: string;
   readonly scope?: unknown;
   readonly note?: boolean;
-  readonly readPinned?: ReadPinned;
+  readonly publishedPins?: boolean;
+  readonly readPinned?: (ask: PinnedRequest) => ReturnType<AgentSourceReads['readText']>;
   readonly onPinnedRead?: (ask: PinnedRequest) => Promise<void>;
 }
 
@@ -120,7 +120,7 @@ async function prepareText(
     if (value.contested) return readFailure(readError('TEXT_CONFLICT', 'The text has disputed opinions.', "Call get_entities with include ['opinions','evidence'].", '/field'));
     return typeof value.selected?.value === 'string' ? finish(graphChunk(value.selected.value, from, column, to, args.lineEnd)) : sourceUnavailable();
   }
-  const pinned = await read.taskFile(held);
+  const pinned = await read.taskFile(held, source.publishedPins === true);
   if (pinned === undefined || source.readPinned === undefined) return sourceUnavailable();
   const ask = { ...pinned, moved: false, from, to, ...(column === 1 ? {} : { fromColumn: column }) };
   return async () => {

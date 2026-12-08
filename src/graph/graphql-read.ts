@@ -18,7 +18,7 @@ import { Kind, type GraphQLFieldResolver, type GraphQLResolveInfo, type Selectio
 import { z } from 'zod';
 import { fits, GraphRefusal } from './validation.js';
 import type { OuterTransaction } from '../adapters/database-owner.js';
-import { assertionValueTableName, type FieldType } from '../graph/contract.js';
+import { assertionValueTableName, type FieldType, type VertexContract } from '../graph/contract.js';
 import { activeExistenceSql, activeSubjectsSql, assertionRevision, assertionSelectionSql, loadAssertions, loadAssertionsBatch, type StoredAssertion } from './assertion-read.js';
 import type { DevelopmentLinkProof } from './door-contract.js';
 import { listDisputeSlots, loadResolutionAssertion, type DisputeSlot } from './dispute-read.js';
@@ -91,6 +91,14 @@ export interface EntityValue {
   /** The reader language the root named, inherited by everything reached through this entity. */
   readonly lang?: string;
   readonly catalogue?: CatalogueValue;
+}
+
+interface TaskLinkRequest {
+  readonly nodeId: string;
+  readonly side: 'from' | 'to';
+  readonly kinds?: readonly string[];
+  readonly limit: number;
+  readonly after?: { readonly kind: string; readonly uid: string };
 }
 
 interface CatalogueIdentity {
@@ -824,20 +832,47 @@ export class ReadContext {
 
     const parents = await Promise.all(roles.map(role => this.taskEntity(ref.keyEdges![role.role]!, depth + 1)));
     for (const parent of parents) if (parent === undefined || typeof parent === 'string') return parent;
-    const sql = new Sql();
-    const filters = roles.map((role, index) => {
-      const parent = parents[index] as EntityValue;
-      const side = role.direction === 'from' ? 'from_node' : 'to_node';
-      const other = role.direction === 'from' ? 'to_node' : 'from_node';
-      return `EXISTS (SELECT 1 FROM edge e JOIN entity ek ON ek.id=e.entity_id
-        WHERE e.${side}=n.id AND e.${other}=${sql.param(parent.nodeId, '::bigint')}
-        AND ek.name=${sql.param(role.edge, '::text')} AND ${this.active('edge', 'e', new Set([role.edge]))})`;
-    });
-    const { rows } = await withSpan('graph.task.entity', {}, () => this.tx.query<Record<string, unknown>>(
-      `SELECT n.id::text AS node_id, n.uid::text AS uid, n.key, en.name AS entity FROM node n JOIN entity en ON en.id=n.entity_id
-       WHERE en.name=${sql.param(kind.name, '::text')} AND n.key=${sql.param(JSON.stringify(ref.key), '::jsonb')}
-       AND ${this.active('vertex', 'n', new Set([kind.name]))}${filters.map(filter => ` AND ${filter}`).join('')} LIMIT 2`, sql.params));
+    const rows = await this.taskNaturalRows(kind, ref.key, parents as EntityValue[]);
     return rows.length > 1 ? 'ambiguous' : rows[0] === undefined ? undefined : this.taskEntityRow(rows[0]);
+  }
+
+  private taskNaturalQueue: ((sql: Sql, index: number) => string)[] = [];
+  private taskNaturalFlush: Promise<Record<string, unknown>[][]> | undefined;
+  private readonly taskNaturalCache = new Map<string, Promise<Record<string, unknown>[]>>();
+
+  private taskNaturalRows(kind: VertexContract, key: Readonly<Record<string, unknown>>, parents: readonly EntityValue[]) {
+    const identity = JSON.stringify([kind.name, kind.key.map(field => key[field]), parents.map(parent => parent.nodeId)]);
+    const held = this.taskNaturalCache.get(identity);
+    if (held !== undefined) return held;
+    const index = this.taskNaturalQueue.length;
+    this.taskNaturalQueue.push((sql, slot) => {
+      const filters = (kind.keyEdges ?? []).map((role, index) => {
+        const side = role.direction === 'from' ? 'from_node' : 'to_node';
+        const other = role.direction === 'from' ? 'to_node' : 'from_node';
+        return `EXISTS (SELECT 1 FROM edge e JOIN entity ek ON ek.id=e.entity_id
+          WHERE e.${side}=n.id AND e.${other}=${sql.param(parents[index]!.nodeId, '::bigint')}
+          AND ek.name=${sql.param(role.edge, '::text')} AND ${this.active('edge', 'e', new Set([role.edge]))})`;
+      });
+      return `(SELECT ${slot} AS batch_slot, n.id::text AS node_id, n.uid::text AS uid, n.key, en.name AS entity
+        FROM node n JOIN entity en ON en.id=n.entity_id
+        WHERE en.name=${sql.param(kind.name, '::text')} AND n.key=${sql.param(JSON.stringify(key), '::jsonb')}
+        AND ${this.active('vertex', 'n', new Set([kind.name]))}${filters.map(filter => ` AND ${filter}`).join('')} LIMIT 2)`;
+    });
+    this.taskNaturalFlush ??= scheduled(async () => {
+      const pending = this.taskNaturalQueue;
+      this.taskNaturalQueue = [];
+      this.taskNaturalFlush = undefined;
+      const sql = new Sql();
+      const statements = pending.map((query, index) => query(sql, index));
+      const { rows } = await withSpan('graph.task.entity', {}, () => this.tx.query<Record<string, unknown>>(
+        statements.join(' UNION ALL '), sql.params));
+      const batches = pending.map((): Record<string, unknown>[] => []);
+      for (const row of rows) batches[Number(row['batch_slot'])]!.push(row);
+      return batches;
+    });
+    const result = this.taskNaturalFlush.then(batches => batches[index]!);
+    this.taskNaturalCache.set(identity, result);
+    return result;
   }
 
   private async taskEntityRow(row: Record<string, unknown>): Promise<EntityValue | undefined> {
@@ -849,19 +884,24 @@ export class ReadContext {
     return { ...this.catalogueEntityValue(entry, undefined), kind: 'manifest.kind' };
   }
 
-  async taskIdentity(entity: EntityValue) {
-    const roles = this.declaredContract.vertex.find(kind => kind.name === entity.kind)?.keyEdges ?? [];
-    const parents = await Promise.all(roles.map(async role => {
-      const edge = this.published.edges.find(edge => edge.name === role.edge);
-      const linked = edge === undefined ? [] : await this.taskLinks(entity, role.direction, [edge.name]);
-      const parent = linked[0]?.other;
-      return [role.role, parent] as const;
+  async taskIdentities(entities: readonly EntityValue[]) {
+    const requests: TaskLinkRequest[] = [];
+    const keys = entities.map(entity => (this.declaredContract.vertex.find(kind => kind.name === entity.kind)?.keyEdges ?? []).map(role => {
+      const index = requests.length;
+      requests.push({ nodeId: entity.nodeId, side: role.direction, kinds: [role.edge], limit: 1 });
+      return { role: role.role, index };
     }));
-    return {
-      kind: entity.kind, key: entity.key,
-      ...(parents.length === 0 ? {} : { keyEdges: Object.fromEntries(parents.flatMap(([role, parent]) =>
-        parent === undefined ? [] : [[role, { uid: parent.uid }]])) }),
-    };
+    const links = await this.taskLinkBatch(requests);
+    return entities.map((entity, index) => {
+      const roles = keys[index]!;
+      return {
+        kind: entity.kind, key: entity.key,
+        ...(roles.length === 0 ? {} : { keyEdges: Object.fromEntries(roles.flatMap(({ role, index }) => {
+          const parent = links[index]?.[0]?.other;
+          return parent === undefined ? [] : [[role, { uid: parent.uid }]];
+        })) }),
+      };
+    });
   }
 
   async taskFields(entity: EntityValue, wanted?: readonly (string | undefined)[]) {
@@ -879,50 +919,93 @@ export class ReadContext {
     return this.labelOf(entity);
   }
 
-  async taskLinks(entity: EntityValue, side: 'from' | 'to', kinds = this.visibleRelations) {
+  /** Batch bounded, ordered link windows without pulling preceding pages out of storage. */
+  async taskLinkBatch(requests: readonly TaskLinkRequest[]) {
+    type Link = {
+      kind: string; uid: string; direction: 'out' | 'in'; discriminator?: string;
+      other: { nodeId: string; uid: string; kind: string; key: Record<string, unknown> };
+    };
+    const batches = requests.map((): Link[] => []);
+    if (requests.length === 0) return batches;
     await this.developmentSnapshot();
     const [present, relations] = await Promise.all([
       this.taskKinds(), this.taskRelationsPresent ??= this.kindsWithRecords(this.visibleRelations, 'edge'),
     ]);
-    const selected = kinds.filter(kind => relations.has(kind));
-    if (selected.length === 0) return [];
-    const near = side === 'from' ? 'from_node' : 'to_node';
-    const far = side === 'from' ? 'to_node' : 'from_node';
-    const { rows } = await withSpan('graph.task.links', {}, () => this.tx.query<{
-      edge: string; kind: string; discriminator: string; uid: string; entity: string; key: Record<string, unknown>;
-    }>(`SELECT e.uid::text AS edge, ek.name AS kind, e.discriminator, n.uid::text AS uid, nk.name AS entity, n.key
+    const windows = requests.map(({ nodeId, side, kinds = this.visibleRelations, limit, after }, index) => ({
+      index, node_id: nodeId, side, kinds: kinds.filter(kind => relations.has(kind)), take: limit,
+      after_kind: after?.kind, after_uid: after?.uid,
+    })).filter(window => window.kinds.length > 0);
+    if (windows.length === 0) return batches;
+    const selected = new Set(windows.flatMap(window => window.kinds));
+    const select = (side: 'from' | 'to') => {
+      const far = side === 'from' ? 'to_node' : 'from_node';
+      return `SELECT w.index, linked.* FROM windows w CROSS JOIN LATERAL (
+        SELECT e.uid AS edge, ek.name AS kind, e.discriminator, n.id::text AS node_id, n.uid::text AS uid, nk.name AS entity, n.key
         FROM ${this.effectiveEdges()} e JOIN entity ek ON ek.id=e.entity_id
         JOIN node n ON n.id=e.${far} JOIN entity nk ON nk.id=n.entity_id
-        WHERE e.${near}=$1::bigint AND ek.name=ANY($2::text[]) AND nk.name=ANY($3::text[])
-        AND ${this.active('edge', 'e', new Set(selected))} AND ${this.active('vertex', 'n', present)}
-        ORDER BY ek.name COLLATE "C", e.uid`,
-      [entity.nodeId, selected, this.published.kinds.map(kind => kind.name)]));
-    return rows.map(row => ({
-      kind: row.kind, uid: row.edge, direction: side === 'from' ? 'out' : 'in',
-      other: { uid: row.uid, kind: row.entity, key: row.key },
+        WHERE e.${side}_node=w.node_id AND ek.name=ANY(w.kinds) AND nk.name=ANY($2::text[])
+        AND (w.after_kind IS NULL OR (ek.name COLLATE "C", e.uid) > (w.after_kind COLLATE "C", w.after_uid))
+        AND ${this.active('edge', 'e', selected)} AND ${this.active('vertex', 'n', present)}
+        ORDER BY ek.name COLLATE "C", e.uid LIMIT w.take
+      ) linked WHERE w.side='${side}'`;
+    };
+    const { rows } = await withSpan('graph.task.links', {}, () => this.tx.query<{
+      index: number; edge: string; kind: string; discriminator: string; node_id: string; uid: string; entity: string; key: Record<string, unknown>;
+    }>(`WITH windows AS MATERIALIZED (
+      SELECT * FROM jsonb_to_recordset($1::jsonb) AS w(index int, node_id bigint, side text, kinds text[], take int, after_kind text, after_uid uuid)
+    ) SELECT links.* FROM (${select('from')} UNION ALL ${select('to')}) links
+      ORDER BY links.index, links.kind COLLATE "C", links.edge`,
+    [JSON.stringify(windows), this.published.kinds.map(kind => kind.name)]));
+    for (const row of rows) batches[row.index]!.push({
+      kind: row.kind, uid: row.edge, direction: requests[row.index]!.side === 'from' ? 'out' : 'in',
+      other: { nodeId: row.node_id, uid: row.uid, kind: row.entity, key: row.key },
       ...(this.declaredContract.edge.some(edge => edge.name === row.kind && edge.repeats) ? { discriminator: row.discriminator } : {}),
-    }));
+    });
+    return batches;
   }
 
-  async taskEvidence(row: StoredAssertion) {
-    const evidence = await this.assertionEvidence(row);
+  async taskEvidenceWindow(assertions: readonly StoredAssertion[], skip: number, limit: number) {
+    if (assertions.length === 0) return [];
+    const { rows } = await withSpan('graph.task.evidence', {}, () => this.tx.query<{
+      position: string; uid: string; discriminator: string;
+    }>(`SELECT requested.position, linked.* FROM unnest($1::uuid[]) WITH ORDINALITY AS requested(uid, position)
+      JOIN node assertion ON assertion.uid=requested.uid
+      CROSS JOIN LATERAL (
+        SELECT target.uid::text AS uid, lineage.discriminator, lineage.uid AS edge
+        FROM edge lineage
+        JOIN entity kind ON kind.id=lineage.entity_id AND kind.name='system.assertion-evidence'
+        JOIN node target ON target.id=lineage.to_node
+        WHERE lineage.from_node=assertion.id
+        ORDER BY lineage.discriminator COLLATE "C", lineage.uid
+        OFFSET CASE WHEN requested.position=1 THEN $2::int ELSE 0 END LIMIT $3::int
+      ) linked ORDER BY requested.position, linked.discriminator COLLATE "C", linked.edge LIMIT $3::int`,
+    [assertions.map(row => row.id), skip, limit]));
+    const evidence = rows.map(row => ({
+      index: Number(row.position) - 1, uid: row.uid,
+      ...JSON.parse(row.discriminator) as { relation: string; locator: Record<string, unknown> },
+    }));
+    const states = await readEvidenceStates(this.tx, this.readContract, evidence.map(link => ({
+      targetUid: link.uid, locator: link.locator, assertion: assertions[link.index]!,
+    })), { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough },
+    evidenceSupportRoles(this.manifest.semanticBindings));
     const present = await this.taskKinds();
-    return await Promise.all(evidence.map(async link => {
+    return await Promise.all(evidence.map(async (link, index) => {
       const target = await this.metadataEntityRow(link.uid, present);
-      const { historicalValidity, currentApplicability, availability } = link.state;
+      const { historicalValidity, currentApplicability, availability } = states[index]!;
       const state = { historicalValidity, currentApplicability, availability };
-      return target?.['uid'] !== link.uid
+      const item = target?.['uid'] !== link.uid
         ? { relation: link.relation, state: { ...state, availability: 'unavailable' } }
         : { target: { uid: link.uid }, relation: link.relation, locator: link.locator, state };
+      return { index: link.index, item };
     }));
   }
 
   /** Resolve pinned source coordinates in the snapshot, before the caller opens the Git object. */
-  async taskFile(entity: EntityValue) {
+  async taskFile(entity: EntityValue, publishedPin: boolean) {
     const roles = resolveFileText(this.manifest);
     if (entity.kind !== roles.kind || roles.parent === undefined) return undefined;
-    const [fields, links] = await Promise.all([
-      this.taskFields(entity, [roles.path, roles.blob, roles.mode, roles.removedAt]), this.taskLinks(entity, roles.parent.direction, [roles.parent.edge]),
+    const [fields, [links = []]] = await Promise.all([
+      this.taskFields(entity, [roles.path, roles.blob, roles.mode, roles.removedAt]), this.taskLinkBatch([{ nodeId: entity.nodeId, side: roles.parent.direction, kinds: [roles.parent.edge], limit: 2 }]),
     ]);
     const field = (name: string | undefined) => fields.find(held => held.field.name === name);
     const value = (name: string | undefined) => {
@@ -936,7 +1019,17 @@ export class ReadContext {
     if (repository === undefined || typeof path !== 'string' || typeof blob !== 'string' ||
       !visibleSourcePath(path, roles.exclusions) || ['120000', '160000'].includes(String(value(roles.mode))) ||
       value(roles.removedAt) != null) return undefined;
-    return { repository, path, blob };
+    if (!publishedPin) return { repository, path, blob };
+    const repoRole = this.manifest.semanticBindings?.get('repository');
+    const commitRole = this.manifest.semanticBindings?.get('commit');
+    const asIs = repoRole?.edges?.['asIs'];
+    if (parent === undefined || parent.kind !== repoRole?.kind || asIs === undefined || commitRole === undefined) return undefined;
+    const [pins] = await this.taskLinkBatch([{ nodeId: parent.nodeId, side: asIs.direction, kinds: [asIs.kind], limit: 2 }]);
+    const pin = pins?.length === 1 ? pins[0]?.other : undefined;
+    if (pin === undefined || pin.kind !== commitRole.kind) return undefined;
+    const commit = pin.key[commitRole.fields['hash'] ?? ''];
+    return typeof commit === 'string' && commit.length === 40 && [...commit].every(point => '0123456789abcdef'.includes(point))
+      ? { repository, path, blob, commit } : undefined;
   }
 
   private async developmentSnapshot(): Promise<void> {

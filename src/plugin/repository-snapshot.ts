@@ -567,6 +567,15 @@ function gitTreeObjectType(value: string): GitTreeObjectType | undefined {
   return GIT_TREE_OBJECT_TYPES.find(type => type === value);
 }
 
+/** Resolve one literal file path in an immutable tree without listing the rest of the snapshot. */
+export async function snapshotBlobAtPath(pin: RepositoryPin, path: string): Promise<string | undefined> {
+  const canonical = repositoryPath(path);
+  const listed = await git(pin.root, ['--literal-pathspecs', 'ls-tree', '-l', '-z', '--full-tree', pin.commit, '--', canonical]);
+  if (!listed.ok || listed.stdout.toString('utf8', 0, 12) === '040000 tree ') return undefined;
+  const entry = parseTree(listed.stdout, pin.id, pin.commit).entries.find(entry => entry.path === canonical);
+  return entry?.form === 'blob' ? entry.id : undefined;
+}
+
 function parseTree(output: Buffer, repository: string, commit: string): { entries: readonly SnapshotEntry[]; unfiled: readonly UnfiledEntry[] } {
   const entries: SnapshotEntry[] = [];
   const unfiled: UnfiledEntry[] = [];

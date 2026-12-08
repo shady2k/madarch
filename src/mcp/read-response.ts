@@ -40,6 +40,9 @@ interface ReadMeta {
 interface Position {
   readonly offset: number;
   readonly column?: number;
+  readonly section?: number;
+  readonly item?: number;
+  readonly link?: { readonly kind: string; readonly uid: string };
 }
 
 interface ReadCursor extends Position {
@@ -82,7 +85,8 @@ export class ReadPage {
     if (held.selection !== this.selection) throw invalidCursor();
     if (held.revision !== this.revision) throw new ReadRefusal(readError('CURSOR_STALE',
       'The catalogue or graph changed after the previous page.', 'Restart the read without a cursor.', '/cursor'));
-    this.position = { offset: held.offset, column: held.column };
+    const { selection: _selection, revision: _revision, at: _at, ...position } = held;
+    this.position = position;
     this.at = held.at;
   }
 
@@ -114,6 +118,7 @@ export class ReadPage {
     readonly extra?: Pick<ReadMeta, 'ignored_arguments' | 'omissions'>;
     readonly group?: (row: T) => string | number;
     readonly limit?: number;
+    readonly positionOf?: (row: T) => Position;
     readonly fixHint: string;
   }): UnitToolAnswer {
     let result: UnitToolAnswer | undefined;
@@ -122,7 +127,9 @@ export class ReadPage {
       const group = options.group?.(row) ?? index;
       if (!groups.has(group) && groups.size === options.limit) break;
       groups.add(group);
-      const next = index + 1 < rows.length || options.next ? { offset: this.position.offset + index + 1 } : undefined;
+      const next = index + 1 < rows.length || options.next
+        ? options.positionOf?.(row) ?? { offset: this.position.offset + index + 1 }
+        : undefined;
       const candidate = this.success(data(rows.slice(0, index + 1)), next, options.extra);
       if (!this.fits(candidate)) break;
       result = candidate;

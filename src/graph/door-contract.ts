@@ -332,7 +332,11 @@ export const readRequests = {
 export const authoredDiscoveryRequests = (() => {
   const key = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]));
   const values = z.record(z.string(), z.unknown());
-  const natural = { kind: text, key, keyEdges: z.record(text, reference).optional() };
+  const parent: z.ZodType = z.lazy(() => z.union([
+    z.strictObject({ kind: text, key, keyEdges: z.record(text, parent).optional() }),
+    z.strictObject({ kind: text, uid: z.uuid(), key: z.strictObject({}) }),
+  ]));
+  const natural = { kind: text, key, keyEdges: z.record(text, parent).optional() };
   const endpoint = z.union([z.strictObject(natural), z.strictObject({ kind: text, id: z.uuid() })]);
   const edge = { kind: text, from: endpoint, to: endpoint, discriminator: text.optional() };
   const vertex = { ...natural, key: key.optional(), id: z.uuid().optional() };
