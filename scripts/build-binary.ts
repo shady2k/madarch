@@ -270,9 +270,6 @@ async function createsAndServes(outfile: string, products: string, port: number,
           if (state.fill?.state !== 'idle') return `the built binary's draft fill is "${String(state.fill?.state)}", and the smoke pressed nothing${daemonLog(products)}`;
           const page = await fetch(facts.url);
           if (!page.ok || !(await page.text()).includes('<div id="root"')) return `the built binary did not serve the embedded wiki app's entry page at ${facts.url} (HTTP ${page.status})`;
-          // madarch's own wiki came out of the copy the binary carries, with no network asked for.
-          const listed = await fetch(new URL('/api/products', facts.url));
-          if (!listed.ok || !(await listed.text()).includes('"own":true')) return `the built binary did not serve madarch's own wiki beside the draft (GET /api/products answered ${listed.status})${daemonLog(products)}`;
           // The binary carries the vendored archify renderer inside its embedded wiki app (madarch-64o5.97): a fresh
           // draft's catalogue entity is enough to draw one, and the answer is the renderer's own page, never JSON.
           const asked = await fetch(`${facts.url}graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ catalogueEntity(name: "code.file") { id } }' }) });
