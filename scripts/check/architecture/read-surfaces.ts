@@ -266,8 +266,31 @@ function methodsOf(expression: Node | undefined): string[] | undefined {
   return methods.length === 0 ? undefined : methods;
 }
 
+/**
+ * The addresses the products home's own app answers: the page that opens a product, the app's built files at the
+ * home's root, the products its selector offers, the process's own unit tool and daemon proof, and each product's
+ * wiki under `/products/<folder>/`. The home is not the API app; a new address there is a deliberate line in this
+ * list, in the commit that adds it, so no home route answers without this check reading it.
+ */
+export const ALLOWED_HOME_ROUTES: readonly AllowedRoute[] = [
+  { method: '*', path: '/' },
+  { method: '*', path: '/assets' },
+  { method: '*', path: '/assets/*' },
+  { method: '*', path: '/fonts/*' },
+  { method: 'GET', path: '/api/products' },
+  // A unit's own MCP server posts here whether the server serves a home of products or one product (madarch-tzte.22.2).
+  { method: '*', path: '/api/fill/unit/tool' },
+  // The daemon's own proof answers for the process, not for one product (madarch-64o5.80).
+  { method: '*', path: '/api/daemon' },
+  { method: '*', path: '/products/:product' },
+  { method: '*', path: '/products/:product/*' },
+];
+
 /** The handler names Hono's app answers with, beside `on`: a route registered on an app is one of these calls. */
 const HONO_METHODS: readonly string[] = ['on', 'get', 'post', 'put', 'patch', 'delete', 'all'];
+
+/** The calls that attach a whole child app: they answer routes no rule here reads, so every one of them is refused. */
+const HONO_MOUNTS: readonly string[] = ['route', 'mount'];
 
 /**
  * The calls that register a route on the server's API app: `route(method, path, handler)`, the one helper the app is
@@ -352,10 +375,46 @@ export function routeViolations(root: string): ArchitectureViolation[] {
     const object = callee['object'] as Node | undefined;
     const property = callee['property'] as Node | undefined;
     if (object?.['type'] !== 'Identifier' || object['value'] !== 'app' || property?.['type'] !== 'Identifier') continue;
-    if (!HONO_METHODS.includes(String(property['value']))) continue;
+    const name = String(property['value']);
+    if (!HONO_METHODS.includes(name) && !HONO_MOUNTS.includes(name)) continue;
     const span = node['span'] as { start: number } | undefined;
     if (helper !== undefined && span !== undefined && span.start >= helper.start && span.start <= helper.end) continue;
-    violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line: lineOf(node), symbol: `app.${String(property['value'])}(...): a route registered outside the one route(...) helper` });
+    violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line: lineOf(node), symbol: `app.${name}(...): a route registered outside the one route(...) helper` });
+  }
+  // The products home's app is the server's second app: every registration on it is read here against the home's kept
+  // list, and a registration this check cannot read, or one outside the list, is refused. A child app mounted on the
+  // home is refused whole: the routes it carries are answered but no rule reads them.
+  for (const node of nodesOf(ast)) {
+    if (node['type'] !== 'CallExpression') continue;
+    const callee = node['callee'] as Node | undefined;
+    if (callee?.['type'] !== 'MemberExpression') continue;
+    const object = callee['object'] as Node | undefined;
+    const property = callee['property'] as Node | undefined;
+    if (object?.['type'] !== 'Identifier' || object['value'] !== 'homeApp' || property?.['type'] !== 'Identifier') continue;
+    const name = String(property['value']);
+    if (!HONO_METHODS.includes(name) && !HONO_MOUNTS.includes(name)) continue;
+    const line = lineOf(node);
+    if (HONO_MOUNTS.includes(name)) {
+      violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line, symbol: `homeApp.${name}(...) on the products home: a child app mounted there, whose routes no rule reads` });
+      continue;
+    }
+    // swc wraps a call's argument in an `Argument` node: the expression it holds is the argument.
+    const args = (Array.isArray(node['arguments']) ? (node['arguments'] as Node[]) : []).map((argument) => (argument['expression'] as Node | undefined) ?? argument);
+    // `on(method, path, handler)` names its method first; every other call names it in the handler's name.
+    const methods = name === 'on' ? methodsOf(args[0]) : name === 'all' ? ['*'] : [name.toUpperCase()];
+    const path = pathOf(args[name === 'on' ? 1 : 0], constants, api);
+    if (path === undefined) {
+      violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line, symbol: `homeApp.${name}(${args[name === 'on' ? 1 : 0] === undefined ? '<no path>' : written(args[name === 'on' ? 1 : 0]!)}): not a literal path on the products home` });
+      continue;
+    }
+    if (methods === undefined) {
+      violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line, symbol: `homeApp.${name}(...): not a literal method on the products home` });
+      continue;
+    }
+    for (const one of methods) {
+      const kept = ALLOWED_HOME_ROUTES.some((entry) => entry.path === path && (entry.method === '*' || entry.method === one));
+      if (!kept) violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line, symbol: `${one} ${path} on the products home` });
+    }
   }
   return orderedViolations(violations);
 }

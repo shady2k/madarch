@@ -133,6 +133,11 @@ function foreign(request: Request): string | undefined {
     : `this request was made from another site (Sec-Fetch-Site: ${site}); a fill, an agent choice or an adapter install is started only from this wiki's own page`;
 }
 
+/** The methods that read: a `HEAD` is what a `GET` means without a body, so it never takes a write's branch. */
+function reads(request: Request): boolean {
+  return request.method === 'GET' || request.method === 'HEAD';
+}
+
 export function createKnowledgePart(
   makers: Pick<ReplyMaker, 'json' | 'refused'> & { errorLog: (line: string) => void },
   product: KnowledgeProduct,
@@ -163,7 +168,7 @@ export function createKnowledgePart(
         return { response, refusal: `${here()}: ${prefix}${detail}` };
       }
       const querySchema = queryRequests[what];
-      if (querySchema !== undefined && (request.method === 'GET' || PAUSED_RUN_COMMANDS.includes(what))) {
+      if (querySchema !== undefined && (reads(request) || PAUSED_RUN_COMMANDS.includes(what))) {
         const query = new URL(request.url).searchParams;
         const values: Record<string, string> = {};
         for (const [key, value] of query) {
@@ -177,7 +182,7 @@ export function createKnowledgePart(
         }
       }
       const commandSchema = commandRequests[what];
-      if (commandSchema !== undefined && request.method !== 'GET') {
+      if (commandSchema !== undefined && !reads(request)) {
         const raw = await request.clone().text();
         let body: unknown = {};
         if (raw !== '') {
@@ -590,7 +595,7 @@ function fillRefusalCode(message: string): string | undefined {
       const settled = <T>(work: () => T): T => { try { return work(); } catch (error) { throw new WikiReadError((error as Error).message); } };
       // The roles are the product's own: the manifest declares them, the engine keeps none.
       const roles = choosableRoles(await product.declaredRoles());
-      if (request.method === 'GET') {
+      if (reads(request)) {
         const probe = await probePluginSandbox();
         const held = settled(() => readSettings(env, roles));
         return { response: json(200, { ...held, pluginsUnconfined: held.pluginsUnconfined ?? null, roles, pluginIsolation: { capable: probe.state === 'confined', reason: probe.reason } }) };
@@ -614,8 +619,8 @@ function fillRefusalCode(message: string): string | undefined {
       const crossSite = foreign(request);
       if (crossSite !== undefined) return refused(403, { message: `${product.folder}:1: ${crossSite}` });
       if (own) return refused(403, { message: `${product.folder}:1: madarch's own wiki is documentation, not a product to start over: its pages are not rewritten here` });
-      // A GET asks what a reset would remove and keep; a POST does it.
-      if (request.method === 'GET') return { response: json(200, await product.resetPlan()) };
+      // A GET asks what a reset would remove and keep (a HEAD asks the same, being a GET without a body); a POST does it.
+      if (reads(request)) return { response: json(200, await product.resetPlan()) };
       let expected: ResetPlan | undefined;
       if (request.headers.get('content-type')?.includes('application/json')) {
         let body: unknown;
@@ -690,7 +695,7 @@ function fillRefusalCode(message: string): string | undefined {
       return { response: json(200, await product.refreshPlan(language ?? undefined)) };
     }),
     productSettings: guarded('read the product settings', async (request) => {
-      if (request.method === 'GET') return { response: json(200, { ...(await product.settingsView()), ...(own ? { own: true } : {}) }) };
+      if (reads(request)) return { response: json(200, { ...(await product.settingsView()), ...(own ? { own: true } : {}) }) };
       const crossSite = foreign(request);
       if (crossSite !== undefined) return refused(403, { message: crossSite });
       if (own) return refused(403, { message: "madarch's own wiki is documentation: it has no agent, no pages to write and no settings of a product" });
@@ -760,7 +765,7 @@ function fillRefusalCode(message: string): string | undefined {
       return { response: json(200, { role: done.role, pair: done.pair, roles: product.modelRoles() }) };
     }),
     graphVerdicts: guarded('read the graph verdicts', async (request) => {
-      if (request.method === 'GET') {
+      if (reads(request)) {
         const query = new URL(request.url).searchParams;
         if (query.get('peek') === '1') {
           const state = product.graphVerdictSettings();

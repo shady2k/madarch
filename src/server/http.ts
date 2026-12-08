@@ -916,6 +916,19 @@ export function createHandler(dependencies: {
     else app.on(method, path, answer);
   };
 
+  // Hono answers a `HEAD` with the path's GET route and hands the handler the original `HEAD` method. A handler that
+  // reads under GET and writes under every other method would then write on a check (`/api/reset`), and the event
+  // stream would open a subscription and a timer no reader can end (`/api/events`). None of these routes answers HEAD:
+  // it gets the 405 the hand-written table gave, with the same `allow`. The home's pages and the app's files still
+  // answer HEAD, because no route is registered for them (see `notFound` below).
+  app.use('*', async (context, next) => {
+    if (context.req.method !== 'HEAD') return next();
+    const onPath = registered().filter((each) => each.path === context.req.path);
+    if (onPath.length === 0) return next();
+    const offered = onPath.map((each) => each.method).join(', ');
+    return reply(context, refused(405, { message: `"HEAD" is not offered on "${onPath[0]!.path}": use ${offered}` }, { allow: offered }));
+  });
+
   // A store commits history before applying its graph report. A view reads
   // both, so allow model stores, rename claims and views one state operation
   // at a time; no view can pair a new history snapshot with an old graph.
@@ -1009,7 +1022,9 @@ export function createHandler(dependencies: {
   // read first finds the static app files, then the named refusal.
   app.notFound((context) => {
     const request = context.req.raw;
-    const pathname = new URL(request.url).pathname;
+    // The framework matches the path with its percent escapes read (Hono's own `getPath`), so the refusal reads the
+    // path in that same form: a route and the 405/404 beside it judge one path, never two spellings of one.
+    const pathname = context.req.path;
     const onPath = registered().filter((each) => each.path === pathname);
     if (onPath.length > 0) {
       const offered = onPath.map((each) => each.method).join(', ');

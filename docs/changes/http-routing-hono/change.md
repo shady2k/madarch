@@ -71,7 +71,14 @@ None.
 
 ## Acceptance evidence
 
-- `HEAD` on a path that answers `GET` is the one difference: Hono answers it with the same status and no body, where the hand-written table answered 405. No requirement names `HEAD`, and the framework's answer is the standard one.
+- `HEAD` takes no route: it is the 405 the hand-written table gave, with the same `allow`. The framework answers a
+  `HEAD` with the path's GET route and hands the handler the original `HEAD` method, so a handler that reads under
+  GET and writes under every other method (the reset) would write on a check, and the change stream would open a
+  subscription and a timer no reader can end. The home's pages and the app's files still answer `HEAD`, because no
+  route is registered for them.
+- The path is judged in the one form the framework matches it in, percent escapes read: `/api/%73tatus` is
+  `/api/status` for the route and for the 405 or 404 beside it alike, never a route for the one and an unknown path
+  for the other.
 - `bun run check`: `tsc --noEmit`, the architecture check (395 findings, all
   listed), the UI, catalogue, workflow, slow-test, quarantine and test checks
   pass.

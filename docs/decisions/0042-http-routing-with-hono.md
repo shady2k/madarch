@@ -44,11 +44,20 @@ The one rule about routes the architecture check held is kept and moved to the
 new shape: `graphql-only-reads` and `route-aliases` read the `route(...)`
 registrations from the syntax tree, and a route registered on the API app
 outside that helper is itself a violation, so a second surface cannot slip past
-the check.
+the check. The products home's app is read the same way against the home's kept
+list (`ALLOWED_HOME_ROUTES`), and a child app mounted on either app with
+`app.route(...)` is refused whole: the routes it carries would otherwise answer
+without a rule reading them.
 
-Behaviour is unchanged except where the framework's own semantics are the
-standard answer: `HEAD` on a route that answers `GET` now gets the same status
-with no body instead of a 405.
+Behaviour is unchanged. The framework answers a `HEAD` with the path's `GET`
+route and hands the handler the original `HEAD` method, so a handler that reads
+under GET and writes under every other method would write on a check, and the
+change stream would open a subscription and a timer no reader can end. The
+server therefore refuses `HEAD` on every registered route with the 405, the
+`allow` and the message the hand-written table gave; the home's pages and the
+app's files, which no route is registered for, still answer it. The path is
+judged in the one form the framework matches it in, percent escapes read, so a
+route and the 405 or 404 beside it never judge two spellings of one path.
 
 ## Consequences
 

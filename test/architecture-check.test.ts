@@ -1232,6 +1232,40 @@ describe('the reads and names of decision 0036, section 8', () => {
     expect(found[0]).toContain('registered outside the one route(...) helper');
   });
 
+  test('a child app mounted with app.route(...) is refused as a route registered outside the helper', async () => {
+    const root = readFixture();
+    writeModule(root, 'src/server/http.ts', [...registrations("route('GET', '/api/kind-usage', handle);"), "app.route('/api', child);"]);
+    const found = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toStartWith(`${join(root, 'src/server/http.ts')}:8: graphql-only-reads: `);
+    expect(found[0]).toContain('app.route(...): a route registered outside the one route(...) helper');
+  });
+
+  test('the products home answers only the addresses the check keeps: a kept one passes, a new one is refused', async () => {
+    const root = readFixture();
+    const home = (planted: string): string[] => [...registrations("route('GET', '/api/kind-usage', handle);"), 'const homeApp = new Hono();', planted];
+    writeModule(root, 'src/server/http.ts', home("homeApp.all('/assets', handle);"));
+    expect(architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }))).toEqual([]);
+    writeModule(root, 'src/server/http.ts', home("homeApp.get('/api/elsewhere', handle);"));
+    const found = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toStartWith(`${join(root, 'src/server/http.ts')}:9: graphql-only-reads: `);
+    expect(found[0]).toContain('GET /api/elsewhere on the products home');
+  });
+
+  test('a child app mounted on the products home, and a home address this check cannot read, are refused', async () => {
+    const root = readFixture();
+    const home = (planted: string): string[] => [...registrations("route('GET', '/api/kind-usage', handle);"), 'const homeApp = new Hono();', planted];
+    writeModule(root, 'src/server/http.ts', home("homeApp.route('/api', child);"));
+    const mounted = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
+    expect(mounted).toHaveLength(1);
+    expect(mounted[0]).toContain('homeApp.route(...) on the products home');
+    writeModule(root, 'src/server/http.ts', home('homeApp.get(somewhere, handle);'));
+    const unread = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
+    expect(unread).toHaveLength(1);
+    expect(unread[0]).toContain('not a literal path on the products home');
+  });
+
   test('a kind name in the server layer fails, and the catalogue written as data does not', async () => {
     const root = readFixture();
     writeModule(root, 'catalog/code/structure/code.file.yaml', ['id: code.file', '']);
