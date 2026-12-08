@@ -269,10 +269,10 @@ function pause(ms: number): void { Atomics.wait(new Int32Array(new SharedArrayBu
 export function daemonCommand(
   home: string,
   port: number,
-  host: string | undefined = undefined,
-  options: { scriptPath?: string; scriptExists?: (path: string) => boolean; moduleUrl?: string; embeddedFiles?: readonly unknown[] } = {},
+  options: { scriptPath?: string; scriptExists?: (path: string) => boolean; moduleUrl?: string; embeddedFiles?: readonly unknown[]; /** The address the server binds; `127.0.0.1` when left out. */ host?: string } = {},
 ): { command: string; args: string[] } {
-  return selfCommand(['daemon-serve', '--home', home, '--port', String(port), ...(host === undefined || host === '127.0.0.1' ? [] : ['--host', host])], options);
+  const { host, ...self } = options;
+  return selfCommand(['daemon-serve', '--home', home, '--port', String(port), ...(host === undefined || host === '127.0.0.1' ? [] : ['--host', host])], self);
 }
 
 /**
@@ -614,7 +614,7 @@ async function startChild(home: string, port: number, appDist: string, reads: Ch
   try { log = openSync(logPath(home), 'a'); }
   catch (error) { return { ok: false, taken: false, message: `the daemon log at ${logPath(home)} cannot be written: ${(error as Error).message}` }; }
   const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const child = daemonCommand(home, port, host);
+  const child = daemonCommand(home, port, { host });
   const env: NodeJS.ProcessEnv = startupChildEnv({ ...process.env, MADARCH_DAEMON_TOKEN: token, MADARCH_APP_DIST: appDist });
   delete env.MADARCH_STORE_OWNER_URL;
   delete env.MADARCH_STORE_OWNER_TOKEN;
