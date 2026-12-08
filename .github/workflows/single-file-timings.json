@@ -606,10 +606,6 @@
     "test/completed-snapshot-read.test.ts": 22151,
     "test/log-contract.test.ts": 3487,
     "test/trace-otlp-export.test.ts": 5920,
-    "test/graph-retraction-batches.test.ts": 5087,
-    "test/operation-preconditions-batch.test.ts": 4314,
-    "test/shared-mcp-snapshot.test.ts": 29661,
-    "test/shared-mcp-reads.test.ts": 29477,
     "test/wait-cause.test.ts": 8022
   }
 }
