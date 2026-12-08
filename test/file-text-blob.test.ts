@@ -8,9 +8,12 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import type { GraphContract } from '../src/graph/contract.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
-import { graphFileBlobIn } from '../src/knowledge/product.js';
+import { ReadContext } from '../src/graph/graphql-read.js';
+import { publishedManifestOf } from '../src/graphql/manifest.js';
+import { templatesOf } from '../src/graph/product-templates.js';
 import type { KindsManifest } from '../src/product/manifest/kinds.js';
 import type { SqlExecutor } from '../src/sql-driver.js';
+import type { OuterTransaction } from '../src/adapters/database-owner.js';
 import { repositoryContract, repositoryManifest } from './repository-contract-fixture.js';
 import { createTestDatabaseOwner, type TestDatabaseOwner } from './test-database.js';
 import { bindTestWriteCapability } from './write-capability-fixture.js';
@@ -28,7 +31,7 @@ interface Cost { statements: number; rows: number }
  * The read's executor, counting what crosses the store's boundary: the statements it sends and the rows it is answered
  * with. Rows are counted as they arrive rather than from the server's statistics, so the count is the read's own.
  */
-function counted(tx: SqlExecutor, cost: Cost): SqlExecutor {
+function counted(tx: OuterTransaction, cost: Cost): OuterTransaction {
   return {
     query: async <Row extends object>(sql: string, values?: readonly unknown[]): Promise<{ rows: Row[] }> => {
       cost.statements += 1;
@@ -86,7 +89,14 @@ async function store(contract: GraphContract, files: readonly FileDraft[], then?
 /** The graph's answer to one file, with what the read cost. */
 async function answer(owner: TestDatabaseOwner, manifest: KindsManifest, repository: string, path: string): Promise<{ blob: string | null | undefined; cost: Cost }> {
   const cost: Cost = { statements: 0, rows: 0 };
-  const blob = await owner.transaction('snapshot', async tx => await graphFileBlobIn(counted(tx, cost), manifest, repository, path));
+  const blob = await owner.transaction('snapshot', async tx => {
+    const context = new ReadContext(counted(tx, cost), manifest, publishedManifestOf(manifest), '', undefined, '', templatesOf([], new Map()));
+    await context.prepareSourceRead();
+    cost.statements = 0;
+    cost.rows = 0;
+    const result = await context.fileBlob(repository, path);
+    return result === null ? null : result.blob;
+  });
   return { blob, cost };
 }
 
@@ -162,6 +172,7 @@ describe('the graph answers one file', () => {
     expect(beside.blob).toBe(alone.blob);
     // Two hundred more files of the same repository change neither what the read sends nor what it is answered with.
     expect(beside.cost).toEqual(alone.cost);
+    expect(alone.cost).toEqual({ statements: 1, rows: 1 });
   }, 60_000);
 
   test('one path in two repositories answers each repository its own file, and is no ambiguity', async () => {

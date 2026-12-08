@@ -2043,40 +2043,22 @@ export class ReadContext {
     return { ...sourceTextOf(content, range, digest), fileId: target.fileUid, fileKind: roles.kind };
   }
 
-  /**
-   * One file's text, read by the blob the graph names (decision 0037): the entity is found by the roles the product
-   * declares, and the bytes are read by the role that answers a read — never from a working copy.
-   */
-  private async sourceOf(args: Record<string, unknown>): Promise<unknown> {
-    return await withSpan('graph.sourceOf', {}, async () => {
-      const repository = typeof args['repository'] === 'string' ? args['repository'] : '';
-      const path = typeof args['path'] === 'string' ? args['path'] : '';
-      if (repository === '' || path === '') return null;
-      const roles = resolveFileText(this.manifest);
-      const { kind, parent, exclusions } = roles;
-      const declaration = this.published.kinds.find(one => one.name === kind);
-      const own = this.sourceProduct?.own === repository;
-      if (!own && !this.sourceProduct?.linked.includes(repository) && this.sourceProduct !== undefined) return null;
-      if (!visibleSourcePath(path, exclusions)) return null;
-      const held = typeof args['blob'] === 'string' ? args['blob'] : undefined;
-      const integer = (value: unknown): number | undefined => typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : undefined;
-      const from = integer(args['from']);
-      const to = integer(args['to']);
-      const fromColumn = integer(args['fromColumn']);
-      const range = { ...(held === undefined ? {} : { blob: held }), ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }), ...(fromColumn === undefined ? {} : { fromColumn }) };
-      const snapshot = args['evidenceTarget'];
-      if (snapshot != null) {
-        if (typeof snapshot !== 'string' || !z.uuid().safeParse(snapshot).success
-          || (args['from'] != null && from === undefined) || (args['to'] != null && to === undefined)
-          || (args['fromColumn'] != null && fromColumn === undefined) || (to !== undefined && to < (from ?? 1))) return null;
-        return await this.retainedSourceOf(snapshot, repository, path, declaration, roles, range);
-      }
-      if (this.readText === undefined) return null;
-      const blobField = declaration?.fields.find(one => one.name === roles.blob);
+  async prepareSourceRead(): Promise<void> {
+    this.layersReady ??= this.contextLayers();
+    await this.layersReady;
+  }
+
+  /** Select one linked file in the current transaction and temporal scope. Null denies fallback. */
+  async fileBlob(repository: string, path: string): Promise<{ fileId?: string; blob?: string } | null> {
+    return await withSpan('graph.source.file', {}, async () => {
+    const roles = resolveFileText(this.manifest);
+    const { kind, parent } = roles;
+    const declaration = this.published.kinds.find(one => one.name === kind);
+    const blobField = declaration?.fields.find(one => one.name === roles.blob);
       const pathField = declaration?.fields.find(one => one.name === roles.path);
       let fileId: string | undefined;
       let blob: string | undefined;
-      if (!own && roles.repositories.size > 0 && declaration !== undefined && blobField !== undefined && pathField !== undefined && parent !== undefined) {
+      if (roles.repositories.size > 0 && declaration !== undefined && blobField !== undefined && pathField !== undefined && parent !== undefined) {
         const sql = new Sql();
         const wantedPath = sql.param(path, '::text');
         const narrow = !this.hasMerges && pathField.type === 'text';
@@ -2099,13 +2081,49 @@ export class ReadContext {
            JOIN entity rk ON rk.id=repository.entity_id
            WHERE k.name=${sql.param(kind, '::text')} AND ek.name=${sql.param(parent.edge, '::text')}
              AND repository.key->>(${sql.param(JSON.stringify(Object.fromEntries(roles.repositories)), '::jsonb')}->>rk.name)=${sql.param(repository, '::text')} AND ${pathValue}=${wantedPath}
-             AND ${this.active('vertex', 'n', new Set([kind]))} AND ${this.active('vertex', 'repository')}
+             AND ${this.active('vertex', 'n', new Set([kind]))} AND ${this.active('vertex', 'repository', new Set(roles.repositories.keys()))}
              AND ${this.active('edge', 'e', new Set([parent.edge]))} LIMIT 2`, sql.params);
         if (found.rows.length > 1 || ['120000', '160000'].includes(String(found.rows[0]?.mode))) return null;
         fileId = found.rows[0]?.uid;
         const candidate = found.rows[0]?.blob;
         if (typeof candidate === 'string' && candidate !== '') blob = candidate;
       }
+    return { fileId, blob };
+    });
+  }
+
+  /**
+   * One file's text, read by the blob the graph names (decision 0037): the entity is found by the roles the product
+   * declares, and the bytes are read by the role that answers a read — never from a working copy.
+   */
+  private async sourceOf(args: Record<string, unknown>): Promise<unknown> {
+    return await withSpan('graph.sourceOf', {}, async () => {
+      const repository = typeof args['repository'] === 'string' ? args['repository'] : '';
+      const path = typeof args['path'] === 'string' ? args['path'] : '';
+      if (repository === '' || path === '') return null;
+      const roles = resolveFileText(this.manifest);
+      const { kind, exclusions } = roles;
+      const declaration = this.published.kinds.find(one => one.name === kind);
+      const own = this.sourceProduct?.own === repository;
+      if (!own && !this.sourceProduct?.linked.includes(repository) && this.sourceProduct !== undefined) return null;
+      if (!visibleSourcePath(path, exclusions)) return null;
+      const held = typeof args['blob'] === 'string' ? args['blob'] : undefined;
+      const integer = (value: unknown): number | undefined => typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : undefined;
+      const from = integer(args['from']);
+      const to = integer(args['to']);
+      const fromColumn = integer(args['fromColumn']);
+      const range = { ...(held === undefined ? {} : { blob: held }), ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }), ...(fromColumn === undefined ? {} : { fromColumn }) };
+      const snapshot = args['evidenceTarget'];
+      if (snapshot != null) {
+        if (typeof snapshot !== 'string' || !z.uuid().safeParse(snapshot).success
+          || (args['from'] != null && from === undefined) || (args['to'] != null && to === undefined)
+          || (args['fromColumn'] != null && fromColumn === undefined) || (to !== undefined && to < (from ?? 1))) return null;
+        return await this.retainedSourceOf(snapshot, repository, path, declaration, roles, range);
+      }
+      if (this.readText === undefined) return null;
+      const selected = own ? { fileId: undefined, blob: undefined } : await this.fileBlob(repository, path);
+      if (selected === null) return null;
+      const { fileId, blob } = selected;
       if (blob === undefined) {
         if (own) {
           const stored = await publishedSourceText(this.tx, this.manifest, path);

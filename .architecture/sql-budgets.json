@@ -57,20 +57,20 @@
     },
     {
       "counter": "source.read.one-file",
-      "statements": 10,
-      "note": "The source view's read of one file of one repository (KnowledgeProduct.graphFileBlob): the file the path names, the repository the declared parent edge attaches it to, and that edge, in the caller's snapshot — the targeted read ALX-3156 landed, which lowered the eleven the whole-kind hydration sent. The statements do not follow the repository's files: forty and two hundred cost the same ten."
+      "statements": 4,
+      "note": "One lookup statement and three temporal-context statements in the same snapshot; the number does not grow with the repository size."
     },
     {
       "counter": "source.read.one-file.rows@1",
-      "statements": 13,
+      "statements": 3,
       "unit": "rows",
       "note": "The rows that read returns from a repository of one file, for the file's path, blob and mode and the edge that attaches it: the rows a whole-kind hydration answers with too, so this entry is the one a returned hydration keeps while the statement count stays flat."
     },
     {
       "counter": "source.read.one-file.rows@200",
-      "statements": 13,
+      "statements": 3,
       "unit": "rows",
-      "note": "The same read on a repository of two hundred files of the same kind and parent: thirteen rows again (ALX-3186, item 5). A read that hydrates the kind answers the same path with the catalogue's rows, so a returned hydration breaks this entry first."
+      "note": "The same read on a repository of two hundred files of the same kind and parent: three rows again (ALX-3215). A read that hydrates the kind answers the same path with the catalogue's rows, so a returned hydration breaks this entry first."
     }
   ]
 }
