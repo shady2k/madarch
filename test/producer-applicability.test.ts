@@ -44,6 +44,12 @@ for (const {outcome, produced, state, end, problems, wholeProduct = true} of cas
  execFileSync('git',['init','-q',folder]);execFileSync('git',['-C',folder,'add','.']);execFileSync('git',['-C',folder,'-c','user.name=Test','-c','user.email=test@example.org','commit','-qm','fixture']);
  const validated=validateProductManifests(folder);
  if(!validated.ok || !validated.value)throw new Error(JSON.stringify(validated));
+ const producer = parsePluginManifest(JSON.stringify({name:'fixture-producer',version:'1.0.0',entry:'index.ts',runtime:{name:'bun',version:Bun.version},produces:[{kind:'sample',fields:'*'}]}),join(folder,'plugin.json'));
+ const manifest = validated.value.manifest;
+ const applicability = {
+  manifest: {...manifest,plugins:new Map([['fixture-producer',{id:'fixture-producer',version:'1',inputs:[],outputs:['sample'],closure:[],line:1,declaration:producer}]])},
+  locks: new Map([['fixture-producer',{id:'fixture-producer',version:'1.0.0',closure:'a'.repeat(64),path:'plugins/fixture-producer',line:1}]]),
+ };
  const contract=withManifestContract(graphContractOf(validated.value.manifest));
  const owner=await createTestDatabaseOwner({graphContract:contract});
  const declaration={name:'applicability-outcome',leaseSeconds:60,retries:0,retryDelaySeconds:0,retryBackoff:false};
@@ -56,11 +62,11 @@ for (const {outcome, produced, state, end, problems, wholeProduct = true} of cas
   const {binding}=await owner.transaction('write',tx=>startupBinding(tx,contract,'fixture-producer'));
   const runUid=newUid(),unitUid=newUid();
   await owner.transaction('write',tx=>initializeOperationScope(tx,contract,binding,runUid,unitUid));
-  const host=createOperationHost({owner,queue,job:job!,contract,capability:binding,runUid,unitUid});
+  const host=createOperationHost({owner,queue,job:job!,contract,capability:binding,runUid,unitUid,applicability});
   await host.execute({key:'scope',request:{}},async tx=>{await declareProducerScope(tx,contract,'sample','fixture-producer');return {};});
   if(outcome==='failed')await host.fail('repository unreadable');
   else await host.execute({key:'complete',request:{},completion:{output:{},enqueue:[],outcome:{plugin:'fixture-producer',kind:'sample',outcome,produced,wholeProduct,...(end === undefined ? {} : {end}),...(problems === undefined ? {} : {problems}),reason:'Searched the fixture tree'}}},async()=>({}));
-  const marks=await storedApplicability(owner,contract);
+  const marks=await storedApplicability(owner,contract,applicability);
   const mark=marks.find(mark=>mark.kind==='sample');
   expect(mark?.state).toBe(state);
   const units = await owner.run(tx => readKindAssertions(tx, 'vertex', 'system.unit', ['outcome'], {contract, subjectUids: [unitUid]}));
@@ -84,13 +90,13 @@ for (const {outcome, produced, state, end, problems, wholeProduct = true} of cas
     const [record] = await readKindAssertions(tx,'vertex','system.kind-applicability',['state'],{contract});
     await writeAssertion(tx,contract,{sort:'vertex',kind:'system.kind-applicability',subjectId:String(record!.id),property:'state',operation:'assert',value:'failed',evidence:[{target:{kind:'system.assertion',uid:recordedOutcome!.id,key:{}}}]});
    });
-   expect((await storedApplicability(owner,contract)).find(row => row.kind === 'sample')).toMatchObject({state:'unknown',evidence:[recordedOutcome!.id]});
+   expect((await storedApplicability(owner,contract,applicability)).find(row => row.kind === 'sample')).toBeUndefined();
   }
   const plugin = parsePluginManifest(JSON.stringify({name:'mock-agent',version:'1.0.0',entry:'index.ts',runtime:{name:'bun',version:Bun.version},agent:{prompt:'Mock only',roots:['product'],catalogue:true},produces:[{kind:'sample',fields:'*'},{kind:'dependent',fields:'*'}]}),join(folder,'plugin.json'));
   const manifest = validated.value.manifest;
   const agentManifest = {...manifest,plugins:new Map([['mock-agent',{id:'mock-agent',version:'1.0.0',inputs:[],outputs:['sample','dependent'],closure:[],line:1,declaration:plugin,contract:{id:'mock-agent',version:'1.0.0',reads:'unit' as const,file:join(folder,'plugin.json'),agent:plugin.agent,vertices:[],edges:[]}}]])};
   const commit = execFileSync('git',['-C',folder,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
   const planned = await planPluginTurns({owner,contract,manifest:agentManifest,snapshots:createGitSnapshotSource([{id:'fixture',root:folder,form:'code',commit}]),productFolder:folder,locks:new Map([['mock-agent',{id:'mock-agent',version:'1.0.0',closure:'a'.repeat(64),path:'plugins/mock-agent',line:1}]]),targets:{kinds:['sample','dependent']},agent:{}} as unknown as PluginTurnWiring);
-  expect(planned.map(unit=>unit.kind.name).sort()).toEqual(state === 'inapplicable' ? [] : ['dependent','sample']);
+  expect(planned.map(unit=>unit.kind.name).sort()).toEqual(['dependent','sample']);
  } finally {await queue.stop();await owner.close();rmSync(folder,{recursive:true,force:true});}
 },30000);

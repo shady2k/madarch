@@ -178,7 +178,7 @@ function selectedPress() {
   writeFolderManifest(folder, 'kinds:\n  probe.summary: {description: {en: A summary}, source: graph, derives-from: []}\n');
   open.mockImplementation(async () => {
     if (manifestPublicationState(folder)?.status !== 'published') return await realOpen();
-    return { run: async () => [] } as unknown as never;
+    return { transaction: async () => [] } as unknown as never;
   });
   const started = spyOn(product, 'startFill').mockResolvedValue({ started: true, runId: 'publication-run', fill: { state: 'running' } } as Awaited<ReturnType<KnowledgeProduct['startFill']>>);
   const part = createKnowledgePart({

@@ -22,7 +22,7 @@ import { planManifestFill } from '../plugin/fill-declarations.js';
 import type { PluginAgentOptions } from '../plugin/agent.js';
 import type { FillProduct, ProductFillWiring } from '../fill/orchestrator-host.js';
 import type { UnitRef } from '../fill/orchestrator.js';
-import {readConfirmedRoots,readOpenDeferred,readRunPauseSetting,readSplitParents} from '../graph/fill-orchestration.js';
+import {readConfirmedRoots,readOpenDeferred,readRunConfiguration,readRunPauseSetting,readSplitParents} from '../graph/fill-orchestration.js';
 import type { RunSnapshot } from '../graph/fill-orchestration.js';
 import type { StageRegistry } from '../fill/registry.js';
 import { createGitSnapshotSource, type RepositoryPin, type SnapshotSource } from '../plugin/repository-snapshot.js';
@@ -185,17 +185,23 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
   // name one commit of each repository.
   let pinned: readonly RepositoryPin[] | undefined;
   let unread: readonly UnreadRepository[] = [];
+  const ownId = productRepositoryId(identity);
+  const resumed = options.resume === true && options.runId !== undefined
+    ? await readRunConfiguration(options.database, options.runId)
+    : null;
+  let ownPin: RepositoryPin | undefined;
   const readPins = (): readonly RepositoryPin[] => {
     const pinnedRead = pinsOf(identity, read.product);
     unread = pinnedRead.unread;
-    return (pinned = pinnedRead.pins);
+    return (pinned = pinnedRead.pins.map(pin => {
+      if (pin.id !== ownId) return pin;
+      return ownPin ??= resumed === null ? pin : {...pin,commit:resumed.snapshot.commit};
+    }));
   };
   const pins = (): readonly RepositoryPin[] => pinned ?? readPins();
   const snapshots = createGitSnapshotSource(pins);
   const pluginGraphCache = createPluginGraphCache();
   const pathSelection = options.paths === undefined ? undefined : JSON.stringify([...new Set(options.paths)].sort(byCodePoint));
-  /** Reads the pins again, for the run about to plan (`snapshot`): see the module doc. */
-  const repin = (): readonly RepositoryPin[] => readPins();
   // The product's own declaration files as the commit this run pins holds them: the fill reads the tree it stores, never
   // the working tree beside it, so the graph and the run agree byte for byte (madarch-hsqs stage C).
   const { files, kindsRead, lockRead } = await withSpan('fill.product-files', { 'madarch.product': identity.name }, async () => {
@@ -285,7 +291,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
         await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
         return {...scope,capability};
       }));
-      return {sourceUid:opened.capability.sourceUid,unitUid:opened.unitUid,host:createOperationHost({owner:options.database,queue,job,contract:fullContract,capability:opened.capability,runUid:opened.runUid,unitUid:opened.unitUid})};
+      return {sourceUid:opened.capability.sourceUid,unitUid:opened.unitUid,host:createOperationHost({owner:options.database,queue,job,contract:fullContract,capability:opened.capability,runUid:opened.runUid,unitUid:opened.unitUid,applicability:pluginWiring})};
     },replayDeferredOperation:async(request,ref)=>{
       // Only the run's finalizing barrier replays: its plan row records the roots it waits for, and the capability
       // handed to the writer is the ORIGINAL producer's, derived here from the product's declarations at the pinned
@@ -311,7 +317,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
       const roots=await readConfirmedRoots(options.database,request.unit.unitId,request.unit.generation);
       return await readOpenDeferred(options.database,{runId:request.unit.runId,unitId:request.unit.unitId,generation:request.unit.generation,roots});
     }},
-    snapshot: () => ({ ...snapshotOf(identity, registry, repin()), ...(options.targets === undefined ? {} : { targets: options.targets }), ...(options.press === undefined ? {} : { press: options.press }) }),
+    snapshot: () => ({ ...snapshotOf(identity, registry, readPins()), ...(options.targets === undefined ? {} : { targets: options.targets }), ...(options.press === undefined ? {} : { press: options.press }) }),
     configuration: (): FillStageConfigurationRead => configurationOfWorkflow(workflow, fillStageConfigurationFrom(files, folder), registry),
     // Plugin reads use the orchestrator's recorder and replay inside the publication's transaction.
     graph: (_ref, transaction) => {

@@ -1,3 +1,4 @@
+import { committedApplicabilitySnapshot } from '../src/product/manifest/fill-config.js';
 import { testHostBinding } from './host-binding-fixture.js';
 import { writeFolderManifest } from './catalog-folder-fixture.js';
 import { afterAll, expect, test } from 'bun:test';
@@ -195,11 +196,11 @@ async extract(unit, context) {
     expect(inapplicable.state).toBe('succeeded');
     expect(await readProducerOutcomes(owner, { runId: 'inapplicable' })).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'FixtureProblem', outcome: 'inapplicable', produced: 0, reason: 'No applicable document' })]));
     // The turn's own mark stands: its completion states the absence the agent found, not an absence of a search (0039, item 35).
-    expect((await storedApplicability(owner, graph)).find(mark => mark.kind === 'FixtureProblem')).toEqual(expect.objectContaining({ state: 'inapplicable', reason: 'No applicable document' }));
+    expect((await storedApplicability(owner, graph, (await committedApplicabilitySnapshot(product))!)).find(mark => mark.kind === 'FixtureProblem')).toEqual(expect.objectContaining({ state: 'inapplicable', reason: 'No applicable document' }));
     expect(await owner.transaction('snapshot', async (tx) => await readKindAssertions(tx, 'vertex', 'FixtureProblem', [], { contract: graph }))).toEqual([]);
     release = configure('bad'); await run('bad-before-failed');
     // A later finding makes the kind applicable again through the instance assertion, as it did before this fix.
-    expect((await storedApplicability(owner, graph)).find(mark => mark.kind === 'FixtureProblem')?.state).toBe('applicable');
+    expect((await storedApplicability(owner, graph, (await committedApplicabilitySnapshot(product))!)).find(mark => mark.kind === 'FixtureProblem')?.state).toBe('applicable');
     release = configure('failed'); const failedRun = await run('failed');
     expect(failedRun.ok).toBe(true);
     if (!failedRun.ok) throw new Error(JSON.stringify(failedRun));

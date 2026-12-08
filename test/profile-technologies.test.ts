@@ -49,7 +49,7 @@ for (const withMarkers of [false, true]) test(`profile technologies normalize na
   const owner = await createTestDatabaseOwner({graphContract: contract});
   try {
     await publishValidatedManifests(owner, validated.value, contract);
-    await fillProductProfile(owner, contract, manifest, createGitSnapshotSource([{id: 'fixture', root, form: 'code', commit: 'HEAD'}]));
+    await fillProductProfile(owner, contract, {manifest, locks: new Map()}, createGitSnapshotSource([{id: 'fixture', root, form: 'code', commit: 'HEAD'}]));
     const profiles = await owner.run(tx => readKindAssertions(tx, 'vertex', 'profile', ['languages', 'frameworks', 'mobile'], {contract}));
     expect(profiles[0]?.values).toMatchObject({languages: ['Python', 'TypeScript', 'Zulu'], frameworks: ['Next.js', 'Vue'], mobile: withMarkers ? ['src/Info.plist'] : []});
   } finally { await owner.close(); rmSync(root, {recursive: true, force: true}); }

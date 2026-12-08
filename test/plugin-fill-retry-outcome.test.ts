@@ -1,3 +1,4 @@
+import { committedApplicabilitySnapshot } from '../src/product/manifest/fill-config.js';
 /**
  * A retried unit's outcome reports the facts its generation already admitted (madarch-47vw.11).
  *
@@ -274,6 +275,6 @@ test('a retry cannot mark a kind inapplicable after its generation admitted fact
       expect.objectContaining({ outcome: 'failed', reason: expect.stringContaining('inapplicable result cannot contain instances') }),
     ]);
     expect(await admittedBodies(owner, unitId, 1)).toEqual([['alpha', 'beta', 'gamma']]);
-    expect((await storedApplicability(owner, contract)).find(row => row.kind === 'Retried')?.state).not.toBe('inapplicable');
+    expect((await storedApplicability(owner, contract, (await committedApplicabilitySnapshot(f.product))!)).find(row => row.kind === 'Retried')?.state).not.toBe('inapplicable');
   } finally { await owner.close(); }
 }, 120_000);

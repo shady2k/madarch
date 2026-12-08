@@ -29,6 +29,7 @@
  * not know.
  */
 import { lineOf, parseManifest } from '../manifest.js';
+import { PRODUCT_REPOSITORY_FORM } from '../../fill/facts.js';
 import { STAGE_ID_PATTERN } from '../../fill/stage.js';
 import { extname, join } from 'node:path';
 import { MANIFEST_FILE } from '../manifest.js';
@@ -36,6 +37,8 @@ import { KINDS_FILE, KINDS_FOLDER, readKindsFrom } from './kinds.js';
 import type { FirstFillRead } from './workflows.js';
 import { WORKFLOWS_FILE } from './workflows.js';
 import { PLUGINS_LOCK_FILE, parsePluginLock } from '../../plugin/lock.js';
+import { createGitSnapshotSource } from '../../plugin/repository-snapshot.js';
+import { headCommitOf } from '../fill-updates.js';
 import { snapshotFiles, type ProductFileRead } from '../../plugin/product-files.js';
 
 
@@ -154,6 +157,20 @@ export async function readFillManifests(snapshot: Parameters<typeof snapshotFile
     files,
     kindsRead,
     lockRead: parsePluginLock(files.has(PLUGINS_LOCK_FILE) ? files.text(PLUGINS_LOCK_FILE) : undefined),
+  };
+}
+
+/** The current committed catalogue and lock used to interpret stored observations. */
+export async function committedApplicabilitySnapshot(folder: string) {
+  const head = headCommitOf(folder);
+  if (head === undefined) return undefined;
+  const id = 'catalogue-checkout';
+  const source = createGitSnapshotSource([{id, root:folder, form:PRODUCT_REPOSITORY_FORM, commit:head.commit}]);
+  const {kindsRead, lockRead} = await readFillManifests(await source.open(id), folder);
+  if (!kindsRead.present || kindsRead.manifest.findings.length > 0) return undefined;
+  return {
+    manifest: kindsRead.manifest,
+    locks: new Map(lockRead.ok ? lockRead.entries.map(entry => [entry.id, entry] as const) : []),
   };
 }
 

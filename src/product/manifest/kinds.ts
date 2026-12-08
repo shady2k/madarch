@@ -2945,7 +2945,7 @@ function findDependencyCycle(dependencies: ReadonlyMap<string, readonly string[]
 }
 
 /** The kinds in dependency order: every kind after the kinds it depends on. Only called for an acyclic graph. */
-function dependencyOrder(dependencies: ReadonlyMap<string, readonly string[]>): string[] {
+export function dependencyOrder(dependencies: ReadonlyMap<string, readonly string[]>): string[] {
   const order: string[] = [];
   const done = new Set<string>();
   const walk = (name: string): void => {

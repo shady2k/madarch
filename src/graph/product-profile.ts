@@ -1,5 +1,4 @@
 /** First-filled product profile from catalogue marker rules (0039 item 35). */
-import type { KindsManifest } from '../product/manifest/kinds.js';
 import { matchesAny } from '../product/manifest/kinds.js';
 import type { SnapshotSource } from '../plugin/repository-snapshot.js';
 import type { GraphContract, VertexDraft } from './contract.js';
@@ -8,19 +7,20 @@ import { withSpan } from '../obs/trace.js';
 import { sha256Hex } from './digest.js';
 import { startupBinding } from './manifest-publication.js';
 import { publishGraphDrafts } from './write.js';
-import { assertApplicability, cascadeApplicability, readApplicability, type KindApplicability } from './applicability.js';
+import { assertApplicability, cascadeApplicability, readApplicability, storedApplicability, type ApplicabilitySnapshot, type KindApplicability } from './applicability.js';
 import { reconcileDisputes } from './disputes.js';
 import { byCodePoint } from '../model/order.js';
 import { codeRepositoryPins } from '../product/fill-stages.js';
 
-export async function fillProductProfile(owner: DatabaseOwner, contract: GraphContract, manifest: KindsManifest, snapshots: SnapshotSource, expectedCodeRepositories?: number): Promise<KindApplicability[]> {
+export async function fillProductProfile(owner: DatabaseOwner, contract: GraphContract, snapshot: ApplicabilitySnapshot, snapshots: SnapshotSource, expectedCodeRepositories?: number): Promise<KindApplicability[] | undefined> {
   return await withSpan('fill.product-profile',{},async () => {
-    if (![...manifest.kinds.values()].some(kind => kind.applicability !== undefined || kind.profileMarkers !== undefined || kind.profileTechnologies !== undefined)) return [];
+    const {manifest} = snapshot;
+    if (![...manifest.kinds.values()].some(kind => kind.applicability !== undefined || kind.profileMarkers !== undefined || kind.profileTechnologies !== undefined)) return undefined;
     const pins = codeRepositoryPins(await snapshots.pins());
     // An unreadable declared checkout is not evidence that a marker is absent.
     if ((expectedCodeRepositories === undefined && pins.length === 0) ||
         (expectedCodeRepositories !== undefined && pins.length !== expectedCodeRepositories)) {
-      return await owner.run(tx => readApplicability(tx,contract));
+      return await storedApplicability(owner,contract,snapshot);
     }
     const paths: string[] = [];
     const trees: {repository:string;commit:string;tree:string;paths:string[]}[] = [];
@@ -55,7 +55,7 @@ export async function fillProductProfile(owner: DatabaseOwner, contract: GraphCo
         if (policy === undefined || policy.markers.length === 0) continue;
         const found = paths.filter(path => matchesAny(policy.markers,path)).sort(byCodePoint);
         const reason = `Searched all ${paths.length} pinned files for ${policy.markers.join(', ')}; ${found.length === 0 ? 'no marker found' : found.join(', ')}`;
-        await assertApplicability(tx,contract,kind.name,found.length === 0 ? 'inapplicable':'applicable',reason,evidence);
+        await assertApplicability(tx,contract,kind.name,found.length === 0 ? 'inapplicable':'applicable',reason,evidence,snapshot,'profile-markers');
         if (policy.profile !== undefined) values[policy.profile] = [...new Set([...(values[policy.profile] ?? []),...found])].sort(byCodePoint);
       }
       for (const profile of manifest.kinds.values()) {
@@ -66,10 +66,10 @@ export async function fillProductProfile(owner: DatabaseOwner, contract: GraphCo
         await publishGraphDrafts(tx,contract,{vertices:[draft],edges:[],removals:[]});
       }
       await reconcileDisputes(tx,contract);
-      await cascadeApplicability(tx,contract,manifest);
+      await cascadeApplicability(tx,contract,snapshot);
       await reconcileDisputes(tx,contract);
       await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
-      return await readApplicability(tx,contract);
+      return await readApplicability(tx,contract,snapshot);
     });
   });
 }
