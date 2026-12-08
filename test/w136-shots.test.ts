@@ -126,7 +126,7 @@ run('the restored items', () => {
       for (let at = 0; at < 30; at += 1) {
         const ready = await page.evaluate(() => {
           const main = document.querySelector('main');
-          return document.querySelector('[data-testid="page-loading"]') === null && ((main?.textContent ?? '').trim().length > 0 || document.querySelector('[data-testid="frame-rebuilding"]') !== null);
+          return document.querySelector('[data-testid="page-loading"]') === null && (main?.textContent ?? '').trim().length > 0;
         });
         if (ready) break;
         await settle(1000);

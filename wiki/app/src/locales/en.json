@@ -666,7 +666,6 @@
     "documents": "Sources",
     "source": "Source",
     "noSuchPage": "There is no such page",
-    "rebuilding": "This page is being rebuilt: the frame came back first, and its page follows in its own step.",
     "searchButton": "Search",
     "tableFilter": "Filter",
     "tableSearch": "Search the records",

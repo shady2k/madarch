@@ -353,11 +353,11 @@ run('the fill flow on a product filled with disk and git', () => {
     try {
       await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
       await page.evaluateOnNewDocument(() => { try { window.localStorage.setItem('madarch-wiki-language', 'ru'); } catch { /* no storage */ } });
-      // The old fill address is the catalogue's selection mode, never the «being rebuilt» stub.
-      await page.goto(`${emptyServer!.url}/p/fill`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      // The catalogue's selection mode stands at its own address.
+      await page.goto(`${emptyServer!.url}/p/catalogue?select=1`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await settleRole(page);
       await page.waitForSelector('[data-testid="catalogue-bottom"]', { timeout: 30_000 });
-      expect(await textOf(page)).not.toContain('перестраивается');
+      expect(new URL(page.url()).searchParams.get('select')).toBe('1');
       // The owner's first page: the top bar's «Заполнить…» opens the catalogue's selection mode.
       await page.goto(`${emptyServer!.url}/`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await page.waitForSelector('[data-testid="fill-entry"]', { timeout: 60_000 });

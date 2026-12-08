@@ -7,7 +7,14 @@
     "src/assertion-prerequisites.ts!",
     "wiki/app/index.html!",
     "wiki/app/src/main.tsx!",
-    "wiki/app/vite.config.ts!"
+    "wiki/app/vite.config.ts!",
+    "plugins/agent-fill/main.ts!",
+    "plugins/db-schema/main.ts!",
+    "plugins/disk/entry.ts!",
+    "plugins/git/entry.ts!",
+    "plugins/glossary/entry.ts!",
+    "plugins/imports/main.ts!",
+    "plugins/test-quarantine/entry.ts!"
   ],
   "project": [
     "scripts/**/*.ts!",
@@ -16,7 +23,8 @@
     "wiki/app/src/**/*.ts!",
     "wiki/app/src/**/*.tsx!",
     "wiki/app/test/**/*.ts!",
-    "wiki/app/vite.config.ts!"
+    "wiki/app/vite.config.ts!",
+    "plugins/**/*.ts!"
   ],
   "ignore": [
     "test/fixtures/**",

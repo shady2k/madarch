@@ -110,9 +110,6 @@ export const CATALOGUE_FILTER_PARAMS = ['q', 'area', 'taken', 'fill', 'records']
 /** Every parameter the catalogue's own state owns: the slice above, and the two the frame hands the page as variables. */
 const CATALOGUE_SLICE_PARAMS = ['select', 'kinds', ...CATALOGUE_FILTER_PARAMS] as const;
 
-/** The address the old fill entry point answers at: the same page in selection mode (ALX-3059). */
-const FILL_ALIAS = '/p/fill';
-
 /**
  * The event the frame dispatches when a page's address moves without its route moving (a filter's press, a menu press that
  * clears the slice): the answer stands, and a page that keeps its state in the address follows it (ALX-3122).
@@ -127,12 +124,9 @@ export const ADDRESS_EVENT = 'madarch:address';
 export function routeOf(path: string): string {
   const at = path.indexOf('?');
   const pathname = at < 0 ? path : path.slice(0, at);
-  // The old fill entry point is the catalogue in selection mode: its route says so, whatever a press wrote beside it.
-  const alias = pathname === FILL_ALIAS;
-  if (pathname !== PAGE_ADDRESSES.catalogue && !alias) return path;
+  if (pathname !== PAGE_ADDRESSES.catalogue) return path;
   const query = new URLSearchParams(at < 0 ? '' : path.slice(at + 1));
   for (const name of CATALOGUE_FILTER_PARAMS) query.delete(name);
-  if (alias) query.set('select', '1');
   // The keys are sorted, so two addresses that keep the same slice are one route whatever order their presses wrote.
   const kept = [...query.entries()].sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
   const rest = new URLSearchParams(kept).toString();
@@ -141,8 +135,7 @@ export function routeOf(path: string): string {
 
 /**
  * The address a press of the catalogue's own filters leaves (ALX-3122): the address in front with its slice replaced, and
- * every other parameter it carries — a reader's `lang` and `role`, and the path the page stands at, which is the old
- * `/p/fill` entry point as readily as `/p/catalogue` — kept as it was.
+ * every other parameter it carries — a reader's `lang` and `role` — kept as it was.
  */
 export function withCatalogueSlice(href: string, slice: CatalogueSlice = {}): string {
   const at = href.indexOf('?');
@@ -234,8 +227,6 @@ export function parseAddress(pathname: string, search: string, base: string): Ap
     const entityView = view === 'journal' || (view === 'records' && kind === CATALOGUE_KIND) ? view : undefined;
     return { page: { ...shared, kind, id: decode(entity[2]!), ...(entityView === undefined ? {} : { view: entityView }) }, home: false, unknown: false, frame: null };
   }
-  // The old fill address opens the catalogue's selection mode: the separate fill list page is gone.
-  if (path === '/p/fill') return { page: { ...shared, template: 'catalogue', params: { ...params, select: '1' } }, home: false, unknown: false, frame: null };
   const template = path.match(/^\/p\/([^/]+)\/?$/u);
   if (template !== null) {
     const name = decode(template[1]!);

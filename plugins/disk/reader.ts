@@ -471,12 +471,3 @@ export function classMatcher(rules: readonly FileClassRule[]): (path: string) =>
   const fallback = rules.find(rule => rule.default === true)?.name;
   return path => compiled.find(({ matches }) => matches(path))?.rule.name ?? fallback;
 }
-
-export function classOfPath(path: string, rules: readonly FileClassRule[]): string | undefined {
-  return classMatcher(rules)(path);
-}
-
-/** Whether a path is left out by the product's kind declaration. */
-export function excludedPath(path: string, patterns: readonly string[]): boolean {
-  return compilePatterns(patterns)(path);
-}

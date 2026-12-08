@@ -1,9 +1,11 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import {
-  compareUiDebt, DRAWING_ELEMENTS, DRAWING_PRIMITIVES, isUiSource, KIT_DRAWING_MODULES, RAW_UI_ELEMENTS, readUiBaseline, renderUiBaseline, scanUi, uiViolations, UI_NO_BASELINE_RULES,
+  compareUiDebt, DRAWING_ELEMENTS, DRAWING_PRIMITIVES, isUiSource, KIT_DRAWING_MODULES, RAW_UI_ELEMENTS, readTemplatePageBudget, readUiBaseline,
+  renderTemplatePageBudget, renderUiBaseline, scanUi, templatePages, TEMPLATE_PAGE_ALLOWED, TEMPLATE_PAGE_CONTEXT_ALLOWED, uiViolations, UI_NO_BASELINE_RULES,
 } from '../scripts/check/architecture/ui.js';
 const file = 'wiki/app/src/knowledge/fixture.tsx';
 const rules = (source: string) => uiViolations(file, source).map(entry => entry.rule);
@@ -220,6 +222,124 @@ describe('the app draws no picture of its own', () => {
     expect(rulesIn('wiki/app/src/kit-page.tsx', 'import { Drawing, DrawingRect } from "./components/ui/drawing.js"; const view = <Drawing><DrawingRect /></Drawing>;')).toEqual([]);
     // Every other module of the app draws through its diagram section's renderer.
     expect(rulesIn('wiki/app/src/components/some-page.tsx', 'import { DrawingRect } from "./ui/drawing.js";')).toContain('drawing-primitive');
+  });
+
+  test('a page the app writes beside the templates is a finding, and the kit is the one page allowed (ALX-3183)', () => {
+    // The page slot is the `page` variable the frame's body reads: a component there is a page of the app's own.
+    const handWritten = `const page = section === null ? null : section === 'kit' ? <KitPage /> : <ProblemsPage base={base} />;`;
+    expect(templatePages(handWritten)).toEqual([{ component: 'ProblemsPage', line: 1 }]);
+    expect(templatePages(`const page = section === null ? null : <KitPage />;`)).toEqual([]);
+    expect(TEMPLATE_PAGE_ALLOWED).toEqual(['KitPage']);
+    // A component that is no page — the frame's own chrome, a loading shape — is not the slot's.
+    expect(templatePages('const page = null; const view = <ProblemsPage base={base} />;')).toEqual([]);
+    // A page hoisted into a variable the slot hands the reader is still the slot's page (ALX-3183, review finding 1).
+    expect(templatePages('const manual = <ProblemsPage base={base} />; const page = section === null ? null : manual;')).toEqual([{ component: 'ProblemsPage', line: 1 }]);
+    // A page drawn beside `{page}` in the slot's container is a page beside the templates, not a frame part.
+    expect(templatePages('const page = null; const view = <Stack>{page}<ProblemsPage base={base} /></Stack>;')).toEqual([{ component: 'ProblemsPage', line: 1 }]);
+    // The frame's own parts of that container are no page: the breadcrumb, the loading shape and the template view.
+    expect(templatePages('const page = null; const view = <Stack>{page}<PageBreadcrumb /><PageLoading /><PageView /></Stack>;')).toEqual([]);
+    expect(TEMPLATE_PAGE_CONTEXT_ALLOWED).toEqual(['PageBreadcrumb', 'PageLoading', 'PageView']);
+    // A variable handed to the slot (`{manual}` inside it) is the page it holds (ALX-3302, finding 1).
+    expect(templatePages('const manual = <ProblemsPage base={base} />; const page = <>{manual}</>;')).toEqual([{ component: 'ProblemsPage', line: 1 }]);
+    expect(templatePages('const manual = <ProblemsPage base={base} />; const page = <div>{manual}</div>;')).toEqual([{ component: 'ProblemsPage', line: 1 }]);
+    // A variable drawn beside `{page}` is a page beside the templates too, and so is one under a condition.
+    expect(templatePages('const manual = <ProblemsPage base={base} />; const page = null; const view = <Stack>{page}{manual}</Stack>;')).toEqual([{ component: 'ProblemsPage', line: 1 }]);
+    expect(templatePages('const manual = <ProblemsPage base={base} />; const page = null; const view = <Stack>{page}{ready && manual}</Stack>;')).toEqual([{ component: 'ProblemsPage', line: 1 }]);
+    // A slot the ratchet cannot read is refused, never counted as zero: no `page`, or a second, shadowed one.
+    expect(() => templatePages('const slot = <ProblemsPage />; const view = <Stack>{slot}</Stack>;')).toThrow(/page slot is the module's one `page` variable/);
+    expect(() => templatePages('const page = null; function lower() { const page = <ProblemsPage />; return page; }')).toThrow(/declares 2/);
+    // The frozen count is the ratchet: a whole number, never negative, and the file it stands in is the check's own.
+    expect(readTemplatePageBudget(renderTemplatePageBudget(0))).toBe(0);
+    expect(readTemplatePageBudget(renderTemplatePageBudget(3))).toBe(3);
+    expect(() => readTemplatePageBudget('{"pages": -1}')).toThrow(/never negative/);
+    expect(() => readTemplatePageBudget('{"pages": 1.5}')).toThrow(/whole number/);
+    expect(() => readTemplatePageBudget('{"pages": 0, "more": 1}')).toThrow(/one whole count/);
+  });
+
+  test('the page ratchet refuses growth, an adoption above zero, and a spent count beside a new entry (ALX-3183, review finding 2)', () => {
+    const root = mkdtempSync(join(tmpdir(), 'madarch-ui-ratchet-'));
+    roots.push(root);
+    const script = resolve(import.meta.dir, '..', 'scripts', 'check-ui-architecture.ts');
+    const write = (path: string, text: string): void => {
+      mkdirSync(join(root, dirname(path)), { recursive: true });
+      writeFileSync(join(root, path), text);
+    };
+    const env = { ...process.env, MADARCH_UI_CHECK_ROOT: root, GIT_AUTHOR_NAME: 'Fixture', GIT_AUTHOR_EMAIL: 'fixture@example.invalid', GIT_COMMITTER_NAME: 'Fixture', GIT_COMMITTER_EMAIL: 'fixture@example.invalid' };
+    const git = (...args: string[]): string => execFileSync('git', args, { cwd: root, env, encoding: 'utf8' });
+    const clean = 'export function App() { const page = null; return <Stack>{page}<PageView /></Stack>; }\n';
+    const manual = 'export function App() { const page = null; return <Stack>{page}<ProblemsPage /></Stack>; }\n';
+    /** The check's exit code with this page count and app, its stderr kept. */
+    const run = (args: readonly string[], pages: number, app: string): { status: number; err: string } => {
+      write('.architecture/ui-template-pages.json', `${JSON.stringify({ pages }, null, 2)}\n`);
+      write('wiki/app/src/app.tsx', app);
+      try {
+        execFileSync(process.execPath, [script, ...args], { cwd: root, env, encoding: 'utf8', stdio: 'pipe' });
+        return { status: 0, err: '' };
+      } catch (error) {
+        const held = error as { status?: number; stderr?: string };
+        return { status: held.status ?? -1, err: held.stderr ?? '' };
+      }
+    };
+    try {
+      write('wiki/app/src/app.tsx', clean);
+      write('.architecture/ui-violations.json', '[]\n');
+      git('init', '--quiet', '--initial-branch=main');
+      git('add', '-A');
+      git('commit', '--quiet', '-m', 'base');
+      const base = git('rev-parse', 'HEAD').trim();
+      // The adoption starts at zero: a first count above zero is refused, though the check would find the same count.
+      const adopted = run(['--base-guard', '--base', base], 1, clean);
+      expect(adopted.status).toBe(1);
+      expect(adopted.err).toContain('the adoption starts at zero');
+      expect(run(['--base-guard', '--base', base], 0, clean).status).toBe(0);
+      // A count that grows since the base is refused, and one that shrinks is the ratchet's own work.
+      git('add', '-A');
+      git('commit', '--quiet', '-m', 'adopt zero');
+      const adoptedBase = git('rev-parse', 'HEAD').trim();
+      const grown = run(['--base-guard', '--base', adoptedBase], 1, clean);
+      expect(grown.status).toBe(1);
+      expect(grown.err).toContain('the frozen count grew by 1');
+      expect(run(['--base-guard', '--base', adoptedBase], 0, clean).status).toBe(0);
+      // A page the app writes is a finding against the frozen count, and a budget no page spends is a stale count: each
+      // refuses on its own, and a smaller count never pays for a new entry of the debt list.
+      const written = run([], 0, manual);
+      expect(written.status).toBe(1);
+      expect(written.err).toContain('ProblemsPage is a page written in the app');
+      const spent = run([], 2, clean);
+      expect(spent.status).toBe(1);
+      expect(spent.err).toContain('record the smaller count with --prune');
+      // A new entry of the debt list beside a spent count: the count does not pay for it.
+      write('wiki/app/src/fixture.tsx', 'export const node = <button />;\n');
+      const both = run([], 2, clean);
+      expect(both.status).toBe(1);
+      expect(both.err).toContain('record the smaller count with --prune');
+      expect(both.err).toContain('new UI debt');
+      // `--prune` is what writes the smaller list and the smaller count down, and only that: a page the frozen count does
+      // not hold is no reason to raise it (ALX-3302, finding 2).
+      rmSync(join(root, 'wiki/app/src/fixture.tsx'));
+      write('.architecture/ui-violations.json', JSON.stringify([{ rule: 'raw-ui-element', file: 'wiki/app/src/old.tsx', subject: 'button#1' }]) + '\n');
+      const pruned = run(['--prune'], 2, clean);
+      expect(pruned.status).toBe(0);
+      expect(readFileSync(join(root, '.architecture/ui-violations.json'), 'utf8')).toBe('[]\n');
+      expect(readTemplatePageBudget(readFileSync(join(root, '.architecture/ui-template-pages.json'), 'utf8'))).toBe(0);
+      const refusedPrune = run(['--prune'], 0, manual);
+      expect(refusedPrune.status).toBe(1);
+      expect(readTemplatePageBudget(readFileSync(join(root, '.architecture/ui-template-pages.json'), 'utf8'))).toBe(0);
+      // A count that shrinks since the base does not pay for a new entry of the debt list in the guard either.
+      write('.architecture/ui-template-pages.json', `${JSON.stringify({ pages: 1 }, null, 2)}\n`);
+      write('.architecture/ui-violations.json', '[]\n');
+      write('wiki/app/src/app.tsx', clean);
+      git('add', '-A');
+      git('commit', '--quiet', '-m', 'one page frozen');
+      const shrinkBase = git('rev-parse', 'HEAD').trim();
+      write('.architecture/ui-template-pages.json', `${JSON.stringify({ pages: 0 }, null, 2)}\n`);
+      write('.architecture/ui-violations.json', JSON.stringify([{ rule: 'raw-ui-element', file: 'wiki/app/src/fixture.tsx', subject: 'button#1' }]) + '\n');
+      const shrinkAndDebt = run(['--base-guard', '--base', shrinkBase], 0, clean);
+      expect(shrinkAndDebt.status).toBe(1);
+      expect(shrinkAndDebt.err).toContain('baseline gained');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test('the drawing rules take no baseline, so no list can waive one', () => {

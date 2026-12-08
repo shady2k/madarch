@@ -27,7 +27,14 @@
     "wiki/app/test/deadline.ts",
     "wiki/app/test/browser-modules.ts",
     "wiki/app/test/run-scratch.ts",
-    "wiki/app/vite.config.ts"
+    "wiki/app/vite.config.ts",
+    "plugins/agent-fill/main.ts",
+    "plugins/db-schema/main.ts",
+    "plugins/disk/entry.ts",
+    "plugins/git/entry.ts",
+    "plugins/glossary/entry.ts",
+    "plugins/imports/main.ts",
+    "plugins/test-quarantine/entry.ts"
   ],
   "project": [
     "scripts/**/*.ts",
@@ -35,7 +42,8 @@
     "wiki/app/src/**/*.tsx",
     "wiki/app/src/**/*.ts",
     "wiki/app/test/**/*.ts",
-    "wiki/app/vite.config.ts"
+    "wiki/app/vite.config.ts",
+    "plugins/**/*.ts"
   ],
   "ignore": [
     "test/fixtures/**",

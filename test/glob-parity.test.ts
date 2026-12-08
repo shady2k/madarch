@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { pathExclusion } from '../plugins/git/reader.js';
-import { excludedPath, classOfPath } from '../plugins/disk/reader.js';
+import { compilePatterns } from '../plugins/disk/glob.js';
+import { classMatcher } from '../plugins/disk/reader.js';
 
 const cases: readonly [string, string, boolean][] = [
   ['**/*.ts', 'src/deep/file.ts', true],
@@ -24,7 +25,7 @@ const cases: readonly [string, string, boolean][] = [
 test('git and disk apply the same compiled path patterns', () => {
   for (const [pattern, path, expected] of cases) {
     expect(pathExclusion([pattern])(path)).toBe(expected);
-    expect(excludedPath(path, [pattern])).toBe(expected);
-    expect(classOfPath(path, [{ name: 'matched', paths: [pattern] }]) === 'matched').toBe(expected);
+    expect(compilePatterns([pattern])(path)).toBe(expected);
+    expect(classMatcher([{ name: 'matched', paths: [pattern] }])(path) === 'matched').toBe(expected);
   }
 });

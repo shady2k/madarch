@@ -244,6 +244,8 @@ function describe(violation: ArchitectureViolation): string {
     case 'product-file-readers':
       return `${violation.file} reads or interprets product-file text through ${violation.symbol}: only src/plugin and src/product/manifest.ts may read product meaning`;
     case 'no-unreachable-code':
+      // A plugin's entry points come from its own manifest (ALX-3183, review finding 3): that binding speaks for itself.
+      if (violation.symbol !== null && (violation.symbol.startsWith('the plugin entry ') || violation.symbol.startsWith("the plugin's manifest"))) return violation.symbol;
       return violation.symbol === null
         ? `the module is unreachable from every declared entry point of knip.json`
         : `the export ${violation.symbol} is unreachable from every declared entry point of knip.json`;
