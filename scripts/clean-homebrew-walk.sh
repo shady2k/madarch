@@ -81,20 +81,14 @@ done
 case "$STATUS" in *'"manifestFile":"'*'madarch'*'catalog.yaml"'*) ;; *) echo "Homebrew madarch init: the status names no madarch/catalog.yaml: $STATUS" >&2; tail -40 "$HOME/products/.madarch-daemon.log" >&2 2>/dev/null || true; exit 1 ;; esac
 curl -fsS -L "http://127.0.0.1:$PORT/" >/dev/null || { echo "Homebrew madarch init: the root of the server did not answer" >&2; exit 1; }
 curl -fsS "$URL" | grep -q '<div id="root"' || { echo "Homebrew madarch init: $URL is not the wiki app's page" >&2; exit 1; }
-# The server stays up until it is stopped: the walk stops it, then serves the
-# product again in the foreground.
+# The one server stays up until it is stopped: the walk stops it, then starts it again on the same port and reads the
+# product at the address the home serves it at (ALX-3153: there is no separate single-product server any more).
 madarch stop --home "$HOME/products"
-madarch serve --product "$PRODUCT" --port 0 --no-open > "$TMP/serve.txt" 2>&1 & PID=$!
-ADDRESS=
-for n in $(seq 1 200); do
-  ADDRESS=$(sed -n 's/^The wiki is running at \(http[^ ]*\).*/\1/p; s/^Wiki: \(http[^ ]*\).*/\1/p' "$TMP/serve.txt" | head -1)
-  [ -n "$ADDRESS" ] && break
-  sleep .1
-done
-[ -n "$ADDRESS" ] || { cat "$TMP/serve.txt"; echo 'Homebrew madarch serve printed no address for the product it serves' >&2; exit 1; }
-case "$ADDRESS" in */) ;; *) ADDRESS="$ADDRESS/" ;; esac
+madarch start --home "$HOME/products" --port "$PORT" > "$TMP/start.txt" 2>&1
+cat "$TMP/start.txt"
+grep -q '^started: ' "$TMP/start.txt" || { echo "Homebrew madarch start did not start the home's server on the port $PORT" >&2; exit 1; }
+ADDRESS="$URL"
 SERVED=0
 for n in $(seq 1 200); do if curl -fsS "${ADDRESS}api/status" 2>/dev/null | grep -q '"manifest":"not-filled"'; then SERVED=1; break; fi; sleep .1; done
-[ "$SERVED" -eq 1 ] || { cat "$TMP/serve.txt"; echo "Homebrew madarch serve did not reopen the product in its not-filled state at $ADDRESS" >&2; exit 1; }
-cat "$TMP/serve.txt"
-printf 'Homebrew walk passed: brew install local release formula, madarch init (served by the background server on the port it chose), madarch stop, then madarch serve; graph-backed product API answered.\n'
+[ "$SERVED" -eq 1 ] || { cat "$TMP/start.txt"; echo "Homebrew madarch start did not reopen the product in its not-filled state at $ADDRESS" >&2; tail -40 "$HOME/products/.madarch-daemon.log" >&2 2>/dev/null || true; exit 1; }
+printf 'Homebrew walk passed: brew install local release formula, madarch init (served by the background server on the port it chose), madarch stop, then madarch start; graph-backed product API answered.\n'

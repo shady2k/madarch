@@ -23,9 +23,9 @@ if (configuration !== undefined && process.argv.includes('--role') && process.ar
    await cluster.stop();
    appendFileSync(config.receipts, JSON.stringify({ event: 'api-cluster-close', pid: process.pid }) + '\n');
   };
-  // Standalone API serve intentionally leaves signal ownership to its parent.
+  // The api role of a foreground home server leaves signal ownership to its parent (the launcher of `daemon-serve`).
   // Keep the fixture resource on the same HTTP close path when that parent signals it.
-  if (process.argv.includes('serve')) process.once('SIGTERM', () => { void stop().then(() => process.exit(143)); });
+  if (process.argv.includes('daemon-serve')) process.once('SIGTERM', () => { void stop().then(() => process.exit(143)); });
   return { ...server, stop };
  } }));
 }

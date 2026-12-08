@@ -7,6 +7,7 @@ import { afterAll, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureDaemon } from '../src/product/daemon.js';
@@ -152,6 +153,21 @@ async function openStore(fix: Fixture, base: string): Promise<void> {
   await waitUntil('the store PostgreSQL server to start', () => servers(fix.home).some((server) => alive(server.pid)), 30_000);
 }
 
+/** The home's server in the foreground (`madarch daemon-serve`), the server `madarch start` runs in the background. */
+async function foreground(fix: Fixture): Promise<{ base: string; child: ReturnType<typeof Bun.spawn> }> {
+  const port = await new Promise<number>((answer) => { const listener = createServer(); listener.listen(0, '127.0.0.1', () => { const address = listener.address(); const chosen = typeof address === 'object' && address ? address.port : 0; listener.close(() => answer(chosen)); }); });
+  const child = Bun.spawn(['bun', CLI, 'daemon-serve', '--home', fix.home, '--port', String(port)], { cwd: root, env: { ...fix.env, MADARCH_APP_DIST: join(fix.app, 'dist') }, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
+  children.push(child);
+  const base = `http://127.0.0.1:${String(port)}/products/${encodeURIComponent(fix.name)}`;
+  const deadline = Date.now() + 60_000;
+  for (;;) {
+    const answered = await fetch(`${base}/api/status`).then((response) => response.ok, () => false);
+    if (answered) return { base, child };
+    if (Date.now() > deadline) throw new Error(`the foreground server answered nothing at ${base}: ${await new Response(child.stderr).text().catch(() => '')}`);
+    await Bun.sleep(100);
+  }
+}
+
 async function daemon(fix: Fixture): Promise<{ base: string; pid: number }> {
   const started = await ensureDaemon({ home: fix.home, port: 0, appFolder: fix.app, env: fix.env, print: () => undefined });
   if (!started.ok) throw new Error(started.message);
@@ -177,21 +193,9 @@ test('madarch stop stops the product PostgreSQL server', async () => {
   if (!after.includes('not running') || after.includes('databases:')) throw new Error(`status listed a database after the stop: ${after}`);
 }, 120_000);
 
-test('SIGTERM of a standalone serve stops the product PostgreSQL server', async () => {
+test('SIGTERM of a foreground home server stops the product PostgreSQL server', async () => {
   const fix = fixture();
-  const serve = Bun.spawn(['bun', CLI, 'serve', '--product', fix.folder, '--port', '0', '--no-open'], { cwd: root, env: fix.env, stdout: 'pipe', stderr: 'pipe' });
-  children.push(serve);
-  let base = '';
-  const start = Date.now();
-  let stdout = '';
-  const reader = (serve.stdout as ReadableStream).getReader();
-  void (async () => { for (;;) { const { done, value } = await reader.read(); if (done) break; stdout += new TextDecoder().decode(value); } })();
-  while (Date.now() - start < 20_000) {
-    base = stdout.split('\n').find((line) => line.startsWith('The wiki is running at ') || line.startsWith('Wiki: '))?.match(/(https?:\/\/\S+)/)?.[1] ?? '';
-    if (base !== '') break;
-    await Bun.sleep(100);
-  }
-  if (base === '') throw new Error(`serve printed no address: ${stdout}`);
+  const { base, child: serve } = await foreground(fix);
   await openStore(fix, base);
   serve.kill('SIGTERM');
   await serve.exited;
@@ -279,24 +283,12 @@ test('SIGKILL of the daemon leaves no server after the next start, and opens the
   const after = servers(fix.home);
   expect(after.filter((server) => alive(server.pid)).length).toBeLessThanOrEqual(1);
 }, 120_000);
-test('madarch stop leaves a standalone serve\'s database alone', async () => {
+test('madarch stop leaves a foreground home server\'s database alone', async () => {
   const fix = fixture();
-  const serve = Bun.spawn(['bun', CLI, 'serve', '--product', fix.folder, '--port', '0', '--no-open'], { cwd: root, env: fix.env, stdout: 'pipe', stderr: 'pipe' });
-  children.push(serve);
-  let base = '';
-  let stdout = '';
-  const reader = (serve.stdout as ReadableStream).getReader();
-  void (async () => { for (;;) { const { done, value } = await reader.read(); if (done) break; stdout += new TextDecoder().decode(value); } })();
-  const start = Date.now();
-  while (Date.now() - start < 20_000) {
-    base = stdout.split('\n').find((line) => line.startsWith('The wiki is running at ') || line.startsWith('Wiki: '))?.match(/(https?:\/\/\S+)/)?.[1] ?? '';
-    if (base !== '') break;
-    await Bun.sleep(100);
-  }
-  if (base === '') throw new Error(`serve printed no address: ${stdout}`);
+  const { base, child: serve } = await foreground(fix);
   await openStore(fix, base);
   const before = servers(fix.home).filter((server) => alive(server.pid));
-  if (before.length === 0) throw new Error('serve opened no database');
+  if (before.length === 0) throw new Error('the foreground server opened no database');
   runCli(fix, ['stop']);
   await Bun.sleep(500);
   const after = servers(fix.home).filter((server) => alive(server.pid));

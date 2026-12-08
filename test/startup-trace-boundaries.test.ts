@@ -41,7 +41,7 @@ test('real empty fill entry writes begin before forced loss and collector report
  expect(parsed.records.some(r => r.edge === 'terminal')).toBe(false);
 }, 15_000);
 test('real API early argument error closes its role pair without changing error output', async () => {
- const f = fixture(); const args = ['--role', 'api', 'serve', '--not-a-flag'];
+ const f = fixture(); const args = ['--role', 'api', 'start', '--not-a-flag'];
  const on = await launch(f, args).result(); const off = await launch(f, args, { ...f.env, MADARCH_TRACE: 'off' }).result();
  expect(on.code).not.toBe(0); expect(on.code).toBe(off.code); expect(on.stdout).toBe(off.stdout); expect(clean(on.stderr)).toBe(off.stderr);
  const parsed = collectStartup(on.stderr, ['api']); expect(parsed.incomplete).toEqual([]); ready(parsed.records, f, ['api']);

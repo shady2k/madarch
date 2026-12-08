@@ -10,7 +10,7 @@ import { useFixturePlugins } from './enabled-plugins-fixture.js';
 import { afterAll, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { commitProduct, generateTrainingRepository, makeProduct } from './knowledge-fixture.js';
 import { createServer } from 'node:net';
@@ -193,16 +193,19 @@ function productOf(home_: string, name: string): string {
   return folder;
 }
 
-/** Starts `madarch serve --product` on a free port and answers the process and its address. */
+/**
+ * Starts the home's server in the foreground (`madarch daemon-serve`, the server `madarch start` runs in the
+ * background) on a free port and answers the process and the product's address under it.
+ */
 async function serve(product: string): Promise<{ pid: number; url: string; child: () => Row | undefined; kill: () => void }> {
   const app = builtApp(work);
   const port = await freePort();
-  const server = Bun.spawn(['bun', CLI, 'serve', '--product', product, '--port', String(port), '--no-open'], {
+  const server = Bun.spawn(['bun', CLI, 'daemon-serve', '--home', home, '--port', String(port)], {
     stdin: 'ignore', stdout: 'ignore', stderr: 'pipe',
-    env: { ...process.env, MADARCH_HOME: home, MADARCH_APP: app, MADARCH_BROWSER: '', NO_COLOR: '1' },
+    env: { ...process.env, MADARCH_HOME: home, MADARCH_APP_DIST: join(app, 'dist'), MADARCH_BROWSER: '', NO_COLOR: '1' },
   });
   servers.push(server);
-  const url = `http://127.0.0.1:${String(port)}`;
+  const url = `http://127.0.0.1:${String(port)}/products/${encodeURIComponent(basename(product))}`;
   const deadline = Date.now() + 60_000;
   for (;;) {
     const answered = await fetch(`${url}/api/status`).then((response) => response.ok, () => false);

@@ -37,7 +37,8 @@ for (const running of [false, true]) test(`reset starts a filled fixture over ${
     // The deterministic fill this case starts from: the repository producers only, so no field waits for an agent.
     useFixturePlugins(folder, ['disk', 'git']);
     commitProduct(folder, 'Link fixture source');
-    const filled = await command(home, 'fill-stages', '--product', folder, '--steps', 'plugin-turns', '--json');
+    // The deterministic fill of this case: `madarch fill`, the one fill entry the CLI keeps (ALX-3153).
+    const filled = await command(home, 'fill', '--product', folder, '--json');
     expect(filled.code, JSON.stringify(filled)).toBe(0);
     expect(JSON.parse(filled.out.trim().split('\n').at(-1)!).state).toBe('succeeded');
     const filledOwner = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(folder, knowledgeRootOf(home))) });
