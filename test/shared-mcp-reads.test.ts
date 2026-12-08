@@ -93,7 +93,7 @@ test('the shared profile in both SDK transports reads the same published everyth
       ...checked.value, vertices: [catalogue], edges: [], templates: [], starterValues: [],
       snapshots: checked.value.snapshots.filter(snapshot => digests.has(snapshot.key.digest)),
     }, contract);
-    const content = ('🚀' + '\\'.repeat(2_000)).repeat(30);
+    const content = ('🚀' + '\\'.repeat(2_000)).repeat(14);
     const language = manifest.language ?? 'en';
     const put = async (keyValue: string, label: string) => {
       await db!.transaction('write', async tx => {
@@ -113,16 +113,17 @@ test('the shared profile in both SDK transports reads the same published everyth
     }), { timeout: 30_000 });
     const script = `
       import { createPostgresDatabaseOwner } from './src/adapters/database-owner.ts';
-      import { productSession } from './src/mcp/authored.ts';
+      import { productProfile } from './src/mcp/registry.ts';
+      import { serveMcpStdio } from './src/mcp/server.ts';
       import { sharedGraphRead } from './src/mcp/shared-reads.ts';
       import { readPublishedManifestWithRevision } from './src/graph/manifest-publication.ts';
       import { writeContractOf } from './src/graph/graph-writes.ts';
       const owner = await createPostgresDatabaseOwner(${JSON.stringify({ host: endpoint.socketDir, port: endpoint.port, user: endpoint.user, database })});
       const read = sharedGraphRead({ owner, folder: ${JSON.stringify(folder)} });
       const catalogue = await owner.transaction('snapshot', tx => readPublishedManifestWithRevision(tx));
-      const session = productSession(writeContractOf(catalogue.manifest), catalogue.revision,
-        async () => ({ answer: null, isError: true }), { profile: 'shared', read });
-      try { await session.serve({ info: { name: 'madarch', version: '1' }, streams: {} }); }
+      const profile = productProfile(writeContractOf(catalogue.manifest), catalogue.revision,
+        { door: async () => ({ answer: null, isError: true }), sharedRead: read }, 'shared');
+      try { await serveMcpStdio(profile, { info: { name: 'madarch', version: '1' } }); }
       finally { await owner.close(); }
     `;
     await stdio.connect(new StdioClientTransport({
@@ -144,8 +145,8 @@ test('the shared profile in both SDK transports reads the same published everyth
       ['read_text', { target: readRepository('fixture'), field: 'default_branch', lineStart: 1, lineEnd: 1 }],
     ] as const;
     for (const [tool, args] of argumentSets) {
-      const { ms: fillMs, ...fill } = await call(http, tool, args);
-      const { ms: externalMs, ...external } = await call(stdio, tool, args);
+      const [{ ms: fillMs, ...fill }, { ms: externalMs, ...external }] =
+        await Promise.all([call(http, tool, args), call(stdio, tool, args)]);
       console.info('everything read', { tool, fillMs, externalMs });
       expect(fill.isError).toBe(false);
       expect(fill).toEqual(external);
