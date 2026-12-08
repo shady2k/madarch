@@ -287,7 +287,7 @@ export const ALLOWED_HOME_ROUTES: readonly AllowedRoute[] = [
 /** The handler names Hono's app answers with, beside `on`: a route registered on an app is one of these calls. */
 const HONO_METHODS: readonly string[] = ['on', 'get', 'post', 'put', 'patch', 'delete', 'all'];
 
-/** The calls that attach a whole child app: they answer routes no rule here reads, so every one of them is refused. */
+/** The calls that attach a whole child app: a mount is read through, with its prefix applied, and refused on `app`. */
 const HONO_MOUNTS: readonly string[] = ['route', 'mount'];
 
 /**
@@ -318,115 +318,247 @@ function routeHelperRange(ast: Node): { start: number; end: number } | undefined
   return undefined;
 }
 
+/** One route the server answers, read from the syntax tree of the module that registers it. */
+interface Registration {
+  /** The module the registration is written in: a mounted child app keeps its own. */
+  readonly source: string;
+  readonly line: number;
+  /** `api` is the app the one `route(...)` helper builds; `home` is the products home. */
+  readonly app: 'api' | 'home';
+  /** The call's own name: `route`, `get`, `all`, `on`, `mount`. */
+  readonly callName: string;
+  /** The methods the route answers, or undefined when the call does not spell them. */
+  readonly methods: readonly string[] | undefined;
+  /** The full path, every mount prefix applied; undefined when the call does not spell a literal path. */
+  readonly path: string | undefined;
+  /** The path as written, for a message that names what the check could not read. */
+  readonly written: string;
+  /** The method argument as written, for the same message. */
+  readonly writtenMethod: string;
+  /** The handler expression, when the registration has one. */
+  readonly handler: Node | undefined;
+  /** Set on a mount whose child app this check could not resolve. */
+  readonly unresolvedMount?: boolean;
+  /** Set on a route the API app answers outside the one `route(...)` helper. */
+  readonly outsideHelper?: boolean;
+}
+
+/** A module's string constants and the ones it imports: the names a route path may be written with. */
+function constantsOf(root: string, source: string): Map<string, string> {
+  return new Map([...stringConstantsOfModule(root, source), ...importedStringConstantsOf(root, source)]);
+}
+
+/** A mounted app and the module that declares it. */
+interface MountedApp {
+  readonly file: string;
+  readonly name: string;
+}
+
+/**
+ * The app a name stands for in `source`: a `new Hono()` declared there, or a named import of a module of the
+ * repository. A name that resolves to neither is a mount this check cannot read.
+ */
+function mountedAppOf(root: string, source: string, name: string): MountedApp | undefined {
+  const { ast } = parseModule(root, source);
+  const declared = [...nodesOf(ast)].some((node) => {
+    if (node['type'] !== 'VariableDeclarator') return false;
+    const id = node['id'] as Node | undefined;
+    const init = node['init'] as Node | undefined;
+    const ctor = init?.['callee'] as Node | undefined;
+    return id?.['type'] === 'Identifier' && id['value'] === name && init?.['type'] === 'NewExpression' && ctor?.['type'] === 'Identifier' && ctor['value'] === 'Hono';
+  });
+  if (declared) return { file: source, name };
+  for (const node of nodesOf(ast)) {
+    if (node['type'] !== 'ImportDeclaration') continue;
+    const specifier = String((node['source'] as Node | undefined)?.['value'] ?? '');
+    if (!specifier.startsWith('.')) continue;
+    for (const binding of (node['specifiers'] as Node[] | undefined) ?? []) {
+      if (binding['type'] !== 'ImportSpecifier') continue;
+      const local = binding['local'] as Node | undefined;
+      if (local?.['value'] !== name) continue;
+      const imported = String((binding['imported'] as Node | undefined)?.['value'] ?? name);
+      const joined = resolveImport(dirnamePosix(source), specifier);
+      const base = joined.endsWith('.js') ? joined.slice(0, -3) : joined;
+      const target = [`${base}.ts`, `${base}.tsx`, joined].find((candidate) => existsSync(absolutePathOf(root, candidate)));
+      return target === undefined ? undefined : { file: target, name: imported };
+    }
+  }
+  return undefined;
+}
+
+/** A mount's path and the path it carries, joined into the full address the server answers. */
+function joinPath(prefix: string, path: string): string {
+  if (prefix === '' || prefix === '/') return path;
+  const left = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
+  return `${left}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
+/**
+ * Every route the server answers, from the modules that register them: the calls of the one `route(...)` helper, the
+ * calls on `app` and `homeApp`, and the routes of every child app mounted with `app.route(...)` or
+ * `homeApp.route(...)`, each with its mount prefix applied. Both policies of this module read this one tree, so a
+ * route one policy reads is a route the other reads too, and a mount is read rather than refused.
+ */
+function registrationsOf(root: string): Registration[] {
+  const api = apiRoutesOf(root);
+  const found: Registration[] = [];
+  const visited = new Set<string>();
+  const reader = new TextDecoder();
+
+  const walk = (source: string, appName: string, prefix: string, app: 'api' | 'home'): void => {
+    const identity = `${source}:${appName}`;
+    if (visited.has(identity)) return;
+    visited.add(identity);
+    const { ast, bytes } = parseModule(root, source);
+    const constants = constantsOf(root, source);
+    const written = (expression: Node | undefined): string => {
+      const span = expression?.['span'] as { start: number; end: number } | undefined;
+      if (span === undefined) return '<no path>';
+      return reader.decode(bytes.subarray(Math.max(span.start - 1, 0), Math.max(span.end - 1, 0))).replaceAll('\n', ' ').trim();
+    };
+    // The helper's own `app.on(...)` is the one registration the helper makes; every other `app.<name>` is refused.
+    const helper = app === 'api' && source === ROUTE_MODULE ? routeHelperRange(ast) : undefined;
+    for (const node of nodesOf(ast)) {
+      if (node['type'] !== 'CallExpression') continue;
+      const callee = node['callee'] as Node | undefined;
+      if (callee?.['type'] !== 'MemberExpression') continue;
+      const object = callee['object'] as Node | undefined;
+      const property = callee['property'] as Node | undefined;
+      if (object?.['type'] !== 'Identifier' || object['value'] !== appName || property?.['type'] !== 'Identifier') continue;
+      const callName = String(property['value']);
+      if (!HONO_METHODS.includes(callName) && !HONO_MOUNTS.includes(callName)) continue;
+      const start = (node['span'] as { start: number }).start;
+      if (helper !== undefined && start >= helper.start && start <= helper.end) continue;
+      const line = lineAt(bytes, start);
+      const args = ((node['arguments'] as Node[] | undefined) ?? []).map((argument) => (argument['expression'] as Node | undefined) ?? argument);
+      const pathIndex = callName === 'on' ? 1 : 0;
+      const path = pathOf(args[pathIndex], constants, api);
+      const child = args[1];
+      const mounted = HONO_MOUNTS.includes(callName) && callName === 'route' && child?.['type'] === 'Identifier'
+        ? mountedAppOf(root, source, String(child['value']))
+        : undefined;
+      if (app === 'api' && appName === 'app' && source === ROUTE_MODULE) {
+        // The helper is the one way in: a registration on the API app beside it is refused, and a child it mounts is
+        // still read through so the dead-route policy sees the same tree.
+        found.push({ source, line, app, callName, methods: undefined, path: undefined, written: written(args[pathIndex]), writtenMethod: written(args[0]), handler: args.at(-1), outsideHelper: true });
+        if (mounted !== undefined && path !== undefined) walk(mounted.file, mounted.name, joinPath(prefix, path), 'api');
+        continue;
+      }
+      if (HONO_MOUNTS.includes(callName)) {
+        if (mounted === undefined || path === undefined) {
+          found.push({ source, line, app, callName, methods: undefined, path: undefined, written: written(args[pathIndex]), writtenMethod: written(args[0]), handler: child, unresolvedMount: true });
+          continue;
+        }
+        walk(mounted.file, mounted.name, joinPath(prefix, path), app);
+        continue;
+      }
+      const methods = callName === 'on' ? methodsOf(args[0]) : callName === 'all' ? ['*'] : [callName.toUpperCase()];
+      found.push({ source, line, app, callName, methods, path: path === undefined ? undefined : joinPath(prefix, path), written: written(args[pathIndex]), writtenMethod: written(args[0]), handler: args.at(-1) });
+    }
+  };
+
+  // The one helper: each `route(method, path, handler)` answers one path on the API app.
+  const { ast, bytes } = parseModule(root, ROUTE_MODULE);
+  const constants = constantsOf(root, ROUTE_MODULE);
+  const written = (expression: Node | undefined): string => {
+    const span = expression?.['span'] as { start: number; end: number } | undefined;
+    if (span === undefined) return '<no path>';
+    return reader.decode(bytes.subarray(Math.max(span.start - 1, 0), Math.max(span.end - 1, 0))).replaceAll('\n', ' ').trim();
+  };
+  for (const call of routeCallsOf(ast)) {
+    const args = ((call['arguments'] as Node[] | undefined) ?? []).map((argument) => (argument['expression'] as Node | undefined) ?? argument);
+    found.push({
+      source: ROUTE_MODULE,
+      line: lineAt(bytes, (call['span'] as { start: number }).start),
+      app: 'api',
+      callName: 'route',
+      methods: methodsOf(args[0]),
+      path: pathOf(args[1], constants, api),
+      written: written(args[1]),
+      writtenMethod: written(args[0]),
+      handler: args.at(-1),
+    });
+  }
+  walk(ROUTE_MODULE, 'app', '', 'api');
+  walk(ROUTE_MODULE, 'homeApp', '', 'home');
+  return found;
+}
+
 /**
  * Every route of the server's route table that section 8 does not keep: a route outside `/graphql` and the kept list is
  * refused even when its handler is a stub, because a second read surface is the thing the decision deletes. A route whose
  * path or method this check cannot read (a computed path, a variable) is refused too: an unreadable route is not a pass.
  * A route registered on the API app outside the one `route(...)` helper is refused the same way: the helper is what
- * makes every route readable.
+ * makes every route readable. A child app mounted on either app is read through, with its mount prefix applied.
  */
 export function routeViolations(root: string): ArchitectureViolation[] {
-  const { ast, bytes } = parseModule(root, ROUTE_MODULE);
-  const constants = new Map([...stringConstantsOfModule(root, ROUTE_MODULE), ...importedStringConstantsOf(root, ROUTE_MODULE)]);
-  const api = apiRoutesOf(root);
+  const registrations = registrationsOf(root);
   const violations: ArchitectureViolation[] = [];
-  const decoder = new TextDecoder();
-  const written = (expression: Node): string => {
-    const span = expression['span'] as { start: number; end: number } | undefined;
-    return span === undefined ? '' : decoder.decode(bytes.subarray(Math.max(span.start - 1, 0), Math.max(span.end - 1, 0))).replaceAll('\n', ' ').trim();
-  };
-  const lineOf = (node: Node): number => {
-    const span = node['span'] as { start: number } | undefined;
-    return span === undefined ? 1 : lineAt(bytes, span.start);
-  };
-  const calls = routeCallsOf(ast);
-  if (calls.length === 0) {
+  if (!registrations.some((one) => one.callName === 'route')) {
     violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line: 1, symbol: 'no route(...) registration is readable: the server\'s routes are registered through the one helper' });
   }
-  for (const call of calls) {
-    // swc wraps a call's argument in an `Argument` node: the expression it holds is the argument.
-    const args = (Array.isArray(call['arguments']) ? (call['arguments'] as Node[]) : []).map((argument) => (argument['expression'] as Node | undefined) ?? argument);
-    const method = args[0];
-    const path = args[1];
-    const line = lineOf(call);
-    const methods = methodsOf(method);
-    const named = pathOf(path, constants, api);
-    if (named === undefined) {
-      violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line, symbol: `${methods?.join(',') ?? '<computed method>'} ${path === undefined ? '<no path>' : written(path)}: not a literal path` });
+  for (const one of registrations) {
+    if (one.outsideHelper) {
+      violations.push({ rule: 'graphql-only-reads', file: one.source, line: one.line, symbol: `app.${one.callName}(...): a route registered outside the one route(...) helper` });
       continue;
     }
-    if (methods === undefined) {
-      violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line, symbol: `${method === undefined ? '<no method>' : written(method)} ${named}: not a literal method` });
+    if (one.unresolvedMount) {
+      violations.push({ rule: 'graphql-only-reads', file: one.source, line: one.line, symbol: `${one.app === 'home' ? 'homeApp' : 'app'}.${one.callName}(...)${one.app === 'home' ? ' on the products home' : ''}: a mounted child app whose routes no rule reads` });
       continue;
     }
-    for (const one of methods) {
-      const kept = ALLOWED_ROUTES.some((entry) => entry.path === named && (entry.method === '*' || entry.method === one));
-      if (!kept) violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line, symbol: `${one} ${named}` });
-    }
-  }
-  // The API app registers every route through the helper: an `app.get(...)` beside it answers a route no rule read.
-  const helper = routeHelperRange(ast);
-  for (const node of nodesOf(ast)) {
-    if (node['type'] !== 'CallExpression') continue;
-    const callee = node['callee'] as Node | undefined;
-    if (callee?.['type'] !== 'MemberExpression') continue;
-    const object = callee['object'] as Node | undefined;
-    const property = callee['property'] as Node | undefined;
-    if (object?.['type'] !== 'Identifier' || object['value'] !== 'app' || property?.['type'] !== 'Identifier') continue;
-    const name = String(property['value']);
-    if (!HONO_METHODS.includes(name) && !HONO_MOUNTS.includes(name)) continue;
-    const span = node['span'] as { start: number } | undefined;
-    if (helper !== undefined && span !== undefined && span.start >= helper.start && span.start <= helper.end) continue;
-    violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line: lineOf(node), symbol: `app.${name}(...): a route registered outside the one route(...) helper` });
-  }
-  // The products home's app is the server's second app: every registration on it is read here against the home's kept
-  // list, and a registration this check cannot read, or one outside the list, is refused. A child app mounted on the
-  // home is refused whole: the routes it carries are answered but no rule reads them.
-  for (const node of nodesOf(ast)) {
-    if (node['type'] !== 'CallExpression') continue;
-    const callee = node['callee'] as Node | undefined;
-    if (callee?.['type'] !== 'MemberExpression') continue;
-    const object = callee['object'] as Node | undefined;
-    const property = callee['property'] as Node | undefined;
-    if (object?.['type'] !== 'Identifier' || object['value'] !== 'homeApp' || property?.['type'] !== 'Identifier') continue;
-    const name = String(property['value']);
-    if (!HONO_METHODS.includes(name) && !HONO_MOUNTS.includes(name)) continue;
-    const line = lineOf(node);
-    if (HONO_MOUNTS.includes(name)) {
-      violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line, symbol: `homeApp.${name}(...) on the products home: a child app mounted there, whose routes no rule reads` });
+    const home = one.app === 'home';
+    const kept = home ? ALLOWED_HOME_ROUTES : ALLOWED_ROUTES;
+    if (one.path === undefined) {
+      violations.push({
+        rule: 'graphql-only-reads',
+        file: one.source,
+        line: one.line,
+        symbol: home
+          ? `homeApp.${one.callName}(${one.written}): not a literal path on the products home`
+          : `${one.methods?.join(',') ?? '<computed method>'} ${one.written}: not a literal path`,
+      });
       continue;
     }
-    // swc wraps a call's argument in an `Argument` node: the expression it holds is the argument.
-    const args = (Array.isArray(node['arguments']) ? (node['arguments'] as Node[]) : []).map((argument) => (argument['expression'] as Node | undefined) ?? argument);
-    // `on(method, path, handler)` names its method first; every other call names it in the handler's name.
-    const methods = name === 'on' ? methodsOf(args[0]) : name === 'all' ? ['*'] : [name.toUpperCase()];
-    const path = pathOf(args[name === 'on' ? 1 : 0], constants, api);
-    if (path === undefined) {
-      violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line, symbol: `homeApp.${name}(${args[name === 'on' ? 1 : 0] === undefined ? '<no path>' : written(args[name === 'on' ? 1 : 0]!)}): not a literal path on the products home` });
+    if (one.methods === undefined) {
+      violations.push({
+        rule: 'graphql-only-reads',
+        file: one.source,
+        line: one.line,
+        symbol: home
+          ? `homeApp.${one.callName}(...): not a literal method on the products home`
+          : `${one.writtenMethod} ${one.path}: not a literal method`,
+      });
       continue;
     }
-    if (methods === undefined) {
-      violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line, symbol: `homeApp.${name}(...): not a literal method on the products home` });
-      continue;
-    }
-    for (const one of methods) {
-      const kept = ALLOWED_HOME_ROUTES.some((entry) => entry.path === path && (entry.method === '*' || entry.method === one));
-      if (!kept) violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line, symbol: `${one} ${path} on the products home` });
+    for (const method of one.methods) {
+      if (kept.some((entry) => entry.path === one.path && (entry.method === '*' || entry.method === method))) continue;
+      violations.push({ rule: 'graphql-only-reads', file: one.source, line: one.line, symbol: `${method} ${one.path}${home ? ' on the products home' : ''}` });
     }
   }
   return orderedViolations(violations);
 }
 
+/**
+ * The addresses whose client is not the browser, each with the code that calls it. The list is a licence for a known
+ * client, not a proof of use: a key added here without a client is a key no check reads.
+ */
+const PROGRAMMATIC_CLIENTS: ReadonlyMap<string, string> = new Map([
+  ['products', 'scripts/build-binary.ts asks the built binary for the products it serves'],
+  ['fill', 'test/fill-role-parent.test.ts starts a full fill in the acceptance scenario'],
+  ['run', 'test/fill-selection.test.ts reads the run trace of a selected fill'],
+  ['kindUsage', 'test/agent-usage-page.test.ts reads a run\'s spend per kind'],
+  ['journal', 'test/removed-routes.test.ts reads the product\'s journal row'],
+  ['refreshPlan', 'the refresh plan is a client command of decision 0036, with no caller in this repository yet'],
+  ['logs', 'test/logs.test.ts reads the server\'s records through the log part'],
+]);
+
 export function deadHttpViolations(root: string): ArchitectureViolation[] {
-  const file = ROUTE_MODULE;
-  const { ast, bytes } = parseModule(root, file);
   const api = apiRoutesOf(root);
-  const constants = new Map([...stringConstantsOfModule(root, file), ...importedStringConstantsOf(root, file)]);
   const found: ArchitectureViolation[] = [];
   const paths = new Set<string>();
   // Follow named handlers through the knowledge boundary and product methods. A visited set bounds recursion.
   const definitions = new Map<string, Node[]>();
-  for (const source of [file, 'src/server/knowledge.ts', 'src/knowledge/product.ts']) {
+  for (const source of [ROUTE_MODULE, 'src/server/knowledge.ts', 'src/knowledge/product.ts']) {
     if (!existsSync(absolutePathOf(root, source))) continue;
     const tree = parseModule(root, source).ast;
     for (const node of nodesOf(tree)) {
@@ -446,14 +578,14 @@ export function deadHttpViolations(root: string): ArchitectureViolation[] {
       }
       if (part['type'] === 'NewExpression' || part['type'] === 'CallExpression') {
         const callee = part['callee'] as Node | undefined;
-        const args = ((part['arguments'] as Node[] | undefined) ?? []).map(arg => (arg['expression'] as Node | undefined) ?? arg);
+        const args = ((part['arguments'] as Node[] | undefined) ?? []).map((arg) => (arg['expression'] as Node | undefined) ?? arg);
         if (callee?.['type'] === 'Identifier' && ['LoopRefusal', 'refused'].includes(String(callee['value'])) && args[0]?.['type'] === 'NumericLiteral' && args[0]['value'] === 410) return true;
       }
       if (part['type'] === 'Identifier' && node === part) {
         const name = String(part['value']);
         if (!seen.has(name)) {
           seen.add(name);
-          if ((definitions.get(name) ?? []).some(definition => containsGone(definition, seen))) return true;
+          if ((definitions.get(name) ?? []).some((definition) => containsGone(definition, seen))) return true;
         }
       }
       if (part['type'] !== 'CallExpression') continue;
@@ -464,94 +596,47 @@ export function deadHttpViolations(root: string): ArchitectureViolation[] {
       const name = String(property['value']);
       if (seen.has(name)) continue;
       seen.add(name);
-      if ((definitions.get(name) ?? []).some(definition => containsGone(definition, seen))) return true;
+      if ((definitions.get(name) ?? []).some((definition) => containsGone(definition, seen))) return true;
     }
     return false;
   };
-  const walkMounted = (source: string, appName: string, prefix: string, visited: Set<string>): boolean => {
-    const identity = `${source}:${appName}`;
-    if (visited.has(identity)) return false;
-    visited.add(identity);
-    const parsed = parseModule(root, source);
-    const nodes = [...nodesOf(parsed.ast)];
-    const declared = nodes.some(node => {
-      if (node['type'] !== 'VariableDeclarator') return false;
-      const id = node['id'] as Node | undefined;
-      const init = node['init'] as Node | undefined;
-      const ctor = init?.['callee'] as Node | undefined;
-      return id?.['type'] === 'Identifier' && id['value'] === appName && init?.['type'] === 'NewExpression' && ctor?.['type'] === 'Identifier' && ctor['value'] === 'Hono';
-    });
-    if (!declared) {
-      for (const imp of nodes.filter(node => node['type'] === 'ImportDeclaration')) {
-        const specifier = String((imp['source'] as Node | undefined)?.['value'] ?? '');
-        if (!specifier.startsWith('.')) continue;
-        for (const binding of (imp['specifiers'] as Node[] | undefined) ?? []) {
-          const local = binding['local'] as Node | undefined;
-          if (local?.['value'] !== appName || binding['type'] !== 'ImportSpecifier') continue;
-          const imported = (binding['imported'] as Node | undefined)?.['value'] ?? appName;
-          const joined = resolveImport(dirnamePosix(source), specifier);
-          const base = joined.endsWith('.js') ? joined.slice(0, -3) : joined;
-          const target = [`${base}.ts`, `${base}.tsx`, joined].find(candidate => existsSync(absolutePathOf(root, candidate)));
-          return target !== undefined && walkMounted(target, String(imported), prefix, visited);
-        }
-      }
-      return false;
-    }
-    const localConstants = new Map([...stringConstantsOfModule(root, source), ...importedStringConstantsOf(root, source)]);
-    for (const node of nodes) {
-      if (node['type'] !== 'CallExpression') continue;
-      const callee = node['callee'] as Node | undefined;
-      const object = callee?.['object'] as Node | undefined;
-      const property = callee?.['property'] as Node | undefined;
-      if (callee?.['type'] !== 'MemberExpression' || object?.['type'] !== 'Identifier' || object['value'] !== appName || property?.['type'] !== 'Identifier') continue;
-      const method = String(property['value']);
-      if (![...HONO_METHODS, ...HONO_MOUNTS].includes(method)) continue;
-      const args = ((node['arguments'] as Node[] | undefined) ?? []).map(arg => (arg['expression'] as Node | undefined) ?? arg);
-      const routePath = pathOf(args[method === 'on' ? 1 : 0], localConstants, api);
-      const line = lineAt(parsed.bytes, (node['span'] as { start: number }).start);
-      if (routePath === undefined) {
-        found.push({ rule: 'no-dead-http-routes', file: source, line, symbol: `unreadable route on ${appName}` });
-        continue;
-      }
-      const fullPath = `${prefix.endsWith('/') ? prefix.slice(0, -1) : prefix}${routePath.startsWith('/') ? routePath : `/${routePath}`}`;
-      if (HONO_MOUNTS.includes(method)) {
-        const nested = args[1];
-        if (method !== 'route' || nested?.['type'] !== 'Identifier' || !walkMounted(source, String(nested['value']), fullPath, new Set(visited))) found.push({ rule: 'no-dead-http-routes', file: source, line, symbol: `unreadable mount ${method}` });
-      } else {
-        paths.add(fullPath);
-        if (containsGone(args.at(-1))) found.push({ rule: 'no-dead-http-routes', file: source, line, symbol: `410 route ${fullPath}` });
-      }
-    }
-    return true;
-  };
-  const calls = [...nodesOf(ast)].filter(node => {
-    if (node['type'] !== 'CallExpression') return false;
-    const callee = node['callee'] as Node | undefined;
-    if (callee?.['type'] === 'Identifier' && callee['value'] === 'route') return true;
-    const object = callee?.['object'] as Node | undefined;
-    const property = callee?.['property'] as Node | undefined;
-    return callee?.['type'] === 'MemberExpression' && object?.['type'] === 'Identifier' && ['app', 'homeApp'].includes(String(object['value'])) && property?.['type'] === 'Identifier' && [...HONO_METHODS, ...HONO_MOUNTS].includes(String(property['value']));
-  });
-  for (const call of calls) {
-    const callee = call['callee'] as Node;
-    const property = callee['property'] as Node | undefined;
-    const name = String(property?.['value'] ?? 'route');
-    const args = ((call['arguments'] as Node[] | undefined) ?? []).map(arg => (arg['expression'] as Node | undefined) ?? arg);
-    const path = pathOf(args[name === 'on' || callee['type'] === 'Identifier' ? 1 : 0], constants, api);
-    const line = lineAt(bytes, (call['span'] as { start: number }).start);
-    if (callee['type'] === 'MemberExpression' && HONO_MOUNTS.includes(name)) {
-      const child = args[1];
-      if (name !== 'route' || path === undefined || child?.['type'] !== 'Identifier' || !walkMounted(file, String(child['value']), path, new Set())) {
-        found.push({ rule: 'no-dead-http-routes', file, line, symbol: `unreadable mount ${name}` });
-      }
+  for (const one of registrationsOf(root)) {
+    // A registration on the API app beside the helper is the read policy's finding; a child it mounts is read through
+    // above, so its own routes are checked here like any other.
+    if (one.outsideHelper) continue;
+    if (one.unresolvedMount) {
+      found.push({ rule: 'no-dead-http-routes', file: one.source, line: one.line, symbol: `unreadable mount ${one.callName}` });
       continue;
     }
-    if (path !== undefined) paths.add(path);
-    if (containsGone(args.at(-1))) {
-      found.push({ rule: 'no-dead-http-routes', file, line, symbol: `410 route ${path ?? '<unknown>'}` });
+    if (one.path === undefined) {
+      found.push({ rule: 'no-dead-http-routes', file: one.source, line: one.line, symbol: `unreadable route on ${one.app === 'home' ? 'homeApp' : 'app'}` });
+      continue;
+    }
+    paths.add(one.path);
+    if (containsGone(one.handler)) found.push({ rule: 'no-dead-http-routes', file: one.source, line: one.line, symbol: `410 route ${one.path}` });
+  }
+  // A key is dead when the UI never calls it and no programmatic client is named for it: removing the last browser
+  // call must fail the check rather than leave the address behind.
+  const used = new Set<string>();
+  for (const source of moduleSet(root, ['wiki/app/src']).modules) {
+    if (source.includes('.test.')) continue;
+    const tree = parseModule(root, source).ast;
+    for (const node of nodesOf(tree)) {
+      if (node['type'] === 'MemberExpression') {
+        const object = node['object'] as Node | undefined;
+        const property = node['property'] as Node | undefined;
+        if (object?.['type'] === 'Identifier' && object['value'] === 'API' && property?.['type'] === 'Identifier') used.add(String(property['value']));
+      }
+      const texts: string[] = [];
+      if (node['type'] === 'StringLiteral') texts.push(String(node['value']));
+      if (node['type'] === 'TemplateLiteral') for (const quasi of (node['quasis'] as Node[] | undefined) ?? []) texts.push(String(quasi['cooked'] ?? quasi['raw'] ?? ''));
+      for (const text of texts) for (const [key, path] of api) if (text === path || text.startsWith(`${path}?`)) used.add(key);
     }
   }
-  for (const [key, path] of api) if (!paths.has(path)) found.push({ rule: 'no-dead-http-routes', file: 'src/knowledge/addresses.ts', line: 1, symbol: `orphan ${key}: ${path}` });
+  for (const [key, path] of api) {
+    if (!paths.has(path)) found.push({ rule: 'no-dead-http-routes', file: 'src/knowledge/addresses.ts', line: 1, symbol: `orphan ${key}: ${path}` });
+    else if (!used.has(key) && !PROGRAMMATIC_CLIENTS.has(key)) found.push({ rule: 'no-dead-http-routes', file: 'src/knowledge/addresses.ts', line: 1, symbol: `unused client ${key}: ${path}` });
+  }
   return orderedViolations(found);
 }
 

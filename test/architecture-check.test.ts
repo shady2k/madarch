@@ -177,6 +177,18 @@ test('named 410 handlers fail, ordinary numeric data passes and scripts cannot s
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test('addresses need a browser caller', async () => {
+  const root = fixtureProject();
+  try {
+    writeModule(root, 'src/knowledge/addresses.ts', ["export const API = { source: '/api/source' } as const;"]);
+    writeModule(root, 'src/server/http.ts', ["route('GET', API.source, handler);"]);
+    const rules = ['no-dead-http-routes'] as const;
+    expect((await architectureCheck({ root, rules })).found.some(one => one.symbol?.includes('unused client source'))).toBe(true);
+    writeModule(root, 'wiki/app/src/client.ts', ["fetch('/api/source');"]);
+    expect((await architectureCheck({ root, rules })).found.some(one => one.symbol?.includes('unused client source'))).toBe(false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 function lineOf(lines: readonly string[], text: string): number {
   const index = lines.findIndex((line) => line.includes(text));
   if (index < 0) throw new Error(`the fixture's case writes ${JSON.stringify(text)} on no line`);
@@ -1409,6 +1421,34 @@ describe('the reads and names of decision 0036, section 8', () => {
     const unread = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
     expect(unread).toHaveLength(1);
     expect(unread[0]).toContain('not a literal path on the products home');
+  });
+
+  test('both policies read a mounted child app by the same registrations', async () => {
+    const root = fixtureProject();
+    writeModule(root, 'src/knowledge/addresses.ts', ["export const API = { products: '/api/products' } as const;"]);
+    const server = (mounted: string): string[] => [
+      '/** The one way in. */',
+      "import { API } from '../knowledge/addresses.js';",
+      'const homeApp = new Hono();',
+      'const child = new Hono();',
+      "child.get('/products', handle);",
+      "route('GET', '/graphql/schema', handle);",
+      mounted,
+    ];
+    // The home keeps GET /api/products, registered in a child app under its mount prefix: both policies read it.
+    writeModule(root, 'src/server/http.ts', server("homeApp.route('/api', child);"));
+    for (const rule of ['graphql-only-reads', 'no-dead-http-routes'] as const) {
+      expect(architectureProblemLines(await architectureCheck({ root, rules: [rule] })), rule).toEqual([]);
+    }
+    // A mount this check cannot resolve is refused by both policies rather than read as a route.
+    writeModule(root, 'src/server/http.ts', server("homeApp.route('/api', missing);"));
+    const reads = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toContain('mounted child app whose routes no rule reads');
+    const dead = architectureProblemLines(await architectureCheck({ root, rules: ['no-dead-http-routes'] }));
+    // The unresolvable mount is refused, and the address it alone answered is an orphan beside it.
+    expect(dead.some((one) => one.includes('unreadable mount route'))).toBe(true);
+    expect(dead.some((one) => one.includes('orphan products: /api/products'))).toBe(true);
   });
 
   test('a kind name in the server layer fails, and the catalogue written as data does not', async () => {
