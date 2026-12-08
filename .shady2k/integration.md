@@ -257,7 +257,7 @@ are the repository's installation, and each person's plugin and hooks are theirs
   - **Phases:** the commit-msg hook runs `product` on every commit; `feature`
     for each change owning a task of a commit that stages product code
     (anything outside `docs/`, `.shady2k/`, `.beads/`, `.githooks/`,
-    `.github/workflows/`, root `*.md` and root dotfiles); `close` for the owning change of a staged
+    `.github/workflows/`, `.github/CODEOWNERS`, root `*.md` and root dotfiles); `close` for the owning change of a staged
     `docs/system/capabilities/` file, which is refused if no change linked by
     the commit proposes that capability. A supporting change may not carry
     product code, and only `<capability>.md` files may live in
@@ -276,7 +276,8 @@ are the repository's installation, and each person's plugin and hooks are theirs
     staged ones. Root dotfiles (`.gitattributes`, `.env`, …) count as tooling,
     not product code; `.github/workflows/` is the workflow's own tooling (owner decision
     2026-09-27: CI decides which checks run and cannot change what the product
-    does); any other path outside the listed directories counts as product
+    does). `.github/CODEOWNERS` is review policy. Any other path outside the
+    listed directories counts as product
     code, other dot-directories such as the rest of `.github/` included.
   - **Policy:** `.shady2k/document-policy.json`. Behavior and no-behavior
     changes owe `static`, `test`, `mutation` and `review`, plus the checks their

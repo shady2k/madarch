@@ -14,7 +14,7 @@ their configuration, CI workflows and repository ownership rules.
 
 GitHub reads ownership rules from the base branch. The shared template covers
 the milestone directory and the repository's workflow and ownership files.
-Madarch keeps its backlog tooling and configuration in , so the
+Madarch keeps its backlog tooling and configuration in `.shady2k/`, so the
 repository uses an additional rule for that directory.
 
 ## Out of scope
