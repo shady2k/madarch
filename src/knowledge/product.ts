@@ -46,8 +46,8 @@ import { byCodePoint } from '../model/order.js';
 import { readProduct, type ProductIdentity } from '../product/manifest.js';
 import { MANIFESTS_GUIDE } from '../product/guides.js';
 import { productRepositoryId } from '../product/identity.js';
-import { catalogueFileTextRole, fileTextExclusions } from './file-text-kind.js';
-import { fileTextKind, KINDS_FILE, readKinds, readKindsFrom, setKindsLanguage, type KindsManifest } from '../product/manifest/kinds.js';
+import { resolveFileText, type FileTextRole } from './file-text-kind.js';
+import { KINDS_FILE, readKinds, readKindsFrom, setKindsLanguage, type KindsManifest } from '../product/manifest/kinds.js';
 import { applyReset, planReset, type ResetPlan } from './reset.js';
 import type { KnowledgeFillResult, KnowledgeFillRun } from './fill-run.js';
 import { enqueueFillRun, FILL_RUN_QUEUE, openFillRunQueue, openRunOwnership } from '../fill/run-jobs.js';
@@ -308,29 +308,26 @@ function requestsSource(document: DocumentNode, name: string | null | undefined)
  * leaves the answer to the repository's pinned commit. The record layer makes the read and this module runs no statement
  * of its own: the executor below is the one that read takes.
  */
-export async function graphFileBlobIn(tx: Parameters<typeof readFileBlobIn>[0], manifest: KindsManifest, repository: string, path: string): Promise<string | null | undefined> {
+export async function graphFileBlobIn(tx: Parameters<typeof readFileBlobIn>[0], manifest: KindsManifest, repository: string, path: string, resolved?: FileTextRole): Promise<string | null | undefined> {
   // The kind and its roles are the product's declaration, or the catalogue's when its manifest names none (decision
-  // 0037): the engine holds no field name of its own.
-  const declared = fileTextKind(manifest) ?? undefined;
-  const roles = declared?.fileText ?? catalogueFileTextRole();
-  const kindName = declared?.name ?? roles.kind;
-  if (kindName === undefined) return undefined;
-  const parent = declared?.keyEdges?.find(one => one.role === roles.repository)
-    ?? manifest.kinds.get(kindName)?.keyEdges?.find(one => one.role === roles.repository);
-  if (parent === undefined) return undefined;
+  // 0037): the engine holds no field name of its own, and a caller that has already resolved them passes them in, so
+  // the declaration is read once for a whole source request (madarch-e0xy3).
+  const roles = resolved ?? resolveFileText(manifest);
+  const parent = roles.parent;
+  if (parent === undefined || roles.repositories.size === 0) return undefined;
   const contract = withAssertionContract(withManifestContract(graphContractOf(manifest)));
   const edge = contract.edge.find(one => one.name === parent.edge);
   if (edge === undefined) return undefined;
   // The edge declares the kinds a repository is (0039): the read narrows by those, and by the repository's own key, so
   // neither the parent nor the file is found by walking a kind.
   const parentKinds = endpointKindNames(parent.direction === 'from' ? edge.to : edge.from, contract.vertex);
-  const parentKeyFields = parentKinds.length === 1 ? contract.vertex.find(vertex => vertex.name === parentKinds[0])?.key ?? [] : [];
-  const parentKey = parentKeyFields.length === 1 ? { [parentKeyFields[0]!]: repository } : { name: repository };
+  const address = parentKinds.length === 1 ? roles.repositories.get(parentKinds[0]!) : undefined;
+  const parentKey = address !== undefined ? { [address]: repository } : { name: repository };
   // The mode is the kind's own declaration, as the GraphQL source read takes it: a kind that declares none states no
   // link, and the read asks for no field the kind does not declare.
-  const mode = contract.vertex.find(vertex => vertex.name === kindName)?.fields.some(field => field.name === 'mode') === true ? 'mode' : undefined;
+  const fields = { path: roles.path, blob: roles.blob, ...(roles.mode === undefined ? {} : { mode: roles.mode }) };
   return await withSpan('graph.source.file', {}, async () => await readFileBlobIn(tx, {
-    kind: kindName, path, fields: { path: roles.path, blob: roles.blob, ...(mode === undefined ? {} : { mode }) },
+    kind: roles.kind, path, fields,
     parent: { kinds: parentKinds, edge: parent.edge, direction: parent.direction, key: parentKey },
   }, { contract, currentValues: true, includeEvidence: false }));
 }
@@ -3342,14 +3339,15 @@ export class KnowledgeProduct {
     const own = productRepositoryId(product);
     const named = repository ?? own;
     if (named !== own && !product.repos.some(repo => repo.name === named)) return undefined;
-    if (!visibleSourcePath(path, fileTextExclusions(read.manifest))) return undefined;
+    const roles = resolveFileText(read.manifest);
+    if (!visibleSourcePath(path, roles.exclusions)) return undefined;
     if (named === own) {
       const stored = await (await this.open()).run(tx => publishedSourceText(tx, read.manifest, path));
       if (stored !== undefined) return { ...sourceTextOf(stored, options), repository: named, path, commit: null };
     }
-    const graphBlob = named === own ? undefined : await this.graphFileBlob(named, path, read.manifest);
+    const graphBlob = named === own ? undefined : await this.graphFileBlob(named, path, read.manifest, roles);
     if (graphBlob === null) return undefined;
-    const held = graphBlob === undefined ? await (await this.pinnedSources(product))(named, path, fileTextExclusions(read.manifest)) : undefined;
+    const held = graphBlob === undefined ? await (await this.pinnedSources(product))(named, path, roles.exclusions) : undefined;
     const blob = graphBlob ?? held?.blob;
     if (blob === undefined) return undefined;
     const commit = held?.reader.commit ?? this.pins.get(named)?.commit ?? null;
@@ -3359,9 +3357,9 @@ export class KnowledgeProduct {
     return { ...result, blob, from: range.from, repository: named, path, commit, ...(range.moved ? { moved: true } : {}) };
   }
 
-  private async graphFileBlob(repository: string, path: string, manifest: KindsManifest): Promise<string | null | undefined> {
+  private async graphFileBlob(repository: string, path: string, manifest: KindsManifest, roles: FileTextRole): Promise<string | null | undefined> {
     const owner = await this.open();
-    return await owner.transaction('snapshot', async tx => await graphFileBlobIn(tx, manifest, repository, path));
+    return await owner.transaction('snapshot', async tx => await graphFileBlobIn(tx, manifest, repository, path, roles));
   }
 
   /** The store's read queue: the one fill queue, declared for reads too, and closed with the product. */

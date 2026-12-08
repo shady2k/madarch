@@ -1,0 +1,353 @@
+nodes:
+  - id: node-file
+    kind: code.file
+    span: required
+    spanNamesSelf: true
+    requireWholeProperties:
+      - lines
+    recordKeyPrefix: "code.file:"
+  - id: node-symbol
+    kind: code.symbol
+    span: required
+    requireProperties:
+      - path
+      - name
+    recordKeyPrefix: "code.symbol:"
+    escalate:
+      - id: interface-without-implementation
+        reason: an interface with no implementation or reference
+        when:
+          type: all
+          of:
+            - type: property
+              name: symbolKind
+              equals: interface
+            - type: not
+              of:
+                type: neighbours
+                query:
+                  direction: in
+                  kinds:
+                    - code.implements
+                    - code.inherits
+                    - code.uses-type
+                    - code.references
+                  atLeast: 1
+  - id: node-database
+    kind: code.database
+    span: required
+    requireProperties:
+      - path
+    requireEvidenceKinds:
+      - schema
+      - connection
+      - deployment-connection
+      - driver
+    checkEvidenceLines: true
+    evidenceNamesLabel: true
+    escalate:
+      - id: database-without-table
+        reason: a database with no table, migration or use
+        when: &a2
+          type: not
+          of:
+            type: neighbours
+            query:
+              direction: both
+              atLeast: 1
+  - id: node-table
+    kind: code.table
+    span: required
+    requireProperties:
+      - database
+      - schema
+    escalate:
+      - id: table-without-reader-or-writer
+        reason: a table nobody reads or writes
+        when:
+          type: not
+          of:
+            type: neighbours
+            query:
+              direction: in
+              kinds:
+                - code.reads-table
+                - code.writes-table
+              atLeast: 1
+  - id: node-column
+    kind: code.column
+    span: required
+    requireProperties:
+      - type
+  - id: node-route
+    kind: code.route
+    span: required
+    requireProperties:
+      - method
+      - path
+    escalate:
+      - id: route-without-handler
+        reason: a route with no registered handler
+        when:
+          type: not
+          of:
+            type: neighbours
+            query:
+              direction: out
+              kinds:
+                - code.handled-by
+              atLeast: 1
+  - id: node-operation
+    kind: code.operation
+    span: required
+    requireOneOfProperties:
+      - method
+      - rpc
+    escalate:
+      - id: operation-without-route
+        reason: a contract operation no route serves
+        when:
+          type: not
+          of:
+            type: neighbours
+            query:
+              direction: in
+              kinds:
+                - code.serves
+              atLeast: 1
+  - id: node-channel
+    kind: code.channel
+    span: required
+    escalate:
+      - id: channel-without-consumer
+        reason: a channel with no consumer
+        when:
+          type: not
+          of:
+            type: neighbours
+            query:
+              direction: in
+              kinds:
+                - code.consumes
+              atLeast: 1
+  - id: node-k8s-deployment
+    kind: code.k8s-deployment
+    span: required
+    escalate:
+      - id: deployment-without-image
+        reason: a deployment with no image
+        when:
+          type: not
+          of:
+            type: neighbours
+            query:
+              direction: out
+              kinds:
+                - code.runs
+              otherKinds:
+                - code.image
+              atLeast: 1
+  - id: node-test-case
+    kind: code.test-case
+    span: required
+    escalate:
+      - id: test-without-subject
+        reason: a test that tests nothing
+        when:
+          type: not
+          of:
+            type: neighbours
+            query:
+              direction: out
+              kinds:
+                - code.tests
+              atLeast: 1
+  - id: node-env-var
+    kind: code.env-var
+    span: required
+    escalate:
+      - id: env-var-without-definition
+        reason: an environment variable read but defined nowhere
+        when:
+          type: not
+          of:
+            type: neighbours
+            query:
+              direction: in
+              kinds:
+                - code.defines
+              atLeast: 1
+  - id: node-env-definition
+    kind: code.env-definition
+    span: required
+    escalate:
+      - id: env-definition-without-reader
+        reason: an environment variable defined but never read
+        when:
+          type: not
+          of:
+            type: target
+            query:
+              direction: out
+              kinds:
+                - code.defines
+              atLeast: 1
+            then:
+              type: neighbours
+              query:
+                direction: in
+                kinds:
+                  - code.reads-env
+                atLeast: 1
+  - id: node-commit
+    kind: code.commit
+    span: optional
+    requireProperties:
+      - committedAt
+    recordKeyPrefix: "code.commit:"
+    recordKeyHexLength: 40
+  - id: node-snapshot
+    kind: code.snapshot
+    span: optional
+    requireProperties:
+      - commit
+    requireHexProperties:
+      - commit
+    recordKeyPrefix: "code.snapshot:"
+  - id: node-task
+    kind: code.task
+    span: optional
+    recordKeyPrefix: "code.task:"
+  - id: node-author
+    kind: code.author
+    span: optional
+    recordKeyPrefix: "code.author:"
+  - id: node-repository
+    kind: code.repository
+    span: optional
+    requireProperties:
+      - path
+  - id: node-code-other
+    kindPrefix: code.
+    span: required
+  - id: node-knowledge-page
+    kind: knowledge:page
+    span: optional
+    requireProperties:
+      - file
+      - digest
+  - id: node-knowledge-section
+    kind: knowledge:section
+    span: optional
+    requireProperties:
+      - path
+      - anchor
+  - id: node-knowledge-statement
+    kind: knowledge:statement
+    span: optional
+    requireProperties:
+      - page
+      - line
+      - text
+  - id: node-knowledge-product
+    kind: knowledge:product
+    span: optional
+    requireProperties:
+      - key
+  - id: node-knowledge-other
+    kindPrefix: "knowledge:"
+    span: optional
+  - id: node-engine
+    kindPrefix: "engine:"
+    span: optional
+  - id: node-fallback
+    kindPrefix: ""
+    span: if-present
+edges:
+  - id: edge-uses-database
+    kind: code.uses-database
+    span: if-present
+    fromKinds:
+      - code.service
+    toKinds:
+      - code.database
+  - id: edge-reads-table
+    kind: code.reads-table
+    span: if-present
+    fromKinds:
+      - code.symbol
+    toKinds:
+      - code.table
+  - id: edge-writes-table
+    kind: code.writes-table
+    span: if-present
+    fromKinds:
+      - code.file
+      - code.symbol
+    toKinds:
+      - code.table
+  - id: edge-foreign-key
+    kind: code.foreign-key
+    span: if-present
+    fromKinds:
+      - code.column
+    toKinds:
+      - code.column
+    requireProperties:
+      - target_column
+      - position
+  - id: edge-alters
+    kind: code.alters
+    span: if-present
+    fromKinds:
+      - code.migration
+    toKinds:
+      - code.column
+      - code.table
+    requireProperties:
+      - object
+  - id: edge-covers
+    kind: code.covers
+    span: if-present
+    fromKinds:
+      - code.index
+    toKinds:
+      - code.column
+  - id: edge-occurrence
+    kind: code.occurrence
+    span: optional
+    permitPosition: true
+  - id: edge-knowledge
+    kindPrefix: "knowledge:"
+    span: optional
+    structuralKinds: &a1
+      - code.authored
+      - code.backed-by
+      - code.carries
+      - code.changed-with
+      - code.cycle-member
+      - code.declares
+      - code.describes-file
+      - code.facet-of
+      - code.flows-into
+      - code.held
+      - code.parent
+      - code.renamed-from
+      - code.resolves
+      - code.tasks
+      - code.tests
+      - code.touched
+      - knowledge:grounded-by
+      - knowledge:mentions
+      - knowledge:relates
+      - knowledge:statement-of
+  - id: edge-fallback
+    kindPrefix: ""
+    span: if-present
+    structuralKinds: *a1
+    permitPosition: true
+escalations:
+  - id: node-without-edge
+    kindPrefix: ""
+    reason: a node with no edge
+    when: *a2

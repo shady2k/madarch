@@ -20,7 +20,7 @@ beforeEach(async () => {
   globalThis.fetch = (async (input, init) => {
     expect(String(input)).toBe('/products/shop/graphql');
     requests.push(JSON.parse(String(init?.body)));
-    return new Response(JSON.stringify({ data: { source: response, repository: { files: { edges: file === null ? [] : [{ node: file }] } } } }));
+    return new Response(JSON.stringify({ data: { source: response == null ? null : { ...response as object, fileId: file?.id ?? null, fileKind: file?.kind ?? null } } }));
   }) as typeof fetch;
 });
 function context(data: unknown, params = { path: '.', urlPath: 'url', repoVariable: 'repo', pathVariable: 'path' } as Record<string, unknown>): SectionContext {
@@ -184,8 +184,7 @@ for (const linked of [true, false]) test(`a retained source walks to ${linked ? 
   try {
     await act(async () => { root.render(createElement(SourcePageSection, { context: base })); });
     // The pinned read names the file's entity, not only its retained text.
-    expect(requests[0]?.query).toContain('entityByKey(kind: "code.repository", key: { name: $repository })');
-    expect(requests[0]?.query).toContain('related(edge: "code.file-repository", inverse: true, kinds: ["code.file"], where: { path: { _eq: $path } }');
+    expect(requests[0]?.query).toContain('fileId fileKind');
     expect(requests[0]?.variables).toEqual({ repository: 'core', path: 'src/adapters/schemas/graph-definition.ts', from: 72, to: 77, evidenceTarget });
     // The file that is open is named, and the page says this is the retained version of it.
     expect(box.querySelector('[data-testid="source-file-name"]')?.textContent).toBe('graph-definition.ts');

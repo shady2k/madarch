@@ -11,6 +11,8 @@ import { parseKinds } from '../src/product/manifest/kinds.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
+import { GraphReader } from '../src/knowledge/graph-read.js';
+import { executeGraphql } from '../src/graph/graphql-execute.js';
 import { graphFiles } from '../src/graph/plugin-turns.js';
 import { answerPluginGraphQuery, pluginGraphAnswerer, recordedRepositoryOf } from '../src/fill/plugin-turns.js';
 import { closeTrace, currentSpan, openTrace, runInTrace } from '../src/obs/trace.js';
@@ -27,12 +29,13 @@ const encode = (value: unknown): unknown => value instanceof Map
   : value !== null && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, held]) => [key, encode(held)]))
   : value;
 
-const manifestOf = (pathField = 'path'): ReturnType<typeof parseKinds> => {
+const manifestOf = (pathField = 'path', explicit = false): ReturnType<typeof parseKinds> => {
   const manifest = parseKinds({ root: {
     kinds: {
       'fixture.file': {
-        source: 'graph', key: ['path'], 'key-edges': [{ role: 'repository', edge: 'fixture.owner', side: 'from' }],
-        fields: [...new Set(['path', pathField])].map(name => ({ name, type: 'text', producers: ['fixture'] })),
+        source: 'graph', key: [explicit ? pathField : 'path'], 'key-edges': [{ role: explicit ? 'parent' : 'repository', edge: 'fixture.owner', side: 'from' }],
+        ...(explicit ? { 'file-text': { repository: 'parent', path: pathField, blob: 'revision' }, exclude: ['local-only/**'] } : {}),
+        fields: [...new Set(['path', pathField, ...(explicit ? ['revision'] : [])])].map(name => ({ name, type: 'text', producers: ['fixture'] })),
       },
       'fixture.repository': { source: 'graph', key: ['name'], fields: [{ name: 'name', type: 'text', producers: ['fixture'] }] },
       'fixture.other': { source: 'graph', key: ['name'], fields: [{ name: 'name', type: 'text', producers: ['fixture'] }] },
@@ -312,7 +315,7 @@ test('the run\'s code pins decide which files a plugin reads, through the plugin
       (await answerPluginGraphQuery(answerer(pinned), JSON.stringify({ read: 'plugin', method: 'files', args: ['**'] })))[0];
     // The pinned run reads the file of its own repository alone, and never the same path under the old one.
     expect(await asked(['repo-new'])).toEqual([
-      { kind: 'code.file', key: { path: 'src/main.ts' }, keyEdges: { repository: { kind: 'fixture.repository', key: { name: 'repo-new' } } } },
+      { kind: 'fixture.file', key: { path: 'src/main.ts' }, keyEdges: { repository: { kind: 'fixture.repository', key: { name: 'repo-new' } } } },
     ]);
     // An unpinned read lists every active file: a conformance probe and a stage fixture ask it that way.
     expect((await asked(undefined) as readonly unknown[]).map((row) => canonicalRow(row))).toEqual([
@@ -344,5 +347,55 @@ test('membership errors are reported for every file before any key edge error', 
       membership('mixed-b.ts', 'mixed-b-live', repository('mixed-b-other')),
     ] });
     await expect(graphFiles(owner, contract)).rejects.toThrow(/\/fixture\/catalog\.yaml:1: file .* has ambiguous repository membership$/);
+  } finally { await owner.close(); }
+}, 60_000);
+
+
+test('published file-text roles select source identity and inventory, and exclude the same paths', async () => {
+  const manifest = manifestOf('location', true);
+  const { owner, contract, publish } = await fixture(manifest);
+  try {
+    const paths = ['src/a.ts', 'local-only/private.ts'];
+    await publish({
+      vertices: [
+        repositoryDraft('repo'),
+        ...paths.map(path => ({
+          ...file(path, 'repo'), key: { location: path }, keyEdges: { parent: repository('repo') }, values: { revision: 'a'.repeat(40) },
+        })),
+      ],
+      removals: [],
+    });
+    const answerer = pluginGraphAnswerer({ owner, contract, manifest, sourceUid: TEST_SOURCE_UID });
+    const visible = [{ kind: 'fixture.file', key: { location: 'src/a.ts' }, keyEdges: { parent: repository('repo') } }];
+    expect(await answerer.files('**')).toEqual(visible);
+    expect(await answerer.files('**', undefined, ['local-only/private.ts'])).toEqual([]);
+    const at = await owner.transaction('snapshot', async tx => (await tx.query<{ at: string }>(
+      'SELECT clock_timestamp()::text AS at',
+    )).rows[0]!.at);
+    const captured = { unitUid: TEST_SOURCE_UID, validAt: at, recordedAt: at, standing: true } as const;
+    expect(await answerer.files('**', captured)).toEqual(visible);
+    expect(await answerer.files('**', captured, ['local-only/private.ts'])).toEqual([]);
+    const read: string[] = [];
+    const answer = await executeGraphql(owner, {
+      folder: '/fixture', manifest, sourceProduct: { own: '', linked: ['repo'] },
+      readText: async ask => {
+        read.push(ask.path);
+        return { text: 'visible' };
+      },
+    }, { query: `{
+      shown: source(repository: "repo", path: "src/a.ts") { text fileId fileKind }
+      excluded: source(repository: "repo", path: "local-only/private.ts") { text }
+    }` });
+    expect(answer.body).toEqual({ data: {
+      shown: { text: 'visible', fileId: expect.any(String), fileKind: 'fixture.file' },
+      excluded: null,
+    } });
+    expect(read).toEqual(['src/a.ts']);
+    const reader = new GraphReader(owner, () => new Date().toISOString(), undefined, undefined, undefined,
+      new Map([['fixture.file', { kind: 'fixture.file', table: 'fixture_file', key: ['location'], keyEdges: manifest.kinds.get('fixture.file')?.keyEdges, columns: ['location'], types: {} }]]),
+      undefined, contract, manifest);
+    expect(await reader.fileFacts('', 10)).toEqual({ total: 1, rows: [expect.objectContaining({
+      path: 'src/a.ts', repository: 'repo', scope: expect.any(String),
+    })] });
   } finally { await owner.close(); }
 }, 60_000);

@@ -19,8 +19,9 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { byCodePoint } from '../model/order.js';
-import { semanticBinding } from '../knowledge/semantic-bindings.js';
-import { fileTextKind, homeKind, kindsInDependencyOrder, matchesAny, type KindDecl, type KindsManifest, type PluginDecl } from '../product/manifest/kinds.js';
+import { fileRepositoryOf, resolveFileText, type FileTextRole } from '../knowledge/file-text-kind.js';
+import { visibleSourcePath } from '../knowledge/product-pinned-source.js';
+import { homeKind, kindsInDependencyOrder, matchesAny, type KindDecl, type KindsManifest, type PluginDecl } from '../product/manifest/kinds.js';
 import { productEntityOf } from '../product/manifest.js';
 import type { GraphContract } from '../graph/contract.js';
 import { graphFiles, producerEdgeKeys, producerEntities, producerRepositoryEvidence, successfulPluginSnapshots, pluginSnapshotVertices, pluginGraphValue, pluginGraphValues, type GraphValueAnswer, pluginPartitionOutcome, sdkReference, type PluginSnapshot } from '../graph/plugin-turns.js';
@@ -263,16 +264,16 @@ function outputKindsOf(manifest: KindsManifest, plugin: PluginDecl): KindDecl[] 
  * the catalogue calls a file's path; an exclusion a kind keyed otherwise declares names no path of these edges.
  */
 function exclusionsOf(unit: KindDecl, edgeOutputs: readonly { readonly from: string; readonly to: string }[], manifest: KindsManifest): readonly string[] | undefined {
-  const pathRole = fileTextKind(manifest)?.fileText?.['path'];
+  const file = resolveFileText(manifest);
   const patterns: string[] = [];
-  const add = (decl: KindDecl | undefined): void => {
-    for (const pattern of decl?.exclude ?? []) if (!patterns.includes(pattern)) patterns.push(pattern);
+  const add = (decl: KindDecl): void => {
+    for (const pattern of (decl.name === file.kind ? file.exclusions : decl.exclude ?? [])) if (!patterns.includes(pattern)) patterns.push(pattern);
   };
   add(unit);
   for (const edge of edgeOutputs) for (const end of new Set([edge.from, edge.to])) {
     if (end === unit.name) continue;
     const kind = manifest.kinds.get(end);
-    if (kind === undefined || pathRole === undefined || kind.key?.includes(pathRole) !== true) continue;
+    if (kind === undefined || kind.key?.includes(file.path) !== true) continue;
     add(kind);
   }
   return patterns.length === 0 ? undefined : patterns;
@@ -442,16 +443,7 @@ async function producerOwnFacts(wiring: Pick<PluginTurnWiring, 'owner' | 'manife
  * run's pin set still decides whether it is an input of this run (ALX-2113).
  */
 export function recordedRepositoryOf(manifest: KindsManifest, keyEdges: Readonly<Record<string, import('../plugin/protocol.js').PluginEntityRef>>): string | undefined {
-  const repositoryRole = semanticBinding(manifest, 'repository');
-  const nameField = repositoryRole.fields['name'];
-  if (nameField === undefined) return undefined;
-  for (const role of Object.keys(keyEdges).sort(byCodePoint)) {
-    const parent = keyEdges[role];
-    if (parent === undefined || parent.kind !== repositoryRole.kind) continue;
-    const name = parent.key[nameField];
-    if (typeof name === 'string') return name;
-  }
-  return undefined;
+  return fileRepositoryOf(resolveFileText(manifest), keyEdges);
 }
 
 /**
@@ -486,6 +478,7 @@ function memoize<Answer>(cache: Map<string, Promise<Answer>>, key: string, read:
 }
 
 export function pluginGraphAnswerer(wiring: Pick<PluginTurnWiring, 'owner' | 'manifest' | 'contract' | 'sourceUid' | 'pinnedRepositories'>, cache = createPluginGraphCache()): PluginGraphReader {
+  const fileText = resolveFileText(wiring.manifest);
   const pinned = wiring.pinnedRepositories === undefined ? undefined : new Set(wiring.pinnedRepositories);
   const vertices = (snapshot: import('../graph/plugin-turns.js').PluginSnapshot, kind: string, keysOnly = false) => {
     const identity = canonicalJsonDigest({ snapshot, kind, keysOnly });
@@ -512,7 +505,7 @@ export function pluginGraphAnswerer(wiring: Pick<PluginTurnWiring, 'owner' | 'ma
   return {
     ownFacts: async (query) => producerOwnFacts(wiring, query),
     files: async (pattern, snapshot, paths) => {
-      const matches = (file: FileEntry): boolean => matchesAny([pattern], file.path);
+      const matches = (file: FileEntry): boolean => visibleSourcePath(file.path, fileText.exclusions) && matchesAny([pattern], file.path);
       const compare = (left: FileEntry, right: FileEntry): number => byCodePoint(left.repository ?? '', right.repository ?? '') || byCodePoint(left.path, right.path);
       let files: readonly FileEntry[];
       if (snapshot === undefined) {
@@ -529,11 +522,12 @@ export function pluginGraphAnswerer(wiring: Pick<PluginTurnWiring, 'owner' | 'ma
         const index = await memoize(cache.files, identity, async () => {
           const all: FileEntry[] = [];
           const byPath = new Map<string, FileEntry[]>();
-          for (const { key, keyEdges = {} } of (await vertices(snapshot, 'code.file')).values()) {
-            if (typeof key.path !== 'string') throw new Error('immutable code.file snapshot has an invalid declared key');
-            const repository = recordedRepositoryOf(wiring.manifest, keyEdges);
+          for (const { key, values, keyEdges = {} } of (await vertices(snapshot, fileText.kind)).values()) {
+            const path = key[fileText.path] ?? values[fileText.path];
+            if (typeof path !== 'string') throw new Error(`${wiring.manifest.file}:1: ${fileText.kind} snapshot has no text in ${fileText.path}`);
+            const repository = fileRepositoryOf(fileText, keyEdges);
             if (pinned !== undefined && (repository === undefined || !pinned.has(repository))) continue;
-            const entry = { path: key.path, repository, keyEdges };
+            const entry = { path, repository, keyEdges };
             all.push(entry);
             const held = byPath.get(entry.path);
             if (held === undefined) byPath.set(entry.path, [entry]);
@@ -552,7 +546,7 @@ export function pluginGraphAnswerer(wiring: Pick<PluginTurnWiring, 'owner' | 'ma
           files = held;
         }
       }
-      return files.map(file => sdkReference({ kind: 'code.file', key: { path: file.path }, keyEdges: file.keyEdges }));
+      return files.map(file => sdkReference({ kind: fileText.kind, key: { [fileText.inventoryPath]: file.path }, keyEdges: file.keyEdges }));
     },
     value,
     valueWithAssertion: (...args) => readValue(true, ...args),
@@ -809,15 +803,9 @@ const repositoryInventories = new WeakMap<SnapshotSource, Map<string, Promise<Re
 /** Pass only the evidence identity already published by this producer's repository turn. */
 async function publishedInventories(wiring: PluginTurnWiring, unit: PluginTurnUnit, support: ReadonlyMap<string, readonly string[]>, pins: Awaited<ReturnType<SnapshotSource['pins']>>, runId?: string): Promise<Record<string, string> | undefined> {
   if (support.size === 0 || wiring.sourceUid === undefined) return undefined;
-  const repository = wiring.manifest.semanticBindings?.get('repository');
-  // A repository-only manifest can omit wiki semantic bindings and still declare the file's repository key edge.
-  const files = repository === undefined ? fileTextKind(wiring.manifest) : undefined;
-  const parent = files?.keyEdges?.find(edge => edge.role === files.fileText?.['repository']);
-  const relation = parent === undefined ? undefined : wiring.contract.edge.find(edge => edge.name === parent.edge);
-  const ends = parent?.direction === 'from' ? relation?.to : relation?.from;
-  const kind = repository?.kind ?? (ends?.length === 1 ? ends[0] : undefined);
-  const keys = wiring.contract.vertex.find(vertex => vertex.name === kind)?.key;
-  const name = repository?.fields['name'] ?? (keys?.length === 1 ? keys[0] : undefined);
+  const { repositories } = resolveFileText(wiring.manifest);
+  const [repository] = repositories.size === 1 ? repositories : [];
+  const [kind, name] = repository ?? [];
   const source = wiring.sourceUid;
   const declaration = unit.plugin.declaration?.produces.find(output => output.kind === kind);
   const supportKinds = declaration?.support?.vertices.filter(kind => support.has(kind)) ?? [];
@@ -829,13 +817,13 @@ async function publishedInventories(wiring: PluginTurnWiring, unit: PluginTurnUn
   return await memoize(cache, JSON.stringify([runId, source, kind, supportKinds]), lookup);
 }
 
-function pinnedTreeFiles(source: PluginTurnWiring['snapshots'], pins: Awaited<ReturnType<PluginTurnWiring['snapshots']['pins']>>): Promise<PinnedFileIndex> {
-  const signature = canonicalJsonDigest(pins.map(({ id, commit, root }) => ({ id, commit, root })));
+function pinnedTreeFiles(source: PluginTurnWiring['snapshots'], pins: Awaited<ReturnType<PluginTurnWiring['snapshots']['pins']>>, file: FileTextRole): Promise<PinnedFileIndex> {
+  const signature = canonicalJsonDigest([file.exclusions, pins.map(({ id, commit, root }) => ({ id, commit, root }))]);
   const held = pinnedTrees.get(source);
   if (held?.signature === signature) return held.files;
   const files = Promise.all(pins.map(async pin => {
     const tree = await source.open(pin.id);
-    return [pin.id, new Map(tree.files().map(entry => [String(entry.path), entry.id]))] as const;
+    return [pin.id, new Map(tree.files().filter(entry => visibleSourcePath(entry.path, file.exclusions)).map(entry => [String(entry.path), entry.id]))] as const;
   })).then(entries => new Map(entries)).catch(error => {
     if (pinnedTrees.get(source)?.signature === signature) pinnedTrees.delete(source);
     throw error;
@@ -871,6 +859,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     }
   }
   const edgeOnly = edgeOnlyOutput(unit) !== undefined;
+  const fileText = resolveFileText(wiring.manifest);
   const fileInventory = edgeOnly || unit.plugin.declaration?.produces.some(output => output.edgeOnly?.withKind === unit.kind.name) === true;
   if (wiring.executeOperation !== undefined) await wiring.executeOperation(id,'producer-scope',{kind:unit.kind.name,plugin:unit.plugin.id},async tx => await declareProducerScope(tx,wiring.contract,unit.kind.name,unit.plugin.id));
   // The unit's meter (madarch-stm0.4): the agent part of this plugin hands it each ACP session update, and what it holds
@@ -936,7 +925,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     const immutable = wiring.contract.vertex.find(vertex => vertex.name === read.kind)?.evidence?.immutable === true;
     const scope = scopeOf(predecessor.plugin, predecessor.kind);
     captures.push(scope);
-    versioned.push({ kind: read.kind, scope, standing: fileInventory && (read.kind === 'code.file' || immutable) });
+    versioned.push({ kind: read.kind, scope, standing: fileInventory && (read.kind === fileText.kind || immutable) });
   }
   // A read whose own snapshot stands answers no field of its own: its fields are the snapshot it named.
   const standingKinds = new Set(versioned.filter(capture => capture.standing).map(capture => capture.kind));
@@ -964,8 +953,8 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     for (const { field, scope } of fieldCaptures) snapshots.set(field, { ...captured.get(scope)!, standing: true });
   }
   // File enumeration uses the boundary of the ordinary blob read unless an earlier read named its own snapshot.
-  const blobSnapshot = snapshots.get('code.file.blob');
-  if (blobSnapshot !== undefined && !snapshots.has('code.file')) snapshots.set('code.file', blobSnapshot);
+  const blobSnapshot = snapshots.get(`${fileText.kind}.${fileText.blob}`);
+  if (blobSnapshot !== undefined && !snapshots.has(fileText.kind)) snapshots.set(fileText.kind, blobSnapshot);
   const companion = edgeOnlyOutput(unit)?.withKind;
   const patterns = companion === undefined ? unit.patterns : [...new Set(wiring.manifest.kinds.get(companion)?.terms ?? [])];
   const companionSelection = companion === undefined ? undefined : selectedVertex(wiring, companion);
@@ -974,8 +963,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const edgeRange = partition?.edgeRange;
   const insideEdgeRange = (edge: Pick<PluginEdgeResult, 'discriminator' | 'from' | 'to'>): boolean =>
     edgeRange === undefined || edgeInPartitionRange(edgeRange, edge);
+  const fileSnapshots = new Set([fileText.kind, ...(wiring.manifest.kinds.get(fileText.kind)?.fields ?? []).map(field => `${fileText.kind}.${field.name}`)]);
   const incompleteFiles = [...snapshots].some(([field, snapshot]) =>
-    (field === 'code.file' || field.startsWith('code.file.')) && (snapshot.end === 'partial' || (snapshot.problems ?? 0) > 0));
+    fileSnapshots.has(field) && (snapshot.end === 'partial' || (snapshot.problems ?? 0) > 0));
   const vertexSelection = selectedVertex(wiring, unit.kind.name);
   const partitionKeys = partition?.keys === undefined ? undefined : new Set(partition.keys.map(canonicalKey));
   const only = selectedVertex(wiring, unit.kind.name);
@@ -988,17 +978,18 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const baseGraph = graph ?? pluginGraphAnswerer(wiring);
   // A file publication records a delta. The standing snapshot supplies unchanged files too, while the pinned tree
   // excludes historical identities that Git still holds and files whose disk retirements are waiting at the barrier.
-  const pinnedFiles = snapshots.get('code.file')?.standing === true
-    ? await pinnedTreeFiles(wiring.snapshots, codePins)
+  const pinnedFiles = snapshots.get(fileText.kind)?.standing === true
+    ? await pinnedTreeFiles(wiring.snapshots, codePins, fileText)
     : undefined;
   const pinnedFile = (key: import('../plugin/protocol.js').PluginKeyValues, keyEdges?: Readonly<Record<string, import('../plugin/protocol.js').PluginEntityRef>>) => {
-    const repository = recordedRepositoryOf(wiring.manifest, keyEdges ?? {});
-    return typeof key['path'] === 'string' && repository !== undefined ? pinnedFiles?.get(repository)?.get(key['path']) : undefined;
+    const repository = fileRepositoryOf(fileText, keyEdges ?? {});
+    const path = key[fileText.inventoryPath];
+    return typeof path === 'string' && repository !== undefined ? pinnedFiles?.get(repository)?.get(path) : undefined;
   };
   const isPinnedFileValue = ([kind, key, field, keyEdges]: Parameters<GraphAnswerer['value']>, value: unknown): boolean => {
-    if (pinnedFiles === undefined || kind !== 'code.file') return true;
+    if (pinnedFiles === undefined || kind !== fileText.kind) return true;
     const blob = pinnedFile(key, keyEdges);
-    return blob !== undefined && (field !== 'blob' || blob === value);
+    return blob !== undefined && (field !== fileText.blob || blob === value);
   };
   let priorFactCount = 0;
   const reconciliationGraph: GraphAnswerer = {
@@ -1059,7 +1050,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   };
   const invocationScope = {
     location, plugin: unit.plugin.id, output: unit.kind.name, fields: allowedFields, reads, supportOutputs, edgeOnly,
-    fileKind: 'code.file', edges: [...unitEdges], snapshots,
+    fileKind: fileText.kind, edges: [...unitEdges], snapshots,
   };
   const access = pluginInvocationAccess(reconciliationGraph, invocationScope);
   const outputs = {
@@ -1280,20 +1271,15 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       return isPinnedFileValue(args, fact.value) ? fact : { value: null };
     },
   }, invocationScope);
-  const fileKind = fileTextKind(wiring.manifest);
-  const filePath = fileKind?.fileText?.['path'];
-  const fileBlob = fileKind?.fileText?.['blob'];
-  const fileRepository = fileKind?.fileText?.['repository'];
-  const repositoryRole = wiring.manifest.semanticBindings?.get('repository');
-  const repositoryName = repositoryRole?.fields['name'];
+  const [repository] = fileText.repositories.size === 1 ? fileText.repositories : [];
+  const repositoryEdge = fileText.parent;
   const recordMcpSource = agentReads === undefined || journal === undefined || journalFileAccess === undefined ||
-    unit.plugin.declaration?.agent?.acpReadFiles === true ||
-    fileKind === undefined || filePath === undefined || fileBlob === undefined || fileRepository === undefined ||
-    repositoryRole === undefined || repositoryName === undefined ||
-    !reads.some(read => (typeof read === 'string' ? read : read.kind) === fileKind.name)
+    unit.plugin.declaration?.agent?.acpReadFiles === true || repository === undefined || repositoryEdge === undefined ||
+    !reads.some(read => (typeof read === 'string' ? read : read.kind) === fileText.kind)
     ? undefined : async (ask: Parameters<typeof agentReads.readText>[0]) => {
-      const fact = await journalFileAccess.graph.value(fileKind.name, { [filePath]: ask.path }, fileBlob, {
-        [fileRepository]: { kind: repositoryRole.kind, key: { [repositoryName]: ask.repository } },
+      const [repositoryKind, repositoryName] = repository;
+      const fact = await journalFileAccess.graph.value(fileText.kind, { [fileText.path]: ask.path }, fileText.blob, {
+        [repositoryEdge.role]: { kind: repositoryKind, key: { [repositoryName]: ask.repository } },
       }) as ValueWithAssertion;
       // A retained reference must describe the same blob the graph source query served at the pinned commit.
       if (fact.value === ask.blob && fact.assertionUid !== undefined) journal.toolResult('read_file', 'completed', fact.assertionUid);
@@ -1330,6 +1316,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         inputs: JSON.stringify([unit.lock, codePins, wiring.agent.preferences]),
       } }),
       outputs,
+      fileText,
       evidenceContracts: wiring.contract.vertex,
       ...(agentGraph === undefined ? {} : { mcpServers: [agentGraph.server] }),
       ...(submission === undefined ? {} : { readSubmission: () => submission.read() }),

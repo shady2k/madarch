@@ -71,7 +71,7 @@ test('the default starter catalogue yields no code problems or detector warnings
 test('a missing detector capability is visible and does not suppress another detector snapshot', async () => {
   const debt = { ...row, properties: { token: 'FIXME', words: 'Repair this', location: 'src/example.ts', rowNumber: 3 } };
   const graph = detectorGraph([debt], async () => ({ rows: [], total: 0 }));
-  const declared = { file: '/product/kinds.yaml', semanticBindings: new Map([['detector-debt', { ...binding, fields: { markerWord: 'token', text: 'words', path: 'location', line: 'rowNumber' }, values: {}, edges: {} }]]) } as unknown as KindsManifest;
+  const declared = { file: '/product/kinds.yaml', kinds: new Map(), semanticBindings: new Map([['detector-debt', { ...binding, fields: { markerWord: 'token', text: 'words', path: 'location', line: 'rowNumber' }, values: {}, edges: {} }]]) } as unknown as KindsManifest;
   const settings: ProblemSettings = { ...defaultSettings(), rules: {
     'sample.unused': { predicate: 'dependency-declared-unused', kind: 'unused', sonar: 'code-smell', severity: 'minor', section: 'code', action: 'task', label: { en: 'Unused dependency', ru: 'Неиспользуемая зависимость' } },
   } };
@@ -87,7 +87,7 @@ test('a missing operation owner is reported when an unserved route makes ownersh
   const ownerEdge = { from: route, to: service, properties: {} };
   const servedEdge = { from: route, to: operation, properties: {} };
   const declared = {
-    file: '/product/kinds.yaml', semanticBindings: new Map<string, SemanticBinding>([
+    file: '/product/kinds.yaml', kinds: new Map(), semanticBindings: new Map<string, SemanticBinding>([
       ['detector-route', { kind: route.kind, fields: { path: 'path', method: 'method' }, edges: {
         ownerKeys: { kind: 'demo.owner', direction: 'from', line: 9 },
         handlerKeys: { kind: 'demo.handler', direction: 'from', line: 10 },

@@ -10,6 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { resolveFileText } from '../src/knowledge/file-text-kind.js';
 import { agentSourceReads } from '../src/plugin/agent-source.js';
 import type { KindsManifest } from '../src/product/manifest/kinds.js';
 
@@ -128,6 +129,50 @@ test('a path or blob the pinned commit does not hold is no answer, and the produ
     expect(await own.readPinnedText('demo', 'src/hello.ts', EXCLUDE, { from: 1 })).toBeUndefined();
     expect(await own.readText({ repository: 'demo', path: 'src/hello.ts', blob: f.helloSecond, moved: false, from: 1 })).toBeUndefined();
     expect(await own.readPinnedText('app', 'src/hello.ts', EXCLUDE, { from: 1 })).toMatchObject({ blob: f.helloSecond });
+  } finally {
+    f.dispose();
+  }
+});
+
+
+test('a renamed file role supplies exclusions to both agent source reads', async () => {
+  const f = fixture();
+  try {
+    const renamed = { ...manifest, kinds: new Map([['sample.document', {
+      name: 'sample.document',
+      fileText: { repository: 'parent', path: 'location', blob: 'revision' },
+      keyEdges: [{ role: 'parent', edge: 'sample.ownership', direction: 'from' }],
+      exclude: ['local-only/**'],
+    }]]) } as unknown as KindsManifest;
+    const path = 'local-only/note.txt';
+    execFileSync('git', ['-C', f.root, 'mv', 'secrets', 'local-only']);
+    execFileSync('git', ['-C', f.root, 'mv', 'local-only/key.txt', path]);
+    execFileSync('git', ['-C', f.root, 'commit', '-qm', 'renamed']);
+    const reads = agentSourceReads([{ id: 'app', form: 'code', root: f.root, commit: 'HEAD' }], renamed);
+    expect(await reads.readPinnedText('app', 'src/hello.ts', [], { from: 1 })).toMatchObject({ blob: f.helloSecond });
+    expect(await reads.readPinnedText('app', path, [], { from: 1 })).toBeUndefined();
+    expect(await reads.readText({ repository: 'app', path, blob: f.key, moved: false, from: 1 })).toBeUndefined();
+  } finally {
+    f.dispose();
+  }
+});
+
+test('starter exclusions apply only when the manifest declares no file-text roles', async () => {
+  const f = fixture();
+  try {
+    execFileSync('git', ['-C', f.root, 'mv', 'secrets', 'node_modules']);
+    execFileSync('git', ['-C', f.root, 'commit', '-qm', 'starter exclusions']);
+    const pins = [{ id: 'app', form: 'code', root: f.root, commit: 'HEAD' }] as const;
+    const legacy = agentSourceReads(pins, { ...manifest, kinds: new Map() });
+    expect(await legacy.readPinnedText('app', 'src/hello.ts', [], { from: 1 })).toMatchObject({ blob: f.helloSecond });
+    expect(await legacy.readPinnedText('app', 'node_modules/key.txt', [], { from: 1 })).toBeUndefined();
+    const declared = { ...manifest, kinds: new Map([['sample.document', {
+      name: 'sample.document',
+      fileText: { repository: 'parent', path: 'location', blob: 'revision' },
+    }]]) } as unknown as KindsManifest;
+    expect(resolveFileText(declared).exclusions).toEqual([]);
+    const explicit = agentSourceReads(pins, declared);
+    expect(await explicit.readPinnedText('app', 'node_modules/key.txt', [], { from: 1 })).toMatchObject({ blob: f.key });
   } finally {
     f.dispose();
   }

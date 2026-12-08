@@ -22,8 +22,8 @@ interface SourceText {
   readonly text: string;
   readonly blob: string;
   readonly moved?: boolean;
-  readonly fileId?: string;
-  readonly fileKind?: string;
+  readonly fileId?: string | null;
+  readonly fileKind?: string | null;
   readonly language: string | null;
   readonly lines: number;
   readonly binary: boolean;
@@ -31,26 +31,14 @@ interface SourceText {
   readonly complete: boolean;
   readonly next: { readonly line: number; readonly column: number } | null;
 }
-// File paths are keys within a repository. Walk the repository's key edge before matching a path.
-const FILE_SELECTION = `repository: entityByKey(kind: "code.repository", key: { name: $repository }) {
-  files: related(edge: "code.file-repository", inverse: true, kinds: ["code.file"], where: { path: { _eq: $path } }, first: 1) {
-    edges { node { id kind } }
-  }
-}`;
-type SourceAnswer = {
-  readonly source: SourceText | null;
-  readonly repository?: { readonly files?: { readonly edges: readonly { readonly node: { readonly id: string; readonly kind: string } }[] } } | null;
-};
 const QUERY = `query Citation($repository: String!, $path: String!, $from: Int, $to: Int, $blob: String, $fromColumn: Int) {
-  ${FILE_SELECTION}
   source(repository: $repository, path: $path, from: $from, to: $to, blob: $blob, fromColumn: $fromColumn) {
-    text blob moved language lines binary from complete next { line column }
+    text blob moved language lines binary from complete fileId fileKind next { line column }
   }
 }`;
 const PINNED_QUERY = `query RetainedCitation($repository: String!, $path: String!, $from: Int, $to: Int, $blob: String, $fromColumn: Int, $evidenceTarget: ID!) {
-  ${FILE_SELECTION}
   source(repository: $repository, path: $path, from: $from, to: $to, blob: $blob, fromColumn: $fromColumn, evidenceTarget: $evidenceTarget) {
-    text blob moved language lines binary from complete next { line column }
+    text blob moved language lines binary from complete fileId fileKind next { line column }
   }
 }`;
 const evidenceId = uuid();
@@ -72,7 +60,7 @@ function useSource(base: string, repository: unknown, path: unknown, from: numbe
     loading.current = true;
     setBusy(true); setFailure(null);
     try {
-      const held = await postQuery<SourceAnswer>(base, snapshot === undefined ? QUERY : PINNED_QUERY, {
+      const held = await postQuery<{ readonly source: SourceText | null }>(base, snapshot === undefined ? QUERY : PINNED_QUERY, {
         repository, path, from: previous?.next?.line ?? from,
         ...(to === undefined ? {} : { to }),
         ...(previous === null ? {} : { blob: previous.blob, fromColumn: previous.next?.column }),
@@ -84,9 +72,8 @@ function useSource(base: string, repository: unknown, path: unknown, from: numbe
       const source = held.data.source;
       const changed = source.moved === true || (previous !== null && source.blob !== previous.blob);
       if (snapshot !== undefined && changed) { setFailure('unavailable'); return; }
-      const file = held.data.repository?.files?.edges[0]?.node;
       const combined = {
-        ...source, fileId: file?.id, fileKind: file?.kind,
+        ...source,
         ...(previous === null || changed ? {} : { from: previous.from, text: previous.text + source.text }),
       };
       current.current = combined;
@@ -245,7 +232,7 @@ function CitationExcerpt({ context, evidence, place, snapshot }: {
   const { answer, failure, lines, busy, more } = useSource(context.base, repository, path, start, end, snapshot);
   if (typeof path !== 'string' || typeof repository !== 'string') return <Metadata>{t('knowledge.source.missing')}</Metadata>;
   const address = snapshot !== undefined && end !== undefined ? retainedSourceAddress(repository, path, start, end, snapshot)
-    : answer?.fileId === undefined || answer.fileKind === undefined ? sourceAddress(repository, path, start)
+    : answer?.fileId == null || answer.fileKind == null ? sourceAddress(repository, path, start)
       : `${entityAddress(answer.fileKind, answer.fileId)}#L${String(start)}`;
   const href = context.base + address;
   const location = `${repository}: ${path}:${String(start)}${end === undefined || end === start ? '' : `-${String(end)}`}`;
@@ -319,7 +306,7 @@ export function SourcePageSection({ context }: { readonly context: SectionContex
   // of it from here (ALX-3114). The path is the link, and «Открыть полный файл» is the same walk stated as a press; both
   // open at the first cited line.
   const fullLine = typeof line === 'number' && Number.isInteger(line) && line >= 1 ? line : answer.from;
-  const fullHref = context.base + (answer.fileId === undefined || answer.fileKind === undefined
+  const fullHref = context.base + (answer.fileId == null || answer.fileKind == null
     ? sourceAddress(repository, path, fullLine)
     : `${entityAddress(answer.fileKind, answer.fileId)}#L${String(fullLine)}`);
   return <Stack data-testid="source-page">

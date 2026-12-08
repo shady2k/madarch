@@ -280,11 +280,17 @@ export interface StoredAssertion extends AssertionRow {
   readonly repositoryTargets: readonly { readonly uid: string; readonly key: Record<string, unknown> }[];
 }
 
+export interface RepositoryRelation {
+  readonly edge: string;
+  readonly direction: 'from' | 'to';
+  readonly kinds: readonly string[];
+}
+
 export interface AssertionReadRequest {
   readonly sort: 'vertex' | 'edge';
   readonly kind: string;
   readonly properties: readonly string[];
-  readonly repositoryKinds?: readonly string[];
+  readonly repositoryKinds?: readonly (string | RepositoryRelation)[];
   readonly unprojectedProperties?: readonly string[];
   readonly subjectIds?: readonly number[];
   /** Bound the raw identities before projecting assertions onto a merged subject. */
@@ -343,21 +349,27 @@ export async function loadAssertionsBatch(executor: SqlExecutor, requests: reado
       const mapped = projected
         ? `CASE WHEN a.property=ANY(${param(unprojectedProperties)}::text[]) THEN subject.id ELSE graph_assertion_target(subject.id,a.assertion_id,${param(selector.contexts?.[0] ?? 1)},${selector.validAt === undefined ? currentInstant : param(selector.validAt)+'::timestamptz'},${selector.recordedAt === undefined ? currentInstant : param(selector.recordedAt)+'::timestamptz'}) END` : 'subject.id';
       // A subject's repository targets depend on the subject alone, so the batch answers them once per subject.
-      for (const edgeKind of repositoryKinds) {
+      for (const relation of repositoryKinds) {
+        const legacy = typeof relation === 'string';
+        const edgeKind = legacy ? relation : relation.edge;
+        const origin = legacy || relation.direction === 'from' ? 'from_node' : 'to_node';
+        const target = origin === 'from_node' ? 'to_node' : 'from_node';
+        const kinds = legacy ? "'code.repository'" : relation.kinds.map(quote).join(',');
+        if (kinds === '') continue;
         const literal = quote(edgeKind);
-        repositoryStatements.push(`SELECT ${requestIndex}::integer AS request_index,e.id AS subject_id,e.id AS original_subject_id,e.from_node AS original_subject_node,a.assertion_id,an.uid::text AS id,a.property,a.context_id,a.language,a.operation,a.valid_from,a.valid_to,a.recorded_at,a.recorded_sequence::text,v.value,
+        repositoryStatements.push(`SELECT ${requestIndex}::integer AS request_index,e.id AS subject_id,e.id AS original_subject_id,e.${origin} AS original_subject_node,a.assertion_id,an.uid::text AS id,a.property,a.context_id,a.language,a.operation,a.valid_from,a.valid_to,a.recorded_at,a.recorded_sequence::text,v.value,
           (SELECT lineage.to_node::text FROM edge lineage JOIN entity lk ON lk.id=lineage.entity_id WHERE lineage.from_node=a.assertion_id AND lk.name='system.assertion-source') AS source,
           target.uid::text AS target_uid,target.key AS target_key
           FROM repository_subjects wanted
           CROSS JOIN LATERAL (
             SELECT e.id,e.from_node,e.to_node FROM edge e
-            WHERE e.from_node=wanted.original_subject_id AND e.entity_id=(SELECT id FROM entity WHERE name=${literal})
+            WHERE e.${origin}=wanted.original_subject_id AND e.entity_id=(SELECT id FROM entity WHERE name=${literal})
             OFFSET 0
           ) e
-          JOIN node target ON target.id=e.to_node JOIN entity tk ON tk.id=target.entity_id
+          JOIN node target ON target.id=e.${target} JOIN entity tk ON tk.id=target.entity_id
           JOIN assertion_edge_subject attachment ON attachment.edge_id=e.id JOIN assertion a ON a.assertion_id=attachment.assertion_id
           JOIN node an ON an.id=a.assertion_id LEFT JOIN "${assertionValueTableName(edgeKind, 'edge', '$exists')}" v ON v.assertion_id=a.assertion_id
-          WHERE wanted.request_index=${requestIndex} AND tk.name='code.repository' AND a.property='$exists'`);
+          WHERE wanted.request_index=${requestIndex} AND tk.name IN (${kinds}) AND a.property='$exists'`);
       }
       const kindParameter = param(kind);
       const propertiesParameter = param(properties);

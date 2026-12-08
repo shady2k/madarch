@@ -25,7 +25,8 @@ import { validateUnitResult } from './results.js';
 const AgentExtraction = Type.Object({ ...PluginUnitResult.properties, ...PluginFactsOperation.properties }, { additionalProperties: false });
 type AgentExtraction = Static<typeof AgentExtraction>;
 
-import { catalogueFileTextRole, type FileTextRole } from '../knowledge/file-text-kind.js';
+import { visibleSourcePath } from '../knowledge/product-pinned-source.js';
+import { fileRepositoryOf, resolveFileText, type FileTextRole } from '../knowledge/file-text-kind.js';
 
 /**
  * Where this module's own failures stand: its source path, never the path of the file the engine was
@@ -154,12 +155,13 @@ export class PluginAgentBridge {
     if (this.activeUnits.has(unitId)) throw new Error(`${WHERE}: unit ${unitId} already has an agent turn`);
     return await withSpan('plugin.agent.run', { 'madarch.plugin.unit': unitId, 'madarch.agent': this.options.adapter.id }, async (span) => {
       const acpReadFiles = this.part.acpReadFiles === true;
+      const roles = this.options.fileText ?? resolveFileText();
       const files = acpReadFiles ? await this.graph.files('**/*') : [];
       const byPath = new Map<string, (typeof files)[number]>();
       for (const file of files) {
-        const repository = file.keyEdges?.['code.file-repository']?.key['name'];
-        const path = file.key['path'];
-        if (typeof repository !== 'string' || typeof path !== 'string') continue;
+        const repository = fileRepositoryOf(roles, file.keyEdges ?? {});
+        const path = file.key[roles.inventoryPath];
+        if (repository === undefined || typeof path !== 'string' || !visibleSourcePath(path, roles.exclusions)) continue;
         const name = virtualPath(`${repository}/${path}`);
         if (under(name, this.part.roots)) {
           if (byPath.has(name)) throw new Error(`${WHERE}: graph files ambiguously map ${name}`);
@@ -237,7 +239,6 @@ export class PluginAgentBridge {
               }
               // The text is the blob the graph names, read by the host through the git plugin (decision 0037): the agent
               // and the page share one read path, and neither reads a working copy.
-              const roles = this.options.fileText ?? catalogueFileTextRole();
               const fact = this.options.readFileFact === undefined
                 ? { value: await this.graph.value(file.kind, file.key, roles.blob, file.keyEdges) }
                 : await this.options.readFileFact(file, roles.blob);
@@ -248,13 +249,13 @@ export class PluginAgentBridge {
               }
               if (this.options.readFile === undefined) throw new Error(`${WHERE}: this host answers no blob read, and a file's text is read through the host`);
               log.debug('plugin agent file read', { unitId, path: name, blob });
-              const repository = file.keyEdges?.['code.file-repository']?.key['name'];
+              const repository = fileRepositoryOf(roles, file.keyEdges ?? {});
               if (typeof repository !== 'string') throw new Error(`${WHERE}: graph file ${name} lacks its repository key edge`);
               const content = await this.readAgentFile(repository, blob, params.line ?? undefined, params.limit ?? undefined);
               this.options.journal?.toolResult('read_file', 'completed', fact.assertionUid);
               // Which file the unit opened, and how much it was shown, is the record's own answer to «what did it do».
               exchange?.fileOpen({
-                repository, path: String(file.key[roles.path]),
+                repository, path: String(file.key[roles.inventoryPath]),
                 ...(params.line == null ? {} : { line: params.line }), ...(params.limit == null ? {} : { limit: params.limit }),
                 bytes: Buffer.byteLength(content, 'utf8'),
               });

@@ -13,6 +13,9 @@ import { semanticEntities } from '../knowledge/semantic-bindings.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 import { pluralForm } from '../knowledge/plural.js';
 import { entityAddress } from '../knowledge/resolve.js';
+import { resolveFileText } from '../knowledge/file-text-kind.js';
+import { CATALOG_FILES } from '../knowledge/catalog-assets.js';
+import { parseCatalogYaml } from '../product/manifest/kinds.js';
 import type { GraphEntity, GraphReader, RelationEdge } from '../knowledge/graph-read.js';
 import { ruleSpecs } from './rules.js';
 import type { ProblemDraft, ProblemLink, ProblemNote, ProblemScope, ProblemSettings, ProblemSeverity, ProblemText, RuleSpec } from './types.js';
@@ -22,6 +25,7 @@ const isTestPath = (path: string): boolean => /(^|\/)(tests?|__tests__)\//.test(
 
 /** Everything the code rules read, loaded once so each rule is a function of facts alone. */
 export interface CodeSnapshot {
+  readonly fileKind: string;
   readonly files: readonly GraphEntity[];
   readonly symbols: readonly GraphEntity[];
   readonly cycles: readonly GraphEntity[];
@@ -43,6 +47,8 @@ export interface CodeSnapshot {
   readonly notes: readonly string[];
 }
 
+const codeKinds = parseCatalogYaml(CATALOG_FILES['policies/problem-facts.yaml']!) as Record<string, string>;
+
 const LIMIT = 200_000;
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
@@ -55,20 +61,21 @@ const pathOfKey = (key: string): string => {
   return hash < 0 ? rest : rest.slice(0, hash);
 };
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
-const fileKeyOf = (path: string): string => `code.file:${path}`;
+const fileKeyOf = (snapshot: CodeSnapshot, path: string): string => `${snapshot.fileKind}:${path}`;
 
 const entityLink = (key: string, label: string): ProblemLink => ({ label, href: entityAddress(key), key });
 
-const fileLink = (path: string, line?: number): ProblemLink => ({
+const fileLink = (snapshot: CodeSnapshot, path: string, line?: number): ProblemLink => ({
   label: line === undefined ? path : `${path}:${line}`,
-  href: entityAddress(fileKeyOf(path)),
-  key: fileKeyOf(path),
+  href: entityAddress(fileKeyOf(snapshot, path)),
+  key: fileKeyOf(snapshot, path),
 });
 
 const valueLink = (label: string): ProblemLink => ({ label, href: null, key: null });
 
 /** Loads every fact the code rules read. A fact set read short is named in the notes. */
 export async function readCodeSnapshot(graph: GraphReader, manifest: KindsManifest, settings: ProblemSettings): Promise<CodeSnapshot> {
+  const file = resolveFileText(manifest);
   const notes: string[] = [];
   const predicates = new Set(Object.values(settings.rules)
     .filter((rule) => rule.section === 'code' && rule.enabled !== false)
@@ -99,19 +106,19 @@ export async function readCodeSnapshot(graph: GraphReader, manifest: KindsManife
   // The files are read as the two facts the code rules ask of them — their path and their line count — and no opinion
   // or evidence of every file is loaded to judge them (madarch-64o5.2, the page budget).
   const readFiles = async (): Promise<GraphEntity[]> => {
-    const found = await graph.fileFacts('', LIMIT);
-    if (found.total > found.rows.length) notes.push(`the code section reads the first ${found.rows.length} of ${found.total} code.file facts: the rest are not judged`);
+    const found = await graph.fileFacts('', LIMIT, file);
+    if (found.total > found.rows.length) notes.push(`the code section reads the first ${found.rows.length} of ${found.total} ${file.kind} facts: the rest are not judged`);
     return found.rows.map((row) => ({
-      key: row.key, kind: 'code.file', label: row.path,
+      key: row.key, kind: file.kind, label: row.path,
       properties: { path: row.path, repository: row.repository, ...(row.class === null ? {} : { class: row.class }), ...(row.lines === null ? {} : { lines: row.lines }) },
       nodeIds: [row.node], scope: row.scope,
     }));
   };
   const [files, symbols, cycles, routes, operations, dependencies, packages, envVars, envDefinitions, inputs, builds, sinks, debts, flows, serves, defines, usesDependency] = await Promise.all([
-    readFiles(), read('code.symbol'), semantic('detector-cycle'), semantic('detector-route'), semantic('detector-operation'),
-    readDependencies ? semantic('detector-dependency') : [], read('code.package'), read('code.env-var'), read('code.env-definition'),
-    read('code.input'), read('code.sql-build'), read('code.sql-sink'), semantic('detector-debt'),
-    relation('code.flows-into'), relation('code.serves'), relation('code.defines'), readDependencies ? relation('code.uses-dependency') : [],
+    readFiles(), read(codeKinds['symbol']!), semantic('detector-cycle'), semantic('detector-route'), semantic('detector-operation'),
+    readDependencies ? semantic('detector-dependency') : [], read(codeKinds['package']!), read(codeKinds['envVar']!), read(codeKinds['envDefinition']!),
+    read(codeKinds['input']!), read(codeKinds['sqlBuild']!), read(codeKinds['sqlSink']!), semantic('detector-debt'),
+    relation(codeKinds['flowsInto']!), relation(codeKinds['serves']!), relation(codeKinds['defines']!), readDependencies ? relation(codeKinds['usesDependency']!) : [],
   ]);
   const operationBinding = manifest.semanticBindings?.get('detector-operation');
   if (predicates.has('route-without-operation') && operations.length > 0 && operationBinding !== undefined
@@ -121,7 +128,7 @@ export async function readCodeSnapshot(graph: GraphReader, manifest: KindsManife
       notes.push(`${manifest.file}:${operationBinding.line}: detector-operation has no declared ownership relation; owner-dependent route coverage is not judged`);
     }
   }
-  return { files, symbols, cycles, routes, operations, dependencies, packages, envVars, envDefinitions, inputs, builds, sinks, debts, flows, serves, defines, usesDependency, notes };
+  return { fileKind: file.kind, files, symbols, cycles, routes, operations, dependencies, packages, envVars, envDefinitions, inputs, builds, sinks, debts, flows, serves, defines, usesDependency, notes };
 }
 
 export interface CodeResult {
@@ -223,7 +230,7 @@ function dependencyCycles(snapshot: CodeSnapshot, rule: Rule, severity: ProblemS
       text: { code: level === 'file' ? 'cycleFiles' : 'cycleModules', args: { names: named } }, file: path, line: cycle.span?.lineStart ?? null,
       words: findingWords(`${named} import one another in a cycle of ${members.length} ${level === 'file' ? 'files' : 'modules'}.`, `цикл: ${named} импортируют друг друга.`),
       page: null, pageTitle: null, statement: null, sentence: null, target: cycle.key,
-      place: fileLink(path, cycle.span?.lineStart),
+      place: fileLink(snapshot, path, cycle.span?.lineStart),
       entity: entityLink(cycle.key, cycle.label),
       evidence: edges.map((edge) => {
         const [from, to] = edge.split(' -> ');
@@ -263,7 +270,7 @@ function sqlInputs(snapshot: CodeSnapshot, rule: Rule, severity: ProblemSeverity
         text: { code: 'sqlInput', args: { inputs: names, build: build.label, sink: sink.label } }, file: path, line: sink.span?.lineStart ?? build.span?.lineStart ?? null,
         words: findingWords(`${names} reach ${build.label}, and ${sink.label} runs the built SQL without a bound parameter.`, `${names} попадают в ${build.label}, а ${sink.label} выполняет собранный SQL без подстановки параметров.`),
         page: null, pageTitle: null, statement: null, sentence: null, target: sink.key,
-        place: fileLink(path, sink.span?.lineStart),
+        place: fileLink(snapshot, path, sink.span?.lineStart),
         entity: entityLink(sink.key, sink.label),
         evidence: [...inputs.map((input) => entityLink(input.key, input.label)), entityLink(build.key, build.label), entityLink(sink.key, sink.label)],
         identity: `${sink.key}\u0000${build.key}`,
@@ -327,7 +334,7 @@ function routesOutsideAuth(snapshot: CodeSnapshot, rule: Rule, severity: Problem
           ? findingWords(`${route.label} answers without a token, while ${served?.label ?? 'its operation'} requires one.`, `${route.label} отвечает без токена, хотя ${served?.label ?? 'её операция'} требует токен.`)
           : findingWords(`${route.label} answers without a token, while the other /${root} routes of ${service || 'the service'} are inside the auth group.`, `${route.label} отвечает без токена, хотя остальные маршруты /${root} сервиса ${service || '—'} — в группе авторизации.`),
         page: null, pageTitle: null, statement: null, sentence: null, target: route.key,
-        place: fileLink(path, route.span?.lineStart),
+        place: fileLink(snapshot, path, route.span?.lineStart),
         entity: entityLink(route.key, route.label),
         evidence,
         identity: route.key,
@@ -360,7 +367,7 @@ function largeFiles(snapshot: CodeSnapshot, rule: Rule, severity: ProblemSeverit
         words: findingWords(`${lines} lines, over the ${threshold}-line threshold.`, `${ruCount(lines, 'строка', 'строки', 'строк')} при пороге ${threshold}.`),
         file: path, line: 1,
         page: null, pageTitle: null, statement: null, sentence: null, target: file.key,
-        place: fileLink(path, 1),
+        place: fileLink(snapshot, path, 1),
         entity: entityLink(file.key, file.label),
         evidence: [entityLink(file.key, path), valueLink(`${lines} lines`)],
         identity: file.key,
@@ -383,7 +390,7 @@ function hotspots(snapshot: CodeSnapshot, rule: Rule, severity: ProblemSeverity,
         words: findingWords(`${lines} lines changed by ${commits} commits (size × churn = ${lines * commits}).`, `${ruCount(lines, 'строка', 'строки', 'строк')}, ${ruCount(commits, 'коммит', 'коммита', 'коммитов')}: размер × изменения = ${lines * commits}.`),
         file: path, line: 1,
         page: null, pageTitle: null, statement: null, sentence: null, target: file.key,
-        place: fileLink(path, 1),
+        place: fileLink(snapshot, path, 1),
         entity: entityLink(file.key, file.label),
         evidence: [entityLink(file.key, path), valueLink(`${commits} commits`)],
         identity: file.key,
@@ -406,9 +413,9 @@ function deadExports(snapshot: CodeSnapshot, rule: Rule, severity: ProblemSeveri
         words: findingWords(`${symbol.label} is exported by ${path}, and nothing refers to it.`, `${symbol.label} экспортируется из ${path}, и никто на него не ссылается.`),
         file: path, line: symbol.span?.lineStart ?? null,
         page: null, pageTitle: null, statement: null, sentence: null, target: symbol.key,
-        place: fileLink(path, symbol.span?.lineStart),
+        place: fileLink(snapshot, path, symbol.span?.lineStart),
         entity: entityLink(symbol.key, symbol.label),
-        evidence: [entityLink(symbol.key, symbol.label), entityLink(fileKeyOf(path), path)],
+        evidence: [entityLink(symbol.key, symbol.label), entityLink(fileKeyOf(snapshot, path), path)],
         identity: symbol.key,
         scope: { type: 'symbol', key: symbol.key },
       });
@@ -434,9 +441,9 @@ function debtMarkers(snapshot: CodeSnapshot, rule: Rule, severity: ProblemSeveri
         words: findingWords(`${marker} in ${path}: ${body}`, `${marker} в ${path}: ${body}`),
         file: path, line: debt.span?.lineStart ?? number(debt.properties['line']) ?? null,
         page: null, pageTitle: null, statement: null, sentence: null, target: debt.key,
-        place: fileLink(path, debt.span?.lineStart),
+        place: fileLink(snapshot, path, debt.span?.lineStart),
         entity: entityLink(debt.key, `${marker}: ${body}`),
-        evidence: [entityLink(debt.key, `${marker} comment`), entityLink(fileKeyOf(path), path)],
+        evidence: [entityLink(debt.key, `${marker} comment`), entityLink(fileKeyOf(snapshot, path), path)],
         identity: debt.key,
         ...(path === '' ? {} : { scope: { type: 'file', path } }),
       });
@@ -494,11 +501,11 @@ function requiredDevValues(snapshot: CodeSnapshot, rule: Rule, severity: Problem
       text, words,
       file: path, line: first.span?.lineStart ?? null,
       page: null, pageTitle: null, statement: null, sentence: null, target: variable.key,
-      place: fileLink(path, first.span?.lineStart),
+      place: fileLink(snapshot, path, first.span?.lineStart),
       entity: entityLink(variable.key, name),
       evidence: [
         entityLink(variable.key, `${name} (required)`),
-        ...definitions.map((definition) => fileLink(definition.span?.path ?? path, definition.span?.lineStart)),
+        ...definitions.map((definition) => fileLink(snapshot, definition.span?.path ?? path, definition.span?.lineStart)),
       ],
       identity: variable.key,
       ...(path === '' ? {} : { scope: { type: 'file', path } }),
@@ -554,9 +561,9 @@ function declaredUnused(snapshot: CodeSnapshot, rule: Rule, severity: ProblemSev
         words: findingWords(`${name} is declared by ${path}, and nothing imports it.`, `${name} объявлена в ${path}, и ничего её не импортирует.`),
         file: path, line: dependency.span?.lineStart ?? null,
         page: null, pageTitle: null, statement: null, sentence: null, target: dependency.key,
-        place: fileLink(path, dependency.span?.lineStart),
+        place: fileLink(snapshot, path, dependency.span?.lineStart),
         entity: entityLink(dependency.key, name),
-        evidence: [entityLink(dependency.key, name), entityLink(fileKeyOf(path), path)],
+        evidence: [entityLink(dependency.key, name), entityLink(fileKeyOf(snapshot, path), path)],
         identity: dependency.key,
         ...(path === '' ? {} : { scope: { type: 'file', path } }),
       });
@@ -576,9 +583,9 @@ function usedUndeclared(snapshot: CodeSnapshot, rule: Rule, severity: ProblemSev
         words: findingWords(`${name} is imported by ${path}, and no manifest declares it.`, `${name} импортируется в ${path}, и ни один манифест её не объявляет.`),
         file: path, line: pkg.span?.lineStart ?? null,
         page: null, pageTitle: null, statement: null, sentence: null, target: pkg.key,
-        place: fileLink(path, pkg.span?.lineStart),
+        place: fileLink(snapshot, path, pkg.span?.lineStart),
         entity: entityLink(pkg.key, name),
-        evidence: [entityLink(fileKeyOf(path), path), entityLink(pkg.key, name)],
+        evidence: [entityLink(fileKeyOf(snapshot, path), path), entityLink(pkg.key, name)],
         identity: pkg.key,
         ...(path === '' ? {} : { scope: { type: 'file', path } }),
       });
@@ -600,9 +607,9 @@ function operationsWithoutRoutes(snapshot: CodeSnapshot, rule: Rule, severity: P
         words: findingWords(`${operation.label} is declared by ${path}, and no route implements it.`, `${operation.label} объявлена в ${path}, и ни один маршрут её не реализует.`),
         file: path, line: operation.span?.lineStart ?? null,
         page: null, pageTitle: null, statement: null, sentence: null, target: operation.key,
-        place: fileLink(path, operation.span?.lineStart),
+        place: fileLink(snapshot, path, operation.span?.lineStart),
         entity: entityLink(operation.key, operation.label),
-        evidence: [entityLink(operation.key, operation.label), entityLink(fileKeyOf(path), path)],
+        evidence: [entityLink(operation.key, operation.label), entityLink(fileKeyOf(snapshot, path), path)],
         identity: operation.key,
         ...(path === '' ? {} : { scope: { type: 'file', path } }),
       });
@@ -634,9 +641,9 @@ function routesWithoutOperations(snapshot: CodeSnapshot, rule: Rule, severity: P
         words: findingWords(`${route.label} is served by ${path}, and the contract declares no such operation.`, `${route.label} обслуживается в ${path}, и контракт такой операции не объявляет.`),
         file: path, line: route.span?.lineStart ?? null,
         page: null, pageTitle: null, statement: null, sentence: null, target: route.key,
-        place: fileLink(path, route.span?.lineStart),
+        place: fileLink(snapshot, path, route.span?.lineStart),
         entity: entityLink(route.key, route.label),
-        evidence: [entityLink(route.key, route.label), entityLink(fileKeyOf(path), path)],
+        evidence: [entityLink(route.key, route.label), entityLink(fileKeyOf(snapshot, path), path)],
         identity: route.key,
         ...(path === '' ? {} : { scope: { type: 'file', path } }),
       });

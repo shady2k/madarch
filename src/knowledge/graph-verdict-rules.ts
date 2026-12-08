@@ -10,8 +10,8 @@
  * with no handler, a table nobody reads or writes, an environment variable
  * read but defined nowhere, a deployment with no image, a test that tests
  * nothing). Those items go to a judge; a missing edge is a question, never
- * proof of absence. `GRAPH_NODE_ESCALATIONS` holds the policies that apply to
- * every kind. The rules are shape checks, not product knowledge: they name
+ * proof of absence. The rule set can also declare policies that apply to every
+ * kind. The rules are shape checks, not product knowledge: they name
  * graph kinds and generic property names, never a file, a symbol, a page or a
  * model.
  *
@@ -23,6 +23,8 @@
  * extractor until the graph records the fact.
  */
 import { canonicalJsonDigest } from '../model/canonical.js';
+import { parseCatalogYaml } from '../product/manifest/kinds.js';
+import { CATALOG_FILES } from './catalog-assets.js';
 
 export type SpanPolicy = 'required' | 'optional' | 'if-present';
 
@@ -109,129 +111,10 @@ export interface GraphRuleSet {
   readonly escalations: readonly GraphKindEscalation[];
 }
 
-/** The edge kinds whose meaning is the relation itself: both endpoints, no source text. */
-const SPANLESS_EDGE_KINDS: readonly string[] = [
-  'code.authored',
-  'code.backed-by',
-  'code.carries',
-  'code.changed-with',
-  'code.cycle-member',
-  'code.declares',
-  'code.describes-file',
-  'code.facet-of',
-  'code.flows-into',
-  'code.held',
-  'code.parent',
-  'code.renamed-from',
-  'code.resolves',
-  'code.tasks',
-  'code.tests',
-  'code.touched',
-  'knowledge:grounded-by',
-  'knowledge:mentions',
-  'knowledge:relates',
-  'knowledge:statement-of',
-];
-
-/** No incident edge at all: the owner's «если нет связей, это повод дать узел агенту». */
-const NO_EDGE: GraphCondition = { type: 'not', of: { type: 'neighbours', query: { direction: 'both', atLeast: 1 } } };
-const noEdge = (direction: GraphDirection, kinds: readonly string[], otherKinds?: readonly string[]): GraphCondition => ({
-  type: 'not', of: { type: 'neighbours', query: { direction, kinds, ...(otherKinds === undefined ? {} : { otherKinds }), atLeast: 1 } },
-});
-
-/** Policies that apply to every node kind. A node with no edge is asked about, not silently valid. */
-const GRAPH_NODE_ESCALATIONS: readonly GraphKindEscalation[] = [
-  { id: 'node-without-edge', kindPrefix: '', reason: 'a node with no edge', when: NO_EDGE },
-];
-
-/**
- * The rules name the record kinds of the starter catalogue because they validate those records' shape: what a
- * `code.file` node must carry, what an edge between `code.table`s means. Section 8 keeps the mechanism free of kind
- * names; this table is the one place that states them, and `.architecture/violations.json` lists it as debt with the
- * owner's decision — the alternative is a rule set read from the product's catalogue, which a validation rule cannot
- * be, because the rule is the engine's expectation of what the record holds.
- */
-export const GRAPH_NODE_RULES: readonly GraphNodeRule[] = [
-  // A path the history no longer holds has a span and a record key; the pinned bytes decide it.
-  { id: 'node-file', kind: 'code.file', span: 'required', spanNamesSelf: true, requireWholeProperties: ['lines'], recordKeyPrefix: 'code.file:' },
-  {
-    id: 'node-symbol', kind: 'code.symbol', span: 'required', requireProperties: ['path', 'name'], recordKeyPrefix: 'code.symbol:',
-    escalate: [{ id: 'interface-without-implementation', reason: 'an interface with no implementation or reference', when: { type: 'all', of: [
-      { type: 'property', name: 'symbolKind', equals: 'interface' },
-      noEdge('in', ['code.implements', 'code.inherits', 'code.uses-type', 'code.references']),
-    ] } }],
-  },
-  {
-    id: 'node-database', kind: 'code.database', span: 'required', requireProperties: ['path'],
-    requireEvidenceKinds: ['schema', 'connection', 'deployment-connection', 'driver'], checkEvidenceLines: true, evidenceNamesLabel: true,
-    escalate: [{ id: 'database-without-table', reason: 'a database with no table, migration or use', when: NO_EDGE }],
-  },
-  {
-    id: 'node-table', kind: 'code.table', span: 'required', requireProperties: ['database', 'schema'],
-    escalate: [{ id: 'table-without-reader-or-writer', reason: 'a table nobody reads or writes', when: noEdge('in', ['code.reads-table', 'code.writes-table']) }],
-  },
-  { id: 'node-column', kind: 'code.column', span: 'required', requireProperties: ['type'] },
-  {
-    id: 'node-route', kind: 'code.route', span: 'required', requireProperties: ['method', 'path'],
-    escalate: [{ id: 'route-without-handler', reason: 'a route with no registered handler', when: noEdge('out', ['code.handled-by']) }],
-  },
-  {
-    id: 'node-operation', kind: 'code.operation', span: 'required', requireOneOfProperties: ['method', 'rpc'],
-    escalate: [{ id: 'operation-without-route', reason: 'a contract operation no route serves', when: noEdge('in', ['code.serves']) }],
-  },
-  {
-    id: 'node-channel', kind: 'code.channel', span: 'required',
-    escalate: [{ id: 'channel-without-consumer', reason: 'a channel with no consumer', when: noEdge('in', ['code.consumes']) }],
-  },
-  {
-    id: 'node-k8s-deployment', kind: 'code.k8s-deployment', span: 'required',
-    escalate: [{ id: 'deployment-without-image', reason: 'a deployment with no image', when: { type: 'not', of: {
-      type: 'neighbours', query: { direction: 'out', kinds: ['code.runs'], otherKinds: ['code.image'], atLeast: 1 } } } }],
-  },
-  {
-    id: 'node-test-case', kind: 'code.test-case', span: 'required',
-    escalate: [{ id: 'test-without-subject', reason: 'a test that tests nothing', when: noEdge('out', ['code.tests']) }],
-  },
-  {
-    id: 'node-env-var', kind: 'code.env-var', span: 'required',
-    escalate: [{ id: 'env-var-without-definition', reason: 'an environment variable read but defined nowhere', when: noEdge('in', ['code.defines']) }],
-  },
-  {
-    id: 'node-env-definition', kind: 'code.env-definition', span: 'required',
-    escalate: [{ id: 'env-definition-without-reader', reason: 'an environment variable defined but never read', when: { type: 'not', of: { type: 'target',
-      query: { direction: 'out', kinds: ['code.defines'], atLeast: 1 },
-      then: { type: 'neighbours', query: { direction: 'in', kinds: ['code.reads-env'], atLeast: 1 } } } } }],
-  },
-  { id: 'node-commit', kind: 'code.commit', span: 'optional', requireProperties: ['committedAt'], recordKeyPrefix: 'code.commit:', recordKeyHexLength: 40 },
-  { id: 'node-snapshot', kind: 'code.snapshot', span: 'optional', requireProperties: ['commit'], requireHexProperties: ['commit'], recordKeyPrefix: 'code.snapshot:' },
-  { id: 'node-task', kind: 'code.task', span: 'optional', recordKeyPrefix: 'code.task:' },
-  { id: 'node-author', kind: 'code.author', span: 'optional', recordKeyPrefix: 'code.author:' },
-  { id: 'node-repository', kind: 'code.repository', span: 'optional', requireProperties: ['path'] },
-  { id: 'node-code-other', kindPrefix: 'code.', span: 'required' },
-  { id: 'node-knowledge-page', kind: 'knowledge:page', span: 'optional', requireProperties: ['file', 'digest'] },
-  { id: 'node-knowledge-section', kind: 'knowledge:section', span: 'optional', requireProperties: ['path', 'anchor'] },
-  { id: 'node-knowledge-statement', kind: 'knowledge:statement', span: 'optional', requireProperties: ['page', 'line', 'text'] },
-  { id: 'node-knowledge-product', kind: 'knowledge:product', span: 'optional', requireProperties: ['key'] },
-  { id: 'node-knowledge-other', kindPrefix: 'knowledge:', span: 'optional' },
-  { id: 'node-engine', kindPrefix: 'engine:', span: 'optional' },
-  { id: 'node-fallback', kindPrefix: '', span: 'if-present' },
-];
-
-export const GRAPH_EDGE_RULES: readonly GraphEdgeRule[] = [
-  { id: 'edge-uses-database', kind: 'code.uses-database', span: 'if-present', fromKinds: ['code.service'], toKinds: ['code.database'] },
-  { id: 'edge-reads-table', kind: 'code.reads-table', span: 'if-present', fromKinds: ['code.symbol'], toKinds: ['code.table'] },
-  { id: 'edge-writes-table', kind: 'code.writes-table', span: 'if-present', fromKinds: ['code.file', 'code.symbol'], toKinds: ['code.table'] },
-  // A foreign key joins two columns (db-schema, madarch-47vw.17): the table a column belongs to is its key edge, not its end.
-  { id: 'edge-foreign-key', kind: 'code.foreign-key', span: 'if-present', fromKinds: ['code.column'], toKinds: ['code.column'], requireProperties: ['target_column', 'position'] },
-  { id: 'edge-alters', kind: 'code.alters', span: 'if-present', fromKinds: ['code.migration'], toKinds: ['code.column', 'code.table'], requireProperties: ['object'] },
-  { id: 'edge-covers', kind: 'code.covers', span: 'if-present', fromKinds: ['code.index'], toKinds: ['code.column'] },
-  { id: 'edge-occurrence', kind: 'code.occurrence', span: 'optional', permitPosition: true },
-  { id: 'edge-knowledge', kindPrefix: 'knowledge:', span: 'optional', structuralKinds: SPANLESS_EDGE_KINDS },
-  { id: 'edge-fallback', kindPrefix: '', span: 'if-present', structuralKinds: SPANLESS_EDGE_KINDS, permitPosition: true },
-];
-
-/** The rule set a run reads when no other set is given. */
-export const GRAPH_RULES: GraphRuleSet = { nodes: GRAPH_NODE_RULES, edges: GRAPH_EDGE_RULES, escalations: GRAPH_NODE_ESCALATIONS };
+/** The default rule declarations shipped with the starter catalogue. */
+export const GRAPH_RULES = parseCatalogYaml(CATALOG_FILES['policies/graph-verdicts.yaml']!) as GraphRuleSet;
+export const GRAPH_NODE_RULES = GRAPH_RULES.nodes;
+export const GRAPH_EDGE_RULES = GRAPH_RULES.edges;
 
 /** The digest of a rule set: a rule edit changes every cache key even without a validator-version change. */
 export const graphVerdictRulesHash = (rules: GraphRuleSet = GRAPH_RULES): string => canonicalJsonDigest({

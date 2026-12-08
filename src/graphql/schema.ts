@@ -244,6 +244,8 @@ class Builder {
       { name: 'complete', type: 'Boolean!' },
       { name: 'language', type: 'String' },
       { name: 'moved', type: 'Boolean' },
+      { name: 'fileId', type: 'ID' },
+      { name: 'fileKind', type: 'String' },
       { name: 'next', type: 'SourceTextNext' },
     ]);
     this.type('SourceTextNext', [{ name: 'line', type: 'Int!' }, { name: 'column', type: 'Int!' }]);
@@ -723,7 +725,7 @@ function renderEnum(enumeration: EnumDef): string {
  * generator never answers with a schema the running code no longer derives. Raise it whenever the SDL this module
  * derives from one catalogue changes.
  */
-export const SCHEMA_GENERATOR_VERSION = 6;
+export const SCHEMA_GENERATOR_VERSION = 7;
 
 /** The SDL of one published manifest; a name it cannot derive throws `SchemaRefusal` naming both declarations. */
 export function graphqlSchemaOf(manifest: PublishedManifest): string {

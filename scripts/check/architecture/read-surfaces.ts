@@ -16,6 +16,9 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { getLocation, Kind, parse, Source, visit, type DocumentNode } from 'graphql';
+import { parse as parseYaml } from 'yaml';
+import { kindTypeNameOf, typeNameOf } from '../../../src/graphql/names.js';
 import { parseSync } from '@swc/core';
 import { existsSync } from 'node:fs';
 import { absolutePathOf, type ModuleSet } from './sources.js';
@@ -419,45 +422,109 @@ export function routeViolations(root: string): ArchitectureViolation[] {
   return orderedViolations(violations);
 }
 
-/** The kinds the starter catalogue declares as data: every `catalog/<area>/<subgroup>/<kind>.yaml` whose name is dotted. */
-export function catalogueKindNames(root: string): string[] {
-  const names: string[] = [];
-  const visit = (folder: string, path: string): void => {
-    let entries;
-    try {
-      entries = readdirSync(folder, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      const relative = path === '' ? entry.name : `${path}/${entry.name}`;
-      if (entry.isDirectory()) visit(join(folder, entry.name), relative);
-      else if (entry.isFile() && entry.name.endsWith('.yaml') && relative.split('/').length === 3) {
-        const name = basename(entry.name, '.yaml');
-        if (name.includes('.')) names.push(name);
+/** The catalogue identifiers that are data in a GraphQL document. */
+function catalogueNames(root: string): { kinds: Set<string>; graphql: Set<string>; generated: Set<string> } {
+  const kinds = new Set<string>();
+  const graphql = new Set<string>();
+  const generated = new Set<string>();
+  const catalogue = join(root, 'catalog');
+  const visitDirectory = (folder: string, depth: number): void => {
+    if (!existsSync(folder)) return;
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      const path = join(folder, entry.name);
+      if (entry.isDirectory() && depth < 2) visitDirectory(path, depth + 1);
+      if (!entry.isFile() || !entry.name.endsWith('.yaml') || depth !== 2) continue;
+      const name = basename(entry.name, '.yaml');
+      if (!name.includes('.')) continue;
+      kinds.add(name);
+      graphql.add(name);
+      generated.add(kindTypeNameOf(name));
+      generated.add(`all${typeNameOf(name)}`);
+      generated.add(`all${typeNameOf(name)}Aggregate`);
+      const keyEdges = (parseYaml(readFileSync(path, 'utf8')) as { 'key-edges'?: { role?: string; edge?: string }[] } | null)?.['key-edges'];
+      for (const key of keyEdges ?? []) {
+        if (typeof key.role === 'string') graphql.add(key.role);
+        if (typeof key.edge === 'string') graphql.add(key.edge);
       }
     }
   };
-  visit(join(root, 'catalog'), '');
-  return [...new Set(names)].sort();
+  visitDirectory(catalogue, 0);
+  const metadata = join(catalogue, 'catalog.yaml');
+  if (existsSync(metadata)) {
+    const declared = parseYaml(readFileSync(metadata, 'utf8')) as { edges?: { name: string }[]; 'semantic-bindings'?: Record<string, { edges?: Record<string, { kind: string }> }> };
+    for (const edge of declared.edges ?? []) graphql.add(edge.name);
+    for (const binding of Object.values(declared['semantic-bindings'] ?? {})) {
+      for (const [role, edge] of Object.entries(binding.edges ?? {})) {
+        graphql.add(role);
+        graphql.add(edge.kind);
+      }
+    }
+  }
+  return { kinds, graphql, generated };
 }
 
-/** Every string literal of the page and API layer that names a kind the catalogue declares. */
+/** A substitution is represented by an inert name, leaving the surrounding static GraphQL available to parse. */
+function graphqlLiteral(node: Node): { source: Source; document: DocumentNode } | undefined {
+  const quasis = node['type'] === 'TemplateLiteral' ? node['quasis'] as Node[] : undefined;
+  const text = quasis === undefined ? String(node['value']) : quasis.map(quasi => quasi['cooked']).join('MADARCH_SUBSTITUTION');
+  const trimmed = text.trimStart();
+  if (!trimmed.includes('{')) return undefined;
+  const source = new Source(text);
+  try {
+    const document = parse(source);
+    return document.definitions.every(definition => definition.kind === Kind.OPERATION_DEFINITION || definition.kind === Kind.FRAGMENT_DEFINITION)
+      ? { source, document } : undefined;
+  } catch {
+    // A static selection can be interpolated into a document, for example a shared set of fields.
+    const selection = new Source(`{${text}}`);
+    if (trimmed.startsWith('{')) return undefined;
+    try { return { source: selection, document: parse(selection) }; }
+    catch { return undefined; }
+  }
+}
+
+/** Every site that spells catalogue data in the page and API layers. */
 export function kindNameViolations(root: string, modules: ModuleSet): ArchitectureViolation[] {
-  const kinds = new Set(catalogueKindNames(root));
+  const names = catalogueNames(root);
   const violations: ArchitectureViolation[] = [];
   for (const file of modules.modules) {
-    if (!KIND_FREE_FOLDERS.some((folder) => file.startsWith(`${folder}/`))) continue;
+    const typescript = KIND_FREE_FOLDERS.some(folder => file.startsWith(`${folder}/`));
+    if (!typescript && file !== 'src/graph/graphql-read.ts') continue;
     const { ast, bytes } = parseModule(root, file);
-    // One violation per kind and file: a rule that states a kind on six lines is one debt, listed once at its first line.
-    const seen = new Set<string>();
+    const sites = new Map<string, number>();
+    const add = (value: string, line: number, site: string): void => {
+      const name = `${value} at ${site}`;
+      const ordinal = (sites.get(name) ?? 0) + 1;
+      sites.set(name, ordinal);
+      violations.push({ rule: 'no-kind-names', file, line, symbol: `${name} #${ordinal}` });
+    };
     for (const node of nodesOf(ast)) {
-      if (node['type'] !== 'StringLiteral') continue;
-      const value = String(node['value']);
-      if (!kinds.has(value) || seen.has(value)) continue;
-      seen.add(value);
+      if (node['type'] !== 'StringLiteral' && node['type'] !== 'TemplateLiteral') continue;
       const span = node['span'] as { start: number } | undefined;
-      violations.push({ rule: 'no-kind-names', file, line: span === undefined ? 1 : lineAt(bytes, span.start), symbol: value });
+      const line = span === undefined ? 1 : lineAt(bytes, span.start);
+      const value = String(node['value']);
+      if (typescript && names.kinds.has(value)) {
+        add(value, line, 'TypeScript literal');
+        continue;
+      }
+      const parsed = graphqlLiteral(node);
+      if (parsed === undefined) continue;
+      let operation = 'selection';
+      const check = (value: string, start: number | undefined, site: string, allowed: Set<string>) => {
+        if (start !== undefined && allowed.has(value)) add(value, line + getLocation(parsed.source, start).line - 1, `GraphQL ${operation} ${site}`);
+      };
+      visit(parsed.document, {
+        OperationDefinition(definition) { operation = definition.name?.value ?? definition.operation; },
+        FragmentDefinition(definition) { operation = definition.name.value; },
+        Field(field) { check(field.name.value, field.name.loc?.start, 'field', names.generated); },
+        NamedType(type) { check(type.name.value, type.loc?.start, 'type', names.generated); },
+        StringValue(string, _key, parent, _path, ancestors) {
+          const argument = [...ancestors].reverse().find(ancestor => 'kind' in ancestor && ancestor.kind === Kind.ARGUMENT);
+          const direct = parent !== undefined && 'kind' in parent && (parent.kind === Kind.ARGUMENT || parent.kind === Kind.OBJECT_FIELD) ? parent : undefined;
+          const name = (direct ?? argument)?.name.value;
+          if (name !== undefined && ['kind', 'kinds', 'edge', 'role', 'relation'].includes(name)) check(string.value, string.loc?.start, name, names.graphql);
+        },
+      });
     }
   }
   return orderedViolations(violations);

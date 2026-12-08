@@ -23,7 +23,7 @@ export interface AssertionRecordRequest {
   readonly sort: 'vertex' | 'edge';
   readonly kind: string;
   readonly fields: readonly string[];
-  readonly repositoryKinds?: readonly string[];
+  readonly repositoryKinds?: readonly (string | import('./assertion-read.js').RepositoryRelation)[];
   readonly subjectUids?: readonly string[];
   readonly subjectIds?: readonly number[];
   readonly subjectKeys?: readonly Readonly<Record<string, unknown>>[];
