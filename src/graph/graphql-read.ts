@@ -980,10 +980,12 @@ export class ReadContext {
         OFFSET CASE WHEN requested.position=1 THEN $2::int ELSE 0 END LIMIT $3::int
       ) linked ORDER BY requested.position, linked.discriminator COLLATE "C", linked.edge LIMIT $3::int`,
     [assertions.map(row => row.id), skip, limit]));
-    const evidence = rows.map(row => ({
-      index: Number(row.position) - 1, uid: row.uid,
-      ...JSON.parse(row.discriminator) as { relation: string; locator: Record<string, unknown> },
-    }));
+    const evidence = rows.map(row => {
+      // The position the caller asked by is this window's own: the discriminator's index is the write's evidence
+      // entry number, and spreading it here let a second entry answer for a candidate the window never held.
+      const { relation, locator } = JSON.parse(row.discriminator) as { relation: string; locator: Record<string, unknown> };
+      return { index: Number(row.position) - 1, uid: row.uid, relation, locator };
+    });
     const states = await readEvidenceStates(this.tx, this.readContract, evidence.map(link => ({
       targetUid: link.uid, locator: link.locator, assertion: assertions[link.index]!,
     })), { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough },
