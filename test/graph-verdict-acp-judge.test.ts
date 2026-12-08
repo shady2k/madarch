@@ -48,6 +48,7 @@ describe('the ACP graph judge', () => {
         requests.push(request);
         expect(request.tools.definitions[0]).toBe(VERDICT_TOOL);
         expect(request.tools.definitions.map((definition) => definition.name)).toEqual(['verdicts']);
+        expect(request.tools.definitions).toEqual([VERDICT_TOOL]);
         const refused = await request.tools.call('verdicts', { answers: [{ id: 'n9', verdict: 'valid', reason: 'shown' }] });
         expect(refused.isError).toBe(true);
         expect(JSON.stringify(refused.answer)).toContain('not an id in this batch');

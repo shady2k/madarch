@@ -7,7 +7,7 @@
 import { makeUnitAgent } from './agents.js';
 import type { ModelPair } from './model-roles.js';
 import type { DraftEnv } from '../product/home.js';
-import { VERDICT_TOOL } from "../mcp/verdicts.js";
+import { verdictsProfile } from "../mcp/registry.js";
 import type { ToolClient, UnitAgent, UnitRunStatus } from '../writer/units.js';
 import type { Journal } from '../writer/journal.js';
 import type { AgentPreferences } from '../fill/acp-choices.js';
@@ -79,10 +79,10 @@ export function acpGraphJudge(pair: ModelPair, role: 'classification' | 'analysi
       let answers: GraphJudgeAnswer[] | undefined;
       let refusal: string | undefined;
       let calls = 0;
-      const client: ToolClient = {
-        definitions: [VERDICT_TOOL],
-        async call(tool: string, argumentsValue: unknown) {
-          if (tool !== 'verdicts') return { answer: { error: `the ${role} graph judge has only the verdicts tool` }, isError: true };
+      // The registry's `verdicts` profile is the judge's only tool: its definition, its dispatch by name and what the
+      // batch means. The judge supplies the ids it may accept and the reading of an answer; it builds no list of its own.
+      const profile = verdictsProfile({
+        verdicts: async (argumentsValue) => {
           calls += 1;
           const held = typeof argumentsValue === 'object' && argumentsValue !== null ? argumentsValue as Record<string, unknown> : {};
           const raw = Array.isArray(held.answers) ? held.answers : [];
@@ -115,6 +115,14 @@ export function acpGraphJudge(pair: ModelPair, role: 'classification' | 'analysi
           }
           answers = accepted;
           return { answer: { accepted: true, count: accepted.length }, isError: false };
+        },
+      });
+      const [verdictsTool] = profile.tools;
+      const client: ToolClient = {
+        definitions: profile.tools.map((registration) => registration.definition),
+        async call(tool: string, argumentsValue: unknown) {
+          if (tool !== verdictsTool!.definition.name) return { answer: { error: `the ${role} graph judge has only the verdicts tool` }, isError: true };
+          return await profile.call(tool, argumentsValue);
         },
         finished() {
           return answers !== undefined || calls >= 4;

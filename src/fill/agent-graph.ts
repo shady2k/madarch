@@ -8,11 +8,12 @@ import { randomUUID } from 'node:crypto';
 import { answerUnitMcpMessage } from './unit-mcp.js';
 import type { TurnBreaker, TurnBreakerStop } from './turn-breaker.js';
 import { runningVersion } from '../product/version.js';
-import { AGENT_GRAPH_TOOLS, callAgentGraphTool, type AgentGraphSource } from '../graph/agent-reads.js';
-import { SUBMIT_RESULT_TOOL, SUBMISSION_MESSAGE_BYTES } from './agent-submit.js';
+import { callAgentGraphTool, type AgentGraphSource } from '../graph/agent-reads.js';
+import { SUBMISSION_MESSAGE_BYTES } from './agent-submit.js';
+import { fillProfile } from '../mcp/registry.js';
 import type { AcpMcpServer } from './acp.js';
-import { AGENT_QUESTION_TEXT, type AgentQuestionReason } from '../graph/agent-journal-contract.js';
-import type { McpToolDefinition, UnitToolAnswer } from '../mcp/types.js';
+import { AGENT_QUESTION_TEXT, type AgentQuestionReason } from '../graph/agent-journal.js';
+import type { UnitToolAnswer } from '../mcp/types.js';
 
 /**
  * How long one body of the agent's MCP server may be: the plugin protocol's own message bound, which is what one
@@ -25,20 +26,6 @@ const MAX_BODY_BYTES = SUBMISSION_MESSAGE_BYTES;
 export interface AgentGraphSubmit {
   (input: unknown): Promise<UnitToolAnswer>;
 }
-
-const OPEN_QUESTION_TOOL: McpToolDefinition = {
-  name: 'open_question',
-  description: 'Opens a question for a person about an entity in this unit’s output scope. Returns the question UID.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      targetUid: { type: 'string', format: 'uuid' },
-      reason: { type: 'string', enum: Object.keys(AGENT_QUESTION_TEXT) },
-    },
-    required: ['targetUid', 'reason'],
-    additionalProperties: false,
-  },
-};
 
 function questionRefusal(message: string): UnitToolAnswer {
   return { answer: { error: { code: 'refused', message } }, isError: true };
@@ -94,13 +81,18 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
    */
   readonly onTextRead?: (read: { readonly kind: string; readonly key: string; readonly field: string; readonly lineStart: number; readonly lineEnd: number; readonly bytes: number }) => void;
 } = {}): { readonly server: Extract<AcpMcpServer, { url: string }>; close(): Promise<void> } {
-  // The tool list is the reads, and `submit_result` when the unit's own writer stands behind it: a server given no
-  // submission offers none, so an agent is never told of a tool this turn cannot answer.
-  const tools = [
-    ...AGENT_GRAPH_TOOLS,
-    ...(options.submit === undefined ? [] : [SUBMIT_RESULT_TOOL]),
-    ...(options.openQuestion === undefined ? [] : [OPEN_QUESTION_TOOL]),
-  ];
+  // The tool list is the registry's fill profile: the reads, and `submit_result` when the unit's own writer stands
+  // behind it, and `open_question` when a question can be asked. A server given no submission offers none, so an agent
+  // is never told of a tool this turn cannot answer. The profile answers a listed tool through the port its capability
+  // names, so nothing here names a tool of its own.
+  const submit = options.submit;
+  const ask = options.openQuestion;
+  const profile = fillProfile({
+    graphRead: async (tool, args) => await callAgentGraphTool(source, tool, args),
+    ...(submit === undefined ? {} : { submit }),
+    ...(ask === undefined ? {} : { openQuestion: async (args: unknown) => await openQuestion(ask, args) }),
+  });
+  const tools = profile.tools.map((registration) => registration.definition);
   const token = randomUUID();
   const running = Bun.serve({
     hostname: '127.0.0.1',
@@ -139,11 +131,9 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
           }
           let held: { readonly answer: unknown; readonly isError: boolean };
           try {
-            held = tool === SUBMIT_RESULT_TOOL.name && options.submit !== undefined
-              ? await options.submit(args)
-              : tool === OPEN_QUESTION_TOOL.name && options.openQuestion !== undefined
-                ? await openQuestion(options.openQuestion, args)
-                : await callAgentGraphTool(source, tool, args);
+            // The registry's dispatch: the profile answers a listed tool through the port that capability names, and a
+            // name it does not list is answered as a refusal there, never reached here (the transport refuses first).
+            held = await profile.call(tool, args);
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             const answer = breaker?.afterToolCall(tool, args, { isError: true, message });
