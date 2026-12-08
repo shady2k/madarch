@@ -127,17 +127,28 @@ function valueAt(root: unknown, pointer: string): unknown {
   return held;
 }
 
-/** The subschema that states a keyword: Ajv's `schemaPath` is the pointer to the keyword inside the schema it judges by. */
-function schemaAt(root: JsonSchema, schemaPath: string): JsonSchema {
+/** One subschema by the JSON Pointer segments that name it inside the schema it belongs to. */
+function subschemaAt(root: JsonSchema, segments: readonly string[]): JsonSchema {
   let held: unknown = root;
-  for (const segment of segmentsOf(schemaPath.slice(1)).slice(0, -1)) {
+  for (const segment of segments) {
     if (held === null || typeof held !== 'object') return {};
     held = (held as Record<string, unknown>)[segment];
   }
   return (held ?? {}) as JsonSchema;
 }
 
+/** The subschema that states a keyword: Ajv's `schemaPath` is the pointer to the keyword inside the schema it judges by. */
+function schemaAt(root: JsonSchema, schemaPath: string): JsonSchema {
+  return subschemaAt(root, segmentsOf(schemaPath.slice(1)).slice(0, -1));
+}
+
 const quoted = (one: unknown): string => JSON.stringify(one);
+
+/** The shapes a failed choice fitted: `null` when none did, or the indices of the several that did. */
+function passingOf(choice: ErrorObject): readonly number[] | null {
+  const passing = choice.params['passingSchemas'];
+  return Array.isArray(passing) ? (passing as number[]) : null;
+}
 
 /** What a refusal says, in the words the findings have always used: the node, its value, and what the schema takes. */
 function messageOf(error: ErrorObject, schema: JsonSchema, name: string, value: unknown): string {
@@ -167,8 +178,16 @@ function messageOf(error: ErrorObject, schema: JsonSchema, name: string, value: 
     case 'maximum':
       return `${name} is ${JSON.stringify(value)}; it needs at most ${String(schema['maximum'])}`;
     case 'oneOf':
-    case 'anyOf':
-      return `${name} is none of the shapes the schema allows`;
+    case 'anyOf': {
+      const passing = error.params['passingSchemas'];
+      // No shape fitted: this stands only where the shapes themselves had nothing to say about the value.
+      if (!Array.isArray(passing)) return `${name} is none of the shapes the schema allows`;
+      const shapes = (passing as number[]).map((at) => {
+        const required = subschemaAt(schema, [...segmentsOf(error.schemaPath.slice(1)), String(at)])['required'];
+        return Array.isArray(required) && required.length > 0 ? `(${required.map(quoted).join(', ')})` : '(any value)';
+      });
+      return `${name} fits ${String(passing.length)} of the shapes the schema allows, and the schema takes one: ${shapes.join(', ')}`;
+    }
     default:
       return `${name} ${error.message ?? `does not match ${error.keyword}`}`;
   }
@@ -187,29 +206,46 @@ export function validateNode(text: string, node: Node, schema: JsonSchema, file:
 }
 
 /**
- * Each refusal of Ajv translated into the finding that names the node it stands on. A value that fits none of the shapes
- * a `oneOf` allows is refused by the first shape's own refusals, one line per part of it the value lacks, which is how
- * this validator has always read such a value; a value that fits more than one shape has no such part and is refused as
- * none of them.
+ * Each refusal of Ajv translated into the finding that names the node it stands on.
+ *
+ * A value that fits none of the shapes a `oneOf` allows is refused by the first shape's own refusals, one line per part
+ * of it the value lacks, which is how this validator has always read such a value; a value that fits several shapes is
+ * refused as fitting several. What the shapes say is the choice's business alone: a `required` or an
+ * `additionalProperties` the schema states beside them belongs to the node itself and stands whatever the shapes said, so
+ * a value that lacks the connection a relation reads *and* names a key no schema holds is refused for both (ALX-3175).
  */
 function findingsOf(errors: readonly ErrorObject[], schema: JsonSchema, value: unknown, places: Places, text: string, file: string, prefix: string): TemplateFinding[] {
-  const firstShape = new Map<string, string>();
+  const choices = new Map<string, ErrorObject>();
   for (const error of errors) {
-    if ((error.keyword === 'oneOf' || error.keyword === 'anyOf') && !firstShape.has(error.instancePath)) firstShape.set(error.instancePath, `${error.schemaPath}/0/`);
+    if ((error.keyword === 'oneOf' || error.keyword === 'anyOf') && !choices.has(error.instancePath)) choices.set(error.instancePath, error);
   }
-  const answered = new Set<string>();
+  /** The choice a refusal belongs to, and the index of the shape that gave it: a refusal no shape gave belongs to the node. */
+  const shapeOf = (error: ErrorObject): { readonly choice: ErrorObject; readonly shape: string } | undefined => {
+    for (const choice of choices.values()) {
+      const shapes = `${choice.schemaPath}/`;
+      if (!error.schemaPath.startsWith(shapes)) continue;
+      const shape = error.schemaPath.slice(shapes.length).split('/')[0] ?? '';
+      return { choice, shape };
+    }
+    return undefined;
+  };
+  // The first shape's refusals are the ones that stand for a value fitting no shape, so a choice that already has one
+  // stays silent about its own failure.
+  const refused = new Set<string>();
   for (const error of errors) {
-    const first = firstShape.get(error.instancePath);
-    if (first !== undefined && error.schemaPath.startsWith(first)) answered.add(error.instancePath);
+    const shape = shapeOf(error);
+    if (shape !== undefined && shape.shape === '0') refused.add(shape.choice.instancePath);
   }
   const findings: TemplateFinding[] = [];
   const seen = new Set<string>();
   for (const error of errors) {
-    const first = firstShape.get(error.instancePath);
-    if (first !== undefined && !error.schemaPath.startsWith(first)) {
-      // The choice's own refusal stands only when its first shape had nothing to say about the value.
-      if (error.keyword !== 'oneOf' && error.keyword !== 'anyOf') continue;
-      if (answered.has(error.instancePath)) continue;
+    const shape = shapeOf(error);
+    if (shape !== undefined) {
+      // A shape's own refusal stands only while no shape fits, and then only the first shape's stand.
+      if (passingOf(shape.choice) !== null || shape.shape !== '0') continue;
+    } else if ((error.keyword === 'oneOf' || error.keyword === 'anyOf') && refused.has(error.instancePath)) {
+      // The choice's own refusal says the one thing no shape's refusal can: that several shapes fit the same value.
+      continue;
     }
     // A node is refused once, by the first keyword it breaks, which is how the walk refused it: only a missing property
     // and a key the schema does not take are refused one by one, since a map may lack several.

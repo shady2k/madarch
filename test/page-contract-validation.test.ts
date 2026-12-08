@@ -75,13 +75,47 @@ describe('the keywords the walk could not see', () => {
     ]);
   });
 
-  test('parameters that fit more than one of the shapes a component allows are refused as none of them', () => {
+  test('parameters that fit more than one of the shapes a component allows are refused as fitting two', () => {
     // The walk returned as soon as one shape fitted, so a `source` that named its path beside its evidence — two shapes
     // of the three — was read as either and refused by neither (ALX-3175).
     const text = 'template: probe\nsections:\n  - id: origin\n    component: source\n    query: id\n    params:\n      path: entity\n      evidencePath: evidence\n      repositoryPath: repository\n      repositoryKind: code.repository\n';
     expect(findingsOf(text)).toEqual([
-      'templates/probe.yaml:7: sections.origin.params: "sections.origin.params" is none of the shapes the schema allows',
+      'templates/probe.yaml:7: sections.origin.params: "sections.origin.params" fits 2 of the shapes the schema allows, and the schema takes one: ("path"), ("evidencePath", "repositoryPath", "repositoryKind")',
     ]);
+  });
+
+  test('a relation whose shapes all refuse it is refused for the connection it lacks, and the key beside it for itself', () => {
+    // What the shapes say is the choice's business; the key beside them is the node's own. The walk returned at the
+    // choice and never asked `additionalProperties`, and the first Ajv translation dropped the key's refusal with the
+    // shapes' (ALX-3175, review finding 2).
+    const refused = readTemplate('template: probe\nsections:\n  - id: backlinks\n    component: relations\n    query: id\n    params:\n      layout: list\n      carousel: true\n', { name: 'probe' }).findings;
+    expect(refused.map((one) => [one.line, one.path])).toEqual([[7, 'sections.backlinks.params'], [8, 'sections.backlinks.params.carousel']]);
+    expect(refused[0]?.message).toContain('names no "path"');
+    expect(refused[1]?.message).toContain('"sections.backlinks.params" names "carousel", which the schema does not hold');
+  });
+
+  test('a relation that fits two shapes is refused for both, and the key it does not hold beside them for itself', () => {
+    const text = [
+      'template: probe',
+      'sections:',
+      '  - id: keys',
+      '    component: relations',
+      '    query: id',
+      '    params:',
+      '      path: backlinks',
+      '      sources:',
+      '        - path: outgoing',
+      '          direction: outgoing',
+      '      columns:',
+      '        - label: { en: Constraint }',
+      '          path: node.relation',
+      '      carousel: true',
+      '',
+    ].join('\n');
+    const refused = readTemplate(text, { name: 'probe' }).findings;
+    expect(refused.map((one) => [one.line, one.path])).toEqual([[7, 'sections.keys.params'], [14, 'sections.keys.params.carousel']]);
+    expect(refused[0]?.message).toBe('"sections.keys.params" fits 2 of the shapes the schema allows, and the schema takes one: ("path"), ("sources", "columns")');
+    expect(refused[1]?.message).toContain('names "carousel", which the schema does not hold');
   });
 
   test('a key beside the one shape a relation reads is refused', () => {

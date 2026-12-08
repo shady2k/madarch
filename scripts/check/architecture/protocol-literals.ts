@@ -586,9 +586,26 @@ function pageFormatTupleLiteral(module: GateModule, node: Node, modules: Map<str
   if (parameters === undefined) return false;
   const selected = all.find(part => part['type'] === 'VariableDeclarator' && parents(module, part).includes(parameters)
     && (part['init'] as Node | undefined)?.['type'] === 'MemberExpression' && same((part['init'] as Node)['object'] as Node, schemas['id'] as Node));
-  if (selected === undefined || !all.some(part => part['type'] === 'KeyValueProperty' && named(part['key'], 'properties')
+  if (selected === undefined) return false;
+  /**
+   * The parameters reach the caller from the returned literal itself, or from the constant `parametersSchema` holds that
+   * literal in and returns — the one path from the declaration to the return, so a cached dictionary is followed while a
+   * dictionary that reaches no return still fails here (ALX-3175).
+   */
+  const reachesReturn = (part: Node): boolean => {
+    const ancestors = parents(module, part);
+    if (ancestors.some(owner => owner['type'] === 'ReturnStatement' && parents(module, owner).includes(parameters))) return true;
+    const holder = ancestors.find(owner => owner['type'] === 'VariableDeclarator');
+    if (holder === undefined || !parents(module, holder).includes(parameters)) return false;
+    return all.some(owner => {
+      if (owner['type'] !== 'ReturnStatement' || !parents(module, owner).includes(parameters)) return false;
+      const argument = owner['argument'] as Node | undefined;
+      return argument !== undefined && same(argument, holder['id'] as Node);
+    });
+  };
+  if (!all.some(part => part['type'] === 'KeyValueProperty' && named(part['key'], 'properties')
     && (part['value'] as Node | undefined)?.['type'] === 'MemberExpression' && named((part['value'] as Node)['property'], 'parameters')
-    && same((part['value'] as Node)['object'] as Node, selected['id'] as Node) && parents(module, part).some(owner => owner['type'] === 'ReturnStatement' && parents(module, owner).includes(parameters)))) return false;
+    && same((part['value'] as Node)['object'] as Node, selected['id'] as Node) && reachesReturn(part))) return false;
   const reader = modules.get('src/page-contract/template.ts'), validator = modules.get('src/page-contract/validate.ts');
   if (reader === undefined || validator === undefined || !context(validator).nodes.some(part => part['type'] === 'FunctionDeclaration' && named(part['identifier'], 'validateNode') && exported(validator, part))) return false;
   const imported = (callee: Node, source: string, name: string): boolean => context(reader).nodes.some(part => part['type'] === 'ImportDeclaration' && value(part['source'] as Node) === source

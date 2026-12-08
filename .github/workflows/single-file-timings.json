@@ -595,6 +595,7 @@
     "test/knowledge-settings-concurrency.test.ts": 3958,
     "test/graph-write-instant-order.test.ts": 8528,
     "test/http-head.test.ts": 27618,
-    "test/file-text-blob.test.ts": 13400
+    "test/file-text-blob.test.ts": 13400,
+    "test/page-contract-validation.test.ts": 4474
   }
 }
