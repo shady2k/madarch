@@ -7,7 +7,7 @@ import { withSpan } from '../obs/trace.js';
 import { sha256Hex } from './digest.js';
 import { startupBinding } from './manifest-publication.js';
 import { publishGraphDrafts } from './write.js';
-import { assertApplicability, cascadeApplicability, readApplicability, storedApplicability, type ApplicabilitySnapshot, type KindApplicability } from './applicability.js';
+import { assertApplicabilities, cascadeApplicability, readApplicability, storedApplicability, type ApplicabilitySnapshot, type KindApplicability, type MarkObservation } from './applicability.js';
 import { reconcileDisputes } from './disputes.js';
 import { byCodePoint } from '../model/order.js';
 import { codeRepositoryPins } from '../plugin/repository-snapshot.js';
@@ -40,6 +40,7 @@ export async function fillProductProfile(owner: DatabaseOwner, contract: GraphCo
       await publishGraphDrafts(tx,contract,{vertices:[{kind:'system.content-snapshot',key:{digest},values:{content},producer,producerVersion}],edges:[],removals:[]});
       const evidence = [{target:{kind:'system.content-snapshot',key:{digest}}}];
       const values: Record<string,string[]> = {};
+      const marks: MarkObservation[] = [];
       for (const kind of manifest.kinds.values()) {
         for (const [field,patterns] of Object.entries(kind.profileMarkers ?? {})) values[field] = paths.filter(path => matchesAny(patterns,path)).sort(byCodePoint);
         for (const [field, map] of Object.entries(kind.profileTechnologies ?? {})) {
@@ -55,9 +56,11 @@ export async function fillProductProfile(owner: DatabaseOwner, contract: GraphCo
         if (policy === undefined || policy.markers.length === 0) continue;
         const found = paths.filter(path => matchesAny(policy.markers,path)).sort(byCodePoint);
         const reason = `Searched all ${paths.length} pinned files for ${policy.markers.join(', ')}; ${found.length === 0 ? 'no marker found' : found.join(', ')}`;
-        await assertApplicability(tx,contract,kind.name,found.length === 0 ? 'inapplicable':'applicable',reason,evidence,snapshot,'profile-markers');
+        marks.push({kind:kind.name,state:found.length === 0 ? 'inapplicable':'applicable',reason,evidence});
         if (policy.profile !== undefined) values[policy.profile] = [...new Set([...(values[policy.profile] ?? []),...found])].sort(byCodePoint);
       }
+      // Every mark of the pass answers for the same search: they are read and stated together, not one at a time.
+      await assertApplicabilities(tx,contract,marks,snapshot,'profile-markers');
       for (const profile of manifest.kinds.values()) {
         if (profile.profileMarkers === undefined && profile.profileTechnologies === undefined) continue;
         const edge = profile.keyEdges?.find(edge => contract.edge.find(link => link.name === edge.edge)?.to.includes('system.product') === true);

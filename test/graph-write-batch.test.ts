@@ -3,7 +3,7 @@ import {expect,test,spyOn} from 'bun:test';
 import * as crypto from 'node:crypto';
 import {createHash} from 'node:crypto';
 import {type GraphContract,type VertexDraft,type EdgeDraft} from '../src/graph/contract.js';
-import {publishGraphDrafts,ensureVertex,writeAssertion,removeEntity,bindWriteCapability,requireWriteCapability} from '../src/graph/write.js';
+import {publishGraphDrafts,ensureVertex,writeAssertion,writeAssertions,removeEntity,bindWriteCapability,requireWriteCapability} from '../src/graph/write.js';
 import {loadAssertions} from '../src/graph/assertion-read.js';
 import {createTestDatabaseOwner} from './test-database.js';
 
@@ -82,6 +82,35 @@ test('ALX-117: JSON null remains a typed JSON value and batch headers share admi
   expect(times.rows).toEqual([{starts:'1'}]);
  }finally{await owner.close();}
 },30000);
+
+/**
+ * The scope a writer holds still decides an evidence reference it names by uid alone: the batch read that resolves
+ * the reference gives its kind and key, and the identity and scope checks run on them, without a statement of their
+ * own (madarch-59r08; ALX-3203's review kept the check, not only the saving).
+ */
+test('a scoped writer refuses an evidence target outside its scope, by key as by uid', async () => {
+ const owner=await createTestDatabaseOwner({graphContract:contract});
+ try{
+  const target=await owner.transaction('write',async tx=>{
+   await publishGraphDrafts(tx,contract,{vertices:[{...repository,...producer},{...snapshot,values:{content},...producer}],removals:[]});
+   const file={kind:'batch.file',key:{path:'scoped-file'},keyEdges:{repository},values:{text:'one',size:1},...producer};
+   await publishGraphDrafts(tx,contract,{vertices:[file],edges:[],removals:[]});
+   const repositoryUid=(await ensureVertex(tx,contract,repository)).uid;
+   const supportUid=(await ensureVertex(tx,contract,snapshot)).uid;
+   const fileUid=(await ensureVertex(tx,contract,{kind:'batch.file',key:{path:'scoped-file'},keyEdges:{repository}})).uid;
+   const fileId=(await tx.query<{id:string}>('SELECT id::text AS id FROM node WHERE uid=$1::uuid',[fileUid])).rows[0]!.id;
+   return {repositoryUid,supportUid,fileId};
+  });
+  await owner.transaction('write',async tx=>{
+   bindWriteCapability(tx,{...requireWriteCapability(tx),scope:target.repositoryUid});
+   const evidence:import('../src/graph/contract.js').EvidenceDraft[]=[
+    {target:{kind:'batch.snapshot',key:{digest:snapshot.key.digest}}},
+    {target:{kind:'batch.snapshot',key:{},uid:target.supportUid}},
+   ];
+   for(const one of evidence)await expect(writeAssertions(tx,contract,[{sort:'vertex',kind:'batch.file',subjectId:target.fileId,property:'text',operation:'assert',value:'two',evidence:[one]}])).rejects.toThrow('SOURCE_FORBIDDEN');
+  });
+ }finally{await owner.close();}
+},60000);
 
 async function measureStore(size:number,scoped:boolean){
  const graph:GraphContract={...contract,vertex:contract.vertex.map(kind=>kind.name==='batch.snapshot'?{...kind,keyEdges:[{role:'repository',edge:'batch.snapshot-parent',direction:'from' as const,onDelete:'restrict' as const}]}:kind),edge:[...contract.edge,{name:'batch.snapshot-parent',from:['batch.snapshot'],to:['batch.repository'],fields:[],repeats:false,cardinality:{from:'many',to:'one'},labels,capability:'fixture'}]};

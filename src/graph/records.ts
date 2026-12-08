@@ -8,7 +8,7 @@ import { withSpan } from '../obs/trace.js';
 import { raise } from '../model/raise.js';
 import { byCodePoint } from '../model/order.js';
 import { checkRoleProperties, semanticRoleFields } from '../model/semantic-role-protocol.js';
-import { activeSubjectsSql, loadAssertionsBatch, type StoredAssertion } from './assertion-read.js';
+import { activeSubjectsSql, assertionSelectionSql, loadAssertionsBatch, type StoredAssertion } from './assertion-read.js';
 import { listDisputeSlots } from './dispute-read.js';
 import { mergedEdgeCandidatesSql } from './merge-candidates.js';
 import { withAssertionContract, isDisputableProperty, vertexKindPresentSql, edgeKindPresentSql } from './system-contract.js';
@@ -200,6 +200,42 @@ export async function readKindsAssertions(tx: SqlExecutor, requests: readonly As
         activeSources: [...new Set(own.filter(assertion => assertion.active && assertion.property === '$exists' && assertion.value === true).map(assertion => assertion.source))],
         ...(request.sort === 'vertex' ? {} : { from: Number(row.from_node), to: Number(row.to_node), discriminator: row.discriminator! }) }];
     }));
+  });
+}
+
+/** The existence assertion one source states for a kind: what a positive observation cites. */
+export interface ChosenExistence { readonly id: string; readonly source: string; readonly subjectId: number }
+
+/**
+ * The existence assertion a source states for a kind, sought by the store rather than read out of the kind's records
+ * (madarch-59r08, ALX-3203): the answer is the record the reader's own selection would choose first — the lowest
+ * subject id that carries a selected existence assertion of this source — at the statements and rows of one subject
+ * instead of the kind's size. `$exists` is not a disputable property (system-contract), so no dispute segment is asked.
+ */
+export async function readSourceExistenceIn(tx: SqlExecutor, kind: string, sourceUid: string, selector: { readonly validAt: string; readonly recordedAt: string; readonly contexts: readonly number[] }): Promise<ChosenExistence | undefined> {
+  return await withSpan('graph.records.existence', { 'graph.kind': kind }, async () => {
+    // Names, not parameters: the selection builder binds its own values first, and both are quoted here once.
+    const literal = (value: string): string => "'" + value.replaceAll("'", "''") + "'";
+    const raw = `SELECT 0 AS request_index,subject.id AS subject_id,statement.uid::text AS id,
+      a.property,a.context_id,a.language,a.operation,a.valid_from,a.valid_to,a.recorded_at,a.recorded_sequence,v.value,
+      (SELECT lineage.to_node::text FROM edge lineage
+       WHERE lineage.from_node=a.assertion_id AND lineage.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')) AS source
+    FROM node subject
+    JOIN entity subject_kind ON subject_kind.id=subject.entity_id AND subject_kind.name=${literal(kind)}
+    JOIN edge link ON link.to_node=subject.id AND link.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
+    JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=link.id
+    JOIN assertion a ON a.assertion_id=attachment.assertion_id AND a.property='$exists'
+    JOIN node statement ON statement.id=a.assertion_id
+    LEFT JOIN "${assertionValueTableName(kind, 'vertex', '$exists')}" v ON v.assertion_id=a.assertion_id
+    WHERE EXISTS (SELECT 1 FROM edge lineage
+      WHERE lineage.from_node=a.assertion_id AND lineage.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
+        AND lineage.to_node=(SELECT id FROM node WHERE uid=${literal(sourceUid)}::uuid))`;
+    const selected = assertionSelectionSql(raw, {...selector, currentValues:true});
+    // The store answers the chosen record alone: the process reads one row whatever the kind holds (ALX-3203).
+    const found = (await tx.query<{ subject_id: string; id: string; source: string }>(
+      `SELECT subject_id,id,source FROM (${selected}) chosen WHERE chosen.selected AND chosen.value=TRUE ORDER BY subject_id LIMIT 1`,
+    )).rows[0];
+    return found === undefined ? undefined : { id: found.id, source: found.source, subjectId: Number(found.subject_id) };
   });
 }
 
