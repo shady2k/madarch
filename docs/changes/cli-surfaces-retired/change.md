@@ -22,11 +22,6 @@ and the branch's temporary git bundle with them:
   `src/product/fill-stages.ts` stays live: `src/fill/run.ts` and
   `scripts/check/architecture/fill-entry.ts` use it, and a retired command may not take a live
   module with it.
-- the built-in own wiki — the pinned product repository a release binary installed on its first
-  start (`own-wiki.lock`, `src/product/own-wiki.ts`, `MADARCH_OWN_WIKI` and
-  `MADARCH_OWN_WIKI_REPOSITORY`, the bundle `scripts/build-binary.ts` staged, and the reader the
-  daemon started and the server published). madarch serves the products of its home and ships no
-  product content of its own (decision 0031 withdrawn in ALX-3153).
 - the `src/writer/` folder — the contracts already moved to `src/knowledge/{units,editorial,journal}.ts`
   by the commit this change's branch merges, with their imports and their two test files renamed.
 
@@ -43,6 +38,12 @@ Stories:
   they already describe the removed `madarch new`. A `no-behavior` change proposes no capability
   file and edits no current spec, so the replay is the closure's work (document gate, `close`
   phase), not this change's.
+- The built-in own wiki, and the gate that forbids a retired surface coming back (`no-retired-surfaces`
+  for `src/writer` and the removed commands). They are the rest of ALX-3153 and are not in this
+  branch: the own wiki is woven into the daemon's start (`src/product/daemon.ts`), the server's
+  product list (`src/server/http.ts`, the `own` flag of a served product), the release build
+  (`scripts/build-binary.ts`, `src/product-wiki/release-assets.ts`) and the `merge` case of
+  `scripts/check/architecture/protocol-literals.ts`, and each of those is a piece of its own.
 - The UI aliases, `knip` and the reachability report (ALX-3183), and the MCP registry's own path
   (`src/mcp/` already imports `../knowledge/units.js`).
 - A behaviour of any command that stays: `init`, `start`, `stop`, `status`, `list`, `repo add`,
@@ -88,15 +89,25 @@ Place: `madarch --help`, its subcommands' help and each removed subcommand's own
 None.
 
 ## Acceptance evidence
-`bun run check` in this branch's box (tsc, the architecture check with its ratchet, the UI check,
-the catalog, workflow, quarantine and SQL-budget checks). The rename and the move of the writer's
-contracts were read by `bunx tsc --noEmit` and by the two renamed test files
-(`test/knowledge-journal.test.ts`, `test/knowledge-agent-tools.test.ts`), and the removed surfaces
-by the CLI's own tests, the architecture check's negative cases and the product-wiki checks that
-still drive the serving module. The full suite is CI's work here.
+In box `alx3157-r3` (2 vCPU, 4 GiB, agent-linux-01), run one check at a time because a second agent's
+`bun run check` in the same box made earlyoom stop `check:architecture` twice: `bunx tsc --noEmit`,
+`bun run check:architecture` (331 violations found, 331 listed, no unreachable export and no command
+the closed list lacks), `check:ui`, `check:catalog`, `check:workflows`, `check:slow-tests` (68 listed,
+607 measured, no finding), `check:quarantine`, `check:tests` and `check:sql-budget` are clean. The
+writer's contracts were read by the two test files that still hold their names
+(`test/writer-journal.test.ts`, `test/writer-agent-tools.test.ts`) and by `tsc`; the removed surfaces
+by `test/product-cli.test.ts` (109 cases, the six that named `serve`, `demo` or the `open with:` line
+corrected here), `test/startup-trace.test.ts`, `test/startup-trace-boundaries.test.ts`,
+`test/startup-trace-handover.test.ts` (drive `daemon-serve` where they drove the foreground serve),
+`test/owner-daemon-stop.test.ts`, and `test/product-catalogue-code-boundary.test.ts` (its serving
+through `startPreparedServer`). The full suite is CI's work here.
+
+One file this branch may not push: `.github/workflows/single-file-timings.json`. A renamed test file
+owes a fresh timing there, and the delivery identity is a GitHub App without `workflows` permission,
+so the two journal tests keep their names and that file is untouched by the branch. Its entries read
+6 100 ms and 5 800 ms.
 
 ## DONE WHEN
-`madarch serve`, `madarch demo`, `madarch fill-stages` and the built-in own wiki are gone from the
-command line, its help, its dispatch, the documentation and the release build, `src/writer/` no
-longer exists, the live modules and the serving path they use still answer as before, and the
-architecture check refuses a retired surface that comes back.
+`madarch serve`, `madarch demo` and `madarch fill-stages` are gone from the command line, its help,
+its dispatch and the documentation, `src/writer/` no longer exists, the live modules and the
+serving path they use still answer as before, and `bun run check` is clean on the branch.
