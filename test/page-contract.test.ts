@@ -355,7 +355,7 @@ describe('the template schema', () => {
       const held = parametersSchema(component);
       expect(held['type']).toBe('object');
       const document = parseDocument('rows: []\n');
-      expect(validateNode('rows: []\n', document.contents as never, held, 'templates/x.yaml')).toBeArray();
+      expect(validateNode('rows: []\n', document.contents as never, held, 'templates/x.yaml', document)).toBeArray();
     }
   });
 });

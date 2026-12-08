@@ -269,6 +269,10 @@ describe('declaration-scoped protocol literals', () => {
     expect(run(schema.replace('enum: FORMATS', 'enum: OTHER'))).toEqual([false, false]);
     expect(run(schema, reader.replace("'./validate.js'", "'./counterfeit.js'"))).toEqual([false, false]);
     expect(run(schema, reader, source.replace("'../../../../src/page-contract/schema.js'", "'./product.js'"))).toEqual([false, false]);
+    // `schema.ts` holds one dictionary per component in a constant, so the authority is followed from the constant to
+    // the return it comes back from, and a dictionary no return reaches is still no authority (ALX-3175).
+    expect(run(schema.replace('return { properties: held.parameters };', 'const built = { properties: held.parameters }; return built;'))).toEqual([true, false]);
+    expect(run(schema.replace('return { properties: held.parameters };', 'const built = { properties: held.parameters }; return {};'))).toEqual([false, false]);
   });
 
   test('transaction conditional modes retain the exact owner argument boundary', () => {
