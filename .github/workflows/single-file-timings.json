@@ -606,6 +606,7 @@
     "test/completed-snapshot-read.test.ts": 22151,
     "test/log-contract.test.ts": 3487,
     "test/trace-otlp-export.test.ts": 5920,
-    "test/wait-cause.test.ts": 8022
+    "test/wait-cause.test.ts": 8022,
+    "test/shared-read-evidence.test.ts": 23430
   }
 }

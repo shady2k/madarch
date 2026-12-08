@@ -113,7 +113,6 @@ test('read_text on a pinned source cites the admitted text blob and stays honest
       },
       onPinnedRead: async () => undefined,
     };
-    console.info("KIND DBG", JSON.stringify(manifest.kinds.get("code.blob"))?.slice(0, 1400));
     const read = sharedGraphRead(source);
     const selector = sourceSelector(manifest, fileKind);
     if (selector === undefined) throw new Error('Fixture file kind declares no source selector');
@@ -159,6 +158,49 @@ test('read_text on a pinned source cites the admitted text blob and stays honest
     expect(graph.isError).toBe(false);
     expect(dataOf(graph).data?.evidenceBase).toBeUndefined();
     expect(dataOf(graph).data?.evidenceUnavailable).toMatchObject({ code: 'EVIDENCE_UNRESOLVED' });
+
+    // A second fill changes the file: the new blob and the new text blob it admitted are what a read cites, and
+    // the old version's evidence never crosses the lines of the new one.
+    const edited = 'one\ntwo\nthree\nfour\n';
+    const editedDigest = sha256(edited);
+    blobByPath.set('README.md', 'B9');
+    bodies.set('README.md', edited);
+    await db!.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, contract);
+      await publishGraphDrafts(tx, contract, {
+        vertices: [
+          blob(edited),
+          fileOf('README.md', 'B9', 4, [{ target: { kind: blobKind, key: { digest: editedDigest } }, locator: { path: 'README.md', commit: '2222222222222222222222222222222222222222' } }]),
+        ],
+        edges: [], removals: [],
+      });
+    });
+    const editedRead = await ask('README.md', { lineStart: 4, lineEnd: 4 });
+    expect(editedRead.isError).toBe(false);
+    expect(dataOf(editedRead).data?.text).toBe('four');
+    expect(dataOf(editedRead).data?.evidenceBase).toEqual({
+      target: { kind: blobKind, key: { digest: editedDigest } },
+      path: 'README.md',
+      commit: '2222222222222222222222222222222222222222',
+      digest: editedDigest,
+    });
+
+    // The citation the read answered stands in the writer: the exact digest and the lines resolve, and a tampered
+    // digest is refused, so accepted evidence can be followed to its original lines (contract, delivery R3).
+    const citedTarget = dataOf(cited).data?.evidenceBase as { target: { kind: string; key: Record<string, string> }; digest: string };
+    const factOf = (digest: string) => ({
+      kind: fileKind, key: { path: 'note.md' }, keyEdges: { [role.role]: repositoryRef },
+      ...producer, values: { mode: '100644' },
+      evidence: [{ target: { kind: citedTarget.target.kind, key: citedTarget.target.key }, locator: { digest, lineStart: 1, lineEnd: 2 } }],
+    });
+    await db!.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, contract);
+      await publishGraphDrafts(tx, contract, { vertices: [factOf(citedTarget.digest)], edges: [], removals: [] });
+    });
+    await expect(db!.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, contract);
+      await publishGraphDrafts(tx, contract, { vertices: [factOf('0'.repeat(64))], edges: [], removals: [] });
+    })).rejects.toThrow();
   } finally {
     await db?.close();
     rmSync(home, { recursive: true, force: true });
