@@ -26,6 +26,7 @@ const REMOVED: readonly string[] = [
   '/api/neighborhood?id=product:shop',
   '/api/view?view=er',
   '/api/view-frame?view=er',
+  '/api/rewrite-pages',
   '/api/glossary',
   '/api/documents',
   '/api/document?path=docs/product.md',

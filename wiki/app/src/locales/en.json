@@ -2193,19 +2193,12 @@
       "noPush": "The wiki, the fill, the agent and the actions on this page run no git push and send nothing to a remote repository."
     },
     "danger": {
-      "title": "Dangerous actions",
-      "intro": "Both actions are local to this machine and change only this copy of the product.",
+      "title": "Dangerous action",
+      "intro": "This action is local to this machine and changes only this copy of the product.",
       "local": "Local: only the product checkout at {{folder}} on this machine changes.",
       "willDo": "What happens:",
       "keeps": "Everything else stays: documents and pages people wrote, the code repositories under repos/ and the choice of the agent.",
       "nothingSent": "Nothing is committed or sent anywhere. A copy of the product on another machine, and its remote repository, are not touched.",
-      "rewrite": {
-        "title": "Rewrite the pages",
-        "what": "Removes the pages the agent wrote and asks the agent to write them again from the code the graph already holds. The graph is kept.",
-        "fill": "then a refresh starts and the agent writes the pages again.",
-        "confirm": "Remove and rewrite",
-        "needsAgent": "Choose an agent first: nothing else can write the pages."
-      },
       "fresh": {
         "title": "Start from scratch",
         "what": "Removes the agent's pages and the graph, puts the manifest and the templates at the current starter set and starts a fresh fill.",

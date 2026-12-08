@@ -7,7 +7,7 @@
  * - **graphql-only-reads**: every route the server answers is `/graphql`, `/graphql/schema`, or one of the routes
  *   section 8 keeps because it is not graph data — the product identity and status, the event stream, a source file's
  *   text, the fill, its plan and its runs, the run's trace, the agents and settings, the journal, the kind usage, the refresh plan,
- *   the resets, the graph verdicts, the page rewrite and start-fresh commands, the answer/correction and problem/task
+ *   the resets, the graph verdicts and the start-fresh command, the answer/correction and problem/task
  *   writes, and the model mode's `/models`, `/views` and `/sources`. A read of a page, a block, a catalogue, a search, a
  *   statement, a neighborhood, a view or a document is GraphQL's.
  * - **no-kind-names**: the server and the GraphQL layer name no kind. The kinds are the product's data, declared in its
@@ -77,7 +77,6 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   { method: '*', path: '/api/refresh-plan' },
   { method: '*', path: '/api/reset' },
   { method: '*', path: '/api/graph-verdicts' },
-  { method: '*', path: '/api/rewrite-pages' },
   { method: '*', path: '/api/start-fresh' },
   { method: '*', path: '/api/problem-dismiss' },
   { method: '*', path: '/api/problem-task' },

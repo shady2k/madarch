@@ -326,8 +326,7 @@ sections:
   Markdown documents the graph holds, read through the graph read layer for the Sources page, whose
   per-document pages are the graph's), /api/agents and /api/agent-choices
   and /api/model-role, /api/settings and /api/product-settings, /api/journal, /api/kind-usage (agent
-  metering), /api/refresh-plan, /api/reset, /api/graph-verdicts, /api/rewrite-pages,
-  /api/start-fresh, the authored and problem and task writes, and GET and POST /sources, POST
+  metering), /api/refresh-plan, /api/reset, /api/graph-verdicts, /api/start-fresh, the authored and problem and task writes, and GET and POST /sources, POST
   /models and /views of the model mode (not the wiki).
 - **Deleted with them**: the 32 blocks and their builders (render.ts, blocks.ts, the block
   functions of diagrams.ts and views.ts, history.ts, definition.ts, linked-from.ts, overview.ts,
