@@ -6,7 +6,7 @@ export const READ_BYTES = 24_576;
 export const READ_NOTE_BYTES = 1024;
 
 type ReadCode = 'INVALID_ARGUMENT' | 'UNKNOWN_KIND' | 'AMBIGUOUS_TARGET' | 'TARGET_UNAVAILABLE'
-  | 'CURSOR_INVALID' | 'CURSOR_STALE' | 'SOURCE_UNAVAILABLE' | 'TEXT_CONFLICT' | 'RANGE_INVALID' | 'ITEM_TOO_LARGE';
+  | 'CURSOR_INVALID' | 'CURSOR_STALE' | 'SOURCE_UNAVAILABLE' | 'TEXT_CONFLICT' | 'RANGE_INVALID' | 'ITEM_TOO_LARGE' | 'TURN_CUT';
 
 export function readError(code: ReadCode, message: string, fixHint: string, path?: string) {
   return { code, message, fixHint, ...(path === undefined ? {} : { path }), retryable: false };

@@ -5,7 +5,7 @@
  */
 import { z } from 'zod';
 import { sharedGraphRead } from '../mcp/shared-reads.js';
-import { READ_NOTE_BYTES } from '../mcp/read-response.js';
+import { READ_NOTE_BYTES, readError, readFailure } from '../mcp/read-response.js';
 import { startMcpHttp } from '../mcp/server.js';
 import type { TurnBreaker, TurnBreakerStop } from './turn-breaker.js';
 import { callAgentGraphTool, type AgentGraphSource } from '../graph/agent-reads.js';
@@ -97,6 +97,11 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
     ...(submit === undefined ? {} : { submit }),
     ...(ask === undefined ? {} : { openQuestion: async (args: unknown) => await openQuestion(ask, args) }),
   });
+  function stopped(tool: string, message: string): UnitToolAnswer {
+    return profile.tools.some(entry => entry.definition.name === tool && entry.capability === 'sharedRead')
+      ? readFailure(readError('TURN_CUT', 'The fill turn reached its tool limit.', 'Start a new authorized fill turn.'))
+      : { answer: { error: { code: 'turn-cut', message } }, isError: true };
+  }
   return startMcpHttp(profile, {
     maxBodyBytes: MAX_BODY_BYTES,
     ...(options.signal === undefined ? {} : { signal: options.signal }),
@@ -107,7 +112,7 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
         // The breaker crossed before this call could run: the tool has no authority, and the answer says why in the
         // words of the stop. The read does not run, so a tripped turn cannot keep reading while it is being closed.
         options.onTrip?.(verdict.stop!);
-        return { answer: { error: { code: 'turn-cut', message: verdict.stop!.message } }, isError: true };
+        return stopped(tool, verdict.stop!.message);
       }
       let held: { readonly answer: unknown; readonly isError: boolean };
       try {
@@ -125,7 +130,7 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
       const answer = breaker?.afterToolCall(tool, args, { isError: held.isError, ...(message === undefined ? {} : { message }) });
       if (answer !== undefined && !answer.allowed) {
         options.onTrip?.(answer.stop!);
-        return { answer: { error: { code: 'turn-cut', message: answer.stop!.message } }, isError: true };
+        return stopped(tool, answer.stop!.message);
       }
       // The fill's wrap notice rides every tool answer once a token bound is four fifths spent: the agent reads it
       // where it looks, and finishes with what it has (owner's decision, 2026-11-15).
