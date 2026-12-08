@@ -496,6 +496,16 @@
       "exit": "Rewrite test/postgres-cluster-owner.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
     },
     {
+      "path": "test/plugin-fill-files.test.ts",
+      "seconds": 99.371,
+      "reason": "green-slow",
+      "result": "green",
+      "owner": "madarch-q3ak.3",
+      "defect": "The fixture publishes and verifies 2,603 file facts, pinned content and assertion evidence. CI confirmed 55.28 s alone on 7d0dab943. On the same Nomad box and cgroup-wrapped single-file runner the test passed in 99.371 s on ffde5256e and 96.978 s on main bc73fc8ee.",
+      "replacement": "Keep the complete 2,603-file scenario in the required slow-files CI matrix, including its no-agent and evidence assertions. The shards exclude listed files.",
+      "exit": "Move this file back to required shard coverage after two fresh green single-file measurements at or below the 15-second exit threshold, then remove this entry and its required matrix row together."
+    },
+    {
       "path": "test/problem-task.test.ts",
       "seconds": 64.1,
       "reason": "red-defect",

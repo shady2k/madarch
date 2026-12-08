@@ -17,6 +17,5 @@ const PROFILE_LEADS: Readonly<Record<McpProfileName, string>> = {
  * the arguments and the workflow, so the instructions name them and add nothing the profile does not serve.
  */
 export function instructionsOf(profile: McpProfileName, tools: readonly McpToolDefinition[]): string {
-  const names = tools.map((tool) => tool.name);
-  return [PROFILE_LEADS[profile], '', `Tools: ${names.join(', ')}.`].join('\n');
+  return `${PROFILE_LEADS[profile]}\n\nTools: ${tools.map((tool) => tool.name).join(', ')}.`;
 }

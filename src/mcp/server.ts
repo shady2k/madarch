@@ -18,6 +18,12 @@ interface ServerOptions {
   readonly onUnknownTool?: (name: string, args: unknown) => void;
 }
 
+function toolReply(result: UnitToolAnswer) {
+  const content = [{ type: 'text' as const, text: JSON.stringify(result.answer) }];
+  if (result.note !== undefined) content.push({ type: 'text' as const, text: result.note });
+  return { content, isError: result.isError };
+}
+
 /** The SDK owns the wire protocol. A profile owns discovery, instructions and business dispatch. */
 function createServer(profile: McpProfile, options: ServerOptions) {
   const server = new Server(options.info ?? { name: 'madarch', version: runningVersion() }, {
@@ -51,9 +57,7 @@ function createServer(profile: McpProfile, options: ServerOptions) {
       try {
         const dispatch = () => profile.call(name, args, JSON.stringify(requestId));
         const result = await (options.aroundCall === undefined ? dispatch() : options.aroundCall(dispatch, name, args));
-        const content = [{ type: 'text' as const, text: JSON.stringify(result.answer) }];
-        if (result.note !== undefined) content.push({ type: 'text', text: result.note });
-        return { content, isError: result.isError };
+        return toolReply(result);
       } catch (error) {
         const correlationId = randomUUID();
         console.error(`MCP tool ${name} failed (reference ${correlationId})`, error);
