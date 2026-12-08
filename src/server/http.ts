@@ -1011,7 +1011,6 @@ export function createHandler(dependencies: {
       route('GET', API.agentChoices, (request) => knowledge.agentChoices(request));
       route('POST', API.modelRole, (request) => knowledge.modelRole(request));
       route(['GET', 'POST'], API.graphVerdicts, (request) => knowledge.graphVerdicts(request));
-      route('POST', API.rewritePages, (request) => knowledge.rewritePages(request));
       route('POST', API.startFresh, (request) => knowledge.startFresh(request));
     }
   }

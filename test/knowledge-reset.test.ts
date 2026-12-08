@@ -137,18 +137,6 @@ test('store paths outside the expected root are refused', async () => {
   await expect(planReset(f.product, f.store, f.graph.reader(), f.manifest, join(f.product, 'knowledge'))).rejects.toThrow('not inside the knowledge root');
 });
 
-test('keepQuestions and keepStore preserve those paths while resetting agent pages', async () => {
-  const f = await fixture(); const storePart = join(f.store, 'graph'); mkdirSync(storePart);
-  const file = 'docs/questions/open.md'; mkdirSync(join(f.product, 'docs/questions'), { recursive: true });
-  writeFileSync(join(f.product, file), 'question bytes');
-  f.graph.add('question:open', 'question', 'Open?', { slug: 'open', file, status: 'open', language: 'en', type: 'gap', producer: 'agent', about: [], asked_in: null, asked_at: null, question: 'Unknown?', why: 'Needed.', sides: [], resolved_by: [], resolved_at: null, written_at: [], answer: null });
-  const plan = await planReset(f.product, f.store, f.graph.reader(), f.manifest);
-  await applyReset(f.product, plan, { keepQuestions: true, keepStore: true });
-  expect(existsSync(join(f.product, file))).toBe(true);
-  expect(existsSync(storePart)).toBe(true);
-  expect(existsSync(join(f.product, f.file))).toBe(false);
-});
-
 test('a file changed while the store resets is kept rather than deleted', async () => {
   const f = await fixture();
   const plan = await planReset(f.product, f.store, f.graph.reader(), f.manifest);

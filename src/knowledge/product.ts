@@ -2547,37 +2547,6 @@ export class KnowledgeProduct {
   }
 
   /**
-   * «Rewrite the pages»: removes the pages the agent wrote and keeps the graph, then runs a fill so the agent writes them
-   * again. Nothing a person wrote is touched. Refused while a fill runs and when no agent is chosen (nothing could write them).
-   */
-  async rewritePages(): Promise<{ ok: true; plan: ResetPlan; fill: FillState } | { ok: false; message: string }> {
-    if (this.running !== undefined) return { ok: false, message: 'a fill of this product is running; rewrite the pages after it ends' };
-    if (this.resetting) return { ok: false, message: 'this product is being started over' };
-    const product = this.product();
-    if ('message' in product) return { ok: false, message: product.message };
-    const chosen = this.chosenAgent();
-    if (chosen === null) return { ok: false, message: 'no agent is chosen for this product, so nothing could write the pages again: choose an agent first, nothing was removed' };
-    let plan: ResetPlan;
-    try {
-      const { graph, manifest } = await this.graphAndManifest();
-      plan = await planReset(product.folder, this.storeFolder(), graph, manifest, this.options.storeRoot);
-    } catch (error) {
-      return { ok: false, message: error instanceof Error ? error.message : String(error) };
-    }
-    this.resetting = true;
-    try {
-      await applyReset(product.folder, plan, { keepQuestions: true, keepStore: true });
-      this.writer = { state: 'idle', agent: null, units: [] };
-      this.notify();
-    } finally {
-      this.resetting = false;
-    }
-    const started = await this.startFill({ expectAgent: chosen.id });
-    if (!started.started) return { ok: false, message: `the pages were removed (${plan.agentPages.join(', ') || 'there were none'}) but the fill did not start: ${started.message}` };
-    return { ok: true, plan: { ...plan, store: [], unansweredQuestions: [] }, fill: started.fill };
-  }
-
-  /**
    * «Start from scratch»: the pages the agent wrote, the graph and the reader go, and a fresh fill starts. The product's
    * own files — its manifest and templates — stay as the repository holds them: the engine keeps no copy of them.
    */

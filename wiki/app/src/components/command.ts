@@ -223,10 +223,6 @@ export const runGraphVerdicts = (base: string, options: { readonly offset: numbe
 export const saveGraphVerdictBudgets = (base: string, itemsPerRun: number, modelCallsPerRun: number): Promise<{ budgets: { itemsPerRun: number; modelCallsPerRun: number } }> =>
   command(base, '/api/graph-verdicts', { method: 'POST', body: JSON.stringify({ itemsPerRun, modelCallsPerRun }) });
 
-/** `POST /api/rewrite-pages`: removes the pages the agent wrote and starts a fill that writes them again. */
-export const rewritePages = (base: string): Promise<{ plan: ResetPlanAnswer; fill: unknown }> =>
-  command(base, '/api/rewrite-pages', { method: 'POST', body: '{}' });
-
 /** `POST /api/start-fresh`: removes the pages and the graph, with the plan the person confirmed. */
 export const startFresh = (base: string, preview: ResetPlanAnswer): Promise<unknown> =>
   command(base, '/api/start-fresh', { method: 'POST', body: JSON.stringify({ preview }) });

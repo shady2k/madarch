@@ -104,6 +104,5 @@ export const API = {
   agentChoices: '/api/agent-choices',
   modelRole: '/api/model-role',
   graphVerdicts: '/api/graph-verdicts',
-  rewritePages: '/api/rewrite-pages',
   startFresh: '/api/start-fresh',
 } as const;

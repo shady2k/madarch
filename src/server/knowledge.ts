@@ -83,7 +83,6 @@ export interface KnowledgePart {
   modelRole: (request: Request) => Promise<Handled>;
   /** The graph verdict coverage and rows, or the two budgets a run may spend (madarch-mwhd.1). */
   graphVerdicts: (request: Request) => Promise<Handled>;
-  rewritePages: (request: Request) => Promise<Handled>;
   startFresh: (request: Request) => Promise<Handled>;
   journal: (request: Request) => Promise<Handled>;
 }
@@ -778,14 +777,6 @@ function fillRefusalCode(message: string): string | undefined {
       if (!done.ok) return refused(done.status, { message: done.message });
       const state = product.graphVerdictSettings();
       return { response: json(200, { budgets: done.budgets, ...(state.report === undefined ? {} : { report: state.report }) }) };
-    }),
-    rewritePages: guarded('rewrite the pages', async (request) => {
-      const crossSite = foreign(request);
-      if (crossSite !== undefined) return refused(403, { message: crossSite });
-      if (own) return refused(403, { message: "madarch's own wiki is documentation, not a product to rewrite: its pages are not written here" });
-      const done = await product.rewritePages();
-      if (!done.ok) return refused(409, { message: done.message });
-      return { response: json(202, { plan: done.plan, fill: done.fill }) };
     }),
     startFresh: guarded('start from scratch', async (request) => {
       const crossSite = foreign(request);

@@ -123,7 +123,7 @@ beforeEach(async () => {
     if (url.pathname.endsWith('/api/product-settings')) return answer(SETTINGS);
     if (url.pathname.endsWith('/api/graph-verdicts')) return answer(VERDICTS);
     if (url.pathname.endsWith('/api/reset')) return await (pendingReset?.promise ?? answer(RESET));
-    if (url.pathname.endsWith('/api/rewrite-pages') || url.pathname.endsWith('/api/start-fresh')) return answer({ plan: RESET, fill: {} });
+    if (url.pathname.endsWith('/api/start-fresh')) return answer({ plan: RESET, fill: {} });
     if (url.pathname.endsWith('/api/agents')) return answer({ agents: agentOffers, chosen: null });
     if (url.pathname.endsWith('/api/settings')) {
       if (method === 'POST') {
@@ -310,9 +310,11 @@ test('the settings page shows the graph verdicts, the bounds, where the product 
     expect(page.container.querySelector('[data-testid="places-store"]')?.textContent).toBe('/tmp/portal/store');
     expect(page.container.querySelector('[data-testid="places-push"]')?.textContent).toContain('push');
 
-    // Dangerous actions: no agent, so rewriting says why; starting over asks first and confirms the plan it showed.
+    // The one dangerous action left: rewriting the pages is gone, and starting over asks first and confirms the plan it showed.
     expect(text).toContain('Начать с нуля');
-    expect(page.container.querySelector('[data-testid="danger-rewrite-needs-agent"]')).not.toBeNull();
+    expect(text).not.toContain('Переписать страницы');
+    expect(page.container.querySelector('[data-testid="danger-rewrite"]')).toBeNull();
+    expect(page.container.querySelector('[data-testid="danger-rewrite-open"]')).toBeNull();
     expect(requests.some((one) => one.path.endsWith('/api/reset'))).toBe(false);
     pendingReset = Promise.withResolvers<Response>();
     await act(async () => { (page.container.querySelector('[data-testid="danger-fresh-open"]') as HTMLButtonElement).click(); });

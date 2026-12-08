@@ -117,7 +117,7 @@ export async function planReset(productFolder: string, storeFolder: string, grap
 }
 
 /** Validate all inputs before any write/removal. A newer human answer requires a new preview. */
-export async function applyReset(productFolder: string, plan: ResetPlan, options: { keepQuestions?: boolean; keepStore?: boolean; resetStore?: () => Promise<void> } = {}): Promise<void> {
+export async function applyReset(productFolder: string, plan: ResetPlan, options: { resetStore?: () => Promise<void> } = {}): Promise<void> {
   const original = prepared.get(plan);
   if (original === undefined || original.product !== resolve(productFolder) || original.preview !== JSON.stringify(plan)) throw failure(productFolder, 'reset plan is not a validated local plan; request a new preview: nothing was removed');
   const fresh = await planReset(productFolder, original.storeFolder, original.graph, original.manifest, original.storeRoot);
@@ -134,13 +134,13 @@ export async function applyReset(productFolder: string, plan: ResetPlan, options
   // A write failure is explicit and happens before deletion.
 withSpanSync('reset.write', { 'file.path': productFolder, 'reset.files': original.edits.size }, () => {
   for (const [relative, source] of original.edits) {
-    if (!options.keepQuestions && plan.unansweredQuestions.includes(relative)) continue;
+    if (plan.unansweredQuestions.includes(relative)) continue;
     const path = join(productFolder, relative);
     try { writeFileSync(path, source, 'utf8'); }
     catch (error) { throw failure(path, `resolution metadata could not be updated: ${(error as Error).message}`); }
   }
   });
-  const paths = [...(options.keepStore ? [] : plan.store.filter((path) => options.resetStore === undefined || path !== join(original.storeFolder, 'graph'))), ...plan.agentPages.map((relative) => join(productFolder, relative)), ...(options.keepQuestions ? [] : plan.unansweredQuestions.map((relative) => join(productFolder, relative)))];
+  const paths = [...plan.store.filter((path) => options.resetStore === undefined || path !== join(original.storeFolder, 'graph')), ...plan.agentPages.map((relative) => join(productFolder, relative)), ...plan.unansweredQuestions.map((relative) => join(productFolder, relative))];
 withSpanSync('reset.remove', { 'file.path': productFolder, 'reset.files': paths.length }, () => {
   for (const path of paths) {
     try { rmSync(path, { recursive: plan.store.includes(path), force: true }); }

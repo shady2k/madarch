@@ -78,6 +78,11 @@ test('every read route section 8 deletes answers 404', async () => {
   }
 }, 60_000);
 
+test('the removed rewrite command answers 404 to its former POST client', async () => {
+  const response = await fetch(`${server!.url}/products/shop/api/rewrite-pages`, { method: 'POST' });
+  expect(response.status).toBe(404);
+});
+
 test('a path whose writes are kept answers no read: GET is method not allowed', async () => {
   for (const path of WRITE_ONLY) {
     const response = await fetch(`${server!.url}/products/shop${path}`);
