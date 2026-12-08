@@ -20,12 +20,11 @@ import { MANIFESTS_GUIDE } from './guides.js';
 import { commandLanguage, rememberedLanguage, type CommandLanguage } from './command-language.js';
 import { wikiWords } from './wiki-words.js';
 import { stopChildWithin } from './child-stop.js';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { createInterface } from 'node:readline/promises';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { STARTER_TEMPLATES, starterTemplateIds, starterTemplateOf, templateMenuLines } from '../knowledge/starter-templates.js';
-import { prepareDemo, type DemoOptions } from './demo.js';
 import { listProducts, type ProductList } from './list.js';
 import { runningVersion } from './version.js';
 import { startDaemon, stopDaemon, daemonStatus, serveDaemon, ensureDaemon, daemonUrl, daemonIsRunning } from './daemon.js';
@@ -33,10 +32,9 @@ import { API } from '../knowledge/addresses.js';
 import type { ResetPlan } from '../knowledge/reset.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../product/store.js';
 import { upgrade, type UpgradeOptions } from './upgrade.js';
-import { DEFAULT_HOST, DEFAULT_PORT, serveWiki, portRefusal, machineOpener, type Opener, type ServeEnv, type ServeOptions } from '../product-wiki/serve.js';
+import { machineOpener, type Opener, type ServeEnv } from '../product-wiki/serve.js';
 import type { LifecycleOutcome, RepoConnectMode } from './lifecycle.js';
 import { readProduct } from './manifest.js';
-import { isExistingDirectoryWithoutManifest } from '../product-wiki/manifestless.js';
 import { runGit } from './git.js';
 import { productsHome, type DraftEnv } from './home.js';
 import type { FinishedKnowledgeStore } from '../knowledge/fill-run.js';
@@ -53,14 +51,12 @@ const SHORT_HELP = [
   '  init      Create a product, connect any Git checkout and open its wiki',
   '',
   'Work with a product:',
-  '  serve     Open a product wiki',
   '  list      List products',
   '  repo add  Connect a code repository',
   '  rename    Rename a product',
   '  remote    Set a product remote',
   '  clone     Clone a product',
   "  bootstrap Clone a product's code repositories",
-  '  demo      Open the Madarch demo wiki',
   '  entity    Create, show, update, delete or list authored entities',
   '  fill      Fill this product wiki from its connected code repositories',
   '  fill-stages  Run the eight deterministic stages over this product',
@@ -139,7 +135,7 @@ async function whereHelp(): Promise<string> {
   const home = process.env.MADARCH_HOME?.trim() || '~/madarch/products';
   if (context.outcome === 'product') {
     const product = readProduct(context.product);
-    if (product.ok) return `This is the product ${product.product.name}. Open its wiki: madarch serve. Product documents are Markdown files in docs/; write them by hand or with any agent, or let an agent set them up with the shady2k-skills set.\nProducts live in ${home}.`;
+    if (product.ok) return `This is the product ${product.product.name}. Open its wiki: madarch start. Product documents are Markdown files in docs/; write them by hand or with any agent, or let an agent set them up with the shady2k-skills set.\nProducts live in ${home}.`;
   }
   if (context.outcome === 'none') {
     const git = runGit(process.cwd(), ['rev-parse', '--show-toplevel']);
@@ -173,9 +169,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   fill: { positionals: [], flags: { home: true, product: true, port: false, open: false, branch: false, yes: false, workers: true, probe: true, agent: true, entity: true, vertex: true } },
   // Where the time went, read from a run's trace and nothing else (madarch-8bdc.2.5, item 2).
   trace: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false, store: true, run: true, slow: true } },
-  demo: { positionals: [], flags: { home: true, product: false, port: true, open: true, branch: false, yes: false, host: true } },
   init: { positionals: ['folder?'], flags: { home: true, product: false, port: true, open: true, branch: false, yes: false, template: true } },
-  serve: { positionals: [], flags: { home: false, product: true, port: true, open: true, branch: false, yes: false, host: true } },
   list: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false } },
   rename: { positionals: ['name'], flags: { home: false, product: true, port: false, open: false, branch: false, yes: false } },
   remote: { positionals: ['url'], flags: { home: false, product: true, port: false, open: false, branch: false, yes: false } },
@@ -496,18 +490,10 @@ function list(home: string | undefined, json = false): number {
   else if (listed.products.length === 0) console.log(`No products found in the products home. Start one with: madarch init`);
   else {
     console.log('Products:');
-    for (const product of listed.products) console.log(`  • ${product.name} (${product.id}) — ${displayPath(product.folder)} (open with: cd ${displayPath(product.folder)} && madarch serve)`);
+    for (const product of listed.products) console.log(`  • ${product.name} (${product.id}) — ${displayPath(product.folder)} (open with: madarch start)`);
   }
   for (const unreadable of listed.unreadable) console.error(`${unreadable.file}:${unreadable.line}: ${unreadable.message}`);
   return 0;
-}
-
-/** The serving of one subcommand's product: its prints and its exit code; 0 once the address stands. */
-async function serve(options: ServeOptions, productFolder: string | undefined): Promise<number> {
-  const result = await serveWiki({ ...options, productFolder });
-  if (result.outcome === 'serving') return 0;
-  console.error(result.message);
-  return result.outcome === 'refused' ? 2 : 1;
 }
 
 /** Prints one wrapper outcome the way every subcommand prints: facts whole on stdout, errors whole on stderr. */
@@ -546,8 +532,6 @@ async function runClone(parsed: Parsed): Promise<number> {
 export interface CliDeps {
   /** The app folder and build the serving is pointed at, over the process's environment. */
   app?: { appFolder?: string; buildCommand?: string; env?: Readonly<Record<string, string | undefined>> };
-  /** The demo repository and home, injectable for local-repository tests. */
-  demo?: DemoOptions;
   /** The upgrade's injected pieces: the releases API and its fetch, the yes, the replace target. */
   upgrade?: UpgradeOptions;
   /** The opener the serving uses, over the machine's own. */
@@ -613,70 +597,27 @@ async function askRepoMode(): Promise<RepoConnectMode> {
 }
 
 export async function main(args: readonly string[], deps: CliDeps = {}): Promise<number> {
-  if (['serve', 'daemon-serve', 'demo', 'fill', 'fill-stages'].includes(args[0] ?? '') && !args.includes('--help') && !args.includes('-h') && !args.includes('--probe-acp') && !args.includes('--role') && process.env.MADARCH_ROLE !== 'api' && process.env.MADARCH_ROLE !== 'fill' && process.env.MADARCH_STORE_OWNER_URL === undefined) {
+  if (['daemon-serve', 'fill'].includes(args[0] ?? '') && !args.includes('--help') && !args.includes('-h') && !args.includes('--probe-acp') && !args.includes('--role') && process.env.MADARCH_ROLE !== 'api' && process.env.MADARCH_ROLE !== 'fill' && process.env.MADARCH_STORE_OWNER_URL === undefined) {
     // Reject unsupported flags before validation or owner activation can touch a product.
     const parsedOwnerCommand = parse(COMMANDS[args[0]!]!, args.slice(1));
     if (typeof parsedOwnerCommand === 'number') return parsedOwnerCommand;
     const homeAt = args.indexOf('--home');
     const fillHome = productHomeOf(homeAt === -1 ? args.find((arg) => arg.startsWith('--home='))?.slice('--home='.length) : args[homeAt + 1]);
-    if ((args[0] === 'fill' || args[0] === 'fill-stages') && daemonIsRunning({ home: fillHome })) {
+    if (args[0] === 'fill' && daemonIsRunning({ home: fillHome })) {
       return await withDaemonStorePreparation(fillHome, async () => await main(args, deps));
     }
     return await withStorePreparationOwner(async () => {
-      if (args[0] === 'serve' || args[0] === 'daemon-serve' || args[0] === 'demo') {
+      if (args[0] === 'daemon-serve') {
         const named = (flag: string): string | undefined => { const at = args.indexOf(flag); return at === -1 ? args.find((arg) => arg.startsWith(`${flag}=`))?.slice(flag.length + 1) : args[at + 1]; };
         const home = productHomeOf(named('--home'));
-        const demo = args[0] === 'demo' ? prepareDemo({ ...(deps.demo ?? {}), home, env: deps.demo?.env ?? process.env }) : undefined;
-        if (demo !== undefined && !demo.ok) { console.error(demo.message); return 1; }
-        const servingArgs = demo?.ok ? ['serve', '--product', demo.folder, ...args.slice(1)] : args;
-        let productToPrepare: string | undefined;
-        // The daemon API validates every product before binding. Do not repeat its expensive
-        // validation and own-wiki installation in the preparation service process.
-        if (args[0] !== 'daemon-serve') {
-          const folder = demo?.ok ? demo.folder : resolve(named('--product') ?? process.cwd());
-          const read = readProduct(folder);
-          // The address is asked before the work the start needs — the store prepared and the manifests read whole,
-          // seconds on a product of hundreds of kinds — so a port the environment refuses, or one another process
-          // holds, answers at once (madarch-64o5.68). A folder that cannot be served at all is refused without
-          // asking for a port: that refusal is the command's own, and it takes none of that work.
-          if (read.ok || isExistingDirectoryWithoutManifest(folder)) {
-            const refused = portRefusal(parsedOwnerCommand.port ?? DEFAULT_PORT, parsedOwnerCommand.host ?? DEFAULT_HOST);
-            if (refused !== undefined) { console.error(refused.message); return refused.outcome === 'refused' ? 2 : 1; }
-          }
-          // A workspace manifest that stands in the folder but cannot be used is this command's own refusal, as the
-          // manifests below are (madarch-64o5.197): its place in the product folder, its line and the reason, and exit 2
-          // before any store work. A folder that holds no manifest at all keeps the manifestless start.
-          if (!read.ok && !isExistingDirectoryWithoutManifest(folder)) {
-            const notDirectory = existsSync(folder) && !statSync(folder, { throwIfNoEntry: false })?.isDirectory();
-            console.error(notDirectory ? `${folder}:1: the product path is not a directory` : `${relative(folder, read.file)}:${read.line}: ${read.message}`);
-            return 2;
-          }
-          // A manifestless folder has no graph-backed product to activate.
-          if (read.ok) {
-            const { validateProductManifests } = await import('../graph/manifest-publication.js');
-            const manifests = validateProductManifests(folder);
-            // A manifest that cannot be used is this command's own refusal, printed whole and without the runtime's
-            // stack: each problem names its file inside the product folder, its line and what is wrong, and the run
-            // ends before any store work (madarch-64o5.197). 2 is the exit the module's contract gives a manifest
-            // that cannot be used, the same one every other serve refusal takes.
-            if (!manifests.ok) {
-              for (const finding of manifests.findings) console.error(`${relative(folder, finding.file)}:${finding.line}: ${finding.message}`);
-              return 2;
-            }
-            productToPrepare = folder;
-          }
-        }
-        // The launcher must leave the scope root before it spawns the API role, but only after startup validation.
+        // The daemon API validates every product before binding, and it prepares the stores of the products it serves:
+        // the launcher repeats neither in the preparation service process.
+        // The launcher must leave the scope root before it spawns the API role.
         const layout: NodeJS.ProcessEnv = { ...process.env };
         const { prepareSandboxCgroupForChild, CGROUP_ANSWER } = await import('../plugin/sandbox-delegation.js');
         const cgroup = await prepareSandboxCgroupForChild(layout);
-        if (productToPrepare !== undefined) {
-          const { readPinnedGraphContract, readPinnedPluginInstallations } = await import('./preparation-contract.js');
-          // Standalone serve has no daemon publisher: activate before its connect-only API role.
-          await requestStorePreparation(storeDatabasePath(productStoreFolder(productToPrepare, knowledgeRootOf(dirname(productToPrepare)))), await readPinnedGraphContract(productToPrepare), await readPinnedPluginInstallations(productToPrepare));
-        }
-        const unpublish = args[0] === 'daemon-serve' ? publishStoreOwner(home) : undefined;
-        const { command, args: childArgs } = selfCommand(['--role', 'api', ...servingArgs]);
+        const unpublish = publishStoreOwner(home);
+        const { command, args: childArgs } = selfCommand(['--role', 'api', ...args]);
         // The role's environment is this one as it stands now — the store owner's address and token are set since the
         // layout was made — with the layout the launcher made for it.
         const roleEnv = startupChildEnv({
@@ -770,12 +711,12 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
     return 0;
   }
   if (command.startsWith('--')) {
-    console.error(`unknown option "${command}" before the subcommand: the subcommands are "init", "demo", "serve", "start", "stop", "status", "list", "rename", "remote", "repo add", "bootstrap", "clone", "fill", "fill-stages", "trace", "plugin", "version" and "upgrade"`);
+    console.error(`unknown option "${command}" before the subcommand: the subcommands are "init", "start", "stop", "status", "list", "rename", "remote", "repo add", "bootstrap", "clone", "fill", "fill-stages", "trace", "plugin", "version" and "upgrade"`);
     console.error('run madarch --help for help');
     return 2;
   }
   if (!(command in COMMANDS)) {
-    console.error(`unknown subcommand "${command}": the subcommands are "init", "demo", "serve", "start", "stop", "status", "list", "rename", "remote", "repo add", "bootstrap", "clone", "fill", "fill-stages", "trace", "plugin", "version" and "upgrade"`);
+    console.error(`unknown subcommand "${command}": the subcommands are "init", "start", "stop", "status", "list", "rename", "remote", "repo add", "bootstrap", "clone", "fill", "fill-stages", "trace", "plugin", "version" and "upgrade"`);
     console.error('run madarch --help for help');
     return 2;
   }
@@ -788,7 +729,7 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
   }
   const parsed = parse(spec, args.slice(1));
   if (typeof parsed === 'number') return parsed;
-  const { home, product, port } = parsed;
+  const { home, port } = parsed;
 
   if (command === 'list') return list(home, parsed.json);
   if (command === 'start') return await startDaemon({ home, port });
@@ -865,15 +806,6 @@ function productHomeOf(named: string | undefined): string {
       else if (process.stdin.isTTY && process.stdout.isTTY) mode = await askRepoMode();
     }
     return report(await lifecycleRepo(parsed, mode, source), parsed.json);
-  }
-  if (command === 'serve') {
-    return await serve(serveOptions(parsed, deps), product);
-  }
-  if (command === 'demo') {
-    const demo = prepareDemo({ ...(deps.demo ?? {}), home: home ?? deps.demo?.home, env: deps.demo?.env ?? process.env });
-    if (!demo.ok) { console.error(demo.message); return 1; }
-    console.log(`✓ Opened the Madarch demo product in ${displayPath(demo.folder)}`);
-    return serve(serveOptions(parsed, deps), demo.folder);
   }
   if (command === 'clone') return runClone(parsed);
 
@@ -1144,7 +1076,7 @@ async function fillCommand(parsed: Parsed, home: string | undefined): Promise<nu
   console.log(`Store: ${displayPath(storeFolder)}`);
   console.log(`Units: ${String(result.units)}`);
   if (!result.ok) { if (result.message !== undefined) console.error(result.message); return 1; }
-  console.log('Watch the pages with: madarch serve');
+  console.log('Watch the pages with: madarch start');
   return 0;
 }
 
@@ -1379,19 +1311,6 @@ async function serveShared(parsed: Parsed, deps: CliDeps, folder: string, init: 
 function versionCommand(): number {
   console.log(`version: ${runningVersion()}`);
   return 0;
-}
-
-/** The serve options one subcommand's flags parsed into. */
-function serveOptions(parsed: Parsed, deps: CliDeps = {}): ServeOptions {
-  return {
-    port: parsed.port,
-    host: parsed.host,
-    open: parsed.open,
-    appFolder: deps.app?.appFolder,
-    buildCommand: deps.app?.buildCommand,
-    env: deps.app?.env,
-    opener: deps.opener,
-  };
 }
 
 /** The wrapper work of the lifecycle subcommands (rename, remote, repo, bootstrap), chose by the word. */

@@ -40,7 +40,7 @@ Artifacts (documents, tasks, commit messages, code comments) are written in Engl
   the merge base and refuses a gained entry without one. `bun run
   check:architecture` runs it alone, `--update` writes the list from what the
   rules find now, `--rules <names>` runs some of them. The `madarch` command
-  (`bun link` in a checkout, or `bun scripts/madarch.ts init|serve|list …`)
+  (`bun link` in a checkout, or `bun scripts/madarch.ts init|start|list …`)
   uses `init [folder]` to create a separate product connected to a Git checkout
   (without moving it), or an empty draft outside Git. Init asks only for a
   template in a terminal; nonterminal input writes no kind or workflow manifest
@@ -50,8 +50,7 @@ Artifacts (documents, tasks, commit messages, code comments) are written in Engl
   (or `--home` for one command).
   The wiki app's own checks run inside `wiki/app`:
   `bun install --frozen-lockfile && bun run check && bun test && bun run build`.
-  `madarch demo` clones or updates the Madarch product repository and serves
-  its wiki. A page reads the graph through `/graphql` (decision 0036): the
+  A page reads the graph through `/graphql` (decision 0036): the
   server renders no page, and the page-walk shot scripts went with that layer.
   Mutation testing is StrykerJS 9
   run from a scratch folder outside the repository with `typescript@5` beside it

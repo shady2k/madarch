@@ -33,7 +33,7 @@ async function settledDaemonLog(log: string, daemon: { pid: number; ticks: strin
  if (evidence !== undefined) writeFileSync(join(evidence, 'handover-log-settlement.json'), JSON.stringify({ writers: [...writers].map(([pid, ticks]) => ({ pid, ticks })), samples, complete: collectStartup(settled).incomplete }, null, 2));
  return settled;
 }
-test('S2 independent daemon stop precedes fresh serve of the same scratch cluster', async () => {
+test('S2 independent daemon stop precedes a fresh foreground server of the same scratch cluster', async () => {
  const f = fixture(); const p = await port();
  const store = join(f.home, '.madarch', 'knowledge', 'handover', 'graph');
  const configuration = join(f.folder, 'handover-config');
@@ -102,7 +102,7 @@ test('S2 independent daemon stop precedes fresh serve of the same scratch cluste
    expect(BigInt(bound.before.ns)).toBeLessThanOrEqual(uptimeNs + 10_000_000n); expect(BigInt(bound.after.ns)).toBeGreaterThanOrEqual(uptimeNs);
   }
   expect(BigInt(lastSeen.ns)).toBeLessThanOrEqual(BigInt(firstGone!.ns)); expect(BigInt(firstGone!.ns)).toBeLessThanOrEqual(BigInt(release.ns));
-  fresh = run(['serve', '--product', f.home, '--port', String(p), '--no-open']);
+  fresh = run(['daemon-serve', '--home', f.home, '--port', String(p)]);
   await until(async () => {
    if (fresh!.child.exitCode !== null) { const result = await fresh!.result(); throw new Error(`${import.meta.path}:1: fresh serve exited ${result.code}: ${result.stdout}\n${result.stderr}`); }
    return observed(f).filter(r => r.event === 'api-cluster-open').length === 2;
@@ -112,8 +112,10 @@ test('S2 independent daemon stop precedes fresh serve of the same scratch cluste
   const newPid = Number(readFileSync(join(store, 'pgdata', 'postmaster.pid'), 'utf8').split('\n')[0]); const current = pair(newPid)!;
   expect(current).toBeDefined(); expect(current.state).not.toBe('Z'); expect(`${current.pid}:${current.ticks}`).not.toBe(`${old.pid}:${old.ticks}`);
   fresh.child.kill('SIGTERM'); const freshResult = await fresh.result(); fresh = undefined;
-  const parsed = collectStartup(freshResult.stderr, ['cli', 'launcher', 'api', 'fill']);
-  expect(parsed.incomplete).toEqual([]); ready(parsed.records, f, ['cli', 'launcher', 'api', 'fill']);
+  // The foreground server is `madarch daemon-serve`: its own entry names the daemon role, and it spawns the api and
+  // the fill role beside itself (ALX-3153: `madarch serve` is gone, so no entry names the cli role here).
+  const parsed = collectStartup(freshResult.stderr, ['daemon', 'launcher', 'api', 'fill']);
+  expect(parsed.incomplete).toEqual([]); ready(parsed.records, f, ['daemon', 'launcher', 'api', 'fill']);
   const opened = parsed.records.find(r => r.phase === 'cluster.start' && r.edge === 'terminal' && r.postmasterPid === current.pid && r.postmasterTicks === current.ticks)!;
   expect(opened, 'fresh cluster open must carry independent new process pair').toBeDefined(); expect(opened.identity).toBe('observed');
   expect(opened.cluster).toBe(stopped.cluster); expect(opened.cluster).toBeDefined(); expect(opened.keyId).toBe(stopped.keyId); expect(opened.collection).toBe(stopped.collection);

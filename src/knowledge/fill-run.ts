@@ -65,7 +65,7 @@ async function refusalWords(owner: StoreOwner, productFolder: string, refusal: R
   const name = identity.ok ? identity.product.name : basename(productFolder);
   const held = identity.ok ? await readChain(owner, name) : null;
   const live = held?.context.activeRunId == null ? null : await readRun(owner, held.context.activeRunId);
-  const follow = 'Follow it in the wiki — `madarch serve`, then the fill page (/fill) — or read the run\'s steps with `madarch trace --run <the run\'s id>`.';
+  const follow = 'Follow it in the wiki — `madarch start`, then the fill page (/fill) — or read the run\'s steps with `madarch trace --run <the run\'s id>`.';
   if (live === null) return `a fill of ${name} is already running: another run holds the product, and it names no run this store holds. This fill started nothing. ${follow}`;
   return `a fill of ${name} is already running: run ${live.runId}, which stands ${live.state}, started ${new Date(live.createdAt).toISOString()}. This fill started nothing. ${follow.replace("<the run's id>", live.runId)}`;
 }

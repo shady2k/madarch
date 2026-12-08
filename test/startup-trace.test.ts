@@ -158,16 +158,16 @@ test('authenticated independent RPC preserves distinct operations and refuses mi
  expect(stderr).not.toContain(key); expect(stderr).not.toContain(context);
 }, 120_000);
 
-test('actual independent stop and serve entries receive the same context before early refusal', async () => {
+test('actual independent stop and start entries receive the same context before early refusal', async () => {
  const home = join(root, 'entry-home'); mkdirSync(home);
  const app = join(root, 'entry-app'); mkdirSync(app); writeFileSync(join(app,'index.html'), '<title>fixture</title>');
  const env = { ...process.env, MADARCH_TRACE: 'on', MADARCH_STARTUP_TIMING: '1', MADARCH_STARTUP_CONTEXT: context, MADARCH_HOME: home, MADARCH_APP_DIST: app, MADARCH_OWN_WIKI: 'off' };
  const cli = join(import.meta.dir, '..', 'scripts', 'madarch.ts');
  const stop = Bun.spawnSync([process.execPath, cli, 'stop', '--home', home], { env });
  expect(stop.exitCode).toBe(0);
- const serve = Bun.spawnSync([process.execPath, cli, 'serve', '--home', home, '--product', join(root,'not-a-product'), '--port','0'], { env });
+ const serve = Bun.spawnSync([process.execPath, cli, 'start', '--home', home, '--product', join(root,'not-a-product')], { env });
  const a = collectStartup(stop.stderr.toString()).records.filter(r=>r.phase==='command.stop');
- const b = collectStartup(serve.stderr.toString()).records.filter(r=>r.phase==='command.serve');
+ const b = collectStartup(serve.stderr.toString()).records.filter(r=>r.phase==='command.other');
  expect(a).toHaveLength(2); expect(b).toHaveLength(2);
  expect(a[0]).toMatchObject({ context:'ready', collection }); expect(b[0]).toMatchObject({ context:'ready', collection, keyId:a[0]!.keyId });
 }, 120_000);

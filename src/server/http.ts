@@ -179,7 +179,7 @@ export interface ServerOptions {
   /** Asks an agent which models it offers; tests inject, the production one starts the agent's ACP adapter. */
   knowledgeChoicesQuery?: KnowledgeProductOptions['choicesQuery'];
   /**
-   * Whether this process starts the fill role beside itself (madarch-8bdc.9): `madarch serve` runs the api role here and
+   * Whether this process starts the fill role beside itself (madarch-8bdc.9): `madarch daemon-serve` runs the api role here and
    * one fill as a child of the same binary at a lower scheduling priority, so a local run behaves as a server's does. A
    * process that is itself the fill role (`MADARCH_ROLE=api`) starts none, and neither does a test that starts its own.
    */

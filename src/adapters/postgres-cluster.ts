@@ -241,7 +241,7 @@ const READINESS_SAY_EVERY_MS = 5_000;
 /**
  * Waits for the server on a store to answer, saying every few seconds what it waits for and refusing with the last
  * attempt's own words: a wait that says nothing is a server a person reads as hung (madarch-64o5.81 — a clean-install
- * walk saw 60 s of silence from `madarch serve` and reported that it printed no address). The probe is a caller's to
+ * walk saw 60 s of silence from a foreground serve and reported that it printed no address). The probe is a caller's to
  * name, so the wait can be shown without a server; a store's own wait probes its cluster's admin database.
  */
 export async function awaitServerAnswering(options: {

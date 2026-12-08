@@ -2,7 +2,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { prepareStoreAcceptanceFixture } from './clean-install-fixture.js';
 import { postgresInstallFolder, postgresProgram } from '../src/adapters/postgres-builds.js';
@@ -366,65 +366,27 @@ async function serveCheck(): Promise<void> {
       catch (error) { return `\n${path}:1: cannot read log: ${String(error)}`; }
     }).join('\n');
   };
-  const checkForegroundServe = async (product: string, productsHome: string, manifest: 'not-filled' | 'ok', verifyCleanStart = false): Promise<void> => {
-    const server = spawn(npx, shellParameters([...npxArgs, 'serve', '--product', product, '--port', '0', '--no-open']), { cwd: install, env, stdio: ['ignore', 'pipe', 'pipe'], shell: process.platform === 'win32', detached: process.platform !== 'win32' });
-    // Capture close before signaling: taskkill's exit is not proof that inherited handles or PostgreSQL are gone.
-    const closed = new Promise<void>((done, reject) => { server.once('close', () => done()); server.once('error', reject); });
-    let finishing: Promise<void> | undefined;
-    const finish = (): Promise<void> => finishing ??= (async () => {
-      if (server.pid !== undefined) {
-        if (process.platform === 'win32') {
-          // This foreground serve is the walk's child, not the daemon named in the home's state file.
-          // Sweep its stores too: force-killing the npm shell alone leaves PostgreSQL holding scratch files.
-          // Loaded here, never at the top: the walk reads no madarch runtime it does not use, and a Linux run
-          // (which installs no packages) never reaches a module that would ask for a tracing dependency.
-          const { stopWindowsDaemon } = await import('../src/product/windows-daemon-stop.js');
-          const ownsRoot = server.exitCode === null && server.signalCode === null
-            ? (line: string) => line.includes(product)
-            : 'stores-only' as const;
-          if (!stopWindowsDaemon({ pid: server.pid, home: productsHome }, ownsRoot, { pgCtl: join(postgresInstallFolder(env), 'bin', postgresProgram('pg_ctl')) })) throw new Error(`the walk's foreground serve tree did not stop (pid ${server.pid})`);
-        } else {
-          // The serve and everything it started are one process group. A role that will not leave, or one whose
-          // descendant still holds the serve's output open, must not become a wait with no end: the walk names it.
-          const tree = server.pid;
-          const outcome = await stopChildWithin(
-            { pid: tree, kill: (signal) => { try { process.kill(-tree, signal as NodeJS.Signals); } catch { /* already stopped */ } }, exited: closed },
-            { what: `the walk's foreground serve tree (pid ${String(tree)})`, graceMs: 30_000, killWaitMs: 10_000 },
-          );
-          if (outcome === 'stuck') throw new Error(`the walk's foreground serve tree (pid ${String(tree)}) did not end: something of it still holds the walk's output open`);
-        }
-      }
-      await closed;
-    })();
-    let serveOut = '';
-    let serveErr = '';
-    server.stdout.setEncoding('utf8').on('data', (part: string) => { serveOut += part; });
-    server.stderr.setEncoding('utf8').on('data', (part: string) => { serveErr += part; });
-    // The store's own bounds are initdb's 90 seconds and a readiness wait of 60 seconds after the server is launched;
-    // this loop waits past both, so serve's refusal — with the reason the last connection gave and the store's log — is
-    // what the job reports, not this script's "printed no address". The loop ends at once when serve exits, and its own
-    // words are then the ones reported (madarch-64o5.81).
-    const serveTimeout = setTimeout(() => { void finish().catch((error: unknown) => console.error(error)); }, 230_000 + (verifyCleanStart ? STATUS_TIMEOUT_MS : 0));
+  /**
+   * Opens a product through the home's one server and reads what the wiki answers for it: the product's address under
+   * the home, the status the server reads, and — where the walk verifies a clean start — the API and the browser walk.
+   * A foreground `madarch serve` is gone (ALX-3153), so the walk starts the server the products home keeps and stops
+   * it again with `madarch stop`, which is what a person does.
+   */
+  const checkHomeServe = async (product: string, productsHome: string, manifest: 'not-filled' | 'ok', serverPort: number, verifyCleanStart = false): Promise<void> => {
+    const started = await runMadarch('start', ['--home', productsHome, '--port', String(serverPort)]);
+    const url = started.stdout.match(/https?:\/\/\S+/)?.[0];
+    if (started.status !== 0 || url === undefined) throw new Error(`npx madarch start did not start the home's server (exit ${started.status}): ${started.stdout.trim()} ${started.stderr.trim()}${daemonTail()}`);
+    const base = `${url.replace(/\/$/, '')}/products/${encodeURIComponent(basename(product))}/`;
     try {
-      // The address is the one the command prints once it stands.
-      let address: string | undefined;
-      const until = Date.now() + 200_000;
-      while (Date.now() < until) {
-        address = serveOut.match(/^(?:The wiki is running at|Wiki:) (\S+)/m)?.[1];
-        if (address !== undefined || server.exitCode !== null) break;
-        await new Promise((done) => setTimeout(done, 150));
-      }
-      if (address === undefined) throw new Error(`npx madarch serve printed no address for the product it serves. stdout: ${serveOut}; stderr: ${serveErr}`);
-      const base = address.startsWith('http') && address.endsWith('/') ? address : `${address.replace(/\/$/, '')}/`;
-      if (!await waitForProduct(base)) throw new Error(`npx madarch serve did not reopen the graph-backed product at ${base}. stdout: ${serveOut}; stderr: ${serveErr}`);
+      if (!await waitForProduct(base)) throw new Error(`npx madarch start did not reopen the graph-backed product at ${base}${daemonTail()}`);
       const response = await fetch(`${base}api/status`);
       const state = await response.json() as { manifest?: string };
-      if (!response.ok || state.manifest !== manifest) throw new Error(`${product}/madarch/catalog.yaml:1: foreground serve read ${String(state.manifest)} instead of ${manifest} (HTTP ${response.status})`);
+      if (!response.ok || state.manifest !== manifest) throw new Error(`${product}/madarch/catalog.yaml:1: the home's server read ${String(state.manifest)} instead of ${manifest} (HTTP ${response.status})`);
       if (verifyCleanStart) {
         await checkCleanStartApi(base);
         if (options.browser) await checkCleanStartBrowser(base);
       }
-    } finally { clearTimeout(serveTimeout); await finish(); }
+    } finally { await stopServer(productsHome); }
   };
   if (options.cleanStart) {
     const cleanHome = join(work, 'clean-start', 'products');
@@ -455,7 +417,7 @@ async function serveCheck(): Promise<void> {
         console.error(`${cleanHome}:1: clean start cleanup failed: ${String(error)}`);
       }
     }
-    await checkForegroundServe(folder, cleanHome, 'not-filled', true);
+    await checkHomeServe(folder, cleanHome, 'not-filled', cleanPort, true);
   }
   const port = await freePort();
   let failure: Error | undefined;
@@ -513,8 +475,8 @@ async function serveCheck(): Promise<void> {
     for (const parameters of [['add', 'madarch'], ['commit', '-m', 'Prepare plugin-free store acceptance fixture']]) {
       if ((await runStep(`git ${parameters.join(' ')}`, 'git', parameters, facts.folder, env)).status !== 0) throw new Error(`${manifest}:1: cannot commit the store acceptance fixture`);
     }
-    await checkForegroundServe(facts.folder, home, 'not-filled');
-    console.log(`Fresh unfilled product reopened by npx madarch serve: ${facts.folder}`);
+    await checkHomeServe(facts.folder, home, 'not-filled', port);
+    console.log(`Fresh unfilled product reopened by npx madarch start: ${facts.folder}`);
     const restarted = await runMadarch('start', ['--home', home, '--port', String(port)]);
     if (restarted.status !== 0 || !await waitForProduct(facts.url)) throw new Error(`${facts.folder}:1: could not restart the daemon after the fresh foreground check (exit ${restarted.status})${daemonTail()}`);
     // The preparation page's isolation question, answered on that page just before the person presses Fill there.
@@ -556,9 +518,9 @@ async function serveCheck(): Promise<void> {
   }
   if (failure !== undefined) throw failure;
   if (product === '') throw new Error('the walk read no product folder from the facts madarch init printed');
-  await checkForegroundServe(product, home, 'ok');
-  console.log(`$ npx madarch serve --product ${product} --port 0 --no-open  (the foreground serve names its own free port)`);
-  console.log(`walk passed (plugin-free store fixture, Fill completed): npx madarch init --home ${home} served ${product} on the port the walk named, npx madarch stop ended that server, and npx madarch serve --product ${product} served the same product again`);
+  console.log(`$ npx madarch start --home ${home} --port ${String(port)}  (the home's one server)`);
+  await checkHomeServe(product, home, 'ok', port);
+  console.log(`walk passed (plugin-free store fixture, Fill completed): npx madarch init --home ${home} served ${product} on the port the walk named, npx madarch stop ended that server, and npx madarch start served the same product again`);
   await removeWork();
 }
 

@@ -936,10 +936,10 @@ export function cloneLife(options: { url?: string; home?: string; env: DraftEnv 
       return refused2([], refusalText(bootstrapped));
     }
     const reported = reportLines(target, bootstrapped.repos, 'clone');
-    const withReports = withFailures([...prints, ...reported.prints, `wiki: madarch serve --product ${target}`], reported.failures);
+    const withReports = withFailures([...prints, ...reported.prints, `wiki: madarch start`], reported.failures);
     return { ...withReports, exit: withReports.exit };
   }
-  return { ...done([...prints, `wiki: madarch serve --product ${target}`]) };
+  return { ...done([...prints, `wiki: madarch start`]) };
 }
 
 /** The folder name a url stands for: its last segment, a trailing `.git` off, slashes trimmed. */
