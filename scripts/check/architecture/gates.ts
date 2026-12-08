@@ -2269,7 +2269,6 @@ export const FILE_AND_PROCESS_ALLOWED: readonly { readonly file: string; readonl
   { file: 'src/obs/startup-context.ts', why: 'the startup entry context file, not extraction input' },
   { file: 'src/obs/startup-platform.ts', why: 'the startup clock and kernel process identity' },
   { file: 'src/knowledge/logs.ts', why: 'the log reader: it reads the logs madarch keeps in its own folders' },
-  { file: 'src/knowledge/journal.ts', why: 'the journal reader: it reads the journal madarch keeps in its own store, never a product file' },
   { file: 'src/fill/agent-exchange.ts', why: "the agent exchange record: it writes and reads a run's own evidence beside its trace" },
   { file: 'src/obs/retention.ts', why: 'the raw telemetry retention sweep' },
   { file: 'src/skills/install.ts', why: 'the skill set installed on disk' },
