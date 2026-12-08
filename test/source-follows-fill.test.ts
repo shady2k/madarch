@@ -527,6 +527,8 @@ test('retained-proof-after-support-withdrawal: exact digest and bounded historic
         excluded: source(repository: "app", path: "node_modules/fixture/hidden.ts", evidenceTarget: $snapshot, from: 2, to: 2) { text }
         unrelated: source(repository: "app", path: "src/another.ts", evidenceTarget: $snapshot, from: 2, to: 2) { text }
         foreign: source(repository: "app", path: "src/schema.ts", evidenceTarget: $snapshot, context: $foreign) { text }
+        earlyValid: source(repository: "app", path: "src/schema.ts", evidenceTarget: $snapshot, validAt: "1970-01-01T00:00:00Z") { text }
+        earlyRecorded: source(repository: "app", path: "src/schema.ts", evidenceTarget: $snapshot, recordedAt: "1970-01-01T00:00:00Z") { text }
         inaccessible: source(repository: "other", path: "src/schema.ts", evidenceTarget: $snapshot, from: 2, to: 2, context: 1) { text }
       }`, variables: { snapshot: blob.targetUid, missing: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
         foreign: foreignContext, path: blob.locator.path, from: blob.locator.lineStart, to: blob.locator.lineEnd },
@@ -536,7 +538,7 @@ test('retained-proof-after-support-withdrawal: exact digest and bounded historic
       current: { text: current },
       original: { text: 'CREATE TABLE old (id bigint);\n', blob: digest, from: 2, moved: null },
       bounded: { complete: false, next: { line: 3, column: FILE_TEXT_MAX_BYTES - 1 } },
-      inverted: null, missing: null, excluded: null, unrelated: null, inaccessible: null, foreign: null,
+      inverted: null, missing: null, excluded: null, unrelated: null, inaccessible: null, foreign: null, earlyValid: null, earlyRecorded: null,
     });
     const data = answer.body.data as { bounded: { text: string } };
     expect(Buffer.byteLength(data.bounded.text)).toBe(FILE_TEXT_MAX_BYTES);
