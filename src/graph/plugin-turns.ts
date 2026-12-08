@@ -10,7 +10,7 @@ import { semanticBinding } from '../knowledge/semantic-bindings.js';
 import { activeExistenceSql, loadAssertions, type StoredAssertion } from './assertion-read.js';
 import type { DatabaseOwner } from '../adapters/database-owner.js';
 import { endpointKindNames, type GraphContract, type VertexContract } from './contract.js';
-import { readKindAssertions, readKindsAssertions } from './records.js';
+import { readKindAssertions, readKindsAssertions, type AssertionRecord } from './records.js';
 import { edgeRowsIn, readRunNodeIn } from './fill-state.js';
 import { producerSucceeded, type ProducerEnd, type ProducerOutcome } from '../fill/producer-outcomes.js';
 import { withSpan } from '../obs/trace.js';
@@ -334,30 +334,81 @@ export interface PartitionReference {
   readonly generation: number;
 }
 
-async function completedSnapshot(tx: SqlExecutor, runId: string, unitId: string, generation?: number, stageScope?: string): Promise<PluginSnapshot> {
+/**
+ * One completed unit a caller names: the stage scope a turn reads its predecessor at, or a unit's name and the
+ * generation a partition reference holds. Never every unit of the run.
+ */
+interface CompletedUnitRequest {
+  readonly scope?: string;
+  readonly unitName?: string;
+  readonly generation?: number;
+}
+
+/** How one request is named in an answer and in the refusal: its own scope, or the unit name it asks for. */
+function completedUnitName(request: CompletedUnitRequest): string {
+  if (request.scope !== undefined) return request.scope;
+  return request.generation === undefined ? `${request.unitName ?? ''}` : `${request.unitName ?? ''}#${String(request.generation)}`;
+}
+
+/**
+ * The completed units this run holds for these requests, read in one snapshot (madarch-khdwz).
+ *
+ * The run, its own and its inherited membership, the properties a unit is selected by — for the run's units — and then
+ * the properties a snapshot is made of, for the units the requests named: a read of one scope no longer hydrates every
+ * unit of the run with every property, and a read of several scopes is one snapshot instead of one per scope.
+ */
+async function completedSnapshotsIn(tx: SqlExecutor, runId: string, requests: readonly CompletedUnitRequest[]): Promise<ReadonlyMap<string, PluginSnapshot>> {
+  const wanted = new Map(requests.map(request => [completedUnitName(request), request]));
   // From the run: its own name, its own units and the units it inherited (0039.25).
   const run = await readRunNodeIn(tx, runId);
   if (run === undefined) throw new Error(`${import.meta.path}:136: expected one graph run ${runId}, found 0`);
   const relations = await edgeRowsIn(tx, 'system.unit-run', 'to', [run.id]);
   const inherited = await edgeRowsIn(tx, 'system.run-inherited-unit', 'from', [run.id]);
-  const ids = new Set([...relations.map(edge => edge.from), ...inherited.map(edge => edge.to)]);
-  const members = await readKindAssertions(tx, 'vertex', 'system.unit', ['unit_name', 'state', 'scope', 'generation', 'outcome', 'end_state', 'problems'], { subjectIds: [...ids], currentValues: true });
-  const matches = members.filter(unit =>
-    (stageScope === undefined ? unit.values['unit_name'] === unitId : unit.values['scope'] === stageScope)
-    && (generation === undefined || unit.values['generation'] === generation)
-    && unit.values['state'] === 'published');
-  if (matches.length !== 1) throw new Error(`${import.meta.path}:141: expected one completed graph unit ${runId}/${unitId}, found ${matches.length}`);
+  const members = [...new Set([...relations.map(edge => edge.from), ...inherited.map(edge => edge.to)])];
+  // The selection reads the one property a request is named by and the state and generation the caller filters by —
+  // for the run's units, whose number the run decides, and for no property of the snapshot itself.
+  const selection = [...new Set(['state',
+    ...(requests.some(request => request.generation !== undefined) ? ['generation'] : []),
+    ...(requests.some(request => request.scope !== undefined) ? ['scope'] : []),
+    ...(requests.some(request => request.unitName !== undefined) ? ['unit_name'] : [])])];
+  const candidates = members.length === 0 ? [] : await readKindAssertions(tx, 'vertex', 'system.unit', selection, { subjectIds: members, currentValues: true });
+  const matched = new Map<string, AssertionRecord>();
+  for (const [key, request] of wanted) {
+    const found = candidates.filter(unit =>
+      (request.scope === undefined ? unit.values['unit_name'] === request.unitName : unit.values['scope'] === request.scope)
+      && (request.generation === undefined || unit.values['generation'] === request.generation)
+      && unit.values['state'] === 'published');
+    if (found.length !== 1) throw new Error(`${import.meta.path}:141: expected one completed graph unit ${runId}/${completedUnitName(request)}, found ${found.length}`);
+    matched.set(key, found[0]!);
+  }
+  // Only the properties a snapshot is made of, and only for the units the requests matched.
+  const requestsByUnit = new Map<number, string[]>();
+  for (const [key, unit] of matched) {
+    const keys = requestsByUnit.get(unit.id) ?? [];
+    keys.push(key);
+    requestsByUnit.set(unit.id, keys);
+  }
+  const values = await readKindAssertions(tx, 'vertex', 'system.unit', ['outcome', 'end_state', 'problems'], { subjectIds: [...requestsByUnit.keys()], currentValues: true });
   const clock = await withSpan('graph.plugin-turns.completedSnapshot', { 'db.system': 'postgres' }, async () => await tx.query<{ now: string }>('SELECT transaction_timestamp()::text AS now'));
-  const values = matches[0]!.values;
-  return { unitUid: matches[0]!.uid, recordedAt: clock.rows[0]!.now, validAt: clock.rows[0]!.now,
-    ...(values['outcome'] === undefined ? {} : { outcome: String(values['outcome']) as ProducerOutcome }),
-    ...(values['end_state'] === undefined ? {} : { end: String(values['end_state']) as ProducerEnd }),
-    ...(values['problems'] === undefined ? {} : { problems: Number(values['problems']) }),
-  };
+  const now = clock.rows[0]!.now;
+  const snapshots = new Map<string, PluginSnapshot>();
+  for (const record of values) {
+    const snapshot: PluginSnapshot = { unitUid: record.uid, recordedAt: now, validAt: now,
+      ...(record.values['outcome'] === undefined ? {} : { outcome: String(record.values['outcome']) as ProducerOutcome }),
+      ...(record.values['end_state'] === undefined ? {} : { end: String(record.values['end_state']) as ProducerEnd }),
+      ...(record.values['problems'] === undefined ? {} : { problems: Number(record.values['problems']) }),
+    };
+    for (const key of requestsByUnit.get(record.id) ?? []) snapshots.set(key, snapshot);
+  }
+  return snapshots;
 }
 
-export async function successfulPluginSnapshot(owner: DatabaseOwner, runId: string, scope: string): Promise<PluginSnapshot> {
-  return await withSpan('graph.successfulPluginSnapshot', {}, () => owner.transaction('snapshot', tx => completedSnapshot(tx, runId, '', undefined, scope)));
+/**
+ * The completed units these predecessor scopes name, in one snapshot: the read a fill turn makes for the predecessors
+ * it reads, whatever number of scopes it names (madarch-khdwz).
+ */
+export async function successfulPluginSnapshots(owner: DatabaseOwner, runId: string, scopes: readonly string[]): Promise<ReadonlyMap<string, PluginSnapshot>> {
+  return await withSpan('graph.successfulPluginSnapshot', {}, () => owner.transaction('snapshot', async tx => await completedSnapshotsIn(tx, runId, scopes.map(scope => ({ scope })))));
 }
 
 type PluginSnapshotVertex = {
@@ -430,7 +481,15 @@ export async function pluginSnapshotVertices(owner: DatabaseOwner, snapshot: Plu
 
 export async function pluginPartitionOutcome(owner: DatabaseOwner, refs: readonly PartitionReference[]): Promise<{ complete: boolean; produced: number; unchanged: boolean; end: ProducerEnd; problems: number }> {
   return await withSpan('graph.pluginPartitionOutcome', {}, () => owner.transaction('snapshot', async tx => {
-    const snapshots = await Promise.all(refs.map(ref => completedSnapshot(tx, ref.runId, ref.unitId, ref.generation)));
+    const refsByRun = new Map<string, CompletedUnitRequest[]>();
+    for (const ref of refs) {
+      const requests = refsByRun.get(ref.runId) ?? [];
+      requests.push({ unitName: ref.unitId, generation: ref.generation });
+      refsByRun.set(ref.runId, requests);
+    }
+    // One snapshot of every run the references name, each read once for every unit of it the join asks for.
+    const answered = new Map(await Promise.all([...refsByRun].map(async ([runId, requests]) => [runId, await completedSnapshotsIn(tx, runId, requests)] as const)));
+    const snapshots = refs.map(ref => answered.get(ref.runId)!.get(completedUnitName({ unitName: ref.unitId, generation: ref.generation }))!);
     const instant = snapshots[0];
     if (instant === undefined) return { complete: true, produced: 0, unchanged: false, end: 'complete', problems: 0 };
     const standing = activeExistenceSql('edge', 'e', ['system.unit-parent'], { validAt: instant.validAt, recordedAt: instant.recordedAt, contexts: [1] });

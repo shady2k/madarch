@@ -25,25 +25,25 @@
     },
     {
       "counter": "fill.snapshot.capture@12",
-      "statements": 30,
-      "note": "Capturing the snapshots of three distinct predecessor scopes of a twelve-unit run (successfulPluginSnapshot, the read captureRunSnapshot makes once per scope): ten statements a scope, whatever the run holds. A capture that reads per unit, or that stops reusing the run's scope cache so a turn captures per predecessor, raises this number."
+      "statements": 13,
+      "note": "One snapshot answers the three distinct predecessor scopes a turn of a twelve-unit run reads (successfulPluginSnapshots, the read captureRunSnapshots makes once for the turn's whole set of scopes): the run, its membership edges, the properties its units are selected by, the snapshot properties of the three requested units and the clock. Thirteen statements whatever number of scopes the turn names; a capture that opens a snapshot per scope, or that reads a unit per statement, raises this number."
     },
     {
       "counter": "fill.snapshot.capture@48",
-      "statements": 30,
-      "note": "The same three captures on the forty-eight-unit run: thirty, equal to the twelve-unit number, because a capture reads by scope and not by the run's size."
+      "statements": 13,
+      "note": "The same read of three scopes on the forty-eight-unit run: thirteen, equal to the twelve-unit number, because one snapshot of the run answers the turn and the read is bounded per turn rather than per unit or per scope."
     },
     {
       "counter": "fill.snapshot.capture.rows@12",
-      "statements": 402,
+      "statements": 90,
       "unit": "rows",
-      "note": "The rows those three captures returned on the twelve-unit run: each capture hydrates every unit of the run and filters to its scope in the process. This is the pre-fix number the audit's ALX-3167 lowers in the change that asks the store for the requested scope's units alone."
+      "note": "The rows that one snapshot returned on the twelve-unit run: the run, its twelve membership edges, the run's units with the two properties a scope is selected by, and three properties of each of the three requested units. The run's units are selected, never hydrated: the whole-run read with all seven properties per scope this replaced returned 402 rows for the same three scopes in ALX-3167."
     },
     {
       "counter": "fill.snapshot.capture.rows@48",
-      "statements": 1482,
+      "statements": 270,
       "unit": "rows",
-      "note": "The same three captures on the forty-eight-unit run, four times the twelve-unit number: the whole-run hydration per scope, at the run's size. ALX-3167's targeted read makes this number equal to the twelve-unit one; until then the row count is what a statement count cannot see."
+      "note": "The same read on the forty-eight-unit run: 270 rows, three times the twelve-unit number, because the run's membership and its units' selection properties follow the run's size while the snapshot properties of the three requested units do not. It replaced 1 482 rows — the same three scopes hydrated with every property of every unit of the run (ALX-3167)."
     },
     {
       "counter": "fill.publication.unit-plan",

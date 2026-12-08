@@ -23,7 +23,7 @@ import { semanticBinding } from '../knowledge/semantic-bindings.js';
 import { fileTextKind, homeKind, kindsInDependencyOrder, matchesAny, type KindDecl, type KindsManifest, type PluginDecl } from '../product/manifest/kinds.js';
 import { productEntityOf } from '../product/manifest.js';
 import type { GraphContract } from '../graph/contract.js';
-import { graphFiles, producerEdgeKeys, producerEntities, producerRepositoryEvidence, successfulPluginSnapshot, pluginSnapshotVertices, pluginGraphValue, pluginGraphValues, type GraphValueAnswer, pluginPartitionOutcome, sdkReference } from '../graph/plugin-turns.js';
+import { graphFiles, producerEdgeKeys, producerEntities, producerRepositoryEvidence, successfulPluginSnapshots, pluginSnapshotVertices, pluginGraphValue, pluginGraphValues, type GraphValueAnswer, pluginPartitionOutcome, sdkReference, type PluginSnapshot } from '../graph/plugin-turns.js';
 import { removedEdgeEnds, unevidencedAssertions, type EvidenceDeclaration } from '../graph/index.js';
 import { generatedTableName, graphContractVersion } from '../graph/contract.js';
 import { AGENT_RETIREMENTS_GROUP, admitRetirements, applyPluginFacts, blockedRetirementsByGroup, recordedOperationDrafts, wireEvidence, type RecordedOperationSource } from '../graph/graph-writes.js';
@@ -758,16 +758,30 @@ export function agentTaskOf(kind: KindDecl, outputs: PluginContractDeclaration, 
 
 const runSnapshots = new WeakMap<PluginTurnWiring['snapshots'], {
   readonly runId: string;
-  readonly captures: Map<string, ReturnType<typeof successfulPluginSnapshot>>;
+  readonly captures: Map<string, Promise<PluginSnapshot>>;
 }>();
 
-function captureRunSnapshot(wiring: PluginTurnWiring, runId: string, scope: string): ReturnType<typeof successfulPluginSnapshot> {
+/**
+ * The predecessor snapshots one turn reads, from one snapshot of the run (madarch-khdwz): every scope the turn names is
+ * captured in one read, and the answers prime the run's cache, so a later turn of the same run asks the store nothing
+ * for a scope an earlier turn already captured.
+ */
+export async function captureRunSnapshots(wiring: Pick<PluginTurnWiring, 'owner' | 'snapshots'>, runId: string, scopes: readonly string[]): Promise<ReadonlyMap<string, PluginSnapshot>> {
   let run = runSnapshots.get(wiring.snapshots);
   if (run?.runId !== runId) {
     run = { runId, captures: new Map() };
     runSnapshots.set(wiring.snapshots, run);
   }
-  return memoize(run.captures, scope, () => successfulPluginSnapshot(wiring.owner, runId, scope));
+  const captures = run.captures;
+  const wanted = [...new Set(scopes)];
+  const missing = wanted.filter(scope => !captures.has(scope));
+  if (missing.length > 0) {
+    const captured = await successfulPluginSnapshots(wiring.owner, runId, missing);
+    for (const [scope, snapshot] of captured) captures.set(scope, Promise.resolve(snapshot));
+  }
+  const answers = new Map<string, PluginSnapshot>();
+  for (const scope of wanted) answers.set(scope, await captures.get(scope)!);
+  return answers;
 }
 
 type PinnedFileIndex = ReadonlyMap<string, ReadonlyMap<string, string>>;
@@ -892,9 +906,12 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const foreignPair = ownedEdges.find(edge => edge.from !== unit.kind.name && edge.to !== unit.kind.name);
   if (partitioned && foreignPair !== undefined) throw new Error(`${location}: partitioned owner ${unit.kind.name} cannot reconcile cross-kind pair ${foreignPair.kind} (${foreignPair.from} -> ${foreignPair.to})`);
   const reads = declarationPlan.readsFor(unit.plugin.id, unit.kind.name);
-  const snapshots = new Map<string, Awaited<ReturnType<typeof successfulPluginSnapshot>>>();
-  const captureSnapshot = (producer: string, kind: string) =>
-    captureRunSnapshot(wiring, runId!, pluginTurnUnitId(producer, kind, selectedVertex(wiring, kind)));
+  const snapshots = new Map<string, PluginSnapshot>();
+  const scopeOf = (producer: string, kind: string): string => pluginTurnUnitId(producer, kind, selectedVertex(wiring, kind));
+  // What this turn reads is planned before the first capture, so every scope it names is one snapshot of the run
+  // (madarch-khdwz), instead of one snapshot per distinct scope.
+  const captures: string[] = [];
+  const versioned: { readonly kind: string; readonly scope: string; readonly standing: boolean }[] = [];
   for (const read of reads) if (typeof read !== 'string' && 'version' in read) {
     if (runId === undefined) throw new Error(`${location}: output ${unit.kind.name} requires current-run identity to capture earlier snapshot ${read.kind} from ${read.producer}`);
     const predecessors = declarationPlan.unitPredecessors(unit.plugin.id, unit.kind.name);
@@ -903,22 +920,35 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         plugin === read.producer && wiring.manifest.plugins?.get(plugin)?.declaration?.produces
           .some(output => output.kind === kind && output.support?.vertices.includes(read.kind)));
     if (predecessor === undefined) throw new Error(`${location}: output ${unit.kind.name} has no predecessor for earlier snapshot ${read.kind} from ${read.producer}`);
-    const snapshot = await captureSnapshot(predecessor.plugin, predecessor.kind);
     const immutable = wiring.contract.vertex.find(vertex => vertex.name === read.kind)?.evidence?.immutable === true;
-    snapshots.set(read.kind, fileInventory && (read.kind === 'code.file' || immutable) ? { ...snapshot, standing: true } : snapshot);
+    const scope = scopeOf(predecessor.plugin, predecessor.kind);
+    captures.push(scope);
+    versioned.push({ kind: read.kind, scope, standing: fileInventory && (read.kind === 'code.file' || immutable) });
   }
+  // A read whose own snapshot stands answers no field of its own: its fields are the snapshot it named.
+  const standingKinds = new Set(versioned.filter(capture => capture.standing).map(capture => capture.kind));
+  const fieldCaptures: { readonly field: string; readonly scope: string }[] = [];
   if (runId !== undefined) for (const declaredRead of reads) {
     if (typeof declaredRead !== 'string' && 'version' in declaredRead) continue;
     const read = typeof declaredRead === 'string' ? declaredRead : declaredRead.kind;
-    if (snapshots.get(read)?.standing === true) continue;
+    if (standingKinds.has(read)) continue;
     for (const field of wiring.manifest.kinds.get(read)?.fields ?? []) {
       const producer = declarationPlan.lastProducer(read, field.name);
       // A unit that reads its own kind reads what stands before its turn: its own generation is not a snapshot yet.
       if (producer === undefined || (producer === unit.plugin.id && read === unit.kind.name)) continue;
-      // Reconciliation publishes changes. Ordinary reads need all facts standing at the producer's boundary.
-      const snapshot = { ...await captureSnapshot(producer, read), standing: true as const };
-      snapshots.set(`${read}.${field.name}`, snapshot);
+      const scope = scopeOf(producer, read);
+      captures.push(scope);
+      fieldCaptures.push({ field: `${read}.${field.name}`, scope });
     }
+  }
+  if (runId !== undefined && captures.length > 0) {
+    const captured = await captureRunSnapshots(wiring, runId, captures);
+    for (const { kind, scope, standing } of versioned) {
+      const snapshot = captured.get(scope)!;
+      snapshots.set(kind, standing ? { ...snapshot, standing: true } : snapshot);
+    }
+    // Reconciliation publishes changes. Ordinary reads need all facts standing at the producer's boundary.
+    for (const { field, scope } of fieldCaptures) snapshots.set(field, { ...captured.get(scope)!, standing: true });
   }
   // File enumeration uses the boundary of the ordinary blob read unless an earlier read named its own snapshot.
   const blobSnapshot = snapshots.get('code.file.blob');

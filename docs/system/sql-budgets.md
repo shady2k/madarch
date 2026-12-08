@@ -53,26 +53,27 @@ through the function the product calls for each of them:
 |---|---|
 | `fill.planning.read@12`, `fill.planning.read@48` | `readRunPlans` — a plan read back |
 | `fill.turn-read.units@12`, `fill.turn-read.units@48` | `readRunUnitsIn` — the run, its unit edges and its unit records a turn starts with |
-| `fill.snapshot.capture@12`, `fill.snapshot.capture@48` | `successfulPluginSnapshot` for three distinct predecessor scopes — the read `captureRunSnapshot` makes once per scope |
-| `fill.snapshot.capture.rows@12`, `fill.snapshot.capture.rows@48` | the rows those three captures returned |
+| `fill.snapshot.capture@12`, `fill.snapshot.capture@48` | `successfulPluginSnapshots` for three distinct predecessor scopes — the read `captureRunSnapshots` makes once for the turn's whole set of scopes |
+| `fill.snapshot.capture.rows@12`, `fill.snapshot.capture.rows@48` | the rows that one snapshot of the run returned for those three scopes |
 | `fill.publication.unit-plan` | `recordUnitPlanIn` — one unit's plan publication with three cache versions |
 | `fill.applicability.read` | `readApplicability` — the product's marks in one snapshot, on a catalogue whose kinds are declared and whose marks are stored |
 | `source.read.one-file` | `KnowledgeProduct.graphFileBlob` — one repository, one path, the read decision 0037 reads a file's text by |
 
 The capture counters are the hot path a turn takes when it reads its predecessors:
-`captureRunSnapshot` captures one snapshot per distinct scope through
-`successfulPluginSnapshot`, and a turn asks it once per scope whatever the run holds. A
-capture that reads per unit, or a turn that captures per predecessor instead of per
-scope, raises the statement counters; a capture that hydrates every unit of the run and
-filters to its scope in the process — today's read — is what the row counters hold, and
-ALX-3167's targeted read is the change that lowers them.
+`captureRunSnapshots` plans every scope a turn reads and answers them from one snapshot of
+the run through `successfulPluginSnapshots`, so a turn's capture costs what one snapshot
+costs whatever number of distinct predecessor scopes it names, and the run's scope cache
+is primed with the answers. A capture that opens a snapshot per scope, reads a unit per
+statement, or hydrates every unit of the run raises the statement counters; a read that
+hydrates every unit's every property and filters to the requested scope in the process is
+what the row counters hold — ALX-3167 lowered both: thirteen statements and 90 rows for
+three scopes of the twelve-unit run, where one snapshot per scope cost thirty statements
+and 402 rows.
 
-Two numbers are pre-fix baselines the audit's own follow-up cards lower in the change
-that lands them, and the budgets are the guard until then:
-`fill.snapshot.capture.rows@12`/`@48` (ALX-3167: completed units read by run and scope
-instead of the whole run per scope) and `source.read.one-file` (ALX-3165: the whole file
-kind hydrated and then filtered in the process). A change that lowers the work lowers the
-entry in the same change; the gate refuses a number nobody reaches.
+One number is still a pre-fix baseline its own follow-up card lowers in the change that
+lands it, and the budget is the guard until then: `source.read.one-file` (ALX-3165: the
+whole file kind hydrated and then filtered in the process). A change that lowers the work
+lowers the entry in the same change; the gate refuses a number nobody reaches.
 
 ## The budget file
 

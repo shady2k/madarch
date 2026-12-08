@@ -2,14 +2,14 @@
  * A plugin snapshot's input follows the edges as they stood at the snapshot, not as they stand when it is read
  * (madarch-64o5.74, the ALX-118 review's fourth finding). A child sealed after the snapshot is not in that
  * snapshot's input, and an edge withdrawn after a snapshot leaves that snapshot's input unchanged. The read is
- * the one the plugin turn makes, `pluginSnapshotVertices`, from a snapshot `successfulPluginSnapshot` captured.
+ * the one the plugin turn makes, `pluginSnapshotVertices`, from a snapshot `successfulPluginSnapshots` captured.
  */
 import { afterAll, expect, test } from 'bun:test';
 import { parseKinds } from '../src/product/manifest/kinds.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { publishGraphDrafts, bindWriteCapability } from '../src/graph/write.js';
-import { successfulPluginSnapshot, pluginSnapshotVertices } from '../src/graph/plugin-turns.js';
+import { successfulPluginSnapshots, pluginSnapshotVertices } from '../src/graph/plugin-turns.js';
 import { activeExistenceSql, loadAssertions } from '../src/graph/assertion-read.js';
 import { referenceOf, sdkReference, type PluginSnapshot } from '../src/graph/plugin-turns.js';
 import { withSpan } from '../src/obs/trace.js';
@@ -86,7 +86,7 @@ const parentEdge = { kind: 'system.unit-parent', from: { kind: 'system.unit', ke
 
 test('a child sealed after a snapshot is not in that snapshot\'s plugin input', async () => {
   const { owner, edges } = await fixture();
-  const snapshot = await successfulPluginSnapshot(owner, 'snapshot-run', 'base:Source');
+  const snapshot = (await successfulPluginSnapshots(owner, 'snapshot-run', ['base:Source'])).get('base:Source')!;
   await pause();
   await edges({ vertices: [], removals: [], edges: [{ ...parentEdge, values: { sealed_at: 1_760_000_000_000 } }] });
   // The same read the plugin turn makes: the edge stands now, and did not when the snapshot was captured.
@@ -96,7 +96,7 @@ test('a child sealed after a snapshot is not in that snapshot\'s plugin input', 
 test('an edge withdrawn after a snapshot leaves that snapshot\'s plugin input unchanged', async () => {
   const { owner, edges } = await fixture();
   await edges({ vertices: [], removals: [], edges: [{ ...parentEdge, values: { sealed_at: 1_760_000_000_000 } }] });
-  const snapshot = await successfulPluginSnapshot(owner, 'snapshot-run', 'base:Source');
+  const snapshot = (await successfulPluginSnapshots(owner, 'snapshot-run', ['base:Source'])).get('base:Source')!;
   expect((await pluginSnapshotVertices(owner, snapshot, 'Item')).map((vertex) => vertex.key['id'])).toEqual(['item-1']);
   await pause();
   await edges({ vertices: [], removals: [], edgeRemovals: [{ kind: 'system.unit-parent', from: parentEdge.from, to: parentEdge.to, discriminator: CHILD, producer: 'fixture' }] });
@@ -175,7 +175,7 @@ for (const size of [10, 200]) test(`snapshot nested keys preserve golden rows an
   await publishAs(CHILD, Array.from({ length: size }, (_, index) => item(`item-${size-index}`, `saved-${size-index}`)));
   await publish([item('other-unit', 'excluded')]);
   await edges({ vertices: [], removals: [], edges: [{ ...parentEdge, values: { sealed_at: 1_760_000_000_000 } }] });
-  const snapshot = await successfulPluginSnapshot(owner, 'snapshot-run', 'base:Source');
+  const snapshot = (await successfulPluginSnapshots(owner, 'snapshot-run', ['base:Source'])).get('base:Source')!;
   await pause();
   await publishAs(CHILD, [item('later', 'excluded'), item('item-1', 'changed after snapshot')]);
   await edges({ vertices: [], removals: [], edgeRemovals: [{ kind: 'system.unit-parent', from: parentEdge.from, to: parentEdge.to, discriminator: CHILD, producer: 'fixture' }] });

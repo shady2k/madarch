@@ -32,7 +32,7 @@ import { newUid } from '../src/graph/uid.js';
 import { readRunPlans, recordUnitPlanIn, writeOrchestration } from '../src/graph/fill-orchestration.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
 import { sha256Hex } from '../src/graph/digest.js';
-import { successfulPluginSnapshot } from '../src/graph/plugin-turns.js';
+import { successfulPluginSnapshots } from '../src/graph/plugin-turns.js';
 import { countStatements, type StatementTally } from './sql-statements.js';
 import type { SqlBudgetUnit } from '../scripts/check/sql-budget/budget.js';
 
@@ -195,17 +195,14 @@ export async function measureFillPhases(owner: TestDatabaseOwner, measurer: Phas
 }
 
 /**
- * The boundary a plugin turn reads its predecessors at: `captureRunSnapshot`
- * captures one snapshot per distinct predecessor scope through
- * `successfulPluginSnapshot`, and a turn asks it once per scope whatever the run
- * holds. Three scopes on the twelve-unit run and on the forty-eight-unit run are
- * measured, so a read that grows per unit or per predecessor, rather than per
- * scope, leaves its budget.
+ * The boundary a plugin turn reads its predecessors at: `captureRunSnapshots` captures the scopes a turn names through
+ * `successfulPluginSnapshots`, and a turn asks it once for its whole set of scopes — one snapshot of the run whatever
+ * the number of distinct scopes (madarch-khdwz). Three scopes on the twelve-unit run and on the forty-eight-unit run are
+ * measured, so a read that grows per unit or per scope, rather than per turn, leaves its budget.
  *
- * One capture is one scope's read; the statements it sends are the same on both
- * runs, and the rows it returns are the whole run's units filtered in the
- * process — the pre-fix hydration the audit's ALX-3167 lowers in the change that
- * asks the store for the requested scope's units alone.
+ * The statements are what one snapshot of the run costs: the run, its own and inherited membership, the properties a
+ * unit is selected by for the run's units, and the properties of the three units the scopes name. The rows are those
+ * three units' properties, never the whole run's — the pre-fix hydration the audit's ALX-3167 lowered here.
  */
 export async function measureSnapshotCaptures(owner: TestDatabaseOwner, measurer: PhaseMeasurer, fixtures: BudgetFixtures): Promise<PhaseMeasure[]> {
   const measured: PhaseMeasure[] = [];
@@ -213,7 +210,7 @@ export async function measureSnapshotCaptures(owner: TestDatabaseOwner, measurer
     const fixture = fixtures.captures[size];
     const scopes = fixture.units.slice(0, CAPTURE_SCOPES);
     const captured = await measurer.measure(`fill.snapshot.capture@${String(size)}`, async () => {
-      for (const scope of scopes) await successfulPluginSnapshot(owner, fixture.runId, scope);
+      await successfulPluginSnapshots(owner, fixture.runId, scopes);
     });
     measured.push(captured, { ...captured, counter: `fill.snapshot.capture.rows@${String(size)}`, statements: captured.rows, unit: 'rows' });
   }

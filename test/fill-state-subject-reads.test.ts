@@ -25,7 +25,7 @@ import {
 } from '../src/graph/fill-orchestration.js';
 import { hasSuccessfulFill, readLatestRun } from '../src/graph/fill-state.js';
 import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
-import { successfulPluginSnapshot } from '../src/graph/plugin-turns.js';
+import { successfulPluginSnapshots } from '../src/graph/plugin-turns.js';
 
 const NOW = 1_760_000_000_000;
 
@@ -179,7 +179,7 @@ const READS: readonly { readonly name: string; readonly read: (database: TestDat
   { name: 'readSplitParents', read: async (database) => await readSplitParents(database, 'P-u2', 1) },
   { name: 'readProducerOutcomes', read: async (database) => await readProducerOutcomes(database, { runId: 'P-run' }) },
   // The uid is the store's own; what a read must answer is the one unit of that scope.
-  { name: 'successfulPluginSnapshot', read: async (database) => (await successfulPluginSnapshot(database, 'P-run', 'scope-0')).unitUid === '' ? 'none' : 'a unit' },
+  { name: 'successfulPluginSnapshots', read: async (database) => (await successfulPluginSnapshots(database, 'P-run', ['scope-0'])).get('scope-0')!.unitUid === '' ? 'none' : 'a unit' },
   // The `/api/status` read of the run: the four store reads its handler makes (`src/knowledge/product.ts`).
   // The whole poll also reads the catalogue's kinds and the product's files, which this task leaves aside
   // (`prepare-store.ts:40`, `plugin-turns.ts` product reads); an HTTP poll cannot be attributed to one

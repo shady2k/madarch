@@ -229,21 +229,21 @@ test('a fill shares an immutable file index across readers and selects only exac
 },30_000);
 
 test('snapshot resolver rejects prior-run or unsuccessful graph units before execution', async () => {
-  const {successfulPluginSnapshot}=await import('../src/graph/plugin-turns.js');
+  const {successfulPluginSnapshots}=await import('../src/graph/plugin-turns.js');
   const {owner,publish}=await snapshotFixture();
   try {
-    await expect(successfulPluginSnapshot(owner,'run-current','base:Source')).rejects.toThrow('expected one graph run run-current, found 0');
+    await expect(successfulPluginSnapshots(owner,'run-current',['base:Source'])).rejects.toThrow('expected one graph run run-current, found 0');
     await publish([{kind:'system.unit',key:{},uid:snapshotUnit,values:{state:'failed'},producer:'fixture',producerVersion:'1'}]);
-    await expect(successfulPluginSnapshot(owner,'original-run','base:Source')).rejects.toThrow('expected one completed graph unit');
+    await expect(successfulPluginSnapshots(owner,'original-run',['base:Source'])).rejects.toThrow('expected one completed graph unit');
   } finally {await owner.close();}
 },30_000);
 
 test('completed snapshot captures graph unit identity and clock rather than cloning publication', async () => {
-  const {successfulPluginSnapshot}=await import('../src/graph/plugin-turns.js');
+  const {successfulPluginSnapshots}=await import('../src/graph/plugin-turns.js');
   const {owner}=await snapshotFixture();
   try {
     const before=await owner.transaction('snapshot',async tx=>(await tx.query<{count:number}>('SELECT count(*)::int AS count FROM assertion')).rows[0]!.count);
-    const snapshot=await successfulPluginSnapshot(owner,'original-run','base:Source');
+    const snapshot=(await successfulPluginSnapshots(owner,'original-run',['base:Source'])).get('base:Source')!;
     expect(snapshot.unitUid).toBe(snapshotUnit);
     expect(Number.isFinite(Date.parse(snapshot.recordedAt))).toBe(true);
     expect(snapshot.validAt).toBe(snapshot.recordedAt);
@@ -253,16 +253,16 @@ test('completed snapshot captures graph unit identity and clock rather than clon
 
 
 test('an inherited run resolves only its declared completed unit membership', async()=>{
-  const {successfulPluginSnapshot}=await import('../src/graph/plugin-turns.js');
+  const {successfulPluginSnapshots}=await import('../src/graph/plugin-turns.js');
   const {owner,contract,publish}=await snapshotFixture();
   const inheritedRun='019a0000-0000-7000-8000-000000000079';
   try{
     await publish([{kind:'system.run',uid:inheritedRun,key:{},values:{run_name:'inherited-run'},producer:'fixture',producerVersion:'1'}]);
-    await expect(successfulPluginSnapshot(owner,'inherited-run','base:Source')).rejects.toThrow('expected one completed graph unit');
+    await expect(successfulPluginSnapshots(owner,'inherited-run',['base:Source'])).rejects.toThrow('expected one completed graph unit');
     await owner.transaction('write',tx=>publishGraphDrafts(tx,contract,{vertices:[],edges:[{kind:'system.run-inherited-unit',from:{kind:'system.run',uid:inheritedRun,key:{}},to:{kind:'system.unit',uid:snapshotUnit,key:{}},producer:'fixture',producerVersion:'1'}],removals:[]}));
-    expect((await successfulPluginSnapshot(owner,'inherited-run','base:Source')).unitUid).toBe(snapshotUnit);
+    expect((await successfulPluginSnapshots(owner,'inherited-run',['base:Source'])).get('base:Source')!.unitUid).toBe(snapshotUnit);
     await publish([{kind:'system.unit',uid:snapshotUnit,key:{},values:{state:'failed'},producer:'fixture',producerVersion:'1'}]);
-    await expect(successfulPluginSnapshot(owner,'inherited-run','base:Source')).rejects.toThrow('expected one completed graph unit');
+    await expect(successfulPluginSnapshots(owner,'inherited-run',['base:Source'])).rejects.toThrow('expected one completed graph unit');
   }finally{await owner.close();}
 },30_000);
 
