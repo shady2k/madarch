@@ -413,6 +413,11 @@ jobs:
       # carries the owner's decision, which is how a rule changes.
       - name: The list of architectural violations only shrinks
         run: bun run check:architecture-base
+      # The SQL budgets only shrink too: a counter the branch measures higher than the
+      # merge base does fails here, so raising a number in the same change that sends
+      # the statements cannot pass the measurement gate.
+      - name: The SQL budgets only shrink
+        run: bun run check:sql-budget-base
       # The wiki app has its own package and lockfile, so its checks run beside
       # the product's: a broken app fails CI.
       - run: bun install --frozen-lockfile && bun run check && bun test && bun run build

@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "measuredOn": "2026-12-08",
+  "environment": "box alx3151-t0 (agent-linux-02, 4 vCPU, 8 GiB, image madarch-3), one database of the run's PostgreSQL server per file, measured three times: the same counts every time",
+  "entries": [
+    {
+      "counter": "fill.planning.read@12",
+      "statements": 10,
+      "note": "Reading the plan of a fill run of twelve units back (readRunPlans). The plan of forty-eight units costs the same ten: the read batches, and a per-unit loop would show here first."
+    },
+    {
+      "counter": "fill.planning.read@48",
+      "statements": 10,
+      "note": "The same read on the forty-eight-unit fixture. It equals the twelve-unit number because the read is batched; a number above it is a per-unit read, and the entry is lowered only together with the read it describes."
+    },
+    {
+      "counter": "fill.turn-read.units@12",
+      "statements": 13,
+      "note": "Reading a run's units, the hydration a plugin turn starts with (readRunUnitsIn: the run, its unit edges, its unit records). Thirteen statements for twelve units; forty-eight units cost the same thirteen."
+    },
+    {
+      "counter": "fill.turn-read.units@48",
+      "statements": 13,
+      "note": "The same hydration on the forty-eight-unit fixture. It equals the twelve-unit number: the membership read is one statement and its unit records are one, whatever the run holds."
+    },
+    {
+      "counter": "fill.snapshot.capture@12",
+      "statements": 30,
+      "note": "Capturing the snapshots of three distinct predecessor scopes of a twelve-unit run (successfulPluginSnapshot, the read captureRunSnapshot makes once per scope): ten statements a scope, whatever the run holds. A capture that reads per unit, or that stops reusing the run's scope cache so a turn captures per predecessor, raises this number."
+    },
+    {
+      "counter": "fill.snapshot.capture@48",
+      "statements": 30,
+      "note": "The same three captures on the forty-eight-unit run: thirty, equal to the twelve-unit number, because a capture reads by scope and not by the run's size."
+    },
+    {
+      "counter": "fill.snapshot.capture.rows@12",
+      "statements": 402,
+      "unit": "rows",
+      "note": "The rows those three captures returned on the twelve-unit run: each capture hydrates every unit of the run and filters to its scope in the process. This is the pre-fix number the audit's ALX-3167 lowers in the change that asks the store for the requested scope's units alone."
+    },
+    {
+      "counter": "fill.snapshot.capture.rows@48",
+      "statements": 1482,
+      "unit": "rows",
+      "note": "The same three captures on the forty-eight-unit run, four times the twelve-unit number: the whole-run hydration per scope, at the run's size. ALX-3167's targeted read makes this number equal to the twelve-unit one; until then the row count is what a statement count cannot see."
+    },
+    {
+      "counter": "fill.publication.unit-plan",
+      "statements": 31,
+      "note": "One unit's plan publication, the batch a plugin turn publishes once per unit (recordUnitPlanIn with three cache versions): the write lock, the immutable catalogue lookups, the admission of the inputs and the one batch of assertions."
+    },
+    {
+      "counter": "fill.applicability.read",
+      "statements": 6,
+      "note": "Reading the product's applicability marks on a small catalogue whose kinds are declared and whose marks were written by the product's own writer (readApplicability): the clock, and the declared kinds, the mark links, the marks' assertions and their producers in one batched read of the same snapshot. Three of the four kinds are marked, so a read that stops resolving declarations or marks answers less and fails the same budget."
+    },
+    {
+      "counter": "source.read.one-file",
+      "statements": 11,
+      "note": "The source view's read of one file of one repository (KnowledgeProduct.graphFileBlob): the whole code.file kind, the whole code.file-repository edge set and the repository lookup, then the filter in the process. This is the pre-fix number ALX-3156's targeted query lowers in the change that lands it; until then it holds the read where a per-item walk would grow it."
+    }
+  ]
+}
