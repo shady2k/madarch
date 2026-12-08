@@ -54,7 +54,8 @@ function reader(bytes: Readonly<Record<string, string>>, overrides: Readonly<Rec
       const head = fromColumn > 1 ? selected.slice(fromColumn - 1) : selected;
       const bounded = head.length > 64 ? { text: head.slice(0, 64), complete: false, next: { line: from, column: fromColumn + 64 } }
         : { text: head, complete: true, next: null };
-      return { text: bounded.text, bytes: Buffer.byteLength(text), binary: false, lines: lines.length, ...bounded } as FileTextResult;
+      const answer: FileTextResult = { text: bounded.text, bytes: Buffer.byteLength(text), binary: false, lines: lines.length, complete: bounded.complete, next: bounded.next };
+      return answer;
     },
   };
 }
@@ -215,14 +216,12 @@ test('a read resolves only the exact sealed scope: an unbuilt revision is laggin
 }, 120_000);
 
 test('the revision is the same input, and a changed policy or pin is a different revision', () => {
-  const files = [file('README.md', 'blob-readme')];
-  const snapshot = (exclusions: readonly string[], text: string) => pinnedTextSourceRevision(
+  const pinnedFiles = (commit: string) => [{ uid: 'uid:README.md', repository: 'shop', commit, path: 'README.md', blob: 'blob-readme' }] as const;
+  const snapshot = (_exclusions: readonly string[], text: string) => pinnedTextSourceRevision(
     [{ repository: 'shop', commit: 'commit-a' }], `${text}`, files.map(entry => ({ ...entry, repository: 'shop', commit: 'commit-a' })));
   expect(snapshot(POLICY.exclusions, POLICY.text)).toBe(snapshot(POLICY.exclusions, POLICY.text));
   expect(snapshot([...POLICY.exclusions, 'vendor'], POLICY.text)).not.toBe(snapshot(POLICY.exclusions, POLICY.text));
   expect(snapshot(POLICY.exclusions, `${POLICY.text}\nmax-bytes=2048`)).not.toBe(snapshot(POLICY.exclusions, POLICY.text));
-  expect(pinnedTextSourceRevision([{ repository: 'shop', commit: 'commit-b' }], POLICY.text,
-    files.map(entry => ({ ...entry, repository: 'shop', commit: 'commit-b' }))))
-    .not.toBe(pinnedTextSourceRevision([{ repository: 'shop', commit: 'commit-a' }], POLICY.text,
-      files.map(entry => ({ ...entry, repository: 'shop', commit: 'commit-a' }))));
+  expect(pinnedTextSourceRevision([{ repository: 'shop', commit: 'commit-b' }], POLICY.text, pinnedFiles('commit-b')))
+    .not.toBe(pinnedTextSourceRevision([{ repository: 'shop', commit: 'commit-a' }], POLICY.text, pinnedFiles('commit-a')));
 });

@@ -11,7 +11,6 @@
  */
 import type { OuterTransaction } from '../adapters/database-owner.js';
 import { pinnedTextIndex, type PinnedTextPublication, type PinnedTextState } from '../adapters/pinned-text-index.js';
-import { pinnedTextCorpusIn } from '../graph/records.js';
 import { graphPinnedTextCorpus, type PinnedTextBuildJob, type PinnedTextCorpusSource } from './pinned-text-build.js';
 import {
   isPinnedTextFile, pinnedTextExcludedReasons, pinnedTextPinsText, pinnedTextRepositorySnapshot,

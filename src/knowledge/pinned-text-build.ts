@@ -21,7 +21,6 @@ import type { DatabaseOwner, OuterTransaction } from '../adapters/database-owner
 import { pinnedTextIndex, type PinnedTextBlobKey, type PinnedTextMember, type PinnedTextPayload, type PinnedTextPublication } from '../adapters/pinned-text-index.js';
 import type { ClaimedJob, QueueService } from '../fill/queue.js';
 import { readPublishedManifest } from '../graph/manifest-publication.js';
-import type { KindsManifest } from '../product/manifest/kinds.js';
 import { resolveFileText } from './file-text-kind.js';
 import { pinnedTextCorpusIn } from '../graph/records.js';
 import { describeReadFailure } from '../plugin/wire.js';
