@@ -549,7 +549,10 @@ async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,draft
   const validAt=draft===startup?.author?startup.validFrom:undefined;
   const from=await getEndpoint(draft.from,'MISSING_ENDPOINT',current(draft.from),validAt);
   const to=await getEndpoint(draft.to,'MISSING_ENDPOINT',current(draft.to),validAt);const uid=addEdge(draft.kind,from,to,draft.discriminator??'');
-  const common={sort:'edge' as const,kind:draft.kind,subjectId:'',edgeUid:uid,operation:'assert' as const,evidence:draft.evidence,validFrom:draft.validFrom,validTo:draft.validTo};
+  // An ordinary relation may link support admitted while this transaction waited for the graph lock.
+  // Its implicit open interval starts at acceptance so it cannot predate that support.
+  const validFrom=draft.validFrom??(draft.validTo==null&&kind.capability!=='system'?new Date(accepted).toISOString():undefined);
+  const common={sort:'edge' as const,kind:draft.kind,subjectId:'',edgeUid:uid,operation:'assert' as const,evidence:draft.evidence,validFrom,validTo:draft.validTo};
   plans.push({...common,property:'$exists',value:true});written++;
   for(const [property,value] of Object.entries(draft.values??{})){plans.push({...common,property,value,language:draft.lang});written++;}
  }

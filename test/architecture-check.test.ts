@@ -1374,10 +1374,11 @@ describe('the reads and names of decision 0036, section 8', () => {
       '  entity(id: "1") { related(edge: $edge) { total } }',
       '}`;',
       'const fragment = `fragment File on KindCodeFile { id }`;',
+      'const defaulted = `query Default($value: String! = "code.file") { entities(kind: $value) { total } }`;',
     ]);
     const found = architectureProblemLines(await architectureCheck({ root, rules: ['no-kind-names'] }));
-    expect(found).toHaveLength(4);
-    for (const line of [2, 3, 4, 10]) expect(found.some(problem => problem.startsWith(`${join(root, 'wiki/app/src/probe.tsx')}:${line}: no-kind-names: `))).toBe(true);
+    expect(found).toHaveLength(5);
+    for (const line of [2, 3, 4, 10, 11]) expect(found.some(problem => problem.startsWith(`${join(root, 'wiki/app/src/probe.tsx')}:${line}: no-kind-names: `))).toBe(true);
     writeModule(root, 'wiki/app/src/probe.tsx', [
       'const resolved = `query ($kind: String!) { entities(kind: $kind) { total } }`;',
       'const generated = `query { entities(kind: ${JSON.stringify(kind)}) { total } }`;',

@@ -28,7 +28,7 @@ import { cancelRun, failAndSettleRun, finishRunPartial, RUN_ORPHAN_AFTER_MS, typ
 import { createOneGraphSchema } from '../graph/one-graph.js';
 import { readPinnedGraphContract } from '../product/preparation-contract.js';
 import type { FillStateDatabase } from '../graph/fill-state.js';
-import { EMPTY_CONTRACT, endpointKindNames } from '../graph/contract.js';
+import { EMPTY_CONTRACT } from '../graph/contract.js';
 import { withAssertionContract } from '../graph/system-contract.js';
 import { declaredEdgeReads, declaredKindReads, graphContractOf } from '../fill/stages/plugin-contract.js';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -309,26 +309,15 @@ function requestsSource(document: DocumentNode, name: string | null | undefined)
  * of its own: the executor below is the one that read takes.
  */
 export async function graphFileBlobIn(tx: Parameters<typeof readFileBlobIn>[0], manifest: KindsManifest, repository: string, path: string, resolved?: FileTextRole): Promise<string | null | undefined> {
-  // The kind and its roles are the product's declaration, or the catalogue's when its manifest names none (decision
-  // 0037): the engine holds no field name of its own, and a caller that has already resolved them passes them in, so
-  // the declaration is read once for a whole source request (madarch-e0xy3).
   const roles = resolved ?? resolveFileText(manifest);
   const parent = roles.parent;
   if (parent === undefined || roles.repositories.size === 0) return undefined;
   const contract = withAssertionContract(withManifestContract(graphContractOf(manifest)));
-  const edge = contract.edge.find(one => one.name === parent.edge);
-  if (edge === undefined) return undefined;
-  // The edge declares the kinds a repository is (0039): the read narrows by those, and by the repository's own key, so
-  // neither the parent nor the file is found by walking a kind.
-  const parentKinds = endpointKindNames(parent.direction === 'from' ? edge.to : edge.from, contract.vertex);
-  const address = parentKinds.length === 1 ? roles.repositories.get(parentKinds[0]!) : undefined;
-  const parentKey = address !== undefined ? { [address]: repository } : { name: repository };
-  // The mode is the kind's own declaration, as the GraphQL source read takes it: a kind that declares none states no
-  // link, and the read asks for no field the kind does not declare.
+  if (!contract.edge.some(edge => edge.name === parent.edge)) return undefined;
+  const keys = new Map(Array.from(roles.repositories, ([kind, address]) => [kind, { [address]: repository }]));
   const fields = { path: roles.path, blob: roles.blob, ...(roles.mode === undefined ? {} : { mode: roles.mode }) };
   return await withSpan('graph.source.file', {}, async () => await readFileBlobIn(tx, {
-    kind: roles.kind, path, fields,
-    parent: { kinds: parentKinds, edge: parent.edge, direction: parent.direction, key: parentKey },
+    kind: roles.kind, path, fields, parent: { edge: parent.edge, direction: parent.direction, keys },
   }, { contract, currentValues: true, includeEvidence: false }));
 }
 

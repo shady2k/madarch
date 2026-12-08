@@ -443,7 +443,15 @@ async function producerOwnFacts(wiring: Pick<PluginTurnWiring, 'owner' | 'manife
  * run's pin set still decides whether it is an input of this run (ALX-2113).
  */
 export function recordedRepositoryOf(manifest: KindsManifest, keyEdges: Readonly<Record<string, import('../plugin/protocol.js').PluginEntityRef>>): string | undefined {
-  return fileRepositoryOf(resolveFileText(manifest), keyEdges);
+  const binding = manifest.semanticBindings?.get('repository');
+  const field = binding?.fields['name'];
+  if (binding === undefined || field === undefined) return undefined;
+  for (const role of Object.keys(keyEdges).sort(byCodePoint)) {
+    const parent = keyEdges[role];
+    const name = parent?.kind === binding.kind ? parent.key[field] : undefined;
+    if (typeof name === 'string') return name;
+  }
+  return undefined;
 }
 
 /**
@@ -455,7 +463,7 @@ type SnapshotVertex = import('../plugin/protocol.js').PluginEntityRef & {
   readonly values: Readonly<Record<string, unknown>>;
   readonly assertionUids: Readonly<Record<string, string>>;
 };
-type FileEntry = { readonly path: string; readonly repository?: string | undefined; readonly keyEdges: NonNullable<SnapshotVertex['keyEdges']> };
+type FileEntry = { readonly path: string; readonly repository?: string | undefined; readonly reference: import('../plugin/protocol.js').PluginEntityRef };
 type ValueWithAssertion = Awaited<ReturnType<NonNullable<PluginAgentOptions['readFileFact']>>>;
 type PluginGraphReader = GraphAnswerer & {
   readonly valueWithAssertion?: (...args: Parameters<GraphAnswerer['value']>) => Promise<ValueWithAssertion>;
@@ -522,12 +530,13 @@ export function pluginGraphAnswerer(wiring: Pick<PluginTurnWiring, 'owner' | 'ma
         const index = await memoize(cache.files, identity, async () => {
           const all: FileEntry[] = [];
           const byPath = new Map<string, FileEntry[]>();
-          for (const { key, values, keyEdges = {} } of (await vertices(snapshot, fileText.kind)).values()) {
-            const path = key[fileText.path] ?? values[fileText.path];
+          for (const vertex of (await vertices(snapshot, fileText.kind)).values()) {
+            const reference = sdkReference(vertex);
+            const path = reference.key[fileText.path] ?? vertex.values[fileText.path];
             if (typeof path !== 'string') throw new Error(`${wiring.manifest.file}:1: ${fileText.kind} snapshot has no text in ${fileText.path}`);
-            const repository = fileRepositoryOf(fileText, keyEdges);
+            const repository = fileRepositoryOf(fileText, reference.keyEdges ?? {});
             if (pinned !== undefined && (repository === undefined || !pinned.has(repository))) continue;
-            const entry = { path, repository, keyEdges };
+            const entry = { path, repository, reference };
             all.push(entry);
             const held = byPath.get(entry.path);
             if (held === undefined) byPath.set(entry.path, [entry]);
@@ -546,7 +555,7 @@ export function pluginGraphAnswerer(wiring: Pick<PluginTurnWiring, 'owner' | 'ma
           files = held;
         }
       }
-      return files.map(file => sdkReference({ kind: fileText.kind, key: { [fileText.inventoryPath]: file.path }, keyEdges: file.keyEdges }));
+      return files.map(file => file.reference);
     },
     value,
     valueWithAssertion: (...args) => readValue(true, ...args),
@@ -981,25 +990,30 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const pinnedFiles = snapshots.get(fileText.kind)?.standing === true
     ? await pinnedTreeFiles(wiring.snapshots, codePins, fileText)
     : undefined;
-  const pinnedFile = (key: import('../plugin/protocol.js').PluginKeyValues, keyEdges?: Readonly<Record<string, import('../plugin/protocol.js').PluginEntityRef>>) => {
+  const pinnedFile = async (key: import('../plugin/protocol.js').PluginKeyValues, keyEdges: Parameters<GraphAnswerer['value']>[3], snapshot: Parameters<GraphAnswerer['value']>[4]) => {
     const repository = fileRepositoryOf(fileText, keyEdges ?? {});
-    const path = key[fileText.inventoryPath];
-    return typeof path === 'string' && repository !== undefined ? pinnedFiles?.get(repository)?.get(path) : undefined;
+    if (repository === undefined) return undefined;
+    const path = key[fileText.path] ?? await baseGraph.value(fileText.kind, key, fileText.path, keyEdges, snapshot);
+    return typeof path === 'string' ? pinnedFiles?.get(repository)?.get(path) : undefined;
   };
-  const isPinnedFileValue = ([kind, key, field, keyEdges]: Parameters<GraphAnswerer['value']>, value: unknown): boolean => {
+  const isPinnedFileValue = async ([kind, key, field, keyEdges, snapshot]: Parameters<GraphAnswerer['value']>, value: unknown): Promise<boolean> => {
     if (pinnedFiles === undefined || kind !== fileText.kind) return true;
-    const blob = pinnedFile(key, keyEdges);
+    const blob = await pinnedFile(key, keyEdges, snapshot);
     return blob !== undefined && (field !== fileText.blob || blob === value);
   };
   let priorFactCount = 0;
   const reconciliationGraph: GraphAnswerer = {
     ...baseGraph,
     ...(pinnedFiles === undefined ? {} : {
-      files: async (...args: Parameters<GraphAnswerer['files']>) =>
-        (await baseGraph.files(...args)).filter(file => pinnedFile(file.key, file.keyEdges) !== undefined),
+      files: async (...args: Parameters<GraphAnswerer['files']>) => {
+        const files = await baseGraph.files(...args);
+        const filtered: typeof files[number][] = [];
+        for (const file of files) if (await pinnedFile(file.key, file.keyEdges, args[1]) !== undefined) filtered.push(file);
+        return filtered;
+      },
       value: async (...args: Parameters<GraphAnswerer['value']>) => {
         const value = await baseGraph.value(...args);
-        return isPinnedFileValue(args, value) ? value : null;
+        return await isPinnedFileValue(args, value) ? value : null;
       },
     }),
     ownFacts: async (query) => {
@@ -1244,7 +1258,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         if (vertexSelection !== undefined && entityIdOf(wiring, ref.kind, ref.key) !== vertexSelection) return false;
         if (partitionKeys !== undefined && !partitionKeys.has(canonicalKey(ref.key))) return false;
         const withinRepositories = (candidate: typeof target): boolean => {
-          const repository = recordedRepositoryOf(wiring.manifest, sdkReference(candidate).keyEdges ?? {});
+          const keyEdges = sdkReference(candidate).keyEdges ?? {};
+          const repository = recordedRepositoryOf(wiring.manifest, keyEdges)
+            ?? (candidate.kind === fileText.kind ? fileRepositoryOf(fileText, keyEdges) : undefined);
           return repository === undefined || codePins.some(pin => pin.id === repository);
         };
         if (!withinRepositories(target)) return false;
@@ -1268,7 +1284,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     ...reconciliationGraph,
     value: async (...args) => {
       const fact = await baseGraph.valueWithAssertion!(...args);
-      return isPinnedFileValue(args, fact.value) ? fact : { value: null };
+      return await isPinnedFileValue(args, fact.value) ? fact : { value: null };
     },
   }, invocationScope);
   const [repository] = fileText.repositories.size === 1 ? fileText.repositories : [];

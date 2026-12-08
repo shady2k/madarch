@@ -6,8 +6,6 @@ import { CATALOG_RAW_KINDS } from './catalog-starter.js';
 export interface FileTextRole {
   readonly kind: string;
   readonly path: string;
-  /** The SDK's legacy path slot when the catalogue declares the path only as a semantic value. */
-  readonly inventoryPath: string;
   readonly blob: string;
   readonly mode: string | undefined;
   readonly removedAt: string | undefined;
@@ -65,7 +63,7 @@ export function resolveFileText(manifest?: KindsManifest): FileTextRole {
   const optional = (role: string, legacy: string) =>
     fields?.[role] ?? definition?.fields?.find(field => field.name === legacy)?.name;
   return {
-    kind, path, inventoryPath: declared === undefined ? starterFile.path : path,
+    kind, path,
     blob: fields?.['blob'] ?? starterFile.blob,
     mode: optional('mode', 'mode'), removedAt: optional('removed-at', 'removed_at'),
     exclusions: definition?.exclude ?? (declared === undefined ? starterFile.exclusions : []),

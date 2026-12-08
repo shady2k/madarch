@@ -17,7 +17,9 @@ const contract: GraphContract = {
   vertex: [{ name: 'instant-order', table: generatedTableName('instant-order', 'vertex'), key: ['name'], capability: 'fixture', fields: [
     { name: 'name', type: 'text' }, { name: 'note', type: 'text' },
   ] }],
-  edge: [], dictionary: [],
+  edge: [{ name: 'instant-link', capability: 'fixture', from: ['instant-order'], to: ['instant-order'], fields: [], repeats: false,
+    cardinality: { from: 'many', to: 'many' }, labels: { en: { out: 'links', in: 'linked from' }, ru: { out: 'ссылается', in: 'ссылка от' } } }],
+  dictionary: [],
 };
 
 const draft = (note: string, interval: { readonly validFrom?: string; readonly validTo?: string } = {}) =>
@@ -137,4 +139,29 @@ test('a write that names only its end never starts at or after that end', async 
   const ended = noteOf(rows, 'only-end'), near = noteOf(rows, 'near');
   expect(ended.validTo).toBe(near.validFrom);
   expect(Date.parse(ended.validFrom)).toBeLessThan(Date.parse(ended.validTo!));
+}, 30_000);
+
+test('an implicit edge never starts before an endpoint admitted by a competing writer', async () => {
+  const first = { kind: 'instant-order', key: { name: 'one' } };
+  const second = { kind: 'instant-order', key: { name: 'two' } };
+  const source = { producer: 'fixture', producerVersion: '1' };
+  let edgeStart: number | undefined;
+  let endpointStart: number | undefined;
+  await interleaved(async tx => {
+    await publishGraphDrafts(tx, contract, {
+      vertices: [{ ...first, ...source }], removals: [],
+      edges: [{ kind: 'instant-link', from: first, to: second, ...source }],
+    });
+    await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
+    const [edge] = await loadAssertions(tx, 'edge', 'instant-link', ['$exists']);
+    edgeStart = Date.parse(edge!.validFrom);
+  }, async (tx, openedAt) => {
+    // Make the endpoint valid strictly after the first transaction opened, and already valid when it resumes.
+    await tx.query('SELECT pg_sleep(0.005)');
+    endpointStart = openedAt + 1;
+    await publishGraphDrafts(tx, contract, {
+      vertices: [{ ...second, ...source, validFrom: new Date(endpointStart).toISOString() }], removals: [],
+    });
+  });
+  expect(edgeStart!).toBeGreaterThanOrEqual(endpointStart!);
 }, 30_000);

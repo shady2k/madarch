@@ -140,7 +140,7 @@ export async function referencesByKind(tx: SqlExecutor, contract: GraphContract,
 export interface GraphFileRow {
   readonly repository: string;
   readonly path: string;
-  readonly keyEdges: Readonly<Record<string, import('../plugin/protocol.js').PluginEntityRef>>;
+  readonly reference: import('../plugin/protocol.js').PluginEntityRef;
 }
 
 /**
@@ -214,7 +214,7 @@ export async function graphFiles(owner: DatabaseOwner, contract: GraphContract, 
     }
     const pinned = options.repositories === undefined ? undefined : new Set(options.repositories);
     const references = await referencesOf(tx, contract, fileRole.kind, listed.map(entry => entry.file.id), {}, { scoped: options.matchesPath !== undefined });
-    const rows: GraphFileRow[] = listed.filter(entry => pinned === undefined || pinned.has(entry.name)).map(entry => ({ repository: entry.name, path: entry.path, keyEdges: sdkReference(references.get(entry.file.id)!).keyEdges ?? {} }));
+    const rows: GraphFileRow[] = listed.filter(entry => pinned === undefined || pinned.has(entry.name)).map(entry => ({ repository: entry.name, path: entry.path, reference: sdkReference(references.get(entry.file.id)!) }));
     return rows.sort((a,b)=>a.repository<b.repository?-1:a.repository>b.repository?1:a.path<b.path?-1:a.path>b.path?1:0);
   }));
 }

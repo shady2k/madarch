@@ -157,15 +157,15 @@ export class PluginAgentBridge {
       const acpReadFiles = this.part.acpReadFiles === true;
       const roles = this.options.fileText ?? resolveFileText();
       const files = acpReadFiles ? await this.graph.files('**/*') : [];
-      const byPath = new Map<string, (typeof files)[number]>();
+      const byPath = new Map<string, { file: (typeof files)[number]; repository: string; path: string }>();
       for (const file of files) {
         const repository = fileRepositoryOf(roles, file.keyEdges ?? {});
-        const path = file.key[roles.inventoryPath];
+        const path = file.key[roles.path] ?? await this.graph.value(file.kind, file.key, roles.path, file.keyEdges);
         if (repository === undefined || typeof path !== 'string' || !visibleSourcePath(path, roles.exclusions)) continue;
         const name = virtualPath(`${repository}/${path}`);
         if (under(name, this.part.roots)) {
           if (byPath.has(name)) throw new Error(`${WHERE}: graph files ambiguously map ${name}`);
-          byPath.set(name, file);
+          byPath.set(name, { file, repository, path });
         }
       }
       if (this.activeUnits.has(unitId)) throw new Error(`${WHERE}: unit ${unitId} already has an agent turn`);
@@ -232,13 +232,14 @@ export class PluginAgentBridge {
               checkSession(params.sessionId);
               if ((params.line != null && (!Number.isInteger(params.line) || params.line < 1)) || (params.limit != null && (!Number.isInteger(params.limit) || params.limit < 1))) throw new Error(`${WHERE}: line and limit must be positive integers`);
               const name = virtualPath(params.path);
-              const file = byPath.get(name);
-              if (file === undefined) {
+              const source = byPath.get(name);
+              if (source === undefined) {
                 this.refusedToolCall('read_file', params, `${WHERE}: graph read denied for ${name}`);
                 throw new Error(`${WHERE}: graph read denied for ${name}`);
               }
               // The text is the blob the graph names, read by the host through the git plugin (decision 0037): the agent
               // and the page share one read path, and neither reads a working copy.
+              const { file, repository, path } = source;
               const fact = this.options.readFileFact === undefined
                 ? { value: await this.graph.value(file.kind, file.key, roles.blob, file.keyEdges) }
                 : await this.options.readFileFact(file, roles.blob);
@@ -249,13 +250,11 @@ export class PluginAgentBridge {
               }
               if (this.options.readFile === undefined) throw new Error(`${WHERE}: this host answers no blob read, and a file's text is read through the host`);
               log.debug('plugin agent file read', { unitId, path: name, blob });
-              const repository = fileRepositoryOf(roles, file.keyEdges ?? {});
-              if (typeof repository !== 'string') throw new Error(`${WHERE}: graph file ${name} lacks its repository key edge`);
               const content = await this.readAgentFile(repository, blob, params.line ?? undefined, params.limit ?? undefined);
               this.options.journal?.toolResult('read_file', 'completed', fact.assertionUid);
               // Which file the unit opened, and how much it was shown, is the record's own answer to «what did it do».
               exchange?.fileOpen({
-                repository, path: String(file.key[roles.inventoryPath]),
+                repository, path,
                 ...(params.line == null ? {} : { line: params.line }), ...(params.limit == null ? {} : { limit: params.limit }),
                 bytes: Buffer.byteLength(content, 'utf8'),
               });

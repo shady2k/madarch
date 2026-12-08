@@ -519,6 +519,12 @@ export function kindNameViolations(root: string, modules: ModuleSet): Architectu
         Field(field) { check(field.name.value, field.name.loc?.start, 'field', names.generated); },
         NamedType(type) { check(type.name.value, type.loc?.start, 'type', names.generated); },
         StringValue(string, _key, parent, _path, ancestors) {
+          const variable = [parent, ...ancestors].find(ancestor =>
+            ancestor !== undefined && 'kind' in ancestor && ancestor.kind === Kind.VARIABLE_DEFINITION);
+          if (variable !== undefined) {
+            check(string.value, string.loc?.start, `default for $${variable.variable.name.value}`, names.graphql);
+            return;
+          }
           const argument = [...ancestors].reverse().find(ancestor => 'kind' in ancestor && ancestor.kind === Kind.ARGUMENT);
           const direct = parent !== undefined && 'kind' in parent && (parent.kind === Kind.ARGUMENT || parent.kind === Kind.OBJECT_FIELD) ? parent : undefined;
           const name = (direct ?? argument)?.name.value;

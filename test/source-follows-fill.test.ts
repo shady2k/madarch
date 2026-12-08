@@ -348,7 +348,10 @@ test('a source read reports the commit of a fill another process published, with
 }, 180_000);
 
 test('pinned and wiki source reads honor a renamed published file-text role', async () => {
-  await publishBlob('src/a.ts', blobOf('src/a.ts'));
+  const expected = 'export const archived = 19;\n';
+  const graphBlob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: repository, input: expected, encoding: 'utf8' }).trim();
+  expect(graphBlob).not.toBe(blobOf('src/a.ts'));
+  await publishBlob('src/a.ts', graphBlob);
   await publishBlob('local-only/hidden.ts', blobOf('local-only/hidden.ts'));
   // Publish a catalogue revision after the bundled producers have filled their own declarations.
   const declaration = parse(readFolderManifestText(folder));
@@ -363,7 +366,6 @@ test('pinned and wiki source reads honor a renamed published file-text role', as
 
   const api = new KnowledgeProduct({ productFolder: folder, storeRoot: knowledgeRootOf(home) });
   try {
-    const expected = readFileSync(join(repository, 'src/a.ts'), 'utf8');
     expect(await api.fileText('code', 'src/a.ts')).toMatchObject({ text: expected });
     expect(await api.fileText('code', 'local-only/hidden.ts')).toBeUndefined();
     const answer = await api.graphql({ query: `{
