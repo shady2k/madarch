@@ -299,6 +299,52 @@ test('the projection stamp names the state and revision a continuation is bound 
   } finally { await owner.close(); }
 }, 120_000);
 
+test('a repository that moved to another commit makes the job stale even when no file changed', async () => {
+  const owner = await createTestDatabaseOwner();
+  try {
+    const files = [file('README.md', 'blob-readme')];
+    const job = await plan(owner, corpusOf(files, 'commit-a'));
+    const bytes = reader({ 'blob-readme': 'alpha\n' });
+    // The pin moved while the job waited; the same bytes are not proof that the pin is the one the job planned.
+    expect(await buildPinnedTextRevision(owner, job, { readBlob: bytes.readBlob, corpus: corpusOf(files, 'commit-b') })).toBe('stale');
+    expect(bytes.reads).toEqual([]);
+    const held = await owner.run(tx => tx.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM pinned_text_publication WHERE source_revision = $1', [job.revision]));
+    expect(held.rows[0]?.count).toBe(0);
+  } finally { await owner.close(); }
+}, 120_000);
+
+test('a seal of one domain waits for another seal of that domain, whichever revision each holds', async () => {
+  const owner = await createTestDatabaseOwner();
+  try {
+    const built = await plan(owner, corpusOf([file('README.md', 'blob-readme')]));
+    expect(await buildPinnedTextRevision(owner, built, { readBlob: reader({ 'blob-readme': 'alpha\n' }).readBlob, corpus: corpusOf([file('README.md', 'blob-readme')]) })).toBe('sealed');
+    // A publication requested later waits to be staged and sealed in the same domain.
+    const later = await plan(owner, corpusOf([file('docs/README.md', 'blob-readme')]));
+    const publication = pinnedTextPublicationOf({ ...later, requestedAt: later.requestedAt + 1000 });
+    await pinnedTextIndex.stage(owner, publication, [{ uid: 'uid:docs/README.md', commit: 'commit-a', path: 'docs/README.md',
+      blob: { repository: 'shop', blob: 'blob-readme', objectFormat: 'sha1', indexFormat: 'utf8-folded-v1' } }]);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let holding!: () => void;
+    const locked = new Promise<void>(resolve => { holding = resolve; });
+    const holder = owner.transaction('write', async transaction => {
+      await transaction.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`pinned-text-domain:${SCOPE.domain}`]);
+      holding();
+      await gate;
+    });
+    await locked;
+    let settled = false;
+    const sealing = pinnedTextIndex.sealUnlessSuperseded(owner, publication, new Date(publication.requestedAt!)).then(result => { settled = true; return result; });
+    await Bun.sleep(300);
+    // The seal waits on the domain's lock; it cannot decide while another seal of the domain is in flight.
+    expect(settled).toBe(false);
+    release();
+    await holder;
+    expect(await sealing).toBe('sealed');
+  } finally { await owner.close(); }
+}, 120_000);
+
 test('a read resolves only the exact sealed scope: an unbuilt revision is lagging, a moved file is not served', async () => {
   const owner = await createTestDatabaseOwner();
   try {

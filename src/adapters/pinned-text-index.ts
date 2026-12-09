@@ -152,6 +152,12 @@ function searchSql(restricted: boolean): string {
     FROM ranked`;
 }
 
+/** One domain's seals exclude each other, whichever process runs them: its readers resolve one publication at a time. */
+async function lockDomain(transaction: OuterTransaction, domain: string): Promise<void> {
+  await withSpan('db.pinned-text.lockDomain', { 'db.system': 'postgres' }, async () =>
+    await transaction.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`pinned-text-domain:${domain}`]));
+}
+
 /** One revision's staging and sealing exclude each other, whichever process runs them. */
 async function lockRevision(transaction: OuterTransaction, revision: string): Promise<void> {
   await withSpan('db.pinned-text.lockRevision', { 'db.system': 'postgres' }, async () =>
@@ -502,6 +508,9 @@ async function sealUnlessSuperseded(owner: DatabaseOwner, publication: PinnedTex
   const revision = requireText(publication.sourceRevision, 'source revision');
   return await withSpan('db.pinned-text.sealFenced', { 'db.system': 'postgres' }, async () =>
     await owner.transaction('write', async (transaction) => {
+      // The domain, not only the revision, is serialized: two builds of one reader population must not decide in
+      // parallel which of their revisions a reader can resolve (ADR 0042, "Build and publish").
+      await lockDomain(transaction, domain);
       await lockRevision(transaction, revision);
       const held = await transaction.query<{ state: string; created_at: string }>(
         'SELECT state, created_at::text AS created_at FROM pinned_text_publication WHERE domain = $1 AND pins = $2 AND source_revision = $3',

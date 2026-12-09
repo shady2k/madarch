@@ -26,7 +26,7 @@ import { pinnedTextCorpusIn, type PinnedFileFact } from '../graph/records.js';
 import { describeReadFailure } from '../plugin/wire.js';
 import {
   PINNED_TEXT_INDEX_FORMAT, PINNED_TEXT_MAX_BYTES, PINNED_TEXT_OBJECT_FORMAT,
-  pinnedTextPolicy, pinnedTextRepositorySnapshot, pinnedTextSourceRevision,
+  pinnedTextPinsText, pinnedTextPolicy, pinnedTextRepositorySnapshot, pinnedTextSourceRevision,
   type PinnedTextOmissionCode, type PinnedTextPin, type PinnedTextSnapshotFile,
 } from './pinned-text-revision.js';
 import type { FileTextResult } from './file-text-shape.js';
@@ -190,13 +190,19 @@ function stagedMembers(
   });
 }
 
-/** The snapshot the source states now for the job's pins, or a revision that no longer matches when one pin moved. */
+/**
+ * The snapshot the source states now, against the one the job was asked for: a job seals only what the graph still says.
+ * The revision alone cannot tell this — it is computed from the job's own pins, so a repository that moved to another
+ * commit without changing a file names the same revision — which is why the pins the source states now are compared with
+ * the job's pins as well (ADR 0042, "Build and publish": before sealing, check the graph inputs still match).
+ */
 async function currentSnapshotIn(
   transaction: OuterTransaction, corpus: PinnedTextCorpusSource, job: PinnedTextBuildJob,
-): Promise<{ revision: string; files: readonly PinnedTextJobFile[] }> {
+): Promise<{ revision: string; pinsMatch: boolean; files: readonly PinnedTextJobFile[] }> {
   const held = await corpus(transaction, [...new Set(job.pins.map(pin => pin.repository))]);
   const files = job.pins.flatMap(pin => pinnedTextRepositorySnapshot(pin, held.files.get(pin.repository) ?? [], held.policy.exclusions));
-  return { revision: pinnedTextSourceRevision(job.pins, held.policy.text, files), files };
+  const currentPins = pinnedTextPinsText(held.pins.filter(pin => pin.commit !== null).map(pin => ({ repository: pin.repository, commit: pin.commit! })));
+  return { revision: pinnedTextSourceRevision(job.pins, held.policy.text, files), pinsMatch: currentPins === job.pinsText, files };
 }
 
 /**
@@ -212,7 +218,7 @@ export async function buildPinnedTextRevision(
   if (await pinnedTextIndex.snapshot(owner, async transaction => await pinnedTextIndex.stateIn(transaction, publication)) === 'ready') return 'sealed';
   const corpus = options.corpus ?? graphPinnedTextCorpus;
   const current = await pinnedTextIndex.snapshot(owner, async transaction => await currentSnapshotIn(transaction, corpus, job));
-  if (current.revision !== job.revision) return 'stale';
+  if (!current.pinsMatch || current.revision !== job.revision) return 'stale';
 
   const files = job.files.filter((file): file is Extract<PinnedTextJobFile, { readonly blob: string }> => 'blob' in file);
   const keys = new Map<string, PinnedTextBlobKey>();
