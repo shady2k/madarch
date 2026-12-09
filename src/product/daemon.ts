@@ -735,8 +735,10 @@ export async function startDaemon(options: { home?: string; port?: number; host?
   console.log(started.reused ? `already running: ${started.url} (pid ${started.pid})` : `started: ${started.url} (pid ${started.pid})`);
   if (started.note !== undefined) console.log(started.note);
   // A server bound beyond loopback answers the network without asking for a password: the whole products home is open.
-  const bound = options.host?.trim();
-  if (bound !== undefined && bound !== '' && !['127.0.0.1', 'localhost', '::1'].includes(bound)) console.log('Warning: this wiki is reachable from the network without a password.');
+  // Every address of `127.0.0.0/8` is this machine's loopback, as `localhost` and `::1` are; anything else answers the network.
+  const bound = options.host?.trim() ?? '';
+  const loopback = bound === '' || bound === 'localhost' || bound === '::1' || bound.startsWith('127.');
+  if (!loopback) console.log('Warning: this wiki is reachable from the network without a password.');
   return 0;
 }
 
