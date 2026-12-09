@@ -9,7 +9,7 @@ import { raise } from '../model/raise.js';
 import { byCodePoint } from '../model/order.js';
 import { checkRoleProperties, semanticRoleFields } from '../model/semantic-role-protocol.js';
 import { activeSubjectsSql, assertionSelectionSql, loadAssertionsBatch, type StoredAssertion } from './assertion-read.js';
-import { listDisputeSlots } from './dispute-read.js';
+import { listDisputeSlots, type DisputeSlotScope } from './dispute-read.js';
 import { mergedEdgeCandidatesSql } from './merge-candidates.js';
 import { withAssertionContract, isDisputableProperty, vertexKindPresentSql, edgeKindPresentSql } from './system-contract.js';
 import { GIT_KINDS } from '../fill/stages/git-contract.js';
@@ -71,10 +71,10 @@ export const installationReadSelection = {
 } satisfies AssertionRecordSelector;
 
 /** The subjects of one batch, per sort: dispute judgement is asked for these and for no others (madarch-47vw.8). */
-function requestedSubjects(requests: readonly AssertionRecordRequest[], identities: readonly (readonly { id: number }[])[]): { vertex: number[]; edge: number[] } {
+function requestedSubjects(requests: readonly AssertionRecordRequest[], identities: readonly (readonly { id: number }[])[], hasMerges: boolean): DisputeSlotScope {
   const scope = { vertex: new Set<number>(), edge: new Set<number>() };
   for (const [index, request] of requests.entries()) for (const row of identities[index]!) scope[request.sort].add(Number(row.id));
-  return { vertex: [...scope.vertex], edge: [...scope.edge] };
+  return { vertex: [...scope.vertex], edge: [...scope.edge], hasMerges };
 }
 
 /** A batch reads identities once, then applies item 25 entirely in SQL. */
@@ -177,10 +177,9 @@ export async function readKindsAssertions(tx: SqlExecutor, requests: readonly As
     let loaded: StoredAssertion[][] | undefined;
     if (suppliedIdentities) loaded = await load([], suppliedIdentityExecutor);
     const now = disputable && (!suppliedIdentities || snapshot?.anchored) ? new Date(snapshot?.now ?? (await tx.query<{ now: string | Date }>(`SELECT ${currentInstant()} AS now`)).rows[0]!.now).toISOString() : undefined;
-    const disputes = disputable && (!suppliedIdentities || snapshot?.anchored) ? await listDisputeSlots(tx, withAssertionContract(selector.contract!), { validAt: selector.validAt ?? now!, recordedAt: selector.recordedAt ?? now!, contexts: selector.contexts ?? [1], ...(selector.contextRecordedThrough === undefined ? {} : { contextRecordedThrough: selector.contextRecordedThrough }) }, requestedSubjects(requests, identities)) : [];
+    const disputes = disputable && (!suppliedIdentities || snapshot?.anchored) ? await listDisputeSlots(tx, withAssertionContract(selector.contract!), { validAt: selector.validAt ?? now!, recordedAt: selector.recordedAt ?? now!, contexts: selector.contexts ?? [1], ...(selector.contextRecordedThrough === undefined ? {} : { contextRecordedThrough: selector.contextRecordedThrough }) }, requestedSubjects(requests, identities, hasMerges)) : [];
     const resolvedAssertionIds = disputes.flatMap(slot => slot.dispute.selectedAssertionUid === null ? [] : [slot.dispute.selectedAssertionUid]);
-    const resolved = new Set(resolvedAssertionIds);
-    if (loaded === undefined || loaded.some(batch => batch.some(assertion => resolved.has(assertion.id)))) loaded = await load(resolvedAssertionIds);
+    if (loaded === undefined || resolvedAssertionIds.length > 0) loaded = await load(resolvedAssertionIds);
     const bySubject = loaded.map(assertions => {
       const grouped = new Map<number, StoredAssertion[]>();
       for (const assertion of assertions) {

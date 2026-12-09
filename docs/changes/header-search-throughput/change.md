@@ -11,9 +11,9 @@ On the demo stand's real graph (15,505 entities: 5,269 files, 5,263 commits, 1,3
 30.03 s instead of results, and `search_entities` in the graph MCP takes ~7.5 s for the same words. A
 reader who navigates away while such an answer is still travelling gets
 `Uncaught (in promise) AbortError: signal is aborted without reason` in the console. After this change a
-header search on that graph answers in under two seconds, the MCP's `search_entities` answers in one to
-two seconds with `coverage.sourceText: complete`, and a search the reader leaves is an answer of the
-transport, never a rejection in the console.
+header searches on that graph aim to answer in under two seconds. The shared MCP probe retains
+`coverage.sourceText: complete` with the same 16 matches. Leaving a search must not produce an
+uncaught rejection.
 
 The measured cause: `searchHits` (`src/graph/graphql-read.ts`) builds one `UNION ALL` branch per
 (kind, text field) — 307 on that catalogue — and each branch carries the whole correlated
@@ -25,7 +25,8 @@ statement answers in 81–194 ms with the trigram index.
 The graph's storage layout (one value table per kind and field) and any durable search projection over
 it; the source-text index and its build; the wiki's page reads outside search; the search results page's
 own design; the two smaller findings of the same walk (a horizontal scrollbar on the product settings at
-1425 px, and the empty facet that shows only its count) belong to their own change.
+1425 px, and the empty facet that shows only its count) belong to their own change. Further MCP
+latency work on pinned-corpus membership is deferred until after the demo handoff.
 
 ## Changes to requirements
 None. The search answers the same entities, grouped by the same kinds, with the same ranks, counts and
@@ -67,8 +68,11 @@ in one batch. The literal
 ASCII search uses PostgreSQL's substring operator on lowercased text. Patterns and escapes still use
 `ILIKE`.
 
-A broad text search can read substantial out-of-line values from small-looking tables. Within the
-GraphQL snapshot, the planner can parallelize those scans without changing the server configuration.
+Candidate identities are deduplicated before existence is read. A set of selected existence
+assertions supplies membership once, and a membership lookup avoids pairwise comparisons of
+hits and active nodes. A broad search can read substantial out-of-line values from small-looking
+tables. Only the root search hit statement uses lower parallel scan costs. The snapshot serializes
+that statement with its settings and restores the previous values before another resolver runs.
 The header requests the existing result line for display. GraphQL clients can still request the full
 `matched` field, subject to the existing response budget. On the stand the earlier header selection
 for `product.ts` would serialize 2,120,712 bytes against a 2,097,152-byte budget.
@@ -77,9 +81,11 @@ Shared MCP uses the same typed tables to nominate vertices and retains each cand
 even when another field matched. The pinned-text gate uses the manifest already held in the read
 snapshot and reads the pin and membership properties it consumes. It resolves the same sealed
 publication and then uses the same pinned-text index. Broad dispute reads start with the anchor
-index and intersect with the requested subjects. No storage migration is needed.
+index and intersect with the requested subjects after merge projection. A selected-only record
+read reloads its assertions when a dispute has a selected assertion. No storage migration is needed.
 
-The body read in `wiki/app/src/client.ts` is guarded like the connection itself.
+A cancelled GraphQL body leaves the connection state unchanged. A lost successful body reports
+the link offline. Command reads propagate cancellation and reject lost successful bodies as offline.
 
 ## Acceptance evidence
 
@@ -100,8 +106,8 @@ took 12 ms. The shared MCP stdio probe returned five rows out of the same 16 mat
 `sourceText`, with `coverage.sourceText: complete`. The three calls took 1,998, 1,704, and 1,689 ms
 and returned identical hits. A separate direct handler sample took 2,064 ms, and a repeat of the
 stdio probe took 2,897, 2,168, and 2,053 ms. The pinned-corpus selection still dominates the
-request, with 31,359 assertion rows and 1,155 ms of SQL execution in the captured plan. These
-measurements show that the end-to-end MCP bound is not yet consistent. The stand remained on
+request, with 31,359 assertion rows and 1,155 ms of SQL execution in the captured plan. The coordinator accepted the observed range of 1.59–2.90 s with complete coverage and 16 matches
+on 2026-12-09 (ALX-3394), and deferred the remaining pinned-corpus membership cost. The stand remained on
 its original binary throughout. The browser and stdio probes used the candidate implementation
 with a read-only connection.
 
@@ -112,4 +118,6 @@ the new ranking test on result order.
 ## DONE WHEN
 On the stand's 15,505-entity graph `searchGroups("product.ts")` and
 `searchGroups("product-pinned-source")` answer in under two seconds without a timeout or a console
-error, and `search_entities` answers in under two seconds with `coverage.sourceText: complete`.
+error. The shared MCP probe for `sourceText` retains 16 matches and
+`coverage.sourceText: complete`. The coordinator accepted the measured 1.59–2.90 s range in
+ALX-3394.

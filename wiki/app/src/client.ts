@@ -143,11 +143,13 @@ export async function postQuery<T>(base: string, query: string, variables: Recor
     if (signal?.aborted !== true) reportOffline();
     return { errors: [], offline: true };
   }
+  if (signal?.aborted) return { errors: [], offline: true };
   // A proxy in front of the server answers these when the server behind it is not there; the link, not the graph, is
   // what failed. A 503 is the server saying it is starting, or that the catalogue is being published: the frame says
   // which instead of an error, and only a server that answers nothing of its own reports the link down.
   if (response.status === 503) {
     const publication = await publicationOf(response);
+    if (signal?.aborted) return { errors: [], offline: true };
     if (publication !== undefined) {
       reportOnline();
       return { errors: [], publication };
@@ -159,10 +161,11 @@ export async function postQuery<T>(base: string, query: string, variables: Recor
     reportOffline();
     return { errors: [], offline: true };
   }
-  reportOnline();
   if (!response.ok) {
     let body: { error?: unknown; errors?: GraphqlError[] } | undefined;
     try { body = await response.json() as typeof body; } catch { /* A proxy may answer without JSON. */ }
+    if (signal?.aborted) return { errors: [], offline: true };
+    reportOnline();
     if (Array.isArray(body?.errors)) {
       return { errors: body.errors.map(error => ({ ...error, message: graphRefusalMessage(error.extensions) ?? error.message })) };
     }
@@ -179,6 +182,8 @@ export async function postQuery<T>(base: string, query: string, variables: Recor
     if (signal?.aborted !== true) reportOffline();
     return { errors: [], offline: true };
   }
+  if (signal?.aborted) return { errors: [], offline: true };
+  reportOnline();
   return { data: body.data, errors: (body.errors ?? []).map(error => ({ ...error, message: graphRefusalMessage(error.extensions) ?? error.message })) };
 }
 

@@ -396,35 +396,48 @@ function selectsField(document: DocumentNode, names: readonly string[]): boolean
   return found;
 }
 
-async function withSerialReads<T>(tx: OuterTransaction, read: (serial: OuterTransaction) => Promise<T>, signal?: AbortSignal): Promise<T> {
-  // One connection, one statement at a time: resolvers of one level run together, and a client asked for a second
-  // query while the first is in flight answers neither (the weight of a page's aliases must not break its read).
+const SEARCH_PLANNER_SETTINGS = ['min_parallel_table_scan_size', 'parallel_setup_cost', 'parallel_tuple_cost'] as const;
+
+async function withSerialReads<T>(tx: OuterTransaction, read: (serial: OuterTransaction, querySearch: OuterTransaction['query']) => Promise<T>, signal?: AbortSignal): Promise<T> {
+  // One connection, one statement at a time: resolvers of one level run together.
   let queue: Promise<unknown> = Promise.resolve();
   let closed = false;
+  const enqueue = async <V>(work: () => Promise<V>): Promise<V> => {
+    signal?.throwIfAborted();
+    const run = queue.then(() => {
+      signal?.throwIfAborted();
+      if (closed) throw new Error('The GraphQL snapshot has stopped accepting reads.');
+      return work();
+    });
+    queue = run.catch(() => undefined);
+    return await run;
+  };
+  const query: OuterTransaction['query'] = <Row extends object>(sql: string, params?: readonly unknown[]) => enqueue(() => withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
+    span.setAttribute('db.sql.bytes', Buffer.byteLength(sql));
+    const result = await tx.query<Row>(sql, params);
+    span.setAttribute('db.rows', result.rows.length);
+    return result;
+  }));
+  const querySearch: OuterTransaction['query'] = <Row extends object>(sql: string, params?: readonly unknown[]) => enqueue(async () => {
+    // Heap estimates exclude out-of-line text. Apply the parallel scan costs to this statement alone.
+    const { rows: [previous] } = await tx.query<Record<string, string>>(
+      `SELECT ${SEARCH_PLANNER_SETTINGS.map(name => `current_setting('${name}') AS ${name}`).join(', ')}`);
+    await tx.query(`SELECT ${SEARCH_PLANNER_SETTINGS.map(name => `set_config('${name}', '0', true)`).join(', ')}`);
+    // A failed SQL statement aborts the snapshot, so its transaction-local settings roll back with it.
+    const result = await tx.query<Row>(sql, params);
+    await tx.query(`SELECT ${SEARCH_PLANNER_SETTINGS.map((name, index) => `set_config('${name}', $${index + 1}, true)`).join(', ')}`,
+      SEARCH_PLANNER_SETTINGS.map(name => previous![name]));
+    return result;
+  });
   const transaction = new Proxy(tx, {
     get(target, property, receiver) {
-      if (property === 'query') {
-        return async (text: string, params?: readonly unknown[]) => {
-          signal?.throwIfAborted();
-          const run = queue.then(async () => await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
-            signal?.throwIfAborted();
-            if (closed) throw new Error('The GraphQL snapshot has stopped accepting reads.');
-            const sql = text;
-            span.setAttribute('db.sql.bytes', Buffer.byteLength(sql));
-            const result = await target.query(sql, params as never);
-            span.setAttribute('db.rows', result.rows.length);
-            return result;
-          }));
-          queue = run.catch(() => undefined);
-          return await run;
-        };
-      }
+      if (property === 'query') return query;
       const held = Reflect.get(target, property, receiver) as unknown;
       return typeof held === 'function' ? (held as (...args: unknown[]) => unknown).bind(target) : held;
     },
   });
   try {
-    return await read(transaction);
+    return await read(transaction, querySearch);
   } finally {
     closed = true;
     await queue;
@@ -512,15 +525,9 @@ export async function executeGraphql(owner: DatabaseOwner, product: GraphqlProdu
     }
   }
   const refusal = new AbortController();
-  const work = owner.transaction('snapshot', tx => withSerialReads(tx, async serial => {
+  const work = owner.transaction('snapshot', tx => withSerialReads(tx, async (serial, querySearch) => {
     await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
-      // Heap size excludes out-of-line text. A catalog-wide search can read substantial TOAST data
-      // from a nominally small table, so let PostgreSQL plan parallel scans for this snapshot.
-      const parallelSearch = selectsField(document, ['search', 'searchGroups']);
-      const sql = `SELECT set_config('statement_timeout', $1, true)${parallelSearch ? `,
-        set_config('min_parallel_table_scan_size', '0', true),
-        set_config('parallel_setup_cost', '0', true),
-        set_config('parallel_tuple_cost', '0', true)` : ''}`;
+      const sql = "SELECT set_config('statement_timeout', $1, true)";
       span.setAttribute('db.sql.bytes', Buffer.byteLength(sql));
       const result = await tx.query(sql, [String(deadlineMs)]);
       span.setAttribute('db.rows', result.rows.length);
@@ -556,7 +563,7 @@ export async function executeGraphql(owner: DatabaseOwner, product: GraphqlProdu
     }
     const { manifest, published, sdl, schema } = see;
     const structure = structureRevisionOf(sdl, templates.templates.templates);
-    const context = new ReadContext(serial, manifest, published, product.folder, operation.lang, structure, templates.templates, templates.files, new Map(templates.templates.templates.map((one) => [one.name, one.body])), templates.findings, product.readText, product.logs, {}, product.sourceProduct, product.readPinnedText, see.revision);
+    const context = new ReadContext(serial, manifest, published, product.folder, operation.lang, structure, templates.templates, templates.files, new Map(templates.templates.templates.map((one) => [one.name, one.body])), templates.findings, product.readText, product.logs, {}, product.sourceProduct, product.readPinnedText, see.revision, querySearch);
     const result = await execute({
       schema,
       document,

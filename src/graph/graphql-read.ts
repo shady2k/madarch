@@ -471,6 +471,7 @@ export class ReadContext {
     private readonly sourceProduct?: { readonly own: string; readonly linked: readonly string[] },
     private readonly readPinnedText?: (repository: string, path: string, exclude: readonly string[], range: SourceRange) => Promise<Record<string, unknown> | undefined>,
     private readonly publication?: string,
+    private readonly querySearch?: OuterTransaction['query'],
   ) {
     this.validAt = selectors.validAt ?? new Date().toISOString();
     this.recordedAt = selectors.recordedAt ?? new Date().toISOString();
@@ -777,9 +778,9 @@ export class ReadContext {
    * The same active subjects as one set (decision 0039, item 25): a whole kind's membership is decided in one pass
    * instead of a correlated existence test for every candidate row. A reader joins it on the subject's id.
    */
-  private activeSet(sort: 'vertex' | 'edge', kinds?: ReadonlySet<string>, structuralSubjects = kinds === undefined || kinds.has('system.assertion'), edgeCandidates?: string): string {
+  private activeSet(sort: 'vertex' | 'edge', kinds?: ReadonlySet<string>, structuralSubjects = kinds === undefined || kinds.has('system.assertion'), edgeCandidates?: string, vertexCandidates?: string): string {
     const names = this.readContract[sort].map(kind => kind.name).filter(name => kinds === undefined || kinds.has(name));
-    return activeSubjectsSql(sort, names, { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, resolvedAssertionIds: this.resolutionAssertionIds, projectMergedSubjects: this.hasMerges, structuralSubjects, ...(edgeCandidates === undefined ? {} : {edgeCandidates}) }, sort === 'edge' ? this.structuralRelations : []);
+    return activeSubjectsSql(sort, names, { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, resolvedAssertionIds: this.resolutionAssertionIds, projectMergedSubjects: this.hasMerges, structuralSubjects, ...(edgeCandidates === undefined ? {} : {edgeCandidates}), ...(vertexCandidates === undefined ? {} : {vertexCandidates}) }, sort === 'edge' ? this.structuralRelations : []);
   }
   private readonly memberIds = new Map<string, Promise<readonly string[] | undefined>>();
 
@@ -1205,8 +1206,8 @@ export class ReadContext {
         WHERE ${contains('synonym.value')}
       )`;
     });
-    const active = matching === undefined || this.hasMerges
-      ? `JOIN (${this.activeSet('vertex', names)}) active ON active.subject_id=n.id` : '';
+    const active = this.activeSet('vertex', names, names.has('system.assertion'), undefined,
+      matching === undefined ? undefined : 'SELECT subject_id FROM candidates');
     const narrow = matching === undefined || this.hasMerges ? '' : 'JOIN active_vertices candidate ON candidate.id=n.id';
     const attachments = narrow === ''
       ? `JOIN edge subject_edge ON subject_edge.to_node=n.id AND subject_edge.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
@@ -1246,9 +1247,8 @@ export class ReadContext {
     ), `}active_vertices AS MATERIALIZED (
       SELECT n.id, n.uid, en.name AS kind FROM node n JOIN entity en ON en.id=n.entity_id
       ${matching === undefined ? '' : 'JOIN candidates ON candidates.subject_id=n.id'}
-      ${active}
-      WHERE en.name=ANY(${kinds})${this.canonicalAlias('n')}
-        ${active === '' ? `AND ${this.active('vertex', 'n', names)}` : ''}
+      WHERE (n.id IN (SELECT subject_id FROM (${active}) active)) IS TRUE
+        AND en.name=ANY(${kinds})${this.canonicalAlias('n')}
     ), projected AS MATERIALIZED (
       SELECT 0 AS request_index, a.assertion_id, statement.uid::text AS id, n.id AS original_subject_id, ${subject} AS subject_id,
         f.kind, f.priority, a.property, a.context_id, a.language, a.operation, a.valid_from, a.valid_to, a.recorded_at, a.recorded_sequence,
@@ -2498,21 +2498,21 @@ export class ReadContext {
            ORDER BY subject_id, property, language_rank, valid_from DESC, recorded_sequence DESC, id COLLATE "C" DESC
          ), matching_hits AS MATERIALIZED (
            SELECT m.* FROM preferred p JOIN matching m USING (subject_id,property,assertion_id)
-         ), active_vertices AS MATERIALIZED (
-           SELECT n.id,n.uid,n.key FROM (SELECT DISTINCT subject_id FROM matching_hits) held
-           JOIN node n ON n.id=held.subject_id
-           WHERE ${this.active('vertex', 'n', names)}
+         ), candidate_ids AS MATERIALIZED (
+           SELECT DISTINCT subject_id FROM matching_hits
+         ), active_vertices AS (
+           ${this.activeSet('vertex', names, names.has('system.assertion'), undefined, 'SELECT subject_id FROM candidate_ids')}
          )
          SELECT n.id AS node_id, n.uid, n.key, m.kind, m.property, m.assertion_id, m.value, ${rank} AS rank
-         FROM matching_hits m JOIN active_vertices n ON n.id=m.subject_id
+         FROM matching_hits m JOIN node n ON n.id=m.subject_id
+         WHERE (m.subject_id IN (SELECT subject_id FROM active_vertices)) IS TRUE${this.canonicalAlias('n')}
        ),
-       competing AS MATERIALIZED (
-         SELECT node_id FROM hits GROUP BY node_id HAVING count(*) > 1
+       multiplicities AS (
+         SELECT hits.*, count(*) OVER (PARTITION BY node_id) AS matches FROM hits
        ), unique_hits AS (
-         SELECT h.* FROM hits h WHERE NOT EXISTS (SELECT 1 FROM competing WHERE competing.node_id=h.node_id)
-         UNION ALL
-         (SELECT DISTINCT ON (h.node_id) h.* FROM hits h JOIN competing USING (node_id)
-          ORDER BY h.node_id, rank, length(value), value COLLATE "C")
+         SELECT DISTINCT ON (node_id) * FROM multiplicities
+         ORDER BY node_id, rank, CASE WHEN matches > 1 THEN length(value) END,
+                  (CASE WHEN matches > 1 THEN value END) COLLATE "C"
        ), counted AS (
          SELECT unique_hits.*, count(*) OVER (${grouped ? 'PARTITION BY kind' : ''})::int AS total,
                 row_number() OVER (${grouped ? 'PARTITION BY kind' : ''} ORDER BY rank, ${grouped ? '' : 'length(value), '}node_id) AS result_row
@@ -2522,7 +2522,8 @@ export class ReadContext {
        WHERE result_row <= ${bound}
        ORDER BY rank, ${grouped ? '' : 'length(value), '}counted.node_id`;
       span.setAttribute('db.sql.bytes', Buffer.byteLength(statementSql));
-      const answer = await this.tx.query<Record<string, unknown>>(statementSql, sql.params);
+      const query = this.querySearch ?? this.tx.query.bind(this.tx);
+      const answer = await query<Record<string, unknown>>(statementSql, sql.params);
       span.setAttribute('db.rows', answer.rows.length);
       return answer;
     });

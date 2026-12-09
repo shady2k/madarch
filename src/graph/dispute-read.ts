@@ -135,15 +135,16 @@ export async function listDisputeSlots(tx:SqlExecutor,declared:GraphContract,sel
   const contract=withAssertionContract(declared);const result:DisputeSlot[]=[];
   // For a broad read, start from the anchor index and only then intersect with the scope.
   const broad = (scope?.vertex?.length ?? 0) + (scope?.edge?.length ?? 0) > 1024;
-  const vertex = scope?.hasMerges ? 'subject_id' : 'original_subject_id';
+  const hasMerges = scope?.hasMerges !== false;
+  const vertex = hasMerges ? 'subject_id' : 'original_subject_id';
   const sql = scope === undefined ? anchoredSlotsSql() : broad
    ? anchoredSlotsSql(`WHERE (sort='vertex' AND ${vertex}=ANY($4::bigint[])) OR (sort='edge' AND subject_id=ANY($5::bigint[]))`)
-   : scopedSlotsSql(scope.hasMerges ?? false);
+   : scopedSlotsSql(hasMerges);
   const anchored=(await tx.query<AnchorRow>(sql,
    scope===undefined?[selectors.contexts?.[0]??1,selectors.validAt,selectors.recordedAt]:[selectors.contexts?.[0]??1,selectors.validAt,selectors.recordedAt,scope.vertex??[],scope.edge??[]])).rows.map(row=>({...row,subject_id:Number(row.subject_id),question_ids:row.question_ids.map(Number)}));
   const groups=new Map<string,{sort:'vertex'|'edge';kind:string;properties:Set<string>;subjects:Set<number>;slots:typeof anchored}>();
   for(const anchor of anchored){
-   if(scope?.hasMerges && anchor.sort==='vertex' && !scope.vertex?.includes(anchor.subject_id))continue;
+   if(scope!==undefined && hasMerges && anchor.sort==='vertex' && !scope.vertex?.includes(anchor.subject_id))continue;
    const definition=contract[anchor.sort].find(kind=>kind.name===anchor.kind);
    if(!definition||!isDisputableProperty(anchor.sort,anchor.kind,anchor.property)||('key'in definition&&definition.key.includes(anchor.property)))continue;
    const key=JSON.stringify([anchor.sort,anchor.kind]);let group=groups.get(key);

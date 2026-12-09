@@ -1,6 +1,6 @@
 import { activateGraphProducer, bindGraphProducer } from '../src/graph/producer-binding.js';
 import { registerSystemSource } from '../src/graph/system-installation.js';
-import { readKindAssertions } from '../src/graph/records.js';
+import { readKindAssertions, readKindsAssertions } from '../src/graph/records.js';
 import { loadAssertions } from '../src/graph/assertion-read.js';
 import {reconcileDisputes,resolveDispute} from '../src/graph/disputes.js';
 import {readDispute} from '../src/graph/dispute-read.js';
@@ -976,11 +976,39 @@ test('search ranks title and body matches across kinds and keeps the full matche
     ]);
     const next = await read.developmentMatches(needle, kinds, 2, { offset: 2 });
     expect(next).toMatchObject([
-      { node: { kind: 'demo.repository' }, match: { field: 'description', value: long.slice(0, 240) }, total: 3 },
+      { node: { kind: 'demo.repository' }, match: { field: 'description', value: 'x'.repeat(240) }, total: 3 },
     ]);
     expect(await read.developmentMatches('superseded-candidate', kinds, 2, { offset: 0 })).toEqual([]);
     expect(await read.developmentMatches('42', ['demo.metric'], 2, { offset: 0 })).toEqual([]);
   });
+});
+
+test('parallel scan costs belong to the search statement in a mixed operation', async () => {
+  const settings = new Map<string, string>();
+  const readCost = async (tx: OuterTransaction): Promise<string> =>
+    (await tx.query<{ cost: string }>("SELECT current_setting('parallel_setup_cost') AS cost")).rows[0]!.cost;
+  const instrumented: DatabaseOwner = {
+    ...owner,
+    transaction: (kind, work) => owner.transaction(kind, async tx => {
+      await tx.query("SELECT set_config('parallel_setup_cost', '713', true)");
+      const result = await work({
+        ...tx,
+        query: async <Row extends object>(sql: string, values?: readonly unknown[]) => {
+          if (sql.startsWith('WITH hits AS')) settings.set('search', await readCost(tx));
+          if (sql.includes('pg_backend_pid()')) settings.set('snapshot', await readCost(tx));
+          return await tx.query<Row>(sql, values);
+        },
+      });
+      settings.set('after', await readCost(tx));
+      return result;
+    }),
+  };
+  const answer = await executeGraphql(instrumented, { manifest, folder }, { query: `{
+    found: search(text: "r1", kinds: ["demo.repository"], first: 1) { totalCount }
+    allDemoFile { totalCount }
+  }` });
+  expect((answer.body as MessageBody).errors).toBeUndefined();
+  expect(Object.fromEntries(settings)).toEqual({ snapshot: '713', search: '0', after: '713' });
 });
 
 test('search uses the declared evidence content field rather than conventional property names', async () => {
@@ -1062,6 +1090,11 @@ test('a durable resolution selects the same value for fields, filters, order and
   expect((result['ordered'] as Record<string, any>).edges[0].node.name).toBe('r3');
   const record = await owner.transaction('snapshot', tx => readKindAssertions(tx, 'vertex', 'demo.repository', ['description'], { contract: disputeContract, subjectIds: [Number(target)] }));
   expect(record[0]!.values['description']).toBe('Chosen resolution');
+  await write(gb, 'Newest losing value');
+  const selectedOnly = await owner.transaction('snapshot', tx => readKindsAssertions(tx,
+    [{ sort: 'vertex', kind: 'demo.repository', fields: ['description'], identities: record }],
+    { contract: disputeContract, currentValues: true, selectedOnly: true }));
+  expect(selectedOnly[0]?.[0]?.values['description']).toBe('Chosen resolution');
   const resolvedAt = new Date().toISOString();
   await write(gb, 'Changed losing value');
   const reopened = await graphql(`query ($id: ID!) { entity(id: $id) { ... on KindDemoRepository { description contested descriptionAssertions { question { state resolution { id } supersededResolutions { id } } } } } }`, { id: repository3Id });

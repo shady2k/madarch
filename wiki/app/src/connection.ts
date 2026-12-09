@@ -184,9 +184,9 @@ function subscribe(listener: Listener): () => void {
   return () => { listeners.delete(listener); };
 }
 
-const current = (): ConnectionState => snapshot;
+export function connectionState(): ConnectionState { return snapshot; }
 
 /** The link's state, for the frame's one calm line and for every read that must ask again after a return. */
 export function useConnection(): ConnectionState {
-  return useSyncExternalStore(subscribe, current, current);
+  return useSyncExternalStore(subscribe, connectionState, connectionState);
 }
