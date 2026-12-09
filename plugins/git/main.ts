@@ -104,6 +104,9 @@ export async function extract(unit: Unit, context: ExtractContext, recordWalk?: 
     if (unit.kind === 'code.repository') {
       const gap = await shallowGapOf(pin);
       vertices.push({ ...repository, values: projectFields({ history_shallow: gap !== null }, fields), evidence });
+      // The pin this fill read the repository at: the fact a reader of the product's source resolves, whether or not this
+      // fill planned the history (madarch-64o5.100).
+      if (asIs) edges.push({ kind: 'code.as-is', from: repository, to: { kind: 'code.commit', key: { hash: pin.commit } }, evidence });
       context.progress(vertices.length, undefined, pin.repository);
       continue;
     }
