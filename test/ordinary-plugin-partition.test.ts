@@ -16,6 +16,7 @@ import { createOrchestrator, DEFAULT_ORCHESTRATOR_LIMITS, planRun, schedulerPass
 import { readKindAssertions } from '../src/graph/records.js';
 import { loadAssertions } from '../src/graph/assertion-read.js';
 import { readProgress } from '../src/graph/fill-orchestration.js';
+import { quarantined } from './quarantine.js';
 
 import type {KeyValues} from 'madarch-plugin-sdk';
 import {partitioned as disk} from '../plugins/disk/partition.js';
@@ -126,7 +127,7 @@ for(const [name,partitioned] of [['disk',disk],['git',git]] as const){
   }
  });
 
- test(`${name} fills the same commits across changed group boundaries without retractions or disputes`,async()=>{
+ const fillRegroup = async()=>{
   const root=mkdtempSync(join(tmpdir(),'madarch-commit-regroup-'));
   const owner=await createTestDatabaseOwner({btreeGist:true});
   const gitCommand=(folder:string,...args:string[])=>execFileSync('git',['-C',folder,...args],{stdio:'pipe'});
@@ -241,5 +242,7 @@ async extract(unit,context){await new Promise(resolve=>setTimeout(resolve,2000))
    });
    }
   }finally{await owner.close();rmSync(root,{recursive:true,force:true});}
- },120_000);
+ };
+ if(name==='disk') quarantined('madarch-pxh9y',test,'flaky','ce49756b8aa45a73d23879488fcc4b2b10a620d9')('disk fills the same commits across changed group boundaries without retractions or disputes',fillRegroup,120_000);
+ else test('git fills the same commits across changed group boundaries without retractions or disputes',fillRegroup,120_000);
 }

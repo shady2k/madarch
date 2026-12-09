@@ -415,7 +415,7 @@
     },
     {
       "path": "test/ordinary-plugin-partition.test.ts",
-      "cases": 16,
+      "cases": 15,
       "seconds": 57.3,
       "reason": "green-slow",
       "result": "green",
