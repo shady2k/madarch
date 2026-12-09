@@ -28,7 +28,7 @@ import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { validateProductManifests, publishValidatedManifests } from '../src/graph/manifest-publication.js';
 import { readKinds, type KindsManifest } from '../src/product/manifest/kinds.js';
 import { executeGraphql, type MessageBody } from '../src/graph/graphql-execute.js';
-import { ReadContext } from '../src/graph/graphql-read.js';
+import { ReadContext, searchExcerpt } from '../src/graph/graphql-read.js';
 import { publishedManifestOf } from '../src/graphql/manifest.js';
 import { readFolderTemplates, readTemplatesOf } from './page-templates-fixture.js';
 import { SQL_TRANSACTION_KINDS } from '../src/sql-driver.js';
@@ -917,9 +917,21 @@ test('search transfers only requested SQL rows while keeping exact distinct tota
 });
 
 
-test('search ranks title and body matches across kinds and keeps the full matched field', async () => {
+test('a search excerpt keeps the match in a bounded window and marks each cut end', () => {
   const needle = 'multi-field-needle';
-  const long = 'x'.repeat(2500) + needle;
+  expect(searchExcerpt(needle, needle)).toBe(needle);
+  expect(searchExcerpt('short', 'absent')).toBe('short');
+  // The match is found whatever its case, and sixty characters of context precede it.
+  expect(searchExcerpt(`${'a'.repeat(500)}Multi-Field-Needle`, needle)).toBe(`…${'a'.repeat(60)}Multi-Field-Needle`);
+  const middle = `${'a'.repeat(100)}${needle}${'b'.repeat(500)}`;
+  expect(searchExcerpt(middle, needle)).toBe(`…${'a'.repeat(60)}${needle}${'b'.repeat(240 - 60 - needle.length)}…`);
+  // A pattern has no single match position: the window starts at the field's beginning.
+  expect(searchExcerpt(middle, '%ne_dle%')).toBe(`${'a'.repeat(100)}${needle}${'b'.repeat(240 - 100 - needle.length)}…`);
+});
+
+test('search ranks title and body matches across kinds and bounds each matched excerpt around its match', async () => {
+  const needle = 'multi-field-needle';
+  const long = `${'x'.repeat(1_100)}${needle}`;
   await owner.transaction('write', async (tx) => {
     await bindTestWriteCapability(tx, contract);
     await publishGraphDrafts(tx, contract, {
@@ -946,7 +958,7 @@ test('search ranks title and body matches across kinds and keeps the full matche
     numeric: search(text: "42", kinds: ["demo.metric"], first: 2) { totalCount }
     metrics: allDemoMetric { totalCount }
     stale: search(text: "superseded-candidate", kinds: ["demo.repository"]) { totalCount }
-    wildcard: search(text: "multi-field-ne_dle", kinds: ["demo.repository", "demo.file"]) { totalCount }
+    wildcard: searchGroups(text: "%multi-field-ne_dle", kinds: ["demo.repository"], perKind: 2) { count results { matched } }
   }` });
   const body = answer.body as MessageBody;
   expect(body.errors).toBeUndefined();
@@ -958,13 +970,14 @@ test('search ranks title and body matches across kinds and keeps the full matche
     ],
   });
   expect(data['grouped']).toEqual([
-    { kind: 'demo.repository', count: 2, results: [{ matched: needle }, { matched: long }] },
+    { kind: 'demo.repository', count: 2, results: [{ matched: needle }, { matched: `…${'x'.repeat(60)}${needle}` }] },
     { kind: 'demo.file', count: 1, results: [{ matched: needle }] },
   ]);
   expect(data['numeric']).toEqual({ totalCount: 0 });
   expect(data['metrics']).toEqual({ totalCount: 1 });
   expect(data['stale']).toEqual({ totalCount: 0 });
-  expect(data['wildcard']).toEqual({ totalCount: 3 });
+  // A pattern carries no single match position, so its excerpt starts at the field's beginning.
+  expect(data['wildcard']).toEqual([{ count: 2, results: [{ matched: needle }, { matched: `${'x'.repeat(240)}…` }] }]);
 
   await owner.transaction('snapshot', async (tx) => {
     const read = ReadContext.forDevelopment(tx, searchManifest, publishedManifestOf(searchManifest), folder, 'en');

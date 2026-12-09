@@ -198,6 +198,26 @@ interface RelatedQuestion {
   readonly after?: string | null;
 }
 
+/** How much of a matched field a search row carries: the whole excerpt, and the context before its first match. */
+const SEARCH_EXCERPT_LENGTH = 240;
+const SEARCH_EXCERPT_LEADING_CONTEXT = 60;
+
+/**
+ * The bounded excerpt of a matched field: up to 240 characters with up to 60 before the first match, a marker
+ * wherever an end is cut. A query carrying an `ILIKE` pattern has no single match position, so its excerpt
+ * starts at the field's beginning.
+ */
+export function searchExcerpt(value: string, text: string): string {
+  const points = Array.from(value);
+  if (points.length <= SEARCH_EXCERPT_LENGTH) return value;
+  const pattern = text.includes('%') || text.includes('_') || text.includes('\\');
+  const at = pattern ? -1 : value.toLowerCase().indexOf(text.toLowerCase());
+  const match = at < 0 ? 0 : Array.from(value.slice(0, at)).length;
+  const start = Math.max(0, match - SEARCH_EXCERPT_LEADING_CONTEXT);
+  const end = start + SEARCH_EXCERPT_LENGTH;
+  return `${start > 0 ? '…' : ''}${points.slice(start, end).join('')}${end < points.length ? '…' : ''}`;
+}
+
 /** The line a search row is shown by: the label, and the matched text beside it when the label is a hash. */
 export function searchLine(label: string, value: string): string {
   const short = /^[0-9a-f]{7,64}$/u.test(label) ? label.slice(0, 7) : label;
@@ -2615,7 +2635,7 @@ export class ReadContext {
       results: group.results.map(row => {
         const matched = values.get(row.hit.assertionId);
         if (matched === undefined) throw new Error(`${import.meta.path}: the matched assertion ${row.hit.assertionId} has no text value`);
-        return { node: row.node, line: searchLine(row.label, matched), matched };
+        return { node: row.node, line: searchLine(row.label, matched), matched: searchExcerpt(matched, text) };
       }),
     }));
     // The catalogue's own kinds answer too: a reader who types a kind's word means the kind, not only its records.
@@ -2647,7 +2667,7 @@ export class ReadContext {
     }
     if (rows.length === 0) return undefined;
     rows.sort((left, right) => left.best - right.best || left.label.length - right.label.length || byCodePoint(left.label, right.label));
-    return { kind: 'catalogue', label: 'catalogue', count: rows.length, best: rows[0]!.best, results: rows.slice(0, perKind).map((row) => ({ node: row.value, line: row.line, matched: row.matched })) };
+    return { kind: 'catalogue', label: 'catalogue', count: rows.length, best: rows[0]!.best, results: rows.slice(0, perKind).map((row) => ({ node: row.value, line: row.line, matched: searchExcerpt(row.matched, text) })) };
   }
 
   /** The catalogue's word for a kind in the reader's language, else its English word, else the kind's name. */

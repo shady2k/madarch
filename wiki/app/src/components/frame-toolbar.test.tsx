@@ -31,7 +31,7 @@ const GROUPS = [{
   kind: 'demo.commit',
   label: 'Commits',
   count: 1,
-  results: [{ node: { id: 'c1', kind: 'demo.commit' }, line: 'abcdef1 — Fix the thing' }],
+  results: [{ node: { id: 'c1', kind: 'demo.commit', label: 'abcdef1234567890', template: 'entity' }, line: 'abcdef1 — Fix the thing', matched: 'Fix the thing' }],
 }];
 
 let answer: { data?: unknown; errors?: { message: string }[] } = { data: { searchGroups: GROUPS } };
@@ -101,16 +101,17 @@ test('Ctrl+K puts the field in hand from anywhere on the page', async () => {
   }
 });
 
-test('the header groups results and displays the preview without requesting the full matched value', async () => {
+test('the answers are grouped by kind, each with its title and the matched excerpt under it', async () => {
   const page = await render();
   try {
     const field = page.container.querySelector('[data-testid="top-search"]') as HTMLInputElement;
     await act(async () => { type(field, 'fix'); });
     await settle();
     expect(asked[0]).toContain('searchGroups');
-    expect(asked[0]).not.toContain('matched');
+    expect(asked[0]).toContain('matched');
     expect(page.container.querySelector('[data-testid="search-results"]')).not.toBeNull();
-    expect(page.container.querySelector('[data-testid="search-title"]')?.textContent).toBe('abcdef1 — Fix the thing');
+    expect(page.container.querySelector('[data-testid="search-title"]')?.textContent).toBe('abcdef1234567890');
+    expect(page.container.querySelector('[data-testid="search-excerpt"]')?.textContent).toBe('Fix the thing');
   } finally {
     await page.close();
   }

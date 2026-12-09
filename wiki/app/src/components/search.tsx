@@ -24,7 +24,7 @@ export interface SearchHit {
   readonly node: Record<string, unknown>;
   readonly line: string;
   /** The text of the field the words were found in: the answer's excerpt. */
-  readonly matched?: string;
+  readonly matched: string;
 }
 
 /** One kind's answers: its name, the catalogue's word for it, how many it holds and its best rows. */
@@ -36,19 +36,18 @@ export interface SearchGroup {
 }
 
 /** The query one search runs: the grouped root of section 7, over every kind or the ones a section names. */
-function searchQuery(kinds: readonly string[] | undefined, previewOnly: boolean): string {
-  const selection = previewOnly ? 'kind label count results { node { id kind } line }'
-    : 'kind label count results { node { id kind label template } line matched }';
+function searchQuery(kinds: readonly string[] | undefined): string {
+  const selection = 'kind label count results { node { id kind label template } line matched }';
   return kinds === undefined
     ? `query Search($text: String!, $perKind: Int, $lang: String) { searchGroups(text: $text, perKind: $perKind, lang: $lang) { ${selection} } }`
     : `query Search($text: String!, $perKind: Int, $kinds: [String!], $lang: String) { searchGroups(text: $text, kinds: $kinds, perKind: $perKind, lang: $lang) { ${selection} } }`;
 }
 
 /** One search over the graph, grouped by kind, or the words that refused it. */
-export async function askSearch(base: string, text: string, kinds: readonly string[] | undefined, perKind: number, lang: string, options?: { readonly previewOnly: boolean }): Promise<{ groups?: readonly SearchGroup[]; failure?: string }> {
+export async function askSearch(base: string, text: string, kinds: readonly string[] | undefined, perKind: number, lang: string): Promise<{ groups?: readonly SearchGroup[]; failure?: string }> {
   const trimmed = text.trim();
   if (trimmed === '') return { groups: [] };
-  const result = await postQuery<{ searchGroups?: SearchGroup[] }>(base, searchQuery(kinds, options?.previewOnly ?? false), { text: trimmed, perKind, lang, ...(kinds === undefined ? {} : { kinds }) });
+  const result = await postQuery<{ searchGroups?: SearchGroup[] }>(base, searchQuery(kinds), { text: trimmed, perKind, lang, ...(kinds === undefined ? {} : { kinds }) });
   // The frame says the server cannot be reached; the search adds no second message in a request's words.
   if (result.offline === true) return { groups: [] };
   if (result.errors.length > 0) return { failure: result.errors.map((error) => error.message).join('; ') };
@@ -90,7 +89,6 @@ export function rowsOf(groups: readonly SearchGroup[], base: string): SearchRow[
  * and its message, a kind's definition).
  */
 function titleOfHit(hit: SearchHit): ReactElement {
-  if (hit.matched === undefined) return <Text data-testid="search-title">{hit.line}</Text>;
   const label = typeof hit.node['label'] === 'string' ? hit.node['label'] : '';
   const excerpt = hit.matched === '' || hit.matched === label ? null : hit.matched;
   return (
