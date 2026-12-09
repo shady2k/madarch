@@ -36,7 +36,7 @@ export interface SearchGroup {
 }
 
 /** The query one search runs: the grouped root of section 7, over every kind or the ones a section names. */
-export function searchQuery(kinds: readonly string[] | undefined): string {
+function searchQuery(kinds: readonly string[] | undefined): string {
   const selection = 'kind label count results { node { id kind label template } line matched }';
   return kinds === undefined
     ? `query Search($text: String!, $perKind: Int, $lang: String) { searchGroups(text: $text, perKind: $perKind, lang: $lang) { ${selection} } }`

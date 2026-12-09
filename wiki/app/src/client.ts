@@ -143,11 +143,13 @@ export async function postQuery<T>(base: string, query: string, variables: Recor
     if (signal?.aborted !== true) reportOffline();
     return { errors: [], offline: true };
   }
+  if (signal?.aborted) return { errors: [], offline: true };
   // A proxy in front of the server answers these when the server behind it is not there; the link, not the graph, is
   // what failed. A 503 is the server saying it is starting, or that the catalogue is being published: the frame says
   // which instead of an error, and only a server that answers nothing of its own reports the link down.
   if (response.status === 503) {
     const publication = await publicationOf(response);
+    if (signal?.aborted) return { errors: [], offline: true };
     if (publication !== undefined) {
       reportOnline();
       return { errors: [], publication };
@@ -159,17 +161,29 @@ export async function postQuery<T>(base: string, query: string, variables: Recor
     reportOffline();
     return { errors: [], offline: true };
   }
-  reportOnline();
   if (!response.ok) {
     let body: { error?: unknown; errors?: GraphqlError[] } | undefined;
     try { body = await response.json() as typeof body; } catch { /* A proxy may answer without JSON. */ }
+    if (signal?.aborted) return { errors: [], offline: true };
+    reportOnline();
     if (Array.isArray(body?.errors)) {
       return { errors: body.errors.map(error => ({ ...error, message: graphRefusalMessage(error.extensions) ?? error.message })) };
     }
     const refusal = graphRefusalMessage(body?.error);
     return { errors: [{ message: refusal ?? `the graph answered ${String(response.status)}`, ...(refusal === undefined ? {} : { extensions: body?.error as NonNullable<GraphqlError['extensions']> }) }] };
   }
-  const body = (await response.json()) as { data?: T; errors?: GraphqlError[] };
+  // The status line can arrive before the body: a page that leaves while its answer is still travelling aborts the
+  // request here, and a body read that lost its connection rejects with the same `AbortError`. Neither is a graph
+  // failure to report, and an uncaught rejection is not an answer at all (ALX-3394).
+  let body: { data?: T; errors?: GraphqlError[] };
+  try {
+    body = (await response.json()) as typeof body;
+  } catch {
+    if (signal?.aborted !== true) reportOffline();
+    return { errors: [], offline: true };
+  }
+  if (signal?.aborted) return { errors: [], offline: true };
+  reportOnline();
   return { data: body.data, errors: (body.errors ?? []).map(error => ({ ...error, message: graphRefusalMessage(error.extensions) ?? error.message })) };
 }
 

@@ -13,6 +13,7 @@ GlobalRegistrator.register({ url: 'http://localhost/' });
 const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { FrameToolbar } = await import('../frame.js');
+const { TooltipProvider } = await import('./ui/tooltip.js');
 
 const { setWikiLanguage } = await import('../i18n.js');
 
@@ -52,7 +53,7 @@ async function render(props: Partial<ComponentProps<typeof FrameToolbar>> = {}):
   const root = createRoot(container);
   const opened: string[] = [];
   await act(async () => {
-    root.render(createElement(FrameToolbar, {
+    root.render(createElement(TooltipProvider, null, createElement(FrameToolbar, {
       base: '',
       language: 'en',
       role: 'developer',
@@ -67,7 +68,7 @@ async function render(props: Partial<ComponentProps<typeof FrameToolbar>> = {}):
       onRole: () => undefined,
       onReload: () => undefined,
       ...props,
-    }));
+    })));
   });
   return { container, opened, close: async () => { await act(async () => { root.unmount(); }); container.remove(); } };
 }
@@ -100,13 +101,14 @@ test('Ctrl+K puts the field in hand from anywhere on the page', async () => {
   }
 });
 
-test('the answers are grouped by kind, each with its title and the matched line under it', async () => {
+test('the answers are grouped by kind, each with its title and the matched excerpt under it', async () => {
   const page = await render();
   try {
     const field = page.container.querySelector('[data-testid="top-search"]') as HTMLInputElement;
     await act(async () => { type(field, 'fix'); });
     await settle();
     expect(asked[0]).toContain('searchGroups');
+    expect(asked[0]).toContain('matched');
     expect(page.container.querySelector('[data-testid="search-results"]')).not.toBeNull();
     expect(page.container.querySelector('[data-testid="search-title"]')?.textContent).toBe('abcdef1234567890');
     expect(page.container.querySelector('[data-testid="search-excerpt"]')?.textContent).toBe('Fix the thing');

@@ -55,7 +55,7 @@ import type { KnowledgeFillResult, KnowledgeFillRun } from './fill-run.js';
 import { enqueueFillRun, FILL_RUN_QUEUE, openFillRunQueue, openRunOwnership } from '../fill/run-jobs.js';
 import { declareFileTextQueue, readFileTextByBlob } from './file-texts.js';
 import { readResolvedPinnedText, resolvePinnedText, type PinnedTextResolution, type PinnedTextScope } from './pinned-text-read.js';
-import { declarePinnedTextIndexQueue, requestPinnedTextBuild } from './pinned-text-build.js';
+import { declarePinnedTextIndexQueue, graphPinnedTextCorpus, requestPinnedTextBuild } from './pinned-text-build.js';
 import { startKnowledgeFill } from './fill-run.js';
 import { prepareFillRunListEntry, readFillRunDetail, usageReportOf } from './fill-runs.js';
 import { cappedTokensOf } from '../fill/agent-meter.js';
@@ -1044,11 +1044,11 @@ export class KnowledgeProduct {
       publishedPins: true,
       // The pinned text index of exactly this read's repositories, read in the read's own snapshot; a revision it cannot
       // resolve is asked of the fill role after that snapshot closes, and answered as lagging coverage until it lands.
-      sourceTextStamp: async transaction => {
-        const resolved = await this.pinnedTextResolution(transaction);
+      sourceTextStamp: async (transaction, manifest) => {
+        const resolved = await this.pinnedTextResolution(transaction, manifest);
         return resolved.stamp;
       },
-      sourceText: async ask => await readResolvedPinnedText(ask.transaction, await this.pinnedTextResolution(ask.transaction),
+      sourceText: async ask => await readResolvedPinnedText(ask.transaction, await this.pinnedTextResolution(ask.transaction, ask.manifest),
         ask.needle, ask.limit, { kinds: ask.kinds, fileKind: resolveFileText(ask.manifest).kind }),
       onSourceTextMissing: async build => {
         const queue = await this.fileTextQueue();
@@ -3367,10 +3367,10 @@ export class KnowledgeProduct {
   /** The projection one search snapshot resolves, resolved once for both its cursor stamp and its search. */
   private readonly pinnedTextResolutions = new WeakMap<object, Promise<PinnedTextResolution>>();
 
-  private async pinnedTextResolution(transaction: import('../history-types.js').OuterTransaction): Promise<PinnedTextResolution> {
+  private async pinnedTextResolution(transaction: import('../history-types.js').OuterTransaction, manifest: KindsManifest): Promise<PinnedTextResolution> {
     let held = this.pinnedTextResolutions.get(transaction);
     if (held === undefined) {
-      held = resolvePinnedText(transaction, this.pinnedTextScope());
+      held = resolvePinnedText(transaction, this.pinnedTextScope(), (tx, repositories) => graphPinnedTextCorpus(tx, repositories, manifest));
       this.pinnedTextResolutions.set(transaction, held);
     }
     return await held;

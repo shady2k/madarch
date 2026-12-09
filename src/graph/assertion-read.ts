@@ -29,6 +29,8 @@ export interface AssertionSqlSelector {
    * opinions, evidence and disputes needs (0039 item 25).
    */
   readonly currentValues?: boolean;
+  /** Emit only the authoritative value in each language when a caller needs no other stream or its flags. */
+  readonly selectedOnly?: boolean;
   /** A value or activity read can omit the assertions' evidence attachments. */
   readonly includeEvidence?: boolean;
   /** The narrowed rows carry the unit filter themselves, so the selection reads one flag instead of a subplan. */
@@ -78,6 +80,7 @@ export function assertionSelectionSql(raw: string, selector: AssertionSqlSelecto
   // never picked and never output, so the picks read only the candidates and the history's sort stays out of their way.
   // The flags a history read states (diagnostics) keep every row, so this narrowing applies to current values alone.
   const narrowedRows = selector.currentValues === true && selector.diagnostics !== true;
+  const selectedOnly = selector.selectedOnly === true && narrowedRows;
   // Keep raw columns in a composite so window bookkeeping never changes the public row.
   // Candidate flags partition each rank; key-wide flags preserve identity semantics for repeated raw rows.
   return `WITH RECURSIVE context_path AS (
@@ -109,7 +112,7 @@ export function assertionSelectionSql(raw: string, selector: AssertionSqlSelecto
       ORDER BY ((raw_row).id=ANY(${array(selector.resolvedAssertionIds ?? [],'text')})) DESC,
         ${currentState ? '' : '(raw_row).valid_from DESC,'}(raw_row).recorded_sequence::bigint DESC,(raw_row).id COLLATE "C" DESC)=1 AS selection_pick
     FROM active
-  ), flags AS (
+  )${selectedOnly ? `SELECT (raw_row).*,true AS active,true AS selected FROM selected WHERE selection_pick` : `, flags AS (
     SELECT selected.*,
       bool_or(active_pick) OVER identity AS active_flag,
       bool_or(selection_pick) OVER identity AS selected_flag,
@@ -124,7 +127,7 @@ export function assertionSelectionSql(raw: string, selector: AssertionSqlSelecto
       NOT ${validNotEnded} AS diagnostic_valid_after,
       eligible_flag AS diagnostic_eligible,
       stream_flag AS diagnostic_stream` : ''}
-    FROM flags`;
+    FROM flags`}`;
 }
 
 /** Current existence of known fill control subjects, reached through their assertion attachments. */
@@ -403,12 +406,13 @@ export async function loadAssertionsBatch(executor: SqlExecutor, requests: reado
         ${sort === 'edge' ? 'edge_from.uid::text AS edge_from, edge_to.uid::text AS edge_to' : 'NULL::text AS edge_from, NULL::text AS edge_to'},
         a.property,a.context_id,a.language,a.operation,a.valid_from,a.valid_to,a.recorded_at,a.recorded_sequence::text,
         ${unitFlag()} AS unit_ok,
-        (SELECT source_node.uid::text FROM edge source_edge JOIN entity source_kind ON source_kind.id=source_edge.entity_id JOIN node source_node ON source_node.id=source_edge.to_node WHERE source_edge.from_node=a.assertion_id AND source_kind.name='system.assertion-source') AS source
+        (SELECT source_node.uid::text FROM edge source_edge JOIN node source_node ON source_node.id=source_edge.to_node
+         WHERE source_edge.from_node=a.assertion_id AND source_edge.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')) AS source
         FROM ${assertionFrom} JOIN node assertion_node ON assertion_node.id=a.assertion_id
         WHERE ${guard} AND subject_kind.name=${kindParameter} AND a.property=ANY(${propertiesParameter}::text[])
           ${subjectsParameter === undefined ? '' : `AND (${subject})=ANY(${subjectsParameter}::bigint[])`}
           ${originalsParameter === undefined ? '' : `AND subject.id=ANY(${originalsParameter}::bigint[])`}
-        ORDER BY array_position(${propertiesParameter}::text[],a.property),a.recorded_sequence) assertion_rows`);
+        ${selector?.selectedOnly ? '' : `ORDER BY array_position(${propertiesParameter}::text[],a.property),a.recorded_sequence`}) assertion_rows`);
       }
     }
     if (statements.length === 0) {
@@ -562,7 +566,7 @@ export function vertexAssertionCandidatesSql(seeds: string): string {
  * tie-break, and the resolved assertion first — so a subject is in the set exactly when `activeExistenceSql` would say
  * the same thing for it. Rows are `subject_id`, a node id for vertices and an edge id for edges.
  */
-export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly string[], options: { readonly validAt: string; readonly recordedAt: string; readonly contexts: readonly number[]; readonly contextRecordedThrough?: Readonly<Record<number, string | null>>; readonly resolvedAssertionIds?: readonly string[]; readonly projectMergedSubjects?: boolean; readonly structuralSubjects?: boolean; readonly edgeCandidates?: string; readonly batchSelection?: boolean; readonly includeKind?: boolean }, structural: readonly string[] = []): string {
+export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly string[], options: { readonly validAt: string; readonly recordedAt: string; readonly contexts: readonly number[]; readonly contextRecordedThrough?: Readonly<Record<number, string | null>>; readonly resolvedAssertionIds?: readonly string[]; readonly projectMergedSubjects?: boolean; readonly structuralSubjects?: boolean; readonly edgeCandidates?: string; readonly vertexCandidates?: string; readonly batchSelection?: boolean; readonly includeKind?: boolean }, structural: readonly string[] = []): string {
   const quote = (value: string): string => "'" + value.replaceAll("'", "''") + "'";
   if (!Number.isFinite(Date.parse(options.validAt)) || !Number.isFinite(Date.parse(options.recordedAt)) || options.contexts.length === 0 || options.contexts.some((id) => !Number.isSafeInteger(id)) || Object.entries(options.contextRecordedThrough ?? {}).some(([id, cutoff]) => !Number.isSafeInteger(Number(id)) || (cutoff !== null && (BigInt(cutoff) < 0n || BigInt(cutoff).toString() !== cutoff)))) throw new Error(`${import.meta.path}:96: invalid temporal selector`);
   const contexts = `ARRAY[${options.contexts.join(',')}]::bigint[]`;
@@ -577,8 +581,9 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
   // A caller whose kinds are never `system.assertion` says so, and its answer skips the headers (this is the only
   // difference the switch makes: every other row is the same one the correlated test selects).
   const structuralKinds = structural.filter((kind) => kinds.includes(kind));
+  const vertexCandidates = sort === 'vertex' ? options.vertexCandidates : undefined;
   const structuralSet = sort === 'vertex'
-    ? options.structuralSubjects === false ? '' : `SELECT header.assertion_id AS subject_id FROM assertion header JOIN node header_node ON header_node.id=header.assertion_id WHERE header_node.entity_id=(SELECT id FROM entity WHERE name='system.assertion') AND header.context_id=ANY(${contexts}) AND header.recorded_at<=${quote(options.recordedAt)}::timestamptz AND ${sequenceFence('header')} AND header.valid_from<=${quote(options.validAt)}::timestamptz AND (header.valid_to IS NULL OR header.valid_to>${quote(options.validAt)}::timestamptz)`
+    ? options.structuralSubjects === false ? '' : `SELECT header.assertion_id AS subject_id FROM assertion header JOIN node header_node ON header_node.id=header.assertion_id WHERE header_node.entity_id=(SELECT id FROM entity WHERE name='system.assertion') AND header.context_id=ANY(${contexts}) AND header.recorded_at<=${quote(options.recordedAt)}::timestamptz AND ${sequenceFence('header')} AND header.valid_from<=${quote(options.validAt)}::timestamptz AND (header.valid_to IS NULL OR header.valid_to>${quote(options.validAt)}::timestamptz)${vertexCandidates === undefined ? '' : ` AND header.assertion_id IN (${vertexCandidates})`}`
     : structuralKinds.length === 0 ? '' : `SELECT e.id AS subject_id FROM edge e WHERE e.entity_id IN (SELECT id FROM entity WHERE name IN (${structuralKinds.map(quote).join(',')}))${options.edgeCandidates === undefined ? '' : ` AND e.id IN (${options.edgeCandidates})`}`;
   if (values.length === 0) return structuralSet;
   const kindFilter = `ARRAY(SELECT id FROM entity WHERE name=ANY(ARRAY[${kinds.map(quote).join(',')}]::text[]))`;
@@ -587,19 +592,31 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
   // A merge can move a statement to a different subject before its stream is selected.
   const projected = sort === 'vertex' && options.projectMergedSubjects
     ? `graph_assertion_target(${originalSubject},a.assertion_id,${options.contexts[0]},${quote(options.validAt)}::timestamptz,${quote(options.recordedAt)}::timestamptz)` : originalSubject;
-  const eligibleHeader = `property='$exists' AND context_id=ANY(${contexts})
-    AND recorded_at<=${quote(options.recordedAt)}::timestamptz AND ${sequenceFence('assertion')}`;
+  const eligibleHeader = (alias: string): string => `${alias}.property='$exists' AND ${alias}.context_id=ANY(${contexts})
+    AND ${alias}.recorded_at<=${quote(options.recordedAt)}::timestamptz AND ${sequenceFence(alias)}`;
   const typedValues = values.join(' UNION ALL ');
   const batch = options.batchSelection === true;
   // A typed value belongs to its subject's kind by the graph constraints. A retraction has no typed value
   // and must be checked against the requested kinds at the attachment.
-  const seed = edgeCandidates === undefined
+  const seed = vertexCandidates !== undefined
+    ? `FROM (${options.projectMergedSubjects
+      ? vertexAssertionCandidatesSql(vertexCandidates)
+      : `SELECT own.assertion_id FROM (${vertexCandidates}) held(id)
+         JOIN edge link ON link.to_node=held.id AND link.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
+         JOIN assertion_vertex_subject own ON own.subject_edge_id=link.id`}) candidates
+      JOIN assertion a USING (assertion_id)
+      JOIN assertion_vertex_subject attachment USING (assertion_id)
+      JOIN edge subject ON subject.id=attachment.subject_edge_id
+      LEFT JOIN LATERAL (
+        SELECT value FROM (${typedValues}) typed WHERE typed.assertion_id=a.assertion_id
+      ) v ON true`
+    : edgeCandidates === undefined
     ? `FROM (
         ${typedValues}
-        UNION ALL SELECT assertion_id,NULL::boolean${withKind ? ',NULL::text' : ''} FROM assertion WHERE ${eligibleHeader} AND operation='retract'
+        UNION ALL SELECT assertion_id,NULL::boolean${withKind ? ',NULL::text' : ''} FROM assertion WHERE ${eligibleHeader('assertion')} AND operation='retract'
       ) v
       CROSS JOIN LATERAL (
-        SELECT * FROM assertion WHERE assertion_id=v.assertion_id AND ${eligibleHeader}
+        SELECT * FROM assertion WHERE assertion_id=v.assertion_id AND ${eligibleHeader('assertion')}
         ${batch ? '' : 'OFFSET 0'}
       ) a
       CROSS JOIN LATERAL (
@@ -618,7 +635,7 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
       CROSS JOIN LATERAL (
         SELECT assertion.* FROM assertion_edge_subject attachment
         JOIN assertion ON assertion.assertion_id=attachment.assertion_id
-        WHERE attachment.edge_id=held.id AND ${eligibleHeader} ${batch ? '' : 'OFFSET 0'}
+        WHERE attachment.edge_id=held.id AND ${eligibleHeader('assertion')} ${batch ? '' : 'OFFSET 0'}
       ) a
       LEFT JOIN LATERAL (
         SELECT value FROM (${typedValues}) typed WHERE typed.assertion_id=a.assertion_id ${batch ? '' : 'OFFSET 0'}
@@ -637,21 +654,22 @@ export function activeSubjectsSql(sort: 'vertex' | 'edge', kinds: readonly strin
     SELECT a.assertion_id,a.language,a.operation,a.valid_from,a.valid_to,a.recorded_sequence,a.assertion_id IN (${resolved}) AS resolved,v.value${withKind ? ',v.kind' : ''},
       ${originalSubject} AS original_subject,${projected} AS subject_node${oneContext ? '' : `,array_position(${contexts},a.context_id) AS layer`}
     ${seed}
-    ${edgeCandidates === undefined ? '' : "WHERE a.operation='retract' OR v.value IS NOT NULL"}
+    ${vertexCandidates !== undefined ? `WHERE ${eligibleHeader('a')} AND (a.operation='retract' OR v.value IS NOT NULL)`
+      : edgeCandidates === undefined ? '' : "WHERE a.operation='retract' OR v.value IS NOT NULL"}
   )${usePositiveSet ? `, needs_selection AS MATERIALIZED (
     SELECT DISTINCT subject_node FROM opinions WHERE value IS DISTINCT FROM TRUE OR operation<>'assert'
   ), supported AS (
     SELECT DISTINCT opinion.subject_node${kindColumn} FROM opinions opinion
     WHERE opinion.value IS TRUE AND ${valid}
-      AND NOT EXISTS (SELECT 1 FROM needs_selection WHERE needs_selection.subject_node=opinion.subject_node)
+      AND (opinion.subject_node IN (SELECT subject_node FROM needs_selection)) IS NOT TRUE
       AND EXISTS (SELECT 1 FROM edge WHERE from_node=opinion.assertion_id AND entity_id=${sourceKind}
         ${batch ? '' : 'OFFSET 0'})
   )` : ''}, eligible AS (
     SELECT opinion.*, s.to_node AS source FROM opinions opinion
-    ${usePositiveSet ? 'JOIN needs_selection ON needs_selection.subject_node=opinion.subject_node' : ''}
     CROSS JOIN LATERAL (
       SELECT to_node FROM edge WHERE from_node=opinion.assertion_id AND entity_id=${sourceKind} OFFSET 0
     ) s
+    ${usePositiveSet ? 'WHERE (opinion.subject_node IN (SELECT subject_node FROM needs_selection)) IS TRUE' : ''}
   )${oneContext ? '' : ', layers AS (SELECT eligible.*,min(layer) OVER (PARTITION BY original_subject,source,subject_node) AS nearest FROM eligible)'},
   streams AS (SELECT DISTINCT ON (original_subject,source,subject_node) *
     FROM ${oneContext ? 'eligible' : 'layers'} WHERE ${oneContext ? '' : 'layer=nearest AND '}${valid}

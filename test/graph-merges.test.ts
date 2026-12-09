@@ -4,9 +4,11 @@ import {bindTestWriteCapability} from './write-capability-fixture.js';
 import {pinContext} from '../src/graph/context.js';
 import {generatedTableName,type GraphContract} from '../src/graph/contract.js';
 import {withAssertionContract} from '../src/graph/system-contract.js';
-import {publishGraphDrafts} from '../src/graph/write.js';
+import {publishGraphDrafts,writeAssertion} from '../src/graph/write.js';
 import {bindGraphProducer} from '../src/graph/producer-binding.js';
 import {duplicateCandidates,resolveDuplicate,unmerge} from '../src/graph/merges.js';
+import {reconcileDisputes} from '../src/graph/disputes.js';
+import {listDisputeSlots} from '../src/graph/dispute-read.js';
 import {readKindAssertions,readKindsAssertions} from '../src/graph/records.js';
 import {contract,fixture,productContract} from './dispute-merge-fixture.js';
 async function expectNoKeyAllocations(owner:import('../src/adapters/database-owner.js').DatabaseOwner){
@@ -37,6 +39,34 @@ test.each(['subjectIds','subjectUids'] as const)('readKindsAssertions resolves %
  });
  }finally{await f.owner.close();}
 });
+test('a broad canonical read finds a dispute anchored on a merged subject',async()=>{
+ const f=await fixture();try{
+  const [survivor,alias]=[...f.rows].sort((a,b)=>a.id-b.id);
+  await f.execute(f.r,async tx=>{
+   await writeAssertion(tx,contract,{sort:'vertex',kind:'sample',subjectId:String(alias!.id),property:'note',operation:'assert',value:'Another account'});
+   await reconcileDisputes(tx,contract);
+  });
+  const merge={kind:'system.merge',key:{},uid:crypto.randomUUID()};
+  await f.owner.transaction(SQL_TRANSACTION_KINDS.write,async tx=>{
+   await bindTestWriteCapability(tx,contract);
+   await publishGraphDrafts(tx,contract,{vertices:[{...merge,values:{state:'ACTIVE',reason:'Same entity checked'},evidence:f.input.evidence,producer:'fixture',producerVersion:'1'}],edges:[
+    ...[survivor!,alias!].map(row=>({kind:'system.merge-member',from:merge,to:{kind:'sample',key:{},uid:row.uid},discriminator:row.uid,producer:'fixture',producerVersion:'1'})),
+    {kind:'system.merge-survivor',from:merge,to:{kind:'sample',key:{},uid:survivor!.uid},discriminator:survivor!.uid,producer:'fixture',producerVersion:'1'},
+   ],removals:[]});
+  });
+  await f.owner.transaction(SQL_TRANSACTION_KINDS.snapshot,async tx=>{
+   const at=(await tx.query<{at:string}>('SELECT transaction_timestamp()::text AS at')).rows[0]!.at;
+   const selector={validAt:at,recordedAt:at,contexts:[1]};
+   const all=await listDisputeSlots(tx,contract,selector);
+   const slot=all.find(slot=>slot.subjectId===survivor!.id&&slot.property==='note');
+   expect(slot?.dispute.state).toBe('OPEN');
+   const ids=[survivor!.id,...Array.from({length:1024},(_,index)=>alias!.id+index+1)];
+   const scoped=await listDisputeSlots(tx,contract,selector,{vertex:ids});
+   expect(scoped.map(held=>held.dispute.id)).toContain(slot!.dispute.id);
+  });
+ }finally{await f.owner.close();}
+});
+
 test('0039.20/32 same-kind declared signals, authority, uncertainty and reversible memberships',async()=>{
  const f=await fixture();try{
  const candidates=await f.owner.transaction(SQL_TRANSACTION_KINDS.snapshot,tx=>duplicateCandidates(tx,contract,f.input.signals));expect(candidates).toHaveLength(1);expect(candidates[0]!.signals).toHaveLength(3);

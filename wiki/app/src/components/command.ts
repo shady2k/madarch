@@ -637,6 +637,7 @@ async function command<T>(base: string, path: string, init: RequestInit = {}): P
     reportOffline();
     throw new CommandError(offlineWords(), 'offline');
   }
+  init.signal?.throwIfAborted();
   if (response.status === 503) {
     reportOffline('starting');
     throw new CommandError(offlineWords(), 'offline');
@@ -645,13 +646,20 @@ async function command<T>(base: string, path: string, init: RequestInit = {}): P
     reportOffline();
     throw new CommandError(offlineWords(), 'offline');
   }
-  reportOnline();
   let body: unknown;
-  try {
-    body = await response.json();
-  } catch {
-    body = undefined;
+  if (response.status !== 204) {
+    try {
+      body = await response.json();
+    } catch (failure) {
+      if (init.signal?.aborted) throw failure;
+      if (response.ok) {
+        reportOffline();
+        throw new CommandError(offlineWords(), 'offline');
+      }
+    }
   }
+  init.signal?.throwIfAborted();
+  reportOnline();
   if (!response.ok) throw errorOf(body, response.status);
   return body as T;
 }

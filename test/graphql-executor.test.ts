@@ -1,6 +1,6 @@
 import { activateGraphProducer, bindGraphProducer } from '../src/graph/producer-binding.js';
 import { registerSystemSource } from '../src/graph/system-installation.js';
-import { readKindAssertions } from '../src/graph/records.js';
+import { readKindAssertions, readKindsAssertions } from '../src/graph/records.js';
 import { loadAssertions } from '../src/graph/assertion-read.js';
 import {reconcileDisputes,resolveDispute} from '../src/graph/disputes.js';
 import {readDispute} from '../src/graph/dispute-read.js';
@@ -28,7 +28,7 @@ import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { validateProductManifests, publishValidatedManifests } from '../src/graph/manifest-publication.js';
 import { readKinds, type KindsManifest } from '../src/product/manifest/kinds.js';
 import { executeGraphql, type MessageBody } from '../src/graph/graphql-execute.js';
-import { ReadContext } from '../src/graph/graphql-read.js';
+import { ReadContext, searchExcerpt } from '../src/graph/graphql-read.js';
 import { publishedManifestOf } from '../src/graphql/manifest.js';
 import { readFolderTemplates, readTemplatesOf } from './page-templates-fixture.js';
 import { SQL_TRANSACTION_KINDS } from '../src/sql-driver.js';
@@ -42,6 +42,7 @@ let folder = '';
 let owner: DatabaseOwner;
 let manifest: ReturnType<typeof readKinds> extends { present: true; manifest: infer M } ? M : never;
 let contract: ReturnType<typeof graphContractOf>;
+let searchManifest: KindsManifest;
 let repositoryId = '';
 let repository2Id = '';
 let repository3Id = '';
@@ -134,10 +135,32 @@ labels:
   en: {one: Source, many: Sources}
   ru: {one: Источник, many: Источники}
 `);
+  const metricFile = join(folder, 'madarch/kinds/demo/core/demo.metric.yaml');
+  writeFileSync(metricFile, `id: demo.metric
+purpose: structure
+definition: A numbered observation.
+description: {en: A numbered observation., ru: Нумерованное наблюдение.}
+sources: [https://example.test/standard]
+acquisition: [document]
+relation-constraints: {out: [], in: []}
+template-policy: page
+source: graph
+fields:
+  - {name: number, type: integer, producers: [agent]}
+key: [number]
+labels:
+  en: {one: Metric, many: Metrics}
+  ru: {one: Метрика, many: Метрики}
+`);
   const read = readKinds(folder);
   if (!read.present) throw new Error('the fixture product holds no manifest');
   if (read.manifest.findings.length > 0) throw new Error(read.manifest.findings.map((one) => `${one.file}:${String(one.line)}: ${one.message}`).join('\n'));
-  manifest = read.manifest as never;
+  // The numeric kind belongs to the search fixture only. Keep the published catalogue of the other tests intact.
+  searchManifest = read.manifest;
+  const kinds = new Map(read.manifest.kinds);
+  kinds.delete('demo.metric');
+  manifest = { ...read.manifest, kinds } as never;
+  rmSync(metricFile);
   // Every declared edge kind has its table (owner's rule): the manifest's own declaration is the contract.
   const schemaManifest = { ...read.manifest, kinds: new Map(read.manifest.kinds) };
   schemaManifest.kinds.set('demo.empty', { ...read.manifest.kinds.get('demo.repository')!, name: 'demo.empty' });
@@ -894,6 +917,113 @@ test('search transfers only requested SQL rows while keeping exact distinct tota
 });
 
 
+test('a search excerpt keeps the match in a bounded window and marks each cut end', () => {
+  const needle = 'multi-field-needle';
+  expect(searchExcerpt(needle, needle)).toBe(needle);
+  expect(searchExcerpt('short', 'absent')).toBe('short');
+  // The match is found whatever its case, and sixty characters of context precede it.
+  expect(searchExcerpt(`${'a'.repeat(500)}Multi-Field-Needle`, needle)).toBe(`…${'a'.repeat(60)}Multi-Field-Needle`);
+  const middle = `${'a'.repeat(100)}${needle}${'b'.repeat(500)}`;
+  expect(searchExcerpt(middle, needle)).toBe(`…${'a'.repeat(60)}${needle}${'b'.repeat(240 - 60 - needle.length)}…`);
+  // A pattern has no single match position: the window starts at the field's beginning.
+  expect(searchExcerpt(middle, '%ne_dle%')).toBe(`${'a'.repeat(100)}${needle}${'b'.repeat(240 - 100 - needle.length)}…`);
+});
+
+test('search ranks title and body matches across kinds and bounds each matched excerpt around its match', async () => {
+  const needle = 'multi-field-needle';
+  const long = `${'x'.repeat(1_100)}${needle}`;
+  await owner.transaction('write', async (tx) => {
+    await bindTestWriteCapability(tx, contract);
+    await publishGraphDrafts(tx, contract, {
+      vertices: [
+        { kind: 'demo.repository', key: { name: needle }, values: { description: long }, producer: 'search', producerVersion: '1' },
+        { kind: 'demo.repository', key: { name: 'body-only-repository' }, values: { description: 'superseded-candidate' }, producer: 'search', producerVersion: '1' },
+        { kind: 'demo.file', key: { path: 'body-only.ts' }, keyEdges: { repository: { kind: 'demo.repository', key: { name: needle } } }, values: { language: needle }, producer: 'search', producerVersion: '1' },
+        { kind: 'demo.metric', key: { number: 42 }, values: {}, producer: 'search', producerVersion: '1' },
+      ], edges: [], removals: [],
+    }, 1, { author: 'search@1' });
+    await publishGraphDrafts(tx, contract, {
+      vertices: [{ kind: 'demo.repository', key: { name: 'body-only-repository' }, values: { description: long }, producer: 'search', producerVersion: '1' }],
+      edges: [], removals: [],
+    }, 1, { author: 'search@1' });
+  });
+
+  const answer = await executeGraphql(owner, { manifest: searchManifest, folder }, { query: `{
+    flat: search(text: "${needle}", kinds: ["demo.repository", "demo.file"], first: 2) {
+      totalCount pageInfo { hasNextPage } edges { node { kind label } }
+    }
+    grouped: searchGroups(text: "${needle}", kinds: ["demo.repository", "demo.file"], perKind: 2) {
+      kind count results { matched }
+    }
+    numeric: search(text: "42", kinds: ["demo.metric"], first: 2) { totalCount }
+    metrics: allDemoMetric { totalCount }
+    stale: search(text: "superseded-candidate", kinds: ["demo.repository"]) { totalCount }
+    wildcard: searchGroups(text: "%multi-field-ne_dle", kinds: ["demo.repository"], perKind: 2) { count results { matched } }
+  }` });
+  const body = answer.body as MessageBody;
+  expect(body.errors).toBeUndefined();
+  const data = body.data as Record<string, unknown>;
+  expect(data['flat']).toEqual({
+    totalCount: 3, pageInfo: { hasNextPage: true }, edges: [
+      { node: { kind: 'demo.repository', label: needle } },
+      { node: { kind: 'demo.file', label: 'body-only.ts' } },
+    ],
+  });
+  expect(data['grouped']).toEqual([
+    { kind: 'demo.repository', count: 2, results: [{ matched: needle }, { matched: `…${'x'.repeat(60)}${needle}` }] },
+    { kind: 'demo.file', count: 1, results: [{ matched: needle }] },
+  ]);
+  expect(data['numeric']).toEqual({ totalCount: 0 });
+  expect(data['metrics']).toEqual({ totalCount: 1 });
+  expect(data['stale']).toEqual({ totalCount: 0 });
+  // A pattern carries no single match position, so its excerpt starts at the field's beginning.
+  expect(data['wildcard']).toEqual([{ count: 2, results: [{ matched: needle }, { matched: `${'x'.repeat(240)}…` }] }]);
+
+  await owner.transaction('snapshot', async (tx) => {
+    const read = ReadContext.forDevelopment(tx, searchManifest, publishedManifestOf(searchManifest), folder, 'en');
+    const kinds = ['demo.repository', 'demo.file', 'demo.metric'];
+    const first = await read.developmentMatches(needle, kinds, 2, { offset: 0 });
+    expect(first).toMatchObject([
+      { node: { kind: 'demo.repository' }, match: { field: 'name', value: needle }, total: 3 },
+      { node: { kind: 'demo.file' }, match: { field: 'language', value: needle }, total: 3 },
+    ]);
+    const next = await read.developmentMatches(needle, kinds, 2, { offset: 2 });
+    expect(next).toMatchObject([
+      { node: { kind: 'demo.repository' }, match: { field: 'description', value: 'x'.repeat(240) }, total: 3 },
+    ]);
+    expect(await read.developmentMatches('superseded-candidate', kinds, 2, { offset: 0 })).toEqual([]);
+    expect(await read.developmentMatches('42', ['demo.metric'], 2, { offset: 0 })).toEqual([]);
+  });
+});
+
+test('parallel scan costs belong to the search statement in a mixed operation', async () => {
+  const settings = new Map<string, string>();
+  const readCost = async (tx: OuterTransaction): Promise<string> =>
+    (await tx.query<{ cost: string }>("SELECT current_setting('parallel_setup_cost') AS cost")).rows[0]!.cost;
+  const instrumented: DatabaseOwner = {
+    ...owner,
+    transaction: (kind, work) => owner.transaction(kind, async tx => {
+      await tx.query("SELECT set_config('parallel_setup_cost', '713', true)");
+      const result = await work({
+        ...tx,
+        query: async <Row extends object>(sql: string, values?: readonly unknown[]) => {
+          if (sql.startsWith('WITH hits AS')) settings.set('search', await readCost(tx));
+          if (sql.includes('pg_backend_pid()')) settings.set('snapshot', await readCost(tx));
+          return await tx.query<Row>(sql, values);
+        },
+      });
+      settings.set('after', await readCost(tx));
+      return result;
+    }),
+  };
+  const answer = await executeGraphql(instrumented, { manifest, folder }, { query: `{
+    found: search(text: "r1", kinds: ["demo.repository"], first: 1) { totalCount }
+    allDemoFile { totalCount }
+  }` });
+  expect((answer.body as MessageBody).errors).toBeUndefined();
+  expect(Object.fromEntries(settings)).toEqual({ snapshot: '713', search: '0', after: '713' });
+});
+
 test('search uses the declared evidence content field rather than conventional property names', async () => {
   const held = manifest as KindsManifest;
   const declared = held.kinds.get('demo.file')!;
@@ -928,10 +1058,10 @@ test('a durable resolution selects the same value for fields, filters, order and
   const grant = (principal: typeof a.principal, resolve = false) => bindGraphProducer(owner, disputeContract, { principal, vertices: { 'demo.repository': ['description'], 'system.content-snapshot': ['digest', 'content'] }, edges: {}, actions: resolve ? ['assert', 'retract-own', 'resolve'] : ['assert', 'retract-own'] });
   const ga = grant(a.principal), gb = grant(b.principal), gj = grant(judge.principal, true);
   const target = await owner.run(async tx => (await tx.query<{ id: string }>('SELECT id::text FROM node WHERE uid=$1::uuid', [repository3Id])).rows[0]!.id);
-  const write = async (binding: typeof ga, value: string) => owner.transaction('write', async tx => {
+  const write = async (binding: typeof ga, value: string, append?: true) => owner.transaction('write', async tx => {
 
     await activateGraphProducer(tx, disputeContract, binding);
-    await writeAssertion(tx, disputeContract, { sort: 'vertex', kind: 'demo.repository', subjectId: target, property: 'description', operation: 'assert', value, language: 'en', validFrom: '2020-01-01T00:00:00Z' });
+    await writeAssertion(tx, disputeContract, { sort: 'vertex', kind: 'demo.repository', subjectId: target, property: 'description', operation: 'assert', value, ...(append === true ? { append } : {}), language: 'en', validFrom: '2020-01-01T00:00:00Z' });
     await reconcileDisputes(tx, contract);
 
   });
@@ -973,6 +1103,19 @@ test('a durable resolution selects the same value for fields, filters, order and
   expect((result['ordered'] as Record<string, any>).edges[0].node.name).toBe('r3');
   const record = await owner.transaction('snapshot', tx => readKindAssertions(tx, 'vertex', 'demo.repository', ['description'], { contract: disputeContract, subjectIds: [Number(target)] }));
   expect(record[0]!.values['description']).toBe('Chosen resolution');
+  await write(gb, 'Newest losing value', true);
+  await owner.transaction('snapshot', async tx => {
+    const hydration: string[] = [];
+    const measured = { query: async <Row extends object>(sql: string, params?: readonly unknown[]) => {
+      if (sql.includes('AS property_rank') && params?.some(value => Array.isArray(value) && value.includes('$exists') && value.includes('description'))) hydration.push(sql);
+      return await tx.query<Row>(sql, params);
+    } };
+    const selectedOnly = await readKindsAssertions(measured,
+      [{ sort: 'vertex', kind: 'demo.repository', fields: ['description'], identities: record }],
+      { contract: disputeContract, currentValues: true, selectedOnly: true });
+    expect(selectedOnly[0]?.[0]?.values['description']).toBe('Chosen resolution');
+    expect(hydration).toHaveLength(1);
+  });
   const resolvedAt = new Date().toISOString();
   await write(gb, 'Changed losing value');
   const reopened = await graphql(`query ($id: ID!) { entity(id: $id) { ... on KindDemoRepository { description contested descriptionAssertions { question { state resolution { id } supersededResolutions { id } } } } } }`, { id: repository3Id });

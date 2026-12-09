@@ -52,8 +52,8 @@
     },
     {
       "counter": "fill.applicability.read",
-      "statements": 6,
-      "note": "Reading the product's applicability marks on a small catalogue whose kinds are declared and whose marks were written by the product's own writer (readApplicability): the clock, and the declared kinds, the mark links, the marks' assertions and their producers in one batched read of the same snapshot. Three of the four kinds are marked, so a read that stops resolving declarations or marks answers less and fails the same budget."
+      "statements": 4,
+      "note": "Reading the product's applicability marks on a small catalogue whose kinds are declared and whose marks were written by the product's own writer (readApplicability): the clock, one shared merge and dispute-anchor probe, one identity read, and one batch of marks and their producer assertions. Three of the four kinds are marked, so a read that stops resolving declarations or marks answers less and fails the same budget."
     },
     {
       "counter": "source.read.one-file",

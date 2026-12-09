@@ -18,6 +18,7 @@
  * last attempt).
  */
 import type { OuterTransaction } from '../history-types.js';
+import type { KindsManifest } from '../product/manifest/kinds.js';
 import { payloadKeyOf, pinnedTextIndex, type PinnedTextBlobKey, type PinnedTextMember, type PinnedTextPayload, type PinnedTextPublication } from '../adapters/pinned-text-index.js';
 import type { ClaimedJob, QueueService } from '../fill/queue.js';
 import { readPublishedManifest } from '../graph/manifest-publication.js';
@@ -94,13 +95,15 @@ export interface PinnedTextCorpusSource {
 }
 
 /** The corpus the graph states: the store's own selectors, read in the caller's snapshot (the default source). */
-export const graphPinnedTextCorpus: PinnedTextCorpusSource = async (transaction, repositories) => {
-  const manifest = await readPublishedManifest(transaction);
+export async function graphPinnedTextCorpus(
+  transaction: OuterTransaction, repositories: readonly string[], published?: KindsManifest,
+): ReturnType<PinnedTextCorpusSource> {
+  const manifest = published ?? await readPublishedManifest(transaction);
   if (manifest === undefined) throw new Error(`${WHERE}:1: the store holds no published catalogue, so no pinned text can be resolved`);
   const held = await pinnedTextCorpusIn(transaction, repositories, manifest);
   const role = resolveFileText(manifest);
   return { ...held, policy: { text: pinnedTextPolicy(role), exclusions: role.exclusions } };
-};
+}
 
 export interface PinnedTextBuildOptions {
   readonly readBlob: PinnedTextBlobReader;
