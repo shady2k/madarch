@@ -608,6 +608,8 @@
     "test/fill-command-scope.test.ts": 9457,
     "test/pinned-text-build.test.ts": 18764,
     "test/pinned-text-acceptance.test.ts": 11660,
-    "test/shared-search-union.test.ts": 8879
+    "test/shared-search-union.test.ts": 8879,
+    "test/fill-role-isolation.test.ts": 11786,
+    "test/pinned-text-pin.test.ts": 162678
   }
 }
