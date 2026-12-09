@@ -175,7 +175,13 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
       if (['succeeded', 'completed_partial', 'failed', 'blocked', 'cancelled'].includes(detail?.state)) break;
       await Bun.sleep(250);
     }
-    if (detail?.state !== 'succeeded') throw new Error(`the fill ended ${String(detail?.state)}: ${JSON.stringify(detail?.summary?.error ?? detail?.error ?? detail?.events?.slice(-2) ?? detail)}`);
+    if (detail?.state !== 'succeeded') {
+      // The summary names the units and their outcomes, never why a plugin refused: the daemon's own log does, and a CI
+      // runner is the only place this case runs confined, so its tail travels with the failure.
+      let daemon = '';
+      try { daemon = readFileSync(join(home, 'products', '.madarch-daemon.log'), 'utf8').slice(-4000); } catch { daemon = '(no daemon log)'; }
+      throw new Error(`the fill ended ${String(detail?.state)}: ${JSON.stringify(detail?.summary?.error ?? detail?.error ?? detail?.events?.slice(-2) ?? detail)}${daemon === '' ? '' : `\n--- the daemon's log ---\n${daemon}`}`);
+    }
   });
 
   await step('5 the code-kind counts are the repository tree', async () => {
