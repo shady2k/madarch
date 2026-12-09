@@ -107,7 +107,7 @@ const prefilterPattern = (value: string): string =>
  * its verified matches in the page's own order; the outer aggregate turns them into the counts and the page, and answers
  * one row even when the revision holds no match at all.
  */
-function searchSql(): string {
+function searchSql(restricted: boolean): string {
   // The prefix of a verified match, counted once: `strpos` answers 0 for a candidate the recheck refused, and such a
   // row has no line to name.
   const before = 'left(folded, greatest(position - 1, 0))';
@@ -122,6 +122,8 @@ function searchSql(): string {
       JOIN pinned_text_payload p
         ON p.repository_uid = m.repository_uid AND p.blob_id = m.blob_id
        AND p.object_format = m.object_format AND p.index_format = m.index_format
+      ${restricted ? `JOIN jsonb_to_recordset($4::jsonb) AS a(uid text, path text, blob_id text, commit_id text)
+        ON a.uid = m.uid AND a.path = m.path AND a.blob_id = m.blob_id AND a.commit_id = m.commit_id` : ''}
       WHERE m.source_revision = $1::text
     ), prefiltered AS (
       SELECT scoped.*, strpos(scoped.folded, (SELECT folded FROM needle)) AS position
@@ -398,6 +400,14 @@ async function snapshotOfWork<T>(owner: DatabaseOwner, work: (transaction: Outer
   return await owner.transaction('snapshot', async transaction => await withSpan('db.pinned-text.snapshot', { 'db.system': 'postgres' }, async () => await work(transaction)));
 }
 
+/** One file the reader may be served: the exact tuple the publication's member must equal (ADR 0042, read gate). */
+export interface PinnedTextAdmissible {
+  readonly uid: string;
+  readonly path: string;
+  readonly blob: string;
+  readonly commit: string;
+}
+
 /** One publication's state, as a read of the same snapshot sees it. */
 export type PinnedTextState = 'absent' | 'staging' | 'ready';
 
@@ -420,7 +430,10 @@ async function stateOfIn(transaction: OuterTransaction, publication: PinnedTextP
  * as one view: a publication sealed after that snapshot began is not seen, and a cursor can never resolve rows the
  * snapshot does not hold.
  */
-async function searchPinnedTextIn(transaction: OuterTransaction, publication: PinnedTextPublication, needle: string, limit: number): Promise<PinnedTextSearch> {
+async function searchPinnedTextIn(
+  transaction: OuterTransaction, publication: PinnedTextPublication, needle: string, limit: number,
+  admissible?: readonly PinnedTextAdmissible[],
+): Promise<PinnedTextSearch> {
   const domain = requireText(publication.domain, 'domain');
   const pins = requireText(publication.pins, 'pin set');
   const revision = requireText(publication.sourceRevision, 'source revision');
@@ -429,10 +442,13 @@ async function searchPinnedTextIn(transaction: OuterTransaction, publication: Pi
   if (await stateOfIn(transaction, publication) !== 'ready') {
     throw new Error(`the pinned text publication of domain ${domain} / pins ${pins} / revision ${revision} is not sealed: its coverage is unavailable, not empty`);
   }
-  const found = await withSpan('db.pinned-text.match', { 'db.system': 'postgres' }, async () =>
+  const restricted = admissible !== undefined;
+  const found = await withSpan('db.pinned-text.match', { 'db.system': 'postgres', 'pinned-text.admissible': admissible?.length ?? -1 }, async () =>
     await transaction.query<{ candidates: number; total: number; matches: readonly RawPinnedTextMatch[] }>(
-      searchSql(),
-      [revision, needle, limit],
+      searchSql(restricted),
+      restricted
+        ? [revision, needle, limit, JSON.stringify(admissible!.map(entry => ({ uid: entry.uid, path: entry.path, blob_id: entry.blob, commit_id: entry.commit })))]
+        : [revision, needle, limit],
     ));
   const row = found.rows[0];
   return {

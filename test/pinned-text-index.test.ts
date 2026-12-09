@@ -12,7 +12,7 @@ import {
 } from '../src/adapters/pinned-text-index.js';
 
 const { maxContentBytes, missingPayloads: missingPinnedTextPayloads, putPayload: putPinnedTextPayload,
-  stage: stagePinnedText, seal: sealPinnedText, sweep: sweepPinnedText, search: searchPinnedText } = pinnedTextIndex;
+  stage: stagePinnedText, seal: sealPinnedText, sweep: sweepPinnedText, search: searchPinnedText, searchIn: searchPinnedTextIn } = pinnedTextIndex;
 
 const publication = (revision: string, pins = 'repo@commit', domain = 'product:one'): PinnedTextPublication => ({
   domain, pins, sourceRevision: revision,

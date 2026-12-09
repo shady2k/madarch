@@ -135,26 +135,17 @@ export async function readResolvedPinnedText(
       total: 0, matches: [], ...(resolved.build === undefined ? {} : { build: resolved.build }),
     };
   }
-  const found = await pinnedTextIndex.searchIn(transaction, publication, needle, limit);
-  const current = new Map(resolved.files.filter(isPinnedTextFile).map(file => [file.uid, file]));
-  let dropped = 0;
-  const matches = found.matches.flatMap((match): readonly PinnedTextReadMatch[] => {
-    const file = current.get(match.uid);
-    // The intersection is exact: the same UID, the same path and the same blob at the same commit. A row that moved is
-    // not served under this revision, whatever its bytes are.
-    if (file === undefined || file.path !== match.path || file.blob !== match.blob || file.commit !== match.commit) {
-      dropped += 1;
-      return [];
-    }
-    return [{ uid: match.uid, path: match.path, lineStart: match.lineStart, lineEnd: match.lineEnd, preview: match.preview }];
-  });
-  const lost = excludedReasons.includes('PINNED_TEXT_SOURCE_UNAVAILABLE') || dropped > 0;
+  // The reader's own admissible tuples are the statement's own restriction (ADR 0042, read gate): the same UID, path,
+  // blob and commit, applied before matching, counting and the page, never as a filter over rows already counted.
+  const admissible = resolved.files.filter(isPinnedTextFile)
+    .map(file => ({ uid: file.uid, path: file.path, blob: file.blob, commit: file.commit }));
+  const found = await pinnedTextIndex.searchIn(transaction, publication, needle, limit, admissible);
   return {
-    coverage: lost ? 'partial' : 'complete',
-    excludedReasons: dropped > 0
-      ? [...new Set([...excludedReasons, 'PINNED_TEXT_SOURCE_UNAVAILABLE'])].sort()
-      : excludedReasons,
-    total: Math.max(0, found.total - dropped),
-    matches,
+    coverage: excludedReasons.includes('PINNED_TEXT_SOURCE_UNAVAILABLE') ? 'partial' : 'complete',
+    excludedReasons,
+    total: found.total,
+    matches: found.matches.map(match => ({
+      uid: match.uid, path: match.path, lineStart: match.lineStart, lineEnd: match.lineEnd, preview: match.preview,
+    })),
   };
 }

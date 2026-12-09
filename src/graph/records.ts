@@ -398,13 +398,21 @@ export async function pinnedTextCorpusIn(
   tx: SqlExecutor, repositories: readonly string[], manifest: KindsManifest,
 ): Promise<{ readonly pins: readonly PinnedRepositoryCommit[]; readonly files: ReadonlyMap<string, readonly PinnedFileFact[]> }> {
   return await withSpan('records.pinnedCorpus', { 'graph.repositories': repositories.length }, async () => {
-    const [held = [], contains = [], fileRows = [], asIsEdges = [], commits = []] = await semanticRecordBatch(tx, [
+    const [held = [], fileRows = [], fileParents = [], asIsEdges = [], commits = []] = await semanticRecordBatch(tx, [
       { role: 'repository', fields: repoFields },
-      { role: 'repository', fields: [], edgeRole: 'contains' },
       { role: 'file', fields: fileFields },
+      // The file's own repository edge, exactly as exact read resolves it: a file is a member only when the graph names
+      // one parent repository for it, never by containment alone (ADR 0042 read gate; exact read's `taskFile`).
+      { role: 'file', fields: [], edgeRole: 'repository' },
       { role: 'repository', fields: [], edgeRole: 'asIs' },
       { role: 'commit', fields: ['hash'] },
     ], manifest);
+    const parents = new Map<string, string[]>();
+    for (const edge of fileParents) {
+      if (edge.from === undefined || edge.to === undefined) continue;
+      const parent = String(edge.to);
+      parents.set(String(edge.from), [...(parents.get(String(edge.from)) ?? []), parent]);
+    }
     const pins: PinnedRepositoryCommit[] = [];
     const files = new Map<string, readonly PinnedFileFact[]>();
     for (const name of repositories) {
@@ -413,8 +421,10 @@ export async function pinnedTextCorpusIn(
       const asIs = asIsEdges.find(edge => edge.from === repository.id);
       const commit = text(scalar(commits.find(row => row.id === asIs?.to), 'hash'));
       pins.push({ repository: name, commit });
-      const ids = contained(Number(repository.id), contains);
-      files.set(name, fileRows.filter(row => ids.has(row.id)).map(row => ({
+      files.set(name, fileRows.filter(row => {
+        const held = parents.get(String(row.id)) ?? [];
+        return held.length === 1 && held[0] === String(repository.id);
+      }).map(row => ({
         uid: String(row.uid), path: String(row.values['path']), blob: text(row.values['blob']),
         mode: text(row.values['mode']), form: row.values['form'] === 'text' || row.values['form'] === 'binary' ? row.values['form'] : null,
         bytes: number(row.values['bytes']), removed: row.values['removedAt'] != null,
