@@ -34,6 +34,10 @@ pins the fixed answer: record `failed`, `final: true`, `finishedAt`, activity no
 `fill-runs` claim preserved by recovery, and a watcher on a custom products home starting only the product
 whose store selects an agent.
 
+A run settled by a refusal keeps the reader's own message shape — the refusal's code in front of its reason
+(`fill-orchestrator/unit-in-another-run: …`), the same words `refusalWords` gives a refusal the caller reads
+— so the terminal record still says what to fix.
+
 ## Preserved contracts
 
 - fill-orchestrator/cancel: a run that ends without publishing leaves a terminal record with its cause, `final: true`, `finishedAt`, and releases the product's chain.

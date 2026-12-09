@@ -420,7 +420,7 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
           return held;
         });
         if (planned.outcome === 'refused') {
-          await failRun(planned.reason);
+          await failRun(`${planned.code}: ${planned.reason}`);
           return { ok: false, code: planned.code, reason: planned.reason };
         }
         const driven = await withSpan('fill.drive', { 'madarch.run': request.runId, 'madarch.workers': request.workers ?? options.workers ?? 1 }, async () => await driveFor(orchestrator, {
@@ -432,7 +432,7 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
         const status = await runStatus(orchestrator, request.runId);
         const refusal = driven.refused[0];
         if (!driven.settled && refusal !== undefined) {
-          if (refusal.code !== 'fill-orchestrator/claim-lapsed') await failRun(refusal.reason);
+          if (refusal.code !== 'fill-orchestrator/claim-lapsed') await failRun(`${refusal.code}: ${refusal.reason}`);
           return { ok: false, code: refusal.code, reason: refusal.reason };
         }
         const reused = [...new Set([...(planned.outcome === 'planned' ? planned.reused : []), ...driven.reused])].sort(byCodePoint);
