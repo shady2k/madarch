@@ -1,23 +1,25 @@
 /**
- * The pinned text index on a real repository and a real product store (ADR 0042, "Required acceptance"; task
- * madarch-64o5.100, step 2).
+ * The pinned text index on a real repository and a real store (ADR 0042, "Required acceptance"; task madarch-64o5.100,
+ * step 2).
  *
- * The fixture is the training repository connected to a product and filled by the deterministic repository plugins, so
- * the pins, the file membership and the blobs are the ones a product really has. The index is built through the plugin
- * host — the same `readBlobThroughPlugin` the fill role runs — and its answers are compared with `git grep -F -i` at the
- * pinned commit over the same eligible corpus: the same files, and the same first line where the needle appears.
+ * The fixture is a real Git repository with a renamed README, a binary blob and a blob past the size bound, connected to a
+ * product and filled by the deterministic repository plugins, so the pins, the file membership and the blobs are the ones
+ * a product really has. The index is built through the plugin host — the same `readBlobThroughPlugin` the fill role runs —
+ * and its answers are compared with `git grep -F -i` at the pinned commit over the same eligible corpus: the same files,
+ * the same first line. The renamed file is the one the contract names: its bytes did not change, its path did.
  */
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createTestDatabaseOwner } from './test-database.js';
-import { commitProduct, generateTrainingRepository, makeProduct } from './knowledge-fixture.js';
-import { useExtractedGlossary } from './extracted-glossary-fixture.js';
+import { makeProduct } from './knowledge-fixture.js';
 import { useFixturePlugins } from './enabled-plugins-fixture.js';
-import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
-import { readProduct } from '../src/product/manifest.js';
+import { gitEnv } from './git-env.js';
+import { prepareStore } from '../src/adapters/prepare-store.js';
+import { runFill } from '../src/fill/run.js';
+import { readPinnedGraphContract } from '../src/product/fill-stages.js';
 import { readPublishedManifest } from '../src/graph/manifest-publication.js';
 import { pinnedTextCorpusIn } from '../src/graph/records.js';
 import { resolveFileText } from '../src/knowledge/file-text-kind.js';
@@ -25,44 +27,48 @@ import {
   pinnedTextPinsText, pinnedTextPolicy, pinnedTextRepositorySnapshot, pinnedTextSourceRevision,
 } from '../src/knowledge/pinned-text-revision.js';
 import { buildPinnedTextRevision, type PinnedTextBuildJob } from '../src/knowledge/pinned-text-build.js';
-import { readPinnedTextIn } from '../src/knowledge/pinned-text-read.js';
+import { readPinnedTextIn, type PinnedTextScope } from '../src/knowledge/pinned-text-read.js';
 import { visibleSourcePath } from '../src/knowledge/product-pinned-source.js';
 import { closeFileTextSessions, readBlobThroughPlugin } from '../src/plugin/file-reads.js';
-import { KnowledgeProduct } from '../src/knowledge/product.js';
-import { prepareTestProduct } from './prepared-server.js';
 import { sandboxSetupProblem } from '../src/plugin/sandbox.js';
+import { sharedGraphRead } from '../src/mcp/shared-reads.js';
 
-const PROJECT = join(import.meta.dir, '..');
-const ROOT = mkdtempSync(join(tmpdir(), 'madarch-pinned-acceptance-'));
-const PRODUCTS_HOME = join(ROOT, 'products');
-let product = '';
-let repository = '';
-/** The repository's name in the product: the graph's own repository key. */
+const IDENTITY = { GIT_AUTHOR_NAME: 'Fixture', GIT_AUTHOR_EMAIL: 'fixture@example.test', GIT_COMMITTER_NAME: 'Fixture', GIT_COMMITTER_EMAIL: 'fixture@example.test' };
 const REPO = 'training';
+const MAX_BYTES = 1024 * 1024;
+const ROOT = mkdtempSync(join(tmpdir(), 'madarch-pinned-acceptance-'));
+let repository = '';
+let product = '';
 let commit = '';
 let sandboxProblem: string | undefined;
 
 const git = (folder: string, ...args: readonly string[]): string =>
-  execFileSync('git', args, { cwd: folder, maxBuffer: 64 * 1024 * 1024, encoding: 'utf8' });
+  execFileSync('git', args, { cwd: folder, encoding: 'utf8', env: gitEnv(IDENTITY), maxBuffer: 64 * 1024 * 1024 });
 
 beforeAll(async () => {
   const problem = await sandboxSetupProblem();
   if (problem !== undefined) { sandboxProblem = problem.message; return; }
-  mkdirSync(PRODUCTS_HOME, { recursive: true });
-  repository = generateTrainingRepository(join(ROOT, 'repository'));
-  product = makeProduct(PRODUCTS_HOME, 'pinned-search', repository);
-  useExtractedGlossary(product);
-  useFixturePlugins(product, ['disk', 'git']);
-  commitProduct(product, 'Declare the repository plugins this fill runs');
-  // The deterministic repository fill, as a person runs it: it records the tree, the pin and every file's blob.
-  execFileSync(process.execPath, ['scripts/madarch.ts', 'fill-stages', '--product', product, '--home', PRODUCTS_HOME, '--json'], {
-    cwd: PROJECT, env: { ...process.env, MADARCH_HOME: ROOT }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const read = readProduct(product);
-  if (!read.ok) throw new Error(`${read.file}:${read.line}: ${read.message}`);
-  expect(read.product.name).toBe('pinned-search');
+  repository = join(ROOT, 'repo');
+  mkdirSync(join(repository, 'src'), { recursive: true });
+  mkdirSync(join(repository, 'assets'), { recursive: true });
+  writeFileSync(join(repository, 'README.md'), 'alpha\nbeta gamma\n');
+  writeFileSync(join(repository, 'src', 'payments.ts'), 'export const fee = 1; // C++ payout\n');
+  writeFileSync(join(repository, 'assets', 'logo.bin'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01, 0x02]));
+  writeFileSync(join(repository, 'big.txt'), `${'x'.repeat(MAX_BYTES + 1024)}\n`);
+  git(repository, 'init', '--quiet', '--initial-branch=main');
+  git(repository, 'add', '-A');
+  git(repository, 'commit', '--quiet', '-m', 'The first state');
+  // The renamed README: the same bytes under another path at the pin.
+  mkdirSync(join(repository, 'docs'), { recursive: true });
+  git(repository, 'mv', 'README.md', 'docs/README.md');
+  git(repository, 'commit', '--quiet', '-m', 'Move the README under docs');
   commit = git(repository, 'rev-parse', 'HEAD').trim();
-}, 600_000);
+
+  product = makeProduct(join(ROOT, 'home'), 'pinned-search', repository, REPO);
+  useFixturePlugins(product, ['disk', 'git']);
+  git(product, 'add', '-A');
+  git(product, 'commit', '--quiet', '--allow-empty', '-m', 'Run only the repository plugins');
+}, 300_000);
 
 afterAll(async () => {
   await closeFileTextSessions();
@@ -80,65 +86,72 @@ function grepOrEmpty(options: readonly string[], needle: string, paths: readonly
 }
 
 /** The files `git grep -F -i` finds the needle in, at the pinned commit, restricted to the eligible corpus. */
-async function grepFiles(needle: string, exclusions: readonly string[], sizeBound: number): Promise<readonly string[]> {
+function grepFiles(needle: string, exclusions: readonly string[]): readonly string[] {
   // A tree-ish argument makes git prefix every path with the revision, which is not a path of the corpus.
   const listed = grepOrEmpty(['-l', '-z'], needle).split('\0')
     .filter(entry => entry !== '').map(entry => (entry.startsWith(`${commit}:`) ? entry.slice(commit.length + 1) : entry));
-  const eligible: string[] = [];
-  for (const path of listed) {
-    if (!visibleSourcePath(path, exclusions)) continue;
-    const bytes = Number(git(repository, 'cat-file', '-s', `${commit}:${path}`).trim());
-    // A blob past the bound is an explicit exclusion of the index; `git grep` found it, so the two corpora differ there.
-    if (bytes > sizeBound) continue;
+  const eligible = listed.filter((path) => {
+    if (!visibleSourcePath(path, exclusions)) return false;
+    // A blob past the bound is an explicit exclusion of the index; `git grep` finds it, so the two corpora differ there.
+    if (Number(git(repository, 'cat-file', '-s', `${commit}:${path}`).trim()) > MAX_BYTES) return false;
     // A blob that is not text is no file the index reads: the same rule the plugin host applies.
     const raw = execFileSync('git', ['cat-file', 'blob', `${commit}:${path}`], { cwd: repository, maxBuffer: 64 * 1024 * 1024 });
     try {
-      const text = new TextDecoder('utf-8', { fatal: true }).decode(raw);
-      if (text.includes('\u0000')) continue;
-    } catch { continue; }
-    eligible.push(path);
-  }
+      if (new TextDecoder('utf-8', { fatal: true }).decode(raw).includes('\u0000')) return false;
+    } catch { return false; }
+    return true;
+  });
   return eligible.sort();
 }
 
-test('the index finds the files git grep finds, at the same lines, on a real repository and store', async () => {
+test('the index finds what git grep finds, at the same lines, and names its exclusions', async () => {
   if (sandboxProblem !== undefined) return;
-  const store = productStoreFolder(product, knowledgeRootOf(PRODUCTS_HOME));
-  const owner = await createTestDatabaseOwner({ store: storeDatabasePath(store), btreeGist: true });
+  const owner = await createTestDatabaseOwner();
   try {
+    const home = join(ROOT, 'home');
+    const contract = await readPinnedGraphContract(product);
+    await prepareStore(owner, { contract });
+    const filled = await runFill({
+      product, database: owner, home, runId: 'pinned-acceptance', steps: ['plugin-turns'],
+      prepareContract: async held => { await prepareStore(owner, { contract: held }); },
+    });
+    if (!filled.ok) throw new Error(`${product}:1: the fill refused: ${filled.reason}`);
+    expect(filled.state).toBe('succeeded');
+
     const manifest = await owner.transaction('snapshot', async transaction => await readPublishedManifest(transaction));
     if (manifest === undefined) throw new Error('the filled store holds no published catalogue');
     const role = resolveFileText(manifest);
     const corpus = await owner.transaction('snapshot', async transaction => await pinnedTextCorpusIn(transaction, [REPO], manifest));
-    const pins = corpus.pins.map(pin => ({ repository: pin.repository, commit: pin.commit! }));
-    expect(pins).toEqual([{ repository: REPO, commit }]);
-    const files = pins.flatMap(pin => pinnedTextRepositorySnapshot(pin, corpus.files.get(pin.repository) ?? [], role.exclusions));
-    const roots = { [REPO]: join(product, 'repos', REPO) };
+    // The pin the graph states is HEAD, and the corpus is the tree at it: the renamed file stands under docs/.
+    expect(corpus.pins).toEqual([{ repository: REPO, commit }]);
+    expect([...corpus.files.get(REPO)!].map(file => file.path).sort()).toEqual(['assets/logo.bin', 'big.txt', 'docs/README.md', 'src/payments.ts']);
+    const pins = [{ repository: REPO, commit }];
+    const files = pinnedTextRepositorySnapshot(pins[0]!, corpus.files.get(REPO)!, role.exclusions);
     const job: PinnedTextBuildJob = {
-      // The domain the product's own reader population resolves: the same scope `sharedMcpRead` asks for.
       domain: `product:${product}`, pins, pinsText: pinnedTextPinsText(pins), requestedAt: Date.now(),
-      revision: pinnedTextSourceRevision(pins, pinnedTextPolicy(role), files), product, roots, files,
+      revision: pinnedTextSourceRevision(pins, pinnedTextPolicy(role), files), product,
+      roots: { [REPO]: join(product, 'repos', REPO) }, files,
     };
     const reads: string[] = [];
     const readBlob = async (ask: Parameters<typeof readBlobThroughPlugin>[0]) => {
       reads.push(ask.blob);
-      return await readBlobThroughPlugin({ ...ask, from: 1 }, { store });
+      return await readBlobThroughPlugin({ ...ask, from: 1 }, {});
     };
     expect(await buildPinnedTextRevision(owner, job, { readBlob })).toBe('sealed');
-    expect(reads.length).toBeGreaterThan(0);
+    // The two text files only: the binary and the over-limit blob are exclusions, never reads.
+    expect(reads.length).toBe(2);
 
-    const scope = { domain: job.domain, product, roots, repositories: [REPO] };
+    const scope: PinnedTextScope = { domain: job.domain, product, roots: job.roots, repositories: [REPO] };
     const searched = async (needle: string) => await owner.transaction('snapshot', async transaction =>
       await readPinnedTextIn(transaction, scope, needle, 500));
 
-    for (const needle of ['PaymentService', 'payout']) {
+    for (const needle of ['beta', 'payout', 'C++', 'et']) {
       const found = await searched(needle);
+      // A known policy, binary or over-limit exclusion is reported, not an incomplete coverage of the eligible corpus.
       expect(found.coverage).toBe('complete');
-      const expected = await grepFiles(needle, role.exclusions, 1024 * 1024);
-      expect([needle, [...found.matches.map(match => match.path)].sort()]).toEqual([needle, [...expected]]);
-      // The same first line: `git grep -n` names the line of every match; the index names the line the needle starts on.
-      const numbered = grepOrEmpty(['-n'], needle, expected.slice(0, 3)).split('\n').filter(line => line !== '');
-      // One row per file names the first line the needle starts on; `git grep -n` lists every matching line.
+      expect(found.excludedReasons).toEqual(['PINNED_TEXT_BINARY', 'PINNED_TEXT_OVER_LIMIT']);
+      expect([needle, [...found.matches.map(match => match.path)].sort()]).toEqual([needle, [...grepFiles(needle, role.exclusions)]]);
+      const numbered = grepOrEmpty(['-n'], needle, found.matches.map(match => match.path)).split('\n').filter(line => line !== '');
       const first = new Map<string, number>();
       for (const line of numbered) {
         const held = line.startsWith(`${commit}:`) ? line.slice(commit.length + 1) : line;
@@ -146,35 +159,33 @@ test('the index finds the files git grep finds, at the same lines, on a real rep
         if (!first.has(path) || number < first.get(path)!) first.set(path, number);
       }
       for (const [path, number] of first) {
-        const match = found.matches.find(candidate => candidate.path === path);
-        expect([path, match?.lineStart]).toEqual([path, number]);
+        expect([path, found.matches.find(match => match.path === path)?.lineStart]).toEqual([path, number]);
       }
     }
-    // The reader's own answer: the product's MCP profile resolves this domain's publication and merges its matches into
-    // `search_entities`, with no request waiting on Git.
-    const closePreparation = await prepareTestProduct(product, PRODUCTS_HOME);
-    const wiki = new KnowledgeProduct({ productFolder: product, storeRoot: knowledgeRootOf(PRODUCTS_HOME) });
-    try {
-      const read = await wiki.sharedMcpRead();
-      const answer = await read('search_entities', { query: 'PaymentService', limit: 20 });
-      const data = answer.answer.data as {
-        hits: readonly { ref: { uid: string }; kind: string; match: { field: string } }[];
-        total: number; coverage: { graph: string; sourceText: string; excludedReasons?: readonly string[] };
-      };
-      expect(data.coverage.sourceText).toBe('complete');
-      expect(data.coverage.graph).toBe('complete');
-      expect(data.coverage.excludedReasons ?? []).toEqual([]);
-      const fromSource = data.hits.filter(hit => hit.match.field === 'source');
-      expect(fromSource.length).toBeGreaterThan(0);
-      expect(fromSource.map(hit => hit.kind)).toEqual(fromSource.map(() => role.kind));
-      expect(data.total).toBe((await grepFiles('PaymentService', role.exclusions, 1024 * 1024)).length);
-    } finally {
-      await wiki.close();
-      await closePreparation();
-    }
+    // The renamed file's second-line `beta`, from the original line, and nothing of an excluded blob.
+    const beta = await searched('beta');
+    expect(beta.matches).toEqual([{ uid: expect.any(String), path: 'docs/README.md', lineStart: 2, lineEnd: 2, preview: 'beta gamma' }]);
+    for (const needle of ['PNG', 'xxxx']) expect((await searched(needle)).total).toBe(0);
+
+    // The merged search the product's profile answers: one row per UID, the source's provenance and no wait on Git.
+    const shared = sharedGraphRead({
+      owner, folder: product,
+      sourceText: async ask => await readPinnedTextIn(ask.transaction, scope, ask.needle, ask.limit),
+    });
+    const answer = await shared('search_entities', { query: 'payout', limit: 20 });
+    const data = answer.answer.data as {
+      hits: readonly { ref: { uid: string }; kind: string; label: string; match: { field: string } }[];
+      total: number; coverage: { graph: string; sourceText: string; excludedReasons?: readonly string[] };
+    };
+    expect(data.coverage).toMatchObject({ graph: 'complete', sourceText: 'complete' });
+    expect(data.coverage.excludedReasons).toEqual(['PINNED_TEXT_BINARY', 'PINNED_TEXT_OVER_LIMIT']);
+    expect(data.hits.filter(hit => hit.match.field === 'source').map(hit => [hit.kind, hit.label]))
+      .toEqual([[role.kind, 'src/payments.ts']]);
+    expect(data.total).toBe(1);
+
     // An unchanged refresh reads nothing: the same revision is already sealed.
     const before = reads.length;
     expect(await buildPinnedTextRevision(owner, job, { readBlob })).toBe('sealed');
     expect(reads.length).toBe(before);
   } finally { await owner.close(); }
-}, 600_000);
+}, 300_000);
