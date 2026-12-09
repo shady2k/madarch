@@ -291,6 +291,8 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
         // A pinned text revision a search could not resolve is built here, between fills, through the same plugin read a
         // file's text is read through: the reader never waits for Git, and answers honest lagging coverage until it lands.
         await servePinnedTextIndexes(held.queue, held.owner, {
+          // One pass reads for a short while and yields: a file's text waits on this role, and its page allows 30 s.
+          yieldAfterMs: 10_000,
           readBlob: async ask => await readBlobThroughPlugin({
             product: ask.product, plugin: ask.plugin, repository: ask.repository, root: ask.root, blob: ask.blob,
             ...(ask.from === undefined ? {} : { from: ask.from }),

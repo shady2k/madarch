@@ -115,6 +115,11 @@ export interface PinnedTextBuildOptions {
    * could never resolve would answer `lagging` forever).
    */
   readonly terminalOnFailure?: boolean;
+  /**
+   * How long one pass may spend reading before it stages what it has and asks for a continuation: a build must not hold
+   * the fill role long enough for a file read to miss its deadline (ADR 0042, "Build and publish": bounded work).
+   */
+  readonly yieldAfterMs?: number;
 }
 
 /** Declares the build queue: one revision is one job, and a build that dies is retried once before it is dead-lettered. */
@@ -126,6 +131,17 @@ export async function declarePinnedTextIndexQueue(queue: QueueService): Promise<
 export async function askPinnedTextIndex(queue: QueueService, job: PinnedTextBuildJob): Promise<string | null> {
   const held = await queue.enqueue({ queue: PINNED_TEXT_QUEUE, data: job, singletonKey: job.revision });
   return held.created ? held.id : null;
+}
+
+/**
+ * Asks for one revision's build, and hands back what a dead claim held: an unfinished job with this revision may be a
+ * claim whose process stopped, so the queue's own recovery is asked to hand it to the next pass rather than leave the
+ * revision `lagging` for the whole lease.
+ */
+export async function requestPinnedTextBuild(queue: QueueService, job: PinnedTextBuildJob): Promise<string | null> {
+  const id = await askPinnedTextIndex(queue, job);
+  if (id === null) await queue.recover(PINNED_TEXT_QUEUE).catch(() => undefined);
+  return id;
 }
 
 /** The oldest builds waiting, claimed for this pass. */
@@ -177,9 +193,11 @@ async function readPinnedTextBlob(
  * terminal reason it recorded. A planned file with neither is a plan the cache cannot honour, and it fails whole.
  */
 function stagedMembers(
-  job: PinnedTextBuildJob, outcomes: ReadonlyMap<string, 'indexed' | string>,
+  job: PinnedTextBuildJob, outcomes: ReadonlyMap<string, 'indexed' | string>, requireAll: boolean,
 ): readonly PinnedTextMember[] {
-  return job.files.map((file): PinnedTextMember => {
+  const planned = requireAll ? job.files : job.files.filter(file => 'omission' in file ||
+    outcomes.has(payloadKeyOf(blobKeyOf(file.repository, file.blob))));
+  return planned.map((file): PinnedTextMember => {
     if ('omission' in file) {
       return { uid: file.uid, commit: file.commit, path: file.path, repository: file.repository, omission: file.omission };
     }
@@ -205,14 +223,11 @@ async function currentSnapshotIn(
   return { revision: pinnedTextSourceRevision(job.pins, held.policy.text, files), pinsMatch: currentPins === job.pinsText, files };
 }
 
-/**
- * Builds one revision: stages every member, reads the blobs the cache lacks, and seals once every planned file has an
- * outcome. Answers `stale` when the graph moved past the job's revision (nothing is written), `superseded` when a newer
- * ready publication took the domain while this one read (the staging is dropped), and `sealed` otherwise.
- */
+/** What one build answered: published, dropped, overtaken, or staged and asking for a continuation pass. */
+export type PinnedTextBuildOutcome = 'sealed' | 'superseded' | 'stale' | 'continued';
 export async function buildPinnedTextRevision(
   owner: PinnedTextStore, job: PinnedTextBuildJob, options: PinnedTextBuildOptions,
-): Promise<'sealed' | 'superseded' | 'stale'> {
+): Promise<PinnedTextBuildOutcome> {
   const publication = pinnedTextPublicationOf(job);
   // A revision is content-addressed: a build asked again for one already sealed has nothing to read or write.
   if (await pinnedTextIndex.snapshot(owner, async transaction => await pinnedTextIndex.stateIn(transaction, publication)) === 'ready') return 'sealed';
@@ -221,14 +236,23 @@ export async function buildPinnedTextRevision(
   if (!current.pinsMatch || current.revision !== job.revision) return 'stale';
 
   const files = job.files.filter((file): file is Extract<PinnedTextJobFile, { readonly blob: string }> => 'blob' in file);
+  // One map from a payload key to its file: a cold build looks each blob's file up once, never by scanning the plan.
+  const byKey = new Map<string, Extract<PinnedTextJobFile, { readonly blob: string }>>();
   const keys = new Map<string, PinnedTextBlobKey>();
-  for (const file of files) keys.set(payloadKeyOf(blobKeyOf(file.repository, file.blob)), blobKeyOf(file.repository, file.blob));
+  for (const file of files) {
+    const key = payloadKeyOf(blobKeyOf(file.repository, file.blob));
+    byKey.set(key, file);
+    keys.set(key, blobKeyOf(file.repository, file.blob));
+  }
   const missing = await pinnedTextIndex.missingPayloads(owner, [...keys.values()]);
   const batchSize = options.batchSize ?? PINNED_TEXT_READ_BATCH;
+  const started = performance.now();
+  let continued = false;
   for (let start = 0; start < missing.length; start += batchSize) {
     const batch = missing.slice(start, start + batchSize);
+    const written: { blob: PinnedTextBlobKey; payload: PinnedTextPayload }[] = [];
     for (const key of batch) {
-      const file = files.find(candidate => candidate.repository === key.repository && candidate.blob === key.blob)!;
+      const file = byKey.get(payloadKeyOf(key))!;
       let payload: PinnedTextPayload;
       try {
         payload = await readPinnedTextBlob(job, file, options);
@@ -240,14 +264,22 @@ export async function buildPinnedTextRevision(
         if (options.terminalOnFailure !== true) throw error instanceof Error ? error : new Error(`${WHERE}:1: ${message}`);
         payload = { outcome: 'excluded', reason: 'PINNED_TEXT_SOURCE_UNAVAILABLE' };
       }
-      await pinnedTextIndex.putPayload(owner, key, payload);
+      written.push({ blob: key, payload });
+    }
+    await pinnedTextIndex.putPayloads(owner, written);
+    // The pass's own bound: what was read is stored and staged, and a continuation asks for the rest.
+    if (options.yieldAfterMs !== undefined && start + batchSize < missing.length && performance.now() - started >= options.yieldAfterMs) {
+      continued = true;
+      break;
     }
   }
-  const members = stagedMembers(job, await pinnedTextIndex.payloadOutcomes(owner, [...keys.values()]));
+  // What this pass knows is staged now, so a continuation resumes from the payloads the cache holds.
+  const members = stagedMembers(job, await pinnedTextIndex.payloadOutcomes(owner, [...keys.values()]), !continued);
   const stageBatchSize = options.stageBatchSize ?? PINNED_TEXT_STAGE_BATCH;
   for (let start = 0; start < members.length; start += stageBatchSize) {
     await pinnedTextIndex.stage(owner, publication, members.slice(start, start + stageBatchSize));
   }
+  if (continued) return 'continued';
   return await pinnedTextIndex.sealUnlessSuperseded(owner, publication, new Date(job.requestedAt));
 }
 
@@ -265,6 +297,9 @@ export async function servePinnedTextIndexes(
         ...options, terminalOnFailure: job.attempt >= job.retries,
       });
       await queue.complete(PINNED_TEXT_QUEUE, job, { result });
+      // A pass that yielded stages what it read and asks for the same revision again; the revision's singleton is free
+      // once this job is settled, so the next pass continues from the payloads the cache now holds.
+      if (result === 'continued') await askPinnedTextIndex(queue, job.data);
     } catch (error) {
       const message = describeReadFailure(error);
       options.log?.(`madarch pinned text: the build of ${job.data.revision.slice(0, 12)} failed: ${message}`);

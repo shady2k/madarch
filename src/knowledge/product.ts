@@ -55,7 +55,7 @@ import type { KnowledgeFillResult, KnowledgeFillRun } from './fill-run.js';
 import { enqueueFillRun, FILL_RUN_QUEUE, openFillRunQueue, openRunOwnership } from '../fill/run-jobs.js';
 import { declareFileTextQueue, readFileTextByBlob } from './file-texts.js';
 import { readResolvedPinnedText, resolvePinnedText, type PinnedTextResolution, type PinnedTextScope } from './pinned-text-read.js';
-import { askPinnedTextIndex, declarePinnedTextIndexQueue } from './pinned-text-build.js';
+import { declarePinnedTextIndexQueue, requestPinnedTextBuild } from './pinned-text-build.js';
 import { startKnowledgeFill } from './fill-run.js';
 import { prepareFillRunListEntry, readFillRunDetail, usageReportOf } from './fill-runs.js';
 import { cappedTokensOf } from '../fill/agent-meter.js';
@@ -1058,7 +1058,7 @@ export class KnowledgeProduct {
       onSourceTextMissing: async build => {
         const queue = await this.fileTextQueue();
         await declarePinnedTextIndexQueue(queue);
-        await askPinnedTextIndex(queue, build);
+        await requestPinnedTextBuild(queue, build);
       },
       readPinned: async ask => {
         const product = this.product();

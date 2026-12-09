@@ -211,6 +211,40 @@ async function missingPinnedTextPayloads(owner: DatabaseOwner, blobs: readonly P
   });
 }
 
+/**
+ * Records many blobs' texts or terminal exclusions in one statement: a cold build writes its batch once, not once per
+ * blob. An existing row stands, because a payload is immutable.
+ */
+async function putPinnedTextPayloads(owner: DatabaseOwner, entries: readonly { readonly blob: PinnedTextBlobKey; readonly payload: PinnedTextPayload }[]): Promise<void> {
+  if (entries.length === 0) return;
+  const rows = entries.map(({ blob, payload }) => {
+    const key = {
+      repository: requireText(blob.repository, 'repository identity'),
+      blob: requireText(blob.blob, 'blob id'),
+      objectFormat: requireText(blob.objectFormat, 'object format'),
+      indexFormat: requireText(blob.indexFormat, 'index format'),
+    };
+    if ('content' in payload) {
+      const bytes = Buffer.byteLength(payload.content, 'utf8');
+      if (bytes > PINNED_TEXT_MAX_CONTENT_BYTES) {
+        throw new Error(`the blob ${key.blob} of repository ${key.repository} holds ${bytes} bytes of text, above the ${PINNED_TEXT_MAX_CONTENT_BYTES}-byte bound: record the omission rather than a truncated payload`);
+      }
+      return { ...key, outcome: 'indexed', content: payload.content, reason: null };
+    }
+    if (payload.reason === '') throw new Error(`the blob ${key.blob} of repository ${key.repository} records an exclusion without a reason`);
+    return { ...key, outcome: 'excluded', content: null, reason: payload.reason };
+  });
+  await withSpan('db.pinned-text.putPayloads', { 'db.system': 'postgres', 'pinned-text.blobs': rows.length }, async () => await owner.run(async (transaction) => await transaction.query(
+    `INSERT INTO pinned_text_payload (repository_uid, blob_id, object_format, index_format, outcome, content, reason)
+     SELECT r.repository, r.blob, r.object_format, r.index_format, r.outcome, r.content, r.reason
+     FROM jsonb_to_recordset($1::jsonb) AS r(repository text, blob text, object_format text, index_format text,
+                                            outcome text, content text, reason text)
+     ON CONFLICT (repository_uid, blob_id, object_format, index_format) DO NOTHING`,
+    [JSON.stringify(rows.map(row => ({ repository: row.repository, blob: row.blob, object_format: row.objectFormat,
+      index_format: row.indexFormat, outcome: row.outcome, content: row.content, reason: row.reason })))],
+  )));
+}
+
 /** Records one blob's text or its terminal exclusion; an existing row stands, because a payload is immutable. */
 async function putPinnedTextPayload(owner: DatabaseOwner, blob: PinnedTextBlobKey, payload: PinnedTextPayload): Promise<void> {
   const key = {
@@ -558,6 +592,8 @@ export const pinnedTextIndex = {
   /** A caller's read in one snapshot of the store. */
   snapshot: snapshotOfWork,
   putPayload: putPinnedTextPayload,
+  /** Many payloads in one statement: a build writes its read batch once. */
+  putPayloads: putPinnedTextPayloads,
   stage: stagePinnedText,
   seal: sealPinnedText,
   /** Seals a staged revision unless a newer ready publication already serves its domain. */

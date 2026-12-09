@@ -18,7 +18,7 @@ import { readPinnedTextIn, resolvePinnedText, type PinnedTextScope } from '../sr
 import { pinnedTextSourceRevision } from '../src/knowledge/pinned-text-revision.js';
 import { pinnedTextIndex } from '../src/adapters/pinned-text-index.js';
 import { openFillRunQueue } from '../src/fill/run-jobs.js';
-import { askPinnedTextIndex, declarePinnedTextIndexQueue, PINNED_TEXT_QUEUE } from '../src/knowledge/pinned-text-build.js';
+import { declarePinnedTextIndexQueue, PINNED_TEXT_QUEUE, requestPinnedTextBuild } from '../src/knowledge/pinned-text-build.js';
 
 const SCOPE: PinnedTextScope = {
   domain: 'fill:fixture', product: '/fixture/product', roots: { shop: '/fixture/product/repos/shop' }, repositories: ['shop'],
@@ -216,8 +216,9 @@ test('central store preparation installs the build queue, and the fill role open
       domain: 'preparation:fixture', pins: [], pinsText: '', revision: 'revision-prepared',
       requestedAt: Date.now(), product: '/fixture/product', roots: {}, files: [],
     };
-    expect(await askPinnedTextIndex(queue, job)).not.toBeNull();
-    expect(await askPinnedTextIndex(queue, job)).toBeNull();
+    expect(await requestPinnedTextBuild(queue, job)).not.toBeNull();
+    // The revision's job is unfinished: a second ask creates nothing, and asks the queue to hand back a dead claim.
+    expect(await requestPinnedTextBuild(queue, job)).toBeNull();
   } finally {
     await queue.stop();
     await owner.close();
@@ -342,6 +343,27 @@ test('a seal of one domain waits for another seal of that domain, whichever revi
     release();
     await holder;
     expect(await sealing).toBe('sealed');
+  } finally { await owner.close(); }
+}, 120_000);
+
+test('a pass that reaches its bound stages what it read and a continuation seals the rest', async () => {
+  const owner = await createTestDatabaseOwner();
+  try {
+    const files = [file('a.md', 'blob-a'), file('b.md', 'blob-b')];
+    const corpus = corpusOf(files);
+    const job = await plan(owner, corpus);
+    const first = reader({ 'blob-a': 'alpha\n', 'blob-b': 'beta\n' });
+    // One blob per batch and no time at all: the pass reads one, stages it, and asks for the rest.
+    expect(await buildPinnedTextRevision(owner, job, { readBlob: first.readBlob, corpus, batchSize: 1, yieldAfterMs: 0 })).toBe('continued');
+    expect(first.reads).toEqual(['blob-a']);
+    // Nothing is sealed yet: the revision's coverage is honestly lagging.
+    const lagging = await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, 'alpha', 10, corpus));
+    expect(lagging.coverage).toBe('unavailable');
+    // The continuation reads only the blob the cache lacks and seals the revision.
+    const second = reader({ 'blob-a': 'alpha\n', 'blob-b': 'beta\n' });
+    expect(await buildPinnedTextRevision(owner, job, { readBlob: second.readBlob, corpus })).toBe('sealed');
+    expect(second.reads).toEqual(['blob-b']);
+    expect((await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, 'beta', 10, corpus))).total).toBe(1);
   } finally { await owner.close(); }
 }, 120_000);
 
