@@ -82,20 +82,17 @@ test('relation properties are batched without mixing edges, producers, contexts 
         ...paths.slice(3).map((path, at) => [path, { change: 'added', added: at + 4, removed: 0 }]),
       ]);
       expect(result.rows.map((row) => row.discriminator)).toEqual(paths.map(() => ''));
-      // Typed reads: one edge selection (5), endpoint-kind lookup (1) and two endpoint
-      // selections (10). A selection's five reads are the merge probe, identities, the
-      // transaction clock, dispute slots and assertions; the three `system.merge` probes
-      // came with 13fb9104b. The repository key-edge selection (4) and the parent-key
-      // lookup (1) of the old count are folded into the assertion read by 862cf0135, whose
-      // branches a restricted declaration does not build.
-      // This bound does not grow with the number of shown endpoints.
-      expect(reads).toHaveLength(16);
+      // Each of the edge and two endpoint batches uses a shared merge, dispute-anchor
+      // and clock probe, an identity lookup, and one assertion read. This fixture has
+      // no dispute anchors, so there is no lineage read. Looking up the endpoint kinds
+      // adds one statement. This bound does not grow with the number of shown endpoints.
+      expect(reads).toHaveLength(10);
       expect(reads.some((sql) => sql.includes(`'${fileRepositoryEdge}'`))).toBe(true);
       reads.length = 0;
       const single = await reader.relationEdges('code.touched', 1);
       expect(single.total).toBe(100);
       expect(single.rows).toEqual(result.rows.slice(0, 1));
-      expect(reads).toHaveLength(16);
+      expect(reads).toHaveLength(10);
       reads.length = 0;
       const declared = new GraphReader(owner, () => new Date().toISOString(), undefined, measured, undefined, repositoryKindReads, new Map([[GIT_KINDS.touched, repositoryEdgeReads.get(GIT_KINDS.touched)!]]), repositoryContract);
       const generated = await declared.relationEdges('code.touched', 2);
@@ -106,11 +103,11 @@ test('relation properties are batched without mixing edges, producers, contexts 
       ]);
       // The count no longer tells a restricted declaration apart: it runs the same reads.
       // The difference is that it does no work for the edge it does not declare, below.
-      expect(reads).toHaveLength(16);
+      expect(reads).toHaveLength(10);
       expect(reads.some((sql) => sql.includes(`'${fileRepositoryEdge}'`))).toBe(false);
       reads.length = 0;
       expect((await reader.relationEdges('code.touched', 0)).rows).toEqual([]);
-      expect(reads).toHaveLength(16);
+      expect(reads).toHaveLength(10);
     });
   } finally { await owner.close(); }
 }, 20_000);
