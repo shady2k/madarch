@@ -612,6 +612,7 @@
     "test/pinned-text-index.test.ts": 16881,
     "test/e2e/slow-matrix.test.ts": 7637,
     "test/fill-command-scope.test.ts": 9457,
-    "test/pinned-text-build.test.ts": 15360
+    "test/pinned-text-build.test.ts": 15360,
+    "test/pinned-text-acceptance.test.ts": 18279
   }
 }
