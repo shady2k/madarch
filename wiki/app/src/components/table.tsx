@@ -396,13 +396,16 @@ export function TableSection({ context }: { readonly context: SectionContext }):
             {groups.map((group, at2) => {
               const value = group.key;
               const pressed = active?._eq === value;
+              // A group whose value the graph does not hold names what it is instead of printing nothing before the count
+              // (ALX-3404): «(1 380)» under «Язык» said no more than the number.
+              const named = value === null || value === undefined || value === '' ? t('knowledge.tableFacetEmpty') : formatValue(value, 'text', language);
               return (
                 <Button key={String(at2)} variant={pressed ? 'default' : 'ghost'} size="sm" aria-pressed={pressed} data-testid={`table-facet-${field}-${String(value)}`} onClick={() => {
                   const next = { ...where };
                   if (pressed) delete next[field];
                   else next[field] = { _eq: value };
                   askWhere(next);
-                }}>{`${formatValue(value, 'text', language)} (${new Intl.NumberFormat(language).format(Number(group.count ?? 0))})`}</Button>
+                }}>{`${named} (${new Intl.NumberFormat(language).format(Number(group.count ?? 0))})`}</Button>
               );
             })}
           </FilterBar>
