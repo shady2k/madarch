@@ -11,7 +11,7 @@
  * answer to `dirname(home)/settings.json`, which is the madarch home of that products home — never the account's own.
  */
 import { afterAll, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readIsolationNow } from '../src/knowledge/fill-role.js';
@@ -23,8 +23,7 @@ afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
 function homeWith(name: string, answer: boolean | undefined): string {
   const home = join(ROOT, name);
   rmSync(home, { recursive: true, force: true });
-  // `mkdirSync` through the write of the file below; the settings file stands in the madarch home itself.
-  const { mkdirSync } = require('node:fs') as typeof import('node:fs');
+  // The settings file stands in the madarch home itself.
   mkdirSync(home, { recursive: true });
   writeFileSync(join(home, 'settings.json'), `${JSON.stringify(answer === undefined ? {} : { pluginsUnconfined: answer }, null, 2)}\n`);
   return home;
