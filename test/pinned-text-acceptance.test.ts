@@ -196,10 +196,10 @@ test.skipIf(!ACCEPTANCE)('the index finds what git grep finds, at the same lines
       sourceText: async ask => await readPinnedTextIn(ask.transaction, scope, ask.needle, ask.limit),
     });
     const answer = await shared('search_entities', { query: 'payout', limit: 20 });
-    const data = answer.answer.data as {
+    const data = (answer.answer as { data: {
       hits: readonly { ref: { uid: string }; kind: string; label: string; match: { field: string } }[];
       total: number; coverage: { graph: string; sourceText: string; excludedReasons?: readonly string[] };
-    };
+    } }).data;
     expect(data.coverage).toMatchObject({ graph: 'complete', sourceText: 'complete' });
     expect(data.coverage.excludedReasons).toEqual(['PINNED_TEXT_BINARY', 'PINNED_TEXT_OVER_LIMIT']);
     expect(data.hits.filter(hit => hit.match.field === 'source').map(hit => [hit.kind, hit.label]))
