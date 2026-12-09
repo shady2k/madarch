@@ -27,7 +27,7 @@ async function executor(values: readonly { property: string; value: unknown; ope
   owners.push(owner);
   return { async query<Row extends Record<string, unknown>>(sql: string, parameters?: readonly unknown[]) {
     let rows: Record<string, unknown>[];
-    if (sql.includes("AS present")) rows = [{ present: false }];
+    if (sql.includes("AS anchored")) rows = [{ has_merges: false, anchored: false, now }];
     else if (sql.includes('WITH anchors AS')) rows = [];
     else if (sql.includes('WITH RECURSIVE context_path')) {
       // Return only the assertions the load binds, so a wrong subject bound changes the result too.
@@ -40,7 +40,6 @@ async function executor(values: readonly { property: string; value: unknown; ope
         recorded_at: value.recordedAt ?? '2026-11-14T00:00:00.000Z', recorded_sequence: String(index + 1),
       })).filter(row => bound === undefined || bound.includes(Number(row.subject_id)));
     }
-    else if (sql === 'SELECT transaction_timestamp() AS now') rows = [{ now }];
     else if (sql.includes('FROM node n')) rows = [{ request_index: 0, id: 1, uid: 'subject', key: { name: 'fixture' }, read_at: now }, ...(values.some(value => value.subjectId === 2) ? [{ request_index: 0, id: 2, uid: 'other', key: { name: 'other' }, read_at: now }] : [])];
     else if (sql.includes('FROM edge n')) rows = [{ request_index: 0, id: 1, uid: 'subject', key: {}, from_node: 4, to_node: 5, discriminator: 'role', read_at: now }];
     else throw new Error(`Unexpected query: ${sql}`);

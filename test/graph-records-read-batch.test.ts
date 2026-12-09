@@ -15,7 +15,7 @@ test('record identities do not conceal a missing typed storage table',async()=>{
  const now=new Date('2026-01-01T00:00:00.000Z');
  const tx={query:async(sql:string)=>{
   if(typedReadOf(sql,'system.run',['$exists','state']))throw new Error('missing typed table');
-  if(sql==='SELECT transaction_timestamp() AS now')return {rows:[{now}]};
+  if(sql.includes('AS anchored'))return {rows:[{has_merges:false,anchored:false,now}]};
   return {rows:[{request_index:0,id:1,uid:'00000000-0000-4000-8000-000000000001',key:{},read_at:now}]};
  }} as SqlExecutor;
  await expect(readKindAssertions(tx,'vertex','system.run',['state'])).rejects.toThrow('missing typed table');
@@ -30,7 +30,7 @@ test('overlapping record requests share typed reads and canonical arbitration wi
  const tx={query:async(sql:string)=>{
   queries.push(sql);
   if(sql.includes('WITH anchors AS'))return {rows:[]};
-  if(sql==='SELECT transaction_timestamp() AS now')return {rows:[{now}]};
+  if(sql.includes('AS anchored'))return {rows:[{has_merges:false,anchored:true,now}]};
   if(typedReadOf(sql,'example.item',['$exists','left','right']))return {rows:[assertion(0,'$exists',true,2),assertion(0,'left','L',3),assertion(1,'$exists',true,2),assertion(1,'right','R',4)]};
   return {rows:[0,1].map(request_index=>({request_index,id:1,uid,key:{},from_node:null,to_node:null,discriminator:null,read_at:now}))};
  }} as SqlExecutor;

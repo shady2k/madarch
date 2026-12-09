@@ -1045,10 +1045,10 @@ test('a durable resolution selects the same value for fields, filters, order and
   const grant = (principal: typeof a.principal, resolve = false) => bindGraphProducer(owner, disputeContract, { principal, vertices: { 'demo.repository': ['description'], 'system.content-snapshot': ['digest', 'content'] }, edges: {}, actions: resolve ? ['assert', 'retract-own', 'resolve'] : ['assert', 'retract-own'] });
   const ga = grant(a.principal), gb = grant(b.principal), gj = grant(judge.principal, true);
   const target = await owner.run(async tx => (await tx.query<{ id: string }>('SELECT id::text FROM node WHERE uid=$1::uuid', [repository3Id])).rows[0]!.id);
-  const write = async (binding: typeof ga, value: string) => owner.transaction('write', async tx => {
+  const write = async (binding: typeof ga, value: string, append?: true) => owner.transaction('write', async tx => {
 
     await activateGraphProducer(tx, disputeContract, binding);
-    await writeAssertion(tx, disputeContract, { sort: 'vertex', kind: 'demo.repository', subjectId: target, property: 'description', operation: 'assert', value, language: 'en', validFrom: '2020-01-01T00:00:00Z' });
+    await writeAssertion(tx, disputeContract, { sort: 'vertex', kind: 'demo.repository', subjectId: target, property: 'description', operation: 'assert', value, ...(append === true ? { append } : {}), language: 'en', validFrom: '2020-01-01T00:00:00Z' });
     await reconcileDisputes(tx, contract);
 
   });
@@ -1090,11 +1090,19 @@ test('a durable resolution selects the same value for fields, filters, order and
   expect((result['ordered'] as Record<string, any>).edges[0].node.name).toBe('r3');
   const record = await owner.transaction('snapshot', tx => readKindAssertions(tx, 'vertex', 'demo.repository', ['description'], { contract: disputeContract, subjectIds: [Number(target)] }));
   expect(record[0]!.values['description']).toBe('Chosen resolution');
-  await write(gb, 'Newest losing value');
-  const selectedOnly = await owner.transaction('snapshot', tx => readKindsAssertions(tx,
-    [{ sort: 'vertex', kind: 'demo.repository', fields: ['description'], identities: record }],
-    { contract: disputeContract, currentValues: true, selectedOnly: true }));
-  expect(selectedOnly[0]?.[0]?.values['description']).toBe('Chosen resolution');
+  await write(gb, 'Newest losing value', true);
+  await owner.transaction('snapshot', async tx => {
+    const hydration: string[] = [];
+    const measured = { query: async <Row extends object>(sql: string, params?: readonly unknown[]) => {
+      if (sql.includes('AS property_rank') && params?.some(value => Array.isArray(value) && value.includes('$exists') && value.includes('description'))) hydration.push(sql);
+      return await tx.query<Row>(sql, params);
+    } };
+    const selectedOnly = await readKindsAssertions(measured,
+      [{ sort: 'vertex', kind: 'demo.repository', fields: ['description'], identities: record }],
+      { contract: disputeContract, currentValues: true, selectedOnly: true });
+    expect(selectedOnly[0]?.[0]?.values['description']).toBe('Chosen resolution');
+    expect(hydration).toHaveLength(1);
+  });
   const resolvedAt = new Date().toISOString();
   await write(gb, 'Changed losing value');
   const reopened = await graphql(`query ($id: ID!) { entity(id: $id) { ... on KindDemoRepository { description contested descriptionAssertions { question { state resolution { id } supersededResolutions { id } } } } } }`, { id: repository3Id });

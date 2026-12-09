@@ -81,8 +81,9 @@ Shared MCP uses the same typed tables to nominate vertices and retains each cand
 even when another field matched. The pinned-text gate uses the manifest already held in the read
 snapshot and reads the pin and membership properties it consumes. It resolves the same sealed
 publication and then uses the same pinned-text index. Broad dispute reads start with the anchor
-index and intersect with the requested subjects after merge projection. A selected-only record
-read reloads its assertions when a dispute has a selected assertion. No storage migration is needed.
+index and intersect with the requested subjects after merge projection. The record batch
+probes for dispute anchors and resolves their slots before hydrating once, with the selected
+assertion IDs supplied to SQL. No storage migration is needed.
 
 A cancelled GraphQL body leaves the connection state unchanged. A lost successful body reports
 the link offline. Command reads propagate cancellation and reject lost successful bodies as offline.

@@ -63,6 +63,8 @@ export interface AssertionRecordSelector {
   readonly includeEvidence?: boolean;
   /** Keep matching identities before reading their assertion fields and evidence. */
   readonly matchIdentity?: (identity: Pick<AssertionRecord, 'uid' | 'key'>) => boolean;
+  /** The caller already established in this snapshot that no persisted dispute anchors exist. */
+  readonly disputeAnchorsAbsent?: true;
 }
 
 /** Current installation state keeps source and context fences, expiry, and exact validity boundaries. */
@@ -81,14 +83,24 @@ function requestedSubjects(requests: readonly AssertionRecordRequest[], identiti
 export async function readKindsAssertions(tx: SqlExecutor, requests: readonly AssertionRecordRequest[], selector: AssertionRecordSelector = {}, projection?: 'values'): Promise<AssertionRecord[][]> {
   return await withSpan('graph.records.batch', {}, async () => {
     const suppliedIdentities = requests.every(request => request.identities !== undefined);
-    // Fill snapshots can cheaply confirm the merge set is empty before reading known run records.
-    const hasMerges = (suppliedIdentities && selector.currentFillState !== true)
-      || (await tx.query<{ present: boolean }>(`SELECT ${vertexKindPresentSql('system.merge')} AS present`)).rows[0]!.present;
+    const disputable = requests.some(request => ['$exists', ...request.fields].some(property => isDisputableProperty(request.sort, request.kind, property)));
+    if (disputable && selector.contract === undefined) throw new Error(`${import.meta.path}:72: product assertion reads require an explicit graph contract for dispute resolution`);
+    if (suppliedIdentities && requests.every(request => request.identities?.length === 0)) return requests.map(() => []);
+    const currentInstant = (): string => selector.currentStatement === true ? 'statement_timestamp()' : 'transaction_timestamp()';
+    // Share the anchor and clock probe with the merge probe when the caller needs both.
+    const assumeMerges = suppliedIdentities && selector.currentFillState !== true;
+    const probeDisputes = disputable && selector.disputeAnchorsAbsent !== true;
+    const snapshot = !assumeMerges || probeDisputes
+      ? (await tx.query<{ has_merges: boolean; anchored: boolean; now: string | Date }>(`
+          SELECT ${assumeMerges ? 'TRUE' : vertexKindPresentSql('system.merge')} AS has_merges,
+                 ${probeDisputes ? edgeKindPresentSql('system.dispute-anchor') : 'FALSE'} AS anchored,
+                 ${currentInstant()} AS now`)).rows[0]!
+      : undefined;
+    const hasMerges = snapshot?.has_merges ?? assumeMerges;
     const parameters: unknown[] = [];
     const param = (value: unknown): string => { parameters.push(value); return `$${parameters.length}`; };
     let contextParameter: string | undefined;
     const context = (): string => contextParameter ??= param(selector.contexts?.[0] ?? 1) + '::bigint';
-    const currentInstant = (): string => selector.currentStatement === true ? 'statement_timestamp()' : 'transaction_timestamp()';
     const instant = (value: string | undefined): string => value === undefined ? currentInstant() : param(value) + '::timestamptz';
     let validParameter: string | undefined;
     let recordedParameter: string | undefined;
@@ -156,30 +168,24 @@ export async function readKindsAssertions(tx: SqlExecutor, requests: readonly As
     if (selector.matchIdentity !== undefined) {
       for (const [index, rows] of identities.entries()) identities[index] = rows.filter(selector.matchIdentity);
     }
-    const disputable = requests.some(request => ['$exists', ...request.fields].some(property => isDisputableProperty(request.sort, request.kind, property)));
-    if (disputable && selector.contract === undefined) throw new Error(`${import.meta.path}:72: product assertion reads require an explicit graph contract for dispute resolution`);
     if (identities.every(rows => rows.length === 0)) return requests.map(() => []);
-    let snapshot: { now: string | Date; anchored: boolean } | undefined;
-    // Pages and fill lookups already supplied identities. Probe for persisted questions
-    // in their assertion statement; only an anchored dispute needs the full lineage read.
-    const suppliedIdentityExecutor: SqlExecutor = { query: async <Row extends object>(sql: string, parameters?: readonly unknown[]) => {
-      const result = await tx.query<Row & { now: string | Date; anchored: boolean; id: string | null }>(`
-        WITH page_snapshot AS MATERIALIZED (
-          SELECT ${selector.recordedAt === undefined ? currentInstant() : `$${(parameters?.length ?? 0) + 1}::timestamptz`} AS now,
-            ${edgeKindPresentSql('system.dispute-anchor')} AS anchored
-        ) SELECT assertions.*,page_snapshot.now,page_snapshot.anchored
-          FROM page_snapshot LEFT JOIN LATERAL (${sql}) assertions ON TRUE
-          ORDER BY request_index,property_rank,recorded_sequence::bigint`, selector.recordedAt === undefined ? parameters : [...parameters ?? [], selector.recordedAt]);
-      snapshot = result.rows[0];
-      return { rows: result.rows.filter(row => row.id !== null) };
-    } };
-    const load = async (resolvedAssertionIds: readonly string[], executor: SqlExecutor = tx) => await loadAssertionsBatch(executor, requests.map((request,index) => ({ sort: request.sort, kind: request.kind, properties: [...new Set(['$exists', ...request.fields])], ...(request.repositoryKinds === undefined ? {} : { repositoryKinds: request.repositoryKinds }), subjectIds: identities[index]!.map(row => Number(row.id)), unprojectedProperties: selector.contract?.vertex.find(kind => kind.name === request.kind)?.key ?? [] })), { ...selector, projectMergedSubjects: hasMerges, resolvedAssertionIds }, projection);
-    let loaded: StoredAssertion[][] | undefined;
-    if (suppliedIdentities) loaded = await load([], suppliedIdentityExecutor);
-    const now = disputable && (!suppliedIdentities || snapshot?.anchored) ? new Date(snapshot?.now ?? (await tx.query<{ now: string | Date }>(`SELECT ${currentInstant()} AS now`)).rows[0]!.now).toISOString() : undefined;
-    const disputes = disputable && (!suppliedIdentities || snapshot?.anchored) ? await listDisputeSlots(tx, withAssertionContract(selector.contract!), { validAt: selector.validAt ?? now!, recordedAt: selector.recordedAt ?? now!, contexts: selector.contexts ?? [1], ...(selector.contextRecordedThrough === undefined ? {} : { contextRecordedThrough: selector.contextRecordedThrough }) }, requestedSubjects(requests, identities, hasMerges)) : [];
-    const resolvedAssertionIds = disputes.flatMap(slot => slot.dispute.selectedAssertionUid === null ? [] : [slot.dispute.selectedAssertionUid]);
-    if (loaded === undefined || resolvedAssertionIds.length > 0) loaded = await load(resolvedAssertionIds);
+    const resolvedAssertionIds: string[] = [];
+    if (snapshot?.anchored) {
+      const now = new Date((suppliedIdentities ? selector.recordedAt : undefined) ?? snapshot.now).toISOString();
+      const disputes = await listDisputeSlots(tx, withAssertionContract(selector.contract!), {
+        validAt: selector.validAt ?? now, recordedAt: selector.recordedAt ?? now, contexts: selector.contexts ?? [1],
+        ...(selector.contextRecordedThrough === undefined ? {} : { contextRecordedThrough: selector.contextRecordedThrough }),
+      }, requestedSubjects(requests, identities, hasMerges));
+      for (const { dispute } of disputes) {
+        if (dispute.selectedAssertionUid !== null) resolvedAssertionIds.push(dispute.selectedAssertionUid);
+      }
+    }
+    const loaded = await loadAssertionsBatch(tx, requests.map((request, index) => ({
+      sort: request.sort, kind: request.kind, properties: [...new Set(['$exists', ...request.fields])],
+      ...(request.repositoryKinds === undefined ? {} : { repositoryKinds: request.repositoryKinds }),
+      subjectIds: identities[index]!.map(row => Number(row.id)),
+      unprojectedProperties: selector.contract?.vertex.find(kind => kind.name === request.kind)?.key ?? [],
+    })), { ...selector, projectMergedSubjects: hasMerges, resolvedAssertionIds }, projection);
     const bySubject = loaded.map(assertions => {
       const grouped = new Map<number, StoredAssertion[]>();
       for (const assertion of assertions) {

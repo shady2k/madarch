@@ -7,6 +7,7 @@ import { commitFacts, fileFacts, listFiles, repositoryFacts, repositoryFactsAll,
 import type { FileDate, FileRecord } from '../graph/index.js';
 import { countEffectiveKinds, readKindAssertions, type AssertionRecordSelector } from '../graph/records.js';
 import { assertionReadSql } from '../graph/assertion-read.js';
+import { edgeKindPresentSql } from '../graph/system-contract.js';
 import { withSpan } from '../obs/trace.js';
 import { entityAddress } from './addresses.js';
 
@@ -452,7 +453,7 @@ export class GraphReader {
     const text = param(options.q?.trim().toLowerCase() ?? '');
     const after = param(options.after ?? null);
     const limit = param(options.limit + 1);
-    const membership = await tx.query<{ id: number | null; uid: string | null; key: Record<string, unknown> | null; total: string }>(`
+    const membership = await tx.query<{ id: number | null; uid: string | null; key: Record<string, unknown> | null; total: string; dispute_anchored: boolean }>(`
       WITH assertions AS (${typed.sql}), effective AS (
         SELECT subject_id,jsonb_object_agg(property,value ORDER BY property_rank,recorded_sequence::bigint) AS values
         FROM assertions WHERE selected GROUP BY subject_id
@@ -466,12 +467,13 @@ export class GraphReader {
       ), page AS (
         SELECT * FROM matching WHERE ${after}::text IS NULL OR record_key COLLATE "C">${after} COLLATE "C"
         ORDER BY record_key COLLATE "C" LIMIT ${limit}
-      ) SELECT page.id,page.uid,page.key,(SELECT count(*) FROM matching)::text AS total
+      ) SELECT page.id,page.uid,page.key,(SELECT count(*) FROM matching)::text AS total,
+        ${edgeKindPresentSql('system.dispute-anchor')} AS dispute_anchored
         FROM (SELECT 1) seed LEFT JOIN page ON TRUE ORDER BY page.record_key COLLATE "C"`, parameters);
     const total = Number(membership.rows[0]!.total);
     const identities = membership.rows.filter((row): row is typeof row & { id: number; uid: string; key: Record<string, unknown> } => row.id !== null).slice(0,options.limit);
     if (identities.length === 0) return { rows: [], next: null, total };
-    const records = await readKindAssertions(tx,'vertex',decl.kind,fields,{ validAt, identities, ...(this.contract === undefined ? {} : { contract: this.contract }), repositoryKinds: this.repositoryKinds(decl.kind) });
+    const records = await readKindAssertions(tx,'vertex',decl.kind,fields,{ validAt, identities, ...(membership.rows[0]!.dispute_anchored === false ? { disputeAnchorsAbsent: true } : {}), ...(this.contract === undefined ? {} : { contract: this.contract }), repositoryKinds: this.repositoryKinds(decl.kind) });
     const rows = await this.generatedEntities(decl,records);
     rows.sort((a,b) => byCodePoint(a.key,b.key));
     return { rows, next: membership.rows.length > options.limit ? rows.at(-1)!.key : null, total };
