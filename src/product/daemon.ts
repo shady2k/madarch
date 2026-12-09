@@ -639,7 +639,11 @@ async function startChild(home: string, port: number, appDist: string, reads: Ch
   // daemon/plugins child layout there (sandbox-delegation.ts). The scope's shell writes the daemon's real pid, so the
   // state file, the command-line check and stop all name the daemon rather than systemd-run.
   const pidFile = join(home, `.madarch-daemon-pid-${token}`);
-  const delegated = await canStartDelegatedScope();
+  // A caller that already gave madarch a delegated cgroup (`scripts/plugin-sandbox-cgroup.sh`) starts the daemon inside
+  // that subtree, and the plugins' cgroups are its siblings there. A transient systemd scope would carry the daemon out
+  // of the subtree — into the user manager's slice — and the kernel then refuses to move a plugin's tree into a sibling
+  // of the process's own group (a confined run answered `echo: I/O error` on `cgroup.procs`, exit 97).
+  const delegated = (process.env.MADARCH_PLUGIN_CGROUP ?? '').trim() === '' && await canStartDelegatedScope();
   let delegatedAttempt = delegated;
   let proc: import('node:child_process').ChildProcess;
   if (delegated) {
