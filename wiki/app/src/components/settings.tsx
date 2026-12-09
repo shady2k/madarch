@@ -137,6 +137,24 @@ function RoleRow({ role, settings, base, names, options, disabled, assign, reloa
 }
 
 
+/**
+ * The verdicts page's one read: the saved report, then, when it names rows to look at, one bounded page of them. Both reads
+ * stand under one guard, so a reader who leaves the page between them quenches the second read here instead of leaving a
+ * promise nobody watches: an answer thrown out of a `then` handler is no handler's business, and the console said so
+ * (ALX-3426). The answer is total — a cancellation and a failure are outcomes, not rejections.
+ */
+export async function readVerdicts(base: string, offset: number, signal: AbortSignal): Promise<{ view?: GraphVerdictsAnswer; cancelled?: true; failure?: string | null }> {
+  try {
+    const answer = await peekGraphVerdicts(base, signal);
+    if (answer.report === undefined) return { view: answer };
+    const page = await graphVerdictRows(base, { offset, limit: 100 }, signal);
+    return { view: { ...answer, rows: page.rows, total: page.total, offset: page.offset, limit: page.limit } };
+  } catch (failure) {
+    if (signal.aborted) return { cancelled: true };
+    return { failure: message(failure) };
+  }
+}
+
 /** The graph verdicts (madarch-mwhd.1): the saved report, the rows a person still has to look at, and the two budgets. */
 function VerdictsSection({ base, disabledReason, busy }: { readonly base: string; readonly disabledReason: string | null; readonly busy: boolean }): ReactElement {
   const { t } = useTranslation();
@@ -152,19 +170,14 @@ function VerdictsSection({ base, disabledReason, busy }: { readonly base: string
     const controller = new AbortController();
     setWorking(true);
     setError(null);
-    peekGraphVerdicts(base, controller.signal)
-      .then(async (answer) => {
-        const page = answer.report === undefined ? null : await graphVerdictRows(base, { offset, limit: 100 }, controller.signal);
-        if (controller.signal.aborted) return;
-        setView(page === null ? answer : { ...answer, rows: page.rows, total: page.total, offset: page.offset, limit: page.limit });
-        setItems(String(answer.budgets.itemsPerRun));
-        setCalls(String(answer.budgets.modelCallsPerRun));
-        setWorking(false);
-      }, (failure: unknown) => {
-        if (controller.signal.aborted) return;
-        setWorking(false);
-        setError(message(failure));
-      });
+    void readVerdicts(base, offset, controller.signal).then((read) => {
+      if (read.cancelled === true) return;
+      setWorking(false);
+      if (read.view === undefined) { setError(read.failure ?? null); return; }
+      setView(read.view);
+      setItems(String(read.view.budgets.itemsPerRun));
+      setCalls(String(read.view.budgets.modelCallsPerRun));
+    });
     return () => controller.abort();
   }, [base, offset, round]);
   const save = (): void => {

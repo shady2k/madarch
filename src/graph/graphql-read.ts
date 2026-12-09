@@ -2435,7 +2435,7 @@ export class ReadContext {
   /** Search over labels and text fields. The count precedes the result bound. */
   private async searchHits(text: string, wanted: ReadonlySet<string> | undefined, lang: string | undefined, limit: number, grouped = false): Promise<{ nodeId: string; uid: string; key: Readonly<Record<string, unknown>>; kind: string; field: string; assertionId: string; rank: number; total: number }[]> {
     if (text.trim() === '') return [];
-    const kinds = this.published.kinds.filter(({ name }) =>
+    const kinds = searchableKinds(this.published, this.manifest.kinds).filter(({ name }) =>
       wanted === undefined || wanted.has(name) || wanted.has(kindTypeNameOf(name)));
     if (kinds.length === 0) return [];
     const present = await this.kindsWithRecords(kinds.map(({ name }) => name));
@@ -3939,6 +3939,30 @@ export class ReadContext {
     return this.assertionExpr('vertex', kind.name, field, alias, sql, lang);
   }
 
+  /**
+   * The fields a reader's name for a kind's entities comes from — the ones `labelOf` reads: the manifest's `title:`, then
+   * the key's text fields, or the one field the manifest's `naming:` states. A kind that names no such field is labelled
+   * by something the graph does not hold as a value (its uid, or the identity a person's row carries), and it has no
+   * label expression.
+   */
+  private labelFields(kind: PublishedKind): readonly PublishedField[] {
+    return this.developmentNames(kind).labels;
+  }
+
+  /**
+   * One kind's label as one SQL expression: the first of its label fields that states a value. Every entity has a label,
+   * so a template that draws a kind's records can search and sort the column it shows as the record's name without
+   * naming a field of that kind — `label` is the name the entity answers to, not a field of one declaration (ALX-3426).
+   * The label is read as text whatever the field's type is: the manifest names the page-title field and does not require a
+   * text one, and a number a reader sees as the name is compared and ordered as the words it shows (ALX-3426 review).
+   */
+  private labelExpr(kind: PublishedKind, valueOf: (field: PublishedField) => string): string | undefined {
+    const fields = this.labelFields(kind);
+    if (fields.length === 0) return undefined;
+    const stated = fields.map(field => `NULLIF((${valueOf(field)})::text, '')`);
+    return stated.length === 1 ? stated[0]! : `COALESCE(${stated.join(', ')})`;
+  }
+
   /** The `<Type>Where` of one kind, as SQL over the agreed values. */
   private vertexWhere(kind: PublishedKind, where: Readonly<Record<string, unknown>> | undefined, sql: Sql, alias: string, lang: string | undefined, valueOf = (field: PublishedField) => this.fieldExpr(kind, field, alias, sql, lang)): string {
     if (where === undefined || where === null) return '';
@@ -3946,11 +3970,13 @@ export class ReadContext {
     const clauses: string[] = [];
     for (const [name, filter] of Object.entries(where)) {
       const field = this.fieldsByType.get(type)?.get(name);
-      if (field === undefined) throw new GraphRefusal(`/where/${name}`, `field of ${kind.name}`, name);
+      // `label` is the name every entity has, whatever its kind's fields are: a template searches the column it draws as
+      // the record's name without naming one kind's field (ALX-3426). A kind that declares a field of that name keeps it.
+      const expr = field === undefined ? (name === 'label' ? this.labelExpr(kind, valueOf) : undefined) : valueOf(field);
+      if (expr === undefined) throw new GraphRefusal(`/where/${name}`, `field of ${kind.name}`, name);
       if (filter === null || typeof filter !== 'object' || Array.isArray(filter)) throw new GraphRefusal(`/where/${name}`, 'filter object', filter);
-      const expr = valueOf(field);
       for (const [operator, value] of Object.entries(filter as Record<string, unknown>)) {
-        const clause = compareClause(expr, field.type, operator, value, sql);
+        const clause = compareClause(expr, field?.type ?? 'text', operator, value, sql);
         if (clause !== undefined) clauses.push(clause);
       }
     }
@@ -3962,9 +3988,14 @@ export class ReadContext {
     const type = kindTypeNameOf(kind.name);
     const keys: { at: number; expr: string; direction: 'ASC' | 'DESC'; nulls: 'FIRST' | 'LAST'; type: FieldType }[] = [];
     for (const one of orderBy ?? []) {
-      const field = this.fieldsByType.get(type)?.get(String(one['field']));
-      if (field === undefined) throw new GraphRefusal('/orderBy/field', `field of ${kind.name}`, one['field']);
-      keys.push({ at: keys.length, expr: this.fieldExpr(kind, field, alias, sql, lang), direction: one['direction'] === 'DESC' ? 'DESC' : 'ASC', nulls: one['nulls'] === 'FIRST' ? 'FIRST' : 'LAST', type: field.type });
+      const name = String(one['field']);
+      const field = this.fieldsByType.get(type)?.get(name);
+      // The label orders like it filters: by the name the entity answers to (ALX-3426).
+      const expr = field === undefined
+        ? (name === 'label' ? this.labelExpr(kind, held => this.fieldExpr(kind, held, alias, sql, lang)) : undefined)
+        : this.fieldExpr(kind, field, alias, sql, lang);
+      if (expr === undefined) throw new GraphRefusal('/orderBy/field', `field of ${kind.name}`, one['field']);
+      keys.push({ at: keys.length, expr, direction: one['direction'] === 'DESC' ? 'DESC' : 'ASC', nulls: one['nulls'] === 'FIRST' ? 'FIRST' : 'LAST', type: field?.type ?? 'text' });
     }
     return { keys };
   }
@@ -4027,6 +4058,16 @@ export class ReadContext {
     if (!this.kindByType.has(typeName)) return undefined;
     return { nodeId, uid, kind: entityName, key, typeName, ...(lang === undefined ? {} : { lang }) };
   }
+}
+
+/**
+ * The kinds a reader's search covers: the ones the product declares. The engine's own records — an operation, a unit, an
+ * assertion, a chain — are bookkeeping of the execution, not entities a reader looks for, and their values are machine
+ * words (a key, a raw request, an escaped payload) that would fill the answer ahead of what was meant (ALX-3426). The
+ * graph MCP's `search_entities` is not narrowed this way: an agent reads the whole graph it was given.
+ */
+export function searchableKinds(published: PublishedManifest, declared: ReadonlyMap<string, unknown>): readonly PublishedKind[] {
+  return published.kinds.filter((kind) => declared.has(kind.name));
 }
 
 /** The `<field>Where` operators, as a SQL clause over one expression. */

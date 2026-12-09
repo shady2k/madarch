@@ -146,14 +146,16 @@ sections:
     params:
       path: instances
       pageSize: 50
-      searchField: label
+      searchField: path
       filterFields:
-        - { field: label, label: { en: Path, ru: Путь } }
+        # The column the reader reads as a file's name is the field that states it: the search filters the path the kind
+        # holds, never a field the kind does not declare (ALX-3426).
+        - { field: path, label: { en: Path, ru: Путь } }
       facets:
         - { field: language, label: { en: Language, ru: Язык }, path: facetsLanguage.groupBy }
         - { field: class, label: { en: Class, ru: Класс }, path: facetsClass.groupBy }
       columns:
-        - { label: { en: Path, ru: Путь }, path: node.label, sortField: label }
+        - { label: { en: Path, ru: Путь }, path: node.label, sortField: path }
         - { label: { en: Language, ru: Язык }, path: node.language, sortField: language }
         - { label: { en: Class, ru: Класс }, path: node.class, sortField: class }
         - { label: { en: Lines, ru: Строк }, path: node.lines, format: number, sortField: lines }

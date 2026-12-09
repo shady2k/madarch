@@ -28,7 +28,7 @@ import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { validateProductManifests, publishValidatedManifests } from '../src/graph/manifest-publication.js';
 import { readKinds, type KindsManifest } from '../src/product/manifest/kinds.js';
 import { executeGraphql, type MessageBody } from '../src/graph/graphql-execute.js';
-import { ReadContext, searchExcerpt } from '../src/graph/graphql-read.js';
+import { ReadContext, searchExcerpt, searchableKinds } from '../src/graph/graphql-read.js';
 import { publishedManifestOf } from '../src/graphql/manifest.js';
 import { readFolderTemplates, readTemplatesOf } from './page-templates-fixture.js';
 import { SQL_TRANSACTION_KINDS } from '../src/sql-driver.js';
@@ -604,6 +604,36 @@ describe('the GraphQL executor', () => {
     const rest = await graphql(`query ($after: String) { catalogueEntity(name: "demo.file") { instances(first: 2, after: $after) { edges { node { id } } } } }`, { after: page.pageInfo.endCursor });
     const ids = (rest['catalogueEntity'] as Record<string, any>).instances.edges.map((edge: any) => edge.node.id);
     expect(ids).not.toContain(page.edges[0].node.id);
+  });
+
+  test('a records table searches and sorts a kind by the label its readers see, without the kind declaring that field', async () => {
+    // `demo.source` names its records by `path` and declares no field called `label`, which is what a template's records
+    // table filters and sorts by (ALX-3426): the engine reads the label the entity answers to, not a field of one kind.
+    const filtered = await graphql(`{ catalogueEntity(name: "demo.source") { instances(where: { label: { _contains: "sample" } }) { totalCount edges { node { label } } } } }`);
+    expect((filtered['catalogueEntity'] as Record<string, any>).instances).toEqual({
+      totalCount: 1, edges: [{ node: { label: 'sample.ts' } }],
+    });
+    const ordered = await graphql(`{ catalogueEntity(name: "demo.source") { instances(orderBy: [{ field: "label", direction: "ASC" }]) { edges { node { label } } } } }`);
+    expect((ordered['catalogueEntity'] as Record<string, any>).instances.edges.map((edge: any) => edge.node.label)).toEqual(['sample.ts']);
+    // A name the kind does not declare, and that is no label either, is still refused by name rather than answered empty.
+    const typo = await executeGraphql(owner, { manifest, folder }, {
+      query: '{ catalogueEntity(name: "demo.source") { instances(where: { lable: { _contains: "s" } }) { totalCount } } }',
+    });
+    const refused = (typo.body as MessageBody).errors?.[0];
+    expect(refused?.message).toContain('field of demo.source');
+    expect(refused?.extensions?.path).toBe('/where/lable');
+  });
+
+  test('the wiki search covers the kinds the product declares, never the engine records published beside them', async () => {
+    // The published manifest carries the engine's own kinds beside the product's: an operation, a unit, a problem.
+    // Their values are machine words, and a reader's search answers the product's entities alone (ALX-3426).
+    const declared = new Map((manifest as unknown as KindsManifest).kinds);
+    const published = publishedManifestOf(manifest as unknown as KindsManifest);
+    const engine = published.kinds.map(kind => kind.name).filter(name => !declared.has(name));
+    expect(engine.length).toBeGreaterThan(0);
+    const covered = searchableKinds(published, declared).map(kind => kind.name).sort(byCodePoint);
+    expect(covered).toEqual([...declared.keys()].sort(byCodePoint));
+    for (const name of engine) expect(covered).not.toContain(name);
   });
 
   test('an entity answers the relations it leads out with, as backlinks answer the ones it is reached by', async () => {
