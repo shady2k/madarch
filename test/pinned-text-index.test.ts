@@ -394,6 +394,30 @@ test('the trigram prefilter is a superset and the folded literal decides: short 
   } finally { await owner.close(); }
 }, 90_000);
 
+test("a search restricted to the reader's admissible tuples matches and counts only them", async () => {
+  const owner = await createTestDatabaseOwner();
+  try {
+    const built = publication('revision-admissible');
+    await stageFile(owner, built, 'u1', 'a.md', 'blob-u1', 'beta one\n');
+    await stageFile(owner, built, 'u2', 'b.md', 'blob-u2', 'beta two\n');
+    await sealPinnedText(owner, built);
+    const restricted = async (admissible?: readonly { uid: string; path: string; blob: string; commit: string }[]) =>
+      await owner.transaction('snapshot', async transaction => await searchPinnedTextIn(transaction, built, 'beta', 10, admissible));
+    // No restriction is the whole revision; one tuple is one row, and its total is one.
+    expect((await restricted()).total).toBe(2);
+    const single = await restricted([{ uid: 'u1', path: 'a.md', blob: 'blob-u1', commit: 'commit-a' }]);
+    expect(single.matches.map(match => match.uid)).toEqual(['u1']);
+    expect(single.total).toBe(1);
+    // A tuple of another path, blob or commit is not this reader's file: nothing of it is matched or counted.
+    expect((await restricted([])).total).toBe(0);
+    for (const tuple of [
+      { uid: 'u1', path: 'moved.md', blob: 'blob-u1', commit: 'commit-a' },
+      { uid: 'u1', path: 'a.md', blob: 'blob-other', commit: 'commit-a' },
+      { uid: 'u1', path: 'a.md', blob: 'blob-u1', commit: 'commit-b' },
+    ]) expect((await restricted([tuple])).total).toBe(0);
+  } finally { await owner.close(); }
+}, 120_000);
+
 test("an unsealed publication's coverage is unavailable, not empty; an empty needle is no search at all", async () => {
   const owner = await createTestDatabaseOwner();
   try {
